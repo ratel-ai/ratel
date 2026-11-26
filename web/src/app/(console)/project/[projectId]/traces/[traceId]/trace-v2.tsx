@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { TraceScores } from "@/components/console/scorers/TraceScores";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { TraceView } from "@/components/console/traces/TraceView";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { firstParam, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
@@ -30,7 +30,7 @@ export async function TracePageV2({
     tab?: string | readonly string[];
   };
 }) {
-  if (!isDbConfigured()) return <TracesUnavailable title="Trace" />;
+  if (!(await dbConfigured())) return <TracesUnavailable title="Trace" />;
   // The project layout already guarded the id against the session.
   const project = { id: projectId };
 

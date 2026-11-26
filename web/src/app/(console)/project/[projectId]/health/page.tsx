@@ -8,7 +8,7 @@ import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { EditionUi } from "@/lib/contracts/composition";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import {
   billingSelfServe,
   fullAgentHealthPlanName,
@@ -66,7 +66,7 @@ export default async function AgentHealthPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { projectId } = await params;
-  if (!isDbConfigured()) return <SummaryNoDatabase />;
+  if (!(await dbConfigured())) return <SummaryNoDatabase />;
 
   const { project, organization, user } = await requireProjectScope(projectId);
   const limits = getAgentHealthLimits(organization);
