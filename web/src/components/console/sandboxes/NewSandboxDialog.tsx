@@ -6,6 +6,7 @@ import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog"
 import { Steps } from "@ratel/design-system/steps";
 import Link from "next/link";
 import { useState } from "react";
+import { SandboxPromptPanel } from "./SandboxPromptPanel";
 
 /** The adapters of the SDK: each one applies the mode of each tool of a run. */
 const ADAPTERS = "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters";
@@ -151,7 +152,10 @@ export function NewSandboxDialog({
   );
 }
 
-/** The three steps of the dialog, with the address of this server and the project name. */
+/**
+ * The content of the dialog: a prompt for a coding agent, then the steps to do it by hand, with the
+ * address of this server and the project name.
+ */
 export function NewSandboxSteps({
   projectId,
   projectName,
@@ -163,84 +167,95 @@ export function NewSandboxSteps({
 }) {
   const push = `export RATEL_BASE_URL=${ratelUrl}/api/v1\nexport RATEL_API_KEY=<a key of ${projectName} with full access>\nratel push`;
   return (
-    <Steps
-      label="Make a sandbox"
-      steps={[
-        {
-          id: "init",
-          state: "current",
-          title: (
-            <>
-              Run <code className="font-mono">ratel init</code> in the folder of your agent
-            </>
-          ),
-          description:
-            "It reads the agent (eve, Vercel AI SDK, Mastra, OpenAI Agents, LangGraph, Node.js or Python) and writes what is missing: ratel.yaml, a Dockerfile and the entry. It finds the tools and the names of the secrets, and keeps the files you already have.",
-          children: <CodeBlock samples={[{ label: "Shell", code: "npx @ratel-ai/cli init" }]} />,
-        },
-        {
-          id: "adapter",
-          state: "todo",
-          title: "Plug in your framework",
-          description: (
-            <>
-              An adapter applies the mode of each tool in a run: <em>simulated</em> answers from a
-              fake, <em>recorded</em> from the results saved from a trace, and <em>live</em> runs
-              the tool. Only live tools have side effects or cost money. The adapters:{" "}
-              {FRAMEWORKS.map((framework, index) => (
-                <span key={framework.name}>
-                  {index > 0 ? ", " : ""}
-                  <a href={framework.href} target="_blank" rel="noreferrer" className="underline">
-                    {framework.name}
-                  </a>
-                </span>
-              ))}{" "}
-              (
-              <a href={ADAPTERS} target="_blank" rel="noreferrer" className="underline">
-                all adapters
-              </a>
-              ).
-            </>
-          ),
-          children: <CodeBlock samples={ADAPTER_SAMPLES} />,
-        },
-        {
-          id: "check",
-          state: "todo",
-          title: (
-            <>
-              Check <code className="font-mono">ratel.yaml</code> and the Dockerfile
-            </>
-          ),
-          description:
-            "The name of ratel.yaml is the name of the sandbox. It declares the input, the params, the mode of each tool and the secret names. Ratel builds the image from the Dockerfile. Try it on your machine with ratel run --local.",
-          children: (
-            <div className="flex flex-col gap-2">
-              <CodeBlock samples={[{ label: "ratel.yaml", code: RATEL_YAML }]} />
-              <CodeBlock samples={[{ label: "Dockerfile", code: DOCKERFILE }]} />
-            </div>
-          ),
-        },
-        {
-          id: "push",
-          state: "todo",
-          title: (
-            <>
-              Run <code className="font-mono">ratel push</code>
-            </>
-          ),
-          description: (
-            <>
-              Use a key of this project from{" "}
-              <Link href={`/project/${projectId}/settings/api-keys`} className="underline">
-                API keys
-              </Link>
-              . The sandbox shows in this list when the push ends.
-            </>
-          ),
-          children: <CodeBlock samples={[{ label: "Shell", code: push }]} />,
-        },
-      ]}
-    />
+    <div className="flex flex-col gap-6">
+      <section aria-label="Hand it to your coding agent" className="flex flex-col gap-2">
+        <h3 className="text-sm font-medium text-fg">Hand it to your coding agent</h3>
+        <p className="text-sm text-fg-muted">
+          The prompt walks it through the steps below in your repository. It never carries a key:
+          export <code className="font-mono">RATEL_API_KEY</code> yourself.
+        </p>
+        <SandboxPromptPanel projectName={projectName} projectId={projectId} ratelUrl={ratelUrl} />
+      </section>
+      <h3 className="text-sm font-medium text-fg">Or do it yourself</h3>
+      <Steps
+        label="Make a sandbox"
+        steps={[
+          {
+            id: "init",
+            state: "current",
+            title: (
+              <>
+                Run <code className="font-mono">ratel init</code> in the folder of your agent
+              </>
+            ),
+            description:
+              "It reads the agent (eve, Vercel AI SDK, Mastra, OpenAI Agents, LangGraph, Node.js or Python) and writes what is missing: ratel.yaml, a Dockerfile and the entry. It finds the tools and the names of the secrets, and keeps the files you already have.",
+            children: <CodeBlock samples={[{ label: "Shell", code: "npx @ratel-ai/cli init" }]} />,
+          },
+          {
+            id: "adapter",
+            state: "todo",
+            title: "Plug in your framework",
+            description: (
+              <>
+                An adapter applies the mode of each tool in a run: <em>simulated</em> answers from a
+                fake, <em>recorded</em> from the results saved from a trace, and <em>live</em> runs
+                the tool. Only live tools have side effects or cost money. The adapters:{" "}
+                {FRAMEWORKS.map((framework, index) => (
+                  <span key={framework.name}>
+                    {index > 0 ? ", " : ""}
+                    <a href={framework.href} target="_blank" rel="noreferrer" className="underline">
+                      {framework.name}
+                    </a>
+                  </span>
+                ))}{" "}
+                (
+                <a href={ADAPTERS} target="_blank" rel="noreferrer" className="underline">
+                  all adapters
+                </a>
+                ).
+              </>
+            ),
+            children: <CodeBlock samples={ADAPTER_SAMPLES} />,
+          },
+          {
+            id: "check",
+            state: "todo",
+            title: (
+              <>
+                Check <code className="font-mono">ratel.yaml</code> and the Dockerfile
+              </>
+            ),
+            description:
+              "The name of ratel.yaml is the name of the sandbox. It declares the input, the params, the mode of each tool and the secret names. Ratel builds the image from the Dockerfile. Check it with npx @ratel-ai/cli doctor: it runs input.example with every tool simulated, as the smoke check of Ratel does.",
+            children: (
+              <div className="flex flex-col gap-2">
+                <CodeBlock samples={[{ label: "ratel.yaml", code: RATEL_YAML }]} />
+                <CodeBlock samples={[{ label: "Dockerfile", code: DOCKERFILE }]} />
+              </div>
+            ),
+          },
+          {
+            id: "push",
+            state: "todo",
+            title: (
+              <>
+                Run <code className="font-mono">ratel push</code>
+              </>
+            ),
+            description: (
+              <>
+                Use a key of this project from{" "}
+                <Link href={`/project/${projectId}/settings/api-keys`} className="underline">
+                  API keys
+                </Link>
+                . The sandbox shows in this list when the push ends.
+              </>
+            ),
+            children: <CodeBlock samples={[{ label: "Shell", code: push }]} />,
+          },
+        ]}
+      />
+    </div>
   );
 }
