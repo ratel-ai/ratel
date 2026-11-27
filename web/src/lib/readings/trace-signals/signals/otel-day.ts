@@ -21,7 +21,7 @@ export type OtelShapeCounts = Record<OtelTurnShapeKind, number>;
 export interface OtelDay {
   /** Runs that called a tool. */
   turns: number;
-  /** ...whose last call did not fail. */
+  /** ...whose last call did not fail, and whose run did not fail on its own (RTL-410). */
   completed: number;
   calls: number;
   failedCalls: number;
@@ -46,6 +46,8 @@ export interface OtelTurnExtras {
   resultsCaptured: boolean;
   menuCaptured: boolean;
   hasSession: boolean;
+  /** The run's root span errored, or its `ratel.run.outcome` says it failed. Optional: absent reads as false. */
+  runFailed?: boolean;
 }
 
 export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
@@ -87,11 +89,13 @@ export function otelTurnExtras(
   const resultsCaptured = turn.steps
     .filter(isInvoke)
     .some((step) => (facts.stepFacts.get(step.traceEventId)?.resultEmpty ?? null) !== null);
+  const runFailed = traceId ? (facts.roots?.get(traceId)?.failed ?? false) : false;
   return {
     roundTrips: trace && trace.modelCalls > 0 ? trace.modelCalls : null,
     resultsCaptured,
     menuCaptured: (trace?.menuCalls ?? 0) > 0,
     hasSession,
+    ...(runFailed ? { runFailed } : {}),
   };
 }
 
@@ -107,7 +111,8 @@ export function otelDayOf(
   const lastFailed = calls.at(-1)?.outcome === "error";
   return {
     turns: 1,
-    completed: lastFailed ? 0 : 1,
+    // A run fails on its own too: its root errored or it said so (`ratel.run.outcome`).
+    completed: lastFailed || extras.runFailed ? 0 : 1,
     calls: calls.length,
     failedCalls: failed,
     wasted: waste.repeats + waste.retries,

@@ -1,9 +1,10 @@
 import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
+import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
 import { traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
-import type { SetupCounts } from "@/lib/readings/trace-signals/setup-facts";
+import type { SetupCounts, SpanShapeCounts } from "@/lib/readings/trace-signals/setup-facts";
 
 /**
  * The counts behind the setup facts, over one run window: per data point, how
@@ -35,6 +36,7 @@ async function otelCounts(projectId: string, window: { start: Date; end: Date },
       user: n(sql`${traceEvents.endUserId} is not null`),
       result: n(sql`${traceEvents.payload} ? 'result_empty'`),
       root: n(sql`${traceEvents.payload} ->> 'root_tool' = 'true'`),
+      argHash: n(sql`jsonb_typeof(${traceEvents.payload} -> 'arg_hash') = 'string'`),
       rootSession: n(
         sql`${traceEvents.payload} ->> 'root_tool' = 'true' and ${traceEvents.payload} ->> 'has_session' = 'true'`,
       ),
@@ -52,6 +54,9 @@ async function otelCounts(projectId: string, window: { start: Date; end: Date },
       rows: n(),
       prompt: n(sql`${traceEvents.payload} ? 'prompt'`),
       menu: n(sql`${traceEvents.payload} ? 'menu'`),
+      // A model call's session falls back to its trace id when none was sent.
+      session: n(sql`${traceEvents.sessionId} is distinct from ${traceEvents.traceId}`),
+      user: n(sql`${traceEvents.endUserId} is not null`),
       braintrust: n(BRAINTRUST_IMPORT),
     })
     .from(traceEvents)
@@ -66,7 +71,61 @@ async function otelCounts(projectId: string, window: { start: Date; end: Date },
     modelCalls: calls?.rows ?? 0,
     modelCallsWithPrompt: calls?.prompt ?? 0,
     modelCallsWithMenu: calls?.menu ?? 0,
+    modelCallsWithSession: calls?.session ?? 0,
+    modelCallsWithUser: calls?.user ?? 0,
+    toolRowsWithArgHash: tools?.argHash ?? 0,
     braintrustImportRows: (tools?.braintrust ?? 0) + (calls?.braintrust ?? 0),
+    spans: await spanShapeCounts(projectId, window, db),
+  };
+}
+
+const RUN_ATTRS = sql`array['ratel.run.outcome', 'ratel.run.tool_calls', 'ratel.run.tool_errors', 'ratel.run.place']`;
+
+/**
+ * The shape of the window's stored spans (RTL-410): roots, agent roots and
+ * their asks, `ratel.run.*` on roots, Ratel searches and tool spans naming
+ * their agent. One pass over the project's spans by start time
+ * (`otel_spans_project_started_trace_idx`). Counts only.
+ */
+async function spanShapeCounts(
+  projectId: string,
+  window: { start: Date; end: Date },
+  db: SetupDb,
+): Promise<SpanShapeCounts> {
+  const root = sql`${otelSpans.parentSpanId} is null`;
+  const agentRoot = sql`${root} and ${otelSpans.operationName} = 'invoke_agent'`;
+  const tool = sql`${otelSpans.operationName} = 'execute_tool'`;
+  const search = sql`${otelSpans.spanClass} = 'ratel_search'`;
+  const [row] = await db
+    .select({
+      roots: n(root),
+      agentRoots: n(agentRoot),
+      agentRootsWithAsk: n(sql`${agentRoot} and ${otelSpans.attributes} ? 'gen_ai.input.messages'`),
+      rootsWithRunOutcome: n(sql`${root} and ${otelSpans.attributes} ? 'ratel.run.outcome'`),
+      rootsWithRunAttrs: n(sql`${root} and ${otelSpans.attributes} ?| ${RUN_ATTRS}`),
+      searchSpans: n(search),
+      searchSpansWithQuery: n(sql`${search} and ${otelSpans.searchQuery} is not null`),
+      toolSpans: n(tool),
+      toolSpansWithAgentName: n(sql`${tool} and ${otelSpans.attributes} ? 'gen_ai.agent.name'`),
+    })
+    .from(otelSpans)
+    .where(
+      and(
+        eq(otelSpans.projectId, projectId),
+        gte(otelSpans.startedAt, window.start),
+        lt(otelSpans.startedAt, window.end),
+      ),
+    );
+  return {
+    roots: row?.roots ?? 0,
+    agentRoots: row?.agentRoots ?? 0,
+    agentRootsWithAsk: row?.agentRootsWithAsk ?? 0,
+    rootsWithRunOutcome: row?.rootsWithRunOutcome ?? 0,
+    rootsWithRunAttrs: row?.rootsWithRunAttrs ?? 0,
+    searchSpans: row?.searchSpans ?? 0,
+    searchSpansWithQuery: row?.searchSpansWithQuery ?? 0,
+    toolSpans: row?.toolSpans ?? 0,
+    toolSpansWithAgentName: row?.toolSpansWithAgentName ?? 0,
   };
 }
 

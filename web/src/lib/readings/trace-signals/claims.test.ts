@@ -79,6 +79,12 @@ const FACTS: { [K in SignalKind]: ClaimFactsByKind[K] } = {
     fixTool: "entity_lookup",
     topic: null,
   },
+  release_failing: { version: "3.7.0", share: 0.12531, bestVersion: "3.7.1", bestShare: 0.01123 },
+  caller_misuse: { tool: tool("plan_gate"), agent: "codex", share: 0.14812, othersShare: 0.01312 },
+  tool_mostly_failing: { tool: tool("plan_start_task"), share: 0.42137 },
+  gave_up_after_failure: { share: 0.88452, failed: 188 },
+  stalled_calls: { tool: tool("task_get"), stalls: 23, medianMs: 26.4 },
+  telemetry_gap: { gap: "run_attrs", share: 0.47213 },
 };
 
 const ENGINE_WORDS =

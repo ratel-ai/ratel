@@ -72,6 +72,13 @@ export const SIGNAL_KINDS = [
   "workflow_fixed_chain",
   // Read from self-corrections (`self-corrections/`): a tool or a task the agent often corrects itself after.
   "self_correcting",
+  // Read from runs without content (`detect-host.ts`, RTL-410): what a tool provider needs to know.
+  "release_failing",
+  "caller_misuse",
+  "tool_mostly_failing",
+  "gave_up_after_failure",
+  "stalled_calls",
+  "telemetry_gap",
 ] as const;
 
 export type SignalKind = (typeof SIGNAL_KINDS)[number];

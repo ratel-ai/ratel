@@ -49,9 +49,42 @@ export interface OtelTraceFact {
 
 export type StartedBy = "system" | "person";
 
+/**
+ * The root span of one trace (RTL-410): how the run itself ended, the release
+ * that ran it, and whether it sent the `ratel.run.*` summary. Read from
+ * `otel_spans`, which keeps `service.version`, `error.type` and `ratel.*`.
+ */
+export interface OtelRootFact {
+  /** The root span errored, or `ratel.run.outcome` says the run failed. */
+  failed: boolean;
+  /** `service.version`, when sent. */
+  version: string | null;
+  /** The root carried any `ratel.run.*` attribute. */
+  runAttrs: boolean;
+  /** The root is an `invoke_agent` span (someone's agent run), not a tool call. */
+  agentRun: boolean;
+}
+
 export interface OtelFacts {
   stepFacts: Map<string, OtelStepFact>;
   traces: Map<string, OtelTraceFact>;
+  /** Root spans by trace id. Absent on facts built before RTL-410 and in tests that do not need them. */
+  roots?: Map<string, OtelRootFact>;
+  /** Tool spans per trace, and those naming no `gen_ai.agent.name` (RTL-410). Absent as `roots`. */
+  toolNaming?: Map<string, { tools: number; unnamed: number }>;
+}
+
+/** The `ratel.run.outcome` values that mean the run failed. */
+export const FAILED_RUN_OUTCOMES: ReadonlySet<string> = new Set([
+  "error",
+  "failed",
+  "failure",
+  "fail",
+]);
+
+/** Whether a root span says its run failed: an error status, or a failed outcome. */
+export function rootFailed(statusCode: number, outcome: string | null | undefined): boolean {
+  return statusCode === 2 || FAILED_RUN_OUTCOMES.has((outcome ?? "").trim().toLowerCase());
 }
 
 /** One OTLP-derived `trace_events` row, as much of it as the facts need. */

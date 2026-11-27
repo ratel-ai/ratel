@@ -1,3 +1,4 @@
+import type { StoredProfile } from "@/lib/readings/trace-signals/project-profile";
 import { RUN_BOUND_KINDS } from "@/lib/readings/trace-signals/run-bound";
 import type { StoredSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
@@ -18,11 +19,16 @@ import {
 } from "@/lib/readings/trace-signals/signals/catalog";
 import { detectDemand } from "@/lib/readings/trace-signals/signals/detect-demand";
 import { detectHealth } from "@/lib/readings/trace-signals/signals/detect-health";
+import { detectHost } from "@/lib/readings/trace-signals/signals/detect-host";
 import { detectOtel } from "@/lib/readings/trace-signals/signals/detect-otel";
 import { detectRetrieval } from "@/lib/readings/trace-signals/signals/detect-retrieval";
 import { detectSequence } from "@/lib/readings/trace-signals/signals/detect-sequence";
 import { detectSiblings } from "@/lib/readings/trace-signals/signals/detect-siblings";
 import { buildFlow, type StoredFlow } from "@/lib/readings/trace-signals/signals/flow-model";
+import {
+  accumulateHostTurn,
+  createHostStats,
+} from "@/lib/readings/trace-signals/signals/host-accumulators";
 import {
   countJourneyPath,
   countJourneyPositions,
@@ -105,6 +111,8 @@ export interface RunSummary {
   windowShrunk?: boolean;
   /** What the project sends, data point by data point (`setup-facts.ts`). Set by the compute job; absent on older runs. */
   setup?: StoredSetup;
+  /** What the project is, read from the same counts (`project-profile.ts`, RTL-410). Set by the compute job; absent on older runs. */
+  profile?: StoredProfile;
   /** The workflows mined from the window's turns. Absent on runs stored before
    * workflows existed, and on runs without a single tool call or agent run. */
   workflows?: StoredWorkflows;
@@ -203,6 +211,8 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   // OTel signals read OTLP-lane turns with the facts ingest recorded beside them; none without facts.
   const otelFacts = context.otel ?? null;
   const otel = otelFacts ? createOtelStats() : null;
+  // The run-level signals read the same OTLP-lane runs, only with the flag on (RTL-410).
+  const host = otelFacts && context.hostSignals ? createHostStats() : null;
   const inWindow = (turn: SignalTurn): boolean =>
     turn.endedAt.getTime() >= context.windowStart.getTime() &&
     turn.endedAt.getTime() < context.windowEnd.getTime();
@@ -227,6 +237,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
       countJourneyPositions(journey, turn);
       countPrerequisites(prerequisites, turn);
       if (otel && otelFacts) accumulateOtelTurn(otel, turn, otelFacts);
+      if (host && otelFacts) accumulateHostTurn(host, turn, otelFacts);
       workflows.collect(turn);
       if (turn.lane === "runtime") linking.sdkRuns += 1;
       if (turn.linked) linking.linkedRuns += 1;
@@ -259,6 +270,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
         detectHealth(stats, context, floors),
         detectDemand(context.clusters, stats.mix, floors),
         detectOtel(otel, context, floors),
+        detectHost(host, context, floors),
         mined,
       ];
       // Runs mixed together (no turn ids on a busy server) make every per-run

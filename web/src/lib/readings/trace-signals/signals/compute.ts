@@ -115,6 +115,8 @@ export interface ComputeDeps {
   floors: Floors;
   /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`); absent, the defaults. */
   workflowMining?: Partial<WorkflowConfig>;
+  /** Read the run-level signals (`detect-host.ts`): the `projectProfiles` flag (RTL-410). */
+  hostSignals?: boolean;
 }
 
 function defaultDeps(): ComputeDeps {
@@ -152,10 +154,12 @@ export async function computeSignals(
 ): Promise<ComputeOutcome> {
   const deps = { ...defaultDeps(), ...overrides };
   const startedAt = deps.now().getTime();
-  const { context, fingerprint } = await deps.loadContext(projectId, {
+  const loaded = await deps.loadContext(projectId, {
     start: window.start,
     end: window.end,
   });
+  const fingerprint = loaded.fingerprint;
+  const context = deps.hostSignals ? { ...loaded.context, hostSignals: true } : loaded.context;
   const analysis = createAnalysis(context, {
     floors: deps.floors,
     scanStart: window.scanStart,

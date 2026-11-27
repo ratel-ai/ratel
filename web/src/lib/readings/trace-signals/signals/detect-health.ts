@@ -98,6 +98,11 @@ function errorLoop(entry: Entry, floors: Floors): DetectedSignal[] {
 
 /** A tool id that names a wait: `wait_for_chat`, `eve__task_wait`, `poll_status`. */
 const WAIT_NAME = /(^|[^a-z])(wait|poll|sleep)(?=[^a-z]|$)/i;
+
+/** Whether a tool's name says it waits on purpose (a long-poll such as `wait_for_chat`). */
+export function waitsByName(toolId: string): boolean {
+  return WAIT_NAME.test(toolId);
+}
 /** Share of a tool's sampled calls at its ceiling that marks a timeout cap. */
 const CAP_SHARE = 0.05;
 const CAP_MIN_CALLS = 3;

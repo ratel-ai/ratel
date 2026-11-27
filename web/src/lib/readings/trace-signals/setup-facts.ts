@@ -17,6 +17,9 @@ export type SetupKey =
   | "otel_content"
   | "otel_tool_definitions"
   | "otel_trace_context"
+  | "otel_agent_name"
+  | "otel_run_outcome"
+  | "otel_arg_hash"
   | "sdk_tool_calls"
   | "sdk_search_queries"
   | "sdk_turn_ids"
@@ -67,6 +70,13 @@ export interface SetupCounts {
     rootToolRowsWithSession?: number;
     /** Tool rows and model calls a Braintrust import wrote. Absent reads as 0. */
     braintrustImportRows?: number;
+    /** Model calls with a conversation id of their own, and with an end user (the profile's pipeline test). Absent reads as 0. */
+    modelCallsWithSession?: number;
+    modelCallsWithUser?: number;
+    /** Tool rows carrying an argument hash (`arg_hash`). Absent reads as 0. */
+    toolRowsWithArgHash?: number;
+    /** The shape of the window's stored spans (`otel_spans`). Absent on runs stored before RTL-410. */
+    spans?: SpanShapeCounts;
   };
   sdk: {
     searches: number;
@@ -81,6 +91,34 @@ export interface SetupCounts {
     eventsWithUser: number;
   };
 }
+
+/**
+ * Counts over the window's stored spans that say what a project is
+ * (`project-profile.ts`) and what an agent host should send. Counts only.
+ */
+export interface SpanShapeCounts {
+  /** Root spans. */
+  roots: number;
+  /** Roots that are `invoke_agent` spans, and of those, the ones carrying their run's ask. */
+  agentRoots: number;
+  agentRootsWithAsk: number;
+  /** Roots carrying `ratel.run.outcome`, and any `ratel.run.*` attribute. */
+  rootsWithRunOutcome: number;
+  rootsWithRunAttrs: number;
+  /** Ratel search spans, and of those, the ones carrying the query. */
+  searchSpans: number;
+  searchSpansWithQuery: number;
+  /** `execute_tool` spans, and of those, the ones naming `gen_ai.agent.name`. */
+  toolSpans: number;
+  toolSpansWithAgentName: number;
+}
+
+/** The setup facts only an agent host or a tool server is asked for (`setupFactsFor`). */
+export const HOST_SETUP_KEYS: ReadonlySet<SetupKey> = new Set<SetupKey>([
+  "otel_agent_name",
+  "otel_run_outcome",
+  "otel_arg_hash",
+]);
 
 /** A share at or above this reads as "on"; above zero, "partial". */
 export const SETUP_ON_SHARE = 0.9;
@@ -144,6 +182,14 @@ export function buildSetupFacts(
       rootToolRows: otel.rootToolRows ?? 0,
       rootToolRowsWithSession: otel.rootToolRowsWithSession ?? 0,
     });
+    const spans = otel.spans;
+    // What a host of someone else's agent can send instead of content (RTL-410); shown by profile.
+    if (spans && spans.toolSpans > 0)
+      facts.push(fact("otel_agent_name", spans.toolSpansWithAgentName, spans.toolSpans));
+    if (spans && spans.agentRoots > 0)
+      facts.push(fact("otel_run_outcome", spans.rootsWithRunOutcome, spans.agentRoots));
+    if (spans && otel.toolRows > 0)
+      facts.push(fact("otel_arg_hash", otel.toolRowsWithArgHash ?? 0, otel.toolRows));
     if (shape.verdict !== "not_enough_data") {
       facts.push(
         fact(
@@ -181,6 +227,9 @@ const KEYS: ReadonlySet<string> = new Set<SetupKey>([
   "otel_content",
   "otel_tool_definitions",
   "otel_trace_context",
+  "otel_agent_name",
+  "otel_run_outcome",
+  "otel_arg_hash",
   "sdk_tool_calls",
   "sdk_search_queries",
   "sdk_turn_ids",
@@ -217,4 +266,46 @@ export function parseStoredSetup(value: unknown): StoredSetup | null {
 /** The facts the customer should act on: anything not fully on. */
 export function missingSetup(setup: StoredSetup | null): SetupFact[] {
   return setup ? setup.facts.filter((f) => f.status !== "on") : [];
+}
+
+/** The facts a chat is asked for that an agent host, a tool server or a search gateway never is. */
+const CHAT_ONLY_KEYS: ReadonlySet<SetupKey> = new Set<SetupKey>([
+  "otel_model_calls",
+  "otel_content",
+  "otel_tool_definitions",
+]);
+
+/**
+ * The facts this project is asked for, by what it is (RTL-410). Without a
+ * profile (the `projectProfiles` flag off) it is exactly the facts as before:
+ * the agent-host facts are left out. An agent host or a tool server makes no
+ * model call, so it is never asked for content or tool definitions; it is
+ * asked for the caller's agent name, the run's outcome and argument hashes
+ * instead. A pipeline has nobody on the other end: no conversation id or user.
+ */
+export function setupFactsFor(
+  setup: StoredSetup | null,
+  profile: { watch: string; content: string } | null,
+): StoredSetup | null {
+  if (!setup) return null;
+  const keep = (key: SetupKey): boolean => {
+    if (!profile) return !HOST_SETUP_KEYS.has(key);
+    switch (profile.watch) {
+      case "agent_host":
+      case "tool_server":
+        return (
+          !CHAT_ONLY_KEYS.has(key) &&
+          !(key === "otel_trace_context" && profile.watch === "agent_host")
+        );
+      case "search_gateway":
+        return !CHAT_ONLY_KEYS.has(key) && !HOST_SETUP_KEYS.has(key);
+      case "pipeline":
+        return (
+          !HOST_SETUP_KEYS.has(key) && key !== "otel_conversation_id" && key !== "otel_user_id"
+        );
+      default:
+        return !HOST_SETUP_KEYS.has(key);
+    }
+  };
+  return { ...setup, facts: setup.facts.filter((f) => keep(f.key)) };
 }

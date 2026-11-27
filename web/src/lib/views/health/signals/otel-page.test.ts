@@ -212,6 +212,22 @@ test("the OpenTelemetry band reads completed, failed calls, wasted calls and rou
   assert.equal(total.otel?.turns, 8);
 });
 
+test("Completed counts a run that failed on its own: its root errored or ratel.run.outcome said so", () => {
+  const { values, world } = otelTotal([
+    ...times(6, () => trace([call("a"), call("b")], { root: {} })),
+    // The calls worked, but the run itself failed (root status error or a failed outcome).
+    ...times(3, () => trace([call("a"), call("b")], { root: { failed: true } })),
+    trace([call("a"), call("b", { error: "x" })], { root: {} }),
+  ]);
+  const end = new Date(Math.max(...world.turns.map((t) => t.endedAt.getTime())) + 86_400_000);
+  const [completed] = otelTilesFor(values, { end, days: 7, coveredFrom: values[0]!.day, floor: 1 });
+  assert.equal(completed!.key, "completed");
+  assert.equal(completed!.value, 6 / 10);
+  const failedRun = world.turns[6]!;
+  assert.equal(otelTurnExtras(failedRun, world.facts).runFailed, true);
+  assert.equal(otelDayOf(failedRun, otelTurnExtras(failedRun, world.facts)).completed, 0);
+});
+
 test("without model calls the band has three tiles, not a tile that only ever reads a dash", () => {
   const { values, world } = otelTotal(times(4, () => trace([call("a")])));
   const end = new Date(Math.max(...world.turns.map((t) => t.endedAt.getTime())) + 86_400_000);

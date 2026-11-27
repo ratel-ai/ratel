@@ -14,6 +14,7 @@ import {
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId as getOrganizationByProjectIdFn } from "@/lib/platform/organizations";
+import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { anthropicConfigured } from "@/lib/readings/anthropic/client";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
@@ -23,6 +24,7 @@ import {
   healthScore,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
+import { type StoredProfile, storedProfileOf } from "@/lib/readings/trace-signals/project-profile";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import type {
   SelfCorrectionRunInput,
@@ -171,6 +173,8 @@ export interface ComputeJobDeps {
     projectId: string,
     organization: unknown,
   ) => Promise<Partial<WorkflowConfig> | null>;
+  /** Whether the run-level signals are read for the project: the `projectProfiles` flag (RTL-410). */
+  hostSignals?: (projectId: string, organizationId: string | null) => Promise<boolean>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -224,6 +228,8 @@ function defaultDeps(config: Config): ComputeJobDeps {
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
+    hostSignals: (projectId, organizationId) =>
+      projectProfilesOn(organizationId ? { projectId, organizationId } : { projectId }),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -367,23 +373,27 @@ export async function computeProjectTraceSignals(
   };
   try {
     const mining = (await deps.workflowMining?.(projectId, organization)) ?? null;
+    const hostSignals = (await deps.hostSignals?.(projectId, organization?.id ?? null)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
+      ...(hostSignals ? { hostSignals } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
     // A reading of the fixed runs says what is sent since the fix, not what the older runs lacked.
     const since = basis?.basis === "exact" && basis.since ? new Date(basis.since) : null;
     const setupWindow = since && since > window.start ? { ...window, start: since } : window;
-    const setup = await setupFor(
+    const read = await setupFor(
       projectId,
       setupWindow,
       deps,
       result.linking,
       basis?.blocked === "mixed_runs",
     );
+    const setup = read?.setup ?? null;
+    const profile = read?.profile ?? null;
     // Each run's task first: the self-corrections read it from the runs, and the jobs this
     // run queues (names, the tool reading) read every run's task.
     const placement = await writePlacementFor(projectId, window, result.placement, deps);
@@ -415,6 +425,7 @@ export async function computeProjectTraceSignals(
         ...result.summary,
         ...(windowShrunk ? { windowShrunk } : {}),
         ...(setup ? { setup } : {}),
+        ...(profile ? { profile } : {}),
         ...(partial ? { unbuiltAtStart } : {}),
         ...(earlyReading ? { earlyReading } : {}),
         ...(corrections ? { selfCorrections: corrections.stored } : {}),
@@ -599,9 +610,14 @@ async function setupFor(
   deps: Pick<ComputeJobDeps, "loadSetupCounts">,
   linking?: SetupLinking,
   mixedRuns = false,
-): Promise<StoredSetup | null> {
+): Promise<{ setup: StoredSetup; profile: StoredProfile | null } | null> {
   try {
-    return buildSetupFacts(await deps.loadSetupCounts(projectId, window), linking, { mixedRuns });
+    const counts = await deps.loadSetupCounts(projectId, window);
+    // What the project is (RTL-410), read from the same counts; stored whatever the flag.
+    return {
+      setup: buildSetupFacts(counts, linking, { mixedRuns }),
+      profile: storedProfileOf(counts),
+    };
   } catch (err) {
     logger.error({ err, project_id: projectId }, "setup facts unreadable for trace signals");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_setup_facts" });

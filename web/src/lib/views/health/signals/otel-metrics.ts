@@ -55,7 +55,7 @@ function readOtelTile(key: HealthTile["key"], bucket: DayBucket): TileReading {
         value: o.turns > 0 ? o.completed / o.turns : null,
         interval: wilson(o.completed, o.turns),
         n: o.turns,
-        sub: `${fmt(o.completed)} of ${fmt(o.turns)} runs ended without a failed call.`,
+        sub: `${fmt(o.completed)} of ${fmt(o.turns)} runs ended without a failure.`,
       };
     case "failed_calls":
       return {

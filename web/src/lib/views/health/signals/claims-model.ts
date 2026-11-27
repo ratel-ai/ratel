@@ -19,6 +19,7 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
+import { HOST_COPY } from "@/lib/views/health/signals/claims-host";
 import {
   type Ctx,
   count,
@@ -332,6 +333,7 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
     fix: "Write a skill that covers both asks.",
   }),
   ...OTEL_COPY,
+  ...HOST_COPY,
   ...WORKFLOW_COPY,
   ...SELF_CORRECTION_COPY,
 };

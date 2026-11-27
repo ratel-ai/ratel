@@ -39,7 +39,8 @@ const MEANING: Readonly<Record<HealthTileKey, string>> = {
   detours: "Turns where the agent searched again before running a tool.",
   junk: "Listed tools that could not have answered the ask.",
   wasted_calls: "Repeats and retries of the same tool, per 100 turns.",
-  completed: "Runs that ended without a failed call.",
+  completed:
+    "Runs that ended without a failed call and did not fail on their own (root span error or ratel.run.outcome).",
   failed_calls: "Tool calls that failed.",
   round_trips: "Calls to the model a run makes.",
   cost_per_run: "What a run costs in model calls, at the model's price.",

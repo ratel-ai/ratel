@@ -102,6 +102,12 @@ export interface AnalysisContext {
    * trace. Absent: every run, and the workflows decide their own basis.
    */
   runBasis?: RunBasis;
+  /**
+   * The run-level signals (`detect-host.ts`, RTL-410) are read: the
+   * `projectProfiles` flag for the project. Absent or false, they are not
+   * measured and their open signals are kept.
+   */
+  hostSignals?: boolean;
 }
 
 /** The ingest lanes a signal's evidence came from. */

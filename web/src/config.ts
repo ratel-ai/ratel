@@ -79,6 +79,7 @@ const FLAG_ENV = {
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   focusedConsole: "FF_FOCUSED_CONSOLE",
   customMonitoring: "FF_CUSTOM_MONITORING",
+  projectProfiles: "FF_PROJECT_PROFILES",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -114,6 +115,11 @@ const SHARE_FLOORS: ReadonlySet<string> = new Set([
   "workflow_failing.minFailureLow",
   "workflow_fixed_chain.minOrderStability",
   "self_correcting.minLow",
+  "release_failing.minLow",
+  "caller_misuse.minLow",
+  "tool_mostly_failing.minLow",
+  "gave_up_after_failure.minLow",
+  "telemetry_gap.minShare",
 ]);
 
 const CONFIG_SCHEMA = schema({
