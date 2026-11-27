@@ -432,6 +432,38 @@ export const detailBindings: DetailBinding[] = [
       ],
     },
   },
+  {
+    tool: "get_project_profile",
+    config: {
+      root: "",
+      title: "summary",
+      href: "href",
+      fields: [
+        { key: "watchLabel", label: "Who we watch" },
+        { key: "contentLabel", label: "What content exists" },
+        {
+          key: "source",
+          label: "Source",
+          format: "badge",
+          labels: { detected: "Detected", set: "Set", default: "Not read yet" },
+          tones: { detected: "neutral", set: "info", default: "neutral" },
+        },
+      ],
+      sections: [
+        {
+          title: "Axes",
+          kind: "table",
+          key: "rows",
+          columns: [
+            { key: "axis", label: "Axis" },
+            { key: "value", label: "Read as" },
+            { key: "detected", label: "Detected" },
+            { key: "meaning", label: "Means", hiddenBelow: "md" },
+          ],
+        },
+      ],
+    },
+  },
 ];
 
 const view: ViewBindings<DetailBinding> = {

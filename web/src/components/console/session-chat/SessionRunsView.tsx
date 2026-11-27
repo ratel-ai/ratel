@@ -125,7 +125,9 @@ function CallAxis({ run }: { run: SessionRun }) {
             className="flex items-center gap-2 text-ui tabular-nums"
             data-session-run-call={call.failed ? "failed" : "ok"}
           >
-            <span className="w-16 shrink-0 text-fg-subtle">+{duration(call.startOffsetMs)}</span>
+            <span className="w-24 shrink-0 whitespace-nowrap text-fg-subtle tabular-nums">
+              +{duration(call.startOffsetMs)}
+            </span>
             <span className={cn("truncate font-mono", call.failed ? "text-danger" : "text-fg")}>
               {call.tool}
             </span>

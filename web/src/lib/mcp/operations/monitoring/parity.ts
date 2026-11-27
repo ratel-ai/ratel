@@ -18,12 +18,14 @@ export const ACTION_FILES = {
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
+  profiles: ["lib/readings/trace-signals/profile-actions.ts"],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
     "app/(console)/project/[projectId]/dashboards/*actions.ts",
     "app/(console)/project/[projectId]/overview-actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
+    "app/(console)/project/[projectId]/settings/profile-actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
   ],
@@ -60,9 +62,13 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/install.ts#finishInstall": CONSENT,
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
+  "lib/readings/trace-signals/profile-actions.ts#changeProjectProfile": "set_project_profile",
+  "lib/readings/trace-signals/profile-actions.ts#parseProfileOverride": "set_project_profile",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
+  "app/(console)/project/[projectId]/settings/profile-actions.ts#saveProjectProfileAction":
+    "set_project_profile",
   "app/(console)/project/[projectId]/scorers/actions.ts#changeScorerAction": "change_scorer",
   "app/(console)/project/[projectId]/scorers/actions.ts#testScorerAction": "test_scorer",
   "app/(console)/project/[projectId]/scorers/actions.ts#countScorerTracesAction": "test_scorer",

@@ -1104,7 +1104,12 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const tracker = new TruncationTracker();
         const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [page, card, content] = await Promise.all([
-          deps.loadSelfCorrectionsPage({ projectId: ctx.projectId, windowDays, filters, profile }),
+          deps.loadSelfCorrectionsPage({
+            projectId: ctx.projectId,
+            windowDays,
+            filters,
+            ...(profile ? { profile } : {}),
+          }),
           deps.loadSelfCorrectionsCard(ctx.projectId, windowDays, profile),
           mayReadContent(ctx, deps),
         ]);

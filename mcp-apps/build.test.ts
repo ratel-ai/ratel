@@ -169,7 +169,7 @@ test("the server loads the built views and links the generic views' tools", () =
     "list_dashboards",
   ])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");
-  for (const tool of ["get_scorer", "get_alert"])
+  for (const tool of ["get_scorer", "get_alert", "get_project_profile"])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/detail");
   for (const tool of ["get_session", "get_run_summary", "get_trace_conversation"])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/replay");

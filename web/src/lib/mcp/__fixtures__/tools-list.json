@@ -4518,6 +4518,33 @@
     }
   },
   {
+    "name": "get_project_profile",
+    "title": "Get the project kind",
+    "description": "What the project is read as: who we watch (a chat agent, an agent host whose callers are someone else's agents, a tool server, a search gateway or a pipeline) and what content exists (words sent, turned off, none by design, partial), as detected from its traces and as set over the detection. Agent health, Traces and Session replay follow it. set_project_profile changes it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Get the project kind",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
     "name": "create_skill",
     "title": "Create skill",
     "description": "Add a skill to the project catalog. Subject to the organization's skills-per-project plan limit. Creates as a draft unless status is set to published.",
@@ -6775,6 +6802,70 @@
     },
     "annotations": {
       "title": "Change the location attributes",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "set_project_profile",
+    "title": "Set the project kind",
+    "description": "Set what the project is read as over its detection (organization admins only): who we watch and what content exists. Pass null (or leave out) an axis to follow the detection; both null clears the setting. Read it with get_project_profile.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "watch": {
+          "description": "Who we watch; null follows the detection.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "conversational",
+                "agent_host",
+                "tool_server",
+                "search_gateway",
+                "pipeline"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "content": {
+          "description": "What content exists; null follows the detection.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "text",
+                "structure_only",
+                "none_by_design",
+                "partial"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "Set the project kind",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false

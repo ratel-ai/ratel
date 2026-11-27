@@ -310,7 +310,7 @@ export function renderContentOffOtlp(opts: ShapeOptions & { conversations?: numb
   const days = opts.days ?? 14;
   const start = opts.anchorMs - days * DAY_MS;
   const runs: Run[] = [];
-  const conversations = opts.conversations ?? 110;
+  const conversations = opts.conversations ?? 260;
   for (let c = 0; c < conversations; c += 1) {
     const conversationId = `support-${hexOf(`chat:conv:${c}`, 10)}`;
     const user = `customer-${(c % 23) + 1}`;

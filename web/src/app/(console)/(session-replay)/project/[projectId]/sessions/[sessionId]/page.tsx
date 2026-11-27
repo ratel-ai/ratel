@@ -116,6 +116,7 @@ export default async function SessionReplayPage({
           compareHref: `${runsListPath(`${projectHref}/traces`)}?compare=${encodeURIComponent(traceId)}`,
           tab: firstParam(query.tab),
           spanId: firstParam(query.span) ?? null,
+          profile: await projectProfileFor(project.id, organization.id),
         })
       : null;
     return (
