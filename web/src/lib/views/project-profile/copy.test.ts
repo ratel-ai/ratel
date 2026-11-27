@@ -68,5 +68,5 @@ test("the detected line says what was detected and what was set over it, without
     set,
     "Set to Tool server · No words here by design. Detected as Agent host · No words here by design.",
   );
-  assert.doesNotMatch(set, /—/);
+  assert.equal(set.includes(String.fromCharCode(0x2014)), false, "no em dash");
 });

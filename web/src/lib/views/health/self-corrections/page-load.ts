@@ -1,4 +1,5 @@
 import { type BoundReadDb, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { FIX_PATTERNS, type FixPattern } from "@/lib/readings/trace-signals/self-corrections/kinds";
 import { loadTopicNames } from "@/lib/readings/trace-signals/self-corrections/run-queries";
@@ -50,6 +51,8 @@ export interface SelfCorrectionsPageRequest {
   windowDays: WindowDays;
   filters?: SelfCorrectionFilters;
   now?: Date;
+  /** What the project is (RTL-410); absent or null with the `projectProfiles` flag off. */
+  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
 }
 
 const metricText = (metrics: Readonly<Record<string, unknown>>, key: string): string | null => {
@@ -131,7 +134,14 @@ export async function readSelfCorrectionsPage(
   const topics = await loadTopicNames(projectId, db);
   const names: CorrectionNames = { tools, tasks: tasksOf(run?.summary, tools, labels), topics };
   if (!run) {
-    return buildSelfCorrectionsPage({ projectId, windowDays, filters, names, reads: emptyReads() });
+    return buildSelfCorrectionsPage({
+      projectId,
+      windowDays,
+      filters,
+      names,
+      reads: emptyReads(),
+      profile: request.profile ?? null,
+    });
   }
   const now = request.now ?? new Date();
   const end = run.windowEnd.getTime() < now.getTime() ? run.windowEnd : now;
@@ -186,7 +196,14 @@ export async function readSelfCorrectionsPage(
     issues,
     sentiment,
   };
-  return buildSelfCorrectionsPage({ projectId, windowDays, filters, names, reads });
+  return buildSelfCorrectionsPage({
+    projectId,
+    windowDays,
+    filters,
+    names,
+    reads,
+    profile: request.profile ?? null,
+  });
 }
 
 function emptyReads(): CorrectionReads {

@@ -10,6 +10,7 @@ import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { windowPhrase } from "@/lib/readings/trace-signals/view";
 import type { SelfCorrectionsCardModel } from "@/lib/views/health/self-corrections/card";
+import { NOT_MEASURED_WORDS } from "@/lib/views/project-profile/copy";
 
 /**
  * Self-corrections on the Summary, as its own row: the headline only, the
@@ -113,12 +114,20 @@ export function stats(model: SelfCorrectionsCardModel): StatProps[] {
     },
     {
       label: "Top phrase",
-      value: topPhrase ? <span className="text-base font-medium">“{topPhrase.phrase}”</span> : "–",
+      value: topPhrase ? (
+        <span className="text-base font-medium">“{topPhrase.phrase}”</span>
+      ) : model.phrasesNotMeasured ? (
+        "Not measured"
+      ) : (
+        "–"
+      ),
       hint: topPhrase
         ? times(topPhrase.events)
-        : model.phrasesCaptured
-          ? "Said nothing to take back"
-          : "Needs content capture",
+        : model.phrasesNotMeasured
+          ? NOT_MEASURED_WORDS
+          : model.phrasesCaptured
+            ? "Said nothing to take back"
+            : "Needs content capture",
     },
   ];
 }

@@ -20,6 +20,7 @@ import { NounTitle } from "@/components/console/health/v2/NounTitle";
 import { setupPeek } from "@/components/console/health/v2/setup-peek";
 import type { SetupKey } from "@/lib/readings/trace-signals/setup-facts";
 import { turnTracesHref, type UnservedAskView } from "@/lib/readings/trace-signals/view";
+import { NOT_MEASURED_WORDS } from "@/lib/views/project-profile/copy";
 
 /**
  * Requests no task or tool handles: each may need a new tool. One compact
@@ -51,6 +52,7 @@ export function UnservedSection({
   asksFrom,
   asksSetupKey,
   contentNotCaptured = false,
+  notMeasured = false,
 }: {
   projectId: string;
   asks: readonly UnservedAskView[];
@@ -60,8 +62,21 @@ export function UnservedSection({
   asksSetupKey: SetupKey | null;
   /** The runs came without message content (tool calls inferred from span shape): say so when no ask arrived. */
   contentNotCaptured?: boolean;
+  /** The project sends no words by what it is (RTL-410): asks are not measured, never "none". */
+  notMeasured?: boolean;
 }) {
   const [all, setAll] = useState(false);
+  if (notMeasured && asks.length === 0)
+    return (
+      <Section title={<NounTitle icon={MessageSquareX}>{UNSERVED_TITLE}</NounTitle>}>
+        <div className="rounded-lg border border-line" data-unserved="not_measured">
+          <EmptyState
+            title={NOT_MEASURED_WORDS}
+            description="Asks are read from what people wrote. This project's runs carry no words, by what it is, so asks no task or tool handles cannot be read here."
+          />
+        </div>
+      </Section>
+    );
   if (asks.length === 0 && !asksSetupKey) return null;
   const runs = asks.reduce((sum, ask) => sum + ask.runs, 0);
   return (

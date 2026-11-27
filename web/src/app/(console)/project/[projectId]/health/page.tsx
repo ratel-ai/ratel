@@ -30,6 +30,7 @@ import {
 } from "@/lib/readings/trace-signals/inferred-tools-query";
 import { type PartialReading, partialReading } from "@/lib/readings/trace-signals/partial-reading";
 import { loadPartialFacts } from "@/lib/readings/trace-signals/partial-reading-query";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { toolRunInsightsEnabled } from "@/lib/readings/trace-signals/tool-run-insights";
 import {
   applyPlanLimits,
@@ -86,6 +87,8 @@ export default async function AgentHealthPage({
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
   const focused = await focusedConsoleEnabled(organization);
+  // What the project is (RTL-410); null with the `projectProfiles` flag off, and the page reads as before.
+  const profile = await projectProfileFor(project.id, organization.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
   const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))
     ? LOW_CONFIDENCE_FLOOR
@@ -98,7 +101,7 @@ export default async function AgentHealthPage({
       // Example turns are not read with the page: an issue reads its own when opened.
       load: () =>
         loadHealthPageModel(
-          { projectId: project.id, windowDays, lowConfidenceFloor },
+          { projectId: project.id, windowDays, lowConfidenceFloor, profile },
           process.env.NODE_ENV,
           {
             getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
@@ -126,7 +129,7 @@ export default async function AgentHealthPage({
           operation: "agent_health_self_corrections_card",
           distinctId,
           fallback: unavailableSelfCorrectionsCard(project.id, windowDays),
-          load: () => loadSelfCorrectionsCard(project.id, windowDays),
+          load: () => loadSelfCorrectionsCard(project.id, windowDays, undefined, profile),
         }),
   ]);
   // The example allowance, kept for when an issue is opened (the model carries none).

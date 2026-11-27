@@ -12,6 +12,7 @@ import { InferredToolsCallout } from "@/components/console/health/v2/InferredToo
 import { IssuesSection } from "@/components/console/health/v2/IssuesSection";
 import { OpenImportButtonV2 } from "@/components/console/health/v2/OpenImportButtonV2";
 import { PartialReading } from "@/components/console/health/v2/PartialReading";
+import { ProfileNote } from "@/components/console/health/v2/ProfileNote";
 import { Readings } from "@/components/console/health/v2/Readings";
 import { readingViews } from "@/components/console/health/v2/reading-views";
 import { SelfCorrectionsRow } from "@/components/console/health/v2/SelfCorrectionsRow";
@@ -39,6 +40,7 @@ import type {
 import type { ImportSummary } from "@/lib/contracts/imported-runs";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import type { PartialReading as PartialReadingModel } from "@/lib/readings/trace-signals/partial-reading";
+import { contentWasTurnedOff } from "@/lib/readings/trace-signals/project-profile";
 import {
   type HealthPageModel,
   runWindowLabel,
@@ -52,6 +54,7 @@ import { type HealthPageState, stateReadiness } from "@/lib/views/health/page-st
 import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { SelfCorrectionsCardModel } from "@/lib/views/health/self-corrections/card";
 import { chainFolding } from "@/lib/views/health/workflows-view";
+import { wordsNotMeasured } from "@/lib/views/project-profile/copy";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 
 /**
@@ -287,7 +290,10 @@ function Ready({
   // Inferred tool calls come without content: the asks say why they are empty, even with no task mined yet.
   const asksShowSetup =
     inferredTools || (!!workflows && workflows.items.length > 0 && asksMissing(model.setup));
-  const asksSetupKey = asksShowSetup ? asksLaneKey : null;
+  // A project without words by what it is (RTL-410) is not asked to send them: its asks are not measured.
+  const asksNotMeasured =
+    wordsNotMeasured(model.profile ?? null) && !contentWasTurnedOff(model.profile!);
+  const asksSetupKey = asksShowSetup && !asksNotMeasured ? asksLaneKey : null;
   return (
     <>
       <LeadingCallouts
@@ -340,6 +346,7 @@ function Ready({
               asksFrom={workflows.asksFrom}
               asksSetupKey={asksSetupKey}
               contentNotCaptured={inferredTools}
+              notMeasured={asksNotMeasured}
             />
           ) : null}
         </>
@@ -423,6 +430,7 @@ export function TrailingCallouts({
     : { unlocks: model.captureUnlocks, captureLevel: model.captureLevel, mode: model.sourceMode };
   return (
     <>
+      <ProfileNote projectId={projectId} profile={model.profile} />
       {/* With the score leading, its ring and the issues say "still calculating" without a paragraph. */}
       {model.earlyReading && !score ? (
         <EarlyReadingNotice

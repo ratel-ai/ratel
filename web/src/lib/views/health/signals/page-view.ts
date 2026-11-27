@@ -6,8 +6,9 @@ import {
   type StoredHealthScore,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
-import { parseStoredSetup } from "@/lib/readings/trace-signals/setup-facts";
+import { parseStoredSetup, setupFactsFor } from "@/lib/readings/trace-signals/setup-facts";
 import type { RunSummary } from "@/lib/readings/trace-signals/signals/analyze";
 import { flowView } from "@/lib/readings/trace-signals/signals/flow-model";
 import {
@@ -177,6 +178,8 @@ export interface PageInputs {
   lowConfidenceFloor?: number;
   /** Earlier readings' stored Health scores, newest first (`listEarlierHealthScores`). */
   scoreHistory?: readonly unknown[];
+  /** What the project is (RTL-410); absent with the `projectProfiles` flag off. */
+  profile?: ResolvedProfile | null;
 }
 
 function toSignalView(
@@ -332,7 +335,12 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
       insights: inputs.insights,
     }),
     // Written by every run since the setup card; older summaries read as null.
-    setup: parseStoredSetup((summary as RunSummary & { setup?: unknown }).setup),
+    // The facts this kind of project is asked for (RTL-410); without a profile, exactly as before.
+    setup: setupFactsFor(
+      parseStoredSetup((summary as RunSummary & { setup?: unknown }).setup),
+      inputs.profile ?? null,
+    ),
+    ...(inputs.profile ? { profile: inputs.profile } : {}),
     ...(typeof summary.unbuiltAtStart === "number" && summary.unbuiltAtStart > 0
       ? { unbuiltAtReading: summary.unbuiltAtStart }
       : {}),
