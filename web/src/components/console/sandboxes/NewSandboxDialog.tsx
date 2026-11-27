@@ -22,6 +22,12 @@ const FRAMEWORKS = [
     href: `${ADAPTERS}/ts-vercel-ai-sdk#ratel-sandboxes-sandboxtools-ratel-aivercel-ai-sdkserve`,
   },
   {
+    name: "Mastra",
+    href: `${ADAPTERS}/ts-mastra#ratel-sandboxes-sandboxtools-ratel-aimastraserve`,
+  },
+  { name: "OpenAI Agents", href: `${ADAPTERS}/ts-openai-agents` },
+  { name: "LangGraph", href: `${ADAPTERS}/ts-langgraph` },
+  {
     name: "Node.js",
     href: "https://github.com/ratel-ai/ratel-sdk/tree/main/src/sdk/ts#serve-an-agent-image-ratel-aisdkserve",
   },

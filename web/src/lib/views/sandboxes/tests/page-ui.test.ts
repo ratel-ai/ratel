@@ -236,6 +236,9 @@ test("the New sandbox dialog starts with ratel init and points to the adapter of
   for (const href of [
     "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-eve",
     "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-vercel-ai-sdk#ratel-sandboxes-sandboxtools-ratel-aivercel-ai-sdkserve",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-mastra#ratel-sandboxes-sandboxtools-ratel-aimastraserve",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-openai-agents",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-langgraph",
     "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters",
   ]) {
     assert.ok(page.includes(`href="${href}"`), href);
