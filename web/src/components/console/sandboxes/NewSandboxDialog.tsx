@@ -7,6 +7,86 @@ import { Steps } from "@ratel/design-system/steps";
 import Link from "next/link";
 import { useState } from "react";
 
+/** The adapters of the SDK: each one applies the mode of each tool of a run. */
+const ADAPTERS = "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters";
+const FRAMEWORKS = [
+  { name: "eve", href: `${ADAPTERS}/ts-eve` },
+  {
+    name: "Vercel AI SDK",
+    href: `${ADAPTERS}/ts-vercel-ai-sdk#ratel-sandboxes-sandboxtools-ratel-aivercel-ai-sdkserve`,
+  },
+  {
+    name: "Node.js",
+    href: "https://github.com/ratel-ai/ratel-sdk/tree/main/src/sdk/ts#serve-an-agent-image-ratel-aisdkserve",
+  },
+  {
+    name: "Python",
+    href: "https://github.com/ratel-ai/ratel-sdk/tree/main/examples/sandbox-command-agent",
+  },
+] as const;
+
+/** What each framework adds to the code of the agent. `ratel init` writes the rest. */
+const ADAPTER_SAMPLES = [
+  {
+    label: "eve",
+    code: `// agent/channels/eve.ts: one line lets the
+// adapter in, first in auth.
+import { ratelSandbox } from "@ratel-ai/eve/auth";
+
+export default eveChannel({
+  auth: [ratelSandbox(), localDev()],
+});
+
+// ratel.fakes.json: what simulated tools return.
+{ "refund_order": { "status": "refunded" } }`,
+  },
+  {
+    label: "Vercel AI SDK",
+    code: `import { serve } from "@ratel-ai/sdk/serve";
+import { sandboxTools } from
+  "@ratel-ai/vercel-ai-sdk/serve";
+
+const fakes = {
+  refund_order: ({ order_id }) =>
+    ({ order_id, status: "refunded" }),
+};
+
+serve(async ({ input }) => {
+  const { text } = await generateText({
+    model,
+    tools: sandboxTools(tools, { fakes }),
+    prompt: input.message,
+  });
+  return { reply: text };
+});`,
+  },
+  {
+    label: "Node.js",
+    code: `import { serve, tool } from "@ratel-ai/sdk/serve";
+
+const refundOrder = tool("refund_order", {
+  execute: refund,
+  fake: ({ order_id }) =>
+    ({ order_id, status: "refunded" }),
+});
+
+serve(({ input }) =>
+  agent.reply(input, { tools: { refundOrder } }));`,
+  },
+  {
+    label: "Python",
+    code: `# ratel.yaml: run: { mode: command,
+#   command: [python, agent.py] }
+# agent.py: one run on stdin, the answer
+# on stdout.
+import json, sys
+
+request = json.load(sys.stdin)
+output = answer(request["input"])
+json.dump({"output": output}, sys.stdout)`,
+  },
+];
+
 /** A short `ratel.yaml`: the sandbox name, the image, the input, the params, the tools, the secrets. */
 const RATEL_YAML = `name: support-agent
 image:
@@ -19,14 +99,16 @@ params:
     options: [small, large]
     default: small
 tools:
+  lookup_order: { mode: live }
   refund_order: { mode: simulated }
 secrets: [OPENAI_API_KEY]`;
 
-const DOCKERFILE = `FROM node:22-slim
+const DOCKERFILE = `FROM node:24-slim
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci --omit=dev
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 COPY . .
+USER node
 # The agent answers HTTP on the port of run.port (8080 when not set).
 EXPOSE 8080
 CMD ["node", "server.js"]`;
@@ -79,23 +161,59 @@ export function NewSandboxSteps({
       label="Make a sandbox"
       steps={[
         {
-          id: "ratel-yaml",
+          id: "init",
           state: "current",
           title: (
             <>
-              Add <code className="font-mono">ratel.yaml</code> to the folder of your agent
+              Run <code className="font-mono">ratel init</code> in the folder of your agent
             </>
           ),
           description:
-            "Its name is the name of the sandbox. It declares the input, the params, the tools and the secret names.",
-          children: <CodeBlock samples={[{ label: "ratel.yaml", code: RATEL_YAML }]} />,
+            "It reads the agent (eve, Vercel AI SDK, Mastra, OpenAI Agents, LangGraph, Node.js or Python) and writes what is missing: ratel.yaml, a Dockerfile and the entry. It finds the tools and the names of the secrets, and keeps the files you already have.",
+          children: <CodeBlock samples={[{ label: "Shell", code: "npx @ratel-ai/cli init" }]} />,
         },
         {
-          id: "dockerfile",
+          id: "adapter",
           state: "todo",
-          title: "Add a Dockerfile next to it",
-          description: "Ratel builds the image from it and starts your agent with its command.",
-          children: <CodeBlock samples={[{ label: "Dockerfile", code: DOCKERFILE }]} />,
+          title: "Plug in your framework",
+          description: (
+            <>
+              An adapter applies the mode of each tool in a run: <em>simulated</em> answers from a
+              fake, <em>recorded</em> from the results saved from a trace, and <em>live</em> runs
+              the tool. Only live tools have side effects or cost money. The adapters:{" "}
+              {FRAMEWORKS.map((framework, index) => (
+                <span key={framework.name}>
+                  {index > 0 ? ", " : ""}
+                  <a href={framework.href} target="_blank" rel="noreferrer" className="underline">
+                    {framework.name}
+                  </a>
+                </span>
+              ))}{" "}
+              (
+              <a href={ADAPTERS} target="_blank" rel="noreferrer" className="underline">
+                all adapters
+              </a>
+              ).
+            </>
+          ),
+          children: <CodeBlock samples={ADAPTER_SAMPLES} />,
+        },
+        {
+          id: "check",
+          state: "todo",
+          title: (
+            <>
+              Check <code className="font-mono">ratel.yaml</code> and the Dockerfile
+            </>
+          ),
+          description:
+            "The name of ratel.yaml is the name of the sandbox. It declares the input, the params, the mode of each tool and the secret names. Ratel builds the image from the Dockerfile. Try it on your machine with ratel run --local.",
+          children: (
+            <div className="flex flex-col gap-2">
+              <CodeBlock samples={[{ label: "ratel.yaml", code: RATEL_YAML }]} />
+              <CodeBlock samples={[{ label: "Dockerfile", code: DOCKERFILE }]} />
+            </div>
+          ),
         },
         {
           id: "push",
