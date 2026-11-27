@@ -223,6 +223,28 @@ test("the New sandbox dialog explains ratel.yaml, the Dockerfile and ratel push 
   assert.doesNotMatch(page, /<form|method="post"/i, "it creates nothing");
 });
 
+test("the New sandbox dialog starts with ratel init and points to the adapter of each framework", () => {
+  const page = steps();
+  const text = visibleText(page);
+  assert.match(text, /npx @ratel-ai\/cli init/);
+  assert.ok(text.indexOf("ratel init") < text.indexOf("ratel push"), "init comes first");
+  // The first framework sample is the one the page renders: eve's one auth line.
+  assert.match(text, /ratelSandbox\(\)/);
+  for (const framework of ["eve", "Vercel AI SDK", "Node.js", "Python"]) {
+    assert.ok(text.includes(framework), framework);
+  }
+  for (const href of [
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-eve",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-vercel-ai-sdk#ratel-sandboxes-sandboxtools-ratel-aivercel-ai-sdkserve",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters",
+  ]) {
+    assert.ok(page.includes(`href="${href}"`), href);
+  }
+  // Each adapter link opens outside the console.
+  assert.match(page, /target="_blank" rel="noreferrer"/);
+  for (const mode of ["simulated", "recorded", "live"]) assert.ok(text.includes(mode), mode);
+});
+
 test("a sandbox page has the sections Playground, Versions, Secrets and Configuration, each at its address", () => {
   const page = html();
   const root = `/project/${PROJECT_ID}/sandboxes/support-demo`;
