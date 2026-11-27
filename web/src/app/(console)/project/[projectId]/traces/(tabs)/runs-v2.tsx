@@ -43,6 +43,7 @@ import {
 } from "@/lib/synthesis/traces/view";
 import { exactly } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
+import { traceProfileFor } from "@/lib/views/traces/trace-profile";
 import { dashboardsEnabled } from "../../dashboards/context";
 
 const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
@@ -87,7 +88,7 @@ export async function RunsPageV2({
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);
 
-  const [page, facets, aggregate, experiments, explore] = await Promise.all([
+  const [page, facets, aggregate, experiments, explore, profile] = await Promise.all([
     withStatementTimeout((db) => listTraces(project.id, view.queryOptions, db), {
       operation: "trace_list",
     }),
@@ -145,6 +146,8 @@ export async function RunsPageV2({
         ),
     }),
     dashboardsEnabled(project.id),
+    // RTL-410: what the project is, for the Run panel; null with the flag off.
+    traceProfileFor(project.id),
   ]);
 
   // Separate reads under separate timeouts: a slow one costs only its own column.
@@ -212,6 +215,7 @@ export async function RunsPageV2({
   return (
     <RunsView
       projectId={project.id}
+      profile={profile}
       actions={
         <>
           {exact ? (

@@ -9,6 +9,7 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { featureEnabled } from "@/lib/platform/experimental-features";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {
   defaultTraceFilterFacetWindow,
@@ -28,6 +29,7 @@ import {
   sessionsEmptyKind,
 } from "@/lib/synthesis/traces-sessions/view";
 import { exploreTracesHref } from "@/lib/views/explore/links";
+import { askCopy, firstMessageFallback, readsAsRuns } from "@/lib/views/project-profile/copy";
 import { SessionListView } from "./SessionListView";
 
 /**
@@ -56,7 +58,7 @@ export async function SessionListPage({
   // `cloud-project-entities` flag.
   const filterOptions = { entities: true };
   const traces = traceFilterFromSearch(search, filterOptions);
-  const [page, filterFacets, explore] = await Promise.all([
+  const [page, filterFacets, explore, profile] = await Promise.all([
     loadSessionListPage(project.id, { filter, now, traces }),
     loadOrFallback({
       operation: "trace_filter_facets",
@@ -84,6 +86,8 @@ export async function SessionListPage({
       organizationId: organization.id,
       actor: user.externalId,
     }),
+    // RTL-410: null with the `projectProfiles` flag off, and the list reads as before.
+    projectProfileFor(project.id, organization.id),
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".
   let empty: SessionsEmptyKind | null = null;
@@ -115,6 +119,9 @@ export async function SessionListPage({
       hasApiKey={hasApiKey}
       filterFacets={filterFacets}
       entities={filterOptions.entities}
+      emptyMessage={firstMessageFallback(profile)}
+      askNote={askCopy(profile)}
+      asRuns={readsAsRuns(profile)}
     />
   );
 }

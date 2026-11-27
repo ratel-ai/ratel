@@ -390,6 +390,68 @@ test("an unknown session is not found", async () => {
   assert.equal(result.ok === false && result.error, "not_found");
 });
 
+test("get_session reads an agent host's conversation as its runs, with the profile (RTL-410)", async () => {
+  const profile = {
+    watch: "agent_host",
+    content: "none_by_design",
+    detected: { watch: "agent_host", content: "none_by_design" },
+    overridden: false,
+  } as const;
+  const runs = {
+    runs: [
+      {
+        index: 1,
+        traceId: "t1",
+        caller: "codex",
+        failed: true,
+        errorType: "validation",
+        outcome: "failed",
+        version: "3.8.0",
+        startedAt: "2026-11-04T10:00:00.000Z",
+        durationMs: 60_000,
+        calls: [
+          {
+            spanId: "s1",
+            tool: "plan_gate",
+            startOffsetMs: 18_000,
+            durationMs: 40,
+            failed: true,
+            errorType: "validation",
+          },
+        ],
+        toolMs: 40,
+        toolShare: 40 / 60_000,
+      },
+    ],
+    hiddenRuns: 0,
+    failedRuns: 1,
+    totalCalls: 1,
+  };
+  const { run } = harness({
+    loadSession: async () => null,
+    loadProfile: async () => profile,
+    loadSessionRuns: async () => runs,
+  });
+  const result = await run("get_session", { sessionId: "conv-1" });
+  const out = data<{
+    profile: typeof profile;
+    runs: { failedRuns: number; items: { caller: string }[] };
+  }>(result);
+  assert.equal(out.profile.watch, "agent_host");
+  assert.equal(out.runs.failedRuns, 1);
+  assert.equal(out.runs.items[0]!.caller, "codex");
+  assert.match((result as DispatchSuccess).hint ?? "", /Agent host/);
+  assert.doesNotMatch((result as DispatchSuccess).hint ?? "", /not captured/i);
+
+  // With the flag off (no profile), the session reads as before and says nothing of runs.
+  const off = harness({ loadProfile: async () => null, loadSessionRuns: async () => runs });
+  const plain = data<{ profile?: unknown; runs?: unknown }>(
+    await off.run("get_session", { sessionId: "sess-1" }),
+  );
+  assert.equal(plain.profile, undefined);
+  assert.equal(plain.runs, undefined);
+});
+
 test("get_session asks for text of the returned window only", async () => {
   const { run, calls } = harness({
     loadSession: async (_projectId, _sessionId, textWindow) => {

@@ -1,3 +1,4 @@
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { TraceContentView } from "@/lib/synthesis/traces/content-view";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import type { RunMetrics } from "@/lib/synthesis/traces/v2/run-metrics";
@@ -17,7 +18,7 @@ import type { TraceSession } from "@/lib/views/session-chat/trace-session";
  * names out of the component's specifier. The component keeps its own declaration, and the trace
  * page hands these props straight to it, so a drift between the two fails the typecheck.
  */
-export type TraceTab = "timeline" | "conversation" | "details" | "ranking";
+export type TraceTab = "timeline" | "conversation" | "run" | "details" | "ranking";
 
 /** A lifecycle record the Ranking tab lists, as `components/console/traces/TraceRanking.tsx` reads it. */
 export interface LifecycleRecord {
@@ -64,4 +65,10 @@ export interface TraceViewProps {
    * cannot reach the app's routes: the span pane keeps the stored spans, as when the read fails.
    */
   fetchRaw?: boolean;
+  /**
+   * What the project is (RTL-410): an agent host or a tool server reads as a
+   * Run timeline instead of a Conversation, and the copy says where the ask
+   * lives. Absent or null (the `projectProfiles` flag off): as before.
+   */
+  profile?: ResolvedProfile | null;
 }

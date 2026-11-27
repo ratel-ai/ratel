@@ -23,6 +23,7 @@
     "seed": "tsx scripts/seed.mts",
     "seed:quality": "tsx scripts/seed-site-copilot-quality.mts",
     "seed:task-loop": "tsx scripts/seed-task-loop.mts",
+    "seed:profiles": "tsx scripts/seed-profiles.mts",
     "bedrock:smoke": "ANTHROPIC_BACKEND=bedrock tsx scripts/bedrock-smoke.mts",
     "load-test:ingest": "tsx scripts/load-test-ingest-queue.mts",
     "otlp-raw:keys": "tsx scripts/otlp-raw-keys.ts",
