@@ -223,6 +223,22 @@ test("the New sandbox dialog explains ratel.yaml, the Dockerfile and ratel push 
   assert.doesNotMatch(page, /<form|method="post"/i, "it creates nothing");
 });
 
+test("the New sandbox dialog hands the setup to a coding agent with a prompt of this project", () => {
+  const page = steps();
+  const text = visibleText(page);
+  assert.match(text, /Copy this prompt for your agent/);
+  assert.ok(
+    text.indexOf("Copy this prompt for your agent") < text.indexOf("ratel init in the folder"),
+  );
+  // The prompt is the tested one, with the address of this server and the project.
+  assert.match(
+    text,
+    /Make the AI agent of this repository a sandbox of the Ratel project (&quot;|")Agent(&quot;|")/,
+  );
+  assert.match(text, /export RATEL_BASE_URL=https:\/\/ratel\.example\/api\/v1/);
+  assert.match(text, /npx @ratel-ai\/cli doctor/);
+});
+
 test("the New sandbox dialog starts with ratel init and points to the adapter of each framework", () => {
   const page = steps();
   const text = visibleText(page);
