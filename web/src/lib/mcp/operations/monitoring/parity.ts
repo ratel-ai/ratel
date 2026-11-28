@@ -15,15 +15,19 @@ export const ACTION_FILES = {
     "lib/views/dashboards/*actions.ts",
     "lib/views/dashboards/data.ts",
     "lib/views/dashboards/document.ts",
+    "lib/views/dashboards/templates/index.ts",
+    "lib/views/dashboards/templates/data.ts",
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
+  properties: ["lib/ingest/properties/actions.ts"],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
     "app/(console)/project/[projectId]/dashboards/*actions.ts",
     "app/(console)/project/[projectId]/overview-actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
+    "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
   ],
@@ -50,8 +54,15 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
   "lib/views/dashboards/data.ts#loadWidget": "query_monitoring",
   "lib/views/dashboards/data.ts#loadWidgets": "get_dashboard",
+  "lib/views/dashboards/data.ts#runGroupedQuery": "query_monitoring",
   "lib/views/dashboards/document.ts#exportDashboard": "get_dashboard",
   "lib/views/dashboards/document.ts#importDashboard": "import_dashboard",
+  "lib/views/dashboards/templates/index.ts#getTemplate": "list_dashboard_templates",
+  "lib/views/dashboards/templates/index.ts#templateDashboard": "import_dashboard",
+  "lib/views/dashboards/templates/data.ts#templateData": "list_dashboard_templates",
+  "lib/views/dashboards/templates/data.ts#templateCards": "list_dashboard_templates",
+  "lib/views/dashboards/templates/data.ts#loadTemplateFacts": "list_dashboard_templates",
+  "lib/views/dashboards/templates/data.ts#loadDataProbes": "list_dashboard_templates",
   "lib/views/slack/connection-actions.ts#readChannels": "list_slack_channels",
   "lib/views/slack/connection-actions.ts#disconnectSlack": "change_alert_destination",
   "lib/views/slack/app-actions.ts#changeSlackApp": CLIENT_SECRET,
@@ -60,9 +71,12 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/install.ts#finishInstall": CONSENT,
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
+  "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
+  "app/(console)/project/[projectId]/settings/property-actions.ts#changeTracePropertyAction":
+    "change_trace_property",
   "app/(console)/project/[projectId]/scorers/actions.ts#changeScorerAction": "change_scorer",
   "app/(console)/project/[projectId]/scorers/actions.ts#testScorerAction": "test_scorer",
   "app/(console)/project/[projectId]/scorers/actions.ts#countScorerTracesAction": "test_scorer",
@@ -75,6 +89,15 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "change_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#exportDashboardAction": "get_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#previewWidgetAction": "query_monitoring",
+  "app/(console)/project/[projectId]/dashboards/ask-actions.ts#draftWidgetsAction": "draft_widgets",
+  "app/(console)/project/[projectId]/dashboards/ask-actions.ts#askSuggestionsAction":
+    "suggest_prompts",
+  "app/(console)/project/[projectId]/dashboards/ask-actions.ts#buildDashboardAction": {
+    none: "an agent drafts the widgets and imports the dashboard in two calls, which it can check between",
+  },
+  "app/(console)/project/[projectId]/dashboards/ask-actions.ts#setAskOutcomeAction": {
+    none: "the outcome is what a person did with a draft in a dialog of the console",
+  },
   "app/(console)/project/[projectId]/settings/notifications/actions.ts#slackChannelsAction":
     "list_slack_channels",
   "app/(console)/project/[projectId]/settings/notifications/actions.ts#disconnectSlackAction":
@@ -122,6 +145,10 @@ export const CHANGES: Readonly<
       detach: "detach",
     },
   },
+  "lib/ingest/properties/actions.ts": {
+    operation: "change_trace_property",
+    actions: { index: "index", stop: "stop", erase: "erase" },
+  },
   "lib/views/alerts/actions.ts": {
     operation: "change_alert",
     actions: { create: "create", update: "update", set_enabled: "pause", delete: "delete" },
@@ -141,6 +168,7 @@ export const CHANGES: Readonly<
       create: "create",
       "create-starter": "create_starter",
       import: { operation: "import_dashboard" },
+      "create-template": { operation: "import_dashboard" },
       rename: "rename",
       delete: "delete",
       "save-defaults": "set_filters",

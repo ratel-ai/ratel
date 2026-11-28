@@ -4296,7 +4296,7 @@
           "maxLength": 36
         },
         "query": {
-          "description": "A query object. Example: {\"version\":1,\"kind\":\"metric\",\"measures\":[{\"measure\":\"latency\",\"aggregation\":\"p95\"}],\"dimensions\":[\"model\"]}. A step flow: {\"version\":1,\"kind\":\"step_flow\",\"node\":\"tool\",\"start\":\"intent\"}. A query of kind sql (RQL text) gives a table. It cannot be a panel, but it can be a widget of chart sql.",
+          "description": "A query object. Example: {\"version\":1,\"kind\":\"metric\",\"measures\":[{\"measure\":\"latency\",\"aggregation\":\"p95\"}],\"dimensions\":[\"model\"]}. A step flow: {\"version\":1,\"kind\":\"step_flow\",\"node\":\"tool\",\"start\":\"intent\"}; one small chart per task: add \"groupBy\":\"task\". A query of kind sql (RQL text) gives a table. It cannot be a panel, but it can be a widget of chart sql.",
           "type": "object",
           "propertyNames": {
             "type": "string"
@@ -4337,7 +4337,7 @@
                   "geography",
                   "sql"
                 ],
-                "description": "line, bar, number or table for a metric; else the query's kind."
+                "description": "line, bar, number or table for a metric or RQL (kind sql: its rows decide which ones draw); else the query's kind. A metric widget is kept as RQL: kind sql with its form."
               }
             },
             "required": [
@@ -4359,7 +4359,7 @@
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
         },
         "filters": {
-          "description": "On top of the query's own: environments, services, models, agents (lists).",
+          "description": "On top of the query's own: environments, services, models, agents (lists), and properties (indexed trace properties, by name: a list of values each).",
           "type": "object",
           "propertyNames": {
             "type": "string"
@@ -4384,7 +4384,7 @@
           "maximum": 50
         },
         "as": {
-          "description": "sql: for a lone metric query, give the RQL text of its numbers (the web app's Edit as SQL) instead of running it. A rate, a context metric and a group-by model, tool or agent have none yet: the refusal says why.",
+          "description": "sql: for a lone metric query, give the RQL text of its numbers instead of running it: the query of kind sql, with the form, that a metric widget keeps.",
           "type": "string",
           "enum": [
             "sql"
@@ -4508,6 +4508,33 @@
     },
     "annotations": {
       "title": "Get the location attributes",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "list_trace_properties",
+    "title": "List the trace properties",
+    "description": "The attribute keys a project's traces carry, each with its state (indexed: Ratel stores its value on every trace, for filters and group-bys; detected: only the key name is known) and its source (standard: indexed on every plan; user: the project's own key, indexed by a person). change_trace_property indexes, stops or erases one.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "List the trace properties",
       "readOnlyHint": true
     },
     "execution": {
@@ -6341,7 +6368,7 @@
                 "type": "string"
               },
               "additionalProperties": {},
-              "description": "A metric query object without dimensions: describe_monitoring_schema has its schema. Example: {\"version\":1,\"kind\":\"metric\",\"measures\":[{\"measure\":\"error_rate\",\"aggregation\":\"rate\"}]}. Or a query of kind sql: RQL text that gives one row with one number, such as {\"version\":1,\"kind\":\"sql\",\"rqlVersion\":1,\"text\":\"select count(*) from traces where has_error\"}. Its window is the rule's window."
+              "description": "A metric query object without dimensions: describe_monitoring_schema has its schema. Example: {\"version\":1,\"kind\":\"metric\",\"measures\":[{\"measure\":\"error_rate\",\"aggregation\":\"rate\"}]}. The rule keeps it as RQL: kind sql with the RQL text of the metric and the metric as its form. Or a query of kind sql: RQL text that gives one row with one number, such as {\"version\":1,\"kind\":\"sql\",\"rqlVersion\":1,\"text\":\"select count(*) from traces where has_error\"}. Every rule runs its RQL text over the rule's window, by when traces became known."
             },
             "operator": {
               "type": "string",
@@ -6498,7 +6525,7 @@
           "maxLength": 200
         },
         "filters": {
-          "description": "For set_filters: replaces them. {} removes them.",
+          "description": "For set_filters: replaces them. {} removes them. properties narrows every widget by indexed trace properties, by name.",
           "type": "object",
           "properties": {
             "environments": {
@@ -6535,6 +6562,23 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 2000
+              }
+            },
+            "properties": {
+              "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
               }
             }
           },
@@ -6593,7 +6637,7 @@
                 "geography",
                 "sql"
               ],
-              "description": "line, bar, number or table for a metric; else the query's kind."
+              "description": "line, bar, number or table for a metric or RQL (kind sql: its rows decide which ones draw); else the query's kind. A metric widget is kept as RQL: kind sql with its form."
             }
           },
           "additionalProperties": false
@@ -6691,7 +6735,7 @@
   {
     "name": "import_dashboard",
     "title": "Import a dashboard",
-    "description": "Make a dashboard, with all of its widgets, from one document: the JSON that get_dashboard returns, or one you write. A scorer is given by its name. A refusal names the widget that is wrong. describe_monitoring_schema has the document's schema.",
+    "description": "Make a dashboard, with all of its widgets, from one document (the JSON that get_dashboard returns, or one you write) or from a template of list_dashboard_templates. A scorer is given by its name. A refusal names the widget that is wrong. describe_monitoring_schema has the document's schema.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -6703,17 +6747,24 @@
           "maxLength": 36
         },
         "document": {
+          "description": "A dashboard document. Example: {\"type\":\"ratel.dashboard\",\"version\":1,\"name\":\"Board\",\"widgets\":[{\"chart\":\"number\",\"query\":{\"version\":1,\"kind\":\"metric\",\"measures\":[{\"measure\":\"trace_count\",\"aggregation\":\"count\"}]},\"layout\":{\"x\":0,\"y\":0,\"w\":6,\"h\":6}}]}. Pass document or template.",
           "type": "object",
           "propertyNames": {
             "type": "string"
           },
-          "additionalProperties": {},
-          "description": "A dashboard document. Example: {\"type\":\"ratel.dashboard\",\"version\":1,\"name\":\"Board\",\"widgets\":[{\"chart\":\"number\",\"query\":{\"version\":1,\"kind\":\"metric\",\"measures\":[{\"measure\":\"trace_count\",\"aggregation\":\"count\"}]},\"layout\":{\"x\":0,\"y\":0,\"w\":6,\"h\":6}}]}."
+          "additionalProperties": {}
+        },
+        "template": {
+          "description": "A template id from list_dashboard_templates, instead of a document.",
+          "type": "string",
+          "maxLength": 80
+        },
+        "property": {
+          "description": "For the template by-customer: the name of an indexed trace property.",
+          "type": "string",
+          "maxLength": 200
         }
-      },
-      "required": [
-        "document"
-      ]
+      }
     },
     "annotations": {
       "title": "Import a dashboard",
@@ -6775,6 +6826,57 @@
     },
     "annotations": {
       "title": "Change the location attributes",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "change_trace_property",
+    "title": "Change a trace property",
+    "description": "Index, stop or erase a trace property (organization admins only). index: new traces keep its value and stored ones are filled; a key of the project's own needs a paid plan (at most 20), a standard one is on every plan. stop: no new values (erase: true removes the stored ones too). erase: removes the stored values of a stopped one. List them with list_trace_properties.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "index",
+            "stop",
+            "erase"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The property, as list_trace_properties names it."
+        },
+        "erase": {
+          "description": "With stop: also erase the stored values.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "name"
+      ]
+    },
+    "annotations": {
+      "title": "Change a trace property",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false

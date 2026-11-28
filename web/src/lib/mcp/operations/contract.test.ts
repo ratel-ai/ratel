@@ -191,6 +191,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // The improvement loop (RC-43). run_eval mutates: the
   // eval gate (RC-46) records each simulation it runs.
   ["list_tasks", false],
+  ["list_trace_properties", false],
   ["get_task", false],
   ["list_insights", false],
   ["list_fixes", false],
@@ -214,6 +215,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_scorer", false],
   ["test_scorer", true],
   ["change_scorer", true],
+  ["change_trace_property", true],
   ["list_alerts", false],
   ["get_alert", false],
   ["change_alert", true],
@@ -225,6 +227,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // Custom monitoring: dashboards and the query tool (RTL-212).
   ["describe_monitoring_schema", false],
   ["query_monitoring", false],
+  ["list_dashboard_templates", false],
   ["list_dashboards", false],
   ["get_dashboard", false],
   ["change_dashboard", true],
@@ -232,6 +235,9 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // RQL over trace data (RTL-325), behind customMonitoring.
   ["describe_rql_schema", false],
   ["run_rql", false],
+  // Ask in words: drafts widgets and saves none, behind customMonitoring.
+  ["draft_widgets", false],
+  ["suggest_prompts", false],
   // Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. sandbox_run starts a VM run.
   ["sandbox_list", false],
   ["sandbox_get_version", false],

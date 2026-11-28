@@ -13,15 +13,23 @@ import {
   type ScorerPickerData,
   UNREAD_SCORERS,
 } from "@/lib/views/scorers/picker";
+import { loadTaskOptions } from "../scorers/tasks";
+import { loadFormCompletionUsage, loadFormProperties } from "./property-data";
 
-/** What the widget fields offer: the filter values of the range, and the scorer picker (null while scorers are off). */
+/**
+ * What the widget fields offer: the filter values of the range (with the project's tasks by name,
+ * RTL-397, while custom monitoring is on), the scorer picker (null while scorers are off), and the
+ * trace properties with their values, and what the RQL field orders its list by.
+ */
 export async function loadWidgetForm(
   projectId: string,
   range: { since: Date; until?: Date },
   features: MetricFeatures,
 ) {
   const distinctId = `project:${projectId}`;
-  const [facets, scorers] = await Promise.all([
+  // Not awaited: the page streams it to the RQL field, which keeps its start order until then.
+  const usage = loadFormCompletionUsage(projectId, features.customMonitoring);
+  const [facets, scorers, properties, tasks] = await Promise.all([
     loadOrFallback({
       operation: "dashboard_facets",
       distinctId,
@@ -41,6 +49,22 @@ export async function loadWidgetForm(
           load: () => loadScorerPicker(projectId),
         })
       : null,
+    loadFormProperties(projectId, range, features.customMonitoring),
+    features.customMonitoring
+      ? loadOrFallback({
+          operation: "dashboard_tasks",
+          distinctId,
+          fallback: [],
+          load: () => loadTaskOptions(projectId),
+        })
+      : [],
   ]);
-  return { facets, scorers };
+  const task = tasks.map(({ id, name }) => ({ value: id, label: name, count: 0 }));
+  return {
+    facets: task.length > 0 ? { ...facets, task } : facets,
+    scorers,
+    properties,
+    usage,
+    taskNames: Object.fromEntries(tasks.map(({ id, name }) => [id, name])),
+  };
 }

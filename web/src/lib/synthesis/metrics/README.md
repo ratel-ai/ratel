@@ -7,7 +7,7 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 | File | Holds |
 |---|---|
 | `catalog.ts` | the entries: what the contract allows of each measure, how it reads and where it comes from; pure, safe for the browser, so the forms are built from it |
-| `query.ts` | `runQuery(projectId, query, scope, db)`: a query object of any kind over a window, narrowed by the filter of what it is part of (a dashboard); and the metric kind |
+| `query.ts` | `runQuery(projectId, query, scope, db)`: a query object of any kind over a window, narrowed by the filter of what it is part of (a dashboard), after it refuses a trace property of the query or of the page that the project does not index (`property_not_indexed`, with the name and the fix); and the metric kind (a group-by of a trace property reads `s.properties ->> name`; user and session read `end_user_id` and `session_id`; task reads `traceTasks`, the trace's task runs, one group per task) |
 | `steps.ts` | `loadTraceSteps`: the newest matching traces with the tools, skills, agents, MCP servers and models they went through, in order, from `otel_spans` (a skill also from its `skill_invoke` event). At most 2,000 traces per run and 200 steps per trace; the result says how many matched |
 | `flow.ts` | the flow kind: the moves between tools, skills or agents, counted in traces by step |
 | `step-flow.ts` | the step flow kind: per step, forward from the start or back from the first visit of one node. The start is each trace's first agent, or the intent its first placed turn is in (`trace_turn_topics`); a trace without one is "No agent" or "No intent". Marks a node that fails (3 visits and 20%) or is slow (the p95 over 10 s and 5 times the median step) |
@@ -15,6 +15,8 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 | `funnel.ts` | the funnel kind, pure: how many steps a trace passed. `views/scorers/funnel` reads the traces and fills `metricSeams.funnel`, because it needs the check engine and the scorer results |
 | `clusters.ts` | the shape of the clusters kind's answer; `views/dashboards/clusters` fills `metricSeams.clusters` |
 | `query.ts` (kind `sql`) | `SqlResult`: the columns with their RQL types, the rows as arrays, `truncated`. `synthesis/rql/query` fills `metricSeams.sql` on import, and checks the RQL version |
+| `groups.ts` | a group-by of the flow, step flow, funnel and geography kinds (RTL-398): `topGroupValues` (one bounded query on the summaries: the values of the most traces in the window under the query's and the page's filters, a task by `traceTasks`, the traces without a value as one group, and how many values there are), `runGrouped` (each value's query, `GroupedResult` with the values left out; the small queries of one project take a place in a gate of the process, `GROUP_QUERIES_PER_PROJECT` = 2, whatever widget or tool asks, and a failed one is null) |
+| `group-query.ts` | `groupQuery`: the query of one value, one more clause (its value, `withoutProperties` or `without` for none) and no group-by; safe for the browser |
 | `geography.ts` | the geography kind: a measure by country, or by region of one country, from the codes on `otel_trace_summaries` |
 | `trace-fixture.ts` | test data: spans as ingest stores them, with their summaries |
 
