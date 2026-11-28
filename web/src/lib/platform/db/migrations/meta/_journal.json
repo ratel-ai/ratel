@@ -425,36 +425,106 @@
     {
       "idx": 60,
       "version": "7",
-      "when": 1795740457347,
-      "tag": "0060_sandboxes",
+      "when": 1795733815287,
+      "tag": "0060_rql_scores_project",
       "breakpoints": true
     },
     {
       "idx": 61,
       "version": "7",
-      "when": 1795740572474,
-      "tag": "0061_evals",
+      "when": 1795734550420,
+      "tag": "0061_task_judges_sample_cap",
       "breakpoints": true
     },
     {
       "idx": 62,
       "version": "7",
-      "when": 1795740635192,
-      "tag": "0062_eval_baselines",
+      "when": 1795742356011,
+      "tag": "0062_rql_metric_parity",
       "breakpoints": true
     },
     {
       "idx": 63,
       "version": "7",
-      "when": 1795740679960,
-      "tag": "0063_sandbox_instances",
+      "when": 1795752645635,
+      "tag": "0063_trace_properties",
       "breakpoints": true
     },
     {
       "idx": 64,
       "version": "7",
-      "when": 1795741092110,
-      "tag": "0064_sandbox_images",
+      "when": 1795757588037,
+      "tag": "0064_rql_properties",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795761746569,
+      "tag": "0065_rql_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795831308354,
+      "tag": "0066_ask_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795835184509,
+      "tag": "0067_ask_request_widgets",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795839236996,
+      "tag": "0068_ask_request_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795858448101,
+      "tag": "0069_dashboard_template_uses",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1795897835064,
+      "tag": "0070_sandboxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1795897950315,
+      "tag": "0071_evals",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795898014625,
+      "tag": "0072_eval_baselines",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795898061664,
+      "tag": "0073_sandbox_instances",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795898176660,
+      "tag": "0074_sandbox_images",
       "breakpoints": true
     }
   ]
