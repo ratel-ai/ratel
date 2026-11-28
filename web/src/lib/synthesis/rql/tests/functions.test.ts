@@ -74,7 +74,7 @@ test("time_bucket is date_bin with a canonical interval parameter", () => {
   assert.ok(result.ok);
   assert.equal(
     result.sql,
-    `select date_bin($3::interval, "started_at", timestamptz '2000-01-01 00:00:00+00') as "c1", count(*) as "c2" from "rql"."traces" where "started_at" >= $1::timestamptz and "started_at" < $2::timestamptz group by "c1" order by "c1" limit $4::bigint`,
+    `select date_bin($3::interval, "started_at", timestamptz '2000-01-03 00:00:00+00') as "c1", count(*) as "c2" from "rql"."traces" where "started_at" >= $1::timestamptz and "started_at" < $2::timestamptz group by "c1" order by "c1" limit $4::bigint`,
   );
   assert.deepEqual(result.params, [FROM, TO, "15 minutes", 100]);
   assert.deepEqual(result.columns[0], { name: "at", type: "timestamp" });
@@ -151,4 +151,19 @@ test("a function that is not RQL, or wrong arguments, are refused with a fix", (
     assert.equal(result.error.code, code, text);
     assert.match(result.error.fix, fix, text);
   }
+});
+
+test("tasks is a list of the trace and of the score: contains filters it, each groups it (RTL-397)", () => {
+  for (const table of ["traces", "scores"]) {
+    const filtered = compileRql(
+      `select each(tasks) as task, count(*) from ${table} where contains(tasks, 'checkout') group by task`,
+      { now: NOW },
+    );
+    assert.ok(filtered.ok, table);
+    assert.ok(filtered.sql.includes(`("tasks" @> array[`), table);
+    assert.ok(filtered.params.includes("checkout"), table);
+  }
+  const typed = compileRql("select tasks from traces", { now: NOW });
+  assert.ok(typed.ok);
+  assert.deepEqual(typed.columns, [{ name: "tasks", type: "text_list" }]);
 });
