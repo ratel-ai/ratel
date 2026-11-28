@@ -1,5 +1,5 @@
 {
-  "id": "893b0691-36c4-44dc-8b0d-3c67dffbd879",
+  "id": "06dc9423-c008-4969-83a4-415c6d3fc805",
   "prevId": "9e7ec671-60b7-4b44-8287-d50bf14a2967",
   "version": "7",
   "dialect": "postgresql",
@@ -133,10 +133,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"skills\".\"status\" <> 'archived'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"skills\".\"status\" <> 'archived'",
+          "concurrently": false
         },
         "skills_project_status_idx": {
           "name": "skills_project_status_idx",
@@ -155,24 +155,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "skills_project_id_projects_id_fk": {
           "name": "skills_project_id_projects_id_fk",
           "tableFrom": "skills",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -257,24 +257,24 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_definitions_project_id_projects_id_fk": {
           "name": "tool_definitions_project_id_projects_id_fk",
           "tableFrom": "tool_definitions",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -369,24 +369,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "catalog_snapshots_project_id_projects_id_fk": {
           "name": "catalog_snapshots_project_id_projects_id_fk",
           "tableFrom": "catalog_snapshots",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -481,24 +481,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "catalog_tool_definitions_project_id_projects_id_fk": {
           "name": "catalog_tool_definitions_project_id_projects_id_fk",
           "tableFrom": "catalog_tool_definitions",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -569,15 +569,15 @@
         "project_geo_attributes_project_id_projects_id_fk": {
           "name": "project_geo_attributes_project_id_projects_id_fk",
           "tableFrom": "project_geo_attributes",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -645,15 +645,15 @@
         "project_model_prices_project_id_projects_id_fk": {
           "name": "project_model_prices_project_id_projects_id_fk",
           "tableFrom": "project_model_prices",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -756,9 +756,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otlp_raw_exports_received_at_idx": {
           "name": "otlp_raw_exports_received_at_idx",
@@ -777,9 +777,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otlp_raw_exports_trace_ids_idx": {
           "name": "otlp_raw_exports_trace_ids_idx",
@@ -792,24 +792,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "otlp_raw_exports_project_id_projects_id_fk": {
           "name": "otlp_raw_exports_project_id_projects_id_fk",
           "tableFrom": "otlp_raw_exports",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -934,9 +934,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "event_metrics_event_id_idx": {
           "name": "event_metrics_event_id_idx",
@@ -949,37 +949,37 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "event_metrics_event_id_events_id_fk": {
           "name": "event_metrics_event_id_events_id_fk",
           "tableFrom": "event_metrics",
-          "tableTo": "events",
           "columnsFrom": [
             "event_id"
           ],
+          "tableTo": "events",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "event_metrics_project_id_projects_id_fk": {
           "name": "event_metrics_project_id_projects_id_fk",
           "tableFrom": "event_metrics",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1127,10 +1127,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"events\".\"trace_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"events\".\"trace_id\" is not null",
+          "concurrently": false
         },
         "events_project_event_time_idx": {
           "name": "events_project_event_time_idx",
@@ -1143,15 +1143,15 @@
             },
             {
               "expression": "coalesce(\"occurred_at\", \"received_at\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "events_project_dedupe_idx": {
           "name": "events_project_dedupe_idx",
@@ -1170,24 +1170,24 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "events_project_id_projects_id_fk": {
           "name": "events_project_id_projects_id_fk",
           "tableFrom": "events",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1349,9 +1349,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_logs_project_occurred_idx": {
           "name": "otel_logs_project_occurred_idx",
@@ -1376,9 +1376,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_logs_project_trace_idx": {
           "name": "otel_logs_project_trace_idx",
@@ -1397,10 +1397,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_logs\".\"trace_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_logs\".\"trace_id\" is not null",
+          "concurrently": false
         },
         "otel_logs_project_event_idx": {
           "name": "otel_logs_project_event_idx",
@@ -1419,10 +1419,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_logs\".\"event_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_logs\".\"event_id\" is not null",
+          "concurrently": false
         },
         "otel_logs_project_event_occurred_idx": {
           "name": "otel_logs_project_event_occurred_idx",
@@ -1447,9 +1447,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_logs_project_experiment_occurred_idx": {
           "name": "otel_logs_project_experiment_occurred_idx",
@@ -1480,10 +1480,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_logs\".\"experiment_name\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_logs\".\"experiment_name\" is not null",
+          "concurrently": false
         },
         "otel_logs_project_selection_idx": {
           "name": "otel_logs_project_selection_idx",
@@ -1502,25 +1502,25 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_logs\".\"experiment_selection_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_logs\".\"experiment_selection_id\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "otel_logs_project_id_projects_id_fk": {
           "name": "otel_logs_project_id_projects_id_fk",
           "tableFrom": "otel_logs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -1843,10 +1843,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_spans\".\"agent_key\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_spans\".\"agent_key\" is not null",
+          "concurrently": false
         },
         "otel_spans_project_mcp_server_started_idx": {
           "name": "otel_spans_project_mcp_server_started_idx",
@@ -1871,10 +1871,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_spans\".\"mcp_server\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_spans\".\"mcp_server\" is not null",
+          "concurrently": false
         },
         "otel_spans_project_session_started_idx": {
           "name": "otel_spans_project_session_started_idx",
@@ -1899,10 +1899,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_spans\".\"session_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_spans\".\"session_id\" is not null",
+          "concurrently": false
         },
         "otel_spans_received_at_idx": {
           "name": "otel_spans_received_at_idx",
@@ -1921,9 +1921,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_spans_project_trace_idx": {
           "name": "otel_spans_project_trace_idx",
@@ -1942,9 +1942,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_spans_project_event_idx": {
           "name": "otel_spans_project_event_idx",
@@ -1963,10 +1963,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_spans\".\"event_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_spans\".\"event_id\" is not null",
+          "concurrently": false
         },
         "otel_spans_project_started_trace_idx": {
           "name": "otel_spans_project_started_trace_idx",
@@ -1991,9 +1991,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_spans_project_roots_started_idx": {
           "name": "otel_spans_project_roots_started_idx",
@@ -2012,10 +2012,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_spans\".\"parent_span_id\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_spans\".\"parent_span_id\" is null",
+          "concurrently": false
         },
         "otel_spans_project_experiment_started_idx": {
           "name": "otel_spans_project_experiment_started_idx",
@@ -2046,10 +2046,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_spans\".\"experiment_name\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_spans\".\"experiment_name\" is not null",
+          "concurrently": false
         },
         "otel_spans_project_trace_root_idx": {
           "name": "otel_spans_project_trace_root_idx",
@@ -2068,8 +2068,8 @@
             },
             {
               "expression": "(\"parent_span_id\" is null) desc",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
@@ -2086,24 +2086,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "otel_spans_project_id_projects_id_fk": {
           "name": "otel_spans_project_id_projects_id_fk",
           "tableFrom": "otel_spans",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2191,24 +2191,24 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_count_backfill_backups_project_id_projects_id_fk": {
           "name": "tool_count_backfill_backups_project_id_projects_id_fk",
           "tableFrom": "tool_count_backfill_backups",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2342,10 +2342,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"ingest_batches\".\"status\" = 'queued'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"ingest_batches\".\"status\" = 'queued'",
+          "concurrently": false
         },
         "ingest_batches_running_idx": {
           "name": "ingest_batches_running_idx",
@@ -2364,10 +2364,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"ingest_batches\".\"status\" = 'running'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"ingest_batches\".\"status\" = 'running'",
+          "concurrently": false
         },
         "ingest_batches_finished_idx": {
           "name": "ingest_batches_finished_idx",
@@ -2386,25 +2386,25 @@
             }
           ],
           "isUnique": false,
-          "where": "\"ingest_batches\".\"status\" in ('done', 'failed')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"ingest_batches\".\"status\" in ('done', 'failed')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "ingest_batches_project_id_projects_id_fk": {
           "name": "ingest_batches_project_id_projects_id_fk",
           "tableFrom": "ingest_batches",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2552,24 +2552,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "runtime_catalog_entries_project_id_projects_id_fk": {
           "name": "runtime_catalog_entries_project_id_projects_id_fk",
           "tableFrom": "runtime_catalog_entries",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -2642,24 +2642,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "runtime_event_sources_project_id_projects_id_fk": {
           "name": "runtime_event_sources_project_id_projects_id_fk",
           "tableFrom": "runtime_event_sources",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -2741,15 +2741,15 @@
         "intent_graph_runtime_status_project_id_projects_id_fk": {
           "name": "intent_graph_runtime_status_project_id_projects_id_fk",
           "tableFrom": "intent_graph_runtime_status",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -2840,24 +2840,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_usage_counters_project_id_projects_id_fk": {
           "name": "tool_usage_counters_project_id_projects_id_fk",
           "tableFrom": "tool_usage_counters",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -2947,9 +2947,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_event_hits_project_target_idx": {
           "name": "trace_event_hits_project_target_idx",
@@ -2974,37 +2974,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_event_hits_trace_event_id_trace_events_id_fk": {
           "name": "trace_event_hits_trace_event_id_trace_events_id_fk",
           "tableFrom": "trace_event_hits",
-          "tableTo": "trace_events",
           "columnsFrom": [
             "trace_event_id"
           ],
+          "tableTo": "trace_events",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "trace_event_hits_project_id_projects_id_fk": {
           "name": "trace_event_hits_project_id_projects_id_fk",
           "tableFrom": "trace_event_hits",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3086,9 +3086,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_event_rejects_received_at_idx": {
           "name": "trace_event_rejects_received_at_idx",
@@ -3107,24 +3107,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_event_rejects_project_id_projects_id_fk": {
           "name": "trace_event_rejects_project_id_projects_id_fk",
           "tableFrom": "trace_event_rejects",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3361,15 +3361,15 @@
             },
             {
               "expression": "coalesce(\"occurred_at\", \"received_at\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_events_project_type_skill_idx": {
           "name": "trace_events_project_type_skill_idx",
@@ -3394,9 +3394,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_events_project_type_tool_idx": {
           "name": "trace_events_project_type_tool_idx",
@@ -3421,9 +3421,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_events_project_source_time_idx": {
           "name": "trace_events_project_source_time_idx",
@@ -3448,10 +3448,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_events\".\"source_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_events\".\"source_id\" is not null",
+          "concurrently": false
         },
         "trace_events_project_trace_idx": {
           "name": "trace_events_project_trace_idx",
@@ -3476,10 +3476,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_events\".\"trace_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_events\".\"trace_id\" is not null",
+          "concurrently": false
         },
         "trace_events_project_event_idx": {
           "name": "trace_events_project_event_idx",
@@ -3498,10 +3498,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_events\".\"event_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_events\".\"event_id\" is not null",
+          "concurrently": false
         },
         "trace_events_ingest_source_received_idx": {
           "name": "trace_events_ingest_source_received_idx",
@@ -3526,10 +3526,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_events\".\"ingest_source\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_events\".\"ingest_source\" is not null",
+          "concurrently": false
         },
         "trace_events_project_ingest_time_idx": {
           "name": "trace_events_project_ingest_time_idx",
@@ -3548,15 +3548,15 @@
             },
             {
               "expression": "coalesce(\"occurred_at\", \"received_at\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_events_project_received_fold_idx": {
           "name": "trace_events_project_received_fold_idx",
@@ -3581,10 +3581,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_events\".\"type\" in ('search', 'skill_search', 'invoke_start', 'skill_invoke', 'otlp_model_call', 'invoke_end', 'invoke_error')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_events\".\"type\" in ('search', 'skill_search', 'invoke_start', 'skill_invoke', 'otlp_model_call', 'invoke_end', 'invoke_error')",
+          "concurrently": false
         },
         "trace_events_project_user_type_time_idx": {
           "name": "trace_events_project_user_type_time_idx",
@@ -3609,16 +3609,16 @@
             },
             {
               "expression": "coalesce(\"occurred_at\", \"received_at\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "where": "\"trace_events\".\"end_user_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_events\".\"end_user_id\" is not null",
+          "concurrently": false
         },
         "trace_events_project_received_turn_idx": {
           "name": "trace_events_project_received_turn_idx",
@@ -3643,25 +3643,25 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_events\".\"type\" in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_events\".\"type\" in ('search', 'skill_search', 'gateway_search', 'invoke_start', 'invoke_end', 'invoke_error', 'gateway_invoke', 'gateway_error', 'skill_invoke')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_events_project_id_projects_id_fk": {
           "name": "trace_events_project_id_projects_id_fk",
           "tableFrom": "trace_events",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -3756,9 +3756,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "jobs_status_created_idx": {
           "name": "jobs_status_created_idx",
@@ -3777,9 +3777,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "jobs_build_trace_turns_queued_idx": {
           "name": "jobs_build_trace_turns_queued_idx",
@@ -3798,10 +3798,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'build_trace_turns'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'build_trace_turns'",
+          "concurrently": false
         },
         "jobs_compute_trace_signals_queued_idx": {
           "name": "jobs_compute_trace_signals_queued_idx",
@@ -3820,10 +3820,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'compute_trace_signals'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'compute_trace_signals'",
+          "concurrently": false
         },
         "jobs_label_workflows_queued_idx": {
           "name": "jobs_label_workflows_queued_idx",
@@ -3842,10 +3842,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'label_workflows'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'label_workflows'",
+          "concurrently": false
         },
         "jobs_explore_tool_usage_queued_idx": {
           "name": "jobs_explore_tool_usage_queued_idx",
@@ -3864,10 +3864,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'explore_tool_usage'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'explore_tool_usage'",
+          "concurrently": false
         },
         "jobs_craft_tools_queued_idx": {
           "name": "jobs_craft_tools_queued_idx",
@@ -3886,10 +3886,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'craft_tools'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'craft_tools'",
+          "concurrently": false
         },
         "jobs_draft_fix_pending_idx": {
           "name": "jobs_draft_fix_pending_idx",
@@ -3902,16 +3902,16 @@
             },
             {
               "expression": "(\"payload\"->>'fixId')",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"kind\" = 'draft_fix' and \"jobs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"kind\" = 'draft_fix' and \"jobs\".\"status\" in ('queued', 'running')",
+          "concurrently": false
         },
         "jobs_fold_intent_graph_queued_idx": {
           "name": "jobs_fold_intent_graph_queued_idx",
@@ -3930,10 +3930,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'fold_intent_graph'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'fold_intent_graph'",
+          "concurrently": false
         },
         "jobs_cluster_intents_queued_idx": {
           "name": "jobs_cluster_intents_queued_idx",
@@ -3952,10 +3952,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'cluster_intents'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"status\" = 'queued' and \"jobs\".\"kind\" = 'cluster_intents'",
+          "concurrently": false
         },
         "jobs_fold_intent_graph_finished_idx": {
           "name": "jobs_fold_intent_graph_finished_idx",
@@ -3974,10 +3974,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"jobs\".\"kind\" = 'fold_intent_graph'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"kind\" = 'fold_intent_graph'",
+          "concurrently": false
         },
         "jobs_cluster_intents_finished_idx": {
           "name": "jobs_cluster_intents_finished_idx",
@@ -3996,10 +3996,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"jobs\".\"kind\" = 'cluster_intents'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"kind\" = 'cluster_intents'",
+          "concurrently": false
         },
         "jobs_project_kind_done_idx": {
           "name": "jobs_project_kind_done_idx",
@@ -4024,25 +4024,25 @@
             }
           ],
           "isUnique": false,
-          "where": "\"jobs\".\"status\" = 'done'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"jobs\".\"status\" = 'done'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "jobs_project_id_projects_id_fk": {
           "name": "jobs_project_id_projects_id_fk",
           "tableFrom": "jobs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4256,9 +4256,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_turn_steps_project_target_idx": {
           "name": "trace_turn_steps_project_target_idx",
@@ -4283,37 +4283,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_turn_steps_turn_id_trace_turns_id_fk": {
           "name": "trace_turn_steps_turn_id_trace_turns_id_fk",
           "tableFrom": "trace_turn_steps",
-          "tableTo": "trace_turns",
           "columnsFrom": [
             "turn_id"
           ],
+          "tableTo": "trace_turns",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "trace_turn_steps_project_id_projects_id_fk": {
           "name": "trace_turn_steps_project_id_projects_id_fk",
           "tableFrom": "trace_turn_steps",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4519,9 +4519,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_turns_project_workflow_idx": {
           "name": "trace_turns_project_workflow_idx",
@@ -4546,10 +4546,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_turns\".\"workflow_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_turns\".\"workflow_id\" is not null",
+          "concurrently": false
         },
         "trace_turns_project_session_status_idx": {
           "name": "trace_turns_project_session_status_idx",
@@ -4574,9 +4574,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_turns_open_received_idx": {
           "name": "trace_turns_open_received_idx",
@@ -4595,10 +4595,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_turns\".\"status\" = 'open'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_turns\".\"status\" = 'open'",
+          "concurrently": false
         },
         "trace_turns_closed_ended_idx": {
           "name": "trace_turns_closed_ended_idx",
@@ -4623,10 +4623,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_turns\".\"status\" = 'closed'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_turns\".\"status\" = 'closed'",
+          "concurrently": false
         },
         "trace_turns_project_turn_key_idx": {
           "name": "trace_turns_project_turn_key_idx",
@@ -4645,24 +4645,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_turns_project_id_projects_id_fk": {
           "name": "trace_turns_project_id_projects_id_fk",
           "tableFrom": "trace_turns",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4848,9 +4848,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "api_keys_project_id_idx": {
           "name": "api_keys_project_id_idx",
@@ -4863,24 +4863,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "api_keys_project_id_projects_id_fk": {
           "name": "api_keys_project_id_projects_id_fk",
           "tableFrom": "api_keys",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4993,9 +4993,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -5103,9 +5103,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "intent_cluster_assignments_cluster_idx": {
           "name": "intent_cluster_assignments_cluster_idx",
@@ -5124,9 +5124,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "intent_cluster_assignments_trace_idx": {
           "name": "intent_cluster_assignments_trace_idx",
@@ -5145,10 +5145,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"intent_cluster_assignments\".\"trace_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"intent_cluster_assignments\".\"trace_id\" is not null",
+          "concurrently": false
         },
         "intent_cluster_assignments_turn_idx": {
           "name": "intent_cluster_assignments_turn_idx",
@@ -5173,38 +5173,38 @@
             }
           ],
           "isUnique": false,
-          "where": "\"intent_cluster_assignments\".\"turn_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"intent_cluster_assignments\".\"turn_id\" is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "intent_cluster_assignments_project_id_projects_id_fk": {
           "name": "intent_cluster_assignments_project_id_projects_id_fk",
           "tableFrom": "intent_cluster_assignments",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "intent_cluster_assignments_trace_event_id_trace_events_id_fk": {
           "name": "intent_cluster_assignments_trace_event_id_trace_events_id_fk",
           "tableFrom": "intent_cluster_assignments",
-          "tableTo": "trace_events",
           "columnsFrom": [
             "trace_event_id"
           ],
+          "tableTo": "trace_events",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -5400,9 +5400,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "intent_clusters_project_parent_idx": {
           "name": "intent_clusters_project_parent_idx",
@@ -5421,9 +5421,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "intent_clusters_query_intent_idx": {
           "name": "intent_clusters_query_intent_idx",
@@ -5436,37 +5436,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "intent_clusters_project_id_projects_id_fk": {
           "name": "intent_clusters_project_id_projects_id_fk",
           "tableFrom": "intent_clusters",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "intent_clusters_query_intent_id_query_intents_id_fk": {
           "name": "intent_clusters_query_intent_id_query_intents_id_fk",
           "tableFrom": "intent_clusters",
-          "tableTo": "query_intents",
           "columnsFrom": [
             "query_intent_id"
           ],
+          "tableTo": "query_intents",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -5523,15 +5523,15 @@
         "intent_engine_state_project_id_projects_id_fk": {
           "name": "intent_engine_state_project_id_projects_id_fk",
           "tableFrom": "intent_engine_state",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -5644,24 +5644,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "intent_graph_clusters_project_id_projects_id_fk": {
           "name": "intent_graph_clusters_project_id_projects_id_fk",
           "tableFrom": "intent_graph_clusters",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -5750,24 +5750,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "intent_graph_edges_project_id_projects_id_fk": {
           "name": "intent_graph_edges_project_id_projects_id_fk",
           "tableFrom": "intent_graph_edges",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -5859,24 +5859,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "intent_graph_revisions_project_id_projects_id_fk": {
           "name": "intent_graph_revisions_project_id_projects_id_fk",
           "tableFrom": "intent_graph_revisions",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -5992,24 +5992,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "intent_graph_shadow_turns_project_id_projects_id_fk": {
           "name": "intent_graph_shadow_turns_project_id_projects_id_fk",
           "tableFrom": "intent_graph_shadow_turns",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -6142,24 +6142,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "intent_graphs_project_id_projects_id_fk": {
           "name": "intent_graphs_project_id_projects_id_fk",
           "tableFrom": "intent_graphs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -6262,9 +6262,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "query_intent_occurrences_query_intent_idx": {
           "name": "query_intent_occurrences_query_intent_idx",
@@ -6277,50 +6277,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "query_intent_occurrences_query_intent_id_query_intents_id_fk": {
           "name": "query_intent_occurrences_query_intent_id_query_intents_id_fk",
           "tableFrom": "query_intent_occurrences",
-          "tableTo": "query_intents",
           "columnsFrom": [
             "query_intent_id"
           ],
+          "tableTo": "query_intents",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "query_intent_occurrences_project_id_projects_id_fk": {
           "name": "query_intent_occurrences_project_id_projects_id_fk",
           "tableFrom": "query_intent_occurrences",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "query_intent_occurrences_trace_event_id_trace_events_id_fk": {
           "name": "query_intent_occurrences_trace_event_id_trace_events_id_fk",
           "tableFrom": "query_intent_occurrences",
-          "tableTo": "trace_events",
           "columnsFrom": [
             "trace_event_id"
           ],
+          "tableTo": "trace_events",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -6405,9 +6405,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "query_intents_project_occurrences_idx": {
           "name": "query_intents_project_occurrences_idx",
@@ -6426,9 +6426,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "query_intents_project_last_seen_idx": {
           "name": "query_intents_project_last_seen_idx",
@@ -6447,24 +6447,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "query_intents_project_id_projects_id_fk": {
           "name": "query_intents_project_id_projects_id_fk",
           "tableFrom": "query_intents",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -6630,37 +6630,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_explorer_edges_run_id_tool_explorer_runs_id_fk": {
           "name": "tool_explorer_edges_run_id_tool_explorer_runs_id_fk",
           "tableFrom": "tool_explorer_edges",
-          "tableTo": "tool_explorer_runs",
           "columnsFrom": [
             "run_id"
           ],
+          "tableTo": "tool_explorer_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "tool_explorer_edges_project_id_projects_id_fk": {
           "name": "tool_explorer_edges_project_id_projects_id_fk",
           "tableFrom": "tool_explorer_edges",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -6770,37 +6770,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_explorer_intent_tools_run_id_tool_explorer_runs_id_fk": {
           "name": "tool_explorer_intent_tools_run_id_tool_explorer_runs_id_fk",
           "tableFrom": "tool_explorer_intent_tools",
-          "tableTo": "tool_explorer_runs",
           "columnsFrom": [
             "run_id"
           ],
+          "tableTo": "tool_explorer_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "tool_explorer_intent_tools_project_id_projects_id_fk": {
           "name": "tool_explorer_intent_tools_project_id_projects_id_fk",
           "tableFrom": "tool_explorer_intent_tools",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -6944,9 +6944,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "tool_explorer_runs_project_live_idx": {
           "name": "tool_explorer_runs_project_live_idx",
@@ -6959,38 +6959,38 @@
             }
           ],
           "isUnique": true,
-          "where": "\"tool_explorer_runs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"tool_explorer_runs\".\"status\" in ('queued', 'running')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_explorer_runs_project_id_projects_id_fk": {
           "name": "tool_explorer_runs_project_id_projects_id_fk",
           "tableFrom": "tool_explorer_runs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "tool_explorer_runs_signal_run_id_trace_signal_runs_id_fk": {
           "name": "tool_explorer_runs_signal_run_id_trace_signal_runs_id_fk",
           "tableFrom": "tool_explorer_runs",
-          "tableTo": "trace_signal_runs",
           "columnsFrom": [
             "signal_run_id"
           ],
+          "tableTo": "trace_signal_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -7131,37 +7131,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_explorer_sets_run_id_tool_explorer_runs_id_fk": {
           "name": "tool_explorer_sets_run_id_tool_explorer_runs_id_fk",
           "tableFrom": "tool_explorer_sets",
-          "tableTo": "tool_explorer_runs",
           "columnsFrom": [
             "run_id"
           ],
+          "tableTo": "tool_explorer_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "tool_explorer_sets_project_id_projects_id_fk": {
           "name": "tool_explorer_sets_project_id_projects_id_fk",
           "tableFrom": "tool_explorer_sets",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -7215,15 +7215,15 @@
         "trace_topic_insights_project_id_projects_id_fk": {
           "name": "trace_topic_insights_project_id_projects_id_fk",
           "tableFrom": "trace_topic_insights",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -7306,15 +7306,15 @@
         "trace_topics_project_id_projects_id_fk": {
           "name": "trace_topics_project_id_projects_id_fk",
           "tableFrom": "trace_topics",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -7415,37 +7415,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_turn_topics_turn_id_trace_turns_id_fk": {
           "name": "trace_turn_topics_turn_id_trace_turns_id_fk",
           "tableFrom": "trace_turn_topics",
-          "tableTo": "trace_turns",
           "columnsFrom": [
             "turn_id"
           ],
+          "tableTo": "trace_turns",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "trace_turn_topics_project_id_projects_id_fk": {
           "name": "trace_turn_topics_project_id_projects_id_fk",
           "tableFrom": "trace_turn_topics",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -7575,9 +7575,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_self_corrections_turn_idx": {
           "name": "trace_self_corrections_turn_idx",
@@ -7590,37 +7590,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_self_corrections_project_id_projects_id_fk": {
           "name": "trace_self_corrections_project_id_projects_id_fk",
           "tableFrom": "trace_self_corrections",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "trace_self_corrections_turn_id_trace_turns_id_fk": {
           "name": "trace_self_corrections_turn_id_trace_turns_id_fk",
           "tableFrom": "trace_self_corrections",
-          "tableTo": "trace_turns",
           "columnsFrom": [
             "turn_id"
           ],
+          "tableTo": "trace_turns",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -7774,9 +7774,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_signal_runs_project_live_idx": {
           "name": "trace_signal_runs_project_live_idx",
@@ -7789,25 +7789,25 @@
             }
           ],
           "isUnique": true,
-          "where": "\"trace_signal_runs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_signal_runs\".\"status\" in ('queued', 'running')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_signal_runs_project_id_projects_id_fk": {
           "name": "trace_signal_runs_project_id_projects_id_fk",
           "tableFrom": "trace_signal_runs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -8016,9 +8016,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_signals_project_status_idx": {
           "name": "trace_signals_project_status_idx",
@@ -8037,37 +8037,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_signals_project_id_projects_id_fk": {
           "name": "trace_signals_project_id_projects_id_fk",
           "tableFrom": "trace_signals",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "trace_signals_last_run_id_trace_signal_runs_id_fk": {
           "name": "trace_signals_last_run_id_trace_signal_runs_id_fk",
           "tableFrom": "trace_signals",
-          "tableTo": "trace_signal_runs",
           "columnsFrom": [
             "last_run_id"
           ],
+          "tableTo": "trace_signal_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -8111,15 +8111,15 @@
         "trace_workflow_insights_project_id_projects_id_fk": {
           "name": "trace_workflow_insights_project_id_projects_id_fk",
           "tableFrom": "trace_workflow_insights",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -8202,15 +8202,15 @@
         "trace_workflow_labels_project_id_projects_id_fk": {
           "name": "trace_workflow_labels_project_id_projects_id_fk",
           "tableFrom": "trace_workflow_labels",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -8292,15 +8292,15 @@
         "trace_workflow_verdicts_project_id_projects_id_fk": {
           "name": "trace_workflow_verdicts_project_id_projects_id_fk",
           "tableFrom": "trace_workflow_verdicts",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -8398,9 +8398,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "match_quality_eval_items_project_occurred_idx": {
           "name": "match_quality_eval_items_project_occurred_idx",
@@ -8419,37 +8419,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "match_quality_eval_items_run_id_match_quality_runs_id_fk": {
           "name": "match_quality_eval_items_run_id_match_quality_runs_id_fk",
           "tableFrom": "match_quality_eval_items",
-          "tableTo": "match_quality_runs",
           "columnsFrom": [
             "run_id"
           ],
+          "tableTo": "match_quality_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "match_quality_eval_items_project_id_projects_id_fk": {
           "name": "match_quality_eval_items_project_id_projects_id_fk",
           "tableFrom": "match_quality_eval_items",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -8582,9 +8582,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "match_quality_labels_project_entry_idx": {
           "name": "match_quality_labels_project_entry_idx",
@@ -8603,24 +8603,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "match_quality_labels_project_id_projects_id_fk": {
           "name": "match_quality_labels_project_id_projects_id_fk",
           "tableFrom": "match_quality_labels",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -8764,9 +8764,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "match_quality_proposals_project_status_idx": {
           "name": "match_quality_proposals_project_status_idx",
@@ -8785,9 +8785,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "match_quality_proposals_pending_entry_idx": {
           "name": "match_quality_proposals_pending_entry_idx",
@@ -8806,38 +8806,38 @@
             }
           ],
           "isUnique": true,
-          "where": "\"match_quality_proposals\".\"status\" = 'pending'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"match_quality_proposals\".\"status\" = 'pending'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "match_quality_proposals_run_id_match_quality_runs_id_fk": {
           "name": "match_quality_proposals_run_id_match_quality_runs_id_fk",
           "tableFrom": "match_quality_proposals",
-          "tableTo": "match_quality_runs",
           "columnsFrom": [
             "run_id"
           ],
+          "tableTo": "match_quality_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "match_quality_proposals_project_id_projects_id_fk": {
           "name": "match_quality_proposals_project_id_projects_id_fk",
           "tableFrom": "match_quality_proposals",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -9110,9 +9110,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "match_quality_runs_project_live_idx": {
           "name": "match_quality_runs_project_live_idx",
@@ -9125,25 +9125,25 @@
             }
           ],
           "isUnique": true,
-          "where": "\"match_quality_runs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"match_quality_runs\".\"status\" in ('queued', 'running')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "match_quality_runs_project_id_projects_id_fk": {
           "name": "match_quality_runs_project_id_projects_id_fk",
           "tableFrom": "match_quality_runs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -9232,24 +9232,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "catalog_fingerprints_project_id_projects_id_fk": {
           "name": "catalog_fingerprints_project_id_projects_id_fk",
           "tableFrom": "catalog_fingerprints",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -9363,24 +9363,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "quality_snapshots_project_id_projects_id_fk": {
           "name": "quality_snapshots_project_id_projects_id_fk",
           "tableFrom": "quality_snapshots",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -9533,9 +9533,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "tool_craft_proposals_run_idx": {
           "name": "tool_craft_proposals_run_idx",
@@ -9548,37 +9548,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_craft_proposals_run_id_tool_craft_runs_id_fk": {
           "name": "tool_craft_proposals_run_id_tool_craft_runs_id_fk",
           "tableFrom": "tool_craft_proposals",
-          "tableTo": "tool_craft_runs",
           "columnsFrom": [
             "run_id"
           ],
+          "tableTo": "tool_craft_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "tool_craft_proposals_project_id_projects_id_fk": {
           "name": "tool_craft_proposals_project_id_projects_id_fk",
           "tableFrom": "tool_craft_proposals",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -9687,9 +9687,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "tool_craft_runs_project_live_idx": {
           "name": "tool_craft_runs_project_live_idx",
@@ -9702,38 +9702,38 @@
             }
           ],
           "isUnique": true,
-          "where": "\"tool_craft_runs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"tool_craft_runs\".\"status\" in ('queued', 'running')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "tool_craft_runs_project_id_projects_id_fk": {
           "name": "tool_craft_runs_project_id_projects_id_fk",
           "tableFrom": "tool_craft_runs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "tool_craft_runs_explorer_run_id_tool_explorer_runs_id_fk": {
           "name": "tool_craft_runs_explorer_run_id_tool_explorer_runs_id_fk",
           "tableFrom": "tool_craft_runs",
-          "tableTo": "tool_explorer_runs",
           "columnsFrom": [
             "explorer_run_id"
           ],
+          "tableTo": "tool_explorer_runs",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -9896,9 +9896,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_trace_summaries_project_session_started_idx": {
           "name": "otel_trace_summaries_project_session_started_idx",
@@ -9923,10 +9923,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_trace_summaries\".\"session_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_trace_summaries\".\"session_id\" is not null",
+          "concurrently": false
         },
         "otel_trace_summaries_project_end_user_started_idx": {
           "name": "otel_trace_summaries_project_end_user_started_idx",
@@ -9951,10 +9951,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"otel_trace_summaries\".\"end_user_id\" is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"otel_trace_summaries\".\"end_user_id\" is not null",
+          "concurrently": false
         },
         "otel_trace_summaries_spans_max_received_idx": {
           "name": "otel_trace_summaries_spans_max_received_idx",
@@ -9967,9 +9967,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_trace_summaries_project_updated_idx": {
           "name": "otel_trace_summaries_project_updated_idx",
@@ -9994,9 +9994,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "otel_trace_summaries_models_idx": {
           "name": "otel_trace_summaries_models_idx",
@@ -10009,9 +10009,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         },
         "otel_trace_summaries_tools_idx": {
           "name": "otel_trace_summaries_tools_idx",
@@ -10024,9 +10024,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         },
         "otel_trace_summaries_agents_idx": {
           "name": "otel_trace_summaries_agents_idx",
@@ -10039,9 +10039,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         },
         "otel_trace_summaries_mcp_servers_idx": {
           "name": "otel_trace_summaries_mcp_servers_idx",
@@ -10054,24 +10054,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "otel_trace_summaries_project_id_projects_id_fk": {
           "name": "otel_trace_summaries_project_id_projects_id_fk",
           "tableFrom": "otel_trace_summaries",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -10180,15 +10180,15 @@
         "agent_overrides_project_id_projects_id_fk": {
           "name": "agent_overrides_project_id_projects_id_fk",
           "tableFrom": "agent_overrides",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -10296,9 +10296,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "alert_destinations_channel_idx": {
           "name": "alert_destinations_channel_idx",
@@ -10323,24 +10323,24 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "alert_destinations_project_id_projects_id_fk": {
           "name": "alert_destinations_project_id_projects_id_fk",
           "tableFrom": "alert_destinations",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -10470,9 +10470,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "alert_events_at_idx": {
           "name": "alert_events_at_idx",
@@ -10485,9 +10485,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "alert_events_pending_idx": {
           "name": "alert_events_pending_idx",
@@ -10500,25 +10500,25 @@
             }
           ],
           "isUnique": false,
-          "where": "\"alert_events\".\"delivery\" = 'pending'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"alert_events\".\"delivery\" = 'pending'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "alert_events_rule_id_alert_rules_id_fk": {
           "name": "alert_events_rule_id_alert_rules_id_fk",
           "tableFrom": "alert_events",
-          "tableTo": "alert_rules",
           "columnsFrom": [
             "rule_id"
           ],
+          "tableTo": "alert_rules",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -10565,37 +10565,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "alert_rule_destinations_rule_id_alert_rules_id_fk": {
           "name": "alert_rule_destinations_rule_id_alert_rules_id_fk",
           "tableFrom": "alert_rule_destinations",
-          "tableTo": "alert_rules",
           "columnsFrom": [
             "rule_id"
           ],
+          "tableTo": "alert_rules",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "alert_rule_destinations_destination_id_alert_destinations_id_fk": {
           "name": "alert_rule_destinations_destination_id_alert_destinations_id_fk",
           "tableFrom": "alert_rule_destinations",
-          "tableTo": "alert_destinations",
           "columnsFrom": [
             "destination_id"
           ],
+          "tableTo": "alert_destinations",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -10749,9 +10749,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "alert_rules_enabled_idx": {
           "name": "alert_rules_enabled_idx",
@@ -10764,25 +10764,25 @@
             }
           ],
           "isUnique": false,
-          "where": "\"alert_rules\".\"enabled\"",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"alert_rules\".\"enabled\"",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "alert_rules_project_id_projects_id_fk": {
           "name": "alert_rules_project_id_projects_id_fk",
           "tableFrom": "alert_rules",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -10892,24 +10892,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "dashboards_project_id_projects_id_fk": {
           "name": "dashboards_project_id_projects_id_fk",
           "tableFrom": "dashboards",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -11026,9 +11026,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "fix_eval_cases_set_position_idx": {
           "name": "fix_eval_cases_set_position_idx",
@@ -11047,37 +11047,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "fix_eval_cases_set_id_fix_eval_sets_id_fk": {
           "name": "fix_eval_cases_set_id_fix_eval_sets_id_fk",
           "tableFrom": "fix_eval_cases",
-          "tableTo": "fix_eval_sets",
           "columnsFrom": [
             "set_id"
           ],
+          "tableTo": "fix_eval_sets",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "fix_eval_cases_project_id_projects_id_fk": {
           "name": "fix_eval_cases_project_id_projects_id_fk",
           "tableFrom": "fix_eval_cases",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -11265,9 +11265,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "fix_eval_runs_project_created_idx": {
           "name": "fix_eval_runs_project_created_idx",
@@ -11286,9 +11286,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "fix_eval_runs_set_live_idx": {
           "name": "fix_eval_runs_set_live_idx",
@@ -11301,38 +11301,38 @@
             }
           ],
           "isUnique": true,
-          "where": "\"fix_eval_runs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"fix_eval_runs\".\"status\" in ('queued', 'running')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "fix_eval_runs_set_id_fix_eval_sets_id_fk": {
           "name": "fix_eval_runs_set_id_fix_eval_sets_id_fk",
           "tableFrom": "fix_eval_runs",
-          "tableTo": "fix_eval_sets",
           "columnsFrom": [
             "set_id"
           ],
+          "tableTo": "fix_eval_sets",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "fix_eval_runs_project_id_projects_id_fk": {
           "name": "fix_eval_runs_project_id_projects_id_fk",
           "tableFrom": "fix_eval_runs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -11442,24 +11442,24 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "fix_eval_sets_project_id_projects_id_fk": {
           "name": "fix_eval_sets_project_id_projects_id_fk",
           "tableFrom": "fix_eval_sets",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -11561,9 +11561,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "fix_drafts_drafting_idx": {
           "name": "fix_drafts_drafting_idx",
@@ -11582,25 +11582,25 @@
             }
           ],
           "isUnique": true,
-          "where": "\"fix_drafts\".\"status\" = 'drafting'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"fix_drafts\".\"status\" = 'drafting'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "fix_drafts_project_id_projects_id_fk": {
           "name": "fix_drafts_project_id_projects_id_fk",
           "tableFrom": "fix_drafts",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -11713,9 +11713,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "fix_experiments_project_fix_idx": {
           "name": "fix_experiments_project_fix_idx",
@@ -11734,24 +11734,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "fix_experiments_project_id_projects_id_fk": {
           "name": "fix_experiments_project_id_projects_id_fk",
           "tableFrom": "fix_experiments",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -11782,15 +11782,15 @@
         "fix_shipment_tasks_shipment_id_fix_shipments_id_fk": {
           "name": "fix_shipment_tasks_shipment_id_fix_shipments_id_fk",
           "tableFrom": "fix_shipment_tasks",
-          "tableTo": "fix_shipments",
           "columnsFrom": [
             "shipment_id"
           ],
+          "tableTo": "fix_shipments",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -11892,9 +11892,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "fix_shipments_project_shipped_idx": {
           "name": "fix_shipments_project_shipped_idx",
@@ -11913,37 +11913,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "fix_shipments_project_id_projects_id_fk": {
           "name": "fix_shipments_project_id_projects_id_fk",
           "tableFrom": "fix_shipments",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "fix_shipments_experiment_id_fix_experiments_id_fk": {
           "name": "fix_shipments_experiment_id_fix_experiments_id_fk",
           "tableFrom": "fix_shipments",
-          "tableTo": "fix_experiments",
           "columnsFrom": [
             "experiment_id"
           ],
+          "tableTo": "fix_experiments",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -12049,9 +12049,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "lineage_links_project_source_idx": {
           "name": "lineage_links_project_source_idx",
@@ -12076,9 +12076,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "lineage_links_project_stage_idx": {
           "name": "lineage_links_project_stage_idx",
@@ -12097,24 +12097,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "lineage_links_project_id_projects_id_fk": {
           "name": "lineage_links_project_id_projects_id_fk",
           "tableFrom": "lineage_links",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -12200,15 +12200,15 @@
         "overview_layout_changes_project_id_projects_id_fk": {
           "name": "overview_layout_changes_project_id_projects_id_fk",
           "tableFrom": "overview_layout_changes",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -12261,15 +12261,15 @@
         "overview_layouts_project_id_projects_id_fk": {
           "name": "overview_layouts_project_id_projects_id_fk",
           "tableFrom": "overview_layouts",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -12281,554 +12281,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sandbox_runs": {
-      "name": "sandbox_runs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "run_input": {
-          "name": "run_input",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "result": {
-          "name": "result",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "trace_id": {
-          "name": "trace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "instance_ref": {
-          "name": "instance_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "timeout_s": {
-          "name": "timeout_s",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "instance_stopped_at": {
-          "name": "instance_stopped_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "usage_recorded_at": {
-          "name": "usage_recorded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "sandbox_runs_token_hash_idx": {
-          "name": "sandbox_runs_token_hash_idx",
-          "columns": [
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sandbox_runs_project_created_idx": {
-          "name": "sandbox_runs_project_created_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sandbox_runs_version_created_idx": {
-          "name": "sandbox_runs_version_created_idx",
-          "columns": [
-            {
-              "expression": "version_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sandbox_runs_open_idx": {
-          "name": "sandbox_runs_open_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"sandbox_runs\".\"status\" in ('queued', 'running') or (\"sandbox_runs\".\"instance_ref\" is not null and (\"sandbox_runs\".\"instance_stopped_at\" is null or \"sandbox_runs\".\"usage_recorded_at\" is null))",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sandbox_runs_project_id_projects_id_fk": {
-          "name": "sandbox_runs_project_id_projects_id_fk",
-          "tableFrom": "sandbox_runs",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "sandbox_runs_version_id_sandbox_versions_id_fk": {
-          "name": "sandbox_runs_version_id_sandbox_versions_id_fk",
-          "tableFrom": "sandbox_runs",
-          "tableTo": "sandbox_versions",
-          "columnsFrom": [
-            "version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sandbox_secrets": {
-      "name": "sandbox_secrets",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sealed_value": {
-          "name": "sealed_value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "sandbox_secrets_project_id_projects_id_fk": {
-          "name": "sandbox_secrets_project_id_projects_id_fk",
-          "tableFrom": "sandbox_secrets",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "sandbox_secrets_project_id_name_pk": {
-          "name": "sandbox_secrets_project_id_name_pk",
-          "columns": [
-            "project_id",
-            "name"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sandbox_versions": {
-      "name": "sandbox_versions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sandbox_id": {
-          "name": "sandbox_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "manifest": {
-          "name": "manifest",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "git_commit": {
-          "name": "git_commit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "git_dirty": {
-          "name": "git_dirty",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bundle_sha256": {
-          "name": "bundle_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bundle_bytes": {
-          "name": "bundle_bytes",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "api_key_id": {
-          "name": "api_key_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'uploading'"
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image_ref": {
-          "name": "image_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "build_log": {
-          "name": "build_log",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "build_started_at": {
-          "name": "build_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "build_heartbeat_at": {
-          "name": "build_heartbeat_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "build_finished_at": {
-          "name": "build_finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "sandbox_versions_project_created_idx": {
-          "name": "sandbox_versions_project_created_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sandbox_versions_sandbox_created_idx": {
-          "name": "sandbox_versions_sandbox_created_idx",
-          "columns": [
-            {
-              "expression": "sandbox_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sandbox_versions_project_id_projects_id_fk": {
-          "name": "sandbox_versions_project_id_projects_id_fk",
-          "tableFrom": "sandbox_versions",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "sandbox_versions_sandbox_id_sandboxes_id_fk": {
-          "name": "sandbox_versions_sandbox_id_sandboxes_id_fk",
-          "tableFrom": "sandbox_versions",
-          "tableTo": "sandboxes",
-          "columnsFrom": [
-            "sandbox_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sandboxes": {
-      "name": "sandboxes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "sandboxes_project_name_idx": {
-          "name": "sandboxes_project_name_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sandboxes_project_id_projects_id_fk": {
-          "name": "sandboxes_project_id_projects_id_fk",
-          "tableFrom": "sandboxes",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -12863,15 +12315,15 @@
         "scorer_judge_spend_project_id_projects_id_fk": {
           "name": "scorer_judge_spend_project_id_projects_id_fk",
           "tableFrom": "scorer_judge_spend",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -12923,15 +12375,15 @@
         "task_preset_seeds_project_id_projects_id_fk": {
           "name": "task_preset_seeds_project_id_projects_id_fk",
           "tableFrom": "task_preset_seeds",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -12997,37 +12449,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_scorer_tasks_scorer_id_trace_scorers_id_fk": {
           "name": "trace_scorer_tasks_scorer_id_trace_scorers_id_fk",
           "tableFrom": "trace_scorer_tasks",
-          "tableTo": "trace_scorers",
           "columnsFrom": [
             "scorer_id"
           ],
+          "tableTo": "trace_scorers",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "trace_scorer_tasks_project_id_projects_id_fk": {
           "name": "trace_scorer_tasks_project_id_projects_id_fk",
           "tableFrom": "trace_scorer_tasks",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -13179,9 +12631,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_scorers_enabled_idx": {
           "name": "trace_scorers_enabled_idx",
@@ -13194,25 +12646,25 @@
             }
           ],
           "isUnique": false,
-          "where": "\"trace_scorers\".\"enabled\"",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"trace_scorers\".\"enabled\"",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_scorers_project_id_projects_id_fk": {
           "name": "trace_scorers_project_id_projects_id_fk",
           "tableFrom": "trace_scorers",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -13306,9 +12758,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_scores_scorer_started_idx": {
           "name": "trace_scores_scorer_started_idx",
@@ -13327,9 +12779,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "trace_scores_project_started_idx": {
           "name": "trace_scores_project_started_idx",
@@ -13348,37 +12800,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "trace_scores_scorer_id_trace_scorers_id_fk": {
           "name": "trace_scores_scorer_id_trace_scorers_id_fk",
           "tableFrom": "trace_scores",
-          "tableTo": "trace_scorers",
           "columnsFrom": [
             "scorer_id"
           ],
+          "tableTo": "trace_scorers",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "trace_scores_project_id_projects_id_fk": {
           "name": "trace_scores_project_id_projects_id_fk",
           "tableFrom": "trace_scores",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -13577,10 +13029,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"session_replay_runs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"session_replay_runs\".\"status\" in ('queued', 'running')",
+          "concurrently": false
         },
         "session_replay_runs_project_created_idx": {
           "name": "session_replay_runs_project_created_idx",
@@ -13599,9 +13051,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "session_replay_runs_created_idx": {
           "name": "session_replay_runs_created_idx",
@@ -13614,24 +13066,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "session_replay_runs_project_id_projects_id_fk": {
           "name": "session_replay_runs_project_id_projects_id_fk",
           "tableFrom": "session_replay_runs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -13683,15 +13135,15 @@
         "session_replay_settings_project_id_projects_id_fk": {
           "name": "session_replay_settings_project_id_projects_id_fk",
           "tableFrom": "session_replay_settings",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -13893,43 +13345,43 @@
         "task_eval_cases_project_id_projects_id_fk": {
           "name": "task_eval_cases_project_id_projects_id_fk",
           "tableFrom": "task_eval_cases",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "task_eval_cases_project_id_task_id_task_eval_sets_project_id_task_id_fk": {
           "name": "task_eval_cases_project_id_task_id_task_eval_sets_project_id_task_id_fk",
           "tableFrom": "task_eval_cases",
-          "tableTo": "task_eval_sets",
           "columnsFrom": [
             "project_id",
             "task_id"
           ],
+          "tableTo": "task_eval_sets",
           "columnsTo": [
             "project_id",
             "task_id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "task_eval_cases_project_task_fix_turn_key": {
           "name": "task_eval_cases_project_task_fix_turn_key",
-          "nullsNotDistinct": true,
           "columns": [
             "project_id",
             "task_id",
             "fix_id",
             "turn_id"
-          ]
+          ],
+          "nullsNotDistinct": true
         }
       },
       "policies": {},
@@ -14131,9 +13583,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "task_eval_runs_fix_created_idx": {
           "name": "task_eval_runs_fix_created_idx",
@@ -14158,9 +13610,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "task_eval_runs_live_idx": {
           "name": "task_eval_runs_live_idx",
@@ -14191,38 +13643,38 @@
             }
           ],
           "isUnique": true,
-          "where": "\"task_eval_runs\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"task_eval_runs\".\"status\" in ('queued', 'running')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "task_eval_runs_project_id_projects_id_fk": {
           "name": "task_eval_runs_project_id_projects_id_fk",
           "tableFrom": "task_eval_runs",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "task_eval_runs_shipment_id_fix_shipments_id_fk": {
           "name": "task_eval_runs_shipment_id_fix_shipments_id_fk",
           "tableFrom": "task_eval_runs",
-          "tableTo": "fix_shipments",
           "columnsFrom": [
             "shipment_id"
           ],
+          "tableTo": "fix_shipments",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -14289,15 +13741,15 @@
         "task_eval_sets_project_id_projects_id_fk": {
           "name": "task_eval_sets_project_id_projects_id_fk",
           "tableFrom": "task_eval_sets",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -14384,24 +13836,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "task_test_drafts_project_id_projects_id_fk": {
           "name": "task_test_drafts_project_id_projects_id_fk",
           "tableFrom": "task_test_drafts",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -14479,15 +13931,15 @@
         "task_scorers_project_id_projects_id_fk": {
           "name": "task_scorers_project_id_projects_id_fk",
           "tableFrom": "task_scorers",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -14576,15 +14028,15 @@
         "task_scores_daily_project_id_projects_id_fk": {
           "name": "task_scores_daily_project_id_projects_id_fk",
           "tableFrom": "task_scores_daily",
-          "tableTo": "projects",
           "columnsFrom": [
             "project_id"
           ],
+          "tableTo": "projects",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -14619,10 +14071,10 @@
   },
   "enums": {},
   "schemas": {},
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

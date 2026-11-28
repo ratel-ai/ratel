@@ -5,7 +5,10 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import type { DispatchSuccess } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { DAY_MS } from "@/lib/mcp/windows";
+import { metricSeams } from "@/lib/synthesis/metrics/query";
 import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import type { RqlExecution } from "@/lib/synthesis/rql/ports/executor";
+import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { dashboardReadOperations, EXAMPLES } from "./dashboards";
 import { customMonitoringForCaller, rqlOperations } from "./rql";
 import {
@@ -51,10 +54,11 @@ after(() => m.client.close());
 
 test("describe_rql_schema gives the language: tables, columns, functions, limits and examples", async () => {
   const data = await m.data("describe_rql_schema");
-  assert.deepEqual(data, describeRqlSchema());
+  // The project has no trace property yet.
+  assert.deepEqual(data, describeRqlSchema({ indexed: [], detected: [] }));
   assert.deepEqual(
     (data.tables as { name: string }[]).map(({ name }) => name),
-    ["events", "traces", "scores", "sessions", "users"],
+    ["events", "traces", "scores", "sessions", "users", "prompts"],
   );
 });
 
@@ -82,6 +86,77 @@ test("run_rql gives the table: a summary first, then the columns, the rows and t
   });
 });
 
+test("query_monitoring gives kind sql the default window of RQL, as run_rql", async () => {
+  const sql = (await m.call("query_monitoring", { query: SQL_QUERY })) as DispatchSuccess;
+  const rql = (await m.call("run_rql", { text: TRACES })) as DispatchSuccess;
+  assert.ok(sql.ok && rql.ok);
+  assert.deepEqual(sql.window, rql.window);
+  assert.deepEqual(sql.window, {
+    since: new Date(NOW.getTime() - RQL_LIMITS.defaultWindowHours * 3_600_000).toISOString(),
+    until: NOW.toISOString(),
+  });
+});
+
+test("run_rql refuses the hostile queries of the review with a code and a fix", async () => {
+  const columns = Array.from({ length: RQL_LIMITS.maxSelectItems + 1 }, () => "attributes");
+  const cases: [string, RegExp][] = [
+    [`select ${columns.join(", ")} from events limit 1000`, /too_many_columns/],
+    [`select 1 from traces${";".repeat(3000)}`, /multiple_statements/],
+    [`select trace_id from traces group by 1${",1".repeat(500)}`, /too_many_items/],
+    [`select count(*) from traces where ${"not ".repeat(900)}true`, /syntax_error/],
+  ];
+  for (const [text, reason] of cases) {
+    const result = await m.call("run_rql", { text });
+    assert.ok(!result.ok, text.slice(0, 60));
+    assert.match(result.reason ?? "", reason);
+    assert.ok(result.fix);
+  }
+  const long = await m.call("run_rql", { text: `select '${"a".repeat(RQL_LIMITS.maxTextChars)}'` });
+  assert.ok(!long.ok);
+  assert.match(JSON.stringify(long), /4000|4,000/);
+});
+
+test("run_rql stops at 2 parallel queries of a project, and a console read keeps its own 4", async () => {
+  const seam = metricSeams.sql;
+  const runs: RqlExecution[] = [];
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // The gates of this process, on an executor that holds each query until the release.
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: { execute: async (run) => (runs.push(run), await held, [["t", 1, false]]) },
+      observe: async () => {},
+    },
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  try {
+    const agent = Array.from({ length: RQL_LIMITS.parallelQueriesPerProject + 1 }, () =>
+      m.call("run_rql", { text: TRACES }),
+    );
+    await settle();
+    assert.equal(runs.length, RQL_LIMITS.parallelQueriesPerProject, "the third run_rql waits");
+    // A console read of the same project is not behind the agent's places.
+    const console = Array.from({ length: RQL_LIMITS.parallelConsoleQueriesPerProject + 1 }, () =>
+      m.call("query_monitoring", { query: SQL_QUERY }),
+    );
+    await settle();
+    assert.equal(
+      runs.length,
+      RQL_LIMITS.parallelQueriesPerProject + RQL_LIMITS.parallelConsoleQueriesPerProject,
+      "the fifth console read waits",
+    );
+    release();
+    for (const result of await Promise.all([...agent, ...console])) {
+      assert.ok(result.ok, JSON.stringify(result));
+    }
+  } finally {
+    release();
+    metricSeams.sql = seam;
+  }
+});
+
 test("run_rql reads the window it is given, and refuses a window over the most RQL reads", async () => {
   const before = await m.data<Table>("run_rql", {
     text: TRACES,
@@ -98,14 +173,15 @@ test("run_rql reads the window it is given, and refuses a window over the most R
   assert.match(JSON.stringify(wide), new RegExp(`${RQL_LIMITS.maxWindowDays} days`));
 });
 
-test("run_rql says when the query had more rows than its limit", async () => {
+test("run_rql does not call a result cut when only the query's own LIMIT stopped it", async () => {
   const result = (await m.call("run_rql", {
     text: "select trace_id from traces order by trace_id limit 1",
   })) as DispatchSuccess;
   assert.ok(result.ok);
-  assert.equal((result.data as Table).truncated, true);
-  assert.equal(result.truncated, true);
-  assert.match((result.data as Table).summary, /more rows than its limit/);
+  assert.equal((result.data as Table).rows.length, 1);
+  assert.equal((result.data as Table).truncated, false);
+  assert.ok(!result.truncated);
+  assert.doesNotMatch((result.data as Table).summary, /Truncated/);
 });
 
 test("an RQL error reaches the agent as RQL wrote it: the code, the message and the fix", async () => {
@@ -164,7 +240,13 @@ test("the RQL tools are listed only with customMonitoring on", () => {
   }
   assert.deepEqual(
     ids(true).filter((id) => !ids(false).includes(id)),
-    ["describe_rql_schema", "run_rql"],
+    [
+      "describe_rql_schema",
+      "run_rql",
+      "draft_widgets",
+      "suggest_prompts",
+      "list_dashboard_templates",
+    ],
   );
 });
 
