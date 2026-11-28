@@ -22,14 +22,20 @@ import {
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
+import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
   dashboardReadOperations,
+  dashboardTemplateOperations,
   dashboardWriteOperations,
 } from "@/lib/mcp/operations/monitoring/dashboards";
 import {
   locationReadOperations,
   locationWriteOperations,
 } from "@/lib/mcp/operations/monitoring/locations";
+import {
+  propertyReadOperations,
+  propertyWriteOperations,
+} from "@/lib/mcp/operations/monitoring/properties";
 import { rqlOperations } from "@/lib/mcp/operations/monitoring/rql";
 import {
   scorerReadOperations,
@@ -104,7 +110,10 @@ export function assembleOperations(
     ...alertReadOperations(),
     ...dashboardReadOperations(),
     ...(options.customMonitoring ? rqlOperations() : []),
+    ...(options.customMonitoring ? askOperations() : []),
+    ...(options.customMonitoring ? dashboardTemplateOperations() : []),
     ...locationReadOperations(),
+    ...propertyReadOperations(),
     ...writeOperations(),
     ...(options.focusedConsole ? overviewWriteOperations() : []),
     ...runtimeWriteOperations(),
@@ -116,6 +125,7 @@ export function assembleOperations(
     ...alertWriteOperations(),
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
+    ...propertyWriteOperations(),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);
