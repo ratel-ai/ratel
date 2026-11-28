@@ -31,8 +31,8 @@ export function conditionText(
 /** Null without a query: its numbers have no unit. */
 export function unitOf(query: AlertQuery | null): MetricUnit | null {
   // The number of RQL text has no unit the catalog knows.
-  if (!query || query.kind === "sql") return null;
-  return getMetric(query.measures[0].measure)?.unit ?? null;
+  if (!query?.form) return null;
+  return getMetric(query.form.measures[0].measure)?.unit ?? null;
 }
 
 /** A share keeps one decimal, so it does not read as its own threshold. */
@@ -56,7 +56,15 @@ export function thresholdFrom(text: string, unit: MetricUnit): number | null {
 }
 
 export function thresholdUnit(unit: MetricUnit): string {
-  return { count: "", ratio: "%", ms: "ms", tokens: "tokens", usd: "USD", score: "of 5" }[unit];
+  return {
+    count: "",
+    ratio: "%",
+    ms: "ms",
+    tokens: "tokens",
+    usd: "USD",
+    score: "of 5",
+    number: "",
+  }[unit];
 }
 
 /** What the window of an alert reads, for the form. */
