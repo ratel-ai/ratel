@@ -27,9 +27,9 @@ Every UI change in the platform, in both editions, follows this document and is 
 
 ## Information architecture
 
-At most 10 project items in the rail's list, and 14 with `customMonitoring` (the edition's own come
+At most 14 project items in the rail's list (the edition's own come
 on top), under stage headings; the list scrolls when they do not fit. With `evals` on, three more
-come before Catalog: Evals, Datasets and Sandboxes, so at most 13, and 17 with `customMonitoring`. MCP is not in the list: it sits in
+come before Catalog: Evals, Datasets and Sandboxes, so at most 17. MCP is not in the list: it sits in
 the rail's footer and does not count. Nothing "Soon"; one home per concept and per
 editable field; items the edition lacks are not rendered; moved pages redirect.
 
@@ -45,10 +45,10 @@ editable field; items the edition lacks are not rendered; moved pages redirect.
 | Evals (`evals`) | How are my evals doing? | A chart of the score of each eval over its runs, then the evals; one eval has its runs |
 | Datasets (`evals`) | What inputs do my evals run? | The datasets; one dataset has its rows, or its query |
 | Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
-| Settings | Project configuration | General, API keys, Developer, Danger zone |
+| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone |
 
-With `customMonitoring` on, Monitor has three more items, in this order: Overview, Dashboards, Explore, Agent health,
-Traces, Alerts. `/dashboards` is then its own item, not Overview's. Scorers has no item and no list
+Monitor has these items, in this order: Overview, Dashboards, Explore, Agent health, Traces,
+Alerts. `/dashboards` is its own item, not Overview's. Scorers has no item and no list
 page: a scorer is picked, created and edited in place, with the scorer picker and its Panel, where it is used.
 
 | Item | Answers | Contains |
