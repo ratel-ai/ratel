@@ -9,7 +9,9 @@ import type {
   UnaryOp,
 } from "./ast";
 import { RQL_FUNCTIONS, RQL_TABLES, type RqlTable, type RqlType, rqlTable } from "./catalog";
-import { fail, nearestName } from "./errors";
+import { fail, nearestName, RqlCompileError } from "./errors";
+import { RQL_LIMITS } from "./limits";
+import { propertyRefusal, type RqlPropertyCheck } from "./properties";
 
 /**
  * The check: the parsed tree of one query to a typed tree that holds only catalog names and
@@ -36,7 +38,13 @@ export type CheckedNode =
   | { kind: "percentile"; fraction: number | CheckedExpr; arg: CheckedExpr }
   | { kind: "time_bucket"; interval: CheckedExpr; arg: CheckedExpr }
   | { kind: "contains"; list: CheckedExpr; value: CheckedExpr }
+  | { kind: "rate"; arg: CheckedExpr }
+  | { kind: "coalesce"; args: CheckedExpr[] }
+  /** One value of a list column per row: `rewrite.ts` reads the list once per value. */
+  | { kind: "each"; column: string }
   | { kind: "attribute"; target: CheckedExpr; key: CheckedExpr }
+  /** One indexed trace property: `key` is a text parameter. */
+  | { kind: "property"; key: CheckedExpr }
   | { kind: "binary"; op: BinaryOp; left: CheckedExpr; right: CheckedExpr }
   | { kind: "unary"; op: UnaryOp; operand: CheckedExpr }
   | {
@@ -82,6 +90,7 @@ interface Scope {
   items: readonly CheckedItem[];
   aliases: ReadonlyMap<string, number>;
   insideAggregate: boolean;
+  properties: RqlPropertyCheck;
 }
 
 const GRAMMAR =
@@ -102,12 +111,25 @@ const POSTGRES_FUNCTIONS: Readonly<Record<string, string>> = {
   percentile_disc: "Use percentile(x, 0.95) or p95(x).",
   now: "The window bounds the time. Filter inside it with a literal like '2026-11-01T00:00:00Z'.",
   any: "Use contains(models, 'value').",
+  unnest: "Use each(models) to read a row once per value of a list.",
+  array_join: "Use each(models) to read a row once per value of a list.",
+  arrayjoin: "Use each(models) to read a row once per value of a list.",
+  count_if: "Use rate(condition) for a share, or count(*) with the condition in WHERE.",
+  countif: "Use rate(condition) for a share, or count(*) with the condition in WHERE.",
+  ifnull: "Use coalesce(x, y).",
+  nvl: "Use coalesce(x, y).",
   array_position: "Use contains(models, 'value').",
   cardinality: "Use contains(models, 'value').",
 };
 
-/** Checks the one statement of the parse, or stops with the error that refuses it. */
-export function checkQuery(parsed: ParseResult): CheckedSelect {
+/**
+ * Checks the one statement of the parse, or stops with the error that refuses it. `properties`
+ * are the project's: a query reads an indexed one only.
+ */
+export function checkQuery(
+  parsed: ParseResult,
+  properties: RqlPropertyCheck = { indexed: [] },
+): CheckedSelect {
   if (!parsed.ok) {
     fail(
       "syntax_error",
@@ -130,7 +152,7 @@ export function checkQuery(parsed: ParseResult): CheckedSelect {
   const [statement] = parsed.statements;
   switch (statement.kind) {
     case "select":
-      return checkSelect(statement);
+      return checkSelect(statement, properties);
     case "set_operation":
       return fail(
         "set_operation",
@@ -162,7 +184,7 @@ export function checkQuery(parsed: ParseResult): CheckedSelect {
   }
 }
 
-function checkSelect(select: ParsedSelect): CheckedSelect {
+function checkSelect(select: ParsedSelect, properties: RqlPropertyCheck): CheckedSelect {
   if (select.foreign.length > 0) refuseForeign(select.foreign[0]);
   const { table, alias } = checkFrom(select.from, select.at);
   if (select.offset) {
@@ -181,6 +203,7 @@ function checkSelect(select: ParsedSelect): CheckedSelect {
     items,
     aliases: clause === "select" ? new Map() : aliases,
     insideAggregate: false,
+    properties,
   });
 
   const items = checkItems(select, scope("select", []));
@@ -275,7 +298,8 @@ function checkItems(select: ParsedSelect, scope: Scope): CheckedItem[] {
   for (const [position, column] of select.columns.entries()) {
     if (column.expr.kind === "star") {
       checkQualifier(column.expr.table, scope, column.expr.at);
-      for (const catalogColumn of scope.table.columns) {
+      // The map of properties is read one key at a time, never whole.
+      for (const catalogColumn of scope.table.columns.filter(({ type }) => type !== "properties")) {
         items.push({
           expr: {
             kind: "column",
@@ -289,12 +313,28 @@ function checkItems(select: ParsedSelect, scope: Scope): CheckedItem[] {
       }
       continue;
     }
+    if (column.alias && column.alias.length > RQL_LIMITS.maxAliasChars) {
+      fail(
+        "syntax_error",
+        `An output name has ${column.alias.length} characters. RQL reads at most ${RQL_LIMITS.maxAliasChars}.`,
+        `Give the column a shorter name after AS, of ${RQL_LIMITS.maxAliasChars} characters or less.`,
+        column.at,
+      );
+    }
     const expr = checkExpr(column.expr, scope);
     items.push({
       expr,
       name: column.alias ?? defaultName(column.expr, position),
       type: expr.type as RqlType,
     });
+  }
+  if (items.length > RQL_LIMITS.maxSelectItems) {
+    fail(
+      "too_many_columns",
+      `The query selects ${items.length} columns. RQL gives at most ${RQL_LIMITS.maxSelectItems}${select.columns.some(({ expr }) => expr.kind === "star") ? " (each column of * counts)" : ""}.`,
+      `Select at most ${RQL_LIMITS.maxSelectItems} columns: name the columns you need.`,
+      select.at,
+    );
   }
   return uniqueNames(items);
 }
@@ -478,8 +518,24 @@ function checkExpr(parsed: ParsedExpr, scope: Scope): CheckedExpr {
 }
 
 function checkColumn(parsed: Extract<ParsedExpr, { kind: "column" }>, scope: Scope): CheckedExpr {
+  if (parsed.table === "properties" && findColumn(scope.table, "properties")) {
+    fail(
+      "wrong_arguments",
+      `properties.${parsed.name} names a property as a column.`,
+      `Write the name in single quotes: properties['${parsed.name}'].`,
+      parsed.at,
+    );
+  }
   checkQualifier(parsed.table, scope, parsed.at);
   const column = findColumn(scope.table, parsed.name);
+  if (column?.type === "properties") {
+    fail(
+      "wrong_arguments",
+      "properties is read one property at a time.",
+      "Read one property with properties['name'], for example properties['organization'] = 'acme'.",
+      parsed.at,
+    );
+  }
   if (column) return { kind: "column", name: column.name, type: column.type, aggregate: false };
   const index = parsed.table ? undefined : scope.aliases.get(parsed.name);
   if (index !== undefined && scope.clause === "having") return scope.items[index].expr;
@@ -495,7 +551,9 @@ function checkColumn(parsed: Extract<ParsedExpr, { kind: "column" }>, scope: Sco
   fail(
     "unknown_column",
     `The table ${scope.table.name} has no column ${parsed.name}.`,
-    `${near ? `Did you mean ${near}? ` : ""}The columns of ${scope.table.name} are ${scope.table.columns.map((c) => c.name).join(", ")}.`,
+    parsed.name === "properties"
+      ? `The table ${scope.table.name} has no trace properties. Read them on the traces table, and group by session_id or user_id there.`
+      : `${near ? `Did you mean ${near}? ` : ""}The columns of ${scope.table.name} are ${scope.table.columns.map((c) => c.name).join(", ")}.`,
     parsed.at,
   );
 }
@@ -591,6 +649,7 @@ function checkUnary(parsed: Extract<ParsedExpr, { kind: "unary" }>, scope: Scope
 }
 
 function checkAttribute(parsed: Extract<ParsedExpr, { kind: "index" }>, scope: Scope): CheckedExpr {
+  if (isPropertiesColumn(parsed.target, scope)) return checkProperty(parsed, scope);
   const target = checkExpr(parsed.target, scope);
   if (target.type !== "attributes") {
     fail(
@@ -614,11 +673,49 @@ function checkAttribute(parsed: Extract<ParsedExpr, { kind: "index" }>, scope: S
   return { kind: "attribute", target, key, type: "text", aggregate: target.aggregate };
 }
 
+/** Whether an expression is the `properties` column of the table, as `properties[...]` reads it. */
+function isPropertiesColumn(parsed: ParsedExpr, scope: Scope): boolean {
+  return (
+    parsed.kind === "column" &&
+    parsed.name === "properties" &&
+    (!parsed.table || parsed.table === scope.table.name || parsed.table === scope.alias) &&
+    findColumn(scope.table, "properties")?.type === "properties"
+  );
+}
+
+/**
+ * `properties['name']`: one trace property, by a text literal that is a bound value, never a name
+ * of the SQL. Only a name the project indexes; a column property names its column.
+ */
+function checkProperty(parsed: Extract<ParsedExpr, { kind: "index" }>, scope: Scope): CheckedExpr {
+  if (parsed.key.kind !== "string" || parsed.key.value === "") {
+    fail(
+      "wrong_arguments",
+      "A property name must be a text literal.",
+      "Write the name in single quotes, for example properties['organization'].",
+      at(parsed.key),
+    );
+  }
+  const refusal = propertyRefusal(parsed.key.value, scope.table, scope.properties);
+  if (refusal) {
+    const place = at(parsed.key);
+    throw new RqlCompileError({ ...refusal, ...(place ? { at: place } : {}) });
+  }
+  return { kind: "property", key: checkExpr(parsed.key, scope), type: "text", aggregate: false };
+}
+
+/** The functions that are a subscript, not a call. */
+const SUBSCRIPTS: readonly string[] = ["attributes", "properties"];
+
 function checkCall(parsed: Extract<ParsedExpr, { kind: "call" }>, scope: Scope): CheckedExpr {
   const name = parsed.name.toLowerCase();
-  const fn = RQL_FUNCTIONS.find((candidate) => candidate.name === name && name !== "attributes");
+  const fn = RQL_FUNCTIONS.find(
+    (candidate) => candidate.name === name && !SUBSCRIPTS.includes(name),
+  );
   if (!fn) {
-    const hint = POSTGRES_FUNCTIONS[name] ?? postgresFamilyHint(name);
+    const hint =
+      (Object.hasOwn(POSTGRES_FUNCTIONS, name) ? POSTGRES_FUNCTIONS[name] : undefined) ??
+      postgresFamilyHint(name);
     const near = nearestName(name, RQL_FUNCTIONS);
     fail(
       "unknown_function",
@@ -668,8 +765,27 @@ function checkCall(parsed: Extract<ParsedExpr, { kind: "call" }>, scope: Scope):
     }
     return parsed.args;
   };
+  /** The argument of an aggregate. An alias in HAVING stands for its expression, so an aggregate can reach here inside another. */
+  const plain = (arg: CheckedExpr): CheckedExpr => {
+    if (arg.aggregate) {
+      fail(
+        "aggregate_misuse",
+        `${name} is applied to an aggregate.`,
+        "Aggregate a column, not an aggregate. Run a second query for a total of totals.",
+        parsed.at,
+      );
+    }
+    return arg;
+  };
   const aggregate = (fnName: AggregateFn, arg: CheckedExpr, distinct: boolean, type: ValueType) =>
-    ({ kind: "aggregate", fn: fnName, distinct, arg, type, aggregate: true }) as CheckedExpr;
+    ({
+      kind: "aggregate",
+      fn: fnName,
+      distinct,
+      arg: plain(arg),
+      type,
+      aggregate: true,
+    }) as CheckedExpr;
 
   switch (name) {
     case "count": {
@@ -743,6 +859,58 @@ function checkCall(parsed: Extract<ParsedExpr, { kind: "call" }>, scope: Scope):
         arg: checked,
         type: "timestamp",
         aggregate: checked.aggregate,
+      };
+    }
+    case "rate": {
+      const [arg] = args(1);
+      const checked = plain(expectType(checkExpr(arg, inner), ["boolean"], name, arg));
+      return { kind: "rate", arg: checked, type: "number", aggregate: true };
+    }
+    case "coalesce": {
+      if (parsed.args.length < 2 || parsed.args.length > RQL_LIMITS.maxListItems) {
+        fail(
+          "wrong_arguments",
+          `coalesce takes 2 to ${RQL_LIMITS.maxListItems} arguments, and the query gives ${parsed.args.length}.`,
+          `Write ${fn.signature}.`,
+          parsed.at,
+        );
+      }
+      const checked = parsed.args.map((arg) => checkExpr(arg, inner));
+      let [first] = checked;
+      const rest = checked.slice(1).map((arg) => {
+        const [l, r] = comparable(first, arg, name, parsed.at);
+        first = l;
+        return r;
+      });
+      const all = [first, ...rest];
+      const type = all.every(({ type }) => type === "integer")
+        ? "integer"
+        : NUMERIC.includes(first.type)
+          ? "number"
+          : first.type;
+      return {
+        kind: "coalesce",
+        args: all,
+        type,
+        aggregate: all.some((arg) => arg.aggregate),
+      };
+    }
+    case "each": {
+      const [list] = args(1);
+      if (list.kind !== "column") {
+        fail(
+          "wrong_arguments",
+          `each reads a list column, and ${describe(list)} is not a column.`,
+          "Write each(models), each(tools), each(agents), each(mcp_servers) or each(tasks).",
+          at(list),
+        );
+      }
+      const column = expectType(checkExpr(list, inner), ["text_list"], name, list);
+      return {
+        kind: "each",
+        column: (column as { name: string }).name,
+        type: "text",
+        aggregate: false,
       };
     }
     case "contains": {
@@ -860,8 +1028,16 @@ function ungroupedColumn(expr: CheckedExpr, keys: ReadonlySet<string>): string |
       return ungroupedColumn(expr.arg, keys);
     case "contains":
       return ungroupedColumn(expr.list, keys) ?? ungroupedColumn(expr.value, keys);
+    case "rate":
+      return undefined;
+    case "coalesce":
+      return expr.args.map((arg) => ungroupedColumn(arg, keys)).find(Boolean);
+    case "each":
+      return `each(${expr.column})`;
     case "attribute":
       return ungroupedColumn(expr.target, keys) && "attributes[...]";
+    case "property":
+      return `properties['${String((expr.key as { value?: unknown }).value)}']`;
     case "binary":
       return ungroupedColumn(expr.left, keys) ?? ungroupedColumn(expr.right, keys);
     case "unary":
@@ -919,7 +1095,7 @@ function asTimestamp(literal: CheckedExpr, place: Span | undefined): CheckedExpr
   const match = TIMESTAMP.exec(text);
   const iso =
     text.length === 10 ? `${text}T00:00:00Z` : `${text.replace(" ", "T")}${match?.[1] ? "" : "Z"}`;
-  const time = match ? Date.parse(iso) : Number.NaN;
+  const time = match && isCalendarTime(text) ? Date.parse(iso) : Number.NaN;
   if (Number.isNaN(time)) {
     fail(
       "invalid_literal",
@@ -935,6 +1111,24 @@ function asTimestamp(literal: CheckedExpr, place: Span | undefined): CheckedExpr
     type: "timestamp",
     aggregate: false,
   };
+}
+
+/** Whether each part of the timestamp exists: no 30 February, no hour 24. Date.parse moves them. */
+function isCalendarTime(text: string): boolean {
+  const [, y, mo, d, h = "0", mi = "0", sec = "0"] =
+    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(text) ?? [];
+  if (y === undefined) return false;
+  const [year, month, day] = [Number(y), Number(mo), Number(d)];
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return (
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= daysInMonth &&
+    Number(h) < 24 &&
+    Number(mi) < 60 &&
+    Number(sec) < 60
+  );
 }
 
 function expectType(
@@ -1119,12 +1313,18 @@ function defaultName(parsed: ParsedExpr, position: number): string {
   return `column_${position + 1}`;
 }
 
+/** Gives each output column a name no other column has: a repeated name gets `_2`, `_3`... */
 function uniqueNames(items: CheckedItem[]): CheckedItem[] {
-  const seen = new Map<string, number>();
-  return items.map((item) => {
-    const count = (seen.get(item.name) ?? 0) + 1;
-    seen.set(item.name, count);
-    return count === 1 ? item : { ...item, name: `${item.name}_${count}` };
+  const taken = new Set<string>();
+  const given = items.map((item) => item.name);
+  return items.map((item, i) => {
+    let name = item.name;
+    // The first column of a name keeps it, unless an earlier column took it already.
+    for (let n = 2; taken.has(name) || (name !== item.name && given.includes(name)); n++) {
+      name = `${item.name}_${n}`;
+    }
+    taken.add(name);
+    return name === given[i] ? item : { ...item, name };
   });
 }
 

@@ -7,6 +7,7 @@ import { DashboardView } from "@/components/console/dashboards/DashboardView";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { metricQuery } from "@/lib/contracts/query";
 import type { DashboardWidget } from "@/lib/views/dashboards/types";
+import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { PROJECT_ID, render } from "@/lib/views/tasks/test-support";
 
 /** A dashboard on the shared card grid, in view mode and in edit mode. */
@@ -14,16 +15,14 @@ import { PROJECT_ID, render } from "@/lib/views/tasks/test-support";
 const WIDGETS: DashboardWidget[] = [
   {
     id: "cost",
+    ...formWidget(formOf(metricQuery("cost", "sum")), "number"),
     title: "Cost",
-    query: metricQuery("cost", "sum"),
-    chart: "number",
     layout: { x: 0, y: 0, w: 4, h: 3 },
   },
   {
     id: "speed",
+    ...formWidget(formOf(metricQuery("latency", "p95")), "line"),
     title: "Speed",
-    query: metricQuery("latency", "p95"),
-    chart: "line",
     layout: { x: 4, y: 0, w: 8, h: 6 },
   },
   {
@@ -55,10 +54,10 @@ test("the stored places are drawn in both modes, in the one card frame", () => {
 test("quiet by default: the handles, the menus and Remove come with edit mode", () => {
   const controls = /data-grid-handle|data-grid-surface|id="card-\w+-toolbar"|aria-label="Arrange /;
   assert.doesNotMatch(html(), controls);
-  assert.doesNotMatch(html(), /data-edit-bar|>Add widget</);
+  assert.doesNotMatch(html(), /data-edit-bar|id="dashboard-add-widget"/);
   const edit = html({ startEditing: true });
   assert.match(edit, /data-edit-bar/);
-  assert.match(edit, />Add widget</);
+  assert.match(edit, /id="dashboard-add-widget"/);
   for (const title of ["Cost", "Speed", "Old"])
     for (const control of [
       `role="toolbar" aria-label="${title}"`,
@@ -69,7 +68,38 @@ test("quiet by default: the handles, the menus and Remove come with edit mode", 
   assert.equal((edit.match(/data-grid-body="" inert=""/g) ?? []).length, 3);
 });
 
-function html(props: Partial<ComponentProps<typeof DashboardView>> = {}): string {
+test("the widget in the address opens in place of the grid, with its properties, and the page keeps its filter bar", () => {
+  const open = html({}, "?range=7d&widget=speed");
+  assert.doesNotMatch(open, /data-grid-card=/, "no grid");
+  assert.match(open, /id="expanded-widget-title"[^>]*>Speed</);
+  assert.match(open, /aria-label="Properties"/);
+  assert.match(open, />Save</);
+  assert.match(open, /aria-label="Close widget"/);
+  assert.doesNotMatch(open, /role="dialog"/, "no modal dialog");
+  // A new widget opens in a dialog, not in place; a broken or unknown one leaves the grid.
+  for (const id of ["new", "old", "gone"])
+    assert.match(html({}, `?widget=${id}`), /data-grid-card=/);
+});
+
+test("+ Widget shows outside edit mode for a person who may edit, and never in a support session", () => {
+  const button =
+    /<button[^>]*data-add-widget=""[^>]*aria-label="Add widget"[^>]*>.*?Widget<\/button>/;
+  assert.match(html(), button);
+  assert.doesNotMatch(html({ readOnly: true }), /aria-label="Add widget"/);
+  assert.doesNotMatch(html({ readOnly: true, startEditing: true }), /id="dashboard-add-widget"/);
+  // The empty dashboard offers a widget to an editor only.
+  assert.match(html({ widgets: [] }), />Add widget</);
+  assert.doesNotMatch(html({ widgets: [], readOnly: true }), /Add widget/);
+});
+
+test("a support session sees the properties of an open widget and cannot save them", () => {
+  const open = html({ readOnly: true }, "?widget=speed");
+  assert.match(open, /<fieldset aria-label="Properties" disabled=""/);
+  assert.match(open, /Read only in a support session/);
+  assert.doesNotMatch(open, />Save</);
+});
+
+function html(props: Partial<ComponentProps<typeof DashboardView>> = {}, search = ""): string {
   const at = "2026-11-24T12:00:00.000Z";
   return render(
     createElement(DashboardView, {
@@ -84,6 +114,7 @@ function html(props: Partial<ComponentProps<typeof DashboardView>> = {}): string
       draft: null,
       ...props,
     }),
+    { pathname: `/project/${PROJECT_ID}/dashboards/d1`, search },
   );
 }
 
@@ -98,3 +129,14 @@ function placesIn(text: string): Record<string, string> {
     }),
   );
 }
+
+test("a dashboard built from words names each widget the ask left out, in a note to dismiss", () => {
+  const leftOut = [{ title: "Slowest tools", reason: "There is no table spans. Use events." }];
+  const page = html({ leftOut });
+  assert.match(page, /aria-label="Widgets left out"/);
+  assert.match(page, /1 drafted widget was left out/);
+  assert.match(page, /Slowest tools/);
+  assert.match(page, /There is no table spans\. Use events\./);
+  assert.match(page, /aria-label="Dismiss"/);
+  assert.doesNotMatch(html(), /Widgets left out/);
+});
