@@ -88,12 +88,20 @@ test("an index on an existing table can be built CONCURRENTLY before the deploy"
     /^CREATE (?:UNIQUE )?INDEX (IF NOT EXISTS )?"(\w+)" ON (?:ONLY )?(?:"\w+"\.)?"(\w+)"/gim;
   const created = /^CREATE TABLE (?:IF NOT EXISTS )?(?:"\w+"\.)?"(\w+)"/gim;
   const problems: string[] = [];
-  for (const file of readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"))) {
+  const files = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"));
+  const read = (file: string) => readFileSync(join(DEFAULT_MIGRATIONS_DIR, file), "utf8");
+  // The eval-core stack (ratel #462 to #524) ships 0070 to 0081 in one deploy: a table that one of
+  // them creates is new, and empty, for the others too. Later migrations are checked as usual.
+  const inStack = (file: string) => file >= "0070" && file < "0082";
+  const stackTables = new Set(
+    files.filter(inStack).flatMap((file) => [...read(file).matchAll(created)].map((m) => m[1])),
+  );
+  for (const file of files) {
     if (file < "0054") continue;
-    const text = readFileSync(join(DEFAULT_MIGRATIONS_DIR, file), "utf8");
+    const text = read(file);
     const newTables = new Set([...text.matchAll(created)].map((match) => match[1]));
     for (const [, ifNotExists, name, table] of text.matchAll(index)) {
-      if (newTables.has(table)) continue;
+      if (newTables.has(table) || (inStack(file) && stackTables.has(table))) continue;
       if (!ifNotExists) problems.push(`${file}: ${name} is not IF NOT EXISTS`);
       if (!text.includes(`CREATE INDEX CONCURRENTLY IF NOT EXISTS "${name}"`))
         problems.push(`${file}: no CONCURRENTLY statement for ${name} in the comment`);
