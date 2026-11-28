@@ -2,8 +2,10 @@ import type { ParseResult } from "./ast";
 import type { RqlTableName, RqlType } from "./catalog";
 import { checkQuery, type ParamValue } from "./check";
 import { RqlCompileError, type RqlError } from "./errors";
+import { guardText } from "./guard";
 import { RQL_LIMITS } from "./limits";
 import type { RqlPageFilter } from "./page-filter";
+import type { RqlPropertyCheck } from "./properties";
 import { rewriteSelect } from "./rewrite";
 import { type RqlWindow, resolveWindow } from "./window";
 
@@ -14,6 +16,17 @@ export interface RqlCompileOptions {
   window?: RqlWindow;
   /** The filter of the page the query runs under: rows whose trace matches (`page-filter.ts`). */
   filter?: RqlPageFilter;
+  /**
+   * A run of the console (a dashboard, Explore, an alert rule): the window can be up to
+   * `consoleMaxWindowDays`. Without it, up to `maxWindowDays`, as `run_rql` gives an agent.
+   */
+  console?: boolean;
+  /**
+   * The trace properties of the project (`properties.ts`): a query reads `properties['name']` only
+   * for an indexed name. The caller reads them; the compiler has no database. Absent: none.
+   * `"any"`: a check of the shape alone, with no project, where every name reads.
+   */
+  properties?: RqlPropertyCheck;
 }
 
 export type RqlCompileResult =
@@ -31,6 +44,11 @@ export type RqlCompileResult =
       window: { from: string; to: string };
       /** The most rows the query gives: its LIMIT, lowered to `maxLimit`. */
       limit: number;
+      /**
+       * The limit is the query's own LIMIT under `maxLimit`, not a cap of Ratel (the default, or
+       * `maxLimit`): rows past it are no cut of the result.
+       */
+      ownLimit: boolean;
       /**
        * The query gives one row at most: no GROUP BY, and each column an aggregate. What an alert
        * compares needs it. HAVING can still keep no row.
@@ -56,8 +74,15 @@ export function compileQuery(
         },
       };
     }
-    const window = resolveWindow(options.now, options.window);
-    const select = checkQuery(parse(text));
+    guardText(text);
+    const window = resolveWindow(
+      options.now,
+      options.window,
+      options.console ? RQL_LIMITS.consoleMaxWindowDays : RQL_LIMITS.maxWindowDays,
+    );
+    const parsed = parse(text);
+    guardDepth(parsed);
+    const select = checkQuery(parsed, options.properties);
     const limit = Math.min(select.limit ?? RQL_LIMITS.defaultLimit, RQL_LIMITS.maxLimit);
     const { sql, params, limitParam } = rewriteSelect(select, window, limit, options.filter);
     return {
@@ -69,6 +94,8 @@ export function compileQuery(
       table: select.table.name,
       window: { from: window.from.toISOString(), to: window.to.toISOString() },
       limit,
+      // A LIMIT of maxLimit or more is the cap itself: the metric form writes it to read all rows.
+      ownLimit: select.limit !== undefined && select.limit < RQL_LIMITS.maxLimit,
       oneRow:
         select.groupBy.length === 0 &&
         !select.distinct &&
@@ -76,6 +103,34 @@ export function compileQuery(
     };
   } catch (error) {
     if (error instanceof RqlCompileError) return { ok: false, error: error.error };
+    // A tree deeper than the stack: refused as the depth check refuses it.
+    if (error instanceof RangeError && /call stack/i.test(error.message))
+      return { ok: false, error: tooDeep() };
     throw error;
   }
+}
+
+/** Refuses a parsed tree deeper than `maxExpressionDepth`, with no recursion. */
+function guardDepth(parsed: ParseResult): void {
+  if (!parsed.ok) return;
+  const stack: { node: unknown; depth: number }[] = [{ node: parsed.statements, depth: 0 }];
+  while (stack.length > 0) {
+    const { node, depth } = stack.pop() as { node: unknown; depth: number };
+    if (depth > RQL_LIMITS.maxExpressionDepth) throw new RqlCompileError(tooDeep());
+    if (node === null || typeof node !== "object") continue;
+    const nested = Array.isArray(node) ? depth : depth + 1;
+    for (const [key, value] of Object.entries(node)) {
+      if (key !== "at" && value !== null && typeof value === "object") {
+        stack.push({ node: value, depth: nested });
+      }
+    }
+  }
+}
+
+function tooDeep(): RqlError {
+  return {
+    code: "syntax_error",
+    message: `The query nests expressions more than ${RQL_LIMITS.maxExpressionDepth} levels deep.`,
+    fix: "Write a flatter expression: fewer NOT, parentheses or operators in a chain.",
+  };
 }

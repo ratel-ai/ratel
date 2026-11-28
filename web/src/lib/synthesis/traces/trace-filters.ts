@@ -19,10 +19,35 @@ export interface TraceFilter {
   agents?: readonly string[];
   /** MCP servers of the trace's spans (`mcp_server`), behind `cloud-project-entities` (RC-790). */
   mcpServers?: readonly string[];
+  /** End users of the trace (`end_user_id`). */
+  users?: readonly string[];
+  /** Sessions of the trace (`session_id`). */
+  sessions?: readonly string[];
+  /**
+   * Tasks (Agent health workflow ids) the trace ran in: a run of the task (`trace_turns.workflow_id`)
+   * is the trace's `otlp:<trace id>` turn, or holds an event of the trace, as a scorer of tasks reads
+   * them (`views/scorers/traces.ts#taskTraces`).
+   */
+  tasks?: readonly string[];
   /** "failed": any span reported an error; "ok": none did. */
   status?: "failed" | "ok";
   minCostUsd?: number;
   minTokens?: number;
+  /**
+   * Indexed trace properties (ADR-0012), by name: one of the values of each name. A name that is
+   * not indexed has no stored values, so it keeps no trace: `runQuery` refuses it first.
+   */
+  properties?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Indexed trace properties the trace has no value of. A group-by's "no value" group is this
+   * filter; like `properties`, a name that is not indexed is refused first.
+   */
+  withoutProperties?: readonly string[];
+  /**
+   * The trace has no end user, no session, or ran in no task: the "no value" group of a group-by
+   * of the kinds (RTL-398).
+   */
+  without?: readonly ("user" | "session" | "task")[];
   /** More clauses that must match too, also on the same property. */
   and?: readonly TraceFilter[];
 }
@@ -44,6 +69,8 @@ export interface TraceFilterWindow {
   until?: Date;
 }
 
+/** How a turn of the OTLP lane names its trace: `otlp:<trace id>`. */
+const OTLP_KEY = "otlp:";
 /** Values offered per property: the most frequent in the window. */
 export const TRACE_FILTER_FACET_LIMIT = 50;
 export const EMPTY_TRACE_FILTER_FACETS: TraceFilterFacets = {
@@ -56,10 +83,14 @@ const FACET_KEYS: readonly TraceFilterFacetKey[] = ["model", "tool", "service", 
 const ENTITY_FACET_KEYS: readonly TraceEntityFacetKey[] = ["agent", "server"];
 
 /**
- * The rollup condition for a filter on the summary row aliased `s`, or null
- * when it filters nothing (so callers leave their query exactly as it was).
+ * The rollup condition for a filter on the summary row aliased `s` of the project, or null when it
+ * filters nothing (so callers leave their query exactly as it was). The project bounds the task
+ * runs a task filter reads; the caller bounds `s` to it.
  */
-export function traceFilterCondition(filter: TraceFilter | undefined): SQL | null {
+export function traceFilterCondition(
+  projectId: string,
+  filter: TraceFilter | undefined,
+): SQL | null {
   if (!filter) return null;
   const minCostUsd = atLeast(filter.minCostUsd);
   const minTokens = atLeast(filter.minTokens);
@@ -70,6 +101,9 @@ export function traceFilterCondition(filter: TraceFilter | undefined): SQL | nul
     oneOf(sql`s.environment`, filter.environments),
     anyOf(sql`s.agents`, filter.agents),
     anyOf(sql`s.mcp_servers`, filter.mcpServers),
+    oneOf(sql`s.end_user_id`, filter.users),
+    oneOf(sql`s.session_id`, filter.sessions),
+    inTasks(projectId, filter.tasks),
     filter.status === "failed"
       ? sql`s.has_error`
       : filter.status === "ok"
@@ -77,7 +111,19 @@ export function traceFilterCondition(filter: TraceFilter | undefined): SQL | nul
         : null,
     minCostUsd !== null ? sql`s.cost_usd >= ${minCostUsd}` : null,
     minTokens !== null ? sql`s.input_tokens + s.output_tokens >= ${minTokens}` : null,
-    ...(filter.and ?? []).map(traceFilterCondition),
+    ...Object.entries(filter.properties ?? {}).map(([name, values]) => propertyIn(name, values)),
+    ...cleanValues(filter.withoutProperties).map(
+      // A row with no properties at all (null) has none of them either.
+      (name) => sql`(s.properties ->> ${name}::text) is null`,
+    ),
+    ...[...new Set(filter.without ?? [])].map((field) =>
+      field === "user"
+        ? sql`s.end_user_id is null`
+        : field === "session"
+          ? sql`s.session_id is null`
+          : sql`cardinality(${traceTasks(sql`s`)}) = 0`,
+    ),
+    ...(filter.and ?? []).map((clause) => traceFilterCondition(projectId, clause)),
   ].filter((part): part is SQL => part !== null);
   return parts.length > 0 ? sql.join(parts, sql` and `) : null;
 }
@@ -93,10 +139,30 @@ export function traceFilterMatch(
   filter: TraceFilter | undefined,
   traceId: SQL,
 ): SQL | null {
-  const condition = traceFilterCondition(filter);
+  const condition = traceFilterCondition(projectId, filter);
   if (!condition) return null;
   return sql`exists (select 1 from otel_trace_summaries s
     where s.project_id = ${projectId} and s.trace_id = ${traceId} and ${condition})`;
+}
+
+/**
+ * The ids of the tasks the trace of the summary row `alias` ran in, sorted: the same runs as the
+ * task filter, read per row, as the column `tasks` of the RQL views (migration 0065) reads them. A
+ * row with no summary (a score whose trace is gone) has none.
+ */
+export function traceTasks(alias: SQL): SQL {
+  return sql`array(
+    select x.workflow_id from (
+      select tt.workflow_id from trace_turns tt
+      where tt.project_id = ${alias}.project_id and tt.turn_key = ${OTLP_KEY}::text || ${alias}.trace_id
+        and tt.workflow_id is not null
+      union
+      select tt.workflow_id from trace_events e
+      join trace_turn_steps st on st.project_id = e.project_id and st.trace_event_id = e.id
+      join trace_turns tt on tt.project_id = st.project_id and tt.id = st.turn_id
+      where e.project_id = ${alias}.project_id and e.trace_id = ${alias}.trace_id
+        and tt.workflow_id is not null
+    ) x order by x.workflow_id)::text[]`;
 }
 
 /** Each property's values in the window, most traces first: one query on the rollup. */
@@ -170,6 +236,35 @@ export function traceFacetsQuery(
       from counted
     )
     select facet, value, count from ranked where rank <= ${limit} order by facet, rank`;
+}
+
+/** One of the values of a property: a containment the GIN index of `properties` answers. */
+function propertyIn(name: string, values: readonly string[]): SQL | null {
+  const list = cleanValues(values);
+  if (list.length === 0) return null;
+  const each = list.map(
+    (value) => sql`s.properties @> jsonb_build_object(${name}::text, ${value}::text)`,
+  );
+  return each.length === 1 ? each[0] : sql`(${sql.join(each, sql` or `)})`;
+}
+
+/**
+ * The trace ran in one of the tasks: a semi-join on the project's runs of those tasks, by the
+ * `trace_turns` index of (project, task). The same runs as `views/scorers/traces.ts#taskTraces`.
+ */
+function inTasks(projectId: string, tasks: readonly string[] | undefined): SQL | null {
+  const list = cleanValues(tasks);
+  if (list.length === 0) return null;
+  return sql`s.trace_id in (
+    select substr(t.turn_key, ${OTLP_KEY.length + 1}) from trace_turns t
+    where t.project_id = ${projectId} and t.workflow_id = any(${textArray(list)})
+      and t.turn_key like ${`${OTLP_KEY}%`}
+    union
+    select e.trace_id from trace_turns t
+    join trace_turn_steps st on st.project_id = t.project_id and st.turn_id = t.id
+    join trace_events e on e.project_id = st.project_id and e.id = st.trace_event_id
+    where t.project_id = ${projectId} and t.workflow_id = any(${textArray(list)})
+      and e.trace_id is not null)`;
 }
 
 function anyOf(column: SQL, values: readonly string[] | undefined): SQL | null {

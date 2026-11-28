@@ -14,7 +14,8 @@ import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
  * from. Pure data, safe for the browser, so every form is built from it.
  */
 
-export type MetricUnit = "count" | "ratio" | "ms" | "tokens" | "usd" | "score";
+/** `number`: a number column of an RQL query, of any scale (a rate, a cost, an average). */
+export type MetricUnit = "count" | "ratio" | "ms" | "tokens" | "usd" | "score" | "number";
 
 /** Where the numbers come from: one row per trace, one row per captured prompt, or one per scorer result. */
 export type MetricSource = "traces" | "context" | "scores";
@@ -55,6 +56,13 @@ export interface QueryScope extends QueryWindow {
    * known (alerts). A trace is known when its summary was last written, a result when it was stored.
    */
   by?: "started" | "known";
+  /**
+   * Who reads. An alert rule's query of kind sql takes the reserved RQL path: a gate of its own
+   * and a shorter timeout (`RQL_LIMITS.alertTimeoutMs`), so a busy dashboard never fails a rule.
+   * `agent` is `run_rql`: its window is RQL's `maxWindowDays`, not the console's long range, and it
+   * takes a gate of its own (`RQL_LIMITS.parallelQueriesPerProject`). Unset is the console.
+   */
+  purpose?: "alert" | "agent";
 }
 
 /** The groups kept in a grouped result. */
