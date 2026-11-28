@@ -35,6 +35,7 @@ export const JOB_TIER: Record<JobKind, 0 | 1 | 2> = {
   run_import: 1,
   // Last where there is no worker: a build can take many minutes, for one project.
   sandbox_image_build: 2,
+  fill_trace_properties: 1,
   explore_tool_usage: 2,
   craft_tools: 2,
   categorize_queries: 2,
@@ -59,6 +60,7 @@ export const JOB_BUDGET_MS: Record<JobKind, number> = {
   match_quality_run: 8 * 60_000,
   run_import: 30 * 60_000,
   sandbox_image_build: 15 * 60_000,
+  fill_trace_properties: 10 * 60_000,
   explore_tool_usage: 3 * 60_000,
   craft_tools: 3 * 60_000,
   categorize_queries: 3 * 60_000,
