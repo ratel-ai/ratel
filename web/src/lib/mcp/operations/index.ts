@@ -66,8 +66,6 @@ export interface AssembleOptions {
   includeWrites?: boolean;
   /** List the recap Overview's tools too (`focusedConsole`). Off, they do not exist. */
   focusedConsole?: boolean;
-  /** List the RQL tools too (`customMonitoring`). Off, they do not exist. */
-  customMonitoring?: boolean;
   /**
    * List the Ratel sandbox tools and the eval tools (`evals` flag of the caller, one flag for
    * both). Off, they do not exist.
@@ -120,9 +118,9 @@ export function assembleOperations(
     ...scorerReadOperations(),
     ...alertReadOperations(),
     ...dashboardReadOperations(),
-    ...(options.customMonitoring ? rqlOperations() : []),
-    ...(options.customMonitoring ? askOperations() : []),
-    ...(options.customMonitoring ? dashboardTemplateOperations() : []),
+    ...rqlOperations(),
+    ...askOperations(),
+    ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
     ...writeOperations(),
