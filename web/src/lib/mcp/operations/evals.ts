@@ -751,6 +751,7 @@ const START_REFUSAL = {
   no_cases: "conflict",
   too_many_running: "quota_exceeded",
   too_many_trials: "invalid_params",
+  invalid_params: "invalid_params",
 } as const;
 
 function startRefusal(result: Extract<StartExperimentResult, { ok: false }>): McpOperationError {
