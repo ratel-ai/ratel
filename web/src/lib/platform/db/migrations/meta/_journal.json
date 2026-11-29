@@ -519,6 +519,13 @@
       "when": 1795898061664,
       "tag": "0073_sandbox_instances",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795898176660,
+      "tag": "0074_sandbox_images",
+      "breakpoints": true
     }
   ]
 }
