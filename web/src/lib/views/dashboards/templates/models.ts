@@ -9,6 +9,8 @@ export const MODELS_TEMPLATE: DashboardTemplate = {
   description: "Latency, error rate, cost and tokens of each model the agents call.",
   prompt: "Compare the models my agents call: latency, errors, cost and tokens",
   needs: ["traces"],
+  category: "Cost",
+  tags: ["models", "tokens", "latency"],
   property: false,
   widgets: [
     rqlTemplateWidget(

@@ -15,6 +15,8 @@ export const TRACES_OVERVIEW_TEMPLATE: DashboardTemplate = {
   description: "Traces, error rate, p95 latency and cost by model: the first view of a project.",
   prompt: "Show how many traces my agents run, their errors, latency and cost",
   needs: ["traces"],
+  category: "Operations",
+  tags: ["traces", "volume"],
   property: false,
   widgets: TRACES_OVERVIEW_WIDGETS,
 };

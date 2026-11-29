@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import type { getDb } from "@/lib/platform/db/client";
 import type { RqlTableName } from "@/lib/synthesis/rql/compile";
-import { DASHBOARD_TEMPLATES } from "@/lib/views/dashboards/templates";
+import { DASHBOARD_TEMPLATES, DEFAULT_TEMPLATE_IDS } from "@/lib/views/dashboards/templates";
 import type {
   DashboardTemplate,
   TemplateCard,
@@ -27,12 +27,15 @@ export interface TemplateFacts {
   scorers: number;
 }
 
-/** What the gallery and `list_dashboard_templates` say of one template. */
+/** What the templates page and `list_dashboard_templates` say of one template. */
 export interface TemplateData {
   has: boolean;
   /** Why not, in words, one per missing need: "No scores yet". */
   missing: string[];
 }
+
+/** What By customer's widget titles say before a property is picked: "Cost by property". */
+const PROPERTY_WORD = "property";
 
 /** The facts of an empty project. */
 export const NO_FACTS: TemplateFacts = {
@@ -52,12 +55,18 @@ export function templateData(template: DashboardTemplate, facts: TemplateFacts):
   return { has: missing.length === 0, missing };
 }
 
-/** The gallery's cards, in its order, for the facts of one project. */
+/** The cards of the templates page, in the templates' order, for the facts of one project. */
 export function templateCards(facts: TemplateFacts): TemplateCard[] {
   return DASHBOARD_TEMPLATES.map((template) => ({
     id: template.id,
     name: template.name,
     description: template.description,
+    category: template.category,
+    tags: template.tags ?? [],
+    isDefault: DEFAULT_TEMPLATE_IDS.includes(template.id),
+    widgets: (template.property ? template.widgets(PROPERTY_WORD) : template.widgets).map(
+      ({ title, chart }) => ({ title, chart }),
+    ),
     property: template.property,
     ...templateData(template, facts),
   }));

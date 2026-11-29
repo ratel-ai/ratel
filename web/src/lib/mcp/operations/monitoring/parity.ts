@@ -17,6 +17,7 @@ export const ACTION_FILES = {
     "lib/views/dashboards/document.ts",
     "lib/views/dashboards/templates/index.ts",
     "lib/views/dashboards/templates/data.ts",
+    "lib/views/dashboards/templates/browse.ts",
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
@@ -80,6 +81,16 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/dashboards/templates/data.ts#templateCards": "list_dashboard_templates",
   "lib/views/dashboards/templates/data.ts#loadTemplateFacts": "list_dashboard_templates",
   "lib/views/dashboards/templates/data.ts#loadDataProbes": "list_dashboard_templates",
+  "lib/views/dashboards/templates/browse.ts#browseTemplates": "list_dashboard_templates",
+  "lib/views/dashboards/templates/browse.ts#parseBrowseQuery": {
+    none: "it reads the URL of the templates page; an agent passes search and category as params",
+  },
+  "lib/views/dashboards/templates/browse.ts#browseSearchParams": {
+    none: "it writes the URL of the templates page, which an agent has no use for",
+  },
+  "lib/views/dashboards/templates/browse.ts#searchedUrlQuery": {
+    none: "it writes the URL of the templates page after typing, which an agent has no use for",
+  },
   "lib/views/slack/connection-actions.ts#readChannels": "list_slack_channels",
   "lib/views/slack/connection-actions.ts#disconnectSlack": "change_alert_destination",
   "lib/views/slack/app-actions.ts#changeSlackApp": CLIENT_SECRET,

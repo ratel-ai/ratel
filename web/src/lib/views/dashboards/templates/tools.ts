@@ -11,6 +11,8 @@ export const TOOLS_TEMPLATE: DashboardTemplate = {
   description: "Calls, errors and latency of each tool, and the tool calls that failed.",
   prompt: "Show how my agents use their tools: calls, errors and the slowest tools",
   needs: ["tool_calls"],
+  category: "Operations",
+  tags: ["MCP", "errors", "latency"],
   property: false,
   widgets: [
     rqlTemplateWidget(

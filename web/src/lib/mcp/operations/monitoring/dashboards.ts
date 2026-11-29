@@ -62,12 +62,14 @@ import { exactly } from "@/lib/views/dashboards/range";
 import { formAsMetric, sqlResultNotes } from "@/lib/views/dashboards/sql-chart";
 import * as store from "@/lib/views/dashboards/store";
 import { isBroken } from "@/lib/views/dashboards/stored-widget";
-import { DASHBOARD_TEMPLATES } from "@/lib/views/dashboards/templates";
-import { loadTemplateFacts, templateData } from "@/lib/views/dashboards/templates/data";
+import { getTemplate } from "@/lib/views/dashboards/templates";
+import { browseTemplates, MAX_BROWSE_SEARCH } from "@/lib/views/dashboards/templates/browse";
+import { loadTemplateFacts, templateCards } from "@/lib/views/dashboards/templates/data";
 import {
   ensureDefaultDashboards,
   templateActionDeps,
 } from "@/lib/views/dashboards/templates/store";
+import { TEMPLATE_CATEGORIES } from "@/lib/views/dashboards/templates/types";
 import {
   type Dashboard,
   type DashboardSummary,
@@ -470,34 +472,58 @@ export function dashboardTemplateOperations(
       domain: "observability",
       title: "List dashboard templates",
       description:
-        "The dashboard templates: id, name, what each one shows, the data it needs, and whether this project has that data (with what is missing). import_dashboard with template makes a normal dashboard from one.",
-      keywords: ["dashboard templates", "template gallery", "default dashboards"],
+        "The dashboard templates in the order of the console's templates page (defaults first, then by name): id, name, category, widgets, the data each needs and whether this project has it. search finds words in a name, description, tag or widget title; category keeps one category. import_dashboard with template makes a dashboard from one.",
+      keywords: ["dashboard templates", "browse templates", "default dashboards", "templates page"],
       scope: "project",
       mutates: false,
-      params: z.object({ ...projectScoped }),
-      async execute(ctx) {
+      params: z.object({
+        ...projectScoped,
+        search: z
+          .string()
+          .max(MAX_BROWSE_SEARCH)
+          .optional()
+          .describe(
+            "Words to find in the name, description, tags or widget titles, with no case. At most 100 characters.",
+          ),
+        category: z
+          .enum(TEMPLATE_CATEGORIES)
+          .optional()
+          .describe("Only the templates of this category."),
+      }),
+      async execute(ctx, params) {
         const { projectId } = ctx;
         const facts = await loadTemplateFacts(projectId, deps.db());
-        const templates = DASHBOARD_TEMPLATES.map((template) => {
-          const { has, missing } = templateData(template, facts);
-          return {
-            id: template.id,
-            name: template.name,
-            description: template.description,
-            needs: template.needs,
-            ...(template.property ? { takes: "property" } : {}),
-            hasData: has,
-            missing,
-          };
+        const browsed = browseTemplates(templateCards(facts), {
+          search: params.search ?? "",
+          category: params.category ?? null,
+          pageSize: 0,
         });
+        const templates = browsed.items.map((card) => ({
+          id: card.id,
+          name: card.name,
+          category: card.category,
+          description: card.description,
+          widgets: card.widgets.map(({ title }) => title),
+          needs: getTemplate(card.id)?.needs ?? [],
+          ...(card.isDefault ? { addedByDefault: true } : {}),
+          ...(card.property ? { takes: "property" } : {}),
+          hasData: card.has,
+          missing: card.missing,
+        }));
         return {
           data: {
-            summary: countOf(
-              templates.length,
-              "template",
-              templates.map(({ name, hasData }) => `${name}${hasData ? "" : " (no data yet)"}`),
-            ),
+            summary:
+              templates.length === 0
+                ? "No template matches. Call it with no search and no category for all of them."
+                : countOf(
+                    templates.length,
+                    "template",
+                    templates.map(
+                      ({ name, hasData }) => `${name}${hasData ? "" : " (no data yet)"}`,
+                    ),
+                  ),
             templates,
+            categories: browsed.categories,
             indexedProperties: facts.properties,
           },
           hint: 'import_dashboard with {"template":"<id>"} makes one. by-customer also takes "property": the name of an indexed trace property (indexedProperties).',

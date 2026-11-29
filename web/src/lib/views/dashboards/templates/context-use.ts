@@ -17,6 +17,8 @@ export const CONTEXT_USE_TEMPLATE: DashboardTemplate = {
     "What fills the prompts: context, tools, skills, history and memory tokens, and their cost.",
   prompt: "Show what fills my agents' context: tools, skills, history and memory tokens",
   needs: ["prompts"],
+  category: "Context",
+  tags: ["prompts", "context", "tokens"],
   property: false,
   widgets: [
     formTemplateWidget("line", "context_tokens", "sum", { title: "Context tokens per day" }),

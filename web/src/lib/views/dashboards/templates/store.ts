@@ -46,7 +46,7 @@ export async function ensureDefaultDashboards(
           name: dashboard.name,
           widgets: writeWidgets(dashboard.widgets),
           ...SYSTEM_EDITOR,
-          // The list is oldest first: the defaults keep the order of the gallery.
+          // The list is oldest first: the defaults keep the order of `DEFAULT_TEMPLATE_IDS`.
           createdAt: sql`now() + ${order} * interval '1 millisecond'`,
         })
         .returning({ id: dashboards.id });

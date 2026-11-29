@@ -12,6 +12,8 @@ export const RELIABILITY_TEMPLATE: DashboardTemplate = {
     "Traces, errors and latency over time, the errors by model and agent, and the newest failures.",
   prompt: "Show traces, errors and latency over time, and the newest failures",
   needs: ["traces"],
+  category: "Operations",
+  tags: ["errors", "latency", "p95"],
   property: false,
   widgets: [
     formTemplateWidget("bar", "trace_count", "count", { title: "Traces per day", bucket: "day" }),

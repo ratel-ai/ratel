@@ -12,7 +12,13 @@ import {
   DEFAULT_TEMPLATE_IDS,
   templateDashboard,
 } from "@/lib/views/dashboards/templates";
-import type { DashboardTemplate, TemplateWidget } from "@/lib/views/dashboards/templates/types";
+import { browseTemplates } from "@/lib/views/dashboards/templates/browse";
+import { NO_FACTS, templateCards } from "@/lib/views/dashboards/templates/data";
+import {
+  type DashboardTemplate,
+  TEMPLATE_CATEGORIES,
+  type TemplateWidget,
+} from "@/lib/views/dashboards/templates/types";
 import { chartProblem, isMetricChart } from "@/lib/views/dashboards/widget";
 
 const PROPERTY = "customer";
@@ -49,7 +55,7 @@ function widgetProblem(widget: TemplateWidget, property = PROPERTY): string | nu
   return null;
 }
 
-test("the gallery has the ten templates, each with a stable id, a name and one line", () => {
+test("there are ten templates, each with a stable id, a name and one line", () => {
   assert.deepEqual(
     DASHBOARD_TEMPLATES.map(({ name }) => name),
     [
@@ -124,4 +130,32 @@ test("By customer groups by the property it is given, and refuses one that is no
 test("an unknown template is refused by its id", () => {
   const made = templateDashboard("nope", { indexed: [] });
   assert.deepEqual(made, { ok: false, error: 'There is no dashboard template "nope".' });
+});
+
+test("each template has a category, and the templates page shows the defaults first", () => {
+  const cards = templateCards(NO_FACTS);
+  const shelves = new Set(cards.map(({ category }) => category));
+  assert.deepEqual(
+    [...TEMPLATE_CATEGORIES].filter((name) => shelves.has(name)),
+    [...TEMPLATE_CATEGORIES],
+  );
+  const { items, total, pageCount } = browseTemplates(cards, {});
+  assert.equal(total, 10);
+  assert.equal(pageCount, 2);
+  assert.deepEqual(
+    items.map(({ name, isDefault }) => [name, isDefault]),
+    [
+      ["Cost", true],
+      ["Reliability", true],
+      ["Tools", true],
+      ["Agents", false],
+      ["By customer", false],
+      ["Context use", false],
+      ["Models compared", false],
+      ["Quality", false],
+      ["Traces overview", false],
+    ],
+  );
+  const byCustomer = cards.find(({ id }) => id === "by-customer");
+  assert.ok(byCustomer?.widgets.every(({ title }) => title.endsWith("by property")));
 });

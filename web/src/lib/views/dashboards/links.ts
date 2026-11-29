@@ -55,6 +55,11 @@ export function dashboardsHref(projectId: string): string {
   return `/project/${encodeURIComponent(projectId)}/dashboards`;
 }
 
+/** The templates page (decision `templates-page`), with its URL query (`browse.ts`) when given. */
+export function dashboardTemplatesHref(projectId: string, query = ""): string {
+  return `${dashboardsHref(projectId)}/templates${query ? `?${query}` : ""}`;
+}
+
 export function dashboardHref(projectId: string, dashboardId: string): string {
   return `${dashboardsHref(projectId)}/${dashboardId}`;
 }

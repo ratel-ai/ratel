@@ -13,6 +13,8 @@ export const COST_TEMPLATE: DashboardTemplate = {
     "What the traces cost per day, by model, provider and agent, and the costliest traces.",
   prompt: "Show cost per day by model, provider and agent, and the costliest traces",
   needs: ["traces"],
+  category: "Cost",
+  tags: ["tokens", "spend"],
   property: false,
   widgets: [
     formTemplateWidget("bar", "cost", "sum", { title: "Cost per day", bucket: "day" }),

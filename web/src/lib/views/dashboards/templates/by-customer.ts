@@ -11,6 +11,8 @@ export const BY_CUSTOMER_TEMPLATE: DashboardTemplate = {
   description: "Cost, traces, error rate and users for each value of one indexed trace property.",
   prompt: "Break down cost, traces and errors by customer",
   needs: ["property"],
+  category: "People",
+  tags: ["customer", "property", "plan"],
   property: true,
   widgets: (property) => [
     formTemplateWidget("table", "cost", "sum", {

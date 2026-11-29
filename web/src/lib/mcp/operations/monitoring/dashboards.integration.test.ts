@@ -10,6 +10,8 @@ import { shownFilters } from "@/lib/views/dashboards/filters";
 import { metricAsRql } from "@/lib/views/dashboards/metric-rql";
 import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import * as store from "@/lib/views/dashboards/store";
+import { browseTemplates } from "@/lib/views/dashboards/templates/browse";
+import { NO_FACTS, templateCards } from "@/lib/views/dashboards/templates/data";
 import type { MetricChartKind } from "@/lib/views/dashboards/types";
 import { formOf, formWidget, metricOfForm } from "@/lib/views/dashboards/widget";
 import { decodePanels, PANELS_PARAM } from "@/lib/views/explore/state";
@@ -897,17 +899,50 @@ test("list_dashboards gives the defaults one time; a template makes a dashboard"
     }
   ).templates;
   assert.equal(listedTemplates.length, 10);
+  const quality = listedTemplates.find(({ id }) => id === "quality");
+  assert.deepEqual(quality, {
+    id: "quality",
+    name: "Quality",
+    category: "Quality",
+    description: quality?.description,
+    widgets: templateCards(NO_FACTS)
+      .find(({ id }) => id === "quality")
+      ?.widgets.map(({ title }) => title),
+    needs: ["scores"],
+    hasData: false,
+    missing: ["No scorer yet"],
+  });
+  // The order of the templates page: the three defaults, then by name.
+  const page = browseTemplates(templateCards(NO_FACTS), { pageSize: 0 }).items;
   assert.deepEqual(
-    listedTemplates.find(({ id }) => id === "quality"),
-    {
-      id: "quality",
-      name: "Quality",
-      description: listedTemplates.find(({ id }) => id === "quality")?.description,
-      needs: ["scores"],
-      hasData: false,
-      missing: ["No scorer yet"],
-    },
+    listedTemplates.map(({ id }) => id),
+    page.map(({ id }) => id),
   );
+  assert.deepEqual(
+    listedTemplates.slice(0, 3).map(({ id }) => id),
+    ["cost", "reliability", "tools"],
+  );
+
+  const searched = await m.call("list_dashboard_templates", { search: "P95" });
+  assert.ok(searched.ok);
+  const ids = (result: Awaited<ReturnType<typeof m.call>>) =>
+    result.ok ? (result.data as { templates: { id: string }[] }).templates.map(({ id }) => id) : [];
+  assert.deepEqual(
+    ids(searched),
+    browseTemplates(templateCards(NO_FACTS), { search: "P95", pageSize: 0 }).items.map(
+      ({ id }) => id,
+    ),
+  );
+  assert.ok(ids(searched).length > 0);
+  assert.deepEqual(ids(await m.call("list_dashboard_templates", { category: "People" })), [
+    "by-customer",
+    "users-sessions",
+  ]);
+  const none = await m.call("list_dashboard_templates", { search: "no such template" });
+  assert.ok(none.ok);
+  assert.match((none.data as { summary: string }).summary, /^No template matches/);
+  const wrong = await m.call("list_dashboard_templates", { category: "Nope" });
+  assert.equal(!wrong.ok && wrong.error, "invalid_params");
 
   const made = await m.call("import_dashboard", { template: "agents" });
   assert.ok(made.ok);
