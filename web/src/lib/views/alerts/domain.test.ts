@@ -76,7 +76,7 @@ test("the window ends now; a day is read less often", () => {
   assert.ok(evaluationIntervalMs(1440) > 60_000);
 });
 
-test("a rule from outside is checked like a widget", () => {
+test("a rule from outside is checked like a widget", async () => {
   const draft = {
     name: " Slow ",
     query: metricQuery("latency", "p95", { filters: { models: ["a"] } }),
@@ -85,7 +85,7 @@ test("a rule from outside is checked like a widget", () => {
     windowMinutes: 5,
     destinationIds: [],
   };
-  const parsed = parseRule(draft);
+  const parsed = await parseRule(draft);
   assert.ok(parsed.ok);
   // A metric is kept as RQL with the metric as its form.
   assert.deepEqual(parsed.draft, {
@@ -106,9 +106,39 @@ test("a rule from outside is checked like a widget", () => {
     [{ query: metricQuery("latency", "p95", { dimensions: ["model"] }) }, /cannot be grouped/],
   ];
   for (const [change, error] of refused) {
-    const result = parseRule({ ...draft, ...change });
+    const result = await parseRule({ ...draft, ...change });
     assert.ok(!result.ok);
     assert.match(result.error, error);
+  }
+});
+
+test("an alert name is one line of text: no control character and no direction mark", async () => {
+  const draft = {
+    name: "Slow",
+    query: metricQuery("latency", "p95"),
+    operator: "above",
+    threshold: 2000,
+    windowMinutes: 15,
+    destinationIds: [],
+  };
+  for (const name of ["Slow *p95* (eu-west_1) ~ über 2 s", "遅い応答 🚨"])
+    assert.ok((await parseRule({ ...draft, name })).ok, name);
+  for (const name of [
+    "Slow\n*Recovered*",
+    "Slow\rdown",
+    "Slow\tdown",
+    "Slow\u0000",
+    "Slow\u001b[2K",
+    "Slow\u007f",
+    "Slow\u0085",
+    "Slow\u2028down",
+    "Slow\u202Egnp.exe",
+    "Slow\u2066down",
+    "Slow\u200Fdown",
+  ]) {
+    const result = await parseRule({ ...draft, name });
+    assert.ok(!result.ok, JSON.stringify(name));
+    assert.match(result.error, /one line of plain text/);
   }
 });
 
@@ -120,10 +150,10 @@ test("an alert takes a query of kind sql", () => {
   });
 });
 
-test("RQL text is an alert when it gives one row with one number", () => {
+test("RQL text is an alert when it gives one row with one number", async () => {
   const now = new Date("2026-11-25T12:00:00Z");
-  assert.equal(sqlAlertProblem("select count(*) from traces where has_error", now), null);
-  assert.equal(sqlAlertProblem("select avg(duration_ms) / 1000 from traces", now), null);
+  assert.equal(await sqlAlertProblem("select count(*) from traces where has_error", now), null);
+  assert.equal(await sqlAlertProblem("select avg(duration_ms) / 1000 from traces", now), null);
   for (const [text, problem] of [
     ["select count(*), max(cost_usd) from traces", /gives 2 columns/],
     ["select max(service_name) from traces", /is text/],
@@ -131,5 +161,5 @@ test("RQL text is an alert when it gives one row with one number", () => {
     ["select cost_usd from traces", /can give many rows/],
     ["select nope from traces", /Fix: /],
   ] as const)
-    assert.match(sqlAlertProblem(text, now) ?? "", problem, text);
+    assert.match((await sqlAlertProblem(text, now)) ?? "", problem, text);
 });

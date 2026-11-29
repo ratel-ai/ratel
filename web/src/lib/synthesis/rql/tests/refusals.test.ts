@@ -5,8 +5,8 @@ import { editDistance, nearestName } from "../domain/errors";
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
-function refused(text: string) {
-  const result = compileRql(text, { now: NOW });
+async function refused(text: string) {
+  const result = await compileRql(text, { now: NOW });
   if (result.ok) assert.fail(`compiled: ${text}\n${result.sql}`);
   assert.ok(result.error.message.length > 0, text);
   assert.ok(result.error.fix.length > 0, text);
@@ -109,31 +109,31 @@ const REFUSALS: [string, RqlErrorCode, RegExp][] = [
   ["select sum(*) from traces", "wrong_arguments", /Name the columns/],
 ];
 
-test("each refusal has its code and a fix", () => {
+test("each refusal has its code and a fix", async () => {
   for (const [text, code, fix] of REFUSALS) {
-    const error = refused(text);
+    const error = await refused(text);
     assert.equal(error.code, code, `${text}: ${error.message}`);
     assert.match(error.fix, fix, text);
   }
 });
 
-test("an error names the place in the query text", () => {
+test("an error names the place in the query text", async () => {
   const text = "select trace_id, duraton_ms from traces";
-  const error = refused(text);
+  const error = await refused(text);
   assert.ok(error.at);
   assert.equal(text.slice(error.at.start, error.at.end), "duraton_ms");
 });
 
-test("an unknown column lists the columns of the table", () => {
-  const error = refused("select nope_nope_nope from sessions");
+test("an unknown column lists the columns of the table", async () => {
+  const error = await refused("select nope_nope_nope from sessions");
   assert.equal(error.code, "unknown_column");
   assert.equal(error.message, "The table sessions has no column nope_nope_nope.");
   assert.match(error.fix, /^The columns of sessions are session_id, user_id, trace_count, /);
 });
 
-test("end_user_id is refused on each table with user_id, and the fix suggests user_id", () => {
+test("end_user_id is refused on each table with user_id, and the fix suggests user_id", async () => {
   for (const table of ["events", "traces", "scores", "sessions", "users"]) {
-    const error = refused(`select end_user_id from ${table}`);
+    const error = await refused(`select end_user_id from ${table}`);
     assert.equal(error.code, "unknown_column", table);
     assert.match(error.fix, /^Did you mean user_id\? /, table);
   }

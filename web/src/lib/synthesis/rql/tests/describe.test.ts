@@ -58,14 +58,14 @@ test("the description lists every function and the operators", () => {
   assert.ok(schema.rules.some((rule) => /window/.test(rule)));
 });
 
-test("each example of the description and of its functions compiles", () => {
+test("each example of the description and of its functions compiles", async () => {
   const schema = describeRqlSchema();
   assert.ok(schema.examples.length >= 5);
   for (const query of [
     ...schema.examples.map((example) => example.rql),
     ...schema.functions.map((fn) => fn.example),
   ]) {
-    const result = compileRql(query, { now: NOW, properties: { indexed: ["organization"] } });
+    const result = await compileRql(query, { now: NOW, properties: { indexed: ["organization"] } });
     assert.ok(result.ok, `${query}: ${result.ok ? "" : result.error.message}`);
   }
 });

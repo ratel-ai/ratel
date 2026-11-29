@@ -29,7 +29,7 @@ export type ParsedWidget = { ok: true; widget: WidgetInput } | { ok: false; erro
 export interface ParseWidgetOptions {
   /**
    * The chart of an older RQL widget, drawn as "a table, or a line when its rows have one time
-   * column": from its compiled columns on the server (`sqlChartOfText`). A table by default.
+   * column": from its compiled columns on the server (`legacySqlCharts`). A table by default.
    */
   sqlChart?: (text: string) => MetricChartKind;
 }

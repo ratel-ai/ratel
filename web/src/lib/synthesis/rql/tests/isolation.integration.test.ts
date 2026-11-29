@@ -86,7 +86,7 @@ for (const [table, column] of [
   test(`a failing condition on ${table} cannot read another project's values, on a sequential scan`, async () => {
     const outcomes = [];
     for (const guess of [SECRET_MS - 1, SECRET_MS]) {
-      const compiled = compileRql(
+      const compiled = await compileRql(
         `select count(*) from ${table} where ${column} / (${column} - ${guess}) > 0`,
         { now: NOW },
       );
@@ -117,7 +117,7 @@ for (const [table, column] of [
   });
 
 test("the prompts view gives the rows of the project in rql.project_id only", async () => {
-  const compiled = compileRql("select count(*), max(latency_ms) from prompts", { now: NOW });
+  const compiled = await compileRql("select count(*), max(latency_ms) from prompts", { now: NOW });
   assert.ok(compiled.ok);
   const client = await pool.connect();
   try {

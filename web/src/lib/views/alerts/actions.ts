@@ -59,7 +59,7 @@ export async function changeAlert(raw: unknown, deps: AlertActionDeps): Promise<
   switch (input.action) {
     case "create":
     case "update": {
-      const parsed = parseRule(input.draft);
+      const parsed = await parseRule(input.draft, { project: projectId });
       if (!parsed.ok) return parsed;
       if (input.action === "create") {
         const created = await deps.store.createAlertRule(projectId, parsed.draft, actor);

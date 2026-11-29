@@ -33,9 +33,10 @@ function residue(sql: string): string {
 /**
  * The library lexer reads `--`, `'`, a backslash, a nested `/*` and a non-ASCII character in a
  * block comment unlike Postgres. Postgres never reads the query text, so that changes no safety.
- * The test keeps them out of the block comment, and keeps them in the literals.
+ * The guard refuses a `$` there. The test keeps them out of the block comment, and keeps them in
+ * the literals.
  */
-const blockComment = (value: string) => value.replace(/\/\*|\*\/|--|'|\\|[^\x20-\x7e]/g, "");
+const blockComment = (value: string) => value.replace(/\/\*|\*\/|--|'|\\|\$|[^\x20-\x7e]/g, "");
 
 const HOSTILE = [
   "x'; drop table otel_spans; --",
@@ -48,13 +49,13 @@ const HOSTILE = [
   "x' || (select current_setting('rql.project_id')) || '",
 ];
 
-test("hostile literals are parameters, and no text of the query reaches the SQL", () => {
+test("hostile literals are parameters, and no text of the query reaches the SQL", async () => {
   for (const value of HOSTILE) {
     const literal = `'${value.replaceAll("'", "''")}'`;
     const text = `select name, attributes[${literal}] as a /* ${blockComment(value)} */ from events -- ${value.replaceAll("\n", "")}
       where name = ${literal} or model like ${literal} or model in (${literal}, 'b') or attributes[${literal}] = ${literal}
       order by a desc limit 10`;
-    const result = compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW });
     if (!result.ok) assert.fail(`${value}: ${result.error.code} ${result.error.message}`);
     assert.equal(residue(result.sql), "", `${value}\n${result.sql}`);
     assert.ok(result.params.includes(value), value);
@@ -65,13 +66,13 @@ test("hostile literals are parameters, and no text of the query reaches the SQL"
   }
 });
 
-test("hostile literals in rate, coalesce and each are parameters too", () => {
+test("hostile literals in rate, coalesce and each are parameters too", async () => {
   for (const value of HOSTILE) {
     const literal = `'${value.replaceAll("'", "''")}'`;
     const text = `select each(models) as model, rate(service_name = ${literal}), coalesce(environment, ${literal}) as env, coalesce(sum(cost_usd), 0)
       from traces where each(models) in (${literal}, 'b') and coalesce(service_name, ${literal}) != ${literal}
       group by model, env having rate(contains(tools, ${literal})) >= 0`;
-    const result = compileRql(text, { now: NOW, filter: { models: [value] } });
+    const result = await compileRql(text, { now: NOW, filter: { models: [value] } });
     if (!result.ok) assert.fail(`${value}: ${result.error.code} ${result.error.message}`);
     assert.equal(residue(result.sql), "", `${value}\n${result.sql}`);
     assert.ok(result.params.includes(value), value);
@@ -79,7 +80,7 @@ test("hostile literals in rate, coalesce and each are parameters too", () => {
   }
 });
 
-test("each query the docs give compiles to SQL with no residue", () => {
+test("each query the docs give compiles to SQL with no residue", async () => {
   const queries = [
     "select time_bucket('1 hour', started_at) as hour, p95(duration_ms), count(*) from traces where contains(models, 'gpt-4o') group by hour order by hour",
     "select scorer, avg(value), count_distinct(trace_id) from scores where passed is false group by scorer having count(*) > 3",
@@ -90,21 +91,23 @@ test("each query the docs give compiles to SQL with no residue", () => {
     "select time_bucket('1 day', occurred_at) as day, coalesce(sum(context_tokens), 0) from prompts group by day",
   ];
   for (const text of queries) {
-    const result = compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW });
     if (!result.ok) assert.fail(`${text}: ${result.error.message}`);
     assert.equal(residue(result.sql), "", result.sql);
   }
 });
 
-test("a quoted identifier is a name to check, never text for the SQL", () => {
-  const result = compileRql('select "name; drop table x" from events', { now: NOW });
+test("a quoted identifier is a name to check, never text for the SQL", async () => {
+  const result = await compileRql('select "name; drop table x" from events', { now: NOW });
   assert.ok(!result.ok && result.error.code === "unknown_column");
-  const unknownTable = compileRql('select name from "events; drop table x"', { now: NOW });
+  const unknownTable = await compileRql('select name from "events; drop table x"', { now: NOW });
   assert.ok(!unknownTable.ok && unknownTable.error.code === "unknown_table");
 });
 
-test("an alias is a name of the result, never text for the SQL", () => {
-  const result = compileRql('select name as "x"" from pg_shadow --" from events', { now: NOW });
+test("an alias is a name of the result, never text for the SQL", async () => {
+  const result = await compileRql('select name as "x"" from pg_shadow --" from events', {
+    now: NOW,
+  });
   assert.ok(result.ok);
   assert.equal(residue(result.sql), "");
   assert.equal(result.columns.length, 1);

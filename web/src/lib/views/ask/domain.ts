@@ -1,13 +1,23 @@
 import { QUERY_VERSION, type SqlQuery } from "@/lib/contracts/query";
 import { RANGE_PRESETS, type RangePreset } from "@/lib/synthesis/dashboard";
-import { compileRql, describeRqlSchema, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import {
+  compileRql,
+  describeRqlSchema,
+  RQL_LIMITS,
+  RQL_VERSION,
+} from "@/lib/synthesis/rql/compile";
 import { chartChoices } from "@/lib/views/dashboards/sql-chart";
 import {
   MAX_WIDGET_TITLE,
   METRIC_CHARTS,
   type MetricChartKind,
 } from "@/lib/views/dashboards/types";
-import { ASK_MAX_WIDGETS, ASK_MAX_WORDS } from "./limits";
+import {
+  ASK_MAX_REFUSED_CHART,
+  ASK_MAX_REFUSED_REASON,
+  ASK_MAX_WIDGETS,
+  ASK_MAX_WORDS,
+} from "./limits";
 
 /**
  * Ask in words, the pure part (decision `ask-in-words`): the request to the model from the person's
@@ -15,7 +25,9 @@ import { ASK_MAX_WIDGETS, ASK_MAX_WORDS } from "./limits";
  * RQL texts only: the RQL catalog, the names of the indexed properties, the titles and RQL of the
  * widgets, the earlier asks and the words. It never holds a trace row or a property value: the
  * context has none to give. Each widget of the answer must compile for the project and fit its
- * chart (`sql-chart.ts`); a widget that does not is refused with the reason.
+ * chart (`sql-chart.ts`); a widget that does not is refused with the reason. The text of an answer
+ * is kept bounded: a title is plain text of at most 80 characters, and a refused widget keeps at
+ * most the longest RQL text, a short chart name and a short reason.
  */
 
 /** What the person asks a draft for: the widgets of a new dashboard, or one widget. */
@@ -102,6 +114,8 @@ export interface CheckOptions {
   now: Date;
   properties: readonly string[];
   range: { from: string; to: string };
+  /** The project whose parse time the checks use. Absent: a check with no project. */
+  project?: string;
 }
 
 /** The ranges a dashboard offers, as an answer may name them; empty names none. */
@@ -229,19 +243,27 @@ export function askRange(value: unknown): RangePreset | null {
  * line or a bar with more than one number column is refused, so the repair round may drop one;
  * with `manyMeasures: "table"` (the repair round) it becomes a table of the same RQL instead.
  */
-export function checkCandidate(
+export async function checkCandidate(
   candidate: AskCandidate,
   options: CheckOptions,
   manyMeasures: "refuse" | "table" = "refuse",
-): CheckedWidget {
-  const title = candidate.title.trim().slice(0, MAX_WIDGET_TITLE);
+): Promise<CheckedWidget> {
+  const title = plainText(candidate.title, MAX_WIDGET_TITLE);
   const refuse = (reason: string): CheckedWidget => ({
     ok: false,
-    refused: { title, rql: candidate.rql, chart: candidate.chart, reason },
+    refused: {
+      title,
+      rql: candidate.rql.slice(0, RQL_LIMITS.maxTextChars),
+      chart: plainText(candidate.chart, ASK_MAX_REFUSED_CHART),
+      reason: reason.slice(0, ASK_MAX_REFUSED_REASON),
+    },
   });
   if (!isChart(candidate.chart))
-    return refuse(`The chart "${candidate.chart}" is not one of ${METRIC_CHARTS.join(", ")}.`);
-  const compiled = compileRql(candidate.rql, {
+    return refuse(
+      `The chart "${plainText(candidate.chart, ASK_MAX_REFUSED_CHART)}" is not one of ${METRIC_CHARTS.join(", ")}.`,
+    );
+  const compiled = await compileRql(candidate.rql, {
+    ...(options.project ? { project: options.project } : {}),
     now: options.now,
     window: { from: new Date(options.range.from), to: new Date(options.range.to) },
     console: true,
@@ -274,15 +296,15 @@ export function checkCandidate(
 }
 
 /** Checks each candidate, up to the cap of the target; those over the cap are left out. */
-export function checkCandidates(
+export async function checkCandidates(
   candidates: readonly AskCandidate[],
   target: AskTarget,
   options: CheckOptions,
-): { widgets: DraftedWidget[]; refused: RefusedWidget[] } {
+): Promise<{ widgets: DraftedWidget[]; refused: RefusedWidget[] }> {
   const widgets: DraftedWidget[] = [];
   const refused: RefusedWidget[] = [];
   for (const candidate of candidates.slice(0, ASK_MAX_WIDGETS[target])) {
-    const checked = checkCandidate(candidate, options);
+    const checked = await checkCandidate(candidate, options);
     if (!checked.ok) refused.push(checked.refused);
     else if (!holds(widgets, checked.widget)) widgets.push(checked.widget);
   }
@@ -295,32 +317,45 @@ export function checkCandidates(
  * widget the draft has keeps the first refusal. One that fails is refused with its new reason. One left out (an empty rql, or no widget
  * at its place) stays refused with its first reason.
  */
-export function mergeRepair(
+export async function mergeRepair(
   drafted: { widgets: readonly DraftedWidget[]; refused: readonly RefusedWidget[] },
   repair: readonly AskCandidate[],
   target: AskTarget,
   options: CheckOptions,
-): { widgets: DraftedWidget[]; refused: RefusedWidget[] } {
+): Promise<{ widgets: DraftedWidget[]; refused: RefusedWidget[] }> {
   const widgets = [...drafted.widgets];
   const refused: RefusedWidget[] = [];
-  drafted.refused.forEach((first, index) => {
+  for (const [index, first] of drafted.refused.entries()) {
     const fixed = repair[index];
     if (!fixed || fixed.rql.trim() === "") {
       refused.push(first);
-      return;
+      continue;
     }
-    const checked = checkCandidate(fixed, options, "table");
+    const checked = await checkCandidate(fixed, options, "table");
     if (!checked.ok) refused.push(checked.refused);
     // A repeat of a widget the draft has is no fix: the first refusal stays.
     else if (holds(widgets, checked.widget)) refused.push(first);
     else if (widgets.length < ASK_MAX_WIDGETS[target]) widgets.push(checked.widget);
-  });
+  }
   return { widgets, refused };
 }
 
 /** Whether the draft has a widget of the same RQL already. */
 function holds(widgets: readonly DraftedWidget[], widget: DraftedWidget): boolean {
   return widgets.some(({ query }) => query.text === widget.query.text);
+}
+
+/**
+ * A short text of an answer as plain text of one line: no control character, no format character
+ * (the direction marks and the zero-width characters are of them), one space for each run of
+ * white space, and at most `max` characters.
+ */
+function plainText(text: string, max: number): string {
+  return text
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ")
+    .trim()
+    .slice(0, max);
 }
 
 function isChart(chart: string): chart is MetricChartKind {

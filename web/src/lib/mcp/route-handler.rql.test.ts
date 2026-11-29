@@ -30,6 +30,8 @@ async function call(method: string, params: unknown = {}) {
     authenticate: async () => ({ ok: true, auth }),
     credentialLimiter: limiter(),
     perKeyLimiter: limiter(),
+    projectLimiter: limiter(),
+    organizationLimiter: limiter(),
     globalLimiter: limiter(),
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,

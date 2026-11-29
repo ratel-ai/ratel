@@ -27,7 +27,9 @@ unlimited), with a hard cap of 20 per project.
 `indexed`), source (`standard` or `user`), first and last sight, an approximate count, and when
 the values started to be stored. Ingest records the scalar keys of each export that are not
 `gen_ai.*`, `ratel.*`, instrumentation, content, a credential or a location, at most 200 keys of
-the user's own per project and 100 characters per key. A standard key is recorded under its
+the user's own per project and 100 characters per key. A name of the user's own has only ASCII
+letters, digits, `_`, `.` and `-`, and is never a reserved object key (`__proto__`,
+`constructor`, `prototype`); ingest records no other key. A standard key is recorded under its
 canonical name. One write per export at most, and none for keys this process wrote in the last
 hour; the indexed names are read once a minute per project.
 

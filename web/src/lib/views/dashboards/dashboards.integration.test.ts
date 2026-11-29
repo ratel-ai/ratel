@@ -172,9 +172,11 @@ test("a widget change reads its row for update, inside the transaction that writ
     { projectId: PROJECT, id, change: (all) => all, updatedBy: "u", updatedByName: null },
     logged,
   );
-  assert.equal(statements.length, 2);
-  assert.match(statements[0], /^select .* for update$/);
-  assert.match(statements[1], /^update "dashboards"/);
+  // The first read, with no lock, finds the texts of older widgets to compile before the lock.
+  assert.equal(statements.length, 3);
+  assert.doesNotMatch(statements[0], /for update/);
+  assert.match(statements[1], /^select .* for update$/);
+  assert.match(statements[2], /^update "dashboards"/);
 });
 
 test("one byte over the filter budget, with the dashboard's filters, is refused by every change", async () => {

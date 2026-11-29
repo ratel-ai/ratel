@@ -2,16 +2,19 @@ import type { RqlExecutor } from "../ports/executor";
 import { RqlBusyError, RqlSetupError } from "../ports/executor";
 import type { RqlType } from "./catalog";
 import type { RqlCompileResult } from "./compile";
-import type { RqlGate } from "./gate";
+import type { RqlGate, RqlPlaces } from "./gate";
 import { RQL_LIMITS } from "./limits";
-import { shapeRows } from "./result";
+import { cutCellsSql, maxRowBytes, shapeRows } from "./result";
 
 /**
- * Runs a compiled query on the executor: the gate of the project first, then one row more than
+ * Runs a compiled query on the executor: the gate of the project first, then a place of the pool
+ * (`RqlPlaces`: the organizations take them in turns), then one row more than
  * the limit (only the parameter at `limitParam` changes), so a result that a cap of Ratel cut (the
  * default limit, or `maxLimit`, which a LIMIT of that size or more reads as) is marked
  * `truncated`. Rows past the query's own LIMIT under `maxLimit` are no cut: it asked for that many. The rows are cut to the cell and byte caps of `RQL_LIMITS` (`result.ts`), and a
- * cut marks the result `truncated` too. Database errors become RQL errors with a code, a message
+ * cut marks the result `truncated` too. The database cuts each long cell first (`cutCellsSql`), and
+ * the executor reads the rows in batches sized by `maxRowBytes`, so the rows it holds stay under
+ * `resultHoldFactor` times `maxResultBytes`. Database errors become RQL errors with a code, a message
  * and a fix, as the compiler's errors.
  */
 
@@ -50,8 +53,13 @@ export type RqlRunResult =
 
 export interface RqlRunContext {
   projectId: string;
+  /** The organization of the project: the owner of its places of the pool. */
+  organizationId: string;
+  /** An alert rule's query: it takes a place of the alert kind. */
+  alert?: boolean;
   executor: RqlExecutor;
   gate: RqlGate;
+  places: RqlPlaces;
   timeoutMs: number;
 }
 
@@ -66,15 +74,27 @@ export async function executeCompiled(
 ): Promise<RqlRunResult> {
   const leave = context.gate.enter(context.projectId);
   if (!leave) return { ok: false, error: busyError() };
+  let free: (() => void) | undefined;
   try {
+    free = await context.places.wait(
+      {
+        organizationId: context.organizationId,
+        projectId: context.projectId,
+        ...(context.alert ? { alert: true } : {}),
+      },
+      RQL_LIMITS.poolWaitMs,
+    );
+    if (!free) return { ok: false, error: poolBusyError() };
     const rows = await context.executor.execute({
       projectId: context.projectId,
-      sql: compiled.sql,
+      sql: cutCellsSql(compiled.sql, compiled.columns),
       params: compiled.params.map((value, i) =>
         i === compiled.limitParam ? compiled.limit + 1 : value,
       ),
       timeoutMs: context.timeoutMs,
       maxBytes: RQL_LIMITS.maxResultBytes,
+      maxRowBytes: maxRowBytes(compiled.columns),
+      maxHeldBytes: RQL_LIMITS.resultHoldFactor * RQL_LIMITS.maxResultBytes,
     });
     const shaped = shapeRows(
       rows,
@@ -87,8 +107,18 @@ export async function executeCompiled(
     if (!mapped) throw error;
     return { ok: false, error: mapped };
   } finally {
+    free?.();
     leave();
   }
+}
+
+/** The error of a run that got no place of the pool, or no connection, in its wait. */
+function poolBusyError(): RqlRunError {
+  return {
+    code: "rql_busy",
+    message: "Every RQL connection of this server, or every place of this organization, is in use.",
+    fix: "Wait a few seconds, then run the query again.",
+  };
 }
 
 /** The error of a project that runs its most queries already: `max` is the cap of the gate it asked. */
@@ -102,13 +132,7 @@ export function busyError(max: number = RQL_LIMITS.parallelQueriesPerProject): R
 
 /** The RQL error of a database error, or `undefined` for an error that is not one (a bug). */
 function runError(error: unknown, timeoutMs: number): RqlRunError | undefined {
-  if (error instanceof RqlBusyError) {
-    return {
-      code: "rql_busy",
-      message: "Every RQL connection of this server is in use.",
-      fix: "Wait a few seconds, then run the query again.",
-    };
-  }
+  if (error instanceof RqlBusyError) return poolBusyError();
   if (error instanceof RqlSetupError) {
     return {
       code: "rql_unavailable",

@@ -1,4 +1,5 @@
 import type { Logger } from "pino";
+import { reservedKeyProblem } from "@/lib/contracts/json-text";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { authOrganizationId, membershipFor } from "@/lib/mcp/auth";
 import {
@@ -188,6 +189,8 @@ export async function dispatchOperation(
       });
     }
 
+    const reserved = reservedKeyProblem(params);
+    if (reserved) return finish(invalidParams(reserved).toBody());
     const parsed = operation.params.safeParse(params);
     if (!parsed.success) {
       return finish(

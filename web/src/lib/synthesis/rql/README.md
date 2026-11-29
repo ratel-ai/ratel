@@ -8,9 +8,9 @@ has no database access. The runner (`run.ts`) runs a compiled query on the read-
 `register.ts`.
 
 ```ts
-compileRql(text, { now, window?: { from, to, by? }, filter?, console?, properties?: { indexed, detected? } | "any" }):
+compileRql(text, { now, window?: { from, to, by? }, filter?, console?, properties?: { indexed, detected? } | "any", project? }): Promise<
   | { ok: true, sql, params, limitParam, columns: { name, type }[], table, window: { from, to }, limit, oneRow }
-  | { ok: false, error: { code, message, fix, at?, property? } }
+  | { ok: false, error: { code, message, fix, at?, property?, retryAfterMs? } }>
 describeRqlSchema(properties?): RqlSchemaDescription   // for describe_rql_schema
 runRql(compiled, { projectId }, deps?):
   | { ok: true, columns: { name, type }[], rows: unknown[][], truncated: boolean }
@@ -21,8 +21,8 @@ runRql(compiled, { projectId }, deps?):
 |---|---|
 | `compile.ts` | the entry point: `compileRql` with the `pgsql-ast-parser` adapter, `describeRqlSchema`, the public types |
 | `domain/catalog.ts` | pure: `RQL_VERSION`, the six tables (columns, types, descriptions, hints, the totals of `sessions` and `users`, the `knownColumn` of a window by known time) and the functions |
-| `domain/limits.ts` | `RQL_LIMITS`: the window (24 hours by default, 30 days at most for `run_rql`, 372 days for a console run), the rows (100 by default, 1000 at most), the text (4000 characters), the output columns (50, each column of `*` counts), a list (100 items), the depth of an expression (200), a cell (2000 characters), a result (1 MB of JSON), the timeout (10 s) and the parallel queries of one project (2) |
-| `domain/guard.ts` | pure: the checks before the parse, in one linear pass: the text length, a second statement after `;`, a list over 100 items, parentheses over 200 deep |
+| `domain/limits.ts` | `RQL_LIMITS`: the window (24 hours by default, 30 days at most for `run_rql`, 372 days for a console run), the rows (100 by default, 1000 at most), the text (4000 characters), the output columns (50, each column of `*` counts), a list (100 items), the depth of an expression (200), a cell (2000 characters), a result (1 MB of JSON), the parse time of one text (250 ms) and of the saved texts of one usage count (1 s, and 100,000 characters), the timeout (10 s) and the parallel queries of one project (2) |
+| `domain/guard.ts` | pure: the checks before the parse, in linear passes: the text length, a `$` that is not a parameter and an escape string (`E'...'`) where the library lexer starts a token (quoted text, a quoted name and a `--` comment hide them; a block comment does not), a number with a letter or `_` directly after it (`1e3`, `1_000`, `0x1F`: `invalid_literal`; a block comment hides it too), a second statement after `;`, a list over 100 items, parentheses over 200 deep. `passesGuard(text)` is the same check as a boolean |
 | `domain/result.ts` | pure: the cell cut and the byte cap of a result, and the row size the executor counts |
 | `domain/ast.ts` | the parsed tree the parser port gives, with a `foreign` node for each refused construct |
 | `domain/check.ts` | pure: the parsed tree to a typed tree of catalog names and literal values, or the error |
@@ -33,12 +33,13 @@ runRql(compiled, { projectId }, deps?):
 | `domain/window.ts`, `domain/compile.ts`, `domain/errors.ts` | the window rules; parse, check and rewrite in one call; the error codes and `nearestName` (edit distance) |
 | `domain/describe.ts` | pure: the schema description (tables, columns, functions, operators, limits, rules, examples), and with the project's properties a `properties` part: the indexed names, apart the detected ones, and a note |
 | `domain/editor.ts` | pure: what the console's RQL field offers, from the same catalog: `rqlEditorData` (tables, columns, functions, `RQL_KEYWORDS`, the operators of the description) and `rqlCompletions` (tables after FROM, the columns of the table in FROM, else of every table; nothing in a string or a comment, except the project's property names inside `properties['`, a detected one marked `disabled`). The project's names are an input of `rqlEditorData(properties)`, not part of the catalog. The list opens without a key press after a space, a comma, `(` or an operator, never in a string or a comment. `rankRqlCompletions(text, found, usage)` orders each kind by the project's usage (decision `completion-ranking`): data first, then use together with the names of the text, then use; no history keeps the catalog order. `editor.test.ts` fails when it and the catalog or `describe_rql_schema` differ, and compiles every keyword; `completion-rank.test.ts` covers the score |
-| `domain/usage.ts` | pure: `RqlCompletionUsage` (columns with data by table, properties with data, the uses and pairs of saved queries), `savedQueryUsage` over parsed queries, bounded (`MAX_NAMES_PER_QUERY`, `MAX_PAIRS`). `countRqlUsage(texts)` in `compile.ts` parses the texts with the compiler's parser |
-| `ports/parser.ts`, `adapters/pgsql-ast-parser.ts` | the `RqlParser` port and its one adapter |
+| `domain/usage.ts` | pure: `RqlCompletionUsage` (columns with data by table, properties with data, the uses and pairs of saved queries), `savedQueryUsage` over parsed queries, bounded (`MAX_NAMES_PER_QUERY`, `MAX_PAIRS`). `countRqlUsage(texts, project?)` in `compile.ts` parses the texts with the compiler's parser: a text that fails `passesGuard` is skipped, and the parse of all the texts takes at most `usageParseMs` and reads at most `usageParseChars` characters (the texts after that are skipped) |
+| `ports/parser.ts`, `adapters/pgsql-ast-parser.ts` | the `RqlParser` port (asynchronous) and its one adapter. The library parses in a pool of `parseWorkers` (2) worker threads (`adapters/parse-pool.ts`, `adapters/parse-worker.ts`). The compile awaits the parse: the server's thread runs other work while a worker parses. A text that a worker does not read in `parseTimeoutMs` is a `syntax_error` (an answer that came in time still counts when the server's thread was held past the deadline), the worker is stopped, and the same text is refused at once for a minute, for every project. A spare worker takes the next parse. A package that does not load gives `parser_unavailable` at once, with a process warning, and is tried again after 30 s. Server only (Node `worker_threads`); `next.config.ts` keeps the package external, so the worker loads it from `node_modules` |
+| `domain/parse-budget.ts`, `adapters/parse-pool.ts` | the parse time of each project. A parse waits for a free worker in the queue of its project, and the free workers take the waiting projects in turns: the project that had a worker least recently goes first. The queue holds `parseQueueMax` (64) parses, at most `parseQueuePerProject` (16) of one project, each for at most `parseQueueWaitMs` (2 s). A project has `parseBudgetMsPerMinute` (15 s) of parse time in the last minute: the time its parses spent in the parser, as the worker measures it, and the whole deadline for a parse that reached it. Over its budget, or with no place in the queue, a compile is refused at once with no parse: `rql_busy`, with `retryAfterMs` and a fix that says when to try again. The count is of one process: a deployment of several processes gives each its own budget (`tests/parse-bound.test.ts`, `tests/parse-budget.test.ts`) |
 | `query.ts` | kind `sql` of the query object: fills `metricSeams.sql` on import (`sqlQueryRunner`), with the version check, the scope window, the project's properties (read with `loadStoredPropertyNames` only when the text names `properties`), and every error as a `QueryError` with its code and fix |
-| `run.ts` | the entry point of a run: `runRql` with the defaults (the RQL pool, the process gate, the timeout of `RQL_LIMITS`), the `feature.rql.run` span and the `feature.rql.query_run` event |
-| `domain/run.ts`, `domain/gate.ts` | the gate first, then limit + 1 rows, the cell and byte caps, the `truncated` mark, the values as JSON, and the run errors; the in-process cap of parallel queries per project |
-| `ports/executor.ts`, `adapters/pg-executor.ts` | the `RqlExecutor` port (`RqlSetupError`, `RqlBusyError`) and its node-postgres adapter: one transaction and one cursor per run |
+| `run.ts` | the entry point of a run: `runRql` with the defaults (the RQL pool, the process gate, the places of the pool `rqlPlaces`, the organization of the project, the timeout of `RQL_LIMITS`), the `feature.rql.run` span and the `feature.rql.query_run` event |
+| `domain/run.ts`, `domain/gate.ts` | the gate first, then limit + 1 rows, the cell and byte caps, the `truncated` mark, the values as JSON, and the run errors; the in-process cap of parallel queries per project (`createRqlGate`) and the places of the pool, per organization and in turns (`createRqlPlaces`) |
+| `ports/executor.ts`, `adapters/pg-executor.ts` | the `RqlExecutor` port (`RqlSetupError`, `RqlBusyError`) and its node-postgres adapter: one transaction and one cursor per run, read in batches sized by the widest row |
 
 ## The SQL
 
@@ -98,13 +99,25 @@ An RQL query that names `end_user_id` is refused, and the fix suggests `user_id`
 
 `adapters/pg-executor.ts` takes a connection of the RQL pool (`platform/db/rql-pool.ts`:
 `RQL_DATABASE_URL`, else `DATABASE_URL`, never the primary pool), then:
-`BEGIN READ ONLY`, `SET LOCAL ROLE ratel_rql`, `set_config('rql.project_id', $1, true)` and
-`set_config('statement_timeout', $2, true)` with bound values, `DECLARE rql_rows NO SCROLL CURSOR FOR`
+`BEGIN READ ONLY`, `SET LOCAL rql.project_id` and `SET LOCAL statement_timeout` (plain statements:
+the project id is checked as a UUID, and the runner needs no `set_config`), `SET LOCAL ROLE
+ratel_rql`, `DECLARE rql_rows NO SCROLL CURSOR FOR`
 the compiled SQL with its params and the one at `limitParam` (the `LIMIT`) replaced by
-`limit + 1`, `FETCH 100` until the cursor ends or the rows pass `RQL_LIMITS.maxResultBytes`
+`limit + 1`, `FETCH` until the cursor ends or the rows pass `RQL_LIMITS.maxResultBytes`
 (the runner then marks the result truncated), each FETCH with what is left of the timeout as its
 `statement_timeout`, so the whole read stops at the timeout, then
-`ROLLBACK`. A cursor reads only a SELECT, so a write is a syntax error before it runs. So the four walls are:
+`ROLLBACK` and `pg_advisory_unlock_all()`: a rollback keeps a session lock, and nothing of a run
+stays on a connection that goes back to the pool. The timeout counts from the connection: the wait
+for a place or for a connection takes no time of the query. A cursor reads only a SELECT, so a
+write is a syntax error before it runs.
+
+The memory of one result is bounded. `cutCellsSql` (`domain/result.ts`) wraps the compiled SQL, so
+the database cuts each text, list and JSON cell to `maxCellChars` + 1 characters before it sends
+it. The executor sizes each FETCH (100 rows at most) by the most bytes one row of the columns can
+take (`maxRowBytes`), so the rows it holds, as JSON, never pass `RQL_LIMITS.resultHoldFactor` (2)
+times `maxResultBytes` (`tests/result-memory.integration.test.ts`).
+
+So the five walls are:
 
 - The views of migrations `0057_rql_views`, `0060_rql_scores_project`, `0062_rql_metric_parity` and `0064_rql_properties`
   keep only the rows of `rql.project_id`; unset, no row.
@@ -123,10 +136,20 @@ the compiled SQL with its params and the one at `limitParam` (the `LIMIT`) repla
   the cap waits. None free in that time is `rql_busy`, and never reaches the database. An alert rule
   read by the evaluator (`scope.purpose: "alert"`) takes `rqlAlertGate`
   (`RQL_LIMITS.parallelAlertQueriesPerProject`, one query per project) and
-  `RQL_LIMITS.alertTimeoutMs` (2 s) instead. A preview of the alert form stays on the console gate. The pool has `RQL_POOL_MAX` (8)
-  connections for all projects, more than the places of one project on all its paths
-  (`RQL_PLACES_PER_PROJECT`: 4 + 2 + 1 = 7; `run.ts` refuses to load when the pool is not larger),
-  so another project still gets its answer (`tests/cost-bounds.test.ts`). A run that waits past the connect timeout of the pool is `rql_busy` too.
+  `RQL_LIMITS.alertTimeoutMs` (2 s) instead. A preview of the alert form stays on the console gate.
+- The places of the pool (`rqlPlaces` of `run.ts`, `createRqlPlaces` of `domain/gate.ts`): the pool
+  has `RQL_POOL_MAX` (8) connections for all organizations, and a run takes a place before its
+  connection and holds it to its end. One organization holds
+  `RQL_LIMITS.parallelQueriesPerOrganization` (6) places at most on all its projects, for the console
+  and `run_rql` together, and `parallelAlertQueriesPerOrganization` (1) more for its alert rules:
+  `RQL_PLACES_PER_ORGANIZATION` (7), fewer than the pool (`run.ts` refuses to load otherwise), so
+  at least one place stays for the other organizations. A free place goes to the waiting organization that holds
+  the fewest places, then to the one served longest ago, and in one organization to the project
+  that holds the fewest: the organizations and their projects take the places in turns. A run
+  that waits `RQL_LIMITS.poolWaitMs` (5 s) for a place is `rql_busy` (`tests/pool-places.test.ts`,
+  `tests/gate.test.ts`). The organization of a project is read from the project once and kept
+  (`RqlRunDeps.organizationOf`). The runs that hold a place never wait for a free connection: the
+  pool only bounds the time to open one (`RQL_CONNECT_WAIT_MS`, 5 s, then `rql_busy`).
 
 `rows` are arrays in the order of `columns` (not records: the RQL names can repeat). An integer
 or a number is a JS number (pg gives `bigint` and `numeric` as strings), a timestamp is an ISO
@@ -139,11 +162,11 @@ LIMIT under `maxLimit` are no cut.
 
 | Code | When |
 |---|---|
-| `rql_busy` | the project already runs its parallel maximum, or no connection of the pool came free in its connect timeout |
+| `rql_busy` | the project already runs its parallel maximum, or no place of the pool came free for its organization in `poolWaitMs`, or no connection opened in the connect wait of the pool. The compile gives it too: the project used its parse time of the minute, or the parse queue had no place (`retryAfterMs`) |
 | `rql_timeout` | Postgres stopped the query (`57014`) |
 | `rql_permission_denied` | the query read or wrote outside what `ratel_rql` may (`42501`) |
 | `rql_read_only` | the query tried to write in the read-only transaction (`25006`) |
-| `rql_unavailable` | no connection, or `SET ROLE ratel_rql` failed: the role is missing or the user is not a member |
+| `rql_unavailable` | no connection, the project id is not a UUID, or `SET ROLE ratel_rql` failed: the role is missing or the user is not a member |
 | `rql_query_failed` | any other database error, with its message |
 
 A compile refusal of `properties['name']` for a name that is not indexed has the code
@@ -169,6 +192,49 @@ the superuser, not to the app, so it does not fix RQL. The fix is, as a superuse
 ratel_rql; GRANT SELECT ON ALL TABLES IN SCHEMA rql TO ratel_rql;`), then
 `GRANT ratel_rql TO <app user>;`, where `<app user>` is the user of `RQL_DATABASE_URL` (else of
 `DATABASE_URL`).
+
+## The login of RQL
+
+What the database holds for a query that the compiler did not check depends on the login of the
+RQL pool. A write is refused in every case: the transaction is read-only and the role has no write
+grant. When the pool opens, `platform/db/rql-pool.ts` reads the login (`detectRqlLogin`) and logs
+one line that names the case. `tests/login.integration.test.ts` runs each case, on PGlite and,
+with `RQL_TEST_DATABASE_URL`, on Postgres with a real login.
+
+| Login | What holds in the database | What only the compiler holds |
+|---|---|---|
+| The app user (`DATABASE_URL`, or `RQL_DATABASE_URL` with the same user): the default | read-only, the timeout, and no read outside the `rql` views for a statement that stays in the role | the role itself and the project: the session can return to the app user, which owns the tables, and the project is a setting. **The compiler is the wall.** |
+| A login of its own: a member of `ratel_rql` and of nothing else | the above, and no read outside the `rql` views for any statement: the session has no other role | the project: `ratel_rql` can change the setting with `set_config` |
+| `set_config` revoked from PUBLIC, with either login | a statement cannot change its role or its project. With a login of its own too, no statement of any kind leaves the `rql` views or its project | nothing between projects |
+
+A login of its own, as a user that can create roles (the app user of the stock setup can):
+
+```sql
+CREATE ROLE ratel_rql_login LOGIN PASSWORD '<secret>';
+GRANT ratel_rql TO ratel_rql_login;
+```
+
+Then set `RQL_DATABASE_URL` to the database with that user and password. Give the login no other
+grant and no other role: the pool then logs it as a login of its own. On Ratel Cloud this is a step
+of the owner: create the login on the database, and set `RQL_DATABASE_URL` in the secrets of the
+deployment.
+
+The revoke, as a superuser, in the database of Ratel (on a managed Postgres, where its
+administrator may do it):
+
+```sql
+REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) TO <app user>;
+```
+
+The app user needs the grant: the platform sets its own timeouts with `set_config`. So does every
+other role of that database that calls it (a backup role that runs `pg_dump`, for example). No
+migration does the revoke, for that reason. The runner itself sets the project and the timeout
+with `SET LOCAL`, so RQL works with and without it.
+
+`ratel_rql` keeps what Postgres gives PUBLIC: it reads the system catalogs (the names of the
+tables, not their rows) and runs the built-in functions. The compiler refuses every function that
+is not in the catalog of RQL.
 
 Migration `0056_session_user_ids` adds columns and builds three indexes. The migrator runs every
 pending migration in one transaction, so the `ACCESS EXCLUSIVE` lock of its `ALTER TABLE` stays
@@ -208,6 +274,23 @@ this kind; `describe_rql_schema` gives `describeRqlSchema()` (`lib/mcp/README.md
 `pgsql-ast-parser` reads a quote, a backslash, `--`, a nested `/*` and a non-ASCII character in a
 block comment otherwise than Postgres. The SQL is printed again, so this changes no safety: the
 compiler refuses such a query. Line comments, and any text in a literal, are read correctly.
+
+The parse time of the library grows faster than the text for some shapes. Each text up to the
+4000 character cap has `parseTimeoutMs` (250 ms) in its worker. The server's thread does not wait
+for the parse, the parse time of each project is bounded per minute, and no stored text reaches
+the parser without the guard and the deadline. A dashboard's widgets parse side by side on the
+workers of the pool, and the budget of the project stops the rest.
+
+The library has no number with an exponent, with `_` between digits or with a base (`0x`, `0o`,
+`0b`): it reads the letters after the digits as a name, and a name after a select item is its
+alias. The guard refuses such a number (`invalid_literal`), so a number of RQL has digits and at
+most one point: `1000`, `1.5`, `.25`.
+
+`tests/fuzz.test.ts` compiles 3,000 generated queries from a fixed seed: queries written from the
+catalog, and the same with tokens deleted, repeated, swapped and inserted and with long runs of one
+token up to the length cap. Each case has a project of its own, so the cases share no parse
+budget. Each compile must not throw, must end within `parseTimeoutMs` and a margin, must refuse with a known code, a message and a fix, and must print SQL that reads only the
+`rql` views and calls only the functions of the compiler.
 
 ## Later
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { metricQuery, QUERY_VERSION } from "@/lib/contracts/query";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
 import { exportDashboard, importDashboard } from "@/lib/views/dashboards/document";
-import { sqlChartOfText } from "@/lib/views/dashboards/legacy-chart";
+import { legacySqlCharts } from "@/lib/views/dashboards/legacy-chart";
 import {
   formBucketOf,
   formQuery,
@@ -56,25 +56,22 @@ test("an old metric table without a group-by and an old number keep their chart"
   }
 });
 
-test("an old sql widget of chart sql draws as a line when its rows have one time column, else a table", () => {
+test("an old sql widget of chart sql draws as a line when its rows have one time column, else a table", async () => {
   const timed =
     "select time_bucket('1 hour', started_at) as hour, count(*) from traces group by hour";
   const table = "select trace_id, duration_ms from traces";
-  const read = (text: string) =>
-    readWidgets(
-      [{ id: "w", title: "", chart: "sql", query: sqlWidgetQuery(text), layout: LAYOUT }],
-      {
-        sqlChart: sqlChartOfText,
-      },
-    )[0];
-  assert.deepEqual(read(timed), {
+  const read = async (text: string) => {
+    const raw = [{ id: "w", title: "", chart: "sql", query: sqlWidgetQuery(text), layout: LAYOUT }];
+    return readWidgets(raw, await legacySqlCharts(raw))[0];
+  };
+  assert.deepEqual(await read(timed), {
     id: "w",
     title: "",
     chart: "line",
     query: sqlWidgetQuery(timed),
     layout: LAYOUT,
   });
-  assert.equal((read(table) as { chart: string }).chart, "table");
+  assert.equal(((await read(table)) as { chart: string }).chart, "table");
   // Without the compiler (the browser), an old one is a table.
   const parsed = parseWidget({ title: "", chart: "sql", query: sqlWidgetQuery(timed) });
   assert.ok(parsed.ok && parsed.widget.chart === "table");
@@ -247,25 +244,26 @@ test("a dashboard exports a metric widget with its scorer by name, and imports i
   assert.deepEqual(imported.dashboard.missingScorers, []);
 });
 
-test("an old dashboard document imports in the new shape", () => {
-  const imported = importDashboard(
-    {
-      type: "ratel.dashboard",
-      version: 1,
-      name: "Old",
-      widgets: [
-        { chart: "number", query: metricQuery("trace_count", "count"), layout: LAYOUT },
-        {
-          chart: "sql",
-          query: sqlWidgetQuery(
-            "select time_bucket('1 day', started_at) as d, count(*) from traces group by d",
-          ),
-          layout: { ...LAYOUT, x: 6 },
-        },
-      ],
-    },
-    { scorers: [] },
-  );
+test("an old dashboard document imports in the new shape", async () => {
+  const document = {
+    type: "ratel.dashboard",
+    version: 1,
+    name: "Old",
+    widgets: [
+      { chart: "number", query: metricQuery("trace_count", "count"), layout: LAYOUT },
+      {
+        chart: "sql",
+        query: sqlWidgetQuery(
+          "select time_bucket('1 day', started_at) as d, count(*) from traces group by d",
+        ),
+        layout: { ...LAYOUT, x: 6 },
+      },
+    ],
+  };
+  const imported = importDashboard(document, {
+    scorers: [],
+    ...(await legacySqlCharts(document)),
+  });
   assert.ok(imported.ok, JSON.stringify(imported));
   const [number, sql] = imported.dashboard.widgets;
   assert.deepEqual(

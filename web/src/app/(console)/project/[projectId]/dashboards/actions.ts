@@ -1,6 +1,7 @@
 "use server";
 
 import { findProjectScope } from "@/lib/console/scope/project-scope";
+import { reservedKeyProblem } from "@/lib/contracts/json-text";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
@@ -91,6 +92,8 @@ export async function previewWidgetAction(
     { range: String(range.preset), from: String(range.from), to: String(range.to) },
     new Date(),
   );
+  const reserved = reservedKeyProblem(filters);
+  if (reserved) return { ok: false, error: reserved };
   const filter = dashboardFiltersSchema.safeParse(filters);
   if (!filter.success) return { ok: false, error: filtersRefusal(filter.error) };
   const problem = filtersProblem([parsed.widget.query], filter.data);

@@ -35,3 +35,9 @@ export const ASK_MAX_TOKENS = 4_096;
 
 /** Model calls of one draft at most: the first answer, and one repair round. */
 export const ASK_MAX_CALLS = 2;
+
+/** The most characters of the chart name of a refused widget, as the ask keeps it. */
+export const ASK_MAX_REFUSED_CHART = 40;
+
+/** The most characters of the reason of a refused widget, as the ask keeps it. */
+export const ASK_MAX_REFUSED_REASON = 600;

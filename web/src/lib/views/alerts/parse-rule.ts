@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isOneLine, ONE_LINE_PROBLEM } from "@/lib/contracts/json-text";
 import { type MetricForm, parseQuery } from "@/lib/contracts/query";
 import { compileRql } from "@/lib/synthesis/rql/compile";
 import {
@@ -28,9 +29,13 @@ const NUMERIC_TYPES: readonly string[] = ["number", "integer"];
 
 /**
  * A rule from outside: its shape, then the query under the same rules as a widget's. RQL text is
- * compiled here too: it must give one row with one number. `now` is when the text is compiled.
+ * compiled here too: it must give one row with one number. `now` is when the text is compiled, and
+ * the parse time counts against `project`.
  */
-export function parseRule(raw: unknown, now: Date = new Date()): ParsedRule {
+export async function parseRule(
+  raw: unknown,
+  { now = new Date(), project }: { now?: Date; project?: string } = {},
+): Promise<ParsedRule> {
   const parsed = draftShape.safeParse(raw);
   if (!parsed.success) {
     const field = parsed.error.issues[0]?.path[0];
@@ -42,9 +47,10 @@ export function parseRule(raw: unknown, now: Date = new Date()): ParsedRule {
   if (!name) return { ok: false, error: "Give the alert a name." };
   if (name.length > MAX_ALERT_NAME)
     return { ok: false, error: `An alert name can have ${MAX_ALERT_NAME} characters.` };
+  if (!isOneLine(name)) return { ok: false, error: ONE_LINE_PROBLEM };
   const parsedQuery = parseAlertQuery(rawQuery);
   if (!parsedQuery.ok) return parsedQuery;
-  const problem = sqlAlertProblem(parsedQuery.query.text, now);
+  const problem = await sqlAlertProblem(parsedQuery.query.text, now, project);
   if (problem) return { ok: false, error: problem };
   return { ok: true, draft: { ...condition, name, query: parsedQuery.query } };
 }
@@ -93,9 +99,17 @@ export function storedQuery(
  * Why RQL text cannot be an alert, or null: it does not compile, or it can give another shape than
  * one row with one number. The same check runs on the result at each evaluation.
  */
-export function sqlAlertProblem(text: string, now: Date): string | null {
+export async function sqlAlertProblem(
+  text: string,
+  now: Date,
+  project?: string,
+): Promise<string | null> {
   // The shape alone: each run checks the project's indexed properties again.
-  const compiled = compileRql(text, { now, properties: "any" });
+  const compiled = await compileRql(text, {
+    now,
+    properties: "any",
+    ...(project ? { project } : {}),
+  });
   if (!compiled.ok) return `${compiled.error.message} Fix: ${compiled.error.fix}`;
   const { columns, oneRow } = compiled;
   if (columns.length !== 1)

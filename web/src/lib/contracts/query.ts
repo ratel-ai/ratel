@@ -6,7 +6,7 @@ import {
   MAX_PATH_CHARS,
   MAX_VALUE_CHARS,
 } from "@/lib/contracts/check";
-import { hasNoNul, NUL_PROBLEM, shownValue } from "@/lib/contracts/json-text";
+import { hasNoNul, NUL_PROBLEM, reservedKeyProblem, shownValue } from "@/lib/contracts/json-text";
 import { filterProblem, MAX_FILTER_BYTES } from "./filter-budget";
 import {
   MAX_FILTER_PROPERTIES,
@@ -179,6 +179,9 @@ export type ParsedQuery = { ok: true; query: Query } | { ok: false; error: strin
 
 /** A query from outside, or what is wrong with it in words a person can act on. */
 export function parseQuery(raw: unknown): ParsedQuery {
+  // A parse leaves the key `__proto__` out of what it gives: it is refused here, by name.
+  const reserved = reservedKeyProblem(raw);
+  if (reserved) return { ok: false, error: reserved };
   const parsed = querySchema.safeParse(raw, { error: ({ path }) => invalidAt(path) });
   return parsed.success
     ? { ok: true, query: parsed.data }

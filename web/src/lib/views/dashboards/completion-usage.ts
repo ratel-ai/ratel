@@ -20,7 +20,9 @@ import { type RqlGate, type RqlRunDeps, rqlConsoleGate } from "@/lib/synthesis/r
  * `SAMPLE_DAYS` days, read through RQL on the read-only path. Only the project of the caller: every
  * read names it. A table whose read fails is left out: no evidence. The reads are not the person's:
  * they send no RQL run event, and each takes a console place of the project only when one is free
- * at once, so a widget never waits for one. Server only.
+ * at once, so a widget never waits for one. The count of the saved texts is kept per project for
+ * `USAGE_TTL_MS`, in this process: a page load inside that time reads and parses no saved text, and
+ * a query saved inside that time counts after it. Server only.
  */
 
 /** The saved RQL texts read, at most: the newest first. */
@@ -29,6 +31,22 @@ export const MAX_SAVED_QUERIES = 200;
 export const SAMPLE_ROWS = 20;
 /** The days back the rows are read from. */
 export const SAMPLE_DAYS = 7;
+
+/** How long the count of a project's saved texts is kept, in milliseconds. */
+export const USAGE_TTL_MS = 60_000;
+/** The projects whose count is kept, at most. One more takes the place of the oldest. */
+export const MAX_CACHED_PROJECTS = 500;
+
+/** The names the saved texts of one project use, alone and two together. */
+export type SavedUsage = Pick<RqlCompletionUsage, "uses" | "together">;
+
+export interface SavedUsageCache {
+  /** The kept count of the project, or else the one `load` gives, kept from `now` (milliseconds). */
+  read(projectId: string, now: number, load: () => Promise<SavedUsage>): Promise<SavedUsage>;
+}
+
+/** The cache of this process. */
+const processCache = createSavedUsageCache();
 
 export interface CompletionUsageDeps {
   db: MetricsDb;
@@ -39,14 +57,27 @@ export interface CompletionUsageDeps {
   ) => Promise<{ columns: { name: string }[]; rows: unknown[][] }>;
   /** The run of the default sample: the RQL pool, and a console place only when one is free. */
   run?: Partial<RqlRunDeps>;
+  /** Counts the names of the saved texts: `countRqlUsage` by default. */
+  count?: (texts: readonly string[], projectId: string) => Promise<SavedUsage>;
+  /** Keeps the count of each project: one cache of the process by default. */
+  cache?: SavedUsageCache;
   now?: Date;
 }
 
 export async function loadCompletionUsage(
   projectId: string,
-  { db, sample, run = {}, now = new Date() }: CompletionUsageDeps,
+  {
+    db,
+    sample,
+    run = {},
+    count = countRqlUsage,
+    cache = processCache,
+    now = new Date(),
+  }: CompletionUsageDeps,
 ): Promise<RqlCompletionUsage> {
-  const texts = await savedTexts(projectId, db);
+  const saved = await cache.read(projectId, now.getTime(), async () =>
+    count(await savedTexts(projectId, db), projectId),
+  );
   const read = sample ?? rqlSample(db, run, now);
   const columnsWithData: RqlCompletionUsage["columnsWithData"] = {};
   // One table at a time: one place of the project in the console's gate.
@@ -54,7 +85,34 @@ export async function loadCompletionUsage(
     const found = await columnsWithDataOf(projectId, name, timeColumn, read);
     if (found) columnsWithData[name] = found;
   }
-  return { ...NO_USAGE, ...countRqlUsage(texts), columnsWithData };
+  return { ...NO_USAGE, ...saved, columnsWithData };
+}
+
+/**
+ * A cache of the count of saved texts by project, in memory: an entry lives `USAGE_TTL_MS`, two
+ * loads at the same time share one read, a read that fails is not kept, and at most `maxProjects`
+ * entries are kept.
+ */
+export function createSavedUsageCache(maxProjects = MAX_CACHED_PROJECTS): SavedUsageCache {
+  const kept = new Map<string, { until: number; usage: Promise<SavedUsage> }>();
+  return {
+    read(projectId, now, load) {
+      const found = kept.get(projectId);
+      if (found && now < found.until) return found.usage;
+      kept.delete(projectId);
+      const entry = { until: now + USAGE_TTL_MS, usage: load() };
+      // A Map keeps the order of insertion: its first key is the oldest entry.
+      for (const oldest of kept.keys()) {
+        if (kept.size < maxProjects) break;
+        kept.delete(oldest);
+      }
+      kept.set(projectId, entry);
+      entry.usage.catch(() => {
+        if (kept.get(projectId) === entry) kept.delete(projectId);
+      });
+      return entry.usage;
+    },
+  };
 }
 
 /** The newest RQL texts of the project's widgets and alert rules. */

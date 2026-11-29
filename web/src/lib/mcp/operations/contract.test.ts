@@ -231,8 +231,9 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // RQL over trace data (RTL-325).
   ["describe_rql_schema", false],
   ["run_rql", false],
-  // Ask in words: drafts widgets and saves none.
-  ["draft_widgets", false],
+  // Ask in words. A draft saves no widget, but it is a model call on the organization's
+  // budget and it stores the ask, so it mutates.
+  ["draft_widgets", true],
   ["suggest_prompts", false],
   // Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. sandbox_run starts a VM run.
   ["sandbox_list", false],

@@ -105,7 +105,10 @@ export async function loadSuggestions(
   const db = deps.db ?? getDb();
   const now = deps.now ?? Date.now;
   const cache = deps.cache ?? sharedCache;
-  const candidates = buildCandidates(await loadSuggestInput(projectId, target, db));
+  const candidates = await buildCandidates(
+    await loadSuggestInput(projectId, target, db),
+    projectId,
+  );
   const fixed: Suggestions = { prompts: fixedSuggestions(candidates), source: "fixed" };
   const engine = deps.engine === undefined ? resolveSuggestEngine() : deps.engine;
   if (!engine || candidates.length <= 1) return fixed;
@@ -200,7 +203,8 @@ export async function loadSuggestInput(
   const [dashboards, properties, earlierAsks, probes, picks] = await Promise.all([
     getDashboards(projectId, undefined, db),
     loadStoredPropertyNames(projectId, db),
-    listEarlierAsks(projectId, SUGGEST_ASKS, db),
+    // Every ask: the outcomes score the candidates, and no word of an ask leaves this module.
+    listEarlierAsks(projectId, null, SUGGEST_ASKS, db),
     loadDataProbes(projectId, db),
     listTemplatePicks(projectId, SUGGEST_ASKS, db),
   ]);

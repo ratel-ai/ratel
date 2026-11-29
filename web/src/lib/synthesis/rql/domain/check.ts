@@ -130,6 +130,29 @@ export function checkQuery(
   parsed: ParseResult,
   properties: RqlPropertyCheck = { indexed: [] },
 ): CheckedSelect {
+  if (!parsed.ok && "busy" in parsed) {
+    const seconds = Math.max(1, Math.ceil(parsed.retryAfterMs / 1_000));
+    throw new RqlCompileError({
+      code: "rql_busy",
+      message: `RQL did not read the query: ${parsed.message}.`,
+      fix: `Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
+      retryAfterMs: parsed.retryAfterMs,
+    });
+  }
+  if (!parsed.ok && parsed.timedOut) {
+    fail(
+      "syntax_error",
+      `The query does not parse: ${parsed.message}.`,
+      "Write a shorter or simpler query.",
+    );
+  }
+  if (!parsed.ok && parsed.unavailable) {
+    fail(
+      "parser_unavailable",
+      `RQL cannot read queries now: ${parsed.message}.`,
+      "Try again later. The server logs the cause.",
+    );
+  }
   if (!parsed.ok) {
     fail(
       "syntax_error",

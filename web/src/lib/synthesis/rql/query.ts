@@ -24,7 +24,8 @@ import {
  * waits up to `gateWaitMs` for one, and is refused before its text costs a parse when none comes
  * free. Each path has its gate (`scope.purpose`): the console (`parallelConsoleQueriesPerProject`),
  * an agent's `run_rql` (`parallelQueriesPerProject`), and an alert rule, which takes the alert
- * timeout too (`parallelAlertQueriesPerProject`). The window of
+ * timeout too (`parallelAlertQueriesPerProject`). The run then takes a place of the RQL pool for
+ * the organization of the project (`rqlPlaces` of `run.ts`). The window of
  * the scope is the window of the query, up to `consoleMaxWindowDays`, and by known time when the
  * scope says so; a time condition in the text narrows it. The filter of the scope keeps the rows whose trace matches
  * (`domain/page-filter.ts`). Every refusal is a `QueryError` with the code, the message and the fix of RQL.
@@ -92,7 +93,8 @@ async function runSqlQuery(
   try {
     // A text that names no property costs no read of them.
     const named = /properties/i.test(query.text) ? await properties(projectId) : undefined;
-    const compiled = compileRql(query.text, {
+    const compiled = await compileRql(query.text, {
+      project: projectId,
       ...(named ? { properties: named } : {}),
       now: scope.until,
       // The window of the page, by known time for an alert rule, as the metric form reads it.
@@ -123,7 +125,7 @@ async function runSqlQuery(
       : run.timeoutMs;
     const result = await runRql(
       compiled,
-      { projectId },
+      { projectId, ...(alert ? { alert: true } : {}) },
       { ...run, gate: placeHeld, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
     );
     if (!result.ok) {
