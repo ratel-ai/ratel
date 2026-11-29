@@ -168,3 +168,15 @@ test("countRqlUsage parses all the texts within usageParseMs", () => {
   assert.ok(ms < RQL_LIMITS.usageParseMs + MARGIN_MS, `${ms.toFixed(0)} ms`);
   assert.ok(Object.keys(counted.uses).length > 0);
 });
+
+test("countRqlUsage parses at most usageParseChars characters: the texts after that are skipped", () => {
+  const padded = (text: string) => text.padEnd(RQL_LIMITS.maxTextChars, " ");
+  const fit = Math.floor(RQL_LIMITS.usageParseChars / RQL_LIMITS.maxTextChars);
+  const first = Array.from({ length: fit }, () => padded("select sum(cost_usd) from traces"));
+  const after = padded("select avg(duration_ms) from events");
+  assert.deepEqual(countRqlUsage([...first, after, after]), countRqlUsage(first));
+  // A text over the length cap is never parsed, and takes no place.
+  const over = "select max(input_tokens) from sessions".padEnd(RQL_LIMITS.maxTextChars + 1, " ");
+  const short = "select avg(duration_ms) from events";
+  assert.deepEqual(countRqlUsage([over, short]), countRqlUsage([short]));
+});

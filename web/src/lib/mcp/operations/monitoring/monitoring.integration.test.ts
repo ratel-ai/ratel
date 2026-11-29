@@ -491,6 +491,18 @@ test("each refusal is an MCP error", async () => {
       "invalid_params",
       /The filters are too long: 3,073 bytes of JSON, 3,072 at most\./,
     ],
+    [
+      "change_alert",
+      { action: "create", alert: { ...ALERT, name: "Errors\u0000" } },
+      "invalid_params",
+      /one line of plain text/,
+    ],
+    [
+      "change_alert",
+      { action: "create", alert: { ...ALERT, name: "Errors\n*Recovered*" } },
+      "invalid_params",
+      /one line of plain text/,
+    ],
     ["change_alert", { action: "create" }, "invalid_params", /Pass alert/],
     ["change_alert", { action: "pause" }, "invalid_params", /Pass alertId/],
     ["change_alert", { action: "pause", alertId: MISSING }, "not_found", /no longer exists/],

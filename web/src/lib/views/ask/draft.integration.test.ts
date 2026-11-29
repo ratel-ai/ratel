@@ -363,3 +363,68 @@ test("the outcome of an ask is set to kept, edited or discarded, for its own pro
     .where(sql`${askRequests.outcome} is not null`);
   assert.equal(count, 3);
 });
+
+test("an earlier ask of another member enters a request only after it was kept", async () => {
+  const other = "user_2";
+  const key = `project:${PROJECT}`;
+  await draftWidgets(
+    ask({ actor: other, words: "words of another member" }),
+    deps(fakeModel({ widgets: [GOOD] })),
+  );
+  await draftWidgets(
+    ask({ actor: key, surface: "mcp", words: "words of a project key" }),
+    deps(fakeModel({ widgets: [GOOD] })),
+  );
+  await draftWidgets(ask({ words: "my own words" }), deps(fakeModel({ widgets: [GOOD] })));
+
+  const earlier = async () => {
+    const model = fakeModel({ widgets: [GOOD] });
+    const result = await draftWidgets(ask({ words: "Show me errors" }), deps(model));
+    // Each look is an ask of its own: discard it, so the next look does not hold it.
+    if (result.status === "drafted")
+      await db.delete(askRequests).where(eq(askRequests.id, result.askId));
+    const payload = JSON.parse(model.requests[0]?.user ?? "{}") as {
+      earlierAsks: { words: string }[];
+    };
+    return payload.earlierAsks.map(({ words }) => words);
+  };
+  // The person's own asks only: the asks of the other member and of the key are not kept.
+  assert.deepEqual(await earlier(), ["my own words"]);
+
+  // A person kept the other member's draft in a dashboard: it is part of the project now.
+  const [theirs] = await db.select().from(askRequests).where(eq(askRequests.actor, other));
+  assert.ok(theirs);
+  await setAskOutcome(PROJECT, theirs.id, "kept", NOW, db);
+  assert.deepEqual((await earlier()).sort(), ["my own words", "words of another member"]);
+
+  // A discarded draft of another member stays out.
+  const [keys] = await db.select().from(askRequests).where(eq(askRequests.actor, key));
+  assert.ok(keys);
+  await setAskOutcome(PROJECT, keys.id, "discarded", NOW, db);
+  assert.deepEqual((await earlier()).sort(), ["my own words", "words of another member"]);
+});
+
+test("the stored draft holds checked titles and bounded text of a refused widget", async () => {
+  const answer = {
+    widgets: [
+      { ...GOOD, title: "Traces\u202e per\u0000 hour\u2066" },
+      {
+        title: `Bro\u202eken${"\u0007".repeat(10_000)}`,
+        rql: `select nothing from nowhere -- ${"x".repeat(100_000)}`,
+        chart: `bar${"y".repeat(100_000)}`,
+      },
+    ],
+  };
+  const result = await draftWidgets(ask(), deps(fakeModel(answer, { widgets: [] })));
+  assert.equal(result.status, "drafted");
+  const [stored] = await asks();
+  assert.deepEqual(
+    stored?.draft?.widgets.map(({ title }) => title),
+    ["Traces per hour"],
+  );
+  assert.deepEqual(
+    stored?.draft?.refused.map(({ title, rql, chart }) => [title, rql.length, chart.length]),
+    [["Broken", 4_000, 40]],
+  );
+  assert.ok(JSON.stringify(stored?.draft).length < 6_000);
+});

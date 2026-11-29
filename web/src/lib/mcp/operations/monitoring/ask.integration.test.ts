@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import type { McpErrorBody as DispatchFailure } from "@/lib/mcp/errors";
+import { assembleOperations } from "@/lib/mcp/operations";
 import { ASK_LIMITS, ASK_MODEL } from "@/lib/views/ask/limits";
 import type { AskModel } from "@/lib/views/ask/model";
 import { askRequests } from "@/lib/views/ask/schema";
 import { getDashboards } from "@/lib/views/dashboards/store";
 import { askOperations } from "./ask";
-import { insertTrace, type Monitoring, monitoring, NOW, PROJECT } from "./test-support";
+import { insertTrace, KEY_AUTH, type Monitoring, monitoring, NOW, PROJECT } from "./test-support";
 
 const GOOD = {
   title: "Traces per hour",
@@ -68,6 +69,34 @@ test("draft_widgets drafts checked widgets, names the broken one and saves no da
     rows.map(({ id, surface, outcome }) => [id, surface, outcome]),
     [[data.askId, "mcp", null]],
   );
+});
+
+test("draft_widgets spends the model budget and stores the ask, so it needs mcp:write", async () => {
+  const [operation] = askOperations().filter(({ id }) => id === "draft_widgets");
+  assert.equal(operation?.mutates, true);
+  assert.equal(operation?.domain, "writes");
+  // A read-only assembly does not have it.
+  const readOnly = assembleOperations({ includeWrites: false });
+  assert.ok(!readOnly.some(({ id }) => id === "draft_widgets"));
+
+  if (KEY_AUTH.kind !== "api-key") return;
+  const refused = (await m.call(
+    "draft_widgets",
+    { words: "errors by model" },
+    { ...KEY_AUTH, scopes: ["mcp:read"] },
+  )) as DispatchFailure;
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, "forbidden");
+  assert.match(refused.message, /mcp:write/);
+  assert.equal(calls, 0, "no model call");
+  assert.deepEqual(await m.db.select().from(askRequests), [], "no stored ask");
+
+  const allowed = await m.call(
+    "draft_widgets",
+    { words: "errors by model" },
+    { ...KEY_AUTH, scopes: ["mcp:read", "mcp:write"] },
+  );
+  assert.equal(allowed.ok, true);
 });
 
 test("draft_widgets counts against the same limits as the console", async () => {

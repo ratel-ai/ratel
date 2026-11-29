@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { RQL_LIMITS } from "@/lib/synthesis/rql/compile";
 import {
   ASK_ANSWER_SCHEMA,
   buildAskRequest,
@@ -8,7 +9,7 @@ import {
   mergeRepair,
   parseAskAnswer,
 } from "./domain";
-import { ASK_MODEL } from "./limits";
+import { ASK_MAX_REFUSED_CHART, ASK_MAX_REFUSED_REASON, ASK_MODEL } from "./limits";
 import { askCallUsd, standInAskModel } from "./model";
 
 const NOW = new Date("2026-11-24T12:00:00Z");
@@ -175,4 +176,53 @@ test("a call of the ask model is priced at the published price of Claude Haiku 5
   assert.equal(usd(0, 10_000), 0.005);
   // Over 100,000 prompt tokens the whole call pays 0.50 and 2.50 USD per million.
   assert.equal(usd(200_000, 10_000), 0.125);
+});
+
+test("a title keeps no control and no direction character, and has at most 80 characters", () => {
+  const titleOf = (title: string) => {
+    const checked = checkCandidate(
+      { title, rql: "select count(*) as n from traces", chart: "number" },
+      OPTIONS,
+    );
+    return checked.ok ? checked.widget.title : null;
+  };
+  assert.equal(
+    titleOf("Traces\u202e per\u0000hour\n\u2066today\u200f\u2028 all\t\u001b[31m"),
+    "Traces per hour today all [31m",
+  );
+  assert.equal(titleOf(`${"\u202e".repeat(200)}Cost`), "Cost");
+  assert.equal(titleOf("\u0000".repeat(5_000) + "x".repeat(5_000))?.length, 80);
+  // A title of such characters only is no title: the widget gets its columns as the title.
+  assert.equal(titleOf("\u202e\u0007\u2069"), "n");
+  // The title of a refused widget is checked the same way.
+  const refused = checkCandidate(
+    { title: "Bro\u202eken\r\n", rql: "select", chart: "bar" },
+    OPTIONS,
+  );
+  assert.equal(refused.ok ? null : refused.refused.title, "Broken");
+});
+
+test("a refused widget is kept with at most the longest RQL text, a short chart name and a short reason", () => {
+  const long = checkCandidate(
+    { title: "t", rql: `select ${"a".repeat(50_000)} from traces`, chart: "bar" },
+    OPTIONS,
+  );
+  assert.equal(long.ok, false);
+  if (long.ok) return;
+  assert.equal(long.refused.rql.length, RQL_LIMITS.maxTextChars);
+  assert.ok(long.refused.reason.length <= ASK_MAX_REFUSED_REASON);
+
+  const chart = checkCandidate(
+    {
+      title: "t",
+      rql: "select count(*) from traces",
+      chart: `pie\u202e\u2066${"x".repeat(50_000)}`,
+    },
+    OPTIONS,
+  );
+  assert.equal(chart.ok, false);
+  if (chart.ok) return;
+  assert.equal(chart.refused.chart, `pie${"x".repeat(ASK_MAX_REFUSED_CHART - 3)}`);
+  assert.match(chart.refused.reason, /not one of/);
+  assert.ok(chart.refused.reason.length <= ASK_MAX_REFUSED_REASON);
 });

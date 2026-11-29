@@ -148,7 +148,7 @@ for (const backend of BACKENDS) {
     }, async () => {
       const { a, runRaw } = await seeded(backend);
       const started = Date.now();
-      const result = await runRaw(a.project, "select pg_sleep(5) where $1::bigint > 0", {
+      const result = await runRaw(a.project, "select 1 from pg_sleep(5) where $1::bigint > 0", {
         timeoutMs: 100,
       });
       assert.ok(!result.ok);
@@ -326,6 +326,8 @@ async function seeded(backend: Backend): Promise<Seeded> {
         params: [],
         timeoutMs,
         maxBytes: 1_000_000,
+        maxRowBytes: 10_000,
+        maxHeldBytes: 2_000_000,
       });
     },
   };

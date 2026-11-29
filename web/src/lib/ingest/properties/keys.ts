@@ -1,3 +1,4 @@
+import { isReservedPropertyName, PROPERTY_NAME_PATTERN } from "@/lib/contracts/trace-properties";
 import { ancestorsOf, indexSpans } from "@/lib/ingest/otlp/attr-resolve";
 import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/span-rows";
 import type { AttrMap, AttrValue, DecodedSpan } from "@/lib/ingest/otlp/types";
@@ -63,12 +64,12 @@ const CONTENT_NAME =
 /** A key that may hold an address or a position: the location attributes resolve and drop them. */
 const LOCATION_NAME = /^(address|ip|client_ip|peer_ip|lat|lon|latitude|longitude)$/;
 
-/** The property keys of an export: each span's keys, and each resource's keys once. */
+/** The property keys of an export: each span's own keys, and each resource's own keys once. */
 export function detectPropertyKeys(spans: readonly DecodedSpan[]): Map<string, PropertySighting> {
   const detected = new Map<string, PropertySighting>();
   const resources = new Set<AttrMap>();
   const see = (attributes: AttrMap) => {
-    for (const key in attributes) {
+    for (const key of Object.keys(attributes)) {
       const name = propertyNameOf(key);
       if (name === null || !isScalar(attributes[key])) continue;
       const standard = standardPropertyOf(key) !== undefined;
@@ -141,11 +142,13 @@ export function propertyValues(
 }
 
 /**
- * Whether a key the standard list does not map may be a property: short enough, not `gen_ai.*`,
- * `ratel.*` or a key spans store, not instrumentation, content, a credential or a location.
+ * Whether a key the standard list does not map may be a property: short enough, made of letters,
+ * digits, `_`, `.` and `-` only, no reserved name, not `gen_ai.*`, `ratel.*` or a key spans store,
+ * not instrumentation, content, a credential or a location.
  */
 export function isPropertyKey(key: string): boolean {
   if (key.length === 0 || key.length > MAX_KEY_LENGTH) return false;
+  if (!PROPERTY_NAME_PATTERN.test(key) || isReservedPropertyName(key)) return false;
   if (key.startsWith("gen_ai.") || key.startsWith("ratel.") || isContentFreeAttributeKey(key))
     return false;
   if (standardProperty(key)) return false;

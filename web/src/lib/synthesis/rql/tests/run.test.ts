@@ -7,6 +7,7 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { FEATURE_TRACER } from "@/lib/contracts/feature-spans";
 import { compileRql, RQL_LIMITS, type RqlCompiled } from "../compile";
+import { cutCellsSql } from "../domain/result";
 import type { RqlExecution, RqlExecutor } from "../ports/executor";
 import { RqlSetupError } from "../ports/executor";
 import { createRqlGate, type RqlRunDeps, type RqlRunObservation, runRql } from "../run";
@@ -57,7 +58,9 @@ test("the runner asks for one row more than the limit, with the project and the 
   await runRql(query, { projectId: PROJECT }, deps(executor).deps);
   assert.equal(runs.length, 1);
   assert.equal(runs[0].projectId, PROJECT);
-  assert.equal(runs[0].sql, query.sql);
+  // The query of the compiler, inside the SQL that cuts each long cell in the database.
+  assert.equal(runs[0].sql, cutCellsSql(query.sql, query.columns));
+  assert.ok(runs[0].sql.includes(`(${query.sql})`));
   assert.deepEqual(
     runs[0].params,
     query.params.map((value, i) => (i === query.limitParam ? 6 : value)),

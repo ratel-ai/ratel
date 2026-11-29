@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isOneLine, ONE_LINE_PROBLEM } from "@/lib/contracts/json-text";
 import { type MetricForm, parseQuery } from "@/lib/contracts/query";
 import { compileRql } from "@/lib/synthesis/rql/compile";
 import {
@@ -42,6 +43,7 @@ export function parseRule(raw: unknown, now: Date = new Date()): ParsedRule {
   if (!name) return { ok: false, error: "Give the alert a name." };
   if (name.length > MAX_ALERT_NAME)
     return { ok: false, error: `An alert name can have ${MAX_ALERT_NAME} characters.` };
+  if (!isOneLine(name)) return { ok: false, error: ONE_LINE_PROBLEM };
   const parsedQuery = parseAlertQuery(rawQuery);
   if (!parsedQuery.ok) return parsedQuery;
   const problem = sqlAlertProblem(parsedQuery.query.text, now);

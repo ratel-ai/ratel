@@ -112,6 +112,36 @@ test("a rule from outside is checked like a widget", () => {
   }
 });
 
+test("an alert name is one line of text: no control character and no direction mark", () => {
+  const draft = {
+    name: "Slow",
+    query: metricQuery("latency", "p95"),
+    operator: "above",
+    threshold: 2000,
+    windowMinutes: 15,
+    destinationIds: [],
+  };
+  for (const name of ["Slow *p95* (eu-west_1) ~ über 2 s", "遅い応答 🚨"])
+    assert.ok(parseRule({ ...draft, name }).ok, name);
+  for (const name of [
+    "Slow\n*Recovered*",
+    "Slow\rdown",
+    "Slow\tdown",
+    "Slow\u0000",
+    "Slow\u001b[2K",
+    "Slow\u007f",
+    "Slow\u0085",
+    "Slow\u2028down",
+    "Slow\u202Egnp.exe",
+    "Slow\u2066down",
+    "Slow\u200Fdown",
+  ]) {
+    const result = parseRule({ ...draft, name });
+    assert.ok(!result.ok, JSON.stringify(name));
+    assert.match(result.error, /one line of plain text/);
+  }
+});
+
 test("an alert takes a query of kind sql", () => {
   const query = { version: 1, kind: "sql", text: "select count(*) from traces", rqlVersion: 1 };
   assert.deepEqual(parseAlertQuery(query), {

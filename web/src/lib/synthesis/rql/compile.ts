@@ -33,7 +33,8 @@ export function compileRql(text: string, options: RqlCompileOptions): RqlCompile
  * The names the saved RQL texts use, alone and two together, read with the compiler's parser. A
  * text that the guard refuses is skipped, as a text that does not parse: no text reaches the
  * parser without the guard. Each parse has `RQL_LIMITS.parseTimeoutMs`, and all of them together
- * `RQL_LIMITS.usageParseMs`; the texts after that are skipped.
+ * `RQL_LIMITS.usageParseMs` and `RQL_LIMITS.usageParseChars` characters; the texts after that are
+ * skipped.
  */
 export function countRqlUsage(
   texts: readonly string[],
@@ -41,9 +42,14 @@ export function countRqlUsage(
   warmParser();
   const until = performance.now() + RQL_LIMITS.usageParseMs;
   const statements: ParsedStatement[][] = [];
+  let chars = 0;
   for (const text of texts) {
     const left = until - performance.now();
     if (left <= 0) break;
+    // The guard refuses a longer text: it is never parsed, and it takes no place.
+    if (text.length > RQL_LIMITS.maxTextChars) continue;
+    chars += text.length;
+    if (chars > RQL_LIMITS.usageParseChars) break;
     if (!passesGuard(text)) continue;
     const parsed = parseWithin(text, Math.min(left, RQL_LIMITS.parseTimeoutMs));
     if (parsed.ok) statements.push(parsed.statements);

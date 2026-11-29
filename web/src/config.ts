@@ -165,7 +165,9 @@ const CONFIG_SCHEMA = schema({
     migrationsDir: optional("MIGRATIONS_DIR", trimmed),
     /**
      * The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL
-     * always has a small pool of its own, so it never takes a connection of the primary pool.
+     * always has a small pool of its own, so it never takes a connection of the primary pool. A
+     * login of its own, a member of `ratel_rql` only, makes the database a second wall around the
+     * RQL views (the RQL README, "The login of RQL").
      */
     rqlUrl: optional("RQL_DATABASE_URL", trimmed, { sensitive: true }),
   },

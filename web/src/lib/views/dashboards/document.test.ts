@@ -64,6 +64,18 @@ test("a document is refused by what it is, then by the widget that is wrong", ()
   }
 });
 
+test("a document with the key __proto__ is refused: its filter is never left out", () => {
+  const properties = JSON.parse('{"__proto__":["x"]}') as object;
+  for (const raw of [
+    { ...DOCUMENT, filters: { properties } },
+    { ...DOCUMENT, widgets: [{ ...WIDGET, query: { ...WIDGET.query, filters: { properties } } }] },
+  ]) {
+    const read = importDashboard(raw, CONTEXT);
+    assert.ok(!read.ok);
+    assert.match(read.error, /"__proto__" is a reserved name/);
+  }
+});
+
 test("what an agent leaves out has its default, and overlaps are put apart", () => {
   const { filters: _, range: __, ...short } = DOCUMENT;
   const { dimensions: ___, filters: ____, ...query } = WIDGET.query;

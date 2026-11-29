@@ -86,3 +86,59 @@ test("countRqlUsage skips a text the guard refuses", () => {
   ]);
   assert.deepEqual(counted, countRqlUsage([good]));
 });
+
+test("a number has digits and one point only: a letter or _ directly after it is refused", () => {
+  for (const number of [
+    "1_000",
+    "0x1F",
+    "0b11",
+    "0o17",
+    "1e3",
+    "1.e3",
+    "1e400",
+    "1.5e3",
+    "2.5e-3",
+  ]) {
+    for (const text of [
+      `select sum(input_tokens) / ${number} from traces`,
+      `select sum(input_tokens) / ${number} as v from traces`,
+      `select count(*) from traces where duration_ms > ${number}`,
+      `select count(*) from traces limit ${number}`,
+    ]) {
+      const error = refusal(text);
+      assert.equal(error.code, "invalid_literal", text);
+      assert.match(error.message, /letter or _/, text);
+      assert.match(error.fix, /digits/, text);
+      assert.ok(error.at && text.slice(error.at.start).startsWith(number.slice(0, 1)), text);
+    }
+  }
+  const error = refusal("select sum(input_tokens) / 1_000 from traces");
+  assert.deepEqual(error.at, { start: 27, end: 32 });
+});
+
+test("the numbers RQL has still compile, and a digit in a name, text or comment is no number", () => {
+  for (const [text, value] of [
+    ["select sum(input_tokens) / 1000 from traces", 1000],
+    ["select sum(cost_usd) * 1.5 from traces", 1.5],
+    ["select sum(cost_usd) * .25 from traces", 0.25],
+    ["select sum(cost_usd) * 1. from traces", 1],
+    ["select sum(cost_usd)*-0.5 from traces", -0.5],
+    ["select sum(cost_usd) / 1000 as per_1k from traces", 1000],
+    ["select sum(cost_usd) / 1000 as_k from traces", 1000],
+  ] as const) {
+    const result = compileRql(text, { now: NOW });
+    if (!result.ok) assert.fail(`${text}: ${result.error.code} ${result.error.message}`);
+    assert.ok(result.params.includes(value), text);
+  }
+  for (const text of [
+    "select p95(duration_ms) as p95_ms from traces",
+    `select count(*) as "1_000 or 1e3" from traces`,
+    "select count(*) from traces where service_name = '0x1F' or service_name like '1e3%'",
+    "select count(*) from traces -- the 1st, 1e3 or 1_000\nwhere has_error",
+    "select count(*) from traces /* the 1st 1000, or 1e3 */ where has_error",
+    "select count(*) from traces where time_bucket('1 hour', started_at) is not null",
+  ]) {
+    const result = compileRql(text, { now: NOW });
+    if (!result.ok) assert.fail(`${text}: ${result.error.code} ${result.error.message}`);
+  }
+});

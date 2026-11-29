@@ -87,3 +87,27 @@ test("a key the user indexes gets its values from the next export on", async () 
   });
   await client.close();
 });
+
+test("ingest records only the keys that are a property name, and only a span's own keys", async () => {
+  const { client, db } = await setupDb();
+  const body = propertyExport(TRACE);
+  const attributes = body.resourceSpans[0].scopeSpans[0].spans[0].attributes as unknown[];
+  const text = (key: string) => ({ key, value: { stringValue: "x" } });
+  attributes.push(
+    text("app.region-1"),
+    text("the plan of this account is"),
+    text("<b>plan</b>"),
+    text("app.‮gnp.exe"),
+    text("app.plan\n"),
+    text("constructor"),
+    { key: "__proto__", value: { kvlistValue: { values: [text("app.hidden")] } } },
+  );
+  await ingestPropertyExport(db, body, { properties: testPropertyIngest(db).capture });
+
+  const listed = await listTraceProperties(PROJECT_ID, db);
+  assert.deepEqual(
+    listed.filter(({ source }) => source === "user").map(({ name }) => name),
+    ["app.plan", "app.region-1"],
+  );
+  await client.close();
+});

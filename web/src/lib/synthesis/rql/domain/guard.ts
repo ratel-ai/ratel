@@ -3,8 +3,9 @@ import { RQL_LIMITS } from "./limits";
 
 /**
  * The checks before the parse. The parser takes time that grows faster than the text, so the
- * compiler refuses, in linear passes, a text that is too long, a `$` that is not a parameter and
- * an escape string (`refuseForeignTokens`), a second statement after a `;`, a list of more than
+ * compiler refuses, in linear passes, a text that is too long, a `$` that is not a parameter, an
+ * escape string and a number with a letter or `_` directly after it (`refuseForeignTokens`), a
+ * second statement after a `;`, a list of more than
  * `maxListItems` items and parentheses deeper than `maxExpressionDepth`. The count of statements,
  * items and parentheses skips quoted text, quoted names and comments.
  */
@@ -116,8 +117,14 @@ export function passesGuard(text: string): boolean {
  * lexer does, not as Postgres does: only quoted text, a quoted name and a `--` comment hide a
  * character. The lexer reads the words of a block comment one by one, so a block comment hides
  * nothing. A `$` with a digit after it is a parameter, and the checker refuses it with its place.
+ *
+ * The pass also refuses a number with a letter or `_` directly after it (`1e3`, `1_000`, `0x1F`):
+ * a number of RQL has digits and at most one point. The lexer would read the rest as a name, and
+ * the name after a select item is its alias. A number in a block comment is not refused.
  */
 function refuseForeignTokens(text: string): void {
+  // How many block comments are open, as the lexer counts them.
+  let comments = 0;
   let i = 0;
   while (i < text.length) {
     const ch = text[i];
@@ -134,7 +141,28 @@ function refuseForeignTokens(text: string): void {
     } else if (ch === "#" && next === "-") {
       // One operator: its `-` does not start a comment.
       i += 2;
-    } else if (ch === "$" && !isDigit(next)) {
+    } else if (ch === "/" && next === "*") {
+      comments += 1;
+      i += 2;
+    } else if (ch === "*" && next === "/" && comments > 0) {
+      comments -= 1;
+      i += 2;
+    } else if (isDigit(ch) || (ch === "." && isDigit(next))) {
+      const end = numberEnd(text, i);
+      if (comments === 0 && isWordStartChar(text[end])) {
+        const word = wordEnd(text, end);
+        fail(
+          "invalid_literal",
+          `The number ${text.slice(i, end)} has a letter or _ directly after it: ${text.slice(i, word)}.`,
+          "Write a number with digits and at most one point: 1000, 0.001. RQL has no exponent (1e3), no _ between digits and no 0x, 0o or 0b number. Put a space before a name that follows a number.",
+          { start: i, end: word },
+        );
+      }
+      i = end;
+    } else if (ch === "$" && isDigit(next)) {
+      // A parameter is one token: its digits are no number.
+      i = digitsEnd(text, i + 1);
+    } else if (ch === "$") {
       fail(
         "syntax_error",
         "The query has a $ outside quoted text.",
@@ -148,10 +176,32 @@ function refuseForeignTokens(text: string): void {
         "Write the text in single quotes: 'text'. Write a quote inside the text as two quotes: 'it''s'.",
         { start: i, end: i + 2 },
       );
+    } else if (isWordStartChar(ch)) {
+      // A name is one token: a digit in it is no number.
+      i = wordEnd(text, i);
     } else {
       i += 1;
     }
   }
+}
+
+/** The index after the number that starts at `start`: digits, with at most one point. */
+function numberEnd(text: string, start: number): number {
+  const whole = digitsEnd(text, start);
+  return text[whole] === "." ? digitsEnd(text, whole + 1) : whole;
+}
+
+function digitsEnd(text: string, start: number): number {
+  let i = start;
+  while (isDigit(text[i])) i += 1;
+  return i;
+}
+
+/** The index after the name that starts at `start`. */
+function wordEnd(text: string, start: number): number {
+  let i = start;
+  while (isWordChar(text[i])) i += 1;
+  return i;
 }
 
 /**
@@ -200,6 +250,10 @@ function isDigit(ch: string | undefined): boolean {
 
 function isWordChar(ch: string | undefined): boolean {
   return ch !== undefined && /[A-Za-z0-9_]/.test(ch);
+}
+
+function isWordStartChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[A-Za-z_]/.test(ch);
 }
 
 function isWordStart(text: string, i: number): boolean {
