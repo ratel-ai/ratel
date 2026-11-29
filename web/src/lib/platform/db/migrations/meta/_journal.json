@@ -491,6 +491,13 @@
       "when": 1795858448101,
       "tag": "0069_dashboard_template_uses",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1795897835064,
+      "tag": "0070_sandboxes",
+      "breakpoints": true
     }
   ]
 }
