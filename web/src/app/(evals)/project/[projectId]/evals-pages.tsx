@@ -10,7 +10,7 @@ import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavaila
 import { composition } from "@/lib/composition/ports";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
@@ -145,7 +145,7 @@ export async function trialPage(
 
 async function pageContext(projectId: string) {
   if (!(await evalsEnabledForProject(projectId))) notFound();
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return {
       unavailable: (
         <DatabaseUnavailable title="Evals">
