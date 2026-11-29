@@ -34,7 +34,8 @@ export type RqlErrorCode =
   | "too_many_items"
   | "property_not_indexed"
   | "property_is_column"
-  | "parser_unavailable";
+  | "parser_unavailable"
+  | "rql_busy";
 
 export interface RqlError {
   code: RqlErrorCode;
@@ -43,6 +44,8 @@ export interface RqlError {
   at?: Span;
   /** The trace property a refusal is about (`property_not_indexed`), for a link to its settings. */
   property?: string;
+  /** When to compile again, in milliseconds (`rql_busy`). */
+  retryAfterMs?: number;
 }
 
 /** Thrown inside the checker and caught by `compileParsed`; never leaves the module. */

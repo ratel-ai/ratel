@@ -15,8 +15,8 @@ import { createRqlGate, type RqlRunDeps, type RqlRunObservation, runRql } from "
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 
-function compiled(text: string): RqlCompiled {
-  const result = compileRql(text, { now: NOW });
+async function compiled(text: string): Promise<RqlCompiled> {
+  const result = await compileRql(text, { now: NOW });
   assert.ok(result.ok, JSON.stringify(result));
   return result;
 }
@@ -53,7 +53,7 @@ function deps(executor: RqlExecutor, extra: Partial<RqlRunDeps> = {}) {
 }
 
 test("the runner asks for one row more than the limit, with the project and the timeout", async () => {
-  const query = compiled("select trace_id from traces limit 5");
+  const query = await compiled("select trace_id from traces limit 5");
   const { executor, runs } = fakeExecutor(async () => [["a"]]);
   await runRql(query, { projectId: PROJECT }, deps(executor).deps);
   assert.equal(runs.length, 1);
@@ -69,7 +69,9 @@ test("the runner asks for one row more than the limit, with the project and the 
 });
 
 test("the result has the typed columns, the rows and no truncated mark under the cap", async () => {
-  const query = compiled("select trace_id, count(*), sum(cost_usd) from traces group by trace_id");
+  const query = await compiled(
+    "select trace_id, count(*), sum(cost_usd) from traces group by trace_id",
+  );
   const { executor } = fakeExecutor(async () => [["t1", "3", "0.250000"]]);
   const result = await runRql(query, { projectId: PROJECT }, deps(executor).deps);
   assert.deepEqual(result, {
@@ -86,7 +88,7 @@ test("the result has the typed columns, the rows and no truncated mark under the
 
 test("a result cut by the row cap of Ratel is marked truncated and keeps limit rows", async () => {
   // No LIMIT: the default cap cuts.
-  const none = compiled("select trace_id from traces");
+  const none = await compiled("select trace_id from traces");
   const many = Array.from({ length: RQL_LIMITS.defaultLimit + 1 }, (_, i) => [`t${i}`]);
   const { executor } = fakeExecutor(async () => many);
   const cut = await runRql(none, { projectId: PROJECT }, deps(executor).deps);
@@ -94,7 +96,7 @@ test("a result cut by the row cap of Ratel is marked truncated and keeps limit r
   assert.equal(cut.rows.length, RQL_LIMITS.defaultLimit);
   assert.equal(cut.truncated, true);
   // A LIMIT over the most rows is lowered to it: the cap cuts.
-  const over = compiled(`select trace_id from traces limit ${RQL_LIMITS.maxLimit + 5}`);
+  const over = await compiled(`select trace_id from traces limit ${RQL_LIMITS.maxLimit + 5}`);
   const { executor: overExecutor } = fakeExecutor(async () =>
     Array.from({ length: RQL_LIMITS.maxLimit + 1 }, (_, i) => [`t${i}`]),
   );
@@ -103,14 +105,14 @@ test("a result cut by the row cap of Ratel is marked truncated and keeps limit r
   assert.equal(lowered.rows.length, RQL_LIMITS.maxLimit);
   assert.equal(lowered.truncated, true);
   // A LIMIT of the most rows is the cap itself (the metric form writes it): a cut there is marked.
-  const atCap = compiled(`select trace_id from traces limit ${RQL_LIMITS.maxLimit}`);
+  const atCap = await compiled(`select trace_id from traces limit ${RQL_LIMITS.maxLimit}`);
   const full = await runRql(atCap, { projectId: PROJECT }, deps(overExecutor).deps);
   assert.ok(full.ok);
   assert.equal(full.truncated, true);
 });
 
 test("a query's own LIMIT that is reached is no cut: the result is whole", async () => {
-  const query = compiled("select trace_id from traces limit 2");
+  const query = await compiled("select trace_id from traces limit 2");
   const { executor } = fakeExecutor(async () => [["a"], ["b"], ["c"]]);
   const result = await runRql(query, { projectId: PROJECT }, deps(executor).deps);
   assert.ok(result.ok);
@@ -119,7 +121,7 @@ test("a query's own LIMIT that is reached is no cut: the result is whole", async
 });
 
 test("a timestamp is an ISO string", async () => {
-  const query = compiled("select started_at from traces");
+  const query = await compiled("select started_at from traces");
   const { executor } = fakeExecutor(async () => [[new Date("2026-11-25T10:00:00.000Z")]]);
   const result = await runRql(query, { projectId: PROJECT }, deps(executor).deps);
   assert.ok(result.ok);
@@ -127,7 +129,7 @@ test("a timestamp is an ISO string", async () => {
 });
 
 test("one query over the parallel cap of a project is refused, another project still runs", async () => {
-  const query = compiled("select trace_id from traces");
+  const query = await compiled("select trace_id from traces");
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -157,7 +159,7 @@ test("one query over the parallel cap of a project is refused, another project s
 });
 
 test("a failed query frees its place in the gate", async () => {
-  const query = compiled("select trace_id from traces");
+  const query = await compiled("select trace_id from traces");
   const { executor } = fakeExecutor(async () => {
     throw Object.assign(new Error("boom"), { code: "XX000" });
   });
@@ -170,7 +172,7 @@ test("a failed query frees its place in the gate", async () => {
 });
 
 test("Postgres errors map to RQL errors with a code, a message and a fix", async () => {
-  const query = compiled("select trace_id from traces");
+  const query = await compiled("select trace_id from traces");
   const cases: [unknown, string][] = [
     [
       Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }),
@@ -220,7 +222,7 @@ test("Postgres errors map to RQL errors with a code, a message and a fix", async
 });
 
 test("an error that is not a database error is thrown again", async () => {
-  const query = compiled("select trace_id from traces");
+  const query = await compiled("select trace_id from traces");
   const { executor } = fakeExecutor(async () => {
     throw new TypeError("a bug");
   });
@@ -228,7 +230,7 @@ test("an error that is not a database error is thrown again", async () => {
 });
 
 test("each run is observed with numbers and an outcome code, never the query or a literal", async () => {
-  const query = compiled("select trace_id from traces where service_name = 'secret-svc'");
+  const query = await compiled("select trace_id from traces where service_name = 'secret-svc'");
   const { executor } = fakeExecutor(async () =>
     Array.from({ length: RQL_LIMITS.defaultLimit + 1 }, () => ["a"]),
   );
@@ -262,7 +264,7 @@ test("each run is observed with numbers and an outcome code, never the query or 
 test("each run is one feature.rql.run span with the same numbers and no query text", async () => {
   const exporter = new InMemorySpanExporter();
   const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
-  const query = compiled("select trace_id from traces where service_name = 'secret-svc'");
+  const query = await compiled("select trace_id from traces where service_name = 'secret-svc'");
   const { executor } = fakeExecutor(async () => [["a"]]);
   await runRql(
     query,

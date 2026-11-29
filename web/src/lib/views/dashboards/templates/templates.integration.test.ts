@@ -210,19 +210,19 @@ test("a dashboard from a template is made and stored as a kept signal of Ask", a
 
 test("templates whose data the project has are candidates of the suggested prompts", async () => {
   const target = { target: "dashboard" as const, dashboardId: null };
-  const empty = buildCandidates(await loadSuggestInput(PROJECT, target, db));
+  const empty = await buildCandidates(await loadSuggestInput(PROJECT, target, db));
   assert.deepEqual(
     empty.filter(({ topic }) => topic === "template"),
     [],
   );
   await seed(PROJECT);
-  const seeded = buildCandidates(await loadSuggestInput(PROJECT, target, db));
+  const seeded = await buildCandidates(await loadSuggestInput(PROJECT, target, db));
   const templates = seeded.filter(({ topic }) => topic === "template").map(({ id }) => id);
   assert.ok(templates.length > 0);
   assert.ok(templates.every((id) => id.startsWith("template:")));
   // A template whose dashboard the project has is no suggestion.
   assert.ok((await change({ action: "create-template", template: "tools" })).ok);
-  const after = buildCandidates(await loadSuggestInput(PROJECT, target, db));
+  const after = await buildCandidates(await loadSuggestInput(PROJECT, target, db));
   assert.ok(!after.some(({ id }) => id === "template:tools"));
 });
 

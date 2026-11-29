@@ -114,6 +114,8 @@ export interface CheckOptions {
   now: Date;
   properties: readonly string[];
   range: { from: string; to: string };
+  /** The project whose parse time the checks use. Absent: a check with no project. */
+  project?: string;
 }
 
 /** The ranges a dashboard offers, as an answer may name them; empty names none. */
@@ -241,11 +243,11 @@ export function askRange(value: unknown): RangePreset | null {
  * line or a bar with more than one number column is refused, so the repair round may drop one;
  * with `manyMeasures: "table"` (the repair round) it becomes a table of the same RQL instead.
  */
-export function checkCandidate(
+export async function checkCandidate(
   candidate: AskCandidate,
   options: CheckOptions,
   manyMeasures: "refuse" | "table" = "refuse",
-): CheckedWidget {
+): Promise<CheckedWidget> {
   const title = plainText(candidate.title, MAX_WIDGET_TITLE);
   const refuse = (reason: string): CheckedWidget => ({
     ok: false,
@@ -260,7 +262,8 @@ export function checkCandidate(
     return refuse(
       `The chart "${plainText(candidate.chart, ASK_MAX_REFUSED_CHART)}" is not one of ${METRIC_CHARTS.join(", ")}.`,
     );
-  const compiled = compileRql(candidate.rql, {
+  const compiled = await compileRql(candidate.rql, {
+    ...(options.project ? { project: options.project } : {}),
     now: options.now,
     window: { from: new Date(options.range.from), to: new Date(options.range.to) },
     console: true,
@@ -293,15 +296,15 @@ export function checkCandidate(
 }
 
 /** Checks each candidate, up to the cap of the target; those over the cap are left out. */
-export function checkCandidates(
+export async function checkCandidates(
   candidates: readonly AskCandidate[],
   target: AskTarget,
   options: CheckOptions,
-): { widgets: DraftedWidget[]; refused: RefusedWidget[] } {
+): Promise<{ widgets: DraftedWidget[]; refused: RefusedWidget[] }> {
   const widgets: DraftedWidget[] = [];
   const refused: RefusedWidget[] = [];
   for (const candidate of candidates.slice(0, ASK_MAX_WIDGETS[target])) {
-    const checked = checkCandidate(candidate, options);
+    const checked = await checkCandidate(candidate, options);
     if (!checked.ok) refused.push(checked.refused);
     else if (!holds(widgets, checked.widget)) widgets.push(checked.widget);
   }
@@ -314,26 +317,26 @@ export function checkCandidates(
  * widget the draft has keeps the first refusal. One that fails is refused with its new reason. One left out (an empty rql, or no widget
  * at its place) stays refused with its first reason.
  */
-export function mergeRepair(
+export async function mergeRepair(
   drafted: { widgets: readonly DraftedWidget[]; refused: readonly RefusedWidget[] },
   repair: readonly AskCandidate[],
   target: AskTarget,
   options: CheckOptions,
-): { widgets: DraftedWidget[]; refused: RefusedWidget[] } {
+): Promise<{ widgets: DraftedWidget[]; refused: RefusedWidget[] }> {
   const widgets = [...drafted.widgets];
   const refused: RefusedWidget[] = [];
-  drafted.refused.forEach((first, index) => {
+  for (const [index, first] of drafted.refused.entries()) {
     const fixed = repair[index];
     if (!fixed || fixed.rql.trim() === "") {
       refused.push(first);
-      return;
+      continue;
     }
-    const checked = checkCandidate(fixed, options, "table");
+    const checked = await checkCandidate(fixed, options, "table");
     if (!checked.ok) refused.push(checked.refused);
     // A repeat of a widget the draft has is no fix: the first refusal stays.
     else if (holds(widgets, checked.widget)) refused.push(first);
     else if (widgets.length < ASK_MAX_WIDGETS[target]) widgets.push(checked.widget);
-  });
+  }
   return { widgets, refused };
 }
 

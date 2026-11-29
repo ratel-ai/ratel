@@ -125,7 +125,12 @@ export async function draftWidgets(ask: DraftAsk, deps: DraftDeps = {}): Promise
     };
   }
 
-  const check: CheckOptions = { now, properties: context.properties, range };
+  const check: CheckOptions = {
+    now,
+    properties: context.properties,
+    range,
+    project: ask.projectId,
+  };
   let usd = 0;
   const tokens = { inputTokens: 0, outputTokens: 0, repairRounds: 0 };
   let failed = false;
@@ -152,14 +157,19 @@ export async function draftWidgets(ask: DraftAsk, deps: DraftDeps = {}): Promise
     await settleAsk(hold.askId, { usd: failed ? reserveUsd : usd, ...tokens }, null, db);
     return { status: "failed", askId: hold.askId, message: FAILED };
   }
-  const checked = checkCandidates(first.widgets, ask.target, check);
+  const checked = await checkCandidates(first.widgets, ask.target, check);
   let widgets = checked.widgets;
   let refused = checked.refused;
   if (refused.length > 0 && widgets.length < ASK_MAX_WIDGETS[ask.target]) {
     tokens.repairRounds += 1;
     const repair = await call(buildRepairRequest(request, refused));
     if (repair)
-      ({ widgets, refused } = mergeRepair({ widgets, refused }, repair.widgets, ask.target, check));
+      ({ widgets, refused } = await mergeRepair(
+        { widgets, refused },
+        repair.widgets,
+        ask.target,
+        check,
+      ));
   }
   await settleAsk(
     hold.askId,

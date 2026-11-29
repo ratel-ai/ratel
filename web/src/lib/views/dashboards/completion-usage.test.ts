@@ -31,7 +31,7 @@ function fixture(texts: Record<string, string[]>) {
   const deps = {
     db,
     sample: async () => ({ columns: [], rows: [] }),
-    count: (found: readonly string[]) => {
+    count: async (found: readonly string[]) => {
       state.counts.push([...found]);
       return { uses: { [`n:${found.length}`]: 1 }, together: {} };
     },

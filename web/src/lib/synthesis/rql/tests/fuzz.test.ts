@@ -28,6 +28,7 @@ const BOUND_MS = RQL_LIMITS.parseTimeoutMs + MARGIN_MS;
 /** Every error code of the compiler: a new code must be added here. */
 const CODES: Record<RqlErrorCode, true> = {
   empty_query: true,
+  rql_busy: true,
   syntax_error: true,
   multiple_statements: true,
   not_a_select: true,
@@ -85,20 +86,22 @@ const ORIGIN = "timestamptz '2000-01-03 00:00:00+00'";
 const SQL_TOKEN =
   /"[^"]*"|\$\d+::(?:double precision|text|bigint|boolean|timestamptz|interval)\b|::double precision\b|[a-z_]+|\d+\.\d+|->>|@>|<>|<=|>=|[(),.*=<>+\-/[\]]|\S/g;
 
-test(`${CASES} generated queries hold the properties of the compiler`, () => {
+test(`${CASES} generated queries hold the properties of the compiler`, async () => {
   const seen = { ok: 0, refused: 0, written: 0, writtenOk: 0 };
   for (let index = 0; index < CASES; index += 1) {
     const { text, written, options } = makeCase(SEED, index);
     const label = `case ${index} of seed ${SEED}: ${JSON.stringify(text.slice(0, 300))}`;
-    const compile = () => {
-      warmParser();
+    const compile = async () => {
+      await warmParser();
       const started = performance.now();
-      const result = compileRql(text, options);
+      // Each case its own project: the cases do not share one parse budget.
+      const result = await compileRql(text, { ...options, project: `case-${index}` });
       return { result, ms: performance.now() - started };
     };
-    let { result, ms } = attempt(compile, label);
+    let { result, ms } = await attempt(compile, label);
     // A loaded machine: the time of a case is the least of three runs.
-    for (let again = 0; again < 2 && ms >= BOUND_MS; again += 1) ms = Math.min(ms, compile().ms);
+    for (let again = 0; again < 2 && ms >= BOUND_MS; again += 1)
+      ms = Math.min(ms, (await compile()).ms);
     assert.ok(ms < BOUND_MS, `${ms.toFixed(0)} ms, ${text.length} characters, ${label}`);
     if (result.ok) {
       seen.ok += 1;
@@ -123,9 +126,9 @@ test(`${CASES} generated queries hold the properties of the compiler`, () => {
   assert.ok(seen.refused > CASES / 5, JSON.stringify(seen));
 });
 
-function attempt<T>(run: () => T, label: string): T {
+async function attempt<T>(run: () => Promise<T>, label: string): Promise<T> {
   try {
-    return run();
+    return await run();
   } catch (error) {
     return assert.fail(`the compiler threw ${String(error)}, ${label}`);
   }

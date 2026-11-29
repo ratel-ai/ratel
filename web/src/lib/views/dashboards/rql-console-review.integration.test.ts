@@ -230,14 +230,14 @@ test("major 6: a dashboard of wide sql widgets stays under the result cap of eac
   assert.ok(Buffer.byteLength(JSON.stringify(results)) <= 6 * (RQL_LIMITS.maxResultBytes + 10_000));
 });
 
-test("minor: the text of a metric prints a filter number RQL can read", () => {
+test("minor: the text of a metric prints a filter number RQL can read", async () => {
   for (const value of [1e-7, 1e21, 0.1 + 0.2]) {
     const rql = metricAsRql(
       formOf(metricQuery("trace_count", "count", { filters: { minCostUsd: value } })),
       "number",
       "hour",
     );
-    assert.ok(compileRql(rql, { now: NOW }).ok, rql);
+    assert.ok((await compileRql(rql, { now: NOW })).ok, rql);
   }
 });
 
@@ -247,12 +247,16 @@ test("minor: a context metric gives its text, not a refusal", () => {
   assert.doesNotMatch(rql, /rate\(/);
 });
 
-test("minor: an output name over maxAliasChars is refused", () => {
+test("minor: an output name over maxAliasChars is refused", async () => {
   const name = (n: number) => `"${"n".repeat(n)}"`;
   assert.ok(
-    compileRql(`select count(*) as ${name(RQL_LIMITS.maxAliasChars)} from traces`, { now: NOW }).ok,
+    (
+      await compileRql(`select count(*) as ${name(RQL_LIMITS.maxAliasChars)} from traces`, {
+        now: NOW,
+      })
+    ).ok,
   );
-  const long = compileRql(`select count(*) as ${name(500)} from traces`, { now: NOW });
+  const long = await compileRql(`select count(*) as ${name(500)} from traces`, { now: NOW });
   assert.ok(!long.ok);
   assert.match(long.error.message, new RegExp(`at most ${RQL_LIMITS.maxAliasChars}`));
 });

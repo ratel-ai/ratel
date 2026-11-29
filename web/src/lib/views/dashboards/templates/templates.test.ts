@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { overlaps } from "@/lib/console/grid/layout";
 import { compileRql } from "@/lib/synthesis/rql/compile";
 import { gridPositionSchema } from "@/lib/views/dashboards/layout";
-import { sqlChartOfText } from "@/lib/views/dashboards/legacy-chart";
+import { legacySqlCharts } from "@/lib/views/dashboards/legacy-chart";
 import { isFormText } from "@/lib/views/dashboards/metric-rql";
 import { parseWidget } from "@/lib/views/dashboards/parse-widget";
 import { chartChoices } from "@/lib/views/dashboards/sql-chart";
@@ -30,14 +30,14 @@ function widgetsOf(template: DashboardTemplate): readonly TemplateWidget[] {
 }
 
 /** Why a widget of a template is wrong, or null: the editor's parser, RQL and the chart rule. */
-function widgetProblem(widget: TemplateWidget, property = PROPERTY): string | null {
+async function widgetProblem(widget: TemplateWidget, property = PROPERTY): Promise<string | null> {
   const { size: _, ...input } = widget;
-  const parsed = parseWidget(input, { sqlChart: sqlChartOfText });
+  const parsed = parseWidget(input, await legacySqlCharts(input));
   if (!parsed.ok) return `the editor refuses it: ${parsed.error}`;
   const problem = chartProblem(input);
   if (problem) return problem;
   if (input.query.kind !== "sql" || !isMetricChart(input.chart)) return null;
-  const compiled = compileRql(input.query.text, {
+  const compiled = await compileRql(input.query.text, {
     now: NOW,
     console: true,
     properties: { indexed: [property] },
@@ -82,7 +82,7 @@ test("there are ten templates, each with a stable id, a name and one line", () =
   assert.deepEqual(DEFAULT_TEMPLATE_IDS, ["tools", "cost", "reliability"]);
 });
 
-test("every widget of every template compiles for a project and fits its chart", () => {
+test("every widget of every template compiles for a project and fits its chart", async () => {
   const failures: string[] = [];
   for (const template of DASHBOARD_TEMPLATES) {
     const widgets = widgetsOf(template);
@@ -91,7 +91,7 @@ test("every widget of every template compiles for a project and fits its chart",
     if (widgets.length < fewest || widgets.length > 8)
       failures.push(`${template.name}: ${widgets.length} widgets, not ${fewest} to 8`);
     for (const [index, widget] of widgets.entries()) {
-      const problem = widgetProblem(widget);
+      const problem = await widgetProblem(widget);
       const name = widget.title || `widget ${index + 1}`;
       if (problem) failures.push(`${template.name} › ${name}: ${problem}`);
     }

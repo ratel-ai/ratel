@@ -7,14 +7,14 @@ const FROM = "2026-11-24T12:00:00.000Z";
 const TO = "2026-11-25T12:00:00.000Z";
 const WINDOW = `"started_at" >= $1::timestamptz and "started_at" < $2::timestamptz`;
 
-function compiled(text: string) {
-  const result = compileRql(text, { now: NOW });
+async function compiled(text: string) {
+  const result = await compileRql(text, { now: NOW });
   if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
   return result;
 }
 
-test("a select of columns reads the view in the default window, with the default limit", () => {
-  const result = compiled("select name, model from events");
+test("a select of columns reads the view in the default window, with the default limit", async () => {
+  const result = await compiled("select name, model from events");
   assert.equal(
     result.sql,
     `select "name" as "c1", "model" as "c2" from "rql"."events" where ${WINDOW} limit $3::bigint`,
@@ -29,8 +29,8 @@ test("a select of columns reads the view in the default window, with the default
   assert.equal(result.limit, 100);
 });
 
-test("WHERE joins the window with AND, and each literal is a parameter", () => {
-  const result = compiled(
+test("WHERE joins the window with AND, and each literal is a parameter", async () => {
+  const result = await compiled(
     "select trace_id from events where type = 'tool_call' and duration_ms > 1000 and cost_usd <= 0.5",
   );
   assert.equal(
@@ -40,8 +40,8 @@ test("WHERE joins the window with AND, and each literal is a parameter", () => {
   assert.deepEqual(result.params, [FROM, TO, "tool_call", 1000, 0.5, 100]);
 });
 
-test("WHERE reads the RQL operators", () => {
-  const result = compiled(
+test("WHERE reads the RQL operators", async () => {
+  const result = await compiled(
     "select name from events where status != 'ok' or name like 'chat%' or name not ilike '%x' or model in ('a', 'b') or model not in ('c') or input_tokens between 1 and 9 or input_tokens not between 2 and 3 or model is null or model is not null or not (output_tokens < 1) or -input_tokens >= 2",
   );
   assert.equal(
@@ -51,16 +51,18 @@ test("WHERE reads the RQL operators", () => {
   assert.deepEqual(result.params, [FROM, TO, "ok", "chat%", "%x", "a", "b", "c", 1, 9, 2, 3, 100]);
 });
 
-test("a boolean column is a condition, and IS TRUE tests it", () => {
-  const result = compiled("select trace_id from traces where has_error and root_error is not true");
+test("a boolean column is a condition, and IS TRUE tests it", async () => {
+  const result = await compiled(
+    "select trace_id from traces where has_error and root_error is not true",
+  );
   assert.equal(
     result.sql,
     `select "trace_id" as "c1" from "rql"."traces" where ${WINDOW} and ("has_error" and ("root_error" is not true)) limit $3::bigint`,
   );
 });
 
-test("a text literal compared with a timestamp is a timestamp parameter", () => {
-  const result = compiled(
+test("a text literal compared with a timestamp is a timestamp parameter", async () => {
+  const result = await compiled(
     "select trace_id from traces where started_at >= '2026-11-25' and '2026-11-25 06:30:00' > started_at and started_at < '2026-11-25T08:00:00+02:00'",
   );
   assert.equal(
@@ -77,8 +79,8 @@ test("a text literal compared with a timestamp is a timestamp parameter", () => 
   ]);
 });
 
-test("arithmetic reads numbers, and / divides as a number", () => {
-  const result = compiled(
+test("arithmetic reads numbers, and / divides as a number", async () => {
+  const result = await compiled(
     "select cost_usd / output_tokens as per_token, input_tokens + output_tokens * 2 from traces",
   );
   assert.equal(
@@ -91,8 +93,8 @@ test("arithmetic reads numbers, and / divides as a number", () => {
   ]);
 });
 
-test("select * lists the catalog columns of the table", () => {
-  const result = compiled("select * from users");
+test("select * lists the catalog columns of the table", async () => {
+  const result = await compiled("select * from users");
   assert.deepEqual(
     result.columns.map((column) => column.name),
     [
@@ -114,16 +116,18 @@ test("select * lists the catalog columns of the table", () => {
   );
 });
 
-test("a table alias qualifies columns, and the SQL names no alias", () => {
-  const result = compiled("select t.trace_id, traces.cost_usd from traces as t where t.has_error");
+test("a table alias qualifies columns, and the SQL names no alias", async () => {
+  const result = await compiled(
+    "select t.trace_id, traces.cost_usd from traces as t where t.has_error",
+  );
   assert.equal(
     result.sql,
     `select "trace_id" as "c1", "cost_usd" as "c2" from "rql"."traces" where ${WINDOW} and "has_error" limit $3::bigint`,
   );
 });
 
-test("GROUP BY groups by a column, an alias or a position", () => {
-  const byColumn = compiled("select model, count(*) as calls from events group by model");
+test("GROUP BY groups by a column, an alias or a position", async () => {
+  const byColumn = await compiled("select model, count(*) as calls from events group by model");
   assert.equal(
     byColumn.sql,
     `select "model" as "c1", count(*) as "c2" from "rql"."events" where ${WINDOW} group by "model" limit $3::bigint`,
@@ -132,14 +136,14 @@ test("GROUP BY groups by a column, an alias or a position", () => {
     { name: "model", type: "text" },
     { name: "calls", type: "integer" },
   ]);
-  const byAlias = compiled(
+  const byAlias = await compiled(
     "select attributes['gen_ai.tool.name'] as tool, count(*) from events group by tool",
   );
   assert.equal(
     byAlias.sql,
     `select ("attributes" ->> $3::text) as "c1", count(*) as "c2" from "rql"."events" where ${WINDOW} group by "c1" limit $4::bigint`,
   );
-  const byPosition = compiled(
+  const byPosition = await compiled(
     "select service_name, environment, count(*) from traces group by 1, 2",
   );
   assert.equal(
@@ -148,8 +152,10 @@ test("GROUP BY groups by a column, an alias or a position", () => {
   );
 });
 
-test("an expression of the select matches the same expression in GROUP BY", () => {
-  const result = compiled("select attributes['k'], count(*) from events group by attributes['k']");
+test("an expression of the select matches the same expression in GROUP BY", async () => {
+  const result = await compiled(
+    "select attributes['k'], count(*) from events group by attributes['k']",
+  );
   assert.equal(
     result.sql,
     `select ("attributes" ->> $3::text) as "c1", count(*) as "c2" from "rql"."events" where ${WINDOW} group by ("attributes" ->> $3::text) limit $4::bigint`,
@@ -157,8 +163,8 @@ test("an expression of the select matches the same expression in GROUP BY", () =
   assert.deepEqual(result.params, [FROM, TO, "k", 100]);
 });
 
-test("HAVING filters the groups, and reads an alias as its expression", () => {
-  const result = compiled(
+test("HAVING filters the groups, and reads an alias as its expression", async () => {
+  const result = await compiled(
     "select model, count(*) as calls from events group by model having calls > 10 and sum(cost_usd) > 1.5",
   );
   assert.equal(
@@ -167,8 +173,8 @@ test("HAVING filters the groups, and reads an alias as its expression", () => {
   );
 });
 
-test("ORDER BY orders by an alias, a position or an expression, with a direction and nulls", () => {
-  const result = compiled(
+test("ORDER BY orders by an alias, a position or an expression, with a direction and nulls", async () => {
+  const result = await compiled(
     "select model, count(*) as calls from events group by model order by calls desc, 1 asc nulls last, max(duration_ms) desc nulls first",
   );
   assert.equal(
@@ -177,30 +183,30 @@ test("ORDER BY orders by an alias, a position or an expression, with a direction
   );
 });
 
-test("ORDER BY a column that the select does not name, in a query that does not group", () => {
-  const result = compiled("select trace_id from traces order by cost_usd desc");
+test("ORDER BY a column that the select does not name, in a query that does not group", async () => {
+  const result = await compiled("select trace_id from traces order by cost_usd desc");
   assert.equal(
     result.sql,
     `select "trace_id" as "c1" from "rql"."traces" where ${WINDOW} order by "cost_usd" desc limit $3::bigint`,
   );
 });
 
-test("SELECT DISTINCT stays distinct", () => {
-  const result = compiled("select distinct model from events");
+test("SELECT DISTINCT stays distinct", async () => {
+  const result = await compiled("select distinct model from events");
   assert.equal(
     result.sql,
     `select distinct "model" as "c1" from "rql"."events" where ${WINDOW} limit $3::bigint`,
   );
 });
 
-test("LIMIT under the cap is kept as a parameter", () => {
-  const result = compiled("select trace_id from traces limit 5");
+test("LIMIT under the cap is kept as a parameter", async () => {
+  const result = await compiled("select trace_id from traces limit 5");
   assert.equal(result.limit, 5);
   assert.deepEqual(result.params, [FROM, TO, 5]);
 });
 
-test("names in any case read as the catalog names, and an output name is unique", () => {
-  const result = compiled("SELECT Model, MODEL, Count(*) FROM Events GROUP BY model");
+test("names in any case read as the catalog names, and an output name is unique", async () => {
+  const result = await compiled("SELECT Model, MODEL, Count(*) FROM Events GROUP BY model");
   assert.deepEqual(result.columns, [
     { name: "model", type: "text" },
     { name: "model_2", type: "text" },
@@ -208,23 +214,23 @@ test("names in any case read as the catalog names, and an output name is unique"
   ]);
 });
 
-test("scores filter on the trace start", () => {
-  const result = compiled("select scorer, avg(value) from scores group by scorer");
+test("scores filter on the trace start", async () => {
+  const result = await compiled("select scorer, avg(value) from scores group by scorer");
   assert.equal(
     result.sql,
     `select "scorer" as "c1", avg("value") as "c2" from "rql"."scores" where "trace_started_at" >= $1::timestamptz and "trace_started_at" < $2::timestamptz group by "scorer" limit $3::bigint`,
   );
 });
 
-test("<> is the same as !=", () => {
-  const result = compiled("select name from events where model <> 'x'");
+test("<> is the same as !=", async () => {
+  const result = await compiled("select name from events where model <> 'x'");
   assert.equal(
     result.sql,
     `select "name" as "c1" from "rql"."events" where ${WINDOW} and ("model" <> $3::text) limit $4::bigint`,
   );
 });
 
-test("oneRow: no GROUP BY and only aggregates give one row at most", () => {
+test("oneRow: no GROUP BY and only aggregates give one row at most", async () => {
   for (const [text, oneRow] of [
     ["select count(*) from traces", true],
     ["select avg(duration_ms) / 1000 as seconds, max(cost_usd) from traces where has_error", true],
@@ -233,5 +239,5 @@ test("oneRow: no GROUP BY and only aggregates give one row at most", () => {
     ["select duration_ms from traces", false],
     ["select distinct count(*) from traces", false],
   ] as const)
-    assert.equal(compiled(text).oneRow, oneRow, text);
+    assert.equal((await compiled(text)).oneRow, oneRow, text);
 });

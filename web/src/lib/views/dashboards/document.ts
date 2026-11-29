@@ -3,9 +3,8 @@ import { hasNoNul, NUL_PROBLEM, reservedKeyProblem, shownValue } from "@/lib/con
 import { type PortableQuery, parseQuery, portableQuerySchema } from "@/lib/contracts/query";
 import { defaultsSchema, filtersProblem } from "@/lib/views/dashboards/filters";
 import { compacted, gridPositionSchema } from "@/lib/views/dashboards/layout";
-import { sqlChartOfText } from "@/lib/views/dashboards/legacy-chart";
 import { formBucketOf, metricAsRql } from "@/lib/views/dashboards/metric-rql";
-import { parseWidget } from "@/lib/views/dashboards/parse-widget";
+import { type ParseWidgetOptions, parseWidget } from "@/lib/views/dashboards/parse-widget";
 import { isWidget } from "@/lib/views/dashboards/stored-widget";
 import {
   type Dashboard,
@@ -155,7 +154,14 @@ function portable(
 /** A document from outside, under the rules of the widget editor. A missing scorer is no refusal. */
 export function importDashboard(
   raw: unknown,
-  { scorers }: { scorers: readonly Pick<PickerScorer, "id" | "name" | "verdict">[] },
+  {
+    scorers,
+    sqlChart,
+  }: {
+    scorers: readonly Pick<PickerScorer, "id" | "name" | "verdict">[];
+    /** The chart of an older RQL widget (`legacySqlCharts` on the server). A table by default. */
+    sqlChart?: ParseWidgetOptions["sqlChart"];
+  },
 ): { ok: true; dashboard: ImportedDashboard } | { ok: false; error: string } {
   const reserved = reservedKeyProblem(raw);
   if (reserved) return { ok: false, error: reserved };
@@ -174,7 +180,7 @@ export function importDashboard(
   const { name, filters, range } = parsed.data;
   const widgets: Widget[] = [];
   for (const [index, rawWidget] of parsed.data.widgets.entries()) {
-    const read = importWidget(rawWidget, scorers);
+    const read = importWidget(rawWidget, scorers, sqlChart);
     const error = read.ok ? filtersProblem([read.widget.query], filters) : read.error;
     if (!read.ok || error) return { ok: false, error: `${placeName(rawWidget, index)}: ${error}` };
     widgets.push({ ...read.widget, id: String(index) });
@@ -203,6 +209,7 @@ function refusalOf({ issues }: z.ZodError, raw: unknown): string {
 function importWidget(
   raw: unknown,
   scorers: readonly Pick<PickerScorer, "id" | "name" | "verdict">[],
+  sqlChart: ParseWidgetOptions["sqlChart"],
 ): { ok: true; widget: Omit<Widget, "id"> } | { ok: false; error: string } {
   const { layout: rawLayout, ...rest } = record(raw);
   const layout = gridPositionSchema.safeParse(rawLayout);
@@ -210,7 +217,7 @@ function importWidget(
     return { ok: false, error: "The layout must be x, y, w and h on 12 columns." };
   const named = withScorersAs(rest, ANY_SCORER);
   if (named === null) return { ok: false, error: 'A scorer is given by its name: {"name": "…"}.' };
-  const parsed = parseWidget(named.widget, { sqlChart: sqlChartOfText });
+  const parsed = parseWidget(named.widget, sqlChart ? { sqlChart } : {});
   if (!parsed.ok) return parsed;
   return {
     ok: true,

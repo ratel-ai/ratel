@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { before, test } from "node:test";
 import { QUERY_VERSION, type SqlQuery } from "@/lib/contracts/query";
 import { QueryError } from "@/lib/synthesis/metrics/query";
+import { warmParser } from "../adapters/pgsql-ast-parser";
 import { RQL_LIMITS, RQL_VERSION } from "../compile";
 import { createRqlGate, createRqlPlaces } from "../domain/gate";
 import type { RqlExecution } from "../ports/executor";
@@ -102,6 +103,9 @@ function heldExecutor() {
 
 /** Lets every pending wait of the gates and the runner settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+// The parse workers load before the first test: a compile then takes no start.
+before(() => warmParser());
 
 test("a console widget path runs 4 queries of a project at the same time, and a fifth waits for a place", async () => {
   assert.equal(RQL_LIMITS.parallelConsoleQueriesPerProject, 4);

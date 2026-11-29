@@ -58,7 +58,7 @@ export interface CompletionUsageDeps {
   /** The run of the default sample: the RQL pool, and a console place only when one is free. */
   run?: Partial<RqlRunDeps>;
   /** Counts the names of the saved texts: `countRqlUsage` by default. */
-  count?: (texts: readonly string[]) => SavedUsage;
+  count?: (texts: readonly string[], projectId: string) => Promise<SavedUsage>;
   /** Keeps the count of each project: one cache of the process by default. */
   cache?: SavedUsageCache;
   now?: Date;
@@ -76,7 +76,7 @@ export async function loadCompletionUsage(
   }: CompletionUsageDeps,
 ): Promise<RqlCompletionUsage> {
   const saved = await cache.read(projectId, now.getTime(), async () =>
-    count(await savedTexts(projectId, db)),
+    count(await savedTexts(projectId, db), projectId),
   );
   const read = sample ?? rqlSample(db, run, now);
   const columnsWithData: RqlCompletionUsage["columnsWithData"] = {};

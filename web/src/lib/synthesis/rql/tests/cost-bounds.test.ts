@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { before, test } from "node:test";
 import { MAX_SQL_TEXT, QUERY_VERSION, type SqlQuery } from "@/lib/contracts/query";
 import { RQL_POOL_MAX } from "@/lib/platform/db/rql-pool";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
 import { QueryError, runQuery } from "@/lib/synthesis/metrics/query";
 import { createPgRqlExecutor, FETCH_ROWS, type RqlPool } from "../adapters/pg-executor";
+import { warmParser } from "../adapters/pgsql-ast-parser";
 import {
   compileRql,
   describeRqlSchema,
@@ -27,22 +28,22 @@ const A = "aaaaaaaa-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-0000-4000-8000-000000000002";
 const SCOPE = { since: new Date(NOW.getTime() - 3_600_000), until: NOW };
 
-function compiled(text: string): RqlCompiled {
-  const result = compileRql(text, { now: NOW });
+async function compiled(text: string): Promise<RqlCompiled> {
+  const result = await compileRql(text, { now: NOW });
   assert.ok(result.ok, JSON.stringify(result));
   return result;
 }
 
-function refused(text: string) {
-  const result = compileRql(text, { now: NOW });
+async function refused(text: string) {
+  const result = await compileRql(text, { now: NOW });
   assert.ok(!result.ok, `${text.slice(0, 80)} compiled`);
   return result.error;
 }
 
 /** Compiles `text` and gives the error and the time the compile took. */
-function timedRefusal(text: string) {
+async function timedRefusal(text: string) {
   const started = performance.now();
-  const error = refused(text);
+  const error = await refused(text);
   return { error, ms: performance.now() - started };
 }
 
@@ -63,21 +64,21 @@ const NO_DB = {} as never;
 
 // Major 1: the memory of one result.
 
-test("a select of more than maxSelectItems columns is refused at compile", () => {
+test("a select of more than maxSelectItems columns is refused at compile", async () => {
   const columns = (n: number) => Array.from({ length: n }, () => "trace_id").join(", ");
   assert.ok(
-    compileRql(`select ${columns(RQL_LIMITS.maxSelectItems)} from traces`, { now: NOW }).ok,
+    (await compileRql(`select ${columns(RQL_LIMITS.maxSelectItems)} from traces`, { now: NOW })).ok,
   );
-  const error = refused(`select ${columns(RQL_LIMITS.maxSelectItems + 1)} from traces`);
+  const error = await refused(`select ${columns(RQL_LIMITS.maxSelectItems + 1)} from traces`);
   assert.equal(error.code, "too_many_columns");
   assert.match(error.message, new RegExp(`at most ${RQL_LIMITS.maxSelectItems}`));
 });
 
-test("each column of an expanded * counts toward maxSelectItems", () => {
+test("each column of an expanded * counts toward maxSelectItems", async () => {
   const events = RQL_TABLES.find(({ name }) => name === "events");
   assert.ok(events);
   const stars = Math.floor(RQL_LIMITS.maxSelectItems / events.columns.length) + 1;
-  const error = refused(
+  const error = await refused(
     `select ${Array.from({ length: stars }, () => "*").join(", ")} from events`,
   );
   assert.equal(error.code, "too_many_columns");
@@ -89,7 +90,7 @@ test("a cell over maxCellChars is cut, and the result is marked truncated", asyn
   const attributes = { key: "y".repeat(RQL_LIMITS.maxCellChars) };
   const { executor: fake } = executor(async () => [[long, attributes, "short"]]);
   const result = await runRql(
-    compiled("select name, attributes, model from events"),
+    await compiled("select name, attributes, model from events"),
     { projectId: A },
     { ...quiet, executor: fake, gate: createRqlGate() },
   );
@@ -107,7 +108,7 @@ test("the rows stop before maxResultBytes, and the result is marked truncated", 
     Array.from({ length: RQL_LIMITS.maxLimit }, () => [cell]),
   );
   const result = await runRql(
-    compiled(`select name from events limit ${RQL_LIMITS.maxLimit}`),
+    await compiled(`select name from events limit ${RQL_LIMITS.maxLimit}`),
     { projectId: A },
     { ...quiet, executor: fake, gate: createRqlGate() },
   );
@@ -187,49 +188,62 @@ test("the pg executor reads wide rows in batches that keep the rows held under m
 
 // Major 2: the time of the compile.
 
-test("a text over maxTextChars is refused before the parse, and the contract has the same cap", () => {
+test("a text over maxTextChars is refused before the parse, and the contract has the same cap", async () => {
   assert.equal(MAX_SQL_TEXT, RQL_LIMITS.maxTextChars);
   const text = `select trace_id from traces where trace_id = '${"a".repeat(RQL_LIMITS.maxTextChars)}'`;
-  const { error, ms } = timedRefusal(text);
+  const { error, ms } = await timedRefusal(text);
   assert.equal(error.code, "query_too_long");
   assert.match(error.message, new RegExp(`at most ${RQL_LIMITS.maxTextChars}`));
   assert.ok(ms < 50, `${ms} ms`);
 });
 
-test("a run of statement separators is refused before the parse, in a short time", () => {
+test("a run of statement separators is refused before the parse, in a short time", async () => {
   const prefix = "select 1 from traces";
-  const { error, ms } = timedRefusal(prefix + ";".repeat(RQL_LIMITS.maxTextChars - prefix.length));
+  const { error, ms } = await timedRefusal(
+    prefix + ";".repeat(RQL_LIMITS.maxTextChars - prefix.length),
+  );
   assert.equal(error.code, "multiple_statements");
   assert.ok(ms < 50, `${ms} ms`);
-  assert.equal(refused("select 1 from traces; select 2 from traces").code, "multiple_statements");
+  assert.equal(
+    (await refused("select 1 from traces; select 2 from traces")).code,
+    "multiple_statements",
+  );
   // One closing separator is still one statement.
-  assert.ok(compileRql("select trace_id from traces; -- end", { now: NOW }).ok);
+  assert.ok((await compileRql("select trace_id from traces; -- end", { now: NOW })).ok);
 });
 
-test("a list of more than maxListItems items is refused before the parse, in a short time", () => {
+test("a list of more than maxListItems items is refused before the parse, in a short time", async () => {
   const prefix = "select trace_id from traces group by 1";
   const many = prefix + ",1".repeat((RQL_LIMITS.maxTextChars - prefix.length) / 2);
-  const { error, ms } = timedRefusal(many);
+  const { error, ms } = await timedRefusal(many);
   assert.equal(error.code, "too_many_items");
   assert.ok(ms < 50, `${ms} ms`);
   const items = (n: number) => Array.from({ length: n }, (_, i) => `'v${i}'`).join(",");
   assert.ok(
-    compileRql(
-      `select count(*) from traces where trace_id in (${items(RQL_LIMITS.maxListItems)})`,
-      {
-        now: NOW,
-      },
+    (
+      await compileRql(
+        `select count(*) from traces where trace_id in (${items(RQL_LIMITS.maxListItems)})`,
+        {
+          now: NOW,
+        },
+      )
     ).ok,
   );
   assert.equal(
-    refused(`select count(*) from traces where trace_id in (${items(RQL_LIMITS.maxListItems + 1)})`)
-      .code,
+    (
+      await refused(
+        `select count(*) from traces where trace_id in (${items(RQL_LIMITS.maxListItems + 1)})`,
+      )
+    ).code,
     "too_many_items",
   );
   // A comma inside a text is not an item.
   assert.ok(
-    compileRql(`select count(*) from traces where trace_id = '${",".repeat(500)}'`, { now: NOW })
-      .ok,
+    (
+      await compileRql(`select count(*) from traces where trace_id = '${",".repeat(500)}'`, {
+        now: NOW,
+      })
+    ).ok,
   );
 });
 
@@ -281,6 +295,9 @@ function poolOfEight() {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+// The parse workers load before the first test: a compile then takes no start.
+before(() => warmParser());
 
 /**
  * Project A fills every place of its console and `run_rql` paths, through the gates of this
@@ -362,9 +379,9 @@ test("a connect timeout of the pool gives rql_busy, not the setup error", async 
   const pool = (error: Error): RqlPool => ({
     connect: () => Promise.reject(error),
   });
-  const run = (error: Error) =>
+  const run = async (error: Error) =>
     runRql(
-      compiled("select trace_id from traces"),
+      await compiled("select trace_id from traces"),
       { projectId: A },
       { ...quiet, executor: createPgRqlExecutor(pool(error)), gate: createRqlGate() },
     );
@@ -402,7 +419,7 @@ test("rows the executor stopped on its byte cap mark the result truncated, thoug
   const columns = ["name", ...Array.from({ length: 49 }, () => "input_tokens")].join(", ");
   const { executor: fake } = executor(async () => Array.from({ length: count }, () => [...row]));
   const result = await runRql(
-    compiled(`select ${columns} from events limit ${RQL_LIMITS.maxLimit}`),
+    await compiled(`select ${columns} from events limit ${RQL_LIMITS.maxLimit}`),
     { projectId: A },
     { ...quiet, executor: fake, gate: createRqlGate() },
   );

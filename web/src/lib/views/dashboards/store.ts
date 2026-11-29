@@ -1,7 +1,8 @@
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { lockProjectScope } from "@/lib/platform/db/project-lock";
-import { sqlChartOfText } from "@/lib/views/dashboards/legacy-chart";
+import { legacySqlCharts } from "@/lib/views/dashboards/legacy-chart";
+import type { ParseWidgetOptions } from "@/lib/views/dashboards/parse-widget";
 import { dashboards } from "@/lib/views/dashboards/schema";
 import { readWidgets, writeWidgets } from "@/lib/views/dashboards/stored-widget";
 import {
@@ -14,9 +15,6 @@ import {
   MAX_DASHBOARDS,
   type Widget,
 } from "@/lib/views/dashboards/types";
-
-/** A widget an older version stored is read in today's shape; the next save writes it so. */
-const READ = { sqlChart: sqlChartOfText };
 
 export type DashboardsDb = Pick<
   ReturnType<typeof getDb>,
@@ -66,7 +64,7 @@ export async function getDashboard(
   db: DashboardsDb = getDb(),
 ): Promise<Dashboard | null> {
   const [row] = await db.select(COLUMNS).from(dashboards).where(inProject(projectId, id));
-  return row ? readDashboard(row) : null;
+  return row ? readDashboard(projectId, row) : null;
 }
 
 /** Those of the project, with their widgets; every one without `ids`. Oldest first. */
@@ -83,7 +81,10 @@ export async function getDashboards(
       and(eq(dashboards.projectId, projectId), ids ? inArray(dashboards.id, [...ids]) : undefined),
     )
     .orderBy(asc(dashboards.createdAt), asc(dashboards.id));
-  return rows.map(readDashboard);
+  const read: Dashboard[] = [];
+  // One after another: the parse workers are shared by every project.
+  for (const row of rows) read.push(await readDashboard(projectId, row));
+  return read;
 }
 
 /**
@@ -95,12 +96,14 @@ export async function createDashboard(
     DashboardEditor,
   db: DashboardsDb = getDb(),
 ): Promise<Dashboard | null> {
-  return db.transaction(async (tx) => {
+  const row = await db.transaction(async (tx) => {
     await lockProjectScope(tx, "dashboards", input.projectId);
     if ((await countDashboards(input.projectId, tx)) >= MAX_DASHBOARDS) return null;
-    const [row] = await tx.insert(dashboards).values(input).returning(COLUMNS);
-    return readDashboard(row);
+    const [created] = await tx.insert(dashboards).values(input).returning(COLUMNS);
+    return created;
   });
+  // Outside the lock: the read of the widgets may compile.
+  return row ? readDashboard(input.projectId, row) : null;
 }
 
 /** Its name or what it opens with. False when the project has no such dashboard, as for every change below. */
@@ -114,6 +117,8 @@ export async function updateDashboard(
   } & DashboardEditor,
   db: DashboardsDb = getDb(),
 ): Promise<boolean> {
+  // The widgets are only checked, not written: a busy parser shows an older one as a table.
+  const charts = await chartsOf(input.projectId, input.id, false, db);
   return db.transaction(async (tx) => {
     const [row] = await tx
       .select({ widgets: dashboards.widgets })
@@ -121,7 +126,7 @@ export async function updateDashboard(
       .where(inProject(input.projectId, input.id))
       .for("update");
     if (!row) return false;
-    input.check?.(readWidgets(row.widgets, READ));
+    input.check?.(readWidgets(row.widgets, charts));
     await tx
       .update(dashboards)
       .set({ ...input.set, ...changedBy(input) })
@@ -154,6 +159,8 @@ export async function changeWidgets(
   } & DashboardEditor,
   db: DashboardsDb = getDb(),
 ): Promise<"changed" | "missing"> {
+  // The widgets are written again: a busy parser refuses the change (`LegacyChartsUnread`).
+  const charts = await chartsOf(input.projectId, input.id, true, db);
   return db.transaction(async (tx) => {
     const [row] = await tx
       .select({ widgets: dashboards.widgets, filters: dashboards.filters })
@@ -161,7 +168,7 @@ export async function changeWidgets(
       .where(inProject(input.projectId, input.id))
       .for("update");
     if (!row) return "missing";
-    const widgets = writeWidgets(input.change(readWidgets(row.widgets, READ), row.filters));
+    const widgets = writeWidgets(input.change(readWidgets(row.widgets, charts), row.filters));
     await tx
       .update(dashboards)
       .set({ widgets, ...changedBy(input) })
@@ -170,8 +177,34 @@ export async function changeWidgets(
   });
 }
 
-function readDashboard(row: Omit<Dashboard, "widgets"> & { widgets: unknown }): Dashboard {
-  return { ...row, widgets: readWidgets(row.widgets, READ) };
+async function readDashboard(
+  projectId: string,
+  row: Omit<Dashboard, "widgets"> & { widgets: unknown },
+): Promise<Dashboard> {
+  return { ...row, widgets: await widgetsOf(projectId, row.widgets) };
+}
+
+/** A widget an older version stored is read in today's shape; the next save writes it so. */
+async function widgetsOf(projectId: string, raw: unknown): Promise<DashboardWidget[]> {
+  return readWidgets(raw, await legacySqlCharts(raw, projectId));
+}
+
+/**
+ * The charts of the older widgets of a dashboard, compiled before its transaction so that no
+ * compile runs under its row lock. No write stores a widget of chart `sql`, so the widgets read
+ * again under the lock have no older text that this read did not see.
+ */
+async function chartsOf(
+  projectId: string,
+  id: string,
+  forWrite: boolean,
+  db: Pick<DashboardsDb, "select">,
+): Promise<Required<ParseWidgetOptions>> {
+  const [row] = await db
+    .select({ widgets: dashboards.widgets })
+    .from(dashboards)
+    .where(inProject(projectId, id));
+  return legacySqlCharts(row?.widgets ?? [], projectId, { forWrite });
 }
 
 function inProject(projectId: string, id: string) {

@@ -162,14 +162,29 @@ const GAP = 5;
 const NEW_TO_PROJECT = 2;
 
 /** The candidates of the context, in the fixed order, at most `MAX_CANDIDATES`. */
-export function buildCandidates(input: SuggestInput): SuggestCandidate[] {
+export async function buildCandidates(
+  input: SuggestInput,
+  projectId?: string,
+): Promise<SuggestCandidate[]> {
   const all = input.dashboards.flatMap(({ widgets }) => widgets);
   const own = input.dashboardId
     ? (input.dashboards.find(({ id }) => id === input.dashboardId)?.widgets ?? [])
     : [];
-  const projectTopics = topicsOf(all);
-  const ownTopics = topicsOf(own);
-  const usedProperties = propertiesOf(all);
+  // The parse time counts against the project.
+  const allUsage = await countRqlUsage(
+    all.map(({ rql }) => rql),
+    ...(projectId ? [projectId] : []),
+  );
+  const projectTopics = topicsOf(allUsage);
+  const ownTopics = topicsOf(
+    own.length > 0
+      ? await countRqlUsage(
+          own.map(({ rql }) => rql),
+          ...(projectId ? [projectId] : []),
+        )
+      : NO_SAVED_USAGE,
+  );
+  const usedProperties = propertiesOf(allUsage);
   const hasData = (table: RqlTableName) =>
     input.tablesWithData === null || input.tablesWithData.includes(table);
 
@@ -230,9 +245,13 @@ export function fixedSuggestions(candidates: readonly SuggestCandidate[]): strin
   return candidates.slice(0, MAX_SUGGESTIONS).map(({ text }) => text);
 }
 
-/** The topics the widgets read, by their RQL. */
-function topicsOf(widgets: readonly AskContextWidget[]): Set<SuggestTopic> {
-  const { uses, together } = countRqlUsage(widgets.map(({ rql }) => rql));
+/** The names that saved texts use, as `countRqlUsage` counts them. */
+type SavedUsage = Awaited<ReturnType<typeof countRqlUsage>>;
+
+const NO_SAVED_USAGE: SavedUsage = { uses: {}, together: {} };
+
+/** The topics the widgets read, by the usage of their RQL. */
+function topicsOf({ uses, together }: SavedUsage): Set<SuggestTopic> {
   const read = (key: TopicRule["keys"][number]) =>
     typeof key === "string" ? (uses[key] ?? 0) > 0 : (together[pairKey(key[0], key[1])] ?? 0) > 0;
   const found = new Set<SuggestTopic>();
@@ -240,9 +259,8 @@ function topicsOf(widgets: readonly AskContextWidget[]): Set<SuggestTopic> {
   return found;
 }
 
-/** The properties the widgets read. */
-function propertiesOf(widgets: readonly AskContextWidget[]): Set<string> {
-  const { uses } = countRqlUsage(widgets.map(({ rql }) => rql));
+/** The properties the widgets read, by the usage of their RQL. */
+function propertiesOf({ uses }: SavedUsage): Set<string> {
   return new Set(
     Object.keys(uses)
       .filter((key) => key.startsWith("property:"))

@@ -4,6 +4,7 @@ import type { DispatchSuccess } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { DAY_MS } from "@/lib/mcp/windows";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
+import { warmParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import type { RqlExecution } from "@/lib/synthesis/rql/ports/executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
@@ -39,6 +40,8 @@ interface Table {
 let m: Monitoring;
 
 before(async () => {
+  // The parse workers load first: a compile then takes no start.
+  await warmParser();
   m = await monitoring((deps) => [...rqlOperations(deps), ...dashboardReadOperations(deps)]);
   await insertTrace(m.client, FAST, 80);
   await insertTrace(m.client, SLOW, 120, true);
