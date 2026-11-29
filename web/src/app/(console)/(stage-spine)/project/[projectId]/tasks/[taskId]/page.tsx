@@ -3,7 +3,7 @@ import { Section } from "@ratel/design-system/section";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TaskEvals } from "@/app/(console)/(stage-spine)/project/[projectId]/tasks/[taskId]/TaskEvals";
-import { TaskScoring } from "@/app/(console)/(stage-spine)/project/[projectId]/tasks/[taskId]/TaskScoring";
+import { TaskLiveScoring } from "@/app/(console)/(stage-spine)/project/[projectId]/tasks/[taskId]/TaskScoring";
 import { TaskGone } from "@/components/console/tasks/TaskGone";
 import { TasksNoDatabase } from "@/components/console/tasks/TasksView";
 import { TaskView } from "@/components/console/tasks/TaskView";
@@ -62,32 +62,30 @@ export default async function TaskPage({
       now={now}
       listHref={listHref}
       scoring={
-        evalGate ? (
-          <>
-            <TaskScoring
-              projectId={project.id}
-              taskId={taskId}
-              today={now.toISOString().slice(0, 10)}
-            />
-            <TaskEvals projectId={project.id} taskId={taskId} />
-            <Section
-              title="Simulations"
-              description="Test fixes on this task's past runs."
-              actions={
-                <Link
-                  href={`${topLevelTasksHref(project.id, taskId)}/simulations`}
-                  className={buttonVariants({ variant: "secondary" })}
-                >
-                  Open simulations
-                </Link>
-              }
-            >
-              <p className="text-ui text-fg-muted">
-                Edit a fix, add tests, and compare each scorer before and after.
-              </p>
-            </Section>
-          </>
-        ) : null
+        <>
+          <TaskLiveScoring projectId={project.id} taskId={taskId} now={now} />
+          {evalGate ? (
+            <>
+              <TaskEvals projectId={project.id} taskId={taskId} />
+              <Section
+                title="Simulations"
+                description="Test fixes on this task's past runs."
+                actions={
+                  <Link
+                    href={`${topLevelTasksHref(project.id, taskId)}/simulations`}
+                    className={buttonVariants({ variant: "secondary" })}
+                  >
+                    Open simulations
+                  </Link>
+                }
+              >
+                <p className="text-ui text-fg-muted">
+                  Edit a fix, add tests, and compare each scorer before and after.
+                </p>
+              </Section>
+            </>
+          ) : null}
+        </>
       }
     />
   );

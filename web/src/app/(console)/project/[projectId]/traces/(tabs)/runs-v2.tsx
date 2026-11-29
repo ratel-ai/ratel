@@ -1,6 +1,8 @@
+import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { RunsView } from "@/components/console/traces/RunsView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
+import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import {
   supplementaryReadTimeoutMs,
@@ -32,12 +34,15 @@ import {
 import { runStats, toRunRow } from "@/lib/synthesis/traces/v2/runs";
 import { buildVolumeModel, needsHourlyVolume } from "@/lib/synthesis/traces/v2/volume";
 import {
+  exactInstants,
   resolveTraceListView,
   resolveTraceRange,
   serializeTraceCursor,
   type TraceListSearchParams,
   toTraceSummaryView,
 } from "@/lib/synthesis/traces/view";
+import { exactly } from "@/lib/views/dashboards/range";
+import { exploreTracesHref } from "@/lib/views/explore/links";
 
 const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
   split: "Runs in this window are split between its variants.",
@@ -76,6 +81,7 @@ export async function RunsPageV2({
     ...view.queryOptions,
     traces: traceFilterFromSearch(search, filterOptions),
   };
+  const exact = exactInstants(params);
   const distinctId = `project:${project.id}`;
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);
@@ -184,6 +190,8 @@ export async function RunsPageV2({
         : "outside-window";
     }
   }
+  // Nothing sent yet: the empty state points at the key onboarding made, or asks for one.
+  const hasApiKey = empty === "no-telemetry" && (await hasUsableApiKey(project.id));
   const wider = presetCovering(
     latestRunAt,
     view.range.preset,
@@ -202,6 +210,22 @@ export async function RunsPageV2({
   return (
     <RunsView
       projectId={project.id}
+      actions={
+        <>
+          {exact ? (
+            <span className="text-xs text-fg-subtle">
+              {instantLabel(exact.since)} to {instantLabel(exact.until)} UTC
+            </span>
+          ) : null}
+          <ExploreLink
+            href={exploreTracesHref(
+              project.id,
+              search,
+              exact ? exactly(exact.since, exact.until) : view.range,
+            )}
+          />
+        </>
+      }
       now={now.toISOString()}
       timeWindow={{
         preset: view.range.preset,
@@ -233,6 +257,7 @@ export async function RunsPageV2({
       }
       paged={Boolean(view.queryOptions.cursor)}
       empty={empty}
+      hasApiKey={hasApiKey}
       latestRunAt={latestRunAt}
       widerPreset={
         wider
@@ -260,4 +285,9 @@ function windowQuery(range: { preset: string; from: string; to: string }): strin
   return range.preset === "custom"
     ? `?range=custom&from=${range.from}&to=${range.to}`
     : `?range=${range.preset}`;
+}
+
+/** "2026-11-24 12:00": seconds only where there are some. */
+function instantLabel(at: Date): string {
+  return at.toISOString().slice(0, 19).replace("T", " ").replace(/:00$/, "");
 }

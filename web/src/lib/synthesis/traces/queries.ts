@@ -24,6 +24,7 @@ import { events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/sc
 import { OTLP_RAW_PRUNE_BATCH_SIZE, otlpRawRetentionDays } from "@/lib/ingest/otlp-raw/domain";
 import { otlpRawExports } from "@/lib/ingest/otlp-raw/schema";
 import { getDb } from "@/lib/platform/db/client";
+import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import {
   type AgentDimension,
@@ -140,6 +141,8 @@ export interface TraceFacetOptions extends TraceFacetFilters, AgentDimensionFilt
 export interface TraceFacetValue {
   value: string;
   count: number;
+  /** What a person reads for an id (a task's name). The value when absent. */
+  label?: string;
 }
 
 export type TraceFacets = Record<TraceFacetKey, TraceFacetValue[]>;
@@ -268,6 +271,8 @@ export interface ListTracesOptions extends TraceFacetFilters {
   limit?: number;
   /** RC-505 property filters, matched on the per-trace rollup. */
   traces?: TraceFilter;
+  /** The window is of the rollup's start, as in metrics, and not of the spans'. */
+  summaryWindow?: boolean;
 }
 
 export interface TraceSummary {
@@ -464,10 +469,7 @@ export async function listTraces(
     experimentName: otelSpans.experimentName,
     experimentArm: otelSpans.experimentArm,
   };
-  const windowBounds = and(
-    options.since ? gte(otelSpans.startedAt, options.since) : undefined,
-    options.until ? lt(otelSpans.startedAt, options.until) : undefined,
-  );
+  const windowBounds = spanWindow(projectId, options);
   // Earliest in-window true root per trace — an index-only walk of the partial
   // roots index, never a scan of the full span corpus.
   const rootedTraces = db
@@ -1335,7 +1337,7 @@ export async function pruneExpiredOtelSpans(
   const expiredIds = db
     .select({ id: otelSpans.id })
     .from(otelSpans)
-    .where(lt(otelSpans.receivedAt, cutoff))
+    .where(and(lt(otelSpans.receivedAt, cutoff), notOnHold(otelSpans.projectId)))
     .orderBy(asc(otelSpans.receivedAt), asc(otelSpans.id))
     .limit(OTEL_SPAN_PRUNE_BATCH_SIZE);
   const deleted = await db
@@ -1363,7 +1365,7 @@ export async function pruneExpiredOtelLogs(
   const expiredIds = db
     .select({ id: otelLogs.id })
     .from(otelLogs)
-    .where(lt(otelLogs.receivedAt, cutoff))
+    .where(and(lt(otelLogs.receivedAt, cutoff), notOnHold(otelLogs.projectId)))
     .orderBy(asc(otelLogs.receivedAt), asc(otelLogs.id))
     .limit(OTEL_LOG_PRUNE_BATCH_SIZE);
   const deleted = await db
@@ -1391,7 +1393,7 @@ export async function pruneExpiredOtlpRawExports(
   const expiredIds = db
     .select({ id: otlpRawExports.id })
     .from(otlpRawExports)
-    .where(lt(otlpRawExports.receivedAt, cutoff))
+    .where(and(lt(otlpRawExports.receivedAt, cutoff), notOnHold(otlpRawExports.projectId)))
     .orderBy(asc(otlpRawExports.receivedAt), asc(otlpRawExports.id))
     .limit(options.batchSize ?? OTLP_RAW_PRUNE_BATCH_SIZE);
   const deleted = await db
@@ -1424,7 +1426,12 @@ export async function pruneExpiredTraceSummaries(
       traceId: otelTraceSummaries.traceId,
     })
     .from(otelTraceSummaries)
-    .where(lt(otelTraceSummaries.spansMaxReceivedAt, cutoff))
+    .where(
+      and(
+        lt(otelTraceSummaries.spansMaxReceivedAt, cutoff),
+        notOnHold(otelTraceSummaries.projectId),
+      ),
+    )
     .orderBy(
       asc(otelTraceSummaries.spansMaxReceivedAt),
       asc(otelTraceSummaries.projectId),
@@ -1562,7 +1569,27 @@ function traceMembershipSubqueries(
   };
 }
 
-function traceRollups(projectId: string, window: TraceWindow, db: TraceQueriesDb) {
+/** The spans of a window: those that start in it, or all of the traces whose rollup does. */
+function spanWindow(
+  projectId: string,
+  { since, until, summaryWindow }: Pick<ListTracesOptions, "since" | "until" | "summaryWindow">,
+) {
+  if (!summaryWindow || !since || !until)
+    return and(
+      since ? gte(otelSpans.startedAt, since) : undefined,
+      until ? lt(otelSpans.startedAt, until) : undefined,
+    );
+  return sql`${otelSpans.traceId} in (select s.trace_id from otel_trace_summaries s
+    where s.project_id = ${projectId}
+      and s.started_at >= ${since.toISOString()}::timestamptz
+      and s.started_at < ${until.toISOString()}::timestamptz)`;
+}
+
+function traceRollups(
+  projectId: string,
+  window: TraceWindow & Pick<ListTracesOptions, "summaryWindow">,
+  db: TraceQueriesDb,
+) {
   const representativeColumns = {
     traceId: otelSpans.traceId,
     rootName: otelSpans.name,
@@ -1570,10 +1597,7 @@ function traceRollups(projectId: string, window: TraceWindow, db: TraceQueriesDb
     durationMs: otelSpans.durationMs,
     statusCode: otelSpans.statusCode,
   };
-  const windowBounds = and(
-    gte(otelSpans.startedAt, window.since),
-    lt(otelSpans.startedAt, window.until),
-  );
+  const windowBounds = spanWindow(projectId, window);
   const rootedTraces = db
     .selectDistinctOn([otelSpans.traceId], representativeColumns)
     .from(otelSpans)

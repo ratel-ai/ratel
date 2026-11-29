@@ -5,6 +5,7 @@ import {
   type SummaryShare,
 } from "@/components/console/health/v2/SummaryView";
 import { composition } from "@/lib/composition";
+import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { isDbConfigured } from "@/lib/platform/db/client";
@@ -129,6 +130,9 @@ export default async function AgentHealthPage({
     readOnly: inSupportSession,
   });
 
+  // Before a reading, the state block points at the key onboarding made, or asks for one.
+  const hasApiKey = state !== null && state.kind !== "ready" && (await hasUsableApiKey(project.id));
+
   // Imported runs with no tool calls: read what their spans still say.
   const partial =
     state?.kind === "imported_no_tools"
@@ -192,6 +196,7 @@ export default async function AgentHealthPage({
       share={share}
       partial={partial}
       inferredTools={inferredTools}
+      hasApiKey={hasApiKey}
     />
   );
 }

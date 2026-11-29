@@ -26,6 +26,7 @@ import {
 } from "@/lib/views/home/focused-load";
 import { firstTryTile } from "@/lib/views/home/load";
 import { readHealth } from "@/lib/views/home/overview-reads";
+import { WIDGET_CATALOG } from "@/lib/views/overview-layout/domain/layout";
 
 /** The Overview's numbers and rows, over one seeded project. */
 
@@ -116,6 +117,7 @@ test("the four values and the attention rows, for both windows", async () => {
     assert.equal(stats[3]!.value, window === 7 ? "$0.40" : "$0.65");
     assert.equal(attention.items[0]!.key, "errors");
     assert.ok(attention.items.some(({ key }) => key.startsWith("issue:")));
+    assert.equal(attention.healthLock, null);
     assert.equal(attention.partial, false);
   }
 });
@@ -146,7 +148,7 @@ async function small(runs: boolean): Promise<Db> {
   return db;
 }
 
-test("a small project: toolRunInsights changes the gauge only, not the attention rows and the stats", async () => {
+test("a small project: toolRunInsights opens Agent health and its Needs attention rows at the low-confidence floor, and changes no stat", async () => {
   for (const runs of [true, false]) {
     const db = await small(runs);
     for (const window of [7, 30] as const) {
@@ -156,8 +158,13 @@ test("a small project: toolRunInsights changes the gauge only, not the attention
       setInsights("1");
       const on = await loadFocusedOverview(input);
       assert.ok(off.metrics && off.metrics !== "failed" && on.metrics && on.metrics !== "failed");
-      assert.ok(on.attention?.items.some(({ key }) => key.startsWith("issue:")));
-      assert.deepEqual(on.attention, off.attention);
+      // 24 turns: Agent health opens at the low-confidence floor with toolRunInsights, else at 50.
+      const issues = (page: typeof on) =>
+        page.attention?.items.some(({ key }) => key.startsWith("issue:"));
+      assert.equal(issues(on), true);
+      assert.equal(on.attention?.healthLock, null);
+      assert.equal(issues(off), false);
+      assert.deepEqual(off.attention?.healthLock, { unlocked: false, turns: 24, floor: 50 });
       assert.deepEqual(focusedStats(on.metrics), focusedStats(off.metrics));
       assert.equal(off.health?.card.kind, "state");
       assert.equal(on.health?.card.kind, "score");
@@ -216,6 +223,7 @@ test("get_overview has the attention rows of the web loader for a small project"
         ...defaultOverviewDeps,
         getProject: (async () => PROJECT) as never,
         getOrganization: async () => ORGANIZATION,
+        offeredWidgets: async () => WIDGET_CATALOG,
         loadOverview: (input) => loadFocusedOverview({ ...input, db }),
         now: () => NOW,
       });

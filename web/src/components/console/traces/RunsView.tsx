@@ -9,6 +9,7 @@ import { Callout } from "@ratel/design-system/states";
 import type { SortDirection } from "@ratel/design-system/table-model";
 import { Check, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { MiniVolume } from "@/components/console/traces-sessions/MiniVolume";
 import { SummaryFigure, SummaryNumbers } from "@/components/console/traces-sessions/TabSummary";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
@@ -51,6 +52,8 @@ export interface RunningExperiment {
 
 export interface RunsViewProps {
   projectId: string;
+  /** More actions for the page header. */
+  actions?: ReactNode;
   /** The request time, so relative times render the same on server and client. */
   now: string;
   timeWindow: TimeWindow;
@@ -76,6 +79,8 @@ export interface RunsViewProps {
   paged: boolean;
   /** Why the list is empty, or null when it has runs. */
   empty: TracesEmptyKind | null;
+  /** The project has a usable API key: the "no-telemetry" state then sends the first trace. */
+  hasApiKey?: boolean;
   latestRunAt: string | null;
   /** A wider preset to offer when nothing is in the window. */
   widerPreset: { id: RangePreset; label: string } | null;
@@ -115,6 +120,7 @@ export function RunsView(props: RunsViewProps) {
         search={search}
         timeWindow={timeWindow}
         onSearchChange={go}
+        actions={props.actions}
       />
       <PageBody wide className="gap-6">
         {props.experiment ? (
@@ -181,6 +187,7 @@ export function RunsView(props: RunsViewProps) {
               kind={empty}
               unit="runs"
               projectId={projectId}
+              hasApiKey={props.hasApiKey}
               latestAt={props.latestRunAt}
               onClearFilters={() =>
                 go((current) => {

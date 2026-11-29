@@ -12,6 +12,7 @@ import {
 import { type McpErrorCode, McpOperationError } from "@/lib/mcp/errors";
 import { mcpLaunchAccess } from "@/lib/mcp/launch-access";
 import { buildRequestRegistry } from "@/lib/mcp/operations";
+import { evalsForCaller } from "@/lib/mcp/operations/evals";
 import { loopReadOperations, loopWriteOperations } from "@/lib/mcp/operations/loop";
 import {
   loopEvalSetReadOperations,
@@ -109,6 +110,8 @@ export interface McpRouteDeps {
    * `options.initialize` on the initialize of a client that shows views (upstream waits longer there; the switch has no wait).
    */
   mcpApps?: (auth: McpAuthContext, options?: McpAppsFlagOptions) => Promise<boolean>;
+  /** `evals`, for this caller: whether the Ratel sandbox tools and the eval tools exist. */
+  evals?: (auth: McpAuthContext) => Promise<boolean>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
   now?: () => number;
@@ -409,7 +412,8 @@ function logResourceReads(
 /**
  * The origin views link to: the one this request reached (mcpOrigin). A
  * deployment without APP_PUBLIC_URL has none to give, and the views fall back
- * to cloud.ratel.sh rather than the request failing.
+ * to the hosted console (mcp-apps/shell/links.ts CONSOLE_ORIGIN) rather than
+ * the request failing.
  */
 function viewConsoleOrigin(request: Request): string | undefined {
   try {
@@ -431,7 +435,8 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const registry = buildRequestRegistry();
+  const evals = await (deps.evals ?? evalsForCaller)(auth);
+  const registry = buildRequestRegistry({ evals });
   const server = createRatelMcpServer({
     auth,
     registry,

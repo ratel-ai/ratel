@@ -1,10 +1,11 @@
 import { cn } from "@ratel/design-system/cn";
 import { IntentPin, NOUN_ICONS, TaskPin, ToolPin } from "@ratel/design-system/entity";
 import { PeekLink } from "@ratel/design-system/panel";
-import { Activity, ChevronRight, Layers, type LucideIcon } from "lucide-react";
+import { Activity, ChevronRight, Hourglass, Layers, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { fmtCount } from "@/lib/platform/format";
+import { type HealthLock, healthUnlockLine } from "@/lib/views/health/unlock";
 import {
   ATTENTION_TONE_LABEL,
   type AttentionItem,
@@ -105,5 +106,46 @@ function AttentionLink({ item, children }: { item: AttentionItem; children: Reac
     <Link href={item.target.href} className={ROW}>
       {children}
     </Link>
+  );
+}
+
+/**
+ * Where Agent health's issues would be while it is still locked (`healthUnlock`): how far its
+ * turns are, "Agent health unlocks at 50 turns · 36/50", opening its collecting page.
+ */
+export function HealthUnlockRow({
+  lock,
+  href,
+  className,
+}: {
+  lock: HealthLock;
+  href: string | null;
+  className?: string;
+}) {
+  const body = (
+    <>
+      <Hourglass aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-subtle" />
+      <span className="min-w-0 flex-1 text-ui text-fg-muted tabular-nums">
+        {healthUnlockLine(lock)}
+      </span>
+      {href ? (
+        <ChevronRight
+          aria-hidden
+          className="size-4 shrink-0 text-fg-faint transition-colors duration-120 group-hover:text-fg-muted"
+        />
+      ) : null}
+    </>
+  );
+  return href ? (
+    <Link href={href} className={cn(ROW, className)} data-health-unlock="">
+      {body}
+    </Link>
+  ) : (
+    <p
+      className={cn("flex min-h-11 items-center gap-3 px-4 py-2", className)}
+      data-health-unlock=""
+    >
+      {body}
+    </p>
   );
 }

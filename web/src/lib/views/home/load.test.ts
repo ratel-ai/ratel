@@ -46,6 +46,7 @@ function readyHealth(): HealthPageModel {
     ...pendingHealthModel(30),
     turns: 500,
     floor: 50,
+    computedAt: "2026-11-01T04:00:00.000Z",
     tiles: [firstTry],
     signals: [
       signal("a", "error_loop", "tool", "upload", ["upload"]),
@@ -107,7 +108,7 @@ test("failing runs lead the list, and an unread window has no failure share", ()
 });
 
 test("an issue opens its panel in the Agent health window, and the ones the plan hides are counted", () => {
-  const health = { signals: readyHealth().signals.slice(0, 1), lockedCount: 1 };
+  const health = { ...readyHealth(), signals: readyHealth().signals.slice(0, 1), lockedCount: 1 };
   const { items, moreIssues } = attention({ health, healthWindow: 30 });
   const issues = items.filter((item) => item.key.startsWith("issue:"));
   assert.equal(issues.length, 1);
@@ -121,6 +122,29 @@ test("an issue opens its panel in the Agent health window, and the ones the plan
 test("the first try tile shows once Agent health has a reading", () => {
   assert.equal(firstTryTile(readyHealth())?.value, 0.7);
   assert.equal(firstTryTile({ ...readyHealth(), turns: 10 }), null);
+});
+
+test("Agent health still collecting lists none of its issues and says how far it is", () => {
+  const { items, moreIssues, healthLock } = attention({ health: { ...readyHealth(), turns: 36 } });
+  assert.deepEqual(
+    items.filter((item) => item.key.startsWith("issue:")),
+    [],
+  );
+  assert.equal(moreIssues, 0);
+  assert.deepEqual(healthLock, { unlocked: false, turns: 36, floor: 50 });
+});
+
+test("a low-confidence reading opens Needs attention as it opens Agent health, not the first try", () => {
+  const early = {
+    ...readyHealth(),
+    turns: 12,
+    floor: 10,
+    lowConfidence: { turns: 12, firmsUpAt: 50 },
+  };
+  const { items, healthLock } = attention({ health: early });
+  assert.equal(healthLock, null);
+  assert.ok(items.some((item) => item.key.startsWith("issue:")));
+  assert.equal(firstTryTile(early), null, "the stat row keeps the usual floor");
 });
 
 test("description updates ready open Quality › Descriptions, and nothing shows with Quality off", () => {
@@ -153,7 +177,7 @@ test("with the fixes read, an issue opens its fix and the updates count what Fix
     rewritesOn: true,
   };
   const { items } = attention({
-    health: { signals: readyHealth().signals.slice(0, 1), lockedCount: 0 },
+    health: { ...readyHealth(), signals: readyHealth().signals.slice(0, 1), lockedCount: 0 },
     pendingRewrites: 9,
     fixes,
   });

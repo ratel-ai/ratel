@@ -31,12 +31,23 @@ export interface NavItem {
   keywords?: readonly string[];
   /** The rail item to select when this destination matches. Defaults to this item's id. */
   activeId?: string;
-  /** The rail section it sits in; the rail leaves a gap between sections. Absent means `main`. */
-  section?: "settings" | "edition" | `group:${string}`;
+  /**
+   * The rail section it sits in; the rail leaves a gap between sections. Absent means `main`.
+   * `footer` items leave the scrolling list: they are pinned at the rail's foot, above the account.
+   */
+  section?: "settings" | "footer" | "edition" | `group:${string}`;
   /** The section's heading, on its first item (an edition's project group). */
   sectionLabel?: string;
   /** Sub-pages folded under this item; its own href is the group's landing page. */
   children?: readonly NavItem[];
+}
+
+/** The rail's scrolling list and its pinned footer, each in rail order. */
+export function railParts(items: readonly NavItem[]): { list: NavItem[]; footer: NavItem[] } {
+  return {
+    list: items.filter((item) => item.section !== "footer"),
+    footer: items.filter((item) => item.section === "footer"),
+  };
 }
 
 /** Every item, children included, in rail order. */
@@ -84,6 +95,8 @@ export function consoleNav({
   organizationAdditions = [],
   projectGroups = [],
   entityPages = false,
+  sandboxPage = false,
+  evalsPage = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -101,6 +114,10 @@ export function consoleNav({
    * whenever the flag is on, and each page has its own empty state.
    */
   entityPages?: boolean;
+  /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
+  sandboxPage?: boolean;
+  /** `evals` on for the shown organization: Evals before Sandboxes. */
+  evalsPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -157,7 +174,7 @@ export function consoleNav({
           href: root,
           icon: "overview",
           exact: true,
-          also: [`${root}/dashboards`, `${root}/insights`],
+          also: [`${root}/insights`],
           shortcut: "o",
           keywords: ["home", "summary", "dashboard", "needs attention"],
         },
@@ -316,6 +333,21 @@ export function consoleNav({
             ),
           ),
         {
+          id: "mcp-setup",
+          label: "MCP",
+          href: `${root}/mcp-setup`,
+          icon: "integrations",
+          keywords: [
+            "mcp",
+            "connect",
+            "claude",
+            "cursor",
+            "model context protocol",
+            "integrations",
+          ],
+          section: "footer",
+        },
+        {
           id: "settings",
           label: "Settings",
           href: `${root}/settings`,
@@ -346,7 +378,7 @@ export function consoleNav({
       })
     : [];
   return [
-    ...(root ? stageRailNav(root, core, setupRows, { entityPages }) : core),
+    ...(root ? stageRailNav(root, core, setupRows, { entityPages, sandboxPage, evalsPage }) : core),
     ...additions.map((item) => ({
       id: `edition:${item.href}`,
       label: item.label,
@@ -360,16 +392,24 @@ export function consoleNav({
 
 /**
  * Group the project rail by stage (upstream's `stageRailNav`, in this flat model: a stage is a
- * labelled section). Monitor contains Agent health, without sub-pages;
- * Insights contains Tasks (`/tasks`) and Self-corrections (`/self-corrections`), top-level pages
- * that absorb their Agent health paths. Ship is new. Catalog, the edition's setup rows and Settings
- * close the rail, unlabelled.
+ * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
+ * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
+ * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
+ * Catalog, the edition's setup rows and Settings close the list, unlabelled; MCP sits in the footer.
  */
 function stageRailNav(
   root: string,
   classic: readonly NavItem[],
   setupRows: readonly NavItem[],
-  { entityPages }: { entityPages: boolean },
+  {
+    entityPages,
+    sandboxPage,
+    evalsPage,
+  }: {
+    entityPages: boolean;
+    sandboxPage: boolean;
+    evalsPage: boolean;
+  },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
     const item = classic.find((candidate) => candidate.id === id);
@@ -437,15 +477,92 @@ function stageRailNav(
         ],
       }
     : classicTraces;
+  const overview = pick("overview");
   return [
-    ...stage("monitor", "Monitor", [pick("overview"), pick("health"), traces]),
+    ...stage(
+      "monitor",
+      "Monitor",
+      withMonitoringPages(root, { overview, health: pick("health"), traces }),
+    ),
     ...stage("insights", "Insights", [tasks, pick("intents"), selfCorrections]),
     ...stage("improve", "Improve", [pick("improvements")]),
     ...stage("ship", "Ship", [ship]),
     ...classic.filter((item) => item.section?.startsWith("group:")),
+    ...(evalsPage
+      ? [
+          {
+            id: "evals",
+            label: "Evals",
+            href: `${root}/evals`,
+            icon: "evals" as const,
+            keywords: ["evals", "runs", "scores", "baseline", "trials", "matrix"],
+            section: "settings" as const,
+          },
+          {
+            id: "datasets",
+            label: "Datasets",
+            href: `${root}/datasets`,
+            icon: "datasets" as const,
+            keywords: ["datasets", "cases", "rows", "eval cases", "rql"],
+            section: "settings" as const,
+          },
+        ]
+      : []),
+    ...(sandboxPage
+      ? [
+          {
+            id: "sandboxes",
+            label: "Sandboxes",
+            href: `${root}/sandboxes`,
+            icon: "apis" as const,
+            keywords: ["sandbox", "push", "versions", "secrets", "playground", "run"],
+            section: "settings" as const,
+          },
+        ]
+      : []),
     { ...pick("catalog"), section: "settings" },
     ...setupRows.map((item) => ({ ...item, section: "settings" as const })),
+    pick("mcp-setup"),
     pick("settings"),
+  ];
+}
+
+/**
+ * Monitor with Dashboards, Explore and Alerts, each an item of its own: they are destinations as much
+ * as the pages beside them.
+ */
+function withMonitoringPages(
+  root: string,
+  { overview, health, traces }: { overview: NavItem; health: NavItem; traces: NavItem },
+): NavItem[] {
+  const dashboards: NavItem = {
+    id: "dashboards",
+    label: "Dashboards",
+    href: `${root}/dashboards`,
+    icon: "dashboards",
+    // A scorer has no list page: it is picked where it is used. One scorer's page lights Dashboards.
+    also: [`${root}/scorers`],
+    keywords: ["dashboards", "widgets", "charts", "metrics", "scorers", "scores", "judge"],
+  };
+  return [
+    overview,
+    dashboards,
+    {
+      id: "explore",
+      label: "Explore",
+      href: `${root}/explore`,
+      icon: "explore",
+      keywords: ["query", "analyze", "playground", "charts", "funnel", "flow"],
+    },
+    health,
+    traces,
+    {
+      id: "alerts",
+      label: "Alerts",
+      href: `${root}/alerts`,
+      icon: "alerts",
+      keywords: ["threshold", "notifications", "slack", "monitors"],
+    },
   ];
 }
 
@@ -498,7 +615,6 @@ export function commandEntries({
     const below = (path: string, label: string, group: string, keywords: string[]) =>
       pages.push({ id: `${root}/${path}`, label, group, href: `${root}/${path}`, keywords });
     add("Project", items);
-    below("dashboards", "Usage and spend", "Overview", ["dashboards", "cost", "tokens", "context"]);
     below("settings/api-keys", "API keys", "Settings", ["sdk", "token", "credentials", "connect"]);
     below("settings/danger", "Danger zone", "Settings", ["delete project"]);
     below("calibration", "Experiments", "Quality", ["calibration", "comparison", "shadow"]);

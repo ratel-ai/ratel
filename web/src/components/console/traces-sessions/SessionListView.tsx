@@ -12,7 +12,7 @@ import { SegmentedControl } from "@ratel/design-system/tabs";
 import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { SessionChatTranscript } from "@/components/console/session-chat/SessionChatView";
 import { RelativeTime, TruncatedText } from "@/components/console/traces/cells";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
@@ -67,12 +67,16 @@ export type LoadSessionPanelChat = (
 
 export interface SessionListViewProps {
   projectId: string;
+  /** More actions for the page header. */
+  actions?: ReactNode;
   filter: SessionsFilter;
   rows: readonly SessionListRow[];
   nextCursor: string | null;
   /** The request's time, for relative times. */
   now: string;
   empty: SessionsEmptyKind | null;
+  /** The project has a usable API key: the "no-telemetry" state then sends the first trace. */
+  hasApiKey?: boolean;
   /** The property bar's values (RC-506); null hides the bar. */
   filterFacets?: TraceFilterFacets | null;
   /** `cloud-project-entities`: the bar has the Agent and MCP server filters (RC-790). */
@@ -92,7 +96,13 @@ export function SessionListView(props: SessionListViewProps) {
   const { search, pending, go } = useTraceNavigation();
   return (
     <Page>
-      <TracesHeader projectId={projectId} search={search} timeWindow={null} onSearchChange={go} />
+      <TracesHeader
+        projectId={projectId}
+        search={search}
+        timeWindow={null}
+        onSearchChange={go}
+        actions={props.actions}
+      />
       <PageBody wide className="gap-4">
         <TabSummary projectId={projectId} tab="sessions" />
         <div className="flex flex-wrap items-center gap-2" data-sessions-filters>
@@ -157,7 +167,12 @@ export function SessionListView(props: SessionListViewProps) {
           </div>
         ) : empty ? (
           <div className="rounded-lg border border-line" data-sessions-empty={empty}>
-            <TracesEmpty kind={empty} unit="runs" projectId={projectId} />
+            <TracesEmpty
+              kind={empty}
+              unit="runs"
+              projectId={projectId}
+              hasApiKey={props.hasApiKey}
+            />
           </div>
         ) : (
           <SessionList

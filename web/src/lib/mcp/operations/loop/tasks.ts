@@ -11,6 +11,11 @@ import { EVAL_GATE_OFF_ERROR, evalGateEnabledForActor } from "@/lib/views/eval-g
 import { type FixContext, loadFixContext } from "@/lib/views/eval-gate/service";
 import { findFix } from "@/lib/views/fixes/select";
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
+import {
+  resetTaskScorer,
+  ScorerLimitError,
+  saveTaskScorer,
+} from "@/lib/views/scorers/task-presets";
 import { changeTaskEval } from "@/lib/views/task-evals/actions";
 import { draftTaskTest } from "@/lib/views/task-evals/draft-action";
 import { enqueueTaskEvalRefreshJob } from "@/lib/views/task-evals/job";
@@ -25,7 +30,6 @@ import {
 import { taskEvalSetFor } from "@/lib/views/task-evals/store";
 import { type TestProposal, testProposalSchema } from "@/lib/views/task-evals/test-proposal";
 import { changeTaskScorer } from "@/lib/views/task-scorers/actions";
-import { resetScorer, upsertScorer } from "@/lib/views/task-scorers/store";
 import { SCORER_KINDS } from "@/lib/views/task-scorers/types";
 import {
   buildTaskDetail,
@@ -108,7 +112,10 @@ async function taskFixesFor(projectId: string) {
 
 /** The Tasks page's model: `buildTaskList` with Fixes' open fixes, so fix counts match the page. */
 export async function loadTaskListModel(projectId: string): Promise<TaskListModel> {
-  const [inputs, fixes] = await Promise.all([loadTasksInputs(projectId), taskFixesFor(projectId)]);
+  const [inputs, fixes] = await Promise.all([
+    loadTasksInputs(projectId, { selfCorrectionsTile: true }),
+    taskFixesFor(projectId),
+  ]);
   return buildTaskList(inputs, { fixes });
 }
 
@@ -237,8 +244,9 @@ export interface TaskOperationDeps {
   /** A task's cases, excluded ones included, for `restore` by case id. */
   taskEvalCases: (projectId: string, taskId: string) => Promise<TaskEvalCaseRow[]>;
   changeTaskScorer: typeof changeTaskScorer;
-  saveScorer: typeof upsertScorer;
-  resetScorer: typeof resetScorer;
+  /** Save a task scorer and move its scorer of the one model (`saveTaskScorer`). */
+  saveScorer: (...args: Parameters<typeof saveTaskScorer>) => Promise<void>;
+  resetScorer: (...args: Parameters<typeof resetTaskScorer>) => Promise<void>;
   changeTaskEval: typeof changeTaskEval;
   enqueueTaskEvalRefresh: (projectId: string, taskId: string) => Promise<{ id: string } | null>;
   draftTaskTest: typeof draftTaskTest;
@@ -262,8 +270,8 @@ export const defaultTaskDeps: TaskOperationDeps = {
     taskSimulationDetailFor(projectId, taskId, fix),
   taskEvalCases: async (projectId, taskId) => (await taskEvalSetFor(projectId, taskId)).cases,
   changeTaskScorer,
-  saveScorer: (input) => upsertScorer(input),
-  resetScorer: (projectId, taskId, kind) => resetScorer(projectId, taskId, kind),
+  saveScorer: (input) => saveTaskScorer(input),
+  resetScorer: (projectId, taskId, kind, actor) => resetTaskScorer(projectId, taskId, kind, actor),
   changeTaskEval,
   enqueueTaskEvalRefresh: (projectId, taskId) => enqueueTaskEvalRefreshJob(projectId, taskId),
   draftTaskTest,
@@ -457,7 +465,7 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       domain: "writes",
       title: "Change a task scorer",
       description:
-        "Turn one of a task's scorers on or off with its setting, or reset it to the default. max_* kinds need max, expected_tool needs tool, judge_criteria needs criteria. Returns the saved scorer. Read scorers with get_task.",
+        "Turn one of a task's scorers on or off with its setting, or reset it to the default. max_* kinds need max, expected_tool needs tool, judge_criteria needs criteria. Returns the saved scorer. Read scorers with get_task. The task's scorer of the same kind (list_scorers) changes with it.",
       keywords: ["task scorer", "judge criteria", "expected tool scorer"],
       scope: "project",
       mutates: true,
@@ -512,13 +520,23 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
                   criteria: params.criteria,
                 },
               };
-        const result = await deps.changeTaskScorer(input, {
-          ...mcpSessionDeps(ctx, actor),
-          enabled: decided,
-          save: deps.saveScorer,
-          reset: deps.resetScorer,
-          observe: (fields) => track(deps, ctx, "task_scorer_updated", fields),
-        });
+        // The scorer of the one model moves with the task scorer; a change past the scorer limit is
+        // refused before any write.
+        let result: Awaited<ReturnType<typeof deps.changeTaskScorer>>;
+        try {
+          result = await deps.changeTaskScorer(input, {
+            ...mcpSessionDeps(ctx, actor),
+            enabled: decided,
+            // A support session exists only in the console; an MCP caller acts as itself.
+            isRestricted: async () => false,
+            save: (scorer) => deps.saveScorer(scorer),
+            reset: (projectId, taskId, kind) => deps.resetScorer(projectId, taskId, kind, actor),
+            observe: (fields) => track(deps, ctx, "task_scorer_updated", fields),
+          });
+        } catch (err) {
+          if (err instanceof ScorerLimitError) throw new McpOperationError("conflict", err.message);
+          throw err;
+        }
         if (!result.ok) {
           throw result.error === "The scorer settings are invalid."
             ? invalidParams(

@@ -10,8 +10,28 @@ side annotates against it, so the two shapes cannot drift. Its optional `product
 edition names the product in copy (`full` for the MCP server, `short` for the service in a
 sentence); without it the copy keeps its neutral words.
 
+`query.ts` is the query object: the one JSON contract of dashboards, alerts and MCP (a version, a kind
+and what that kind asks; never the time window), with `parseQuery` and the `MEASURES` vocabulary.
+Kind `sql` is RQL text (`text`, at most `MAX_SQL_TEXT` characters) with the RQL version it was
+written in (`rqlVersion`, a whole number from 1); `synthesis/rql` checks the version and runs it.
+A trace filter has `properties` (RTL-396): indexed trace properties by name, any of the values of
+each name, at most 20 names (`MAX_FILTER_PROPERTIES`) of 100 characters. It also has
+`withoutProperties` (names the trace has no value of), `users`, `sessions` and `tasks` (RTL-397).
+A flow, a step flow, a funnel and a geography query take `groupBy` (RTL-398): `task`, `user`,
+`session` or `{ "property": "<name>" }`, and `groupLimit` (1 to 12, 6 by default), one small chart
+per value; `isGrouped` tells them apart. Their filter takes `without` (`user`, `session`, `task`:
+the trace has none), the group of no value; a metric refuses it. A metric groups by
+`{ "property": "<name>" }` on a measure a trace filter applies to, and by the dimensions `user`,
+`session` and `task` (`task` on the measures of traces and of scores). `trace-properties.ts` holds the limits and `COLUMN_PROPERTIES`: user, session,
+environment, model and service are columns of every trace, so a filter or a group-by refuses them
+as properties and names the built-in field. `queryProperties` gives the names a query reads;
+`runQuery` refuses one that is not indexed.
+`check.ts` is what a check reads and how it compares, for check scorers, funnel steps and evals. `views/dashboards/json-schemas.ts` derives the JSON Schemas under
+`docs/schemas`.
+
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`) and the optional
+`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `sandboxes`, `evals`) and the
+optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
 each switch is its configured value for the deployment, off when unset (in the open-source
@@ -19,15 +39,31 @@ edition also `experimentalFeatures`). With it, the edition decides each switch p
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns.
 
-`entitlements.ts` is what an organization may have and use. Its optional `plans` is the plan
+`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index, RTL-395; absent reads as none). Its optional `plans` is the plan
 table of an edition that sells plans: the organization's plan and subscription state
 (`summary`), the cheapest plan whose Agent health window reaches a number of days, the cheapest
 that shows Agent health in full (optional, named by the locks), and a plan's name. The open-source edition leaves it out, so no plan is named and billing is never self-serve.
 
-`CoreServices` (same file) is the other direction: what only the core implements, lent to the
+`usage-limits.ts` is the one seam for limits and usage: a caller checks a named limit, records what
+it used with a reference, or reads a daily budget, and never sees a plan or a price. It holds the
+hard limits. `usage-limits.contract.ts` is the test every adapter passes and
+`usage-limits.fake.ts` the in-memory adapter for tests. The composition port is optional.
+`sandbox-limits.ts` gives the configured limits of the deployment (`SANDBOX_*`), from which an
+edition's adapter starts.
+
+`sandbox-version-holds.ts` is the sandbox versions that another module still needs (the version
+of a pinned eval baseline or of a running eval experiment), so the snapshot sweep of sandboxes
+keeps their snapshots. Evals depend on sandboxes, so the composition root
+(`lib/composition/registry.ts`) wires the evals answer into the sandboxes registration.
+
+`eval-judge.ts` is the judge of evals: one yes or no question about a trial, with a reason from a
+fixed list. The port supplies the model and says who pays. `eval-judge.contract.ts` is the test every
+adapter passes. The composition port is optional.
+
+`CoreServices` (`composition.ts`) is the other direction: what only the core implements, lent to the
 edition once at startup through the optional `connect`. It holds `toolCorpus`
 (`tool-corpus.ts`), a project's tools with their searchable text resolved, which Cloud's Tool
-Picker ranks, `forcedFlag`, the value the configuration forces for a core switch (an edition's
+Picker ranks, `forgetOrganization`, what an edition calls before it deletes an organization, `forcedFlag`, the value the configuration forces for a core switch (an edition's
 own flag reads apply it first, as `featureEnabled` does), and `importedRuns` (`imported-runs.ts`), which stores runs Cloud's Agent health
 import read from another product as live ingest does, asks for a reading and queues the import's
 job; its optional `registerSourceIds` names the source ids the importer stores runs under, which
@@ -98,6 +134,10 @@ queries (the turn build, partial readings, the inferred tool share, match qualit
 a trace that was not analyzed; they apply it through `platform/analysis-filter.ts`. The defaults
 meter nothing and filter nothing.
 
+`slackApp` (`slack-app.ts`) is an optional port: the Slack app of an edition that owns one for every
+organization, or null while it has none. With it, organization settings show no Slack app fields. The
+open-source edition has none: each organization saves its own app.
+
 `EditionUi` (same file) holds the optional UI slots. Two relate to the organization: `OrganizationBillingPage`
 fills `/org/<slug>/billing` (a 404 without it), and `hiddenOrganizationNav(slug)` returns the
 edition organization-nav paths to hide for that organization. Both are absent in the open-source
@@ -153,3 +193,7 @@ can happen first and then goes unreported.
 `embedding-provider.ts` is the Playground's vectors. A provider that answered but was refused or
 unreadable sets `reason` on the error it throws; its optional `noteUnavailable` is told when a
 run wanted vectors with no key, so the edition can record the call it skipped.
+
+`ingest-queue.ts` is the queue that a worker reads telemetry from (ADR-0010): `publish` and `consume`,
+with what a handler answers. It is not part of a composition: the core's driver is in
+`lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on.

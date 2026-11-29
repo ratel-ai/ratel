@@ -1,4 +1,6 @@
 import { composition } from "@/lib/composition/ports";
+import { ingestQueueRouteDeps } from "@/lib/composition/registry";
+import { geoIngest } from "@/lib/ingest/geo/ingest";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import {
   findStoredOtelSpans,
@@ -10,6 +12,7 @@ import { handleTracesRequest } from "@/lib/ingest/otlp/route-handler";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
+import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
@@ -23,6 +26,8 @@ import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { enqueueClusterIntentsJob } from "@/lib/readings/intent-engine/jobs";
 import { enqueueFoldIntentGraphJob } from "@/lib/readings/intent-graph/queries";
+
+import { withRunTokens } from "@/lib/views/sandboxes/run-token";
 
 // OTLP protobuf decode (protobufjs) + node:crypto (key hashing + dedup) — keep off
 // the edge runtime.
@@ -48,7 +53,8 @@ async function handlePost(req: Request) {
     scope: BEARER_ROUTE_SCOPES["POST /api/v1/traces"],
     isDbConfigured,
     hashApiKey,
-    findActiveApiKeyByHash,
+    // A sandbox run sends its traces with its run token (the `evals` flag).
+    findActiveApiKeyByHash: withRunTokens(findActiveApiKeyByHash),
     touchApiKey,
     insertEventsWithMetrics,
     insertOtelSpans,
@@ -80,9 +86,17 @@ async function handlePost(req: Request) {
     genAiLogs: createGenAiLogStore(),
     // Raw request bodies, within the daily byte cap.
     otlpRawCapture: { store: createOtlpRawStore() },
+    // The country and region of each trace.
+    locate: geoIngest.locate,
+    // The same before a batch is queued, so that no address waits in the queue.
+    redact: geoIngest.redact,
+    // The trace property keys of the batch, and the values of the indexed ones.
+    properties: propertyIngest.capture,
     // The project's own prices, read once per batch (RC-482).
     modelPricing: {
       loadOverrides: (projectId) => loadPriceOverrides(projectId, getDb()),
     },
+    // Queue the batch for a worker when EXPERIMENTAL_INGEST_QUEUE=1 (RTL-314).
+    ingestQueue: ingestQueueRouteDeps(),
   });
 }

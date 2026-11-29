@@ -9,6 +9,8 @@ import {
   editionRegistrations,
   placeEditionOperations,
 } from "@/lib/mcp/operations/edition";
+import { evalDatasetsOperations } from "@/lib/mcp/operations/eval-datasets";
+import { evalsOperations } from "@/lib/mcp/operations/evals";
 import { experimentOperations } from "@/lib/mcp/operations/experiments";
 import { healthOperations } from "@/lib/mcp/operations/health";
 import { improvementOperations } from "@/lib/mcp/operations/improvement";
@@ -21,12 +23,33 @@ import {
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
+import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
+import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
+import {
+  dashboardReadOperations,
+  dashboardTemplateOperations,
+  dashboardWriteOperations,
+} from "@/lib/mcp/operations/monitoring/dashboards";
+import {
+  locationReadOperations,
+  locationWriteOperations,
+} from "@/lib/mcp/operations/monitoring/locations";
+import {
+  propertyReadOperations,
+  propertyWriteOperations,
+} from "@/lib/mcp/operations/monitoring/properties";
+import { rqlOperations } from "@/lib/mcp/operations/monitoring/rql";
+import {
+  scorerReadOperations,
+  scorerWriteOperations,
+} from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
 import { runsOperations } from "@/lib/mcp/operations/runs";
+import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
 import {
@@ -41,6 +64,11 @@ import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/regis
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
   includeWrites?: boolean;
+  /**
+   * List the Ratel sandbox tools and the eval tools (`evals` flag of the caller, one flag for
+   * both). Off, they do not exist.
+   */
+  evals?: boolean;
 }
 
 /**
@@ -79,9 +107,20 @@ export function assembleOperations(
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
+    ...(options.evals
+      ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
+      : []),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),
+    ...scorerReadOperations(),
+    ...alertReadOperations(),
+    ...dashboardReadOperations(),
+    ...rqlOperations(),
+    ...askOperations(),
+    ...dashboardTemplateOperations(),
+    ...locationReadOperations(),
+    ...propertyReadOperations(),
     ...writeOperations(),
     ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
@@ -89,6 +128,11 @@ export function assembleOperations(
     ...loopWriteOperations(),
     ...loopTaskWriteOperations(),
     ...loopEvalSetWriteOperations(),
+    ...scorerWriteOperations(),
+    ...alertWriteOperations(),
+    ...dashboardWriteOperations(),
+    ...locationWriteOperations(),
+    ...propertyWriteOperations(),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);

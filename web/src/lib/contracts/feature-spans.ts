@@ -17,7 +17,13 @@ export type FeatureName =
   | "admin_mcp"
   | "agents_pages"
   | "tool_run_insights"
-  | "hosted_apis";
+  | "hosted_apis"
+  | "scorers"
+  | "alerts"
+  | "explore"
+  | "rql"
+  | "sandboxes"
+  | "evals";
 
 export type FeatureSpanOptions = {
   attributes?: Attributes;

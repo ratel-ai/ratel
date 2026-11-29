@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { resolveConfig } from "@/config";
+import { LONG_JOB_KINDS, RUN_IMPORT_JOB, SANDBOX_IMAGE_BUILD_JOB } from "@/lib/jobs/kinds";
 import { DEFAULT_DRAIN_TIMEOUT_MS, drainTimeoutMs } from "./drain-observer";
 import type { WorkerDeps } from "./worker";
 import {
   type BackgroundWorkerDeps,
+  LANE_KINDS,
   reportTopQueries,
   startBackgroundWorker,
   stopBackgroundWorker,
@@ -351,4 +353,83 @@ test("the watchdog limit reads CRON_DRAIN_TIMEOUT_MS: ten minutes by default, 0 
   assert.equal(drainTimeoutMs(config({ CRON_DRAIN_TIMEOUT_MS: "0" })), 0);
   assert.throws(() => config({ CRON_DRAIN_TIMEOUT_MS: "ten minutes" }), /CRON_DRAIN_TIMEOUT_MS/);
   assert.throws(() => config({ CRON_DRAIN_TIMEOUT_MS: "-1" }), /CRON_DRAIN_TIMEOUT_MS/);
+});
+
+test("builds drain in a lane of their own, so a long build never holds an import back", async () => {
+  const h = harness({
+    drainBuilds: async () => {
+      h.calls.push("builds");
+      return { done: 1, failed: 0 };
+    },
+  });
+  startBackgroundWorker(h.deps);
+  const loop = h.wired.loop;
+  const drained = await loop?.drainBuilds?.();
+  h.finishStep();
+  assert.deepEqual(drained, { done: 1, failed: 0 });
+  assert.deepEqual(h.calls, ["builds"]);
+});
+
+test("the lanes of the worker share no job kind", () => {
+  assert.deepEqual(LANE_KINDS.imports, { only: [RUN_IMPORT_JOB] });
+  assert.deepEqual(LANE_KINDS.builds, { only: [SANDBOX_IMAGE_BUILD_JOB] });
+  assert.deepEqual(LANE_KINDS.analysis, { except: LONG_JOB_KINDS });
+});
+
+test("what runs beside the loop is stopped with it, before the flush and the exit", async () => {
+  const h = harness();
+  const order: string[] = [];
+  let finishMessage: () => void = () => {};
+  const message = new Promise<void>((resolve) => {
+    finishMessage = resolve;
+  });
+  startBackgroundWorker(h.deps, {
+    beforeExit: async () => {
+      order.push("flush");
+    },
+    beside: {
+      stop: async () => {
+        order.push("stop");
+        await message;
+        order.push("stopped");
+      },
+    },
+  });
+  h.listeners.SIGTERM?.();
+  h.finishStep();
+  await settle();
+  assert.deepEqual(order, ["stop"]);
+  assert.deepEqual(h.exits, []);
+  finishMessage();
+  await settle();
+  await settle();
+  assert.deepEqual(order, ["stop", "stopped", "flush"]);
+  assert.deepEqual(h.exits, [0]);
+});
+
+test("a failed stop beside the loop does not keep the process alive", async () => {
+  const h = harness();
+  startBackgroundWorker(h.deps, { beside: { stop: () => Promise.reject(new Error("gone")) } });
+  h.listeners.SIGTERM?.();
+  h.finishStep();
+  await settle();
+  await settle();
+  assert.deepEqual(h.exits, [0]);
+  assert.equal(h.warnings.length, 1);
+});
+
+test("the worker runs the registered lanes; a persist-only process runs only them", async () => {
+  const lane = { name: "ingest", concurrency: 2, step: async () => ({ done: 0, failed: 0 }) };
+  const worker = harness({ lanes: () => [lane] });
+  startBackgroundWorker(worker.deps);
+  assert.deepEqual(worker.wired.loop?.extraLanes, [lane]);
+  assert.notEqual(worker.wired.loop?.analysis, false);
+  worker.finishStep();
+  await stopBackgroundWorker();
+
+  const persist = harness({ lanes: () => [lane] });
+  startBackgroundWorker(persist.deps, { lanesOnly: true });
+  assert.deepEqual(persist.wired.loop?.extraLanes, [lane]);
+  assert.equal(persist.wired.loop?.analysis, false);
+  persist.finishStep();
 });

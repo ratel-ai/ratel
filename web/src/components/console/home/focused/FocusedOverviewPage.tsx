@@ -1,4 +1,5 @@
 import {
+  loadOverviewDashboardWidgets,
   loadOverviewHistory,
   restoreOverviewLayoutEntry,
   saveOverviewLayout,
@@ -9,6 +10,7 @@ import { ContextPanel } from "@/components/console/home/ContextPanel";
 import { FocusedOverviewView } from "@/components/console/home/focused/FocusedOverviewView";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
+import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { loadFocusedOverview } from "@/lib/views/home/focused-load";
@@ -49,6 +51,8 @@ export async function FocusedOverviewPage({
     }),
     projectEntitiesEnabled(organization),
   ]);
+  // The setup guide shows until the first event, and points at the key onboarding made.
+  const hasApiKey = !data.hasTelemetry && (await hasUsableApiKey(project.id));
   return (
     <FocusedOverviewView
       data={data}
@@ -63,6 +67,7 @@ export async function FocusedOverviewPage({
               undo: undoOverviewLayout.bind(null, project.id),
               restore: restoreOverviewLayoutEntry.bind(null, project.id),
               history: loadOverviewHistory.bind(null, project.id),
+              dashboardWidgets: loadOverviewDashboardWidgets.bind(null, project.id),
             }
       }
       actions={
@@ -78,7 +83,8 @@ export async function FocusedOverviewPage({
       }
       setup={
         <SetupGuide
-          root={data.root}
+          projectId={project.id}
+          hasApiKey={hasApiKey}
           endpoint={`${BASE_URL}/v1/traces`}
           serviceName={project.slug}
         />

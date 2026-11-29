@@ -27,7 +27,7 @@ import {
  * window: its numbers come from those events, and the trace-only ones (runs,
  * duration, spend) would only read as zero.
  */
-function isSdkOnly(data: Pick<MetricsData, "traces" | "sdk">): boolean {
+export function isSdkOnly(data: Pick<MetricsData, "traces" | "sdk">): boolean {
   if (!data.sdk || data.traces.count > 0) return false;
   const { searches, toolCalls, skillRuns } = data.sdk.current;
   return searches + toolCalls + skillRuns > 0;
