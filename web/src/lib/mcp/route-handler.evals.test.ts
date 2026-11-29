@@ -39,7 +39,6 @@ async function listedTools(evals: boolean): Promise<string[]> {
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
     mcpApps: async () => false,
-    focusedConsole: async () => false,
     evals: async () => evals,
   });
   const response = await handler(

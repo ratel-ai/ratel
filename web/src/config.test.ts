@@ -169,7 +169,6 @@ test("each flag has its own env var and file key", () => {
     FF_MCP_APPS: "1",
     FF_AGENTS_PAGES: "1",
     FF_TOOL_RUN_INSIGHTS: "1",
-    FF_FOCUSED_CONSOLE: "1",
     FF_EVALS: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
@@ -187,15 +186,7 @@ test("each flag has its own env var and file key", () => {
 test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs", () => {
   assert.deepEqual(
     [...CORE_FLAGS],
-    [
-      "evalGate",
-      "rankingCatalogDrift",
-      "mcpApps",
-      "agentsPages",
-      "toolRunInsights",
-      "focusedConsole",
-      "evals",
-    ],
+    ["evalGate", "rankingCatalogDrift", "mcpApps", "agentsPages", "toolRunInsights", "evals"],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());
 });

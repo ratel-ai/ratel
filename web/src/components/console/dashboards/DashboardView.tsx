@@ -119,7 +119,6 @@ export function DashboardView({
   draft,
   ask = false,
   leftOut = [],
-  overview = false,
   readOnly = false,
   startEditing = false,
 }: {
@@ -138,8 +137,6 @@ export function DashboardView({
   ask?: boolean;
   /** The widgets that the ask which built this dashboard left out, with their reason. */
   leftOut?: readonly { title: string; reason: string }[];
-  /** The Overview takes widgets of dashboards (`focusedConsole`). */
-  overview?: boolean;
   /** A support session: a widget opens with its properties, and nothing saves. */
   readOnly?: boolean;
   /** Draws edit mode at first, in a test. */
@@ -625,15 +622,13 @@ export function DashboardView({
                             />
                             <MenuContent align="end">
                               {editItem}
-                              {overview ? (
-                                <MenuItem
-                                  icon={<House />}
-                                  disabled={pinning}
-                                  onClick={() => void addToOverview(widget.id, title)}
-                                >
-                                  Add to Overview
-                                </MenuItem>
-                              ) : null}
+                              <MenuItem
+                                icon={<House />}
+                                disabled={pinning}
+                                onClick={() => void addToOverview(widget.id, title)}
+                              >
+                                Add to Overview
+                              </MenuItem>
                               <MenuSeparator />
                               <WidgetLinkItems
                                 projectId={projectId}

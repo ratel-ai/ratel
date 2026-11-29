@@ -4,7 +4,6 @@ import { TaskNamesProvider } from "@/components/console/dashboards/TaskNamesProv
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { focusedConsoleEnabled } from "@/lib/console/focused-console";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
@@ -66,7 +65,6 @@ export default async function ScopedDashboardPage({
     loadWidgetForm(scope.project.id, range),
     isRestrictedBySupportSession(),
   ]);
-  const overview = await focusedConsoleEnabled(scope.organization);
   // A dashboard an ask built names the widgets the ask left out.
   const builtBy = parseProjectUuid(String(search[BUILT_BY_ASK_PARAM] ?? ""));
   const leftOut = builtBy ? await askLeftOut(scope.project.id, builtBy) : null;
@@ -76,7 +74,6 @@ export default async function ScopedDashboardPage({
       <PropertyChoicesProvider projectId={scope.project.id} choices={properties} usage={usage}>
         <TaskNamesProvider names={taskNames}>
           <DashboardView
-            overview={overview}
             readOnly={readOnly}
             ask={askConfigured()}
             leftOut={leftOut ?? []}

@@ -1,7 +1,6 @@
 import { CodeBlock } from "@ratel/design-system/code";
 import { Section } from "@ratel/design-system/section";
 import { composition } from "@/lib/composition/ports";
-import { focusedConsoleEnabled } from "@/lib/console/focused-console";
 import { agentToolCount } from "@/lib/mcp/operations";
 import { mcpOriginFromHeaders } from "@/lib/mcp/public-origin";
 import type { Organization } from "@/lib/platform/organizations";
@@ -45,7 +44,7 @@ export async function McpSetupGuide({
       ]),
     ),
   ) as Record<string, string[]>;
-  const toolCount = agentToolCount({ focusedConsole: await focusedConsoleEnabled(organization) });
+  const toolCount = agentToolCount();
 
   return (
     <>

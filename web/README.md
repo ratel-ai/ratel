@@ -72,9 +72,8 @@ Next reads, `next.config.ts`'s build-time variables and the variables a third-pa
 stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `focusedConsole`, `evals`): in the file `flags.<key>`, in
-the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`, `FF_AGENTS_PAGES`,
-`FF_TOOL_RUN_INSIGHTS`, `FF_FOCUSED_CONSOLE` and
+`toolRunInsights`, `evals`): in the file `flags.<key>`, in the environment `FF_EVAL_GATE`,
+`FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`, `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS` and
 `FF_EVALS`. `evals` gates Ratel sandboxes and the evals on them together. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced (the edition decides, else off).
 

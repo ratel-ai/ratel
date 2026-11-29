@@ -36,7 +36,6 @@ async function call(method: string, params: unknown = {}) {
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
     mcpApps: async () => true,
-    focusedConsole: async () => false,
     appCatalog: () => catalog,
   });
   const response = await handler(

@@ -55,6 +55,7 @@ test("with a project, the rail links every core destination to that project", ()
       { id: "alerts", href: `/project/${P1}/alerts` },
       { id: "tasks", href: `/project/${P1}/tasks` },
       { id: "intents", href: `/project/${P1}/intents` },
+      { id: "self-corrections", href: `/project/${P1}/self-corrections` },
       { id: "improvements", href: `/project/${P1}/improvement` },
       { id: "ship", href: `/project/${P1}/ship` },
       { id: "catalog", href: `/project/${P1}/catalogs` },
@@ -62,14 +63,7 @@ test("with a project, the rail links every core destination to that project", ()
       { id: "settings", href: `/project/${P1}/settings` },
     ],
   );
-  const health = items.find(({ id }) => id === "health");
-  assert.deepEqual(
-    health?.children?.map(({ id, href }) => ({ id, href })),
-    [
-      { id: "health-summary", href: `/project/${P1}/health` },
-      { id: "health-self-corrections", href: `/project/${P1}/health/self-corrections` },
-    ],
-  );
+  assert.equal(items.find(({ id }) => id === "health")?.children, undefined);
   const intents = items.find(({ id }) => id === "intents");
   assert.deepEqual(
     intents?.children?.map(({ id, href }) => ({ id, href })),
@@ -97,15 +91,6 @@ test("with a project, the rail links every core destination to that project", ()
       { id: "catalog-test", href: `/project/${P1}/playground` },
     ],
   );
-});
-
-test("focusedConsole off: the rail is the one without the flag", () => {
-  for (const projectId of [P1, undefined]) {
-    assert.deepEqual(
-      consoleNav({ projectId, additions: [], focusedConsole: false }),
-      consoleNav({ projectId, additions: [] }),
-    );
-  }
 });
 
 test("without a project, project-scoped destinations are absent, not disabled", () => {
@@ -168,6 +153,7 @@ test("outside a project, the organization rail lists its projects page", () => {
       "alerts",
       "tasks",
       "intents",
+      "self-corrections",
       "improvements",
       "ship",
       "catalog",
@@ -188,7 +174,7 @@ test("composition additions follow the core destinations with stable ids", () =>
     icon: "edition",
     section: "edition",
   });
-  assert.equal(withProject.length, 14);
+  assert.equal(withProject.length, 15);
   assert.deepEqual(
     without.map(({ id }) => id),
     ["edition:/admin"],
@@ -213,6 +199,7 @@ test("the OSS composition adds no destination", () => {
       "alerts",
       "tasks",
       "intents",
+      "self-corrections",
       "improvements",
       "ship",
       "catalog",
@@ -254,6 +241,7 @@ test("an edition's project group sits between the core pages and Settings, under
       "group:monitor:alerts:",
       "group:insights:tasks:Insights",
       "group:insights:intents:",
+      "group:insights:self-corrections:",
       "group:improve:improvements:Improve",
       "group:ship:ship:Ship",
       "group:apis:project-models/embeddings:APIs",
@@ -313,6 +301,7 @@ test("an edition's group placed in setup is one collapsible row between Catalog 
       "group:monitor:alerts:",
       "group:insights:tasks:Insights",
       "group:insights:intents:",
+      "group:insights:self-corrections:",
       "group:improve:improvements:Improve",
       "group:ship:ship:Ship",
       "settings:catalog:",
@@ -423,6 +412,7 @@ test("Settings sits in a section of its own in both rails, MCP in the footer, th
       "group:monitor:alerts",
       "group:insights:tasks",
       "group:insights:intents",
+      "group:insights:self-corrections",
       "group:improve:improvements",
       "group:ship:ship",
       "settings:catalog",
@@ -474,33 +464,31 @@ test("an item is lit on every path it has absorbed, old URLs included", () => {
 });
 
 test("Dashboards, Explore and Alerts are Monitor items; no item lists scorers", () => {
-  for (const focusedConsole of [false, true]) {
-    const items = consoleNav({ projectId: P1, additions: [], focusedConsole });
-    assert.deepEqual(
-      items
-        .filter(({ section }) => section === "group:monitor")
-        .map(({ label, href, sectionLabel }) => [label, href, sectionLabel]),
-      [
-        ["Overview", `/project/${P1}`, "Monitor"],
-        ["Dashboards", `/project/${P1}/dashboards`, undefined],
-        ["Explore", `/project/${P1}/explore`, undefined],
-        ["Agent health", `/project/${P1}/health`, undefined],
-        ["Traces", `/project/${P1}/traces`, undefined],
-        ["Alerts", `/project/${P1}/alerts`, undefined],
-      ],
-    );
-    assert.equal(items.find(({ id }) => id === "overview")?.children, undefined);
-    // DESIGN.md's budget: at most 13 items in the list. The footer's MCP does not count.
-    assert.ok(items.filter(({ section }) => section !== "footer").length <= 13);
-    assert.equal(
-      items.some(({ id }) => id === "scorers"),
-      false,
-    );
-  }
+  const items = consoleNav({ projectId: P1, additions: [] });
+  assert.deepEqual(
+    items
+      .filter(({ section }) => section === "group:monitor")
+      .map(({ label, href, sectionLabel }) => [label, href, sectionLabel]),
+    [
+      ["Overview", `/project/${P1}`, "Monitor"],
+      ["Dashboards", `/project/${P1}/dashboards`, undefined],
+      ["Explore", `/project/${P1}/explore`, undefined],
+      ["Agent health", `/project/${P1}/health`, undefined],
+      ["Traces", `/project/${P1}/traces`, undefined],
+      ["Alerts", `/project/${P1}/alerts`, undefined],
+    ],
+  );
+  assert.equal(items.find(({ id }) => id === "overview")?.children, undefined);
+  // DESIGN.md's budget: at most 13 items in the list. The footer's MCP does not count.
+  assert.ok(items.filter(({ section }) => section !== "footer").length <= 13);
+  assert.equal(
+    items.some(({ id }) => id === "scorers"),
+    false,
+  );
 });
 
 test("no two items of a project rail share an icon or a jump", () => {
-  const items = consoleNav({ projectId: P1, additions: [], focusedConsole: true });
+  const items = consoleNav({ projectId: P1, additions: [] });
   const icons = items.map(({ icon }) => icon);
   assert.equal(new Set(icons).size, icons.length);
   const jumps = flattenNav(items).flatMap(({ shortcut }) => shortcut ?? []);
@@ -588,13 +576,13 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Dashboards|/project/${P1}/dashboards`,
       `Project|Explore|/project/${P1}/explore`,
       `Project|Agent health|/project/${P1}/health`,
-      `Project|Self-corrections|/project/${P1}/health/self-corrections`,
       `Project|Traces|/project/${P1}/traces`,
       `Project|Alerts|/project/${P1}/alerts`,
       `Project|Tasks|/project/${P1}/tasks`,
       `Project|Intents|/project/${P1}/intents`,
       `Project|Flows|/project/${P1}/intents/flows`,
       `Project|Map|/project/${P1}/intents/map`,
+      `Project|Self-corrections|/project/${P1}/self-corrections`,
       `Project|Improvements|/project/${P1}/improvement`,
       `Project|Fixes|/project/${P1}/improvement/fixes`,
       `Project|Quality|/project/${P1}/quality`,
@@ -725,6 +713,7 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
       "alerts:",
       "tasks:w",
       "intents:i",
+      "self-corrections:",
       "improvements:",
       "ship:l",
       "catalog:c",
@@ -773,6 +762,7 @@ test("the project rail groups into Monitor, Insights, Improve and Ship, then set
       "alerts|group:monitor|",
       "tasks|group:insights|Insights",
       "intents|group:insights|",
+      "self-corrections|group:insights|",
       "improvements|group:improve|Improve",
       "ship|group:ship|Ship",
       "project-models/x|group:apis|APIs",
@@ -785,18 +775,17 @@ test("the project rail groups into Monitor, Insights, Improve and Ship, then set
   assert.equal(ship?.href, `/project/${P1}/ship`, "Ship is the one new page");
   assert.equal(activeNavItemId(`/project/${P1}/ship`, items), "ship");
   assert.equal(shortcutHref(items, "l"), `/project/${P1}/ship`);
-  // Tasks is a top-level page under Insights; Agent health keeps its Summary and Self-corrections.
+  // Tasks is a top-level page under Insights; Agent health has no sub-page.
   const tasks = items.find(({ id }) => id === "tasks");
   assert.equal(tasks?.href, `/project/${P1}/tasks`);
   assert.equal(activeNavItemId(`/project/${P1}/tasks/book-flight`, items), "tasks");
   assert.equal(shortcutHref(items, "w"), `/project/${P1}/tasks`);
-  assert.deepEqual(
-    items.find(({ id }) => id === "health")?.children?.map(({ id }) => id),
-    ["health-summary", "health-self-corrections"],
-  );
-  // Agent health is lit as one item, wherever inside it the reader is.
+  assert.equal(items.find(({ id }) => id === "health")?.children, undefined);
   assert.equal(activeNavItemId(`/project/${P1}/health`, items), "health");
-  assert.equal(activeNavItemId(`/project/${P1}/health/self-corrections`, items), "health");
+  // Self-corrections is an insight and has absorbed its Agent health path.
+  for (const path of ["self-corrections", "health/self-corrections"]) {
+    assert.equal(activeNavItemId(`/project/${P1}/${path}`, items), "self-corrections");
+  }
   // Tasks has absorbed the Agent health Tasks pages.
   assert.equal(activeNavItemId(`/project/${P1}/health/tasks`, items), "tasks");
   assert.equal(activeNavItemId(`/project/${P1}/health/tasks/sessions/s-1`, items), "tasks");
@@ -829,67 +818,30 @@ test("the shell's organization: the project's own, else the route's, else the ac
   assert.equal(shellOrganization([], projects, "/org/acme", "acme"), undefined);
 });
 
-test("focusedConsole on: Self-corrections is an insight and Agent health has no sub-page", () => {
-  const items = consoleNav({ projectId: P1, additions: [], focusedConsole: true });
-  assert.deepEqual(
-    items.map(({ id, section, sectionLabel }) => `${id}|${section ?? ""}|${sectionLabel ?? ""}`),
-    [
-      "overview|group:monitor|Monitor",
-      "dashboards|group:monitor|",
-      "explore|group:monitor|",
-      "health|group:monitor|",
-      "traces|group:monitor|",
-      "alerts|group:monitor|",
-      "tasks|group:insights|Insights",
-      "intents|group:insights|",
-      "self-corrections|group:insights|",
-      "improvements|group:improve|Improve",
-      "ship|group:ship|Ship",
-      "catalog|settings|",
-      "mcp-setup|footer|",
-      "settings|settings|",
-    ],
-  );
-  assert.equal(items.find(({ id }) => id === "health")?.children, undefined);
-  assert.equal(activeNavItemId(`/project/${P1}/health`, items), "health");
-  assert.equal(activeNavItemId(`/project/${P1}/self-corrections`, items), "self-corrections");
-  assert.equal(
-    activeNavItemId(`/project/${P1}/health/self-corrections`, items),
-    "self-corrections",
-  );
-  assert.equal(activeNavItemId(`/project/${P1}/health/tasks`, items), "tasks");
-});
-
-test("the command menu finds Self-corrections by its keywords, flag off and on", () => {
-  for (const [focusedConsole, href] of [
-    [false, `/project/${P1}/health/self-corrections`],
-    [true, `/project/${P1}/self-corrections`],
-  ] as const) {
-    const entries = commandEntries({
-      items: consoleNav({ projectId: P1, additions: [], focusedConsole }),
-      projectId: P1,
-      projects: [],
-      pathname: `/project/${P1}`,
-    });
-    for (const word of ["apologies", "retries", "gave up"]) {
-      assert.equal(searchCommands(entries, word)[0]?.href, href, word);
-    }
+test("the command menu finds Self-corrections by its keywords", () => {
+  const entries = commandEntries({
+    items: consoleNav({ projectId: P1, additions: [] }),
+    projectId: P1,
+    projects: [],
+    pathname: `/project/${P1}`,
+  });
+  for (const word of ["apologies", "retries", "gave up"]) {
+    const href = `/project/${P1}/self-corrections`;
+    assert.equal(searchCommands(entries, word)[0]?.href, href, word);
   }
 });
 
 test("MCP sits in the rail footer of every project rail, and Settings stays last in the list", () => {
   const cloud = createComposition("cloud", { eeComposition: createComposition("oss") });
-  for (const focusedConsole of [false, true]) {
-    for (const projectGroups of [[], cloud.projectNav]) {
-      const items = consoleNav({ projectId: P1, additions: [], projectGroups, focusedConsole });
-      const { list, footer } = railParts(items);
-      assert.deepEqual(
-        footer.map(({ id }) => id),
-        ["mcp-setup"],
-      );
-      assert.equal(list.at(-1)?.id, "settings");
-      assert.equal(list.at(-1)?.section, "settings");
-    }
+  for (const projectGroups of [[], cloud.projectNav]) {
+    const items = consoleNav({ projectId: P1, additions: [], projectGroups });
+    const { list, footer } = railParts(items);
+    assert.deepEqual(
+      footer.map(({ id }) => id),
+      ["mcp-setup"],
+    );
+    assert.equal(list.at(-1)?.id, "settings");
+    assert.equal(list.at(-1)?.section, "settings");
   }
   const items = consoleNav({ projectId: P1, additions: [] });
   const mcp = items.find(({ id }) => id === "mcp-setup");
@@ -929,6 +881,7 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
       "alerts",
       "tasks",
       "intents",
+      "self-corrections",
       "improvements",
       "ship",
       "catalog",
@@ -955,24 +908,21 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
 });
 
 test("with evals on, Evals, Datasets and Sandboxes come before Catalog, within DESIGN.md's budget", () => {
-  for (const focusedConsole of [false, true]) {
-    const items = consoleNav({
-      projectId: P1,
-      additions: [],
-      focusedConsole,
-      evalsPage: true,
-      sandboxPage: true,
-    });
-    const list = items.filter(({ section }) => section !== "footer");
-    // DESIGN.md: at most 14, three more with evals.
-    assert.ok(list.length <= 17, `${list.length} items`);
-    const ids = list.map(({ id }) => id);
-    const at = (id: string) => ids.indexOf(id);
-    assert.ok(at("evals") >= 0 && at("evals") < at("datasets"));
-    assert.ok(at("datasets") < at("sandboxes") && at("sandboxes") < at("catalog"));
-    const datasets = items.find(({ id }) => id === "datasets");
-    assert.equal(datasets?.href, `/project/${P1}/datasets`);
-    const icons = list.map(({ icon }) => icon);
-    assert.equal(new Set(icons).size, icons.length, "no two items share an icon");
-  }
+  const items = consoleNav({
+    projectId: P1,
+    additions: [],
+    evalsPage: true,
+    sandboxPage: true,
+  });
+  const list = items.filter(({ section }) => section !== "footer");
+  // DESIGN.md: at most 14, three more with evals.
+  assert.ok(list.length <= 17, `${list.length} items`);
+  const ids = list.map(({ id }) => id);
+  const at = (id: string) => ids.indexOf(id);
+  assert.ok(at("evals") >= 0 && at("evals") < at("datasets"));
+  assert.ok(at("datasets") < at("sandboxes") && at("sandboxes") < at("catalog"));
+  const datasets = items.find(({ id }) => id === "datasets");
+  assert.equal(datasets?.href, `/project/${P1}/datasets`);
+  const icons = list.map(({ icon }) => icon);
+  assert.equal(new Set(icons).size, icons.length, "no two items share an icon");
 });

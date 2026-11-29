@@ -35,8 +35,9 @@ editable field; items the edition lacks are not rendered; moved pages redirect.
 
 | Item | Answers | Contains |
 |---|---|---|
-| Overview | How is this project doing? | Numbers, "Needs attention", recent runs |
-| Agent health | What does my agent get wrong? | Summary, Tasks, Self-corrections |
+| Overview | How is this project doing? | Widgets: Metrics, Agents and MCP servers, Health score, Needs attention. View mode to read, Edit to arrange |
+| Agent health | What does my agent get wrong? | The Health score, Failing turns, Detours and corrections, Wasted calls and time, Tidying |
+| Self-corrections | Where does my agent go back on itself? | How often, where, what it said, what to change |
 | Traces | What happened in a run? | Runs, Spans, Logs |
 | Catalog | What can my agent use? | Tools, Skills, Test |
 | Intents | What do people want, and what next? | All intents, Flows, Map |
@@ -56,15 +57,6 @@ page: a scorer is picked, created and edited in place, with the scorer picker an
 | Dashboards | What do I check every day? | The project's dashboards |
 | Explore | What does this number say? | One query and its chart |
 | Alerts | Tell me when it is not | Rules, their state and history |
-
-With `focusedConsole` on, Overview is a recap of widgets that each person arranges, Agent health is
-one page (the Health score, then the issues under the four categories it counts by) and Self-corrections is an item of its own in Insights:
-
-| Item | Answers | Contains |
-|---|---|---|
-| Overview | How is this project doing? | Widgets: Metrics, Agents and MCP servers, Health score, Needs attention. View mode to read, Edit to arrange |
-| Agent health | What does my agent get wrong? | The Health score, Failing turns, Detours and corrections, Wasted calls and time, Tidying |
-| Self-corrections | Where does my agent go back on itself? | How often, where, what it said, what to change |
 
 ## Layout
 
@@ -236,7 +228,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 **Page anatomy.** PageHeader, at most one Callout, the answer (StatRow or the primary list),
 then drill-downs.
 
-**Arrangeable pages.** Only Overview with `focusedConsole`. A page that a person arranges has two modes, and a reload is
+**Arrangeable pages.** Only Overview. A page that a person arranges has two modes, and a reload is
 view mode. View mode is content only: a widget has no title bar, border or control, also on hover. A
 heading for screen readers names it, its content links to the page behind it, and the gap between
 widgets is clear. `Edit` in the header starts edit mode, which is state of the page and not in its
@@ -303,7 +295,7 @@ Intents, then Tasks, then Issues and Self-corrections, then Fixes: one word per 
 | **Steps** | A task's tools in order | `Footprints` | A task's page, an intent's panel |
 | **Tool**, **Skill** | What the agent can call | `Wrench`, `BookOpen` | Catalog |
 | **Issue** | Something going wrong, with numbers and a fix | `CircleAlert` | Agent health |
-| **Self-correction** | The agent retried, switched tools, gave up or apologized | `RotateCcw` | Agent health › Self-corrections |
+| **Self-correction** | The agent retried, switched tools, gave up or apologized | `RotateCcw` | Self-corrections |
 | **Fix** | A concrete change that resolves an issue | `Hammer` | Improvements › Fixes |
 | **Alert** | A metric with a threshold that sends a message when it fires and when it recovers | `Bell` | Alerts |
 | **Scorer** | A check, or a question a model answers, that gives each matching trace one score | | Picked where it is used (dashboards, alerts, a task's scoring, an eval) |
