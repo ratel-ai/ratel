@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EvalDefinition } from "../domain/eval";
 import { defaultTask, saveTarget, scorersOfTask } from "../domain/eval-target";
+import { scoreTrial, type TrialRecord } from "../domain/score";
 import { evalContent, NO_REFUND, PROJECT_ID } from "./support";
 
 const REFUNDS = { id: "wf-refunds", name: "Refund an order" };
@@ -110,7 +111,7 @@ test("the default scorers of a task become checks and judges of the eval", () =>
       [
         "Calls refund_order",
         true,
-        { kind: "check", config: { path: "tools", op: "contains", value: "refund_order" } },
+        { kind: "check", config: { path: "tools", op: "eq", value: "refund_order" } },
       ],
       [
         "At most 8000 ms",
@@ -130,4 +131,26 @@ test("the default scorers of a task become checks and judges of the eval", () =>
     ],
   );
   assert.equal(new Set(scorers.map(({ id }) => id)).size, 4);
+});
+
+test("the expected tool of a task passes a trial that called that tool, not one with a longer name", () => {
+  const [calls] = scorersOfTask([{ kind: "expected_tool", tool: "get_order" }]);
+  assert.ok(calls);
+  const trial = (...names: string[]): TrialRecord => ({
+    output: null,
+    toolCalls: names.map((name) => ({ name, arguments: {} })),
+    durationMs: 1,
+    costUsd: null,
+    inputTokens: null,
+    outputTokens: null,
+  });
+  const result = (record: TrialRecord) => scoreTrial(record, [calls], new Map()).result;
+  assert.equal(result(trial("get_order_status")), "fail");
+  assert.equal(result(trial("GET_ORDER")), "fail");
+  assert.equal(result(trial()), "fail");
+  assert.equal(result(trial("search", "get_order")), "pass");
+  const [one] = scorersOfTask([{ kind: "expected_tool", tool: "01" }]);
+  assert.ok(one);
+  assert.equal(scoreTrial(trial("1"), [one], new Map()).result, "fail");
+  assert.equal(scoreTrial(trial("01"), [one], new Map()).result, "pass");
 });

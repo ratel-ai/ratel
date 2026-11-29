@@ -85,8 +85,14 @@ export function checkTrial(
   trial: TrialRecord,
 ): { status: ScorerResult["status"]; reason: string } {
   const actual = valueAt(config.path, trial);
-  const outcome = runOn(config, actual);
   const words = `${config.path} ${config.op}${config.value === undefined ? "" : ` ${config.value}`}`;
+  if (config.path === "tools" && (config.op === "eq" || config.op === "ne")) {
+    // A tool name is a name, not a number: its exact text, so "01" is not the tool "1".
+    const found = trial.toolCalls.some(({ name }) => name === String(config.value ?? ""));
+    const status = found === (config.op === "eq") ? "pass" : "fail";
+    return { status, reason: `${words}: the value is ${shown(actual)}.` };
+  }
+  const outcome = runOn(config, actual);
   if (outcome.status === "scored") {
     const status = outcome.score.passed ? "pass" : "fail";
     return { status, reason: `${words}: the value is ${shown(actual)}.` };
