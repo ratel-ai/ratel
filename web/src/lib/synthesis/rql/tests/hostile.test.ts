@@ -33,9 +33,10 @@ function residue(sql: string): string {
 /**
  * The library lexer reads `--`, `'`, a backslash, a nested `/*` and a non-ASCII character in a
  * block comment unlike Postgres. Postgres never reads the query text, so that changes no safety.
- * The test keeps them out of the block comment, and keeps them in the literals.
+ * The guard refuses a `$` there. The test keeps them out of the block comment, and keeps them in
+ * the literals.
  */
-const blockComment = (value: string) => value.replace(/\/\*|\*\/|--|'|\\|[^\x20-\x7e]/g, "");
+const blockComment = (value: string) => value.replace(/\/\*|\*\/|--|'|\\|\$|[^\x20-\x7e]/g, "");
 
 const HOSTILE = [
   "x'; drop table otel_spans; --",

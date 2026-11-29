@@ -21,8 +21,8 @@ runRql(compiled, { projectId }, deps?):
 |---|---|
 | `compile.ts` | the entry point: `compileRql` with the `pgsql-ast-parser` adapter, `describeRqlSchema`, the public types |
 | `domain/catalog.ts` | pure: `RQL_VERSION`, the six tables (columns, types, descriptions, hints, the totals of `sessions` and `users`, the `knownColumn` of a window by known time) and the functions |
-| `domain/limits.ts` | `RQL_LIMITS`: the window (24 hours by default, 30 days at most for `run_rql`, 372 days for a console run), the rows (100 by default, 1000 at most), the text (4000 characters), the output columns (50, each column of `*` counts), a list (100 items), the depth of an expression (200), a cell (2000 characters), a result (1 MB of JSON), the timeout (10 s) and the parallel queries of one project (2) |
-| `domain/guard.ts` | pure: the checks before the parse, in one linear pass: the text length, a second statement after `;`, a list over 100 items, parentheses over 200 deep |
+| `domain/limits.ts` | `RQL_LIMITS`: the window (24 hours by default, 30 days at most for `run_rql`, 372 days for a console run), the rows (100 by default, 1000 at most), the text (4000 characters), the output columns (50, each column of `*` counts), a list (100 items), the depth of an expression (200), a cell (2000 characters), a result (1 MB of JSON), the parse time of one text (250 ms) and of the saved texts of one usage count (1 s), the timeout (10 s) and the parallel queries of one project (2) |
+| `domain/guard.ts` | pure: the checks before the parse, in linear passes: the text length, a `$` that is not a parameter and an escape string (`E'...'`) where the library lexer starts a token (quoted text, a quoted name and a `--` comment hide them; a block comment does not), a second statement after `;`, a list over 100 items, parentheses over 200 deep. `passesGuard(text)` is the same check as a boolean |
 | `domain/result.ts` | pure: the cell cut and the byte cap of a result, and the row size the executor counts |
 | `domain/ast.ts` | the parsed tree the parser port gives, with a `foreign` node for each refused construct |
 | `domain/check.ts` | pure: the parsed tree to a typed tree of catalog names and literal values, or the error |
@@ -33,8 +33,8 @@ runRql(compiled, { projectId }, deps?):
 | `domain/window.ts`, `domain/compile.ts`, `domain/errors.ts` | the window rules; parse, check and rewrite in one call; the error codes and `nearestName` (edit distance) |
 | `domain/describe.ts` | pure: the schema description (tables, columns, functions, operators, limits, rules, examples), and with the project's properties a `properties` part: the indexed names, apart the detected ones, and a note |
 | `domain/editor.ts` | pure: what the console's RQL field offers, from the same catalog: `rqlEditorData` (tables, columns, functions, `RQL_KEYWORDS`, the operators of the description) and `rqlCompletions` (tables after FROM, the columns of the table in FROM, else of every table; nothing in a string or a comment, except the project's property names inside `properties['`, a detected one marked `disabled`). The project's names are an input of `rqlEditorData(properties)`, not part of the catalog. The list opens without a key press after a space, a comma, `(` or an operator, never in a string or a comment. `rankRqlCompletions(text, found, usage)` orders each kind by the project's usage (decision `completion-ranking`): data first, then use together with the names of the text, then use; no history keeps the catalog order. `editor.test.ts` fails when it and the catalog or `describe_rql_schema` differ, and compiles every keyword; `completion-rank.test.ts` covers the score |
-| `domain/usage.ts` | pure: `RqlCompletionUsage` (columns with data by table, properties with data, the uses and pairs of saved queries), `savedQueryUsage` over parsed queries, bounded (`MAX_NAMES_PER_QUERY`, `MAX_PAIRS`). `countRqlUsage(texts)` in `compile.ts` parses the texts with the compiler's parser |
-| `ports/parser.ts`, `adapters/pgsql-ast-parser.ts` | the `RqlParser` port and its one adapter |
+| `domain/usage.ts` | pure: `RqlCompletionUsage` (columns with data by table, properties with data, the uses and pairs of saved queries), `savedQueryUsage` over parsed queries, bounded (`MAX_NAMES_PER_QUERY`, `MAX_PAIRS`). `countRqlUsage(texts)` in `compile.ts` parses the texts with the compiler's parser: a text that fails `passesGuard` is skipped, and the parse of all the texts takes at most `usageParseMs` (the texts after that are skipped) |
+| `ports/parser.ts`, `adapters/pgsql-ast-parser.ts` | the `RqlParser` port and its one adapter. The library parses in a worker thread (`adapters/parse-worker.ts`), and the compiler waits at most `parseTimeoutMs` for it: a text that it does not read in that time is a `syntax_error`, the worker is stopped, and the same text is refused at once for a minute. A spare worker takes the next parse. A package that does not load gives `parser_unavailable` at once, with a process warning, and is tried again after 30 s. Server only (Node `worker_threads`); `next.config.ts` keeps the package external, so the worker loads it from `node_modules` |
 | `query.ts` | kind `sql` of the query object: fills `metricSeams.sql` on import (`sqlQueryRunner`), with the version check, the scope window, the project's properties (read with `loadStoredPropertyNames` only when the text names `properties`), and every error as a `QueryError` with its code and fix |
 | `run.ts` | the entry point of a run: `runRql` with the defaults (the RQL pool, the process gate, the timeout of `RQL_LIMITS`), the `feature.rql.run` span and the `feature.rql.query_run` event |
 | `domain/run.ts`, `domain/gate.ts` | the gate first, then limit + 1 rows, the cell and byte caps, the `truncated` mark, the values as JSON, and the run errors; the in-process cap of parallel queries per project |
@@ -208,6 +208,10 @@ this kind; `describe_rql_schema` gives `describeRqlSchema()` (`lib/mcp/README.md
 `pgsql-ast-parser` reads a quote, a backslash, `--`, a nested `/*` and a non-ASCII character in a
 block comment otherwise than Postgres. The SQL is printed again, so this changes no safety: the
 compiler refuses such a query. Line comments, and any text in a literal, are read correctly.
+
+The parse time of the library grows faster than the text for some shapes. Each text up to the
+4000 character cap has `parseTimeoutMs` (250 ms) in its worker, so the server's thread waits no
+longer, and no stored text reaches the parser without the guard and the deadline.
 
 ## Later
 

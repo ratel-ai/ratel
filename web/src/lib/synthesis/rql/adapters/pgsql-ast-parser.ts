@@ -1,11 +1,6 @@
-import {
-  type Expr,
-  type From,
-  type NodeLocation,
-  parse,
-  type SelectFromStatement,
-  type Statement,
-} from "pgsql-ast-parser";
+// The worker loads the package by its name at run time: this import keeps it in the server output.
+import "pgsql-ast-parser";
+import type { Expr, From, NodeLocation, SelectFromStatement, Statement } from "pgsql-ast-parser";
 import {
   BINARY_OPS,
   type BinaryOp,
@@ -20,27 +15,58 @@ import {
   UNARY_OPS,
   type UnaryOp,
 } from "../domain/ast";
+import { RQL_LIMITS } from "../domain/limits";
 import type { RqlParser } from "../ports/parser";
+import { ParseWorker } from "./parse-worker";
 
 /**
  * The `RqlParser` over `pgsql-ast-parser`. The library parses Postgres; this file maps its tree
  * to the parsed tree of RQL and keeps every refused construct as a `foreign` node.
+ *
+ * The library parses in a worker thread (`parse-worker.ts`), and a parse that passes its deadline
+ * is stopped: the parse time of a text does not hold the server's thread past
+ * `RQL_LIMITS.parseTimeoutMs`.
  */
 
 const JSON_OPERATORS = new Set(["->", "->>", "#>", "#>>", "?", "?|", "?&", "#-", "@>", "<@"]);
 
+/**
+ * How long a text that was not read in `parseTimeoutMs` is refused again with no parse, so that a
+ * stored text costs one deadline, not one on each read.
+ */
+const REMEMBER_TIMED_OUT_MS = 60_000;
+
+const worker = new ParseWorker<Statement[]>({
+  module: "pgsql-ast-parser",
+  entry: "parse",
+  options: { locationTracking: true },
+  rememberMs: REMEMBER_TIMED_OUT_MS,
+});
+
+/** The parser of the compiler: each parse has `RQL_LIMITS.parseTimeoutMs`. */
 export const pgsqlAstParser: RqlParser = {
-  parse(text: string): ParseResult {
-    let statements: Statement[];
-    try {
-      statements = parse(text, { locationTracking: true });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return { ok: false, message: firstLine(message) };
-    }
-    return { ok: true, statements: statements.map(mapStatement) };
-  },
+  parse: (text) => parseWithin(text, RQL_LIMITS.parseTimeoutMs),
 };
+
+/** Starts the parser's worker, so that the next deadline counts the parse alone. */
+export function warmParser(): void {
+  worker.warm();
+}
+
+/**
+ * Parses `text` in the worker, in at most `deadlineMs`. A parse that passes it is
+ * `{ ok: false, timedOut: true }`.
+ */
+export function parseWithin(text: string, deadlineMs: number): ParseResult {
+  // A shorter deadline (the rest of a budget) says nothing of the text: it is not remembered.
+  const parsed = worker.parse(text, deadlineMs, deadlineMs >= RQL_LIMITS.parseTimeoutMs);
+  if (parsed.ok) return { ok: true, statements: parsed.value.map(mapStatement) };
+  if ("timedOut" in parsed) {
+    return { ok: false, timedOut: true, message: `it takes more than ${deadlineMs} ms to read` };
+  }
+  if ("unavailable" in parsed) return { ok: false, unavailable: true, message: parsed.message };
+  return { ok: false, message: firstLine(parsed.message) };
+}
 
 function mapStatement(statement: Statement): ParsedStatement {
   const at = span(statement._location);

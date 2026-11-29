@@ -19,6 +19,16 @@ export const RQL_LIMITS = Object.freeze({
   maxLimit: 1000,
   /** The longest query text, in characters. The compiler refuses a longer text before the parse. */
   maxTextChars: 4000,
+  /**
+   * The longest parse of one query text, in milliseconds. The parse runs in a worker thread, and
+   * the compiler refuses a text that it does not read in this time (`syntax_error`).
+   */
+  parseTimeoutMs: 250,
+  /**
+   * The most time, in milliseconds, that the parse of all the saved texts of one usage count
+   * (`countRqlUsage`) takes. The texts after it are skipped.
+   */
+  usageParseMs: 1_000,
   /** The most output columns of a query. Each column of an expanded `*` counts. */
   maxSelectItems: 50,
   /** The most items of one list (IN, GROUP BY, ORDER BY, function arguments). */

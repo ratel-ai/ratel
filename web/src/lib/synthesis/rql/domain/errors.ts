@@ -33,7 +33,8 @@ export type RqlErrorCode =
   | "too_many_columns"
   | "too_many_items"
   | "property_not_indexed"
-  | "property_is_column";
+  | "property_is_column"
+  | "parser_unavailable";
 
 export interface RqlError {
   code: RqlErrorCode;
