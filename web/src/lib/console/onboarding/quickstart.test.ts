@@ -212,7 +212,7 @@ test("the existing-provider snippet adds the processor instead of starting a Nod
   assert.ok(install?.includes("@ratel-ai/cloud-sdk"));
   assert.match(
     code,
-    /export const ratel = new RatelSpanProcessor\(\{\n {2}endpoint: "https:\/\/cloud\.ratel\.sh\/api\/v1\/traces",\n\}\);/,
+    /export const ratel = new RatelSpanProcessor\(\{\n {2}endpoint: "https:\/\/app\.ratel\.sh\/api\/v1\/traces",\n\}\);/,
   );
   assert.match(code, /@vercel\/otel/);
   assert.match(code, /spanProcessors: \["auto", ratel\]/);
