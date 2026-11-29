@@ -147,3 +147,36 @@ test("values: a non-scalar value is never stored, and a span without values has 
   );
   assert.equal(values.size, 0);
 });
+
+test("a property name has letters, digits, _ . and - only", () => {
+  const detected = detectPropertyKeys([
+    span("1111111111111111", {
+      "app.plan-tier_2": "pro",
+      "App.Region": "eu",
+      "app plan": "a space",
+      "the plan of this account is": "a sentence",
+      "<b>plan</b>": "markup",
+      "app.plan\n": "a line break",
+      "app.\u0000plan": "a NUL",
+      "app.\u202Egnp.exe": "a direction mark",
+      "app.pl\u200Ban": "a character that is not shown",
+      "app.plän": "a letter outside ASCII",
+      "app/plan": "a slash",
+    }),
+  ]);
+  assert.deepEqual([...detected.keys()].sort(), ["App.Region", "app.plan-tier_2"]);
+});
+
+test("a reserved object key is never a property name", () => {
+  const attributes: AttrMap = { "app.plan": "pro", constructor: "c", prototype: "p" };
+  Object.defineProperty(attributes, "__proto__", { value: "x", enumerable: true });
+  const detected = detectPropertyKeys([span("1111111111111111", attributes)]);
+  assert.deepEqual([...detected.keys()], ["app.plan"]);
+});
+
+test("only a map's own keys are detected", () => {
+  const attributes: AttrMap = Object.create({ "app.inherited": "x" });
+  attributes["app.plan"] = "pro";
+  const detected = detectPropertyKeys([span("1111111111111111", attributes)]);
+  assert.deepEqual([...detected.keys()], ["app.plan"]);
+});

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { hasNoNul, NUL_PROBLEM, shownValue } from "@/lib/contracts/json-text";
+import { hasNoNul, NUL_PROBLEM, reservedKeyProblem, shownValue } from "@/lib/contracts/json-text";
 import { type PortableQuery, parseQuery, portableQuerySchema } from "@/lib/contracts/query";
 import { defaultsSchema, filtersProblem } from "@/lib/views/dashboards/filters";
 import { compacted, gridPositionSchema } from "@/lib/views/dashboards/layout";
@@ -157,6 +157,8 @@ export function importDashboard(
   raw: unknown,
   { scorers }: { scorers: readonly Pick<PickerScorer, "id" | "name" | "verdict">[] },
 ): { ok: true; dashboard: ImportedDashboard } | { ok: false; error: string } {
+  const reserved = reservedKeyProblem(raw);
+  if (reserved) return { ok: false, error: reserved };
   const parsed = importSchema.safeParse(raw, {
     error: ({ code, path, keys }) => {
       if (code === "unrecognized_keys") {

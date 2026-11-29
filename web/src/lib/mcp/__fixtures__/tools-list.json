@@ -4571,7 +4571,7 @@
   {
     "name": "draft_widgets",
     "title": "Draft widgets from words",
-    "description": "Drafts RQL widgets from a sentence: each a title, RQL that compiles for the project and a chart. refused names each failed widget with the reason. range: the dashboard range the words name, or null. Give it to import_dashboard. target dashboard: up to 8 widgets for a new dashboard. target widget: one for dashboardId. Saves nothing: keep them with change_dashboard or import_dashboard.",
+    "description": "Drafts RQL widgets from a sentence: each a title, RQL that compiles and a chart. refused names each failed widget with the reason. range: the dashboard range the words name, or null. Give it to import_dashboard. target dashboard: up to 8 widgets for a new dashboard. target widget: one for dashboardId. Calls a model. Saves the ask, no widget: keep them with change_dashboard or import_dashboard.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4622,7 +4622,9 @@
     },
     "annotations": {
       "title": "Draft widgets from words",
-      "readOnlyHint": true
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
     },
     "execution": {
       "taskSupport": "forbidden"

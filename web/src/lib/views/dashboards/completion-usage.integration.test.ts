@@ -8,13 +8,22 @@ import { RQL_TABLES } from "@/lib/synthesis/rql/domain/catalog";
 import { usageKey } from "@/lib/synthesis/rql/domain/usage";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
 import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
-import { loadCompletionUsage, MAX_SAVED_QUERIES } from "./completion-usage";
+import {
+  type CompletionUsageDeps,
+  createSavedUsageCache,
+  loadCompletionUsage,
+  MAX_SAVED_QUERIES,
+} from "./completion-usage";
 
 /**
  * What the RQL field of one project ranks by (decision `completion-ranking`): the names its saved
  * widgets and alert rules use, and the columns that hold data in its newest rows. Never another
  * project's, and bounded.
  */
+
+/** A load that keeps no count from the load before it: each test seeds its own database. */
+const load = (projectId: string, deps: CompletionUsageDeps) =>
+  loadCompletionUsage(projectId, { cache: createSavedUsageCache(), ...deps });
 
 const OTHER = "33333333-3333-4333-8333-333333333333";
 
@@ -85,7 +94,7 @@ test("the usage of a project: its saved widgets and alert rules, and the columns
       ],
     },
   });
-  const usage = await loadCompletionUsage(PROJECT_ID, { db, sample });
+  const usage = await load(PROJECT_ID, { db, sample });
   assert.equal(usage.uses[usageKey("column", "cost_usd")], 1);
   assert.equal(usage.uses[usageKey("column", "duration_ms")], 1);
   assert.equal(usage.uses[usageKey("table", "traces")], 2);
@@ -103,14 +112,14 @@ test("the saved queries and property names of one project do not reach another",
   const { client, db } = await seeded();
   after(() => client.close());
   const { sample } = sampler({});
-  const own = await loadCompletionUsage(PROJECT_ID, { db, sample });
-  const other = await loadCompletionUsage(OTHER, { db, sample });
+  const own = await load(PROJECT_ID, { db, sample });
+  const other = await load(OTHER, { db, sample });
   assert.equal(own.uses[usageKey("property", "secret_plan")], undefined);
   assert.ok(!JSON.stringify(own).includes("secret_plan"));
   assert.equal(other.uses[usageKey("property", "secret_plan")], 1);
   assert.equal(other.uses[usageKey("column", "cost_usd")], undefined);
   // A project with no saved query has no history.
-  const none = await loadCompletionUsage("44444444-4444-4444-8444-444444444444", { db, sample });
+  const none = await load("44444444-4444-4444-8444-444444444444", { db, sample });
   assert.deepEqual([none.uses, none.together], [{}, {}]);
 });
 
@@ -129,13 +138,13 @@ test("by default the columns are read through RQL, for this project only", async
   await trace(PROJECT_ID, "t1", null);
   await trace(OTHER, "o1", "s-1");
   const run = { executor, gate: createRqlGate() };
-  const own = await loadCompletionUsage(PROJECT_ID, { db, now, run });
-  const other = await loadCompletionUsage(OTHER, { db, now, run });
+  const own = await load(PROJECT_ID, { db, now, run });
+  const other = await load(OTHER, { db, now, run });
   assert.ok(own.columnsWithData.traces?.includes("duration_ms"));
   assert.ok(!own.columnsWithData.traces?.includes("session_id"));
   assert.ok(other.columnsWithData.traces?.includes("session_id"));
   // A project with no rows: every table read, no column with data.
-  const none = await loadCompletionUsage("44444444-4444-4444-8444-444444444444", {
+  const none = await load("44444444-4444-4444-8444-444444444444", {
     db,
     now,
     run,
@@ -154,7 +163,7 @@ test("the sample never waits for a console place: a busy project keeps its start
       return undefined;
     },
   };
-  const usage = await loadCompletionUsage(PROJECT_ID, {
+  const usage = await load(PROJECT_ID, {
     db,
     run: { executor: createPgRqlExecutor(pglitePoolOf(client)), gate: busy },
   });
@@ -175,7 +184,7 @@ test("the read is bounded: at most MAX_SAVED_QUERIES texts, the newest first", a
     `insert into dashboards (project_id, name, widgets, updated_by, updated_at) values ($1, 'Many', $2::jsonb, 'u', now() + interval '1 day')`,
     [PROJECT_ID, JSON.stringify(many)],
   );
-  const usage = await loadCompletionUsage(PROJECT_ID, { db, sample: sampler({}).sample });
+  const usage = await load(PROJECT_ID, { db, sample: sampler({}).sample });
   assert.equal(usage.uses[usageKey("function", "max")], MAX_SAVED_QUERIES);
   assert.equal(usage.uses[usageKey("function", "sum")], undefined);
 });

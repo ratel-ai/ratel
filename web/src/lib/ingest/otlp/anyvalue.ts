@@ -33,12 +33,15 @@ function bytesToString(b: string | Uint8Array | number[]): string {
   return Buffer.from(b as Uint8Array).toString("base64");
 }
 
-/** Build an attribute map from a repeated `KeyValue` list. Later keys win. */
+/**
+ * Build an attribute map from a repeated `KeyValue` list. Later keys win. A map holds its own keys
+ * only: the key `__proto__` is no attribute and is left out.
+ */
 export function keyValuesToMap(kvs: RawKeyValue[] | undefined | null): AttrMap {
   const out: AttrMap = {};
   if (!kvs) return out;
   for (const kv of kvs) {
-    if (kv?.key) out[kv.key] = anyValueToJs(kv.value);
+    if (kv?.key && kv.key !== "__proto__") out[kv.key] = anyValueToJs(kv.value);
   }
   return out;
 }

@@ -19,7 +19,8 @@ import { getDashboard } from "@/lib/views/dashboards/store";
 /**
  * Ask in words over MCP: `draft_widgets` drafts RQL widgets from a sentence,
  * as the console's ask field does, with the same limits. It saves no widget and no dashboard: it
- * stores the ask, which the limits count. To keep a draft, the caller adds its widgets with
+ * stores the ask, which the limits count. A draft is a model call on the organization's budget and
+ * a stored ask, so the operation mutates: an API key needs `mcp:write`. To keep a draft, the caller adds its widgets with
  * `change_dashboard` (add_widget) or makes a dashboard with `import_dashboard`. `suggest_prompts`
  * gives the prompts the dialogs propose, made from the project's own context.
  */
@@ -35,12 +36,12 @@ export function askOperations(
   return [
     defineOperation({
       id: "draft_widgets",
-      domain: "observability",
+      domain: "writes",
       title: "Draft widgets from words",
-      description: `Drafts RQL widgets from a sentence: each a title, RQL that compiles for the project and a chart. refused names each failed widget with the reason. range: the dashboard range the words name, or null. Give it to import_dashboard. target dashboard: up to ${ASK_MAX_WIDGETS.dashboard} widgets for a new dashboard. target widget: one for dashboardId. Saves nothing: keep them with change_dashboard or import_dashboard.`,
+      description: `Drafts RQL widgets from a sentence: each a title, RQL that compiles and a chart. refused names each failed widget with the reason. range: the dashboard range the words name, or null. Give it to import_dashboard. target dashboard: up to ${ASK_MAX_WIDGETS.dashboard} widgets for a new dashboard. target widget: one for dashboardId. Calls a model. Saves the ask, no widget: keep them with change_dashboard or import_dashboard.`,
       keywords: ["ask in words", "draft widgets", "widgets from a sentence", "build dashboard"],
       scope: "project",
-      mutates: false,
+      mutates: true,
       params: z.object({
         ...projectScoped,
         words: z

@@ -29,6 +29,11 @@ export const RQL_LIMITS = Object.freeze({
    * (`countRqlUsage`) takes. The texts after it are skipped.
    */
   usageParseMs: 1_000,
+  /**
+   * The most characters of saved texts that one usage count (`countRqlUsage`) parses. The texts
+   * after it are skipped.
+   */
+  usageParseChars: 100_000,
   /** The most output columns of a query. Each column of an expanded `*` counts. */
   maxSelectItems: 50,
   /** The most items of one list (IN, GROUP BY, ORDER BY, function arguments). */
@@ -41,6 +46,12 @@ export const RQL_LIMITS = Object.freeze({
   maxCellChars: 2000,
   /** The most bytes of the rows of one result, as JSON. The runner stops there and marks the result truncated. */
   maxResultBytes: 1_000_000,
+  /**
+   * The rows the runner holds for one result, as JSON, are at most this many times
+   * `maxResultBytes`. The database cuts each cell to `maxCellChars` before it sends it, and the
+   * runner reads the rows in batches sized by the widest row the columns can give.
+   */
+  resultHoldFactor: 2,
   /** Postgres stops a query that runs longer (`statement_timeout`). */
   timeoutMs: 10_000,
   /**
@@ -57,6 +68,23 @@ export const RQL_LIMITS = Object.freeze({
   parallelAlertQueriesPerProject: 1,
   /** How long a query waits for a place of its project before `rql_busy`. */
   gateWaitMs: 5_000,
+  /**
+   * The queries one organization can run at the same time on the RQL pool, on all its projects and
+   * on the console and `run_rql` together. One more waits for a place.
+   */
+  parallelQueriesPerOrganization: 6,
+  /**
+   * The alert queries one organization can run at the same time on the RQL pool, in places of
+   * their own: the console of an organization never takes the place of its alert rules.
+   */
+  parallelAlertQueriesPerOrganization: 1,
+  /**
+   * How long a query waits for a place of the RQL pool before `rql_busy`. One organization never
+   * holds the whole pool: at least one place stays for the other organizations, and the waiting
+   * organizations take the free places in turns. A wait can still end in `rql_busy` when every
+   * place is held for longer than this time.
+   */
+  poolWaitMs: 5_000,
   /**
    * The timeout of an alert rule's query. Alert queries take a gate of their own, one per project
    * at a time, so a dashboard never makes a rule fail, and a slow rule holds its tick for this long.

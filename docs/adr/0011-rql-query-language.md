@@ -111,14 +111,18 @@ query has none). The bounds are in `domain/limits.ts`.
 **The cost of one query is bounded.** Before the parse, which takes time that grows faster than
 the text, the compiler refuses a text over 4000 characters, a second statement after a `;`, a
 list over 100 items and an expression over 200 levels deep. It refuses more than 50 output
-columns (each column of `*` counts). The runner reads the rows through a cursor, cuts each cell
-at 2000 characters and stops the rows at 1 MB of JSON; a cut marks the result `truncated`. Each
+columns (each column of `*` counts). The database cuts each cell at 2000 characters before it
+sends it, and the runner reads the rows through a cursor, in batches sized by the widest row the
+columns can give, and stops them at 1 MB of JSON: it never holds more than 2 MB of rows for one
+result. A cut marks the result `truncated`. Each
 path of a project has its own gate: the console (the metric widgets of a dashboard, Explore and
 `get_dashboard`) runs at most 4 queries at the same time, an agent's `run_rql` at most 2, and
-the alert rules at most 1, with a timeout of 2 seconds. The RQL pool has 8 connections, more than
-the 7 places of one project on all its paths, so one project cannot hold every connection and
-another project still gets its answer. Kind `sql` takes the place of the project before the
-compile. A run that waits past the connect timeout of the pool is `rql_busy`.
+the alert rules at most 1, with a timeout of 2 seconds. Kind `sql` takes the place of the project
+before the compile. The RQL pool has 8 connections, and a run takes a place of the pool before
+its connection. One organization holds at most 6 places on all its projects, and 1 more for its
+alert rules: 7 of the 8, so at least one place stays for the other organizations. The waiting organizations
+take the free places in turns, and a run that waits 5 seconds for a place is `rql_busy`. The
+timeout of a query counts from its connection, not from its wait.
 
 **Wall 2: the database.** The compiled SQL reads only the views `rql.events`, `rql.traces`,
 `rql.scores`, `rql.sessions`, `rql.users` and `rql.prompts`. Each view filters on a per-transaction project
@@ -126,8 +130,22 @@ setting, and they are `security_barrier` views: the planner applies that filter 
 condition of the query, so a condition that fails cannot test another project's rows. The runner
 executes the SQL as the role `ratel_rql`, which can read only those views,
 in a read-only transaction with a statement timeout and a per-project cap on parallel queries.
-A compiler bug then gives at most a wrong answer about the same project, not another tenant's
-rows or a write.
+A compiler bug then never gives a write: the transaction is read-only and the role has no write
+grant, in every deployment. What else the database holds without the compiler depends on the
+login of the RQL pool and on one grant. The runner logs which case applies when the pool opens.
+
+| Deployment | A query that the compiler did not check |
+|---|---|
+| RQL logs in as the app user (no `RQL_DATABASE_URL`, or the same user), the default | The session can return from `ratel_rql` to the app user, which owns the tables, and the project is a setting any role can change. **The compiler is the wall** between projects and around the views. The database gives the read-only transaction, the timeout and the role for a plain statement. |
+| RQL has a login of its own (`RQL_DATABASE_URL` with a user that is a member of `ratel_rql` only) | The session has no role that reads a base table: a read outside the `rql` views is refused, whatever the statement. The project is still a setting the role can change with `set_config`: the compiler keeps a query in its project. |
+| `ratel_rql` cannot run `set_config` (a superuser revokes it from PUBLIC in that database) | A statement cannot change its role or its project. With a login of its own too, the database alone keeps every query in the `rql` views and in its project: a compiler bug gives at most a wrong answer about the same project. |
+
+Postgres has no session value that a role can read and cannot change, so the views cannot filter
+on one: the project stays a setting, and the last row needs the revoke. The runner sets the
+project and the timeout with `SET LOCAL` statements before `SET LOCAL ROLE`, so it needs no
+`set_config` itself. After each run it rolls back and frees the session locks of the connection,
+so nothing of a run stays on a pooled connection. The steps of each row are in the RQL README
+("The login of RQL").
 
 **Sessions and users: the window applies to the traces, before the totals.** The views
 `rql.sessions` and `rql.users` give one row per trace (of a session, of an end user). The compiler

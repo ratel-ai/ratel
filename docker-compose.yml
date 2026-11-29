@@ -19,6 +19,8 @@ x-platform: &platform
     - path: .env
       required: false
 
+# RQL queries log in as the user of DATABASE_URL here. For a login of their own, create it in the
+# database and set RQL_DATABASE_URL in .env (web/src/lib/synthesis/rql/README.md, "The login of RQL").
 x-platform-env: &platform-env
   DATABASE_URL: postgres://ratel:${POSTGRES_PASSWORD:-ratel}@db:5432/ratel
   DATABASE_SSL: disable

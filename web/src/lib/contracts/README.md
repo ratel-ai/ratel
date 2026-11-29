@@ -24,7 +24,12 @@ the trace has none), the group of no value; a metric refuses it. A metric groups
 `{ "property": "<name>" }` on a measure a trace filter applies to, and by the dimensions `user`,
 `session` and `task` (`task` on the measures of traces and of scores). `trace-properties.ts` holds the limits and `COLUMN_PROPERTIES`: user, session,
 environment, model and service are columns of every trace, so a filter or a group-by refuses them
-as properties and names the built-in field. `queryProperties` gives the names a query reads;
+as properties and names the built-in field. A property name is never `__proto__`, `constructor` or
+`prototype`: a filter or a group-by that names one is refused. A schema leaves the key `__proto__`
+out of what it gives, so `parseQuery` refuses JSON that has it at any depth before it parses
+(`reservedKeyProblem` in `json-text.ts`); MCP's dispatch and the dashboard's filters and import do
+the same. `PROPERTY_NAME_PATTERN` is what a
+name ingest records is made of (letters, digits, `_`, `.`, `-`). `queryProperties` gives the names a query reads;
 `runQuery` refuses one that is not indexed.
 `check.ts` is what a check reads and how it compares, for check scorers, funnel steps and evals. `views/dashboards/json-schemas.ts` derives the JSON Schemas under
 `docs/schemas`.

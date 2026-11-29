@@ -34,6 +34,8 @@ async function listedTools(evals: boolean): Promise<string[]> {
     credentialLimiter: limiter(),
     perKeyLimiter: limiter(),
     globalLimiter: limiter(),
+    projectLimiter: limiter(),
+    organizationLimiter: limiter(),
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
     mcpApps: async () => false,

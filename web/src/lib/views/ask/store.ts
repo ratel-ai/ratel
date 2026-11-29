@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import type { AskOutcome, AskTarget, EarlierAsk, RefusedWidget } from "./domain";
@@ -244,9 +244,16 @@ export async function setAskOutcome(
   return rows.length > 0;
 }
 
-/** The newest asks of the project that have a draft, with their outcome. */
+/**
+ * The newest asks of the project that have a draft, with their outcome. With an `actor`: the asks
+ * of that actor, and the asks a person kept (as drafted or edited), which are part of the project.
+ * The words of an ask go into a request to the model only through this reading, so one member's
+ * ask that nobody kept stays out of another member's request. With null: every ask, for a count
+ * or a score that sends none of their words anywhere.
+ */
 export async function listEarlierAsks(
   projectId: string,
+  actor: string | null,
   limit: number = ASK_EARLIER_ASKS,
   db: Pick<AskDb, "select"> = getDb(),
 ): Promise<EarlierAsk[]> {
@@ -258,7 +265,15 @@ export async function listEarlierAsks(
       draft: askRequests.draft,
     })
     .from(askRequests)
-    .where(and(eq(askRequests.projectId, projectId), isNotNull(askRequests.draft)))
+    .where(
+      and(
+        eq(askRequests.projectId, projectId),
+        isNotNull(askRequests.draft),
+        actor === null
+          ? undefined
+          : or(eq(askRequests.actor, actor), inArray(askRequests.outcome, ["kept", "edited"])),
+      ),
+    )
     .orderBy(desc(askRequests.createdAt), desc(askRequests.id))
     .limit(limit);
   return rows.map(({ target, words, outcome, draft }) => ({

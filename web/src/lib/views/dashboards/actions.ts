@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
-import { hasNoNul, NUL_PROBLEM } from "@/lib/contracts/json-text";
+import { hasNoNul, NUL_PROBLEM, reservedKeyProblem } from "@/lib/contracts/json-text";
 import type { SessionUser } from "@/lib/contracts/session";
 import { importDashboard } from "@/lib/views/dashboards/document";
 import { defaultsSchema, filtersProblem, filtersRefusal } from "@/lib/views/dashboards/filters";
@@ -324,6 +324,8 @@ function roomFor<D>(created: D | null): D {
 
 function checkedDefaults(raw: unknown): DashboardDefaults {
   const { filters, range } = record(raw);
+  const reserved = reservedKeyProblem(filters);
+  if (reserved) throw new Refusal(reserved);
   const parsed = defaultsSchema.safeParse({ filters, range });
   if (!parsed.success) throw new Refusal(filtersRefusal(parsed.error));
   return parsed.data;

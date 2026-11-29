@@ -119,33 +119,70 @@ test("the rows stop before maxResultBytes, and the result is marked truncated", 
 });
 
 test("the pg executor stops reading the cursor once the rows pass maxBytes", async () => {
-  const fetches: string[] = [];
-  const cell = "w".repeat(RQL_LIMITS.maxCellChars * 10);
+  const fetches: number[] = [];
+  const cell = "w".repeat(RQL_LIMITS.maxCellChars);
+  const rowBytes = cell.length + 5;
   const pool: RqlPool = {
     async connect() {
       return {
         query: async ({ text }: { text: string }) => {
-          if (text.startsWith("fetch")) {
-            fetches.push(text);
-            return { rows: Array.from({ length: FETCH_ROWS }, () => [cell]) };
-          }
-          return { rows: [] };
+          const fetch = /^fetch (\d+) /.exec(text);
+          if (!fetch) return { rows: [] };
+          fetches.push(Number(fetch[1]));
+          return { rows: Array.from({ length: Number(fetch[1]) }, () => [cell]) };
         },
         release: () => {},
       };
     },
   };
+  const maxHeldBytes = RQL_LIMITS.resultHoldFactor * RQL_LIMITS.maxResultBytes;
   const rows = await createPgRqlExecutor(pool).execute({
     projectId: A,
     sql: "select 1",
     params: [],
     timeoutMs: 1000,
     maxBytes: RQL_LIMITS.maxResultBytes,
+    maxRowBytes: rowBytes,
+    maxHeldBytes,
   });
-  // A cursor that never ends: the executor stops on the bytes, at the cut size of each row.
-  const rowsAtCap = Math.ceil(RQL_LIMITS.maxResultBytes / (RQL_LIMITS.maxCellChars + 5));
-  assert.ok(rows.length >= rowsAtCap && rows.length <= rowsAtCap + 1, `${rows.length} rows`);
-  assert.ok(fetches.length <= Math.ceil(rowsAtCap / FETCH_ROWS) + 1, `${fetches.length} fetches`);
+  // A cursor that never ends: the executor stops on the bytes, and never holds more than its bound.
+  assert.ok(rows.length * rowBytes > RQL_LIMITS.maxResultBytes, `${rows.length} rows`);
+  assert.ok(rows.length * rowBytes <= maxHeldBytes, `${rows.length} rows`);
+  assert.ok(
+    fetches.every((count) => count >= 1 && count <= FETCH_ROWS),
+    fetches.join(","),
+  );
+});
+
+test("the pg executor reads wide rows in batches that keep the rows held under maxHeldBytes", async () => {
+  const fetches: number[] = [];
+  const maxRowBytes = 600_000;
+  const cell = "w".repeat(maxRowBytes - 5);
+  const pool: RqlPool = {
+    async connect() {
+      return {
+        query: async ({ text }: { text: string }) => {
+          const fetch = /^fetch (\d+) /.exec(text);
+          if (!fetch) return { rows: [] };
+          fetches.push(Number(fetch[1]));
+          return { rows: Array.from({ length: Number(fetch[1]) }, () => [cell]) };
+        },
+        release: () => {},
+      };
+    },
+  };
+  const maxHeldBytes = RQL_LIMITS.resultHoldFactor * RQL_LIMITS.maxResultBytes;
+  const rows = await createPgRqlExecutor(pool).execute({
+    projectId: A,
+    sql: "select 1",
+    params: [],
+    timeoutMs: 1000,
+    maxBytes: RQL_LIMITS.maxResultBytes,
+    maxRowBytes,
+    maxHeldBytes,
+  });
+  assert.deepEqual(fetches, [3], "as many of the widest rows as the bound holds, in one batch");
+  assert.ok(rows.length * maxRowBytes <= maxHeldBytes);
 });
 
 // Major 2: the time of the compile.
@@ -379,8 +416,9 @@ test("the timeout bounds the whole read of the cursor, not each fetch", async ()
   const pool: RqlPool = {
     async connect() {
       return {
-        query: async ({ text, values }: { text: string; values?: unknown[] }) => {
-          if (text.includes("statement_timeout")) settings.push(String(values?.at(-1)));
+        query: async ({ text }: { text: string }) => {
+          const timeout = /statement_timeout = (\d+)/.exec(text);
+          if (timeout) settings.push(timeout[1]);
           if (text.startsWith("fetch")) {
             await new Promise((resolve) => setTimeout(resolve, 40));
             return { rows: Array.from({ length: FETCH_ROWS }, () => ["x"]) };
@@ -399,6 +437,8 @@ test("the timeout bounds the whole read of the cursor, not each fetch", async ()
       params: [],
       timeoutMs: 100,
       maxBytes: RQL_LIMITS.maxResultBytes,
+      maxRowBytes: 100,
+      maxHeldBytes: RQL_LIMITS.resultHoldFactor * RQL_LIMITS.maxResultBytes,
     }),
     (error: { code?: string }) => error.code === "57014",
   );

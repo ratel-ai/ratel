@@ -9,10 +9,12 @@ import { listEarlierAsks } from "./store";
 /**
  * The context of one ask, read for its project only: the names of the indexed properties, the
  * titles and RQL of the dashboard's widgets (for a new dashboard, of the other dashboards, capped),
- * and the earlier asks. No trace row and no property value is read.
+ * and the earlier asks: those of the `actor` who asks, and those a person kept. No trace row and no
+ * property value is read.
  */
 export async function loadAskContext(
   projectId: string,
+  actor: string,
   target: AskTarget,
   dashboardId: string | null,
   db: DashboardsDb & Pick<ReturnType<typeof getDb>, "execute"> = getDb(),
@@ -20,7 +22,7 @@ export async function loadAskContext(
   const [properties, dashboards, earlierAsks] = await Promise.all([
     loadStoredPropertyNames(projectId, db),
     getDashboards(projectId, undefined, db),
-    listEarlierAsks(projectId, ASK_EARLIER_ASKS, db),
+    listEarlierAsks(projectId, actor, ASK_EARLIER_ASKS, db),
   ]);
   const own = dashboardId ? dashboards.find(({ id }) => id === dashboardId) : undefined;
   const others =

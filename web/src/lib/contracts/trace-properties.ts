@@ -8,6 +8,21 @@
 /** The longest property name: the longest key ingest records (`ingest/properties/keys.ts`). */
 export const MAX_PROPERTY_NAME_CHARS = 100;
 
+/**
+ * What a property name is made of: letters, digits, `_`, `.` and `-`. Ingest records no other key
+ * (`ingest/properties/keys.ts`), so a name is never a sentence, markup or a character that is not shown.
+ */
+export const PROPERTY_NAME_PATTERN = /^[A-Za-z0-9_.-]+$/;
+
+/** The keys every JavaScript object has a meaning for: never a property name. */
+export const RESERVED_PROPERTY_NAMES: readonly string[] = ["__proto__", "constructor", "prototype"];
+
+export const RESERVED_NAME_PROBLEM = `A property name is never a reserved name (${RESERVED_PROPERTY_NAMES.join(", ")}).`;
+
+export function isReservedPropertyName(name: string): boolean {
+  return RESERVED_PROPERTY_NAMES.includes(name);
+}
+
 /** The most properties one clause of a filter names. */
 export const MAX_FILTER_PROPERTIES = 20;
 
@@ -35,6 +50,7 @@ export function columnProperty(name: string): ColumnProperty | undefined {
 
 /** Why a property name cannot be read through `properties`, or null when it can. */
 export function propertyNameProblem(name: string): string | null {
+  if (isReservedPropertyName(name)) return RESERVED_NAME_PROBLEM;
   const column = columnProperty(name);
   if (column)
     return `"${name}" is a column of every trace, not a stored property: group by the dimension "${column.dimension}".`;

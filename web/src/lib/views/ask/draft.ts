@@ -69,6 +69,7 @@ export interface DraftDeps {
   now?: () => Date;
   loadContext?: (
     projectId: string,
+    actor: string,
     target: AskTarget,
     dashboardId: string | null,
   ) => Promise<AskContext>;
@@ -95,8 +96,8 @@ export async function draftWidgets(ask: DraftAsk, deps: DraftDeps = {}): Promise
     from: new Date(now.getTime() - DEFAULT_RANGE_MS).toISOString(),
     to: now.toISOString(),
   };
-  const load = deps.loadContext ?? ((p, t, d) => loadAskContext(p, t, d, db));
-  const context = await load(ask.projectId, ask.target, ask.dashboardId);
+  const load = deps.loadContext ?? ((p, a, t, d) => loadAskContext(p, a, t, d, db));
+  const context = await load(ask.projectId, ask.actor, ask.target, ask.dashboardId);
   const request = buildAskRequest({ target: ask.target, words, range }, context);
   const reserveUsd = askReserveUsd(model.model, request);
 

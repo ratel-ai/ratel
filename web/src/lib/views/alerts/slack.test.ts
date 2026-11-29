@@ -9,6 +9,7 @@ import { changeDestination, type DestinationActionDeps } from "./destination-act
 import type { AlertNotice } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
 import { type SlackDeps, slackNotifier } from "./slack";
+import { slackMessage, slackTestMessage } from "./slack-message";
 import { parseSlackWebhook } from "./slack-url";
 import { type PostWebhook, postWebhook } from "./webhook-post";
 
@@ -97,6 +98,40 @@ test("a fire and a recovery post the rule, the numbers and the link", async () =
       `<https://ratel.test/project/${PROJECT}/alerts/rule-1|Open the alert>`,
   );
   assert.match(recovery, /^:white_check_mark: Recovered: .*\nValue 10%\./);
+});
+
+test("a name is one line of plain text in a message: no line of its own and no formatting", () => {
+  const message = slackMessage(
+    {
+      ...NOTICE,
+      ruleName: "Errors\n*Recovered* _now_ ~not~ `x`\u0000\u202E",
+      projectName: "A\r\n*B*",
+    },
+    "https://ratel.test/a",
+  ).text;
+  const lines = message.split("\n");
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0], ":rotating_light: Alert: *Errors ∗Recovered∗ ˍnowˍ ∼not∼ ˋxˋ* (A ∗B∗)");
+  assert.doesNotMatch(
+    lines[0].slice(lines[0].indexOf("*") + 1, lines[0].lastIndexOf("*")),
+    /[*_~`]/,
+  );
+  assert.equal(
+    slackTestMessage("Ops\n*Alert*", "Agent").text,
+    "Test message from Ratel: *Ops ∗Alert∗* (Agent) receives alerts here.",
+  );
+});
+
+test("a destination name is one line of text", async () => {
+  const deps = actionDeps([], () => {});
+  for (const name of ["Ops\n*Alert*", "Ops\u0000", "Ops\u202E"]) {
+    const result = await changeDestination(
+      { projectId: PROJECT, action: "add", name, url: URL_TEXT },
+      deps,
+    );
+    assert.ok(!result.ok, JSON.stringify(name));
+    assert.match(result.error, /one line of plain text/);
+  }
 });
 
 test("a non-2xx answer, a redirect, a timeout and a dead host are failures", async () => {

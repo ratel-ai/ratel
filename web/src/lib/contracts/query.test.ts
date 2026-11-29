@@ -356,6 +356,25 @@ test("a filter holds properties: of one name any value, names combine, in every 
     assert.ok(!filtered({ properties }).ok, JSON.stringify(properties).slice(0, 60));
 });
 
+test("a reserved object key is no property name: a filter that names one is refused, not dropped", () => {
+  const filtered = (filters: unknown) => parseQuery({ ...BASE, filters });
+  // As JSON gives it: `__proto__` is a key of the object itself.
+  const named = (name: string) => JSON.parse(`{"${name}":["v"]}`) as object;
+  for (const name of ["__proto__", "constructor", "prototype"]) {
+    for (const filters of [
+      { properties: named(name) },
+      { properties: { plan: ["pro"], ...named(name) } },
+      { and: [{ properties: named(name) }] },
+      { withoutProperties: [name] },
+    ]) {
+      const result = filtered(filters);
+      assert.ok(!result.ok, `${name}: ${JSON.stringify(Object.keys(filters))}`);
+      assert.match(result.error, /reserved name/);
+    }
+    assert.ok(!parseQuery({ ...BASE, dimensions: [{ property: name }] }).ok, name);
+  }
+});
+
 test("a filter names users, sessions, tasks and the properties a trace has no value of", () => {
   const filters = {
     users: ["u1"],

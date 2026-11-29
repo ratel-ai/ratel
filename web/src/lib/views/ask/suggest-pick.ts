@@ -200,7 +200,8 @@ export async function loadSuggestInput(
   const [dashboards, properties, earlierAsks, probes, picks] = await Promise.all([
     getDashboards(projectId, undefined, db),
     loadStoredPropertyNames(projectId, db),
-    listEarlierAsks(projectId, SUGGEST_ASKS, db),
+    // Every ask: the outcomes score the candidates, and no word of an ask leaves this module.
+    listEarlierAsks(projectId, null, SUGGEST_ASKS, db),
     loadDataProbes(projectId, db),
     listTemplatePicks(projectId, SUGGEST_ASKS, db),
   ]);
