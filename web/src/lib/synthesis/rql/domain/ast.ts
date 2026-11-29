@@ -129,4 +129,4 @@ export type ParsedStatement =
 
 export type ParseResult =
   | { ok: true; statements: ParsedStatement[] }
-  | { ok: false; message: string; at?: Span };
+  | { ok: false; message: string; at?: Span; timedOut?: true; unavailable?: true };

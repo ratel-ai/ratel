@@ -1,5 +1,8 @@
-import { pgsqlAstParser } from "./adapters/pgsql-ast-parser";
+import { parseWithin, pgsqlAstParser, warmParser } from "./adapters/pgsql-ast-parser";
+import type { ParsedStatement } from "./domain/ast";
 import { compileQuery, type RqlCompileOptions, type RqlCompileResult } from "./domain/compile";
+import { passesGuard } from "./domain/guard";
+import { RQL_LIMITS } from "./domain/limits";
 import { type RqlCompletionUsage, savedQueryUsage } from "./domain/usage";
 
 /**
@@ -26,14 +29,24 @@ export function compileRql(text: string, options: RqlCompileOptions): RqlCompile
   return compileQuery(text, (query) => pgsqlAstParser.parse(query), options);
 }
 
-/** The names the saved RQL texts use, alone and two together, read with the compiler's parser. */
+/**
+ * The names the saved RQL texts use, alone and two together, read with the compiler's parser. A
+ * text that the guard refuses is skipped, as a text that does not parse: no text reaches the
+ * parser without the guard. Each parse has `RQL_LIMITS.parseTimeoutMs`, and all of them together
+ * `RQL_LIMITS.usageParseMs`; the texts after that are skipped.
+ */
 export function countRqlUsage(
   texts: readonly string[],
 ): Pick<RqlCompletionUsage, "uses" | "together"> {
-  return savedQueryUsage(
-    texts.flatMap((text) => {
-      const parsed = pgsqlAstParser.parse(text);
-      return parsed.ok ? [parsed.statements] : [];
-    }),
-  );
+  warmParser();
+  const until = performance.now() + RQL_LIMITS.usageParseMs;
+  const statements: ParsedStatement[][] = [];
+  for (const text of texts) {
+    const left = until - performance.now();
+    if (left <= 0) break;
+    if (!passesGuard(text)) continue;
+    const parsed = parseWithin(text, Math.min(left, RQL_LIMITS.parseTimeoutMs));
+    if (parsed.ok) statements.push(parsed.statements);
+  }
+  return savedQueryUsage(statements);
 }

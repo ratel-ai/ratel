@@ -130,6 +130,20 @@ export function checkQuery(
   parsed: ParseResult,
   properties: RqlPropertyCheck = { indexed: [] },
 ): CheckedSelect {
+  if (!parsed.ok && parsed.timedOut) {
+    fail(
+      "syntax_error",
+      `The query does not parse: ${parsed.message}.`,
+      "Write a shorter or simpler query.",
+    );
+  }
+  if (!parsed.ok && parsed.unavailable) {
+    fail(
+      "parser_unavailable",
+      `RQL cannot read queries now: ${parsed.message}.`,
+      "Try again later. The server logs the cause.",
+    );
+  }
   if (!parsed.ok) {
     fail(
       "syntax_error",
