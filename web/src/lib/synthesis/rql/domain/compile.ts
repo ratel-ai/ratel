@@ -27,6 +27,11 @@ export interface RqlCompileOptions {
    * `"any"`: a check of the shape alone, with no project, where every name reads.
    */
   properties?: RqlPropertyCheck;
+  /**
+   * The project whose parse time the compile uses (`parseBudgetMsPerMinute`). Absent: a check
+   * with no project, which shares one budget with the other checks with no project.
+   */
+  project?: string;
 }
 
 export type RqlCompileResult =
@@ -57,12 +62,12 @@ export type RqlCompileResult =
     }
   | { ok: false; error: RqlError };
 
-/** Compiles query text with a parser: parse, check, then rewrite. Never throws on a query. */
-export function compileQuery(
+/** Compiles query text with a parser: parse, check, then rewrite. Never rejects on a query. */
+export async function compileQuery(
   text: string,
-  parse: (text: string) => ParseResult,
+  parse: (text: string) => Promise<ParseResult>,
   options: RqlCompileOptions,
-): RqlCompileResult {
+): Promise<RqlCompileResult> {
   try {
     if (text.trim() === "") {
       return {
@@ -80,7 +85,7 @@ export function compileQuery(
       options.window,
       options.console ? RQL_LIMITS.consoleMaxWindowDays : RQL_LIMITS.maxWindowDays,
     );
-    const parsed = parse(text);
+    const parsed = await parse(text);
     guardDepth(parsed);
     const select = checkQuery(parsed, options.properties);
     const limit = Math.min(select.limit ?? RQL_LIMITS.defaultLimit, RQL_LIMITS.maxLimit);

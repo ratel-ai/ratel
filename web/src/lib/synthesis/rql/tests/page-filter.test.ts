@@ -48,8 +48,8 @@ const PARTS: [string, RqlPageFilter, string, unknown[]][] = [
 
 for (const table of TABLES)
   for (const [part, filter, condition, values] of PARTS)
-    test(`page filter ${part} on ${table}`, () => {
-      const result = compileRql(`select count(*) from ${table}`, { now: NOW, filter });
+    test(`page filter ${part} on ${table}`, async () => {
+      const result = await compileRql(`select count(*) from ${table}`, { now: NOW, filter });
       assert.ok(result.ok, JSON.stringify(result));
       const applied =
         table === "traces"
@@ -62,11 +62,11 @@ for (const table of TABLES)
         assert.match(result.sql, new RegExp(`${escaped(applied)} group by`));
     });
 
-test("an empty filter, or one of blanks and zeros, adds nothing", () => {
-  const plain = compileRql("select count(*) from traces", { now: NOW });
+test("an empty filter, or one of blanks and zeros, adds nothing", async () => {
+  const plain = await compileRql("select count(*) from traces", { now: NOW });
   assert.ok(plain.ok);
   for (const filter of [{}, { models: [" "], minCostUsd: 0, minTokens: -1, and: [{}] }]) {
-    const result = compileRql("select count(*) from traces", { now: NOW, filter });
+    const result = await compileRql("select count(*) from traces", { now: NOW, filter });
     assert.ok(result.ok);
     assert.equal(result.sql, plain.sql);
   }

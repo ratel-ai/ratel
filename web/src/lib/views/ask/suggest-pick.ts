@@ -105,7 +105,10 @@ export async function loadSuggestions(
   const db = deps.db ?? getDb();
   const now = deps.now ?? Date.now;
   const cache = deps.cache ?? sharedCache;
-  const candidates = buildCandidates(await loadSuggestInput(projectId, target, db));
+  const candidates = await buildCandidates(
+    await loadSuggestInput(projectId, target, db),
+    projectId,
+  );
   const fixed: Suggestions = { prompts: fixedSuggestions(candidates), source: "fixed" };
   const engine = deps.engine === undefined ? resolveSuggestEngine() : deps.engine;
   if (!engine || candidates.length <= 1) return fixed;

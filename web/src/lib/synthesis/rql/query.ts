@@ -93,7 +93,8 @@ async function runSqlQuery(
   try {
     // A text that names no property costs no read of them.
     const named = /properties/i.test(query.text) ? await properties(projectId) : undefined;
-    const compiled = compileRql(query.text, {
+    const compiled = await compileRql(query.text, {
+      project: projectId,
       ...(named ? { properties: named } : {}),
       now: scope.until,
       // The window of the page, by known time for an alert rule, as the metric form reads it.

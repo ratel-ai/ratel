@@ -36,14 +36,14 @@ test("the editor and describe_rql_schema read one catalog: the same names and op
   assert.deepEqual(data.operators, schema.operators);
 });
 
-test("every keyword the editor offers compiles", () => {
+test("every keyword the editor offers compiles", async () => {
   const query = `select distinct service_name as s from traces where not has_error and (duration_ms between 1 and 2 or service_name in ('a') or service_name like 'a%' or service_name ilike 'a%' or session_id is null or has_error is true or has_error = false) group by s having count(*) > 0 order by s asc nulls first limit 5`;
   const second = "select service_name from traces order by service_name desc nulls last";
   const words = new Set(`${query} ${second}`.toLowerCase().split(/[^a-z]+/));
   for (const keyword of RQL_KEYWORDS)
     for (const word of keyword.split(" ")) assert.ok(words.has(word), keyword);
   for (const text of [query, second]) {
-    const result = compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW });
     assert.ok(result.ok, result.ok ? "" : result.error.message);
   }
 });
@@ -161,14 +161,14 @@ test("where an operand is expected the editor offers the columns, then the funct
   assert.equal(at("select count(*) from traces where dur|")?.from, 34);
 });
 
-test("in a select list the editor also offers *, and no operator", () => {
+test("in a select list the editor also offers *, and no operator", async () => {
   assert.deepEqual(labels("select | from traces"), ["*", "distinct", ...TRACES, ...FUNCTIONS]);
   assert.deepEqual(labels("select distinct | from traces"), ["*", ...TRACES, ...FUNCTIONS]);
   assert.deepEqual(labels("select service_name, | from traces"), ["*", ...TRACES, ...FUNCTIONS]);
   // A comma between the arguments of a function is not a select item.
   assert.deepEqual(labels("select coalesce(cost_usd, |) from traces"), [...TRACES, ...FUNCTIONS]);
   assert.deepEqual(types("select | from traces"), ["keyword", "property", "function"]);
-  assert.ok(compileRql("select * from traces", { now: NOW }).ok);
+  assert.ok((await compileRql("select * from traces", { now: NOW })).ok);
 });
 
 test("before there is a table in FROM the editor offers the columns of every table, each once, with its tables", () => {

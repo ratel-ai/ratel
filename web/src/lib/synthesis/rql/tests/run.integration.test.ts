@@ -157,14 +157,12 @@ for (const backend of BACKENDS) {
     });
 
     test("one query over the parallel cap of a project is refused with a clear error", async () => {
-      const { a, run } = await seeded(backend);
+      const { a, runTogether } = await seeded(backend);
       const gate = createRqlGate();
       const max = RQL_LIMITS.parallelQueriesPerProject;
-      const results = await Promise.all(
-        Array.from({ length: max + 1 }, () =>
-          run(a.project, "select trace_id from traces", { gate }),
-        ),
-      );
+      const results = await runTogether(a.project, "select trace_id from traces", max + 1, {
+        gate,
+      });
       const refused = results.filter((result) => !result.ok);
       assert.equal(results.filter((result) => result.ok).length, max);
       assert.equal(refused.length, 1);
@@ -290,6 +288,13 @@ interface Seeded {
   b: { project: string; trace: string };
   pool: RqlPool;
   run(project: string, query: string, deps?: Partial<RqlRunDeps>): Promise<RqlRunResult>;
+  /** Compiles `query` once, then runs it `count` times at the same time. */
+  runTogether(
+    project: string,
+    query: string,
+    count: number,
+    deps?: Partial<RqlRunDeps>,
+  ): Promise<RqlRunResult[]>;
   runRaw(project: string, sql: string, deps?: Partial<RqlRunDeps>): Promise<RqlRunResult>;
   raw(project: string, sql: string, timeoutMs?: number): Promise<unknown[][]>;
 }
@@ -311,10 +316,19 @@ async function seeded(backend: Backend): Promise<Seeded> {
     a,
     b,
     pool,
-    run(project, query, deps = {}) {
-      const compiled = compileRql(query, { now: NOW });
+    async run(project, query, deps = {}) {
+      const compiled = await compileRql(query, { now: NOW });
       assert.ok(compiled.ok, `${query}: ${JSON.stringify(compiled)}`);
       return runRql(compiled, { projectId: project }, { ...quiet, ...deps });
+    },
+    async runTogether(project, query, count, deps = {}) {
+      const compiled = await compileRql(query, { now: NOW });
+      assert.ok(compiled.ok, `${query}: ${JSON.stringify(compiled)}`);
+      return Promise.all(
+        Array.from({ length: count }, () =>
+          runRql(compiled, { projectId: project }, { ...quiet, ...deps }),
+        ),
+      );
     },
     runRaw(project, sql, deps = {}) {
       return runRql(rawCompiled(sql), { projectId: project }, { ...quiet, ...deps });

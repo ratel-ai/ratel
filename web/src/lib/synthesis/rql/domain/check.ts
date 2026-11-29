@@ -130,6 +130,15 @@ export function checkQuery(
   parsed: ParseResult,
   properties: RqlPropertyCheck = { indexed: [] },
 ): CheckedSelect {
+  if (!parsed.ok && "busy" in parsed) {
+    const seconds = Math.max(1, Math.ceil(parsed.retryAfterMs / 1_000));
+    throw new RqlCompileError({
+      code: "rql_busy",
+      message: `RQL did not read the query: ${parsed.message}.`,
+      fix: `Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
+      retryAfterMs: parsed.retryAfterMs,
+    });
+  }
   if (!parsed.ok && parsed.timedOut) {
     fail(
       "syntax_error",

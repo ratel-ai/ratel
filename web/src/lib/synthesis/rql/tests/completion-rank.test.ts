@@ -53,8 +53,8 @@ test("a column with no data in the project ranks below a column with data", () =
   );
 });
 
-test("a name used in the saved widgets and alert rules ranks above an unused one", () => {
-  const saved = countRqlUsage([
+test("a name used in the saved widgets and alert rules ranks above an unused one", async () => {
+  const saved = await countRqlUsage([
     "select sum(cost_usd) from traces",
     "select avg(cost_usd) from traces where has_error",
   ]);
@@ -68,13 +68,16 @@ test("a name used in the saved widgets and alert rules ranks above an unused one
   assert.deepEqual(order.slice(0, 2), ["*", "distinct"]);
   // Tables too.
   assert.equal(
-    ranked("select count(*) from |", usage(countRqlUsage(["select count(*) from scores"])))[0],
+    ranked(
+      "select count(*) from |",
+      usage(await countRqlUsage(["select count(*) from scores"])),
+    )[0],
     "scores",
   );
 });
 
-test("a name that saved queries use with a name already in the text ranks higher than without that name", () => {
-  const saved = countRqlUsage([
+test("a name that saved queries use with a name already in the text ranks higher than without that name", async () => {
+  const saved = await countRqlUsage([
     "select count(*) from traces where geo_country = 'it' and root_error is null",
     "select count(*) from traces where geo_country = 'fr' and root_error is null",
     "select count(*) from traces where duration_ms > 5",
@@ -91,8 +94,8 @@ test("a name that saved queries use with a name already in the text ranks higher
   assert.ok(withName.indexOf("root_error") < without.indexOf("root_error"));
 });
 
-test("data comes before use: a used column with no data ranks below one with data", () => {
-  const saved = countRqlUsage(["select sum(cost_usd) from traces"]);
+test("data comes before use: a used column with no data ranks below one with data", async () => {
+  const saved = await countRqlUsage(["select sum(cost_usd) from traces"]);
   const order = ranked(
     "select count(*) from traces where |",
     usage({ ...saved, columnsWithData: { traces: TRACES.filter((name) => name !== "cost_usd") } }),
@@ -100,19 +103,21 @@ test("data comes before use: a used column with no data ranks below one with dat
   assert.equal(order[TRACES.length - 1], "cost_usd");
 });
 
-test("inside properties[' the properties with data and the used ones go up; a detected one stays last and off", () => {
+test("inside properties[' the properties with data and the used ones go up; a detected one stays last and off", async () => {
   const data = rqlEditorData({ indexed: ["organization", "plan", "region"], detected: ["tenant"] });
   const text = "select count(*) from traces where properties['|";
   assert.deepEqual(ranked(text, NO_USAGE, data), ["organization", "plan", "region", "tenant"]);
-  const saved = countRqlUsage(["select count(*) from traces where properties['region'] = 'eu'"]);
+  const saved = await countRqlUsage([
+    "select count(*) from traces where properties['region'] = 'eu'",
+  ]);
   assert.deepEqual(
     ranked(text, usage({ ...saved, propertiesWithData: ["plan", "region"] }), data),
     ["region", "plan", "organization", "tenant"],
   );
 });
 
-test("the typed prefix still decides which items match: the score only orders them", () => {
-  const saved = countRqlUsage(["select sum(cost_usd) from traces"]);
+test("the typed prefix still decides which items match: the score only orders them", async () => {
+  const saved = await countRqlUsage(["select sum(cost_usd) from traces"]);
   const text = "select count(*) from traces where dur";
   const found = rqlCompletions(text, text.length, false);
   assert.ok(found);
@@ -123,15 +128,15 @@ test("the typed prefix still decides which items match: the score only orders th
   );
   // The word being typed is not a name of the text.
   assert.deepEqual(
-    rankRqlCompletions(text, found, usage(countRqlUsage(["select dur from traces"]))).map(
+    rankRqlCompletions(text, found, usage(await countRqlUsage(["select dur from traces"]))).map(
       (o) => o.label,
     ),
     [...TRACES, ...FUNCTIONS],
   );
 });
 
-test("the counts of saved queries: one per query that names it, the pairs, bounded, and text that does not parse is skipped", () => {
-  const counted = countRqlUsage([
+test("the counts of saved queries: one per query that names it, the pairs, bounded, and text that does not parse is skipped", async () => {
+  const counted = await countRqlUsage([
     "select sum(cost_usd), sum(cost_usd) from traces",
     "select count(*) from traces where properties['plan'] = 'pro'",
     "this is not RQL",
@@ -148,7 +153,7 @@ test("the counts of saved queries: one per query that names it, the pairs, bound
   );
   // Many names in one query: the pairs stay bounded.
   const wide = `select ${Array.from({ length: 80 }, (_, i) => `properties['p${i}']`).join(", ")} from traces`;
-  const bounded = countRqlUsage(Array.from({ length: 50 }, () => wide));
+  const bounded = await countRqlUsage(Array.from({ length: 50 }, () => wide));
   assert.ok(Object.keys(bounded.together).length <= 1_000);
   assert.ok(Object.keys(bounded.uses).length <= 33);
 });

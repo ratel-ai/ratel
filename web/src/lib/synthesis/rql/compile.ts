@@ -1,4 +1,4 @@
-import { parseWithin, pgsqlAstParser, warmParser } from "./adapters/pgsql-ast-parser";
+import { NO_PROJECT, parseWithin, pgsqlAstParser, warmParser } from "./adapters/pgsql-ast-parser";
 import type { ParsedStatement } from "./domain/ast";
 import { compileQuery, type RqlCompileOptions, type RqlCompileResult } from "./domain/compile";
 import { passesGuard } from "./domain/guard";
@@ -24,9 +24,13 @@ export type { RqlCompletionUsage } from "./domain/usage";
 export { NO_USAGE } from "./domain/usage";
 export type { RqlWindow } from "./domain/window";
 
-/** Compiles one RQL query with the `pgsql-ast-parser` adapter. */
-export function compileRql(text: string, options: RqlCompileOptions): RqlCompileResult {
-  return compileQuery(text, (query) => pgsqlAstParser.parse(query), options);
+/**
+ * Compiles one RQL query with the `pgsql-ast-parser` adapter. The parse runs in a worker, and the
+ * server's thread runs other work meanwhile. Its time counts against `options.project`.
+ */
+export function compileRql(text: string, options: RqlCompileOptions): Promise<RqlCompileResult> {
+  const project = options.project ?? NO_PROJECT;
+  return compileQuery(text, (query) => pgsqlAstParser.parse(query, project), options);
 }
 
 /**
@@ -34,12 +38,13 @@ export function compileRql(text: string, options: RqlCompileOptions): RqlCompile
  * text that the guard refuses is skipped, as a text that does not parse: no text reaches the
  * parser without the guard. Each parse has `RQL_LIMITS.parseTimeoutMs`, and all of them together
  * `RQL_LIMITS.usageParseMs` and `RQL_LIMITS.usageParseChars` characters; the texts after that are
- * skipped.
+ * skipped. The parse time counts against `project`; a parse refused as busy is skipped.
  */
-export function countRqlUsage(
+export async function countRqlUsage(
   texts: readonly string[],
-): Pick<RqlCompletionUsage, "uses" | "together"> {
-  warmParser();
+  project: string = NO_PROJECT,
+): Promise<Pick<RqlCompletionUsage, "uses" | "together">> {
+  await warmParser();
   const until = performance.now() + RQL_LIMITS.usageParseMs;
   const statements: ParsedStatement[][] = [];
   let chars = 0;
@@ -51,7 +56,7 @@ export function countRqlUsage(
     chars += text.length;
     if (chars > RQL_LIMITS.usageParseChars) break;
     if (!passesGuard(text)) continue;
-    const parsed = parseWithin(text, Math.min(left, RQL_LIMITS.parseTimeoutMs));
+    const parsed = await parseWithin(text, Math.min(left, RQL_LIMITS.parseTimeoutMs), project);
     if (parsed.ok) statements.push(parsed.statements);
   }
   return savedQueryUsage(statements);

@@ -25,6 +25,26 @@ export const RQL_LIMITS = Object.freeze({
    */
   parseTimeoutMs: 250,
   /**
+   * The parse workers of one process. The parses of all projects share them, and nothing waits on
+   * the server's thread while a worker parses.
+   */
+  parseWorkers: 2,
+  /**
+   * The most parses that wait for a worker in one process, all projects together. One more is
+   * refused (`rql_busy`). The free workers take the waiting projects in turns.
+   */
+  parseQueueMax: 64,
+  /** The most parses of one project that wait for a worker. One more is refused (`rql_busy`). */
+  parseQueuePerProject: 16,
+  /** How long a parse waits for a worker before `rql_busy`. */
+  parseQueueWaitMs: 2_000,
+  /**
+   * The parse time, in milliseconds, one project can use in one minute, in one process. Past it,
+   * each compile of the project is refused at once with no parse (`rql_busy`), and the error says
+   * when to try again.
+   */
+  parseBudgetMsPerMinute: 15_000,
+  /**
    * The most time, in milliseconds, that the parse of all the saved texts of one usage count
    * (`countRqlUsage`) takes. The texts after it are skipped.
    */

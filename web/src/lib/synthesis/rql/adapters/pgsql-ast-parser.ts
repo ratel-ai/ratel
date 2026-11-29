@@ -16,16 +16,18 @@ import {
   type UnaryOp,
 } from "../domain/ast";
 import { RQL_LIMITS } from "../domain/limits";
+import { ParseBudget } from "../domain/parse-budget";
 import type { RqlParser } from "../ports/parser";
+import { ParsePool } from "./parse-pool";
 import { ParseWorker } from "./parse-worker";
 
 /**
  * The `RqlParser` over `pgsql-ast-parser`. The library parses Postgres; this file maps its tree
  * to the parsed tree of RQL and keeps every refused construct as a `foreign` node.
  *
- * The library parses in a worker thread (`parse-worker.ts`), and a parse that passes its deadline
- * is stopped: the parse time of a text does not hold the server's thread past
- * `RQL_LIMITS.parseTimeoutMs`.
+ * The library parses in a pool of worker threads (`parse-pool.ts`, `parse-worker.ts`): the
+ * server's thread waits for no parse, a parse that passes `RQL_LIMITS.parseTimeoutMs` is stopped,
+ * and each project has its parse time per minute (`parseBudgetMsPerMinute`).
  */
 
 const JSON_OPERATORS = new Set(["->", "->>", "#>", "#>>", "?", "?|", "?&", "#-", "@>", "<@"]);
@@ -36,31 +38,66 @@ const JSON_OPERATORS = new Set(["->", "->>", "#>", "#>>", "?", "?|", "?&", "#-",
  */
 const REMEMBER_TIMED_OUT_MS = 60_000;
 
-const worker = new ParseWorker<Statement[]>({
-  module: "pgsql-ast-parser",
-  entry: "parse",
-  options: { locationTracking: true },
+/** The key of the parses of a check with no project: they share one budget. */
+export const NO_PROJECT = "";
+
+const pool = new ParsePool<Statement[]>({
+  workers: RQL_LIMITS.parseWorkers,
+  makeWorker: () =>
+    new ParseWorker<Statement[]>({
+      module: "pgsql-ast-parser",
+      entry: "parse",
+      options: { locationTracking: true },
+    }),
+  queueMax: RQL_LIMITS.parseQueueMax,
+  queuePerProject: RQL_LIMITS.parseQueuePerProject,
+  queueWaitMs: RQL_LIMITS.parseQueueWaitMs,
+  budget: new ParseBudget({
+    budgetMs: RQL_LIMITS.parseBudgetMsPerMinute,
+    windowMs: 60_000,
+    now: () => performance.now(),
+  }),
   rememberMs: REMEMBER_TIMED_OUT_MS,
 });
 
 /** The parser of the compiler: each parse has `RQL_LIMITS.parseTimeoutMs`. */
 export const pgsqlAstParser: RqlParser = {
-  parse: (text) => parseWithin(text, RQL_LIMITS.parseTimeoutMs),
+  parse: (text, project) => parseWithin(text, RQL_LIMITS.parseTimeoutMs, project),
 };
 
-/** Starts the parser's worker, so that the next deadline counts the parse alone. */
-export function warmParser(): void {
-  worker.warm();
+/** Starts the parser's workers, so that the next deadline counts the parse alone. */
+export async function warmParser(): Promise<void> {
+  await pool.warm();
 }
 
 /**
- * Parses `text` in the worker, in at most `deadlineMs`. A parse that passes it is
- * `{ ok: false, timedOut: true }`.
+ * Parses `text` in a worker of the pool, in at most `deadlineMs`, for `project`. A parse that
+ * passes it is `{ ok: false, timedOut: true }`; a project over its budget is `busy`, with no parse.
  */
-export function parseWithin(text: string, deadlineMs: number): ParseResult {
+export async function parseWithin(
+  text: string,
+  deadlineMs: number,
+  project: string,
+): Promise<ParseResult> {
   // A shorter deadline (the rest of a budget) says nothing of the text: it is not remembered.
-  const parsed = worker.parse(text, deadlineMs, deadlineMs >= RQL_LIMITS.parseTimeoutMs);
+  const parsed = await pool.parse(
+    project,
+    text,
+    deadlineMs,
+    deadlineMs >= RQL_LIMITS.parseTimeoutMs,
+  );
   if (parsed.ok) return { ok: true, statements: parsed.value.map(mapStatement) };
+  if ("busy" in parsed) {
+    return {
+      ok: false,
+      busy: true,
+      retryAfterMs: parsed.retryAfterMs,
+      message:
+        parsed.reason === "budget"
+          ? "this project used its parse time for this minute"
+          : "the parser has too many queries to read",
+    };
+  }
   if ("timedOut" in parsed) {
     return { ok: false, timedOut: true, message: `it takes more than ${deadlineMs} ms to read` };
   }

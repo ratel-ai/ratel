@@ -18,31 +18,37 @@ const OPTIONS = {
   properties: ["plan"],
   range: { from: "2026-11-17T12:00:00Z", to: NOW.toISOString() },
 };
-const reasonOf = (rql: string, chart: string) => {
-  const checked = checkCandidate({ title: "t", rql, chart }, OPTIONS);
+const reasonOf = async (rql: string, chart: string) => {
+  const checked = await checkCandidate({ title: "t", rql, chart }, OPTIONS);
   return checked.ok ? null : checked.refused.reason;
 };
 
-test("a widget is refused for a chart its columns cannot fill", () => {
+test("a widget is refused for a chart its columns cannot fill", async () => {
   assert.match(
-    reasonOf("select model, count(*) as n from events group by model", "line") ?? "",
+    (await reasonOf("select model, count(*) as n from events group by model", "line")) ?? "",
     /time column/,
   );
   assert.match(
-    reasonOf("select model, count(*) as n from events group by model", "number") ?? "",
+    (await reasonOf("select model, count(*) as n from events group by model", "number")) ?? "",
     /one row/,
   );
-  assert.match(reasonOf("select count(*) from traces", "pie") ?? "", /not one of/);
-  assert.equal(reasonOf("select count(*) from traces", "number"), null);
+  assert.match((await reasonOf("select count(*) from traces", "pie")) ?? "", /not one of/);
+  assert.equal(await reasonOf("select count(*) from traces", "number"), null);
 });
 
-test("a property that is not indexed is refused, an indexed one compiles", () => {
+test("a property that is not indexed is refused, an indexed one compiles", async () => {
   assert.equal(
-    reasonOf("select properties['plan'] as plan, count(*) as n from traces group by plan", "bar"),
+    await reasonOf(
+      "select properties['plan'] as plan, count(*) as n from traces group by plan",
+      "bar",
+    ),
     null,
   );
   assert.match(
-    reasonOf("select properties['region'] as r, count(*) as n from traces group by r", "bar") ?? "",
+    (await reasonOf(
+      "select properties['region'] as r, count(*) as n from traces group by r",
+      "bar",
+    )) ?? "",
     /region/,
   );
 });
@@ -63,7 +69,11 @@ test("the local stand-in gives widgets that all compile", async () => {
     context,
   );
   const answer = await standInAskModel().complete(request);
-  const checked = checkCandidates(parseAskAnswer(answer.text)?.widgets ?? [], "dashboard", OPTIONS);
+  const checked = await checkCandidates(
+    parseAskAnswer(answer.text)?.widgets ?? [],
+    "dashboard",
+    OPTIONS,
+  );
   assert.deepEqual(checked.refused, []);
   assert.equal(checked.widgets.length, 4);
 });
@@ -76,33 +86,33 @@ const FIX = {
   chart: "bar",
 };
 
-test("the repair round matches the refused widgets by order, not by title", () => {
-  const first = checkCandidates([GOOD, BROKEN], "dashboard", OPTIONS);
+test("the repair round matches the refused widgets by order, not by title", async () => {
+  const first = await checkCandidates([GOOD, BROKEN], "dashboard", OPTIONS);
   // The model renamed the fixed widget: it joins, and nothing stays refused.
-  const renamed = mergeRepair(first, [FIX], "dashboard", OPTIONS);
+  const renamed = await mergeRepair(first, [FIX], "dashboard", OPTIONS);
   assert.deepEqual(
     renamed.widgets.map(({ title }) => title),
     ["Traces", "Cost by model"],
   );
   assert.deepEqual(renamed.refused, []);
   // A repeat of a widget the draft has already is not added twice, and the broken one stays named.
-  const repeated = mergeRepair(first, [GOOD], "dashboard", OPTIONS);
+  const repeated = await mergeRepair(first, [GOOD], "dashboard", OPTIONS);
   assert.deepEqual(
     repeated.widgets.map(({ title }) => title),
     ["Traces"],
   );
   assert.deepEqual(repeated.refused, first.refused);
   // A widget left out keeps its first reason, once, whatever the length of its title.
-  const long = checkCandidates([{ ...BROKEN, title: "x".repeat(120) }], "dashboard", OPTIONS);
+  const long = await checkCandidates([{ ...BROKEN, title: "x".repeat(120) }], "dashboard", OPTIONS);
   for (const answer of [[], [{ ...BROKEN, rql: "" }]]) {
-    const kept = mergeRepair(long, answer, "dashboard", OPTIONS);
+    const kept = await mergeRepair(long, answer, "dashboard", OPTIONS);
     assert.equal(kept.refused.length, 1);
     assert.equal(kept.refused[0]?.reason, long.refused[0]?.reason);
   }
 });
 
-test("a draft never holds two widgets of the same RQL", () => {
-  const checked = checkCandidates([GOOD, { ...GOOD, title: "Again" }], "dashboard", OPTIONS);
+test("a draft never holds two widgets of the same RQL", async () => {
+  const checked = await checkCandidates([GOOD, { ...GOOD, title: "Again" }], "dashboard", OPTIONS);
   assert.equal(checked.widgets.length, 1);
 });
 
@@ -116,31 +126,31 @@ const RATE_ONLY = {
   rql: "select attributes['gen_ai.tool.name'] as tool, rate(status = 'error') as error_rate from events where type = 'tool_call' group by tool order by error_rate desc limit 20",
 };
 
-test("a line or a bar with two measures goes to the repair round, a table may have them", () => {
-  assert.match(reasonOf(RATE_AND_COUNT.rql, "bar") ?? "", /one number column/);
+test("a line or a bar with two measures goes to the repair round, a table may have them", async () => {
+  assert.match((await reasonOf(RATE_AND_COUNT.rql, "bar")) ?? "", /one number column/);
   assert.match(
-    reasonOf(
+    (await reasonOf(
       "select time_bucket('1 day', started_at) as day, rate(has_error) as error_rate, count(*) as traces from traces group by day order by day",
       "line",
-    ) ?? "",
+    )) ?? "",
     /one number column/,
   );
-  assert.equal(reasonOf(RATE_AND_COUNT.rql, "table"), null);
-  assert.equal(reasonOf(RATE_ONLY.rql, "bar"), null);
+  assert.equal(await reasonOf(RATE_AND_COUNT.rql, "table"), null);
+  assert.equal(await reasonOf(RATE_ONLY.rql, "bar"), null);
 });
 
-test("a rate and a count for a bar end as one measure, or as a table: never two measures on one scale", () => {
-  const first = checkCandidates([RATE_AND_COUNT], "widget", OPTIONS);
+test("a rate and a count for a bar end as one measure, or as a table: never two measures on one scale", async () => {
+  const first = await checkCandidates([RATE_AND_COUNT], "widget", OPTIONS);
   assert.deepEqual(first.widgets, []);
   assert.equal(first.refused.length, 1);
   // The repair round drops the count: the bar has one measure.
-  const fixed = mergeRepair(first, [RATE_ONLY], "widget", OPTIONS);
+  const fixed = await mergeRepair(first, [RATE_ONLY], "widget", OPTIONS);
   assert.deepEqual(
     fixed.widgets.map(({ chart, query }) => [chart, query.text]),
     [["bar", RATE_ONLY.rql]],
   );
   // The repair round keeps both: the widget becomes a table of the same RQL.
-  const kept = mergeRepair(first, [RATE_AND_COUNT], "widget", OPTIONS);
+  const kept = await mergeRepair(first, [RATE_AND_COUNT], "widget", OPTIONS);
   assert.deepEqual(
     kept.widgets.map(({ chart, query }) => [chart, query.text]),
     [["table", RATE_AND_COUNT.rql]],
@@ -178,32 +188,32 @@ test("a call of the ask model is priced at the published price of Claude Haiku 5
   assert.equal(usd(200_000, 10_000), 0.125);
 });
 
-test("a title keeps no control and no direction character, and has at most 80 characters", () => {
-  const titleOf = (title: string) => {
-    const checked = checkCandidate(
+test("a title keeps no control and no direction character, and has at most 80 characters", async () => {
+  const titleOf = async (title: string) => {
+    const checked = await checkCandidate(
       { title, rql: "select count(*) as n from traces", chart: "number" },
       OPTIONS,
     );
     return checked.ok ? checked.widget.title : null;
   };
   assert.equal(
-    titleOf("Traces\u202e per\u0000hour\n\u2066today\u200f\u2028 all\t\u001b[31m"),
+    await titleOf("Traces\u202e per\u0000hour\n\u2066today\u200f\u2028 all\t\u001b[31m"),
     "Traces per hour today all [31m",
   );
-  assert.equal(titleOf(`${"\u202e".repeat(200)}Cost`), "Cost");
-  assert.equal(titleOf("\u0000".repeat(5_000) + "x".repeat(5_000))?.length, 80);
+  assert.equal(await titleOf(`${"\u202e".repeat(200)}Cost`), "Cost");
+  assert.equal((await titleOf("\u0000".repeat(5_000) + "x".repeat(5_000)))?.length, 80);
   // A title of such characters only is no title: the widget gets its columns as the title.
-  assert.equal(titleOf("\u202e\u0007\u2069"), "n");
+  assert.equal(await titleOf("\u202e\u0007\u2069"), "n");
   // The title of a refused widget is checked the same way.
-  const refused = checkCandidate(
+  const refused = await checkCandidate(
     { title: "Bro\u202eken\r\n", rql: "select", chart: "bar" },
     OPTIONS,
   );
   assert.equal(refused.ok ? null : refused.refused.title, "Broken");
 });
 
-test("a refused widget is kept with at most the longest RQL text, a short chart name and a short reason", () => {
-  const long = checkCandidate(
+test("a refused widget is kept with at most the longest RQL text, a short chart name and a short reason", async () => {
+  const long = await checkCandidate(
     { title: "t", rql: `select ${"a".repeat(50_000)} from traces`, chart: "bar" },
     OPTIONS,
   );
@@ -212,7 +222,7 @@ test("a refused widget is kept with at most the longest RQL text, a short chart 
   assert.equal(long.refused.rql.length, RQL_LIMITS.maxTextChars);
   assert.ok(long.refused.reason.length <= ASK_MAX_REFUSED_REASON);
 
-  const chart = checkCandidate(
+  const chart = await checkCandidate(
     {
       title: "t",
       rql: "select count(*) from traces",

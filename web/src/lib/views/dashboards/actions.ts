@@ -11,8 +11,8 @@ import {
   freePosition,
   gridPositionSchema,
 } from "@/lib/views/dashboards/layout";
-import { sqlChartOfText } from "@/lib/views/dashboards/legacy-chart";
-import { parseWidget } from "@/lib/views/dashboards/parse-widget";
+import { LegacyChartsUnread, legacySqlCharts } from "@/lib/views/dashboards/legacy-chart";
+import { type ParseWidgetOptions, parseWidget } from "@/lib/views/dashboards/parse-widget";
 import type * as store from "@/lib/views/dashboards/store";
 import { isWidget } from "@/lib/views/dashboards/stored-widget";
 import { templateDashboard } from "@/lib/views/dashboards/templates";
@@ -158,7 +158,8 @@ export async function changeDashboard(
     });
     return { ok: true, dashboardId, ...(missingScorers?.length ? { missingScorers } : {}) };
   } catch (err) {
-    if (err instanceof Refusal) return { ok: false, error: err.message };
+    if (err instanceof Refusal || err instanceof LegacyChartsUnread)
+      return { ok: false, error: err.message };
     throw err;
   }
 }
@@ -191,7 +192,10 @@ async function apply(
       return { id };
     }
     case "import": {
-      const read = importDashboard(input.document, { scorers: await scorers(projectId) });
+      const read = importDashboard(input.document, {
+        scorers: await scorers(projectId),
+        ...(await legacySqlCharts(input.document, projectId, { forWrite: true })),
+      });
       if (!read.ok) throw new Refusal(read.error);
       const { widgets, missingScorers, ...rest } = read.dashboard;
       const { id } = roomFor(
@@ -230,7 +234,10 @@ async function apply(
     case "save-layout":
     case "remove-widget": {
       const id = dashboardIdOf(input);
-      const { change, widgetId } = widgetChange(input);
+      const { change, widgetId } = widgetChange(
+        input,
+        await legacySqlCharts(input.widget, projectId, { forWrite: true }),
+      );
       const outcome = await store.changeWidgets({ projectId, id, change, ...editor });
       if (outcome === "missing") throw new Refusal(MISSING);
       return { id, ...(widgetId ? { widgetId } : {}) };
@@ -243,12 +250,12 @@ async function apply(
 type WidgetsChange = (widgets: DashboardWidget[], filters: DashboardFilters) => DashboardWidget[];
 
 /** The next widget list, and the widget an add, an edit or a removal touches. */
-function widgetChange(input: Record<string, unknown>): {
-  change: WidgetsChange;
-  widgetId?: string;
-} {
+function widgetChange(
+  input: Record<string, unknown>,
+  read: ParseWidgetOptions,
+): { change: WidgetsChange; widgetId?: string } {
   if (input.action === "add-widget") {
-    const widget = checkedWidget(input.widget);
+    const widget = checkedWidget(input.widget, read);
     const missing = text(input.missingScorer).slice(0, 200);
     if (!hasNoNul(missing)) throw new Refusal(NUL_PROBLEM);
     const back = gridPositionSchema.safeParse(input.layout);
@@ -288,7 +295,7 @@ function widgetChange(input: Record<string, unknown>): {
     return index;
   };
   if (input.action === "edit-widget") {
-    const widget = checkedWidget(input.widget);
+    const widget = checkedWidget(input.widget, read);
     return {
       widgetId,
       change: (widgets, filters) => {
@@ -301,8 +308,8 @@ function widgetChange(input: Record<string, unknown>): {
   return { widgetId, change: (widgets) => compacted(widgets.toSpliced(indexIn(widgets), 1)) };
 }
 
-function checkedWidget(raw: unknown): WidgetInput {
-  const parsed = parseWidget(raw, { sqlChart: sqlChartOfText });
+function checkedWidget(raw: unknown, read: ParseWidgetOptions): WidgetInput {
+  const parsed = parseWidget(raw, read);
   if (!parsed.ok) throw new Refusal(parsed.error);
   return parsed.widget;
 }

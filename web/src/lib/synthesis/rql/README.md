@@ -8,9 +8,9 @@ has no database access. The runner (`run.ts`) runs a compiled query on the read-
 `register.ts`.
 
 ```ts
-compileRql(text, { now, window?: { from, to, by? }, filter?, console?, properties?: { indexed, detected? } | "any" }):
+compileRql(text, { now, window?: { from, to, by? }, filter?, console?, properties?: { indexed, detected? } | "any", project? }): Promise<
   | { ok: true, sql, params, limitParam, columns: { name, type }[], table, window: { from, to }, limit, oneRow }
-  | { ok: false, error: { code, message, fix, at?, property? } }
+  | { ok: false, error: { code, message, fix, at?, property?, retryAfterMs? } }>
 describeRqlSchema(properties?): RqlSchemaDescription   // for describe_rql_schema
 runRql(compiled, { projectId }, deps?):
   | { ok: true, columns: { name, type }[], rows: unknown[][], truncated: boolean }
@@ -33,8 +33,9 @@ runRql(compiled, { projectId }, deps?):
 | `domain/window.ts`, `domain/compile.ts`, `domain/errors.ts` | the window rules; parse, check and rewrite in one call; the error codes and `nearestName` (edit distance) |
 | `domain/describe.ts` | pure: the schema description (tables, columns, functions, operators, limits, rules, examples), and with the project's properties a `properties` part: the indexed names, apart the detected ones, and a note |
 | `domain/editor.ts` | pure: what the console's RQL field offers, from the same catalog: `rqlEditorData` (tables, columns, functions, `RQL_KEYWORDS`, the operators of the description) and `rqlCompletions` (tables after FROM, the columns of the table in FROM, else of every table; nothing in a string or a comment, except the project's property names inside `properties['`, a detected one marked `disabled`). The project's names are an input of `rqlEditorData(properties)`, not part of the catalog. The list opens without a key press after a space, a comma, `(` or an operator, never in a string or a comment. `rankRqlCompletions(text, found, usage)` orders each kind by the project's usage (decision `completion-ranking`): data first, then use together with the names of the text, then use; no history keeps the catalog order. `editor.test.ts` fails when it and the catalog or `describe_rql_schema` differ, and compiles every keyword; `completion-rank.test.ts` covers the score |
-| `domain/usage.ts` | pure: `RqlCompletionUsage` (columns with data by table, properties with data, the uses and pairs of saved queries), `savedQueryUsage` over parsed queries, bounded (`MAX_NAMES_PER_QUERY`, `MAX_PAIRS`). `countRqlUsage(texts)` in `compile.ts` parses the texts with the compiler's parser: a text that fails `passesGuard` is skipped, and the parse of all the texts takes at most `usageParseMs` and reads at most `usageParseChars` characters (the texts after that are skipped) |
-| `ports/parser.ts`, `adapters/pgsql-ast-parser.ts` | the `RqlParser` port and its one adapter. The library parses in a worker thread (`adapters/parse-worker.ts`), and the compiler waits at most `parseTimeoutMs` for it: a text that it does not read in that time is a `syntax_error`, the worker is stopped, and the same text is refused at once for a minute. A spare worker takes the next parse. A package that does not load gives `parser_unavailable` at once, with a process warning, and is tried again after 30 s. Server only (Node `worker_threads`); `next.config.ts` keeps the package external, so the worker loads it from `node_modules` |
+| `domain/usage.ts` | pure: `RqlCompletionUsage` (columns with data by table, properties with data, the uses and pairs of saved queries), `savedQueryUsage` over parsed queries, bounded (`MAX_NAMES_PER_QUERY`, `MAX_PAIRS`). `countRqlUsage(texts, project?)` in `compile.ts` parses the texts with the compiler's parser: a text that fails `passesGuard` is skipped, and the parse of all the texts takes at most `usageParseMs` and reads at most `usageParseChars` characters (the texts after that are skipped) |
+| `ports/parser.ts`, `adapters/pgsql-ast-parser.ts` | the `RqlParser` port (asynchronous) and its one adapter. The library parses in a pool of `parseWorkers` (2) worker threads (`adapters/parse-pool.ts`, `adapters/parse-worker.ts`). The compile awaits the parse: the server's thread runs other work while a worker parses. A text that a worker does not read in `parseTimeoutMs` is a `syntax_error` (an answer that came in time still counts when the server's thread was held past the deadline), the worker is stopped, and the same text is refused at once for a minute, for every project. A spare worker takes the next parse. A package that does not load gives `parser_unavailable` at once, with a process warning, and is tried again after 30 s. Server only (Node `worker_threads`); `next.config.ts` keeps the package external, so the worker loads it from `node_modules` |
+| `domain/parse-budget.ts`, `adapters/parse-pool.ts` | the parse time of each project. A parse waits for a free worker in the queue of its project, and the free workers take the waiting projects in turns: the project that had a worker least recently goes first. The queue holds `parseQueueMax` (64) parses, at most `parseQueuePerProject` (16) of one project, each for at most `parseQueueWaitMs` (2 s). A project has `parseBudgetMsPerMinute` (15 s) of parse time in the last minute: the time its parses spent in the parser, as the worker measures it, and the whole deadline for a parse that reached it. Over its budget, or with no place in the queue, a compile is refused at once with no parse: `rql_busy`, with `retryAfterMs` and a fix that says when to try again. The count is of one process: a deployment of several processes gives each its own budget (`tests/parse-bound.test.ts`, `tests/parse-budget.test.ts`) |
 | `query.ts` | kind `sql` of the query object: fills `metricSeams.sql` on import (`sqlQueryRunner`), with the version check, the scope window, the project's properties (read with `loadStoredPropertyNames` only when the text names `properties`), and every error as a `QueryError` with its code and fix |
 | `run.ts` | the entry point of a run: `runRql` with the defaults (the RQL pool, the process gate, the places of the pool `rqlPlaces`, the organization of the project, the timeout of `RQL_LIMITS`), the `feature.rql.run` span and the `feature.rql.query_run` event |
 | `domain/run.ts`, `domain/gate.ts` | the gate first, then limit + 1 rows, the cell and byte caps, the `truncated` mark, the values as JSON, and the run errors; the in-process cap of parallel queries per project (`createRqlGate`) and the places of the pool, per organization and in turns (`createRqlPlaces`) |
@@ -161,7 +162,7 @@ LIMIT under `maxLimit` are no cut.
 
 | Code | When |
 |---|---|
-| `rql_busy` | the project already runs its parallel maximum, or no place of the pool came free for its organization in `poolWaitMs`, or no connection opened in the connect wait of the pool |
+| `rql_busy` | the project already runs its parallel maximum, or no place of the pool came free for its organization in `poolWaitMs`, or no connection opened in the connect wait of the pool. The compile gives it too: the project used its parse time of the minute, or the parse queue had no place (`retryAfterMs`) |
 | `rql_timeout` | Postgres stopped the query (`57014`) |
 | `rql_permission_denied` | the query read or wrote outside what `ratel_rql` may (`42501`) |
 | `rql_read_only` | the query tried to write in the read-only transaction (`25006`) |
@@ -275,8 +276,10 @@ block comment otherwise than Postgres. The SQL is printed again, so this changes
 compiler refuses such a query. Line comments, and any text in a literal, are read correctly.
 
 The parse time of the library grows faster than the text for some shapes. Each text up to the
-4000 character cap has `parseTimeoutMs` (250 ms) in its worker, so the server's thread waits no
-longer, and no stored text reaches the parser without the guard and the deadline.
+4000 character cap has `parseTimeoutMs` (250 ms) in its worker. The server's thread does not wait
+for the parse, the parse time of each project is bounded per minute, and no stored text reaches
+the parser without the guard and the deadline. A dashboard's widgets parse side by side on the
+workers of the pool, and the budget of the project stops the rest.
 
 The library has no number with an exponent, with `_` between digits or with a base (`0x`, `0o`,
 `0b`): it reads the letters after the digits as a name, and a name after a select item is its
@@ -285,8 +288,8 @@ most one point: `1000`, `1.5`, `.25`.
 
 `tests/fuzz.test.ts` compiles 3,000 generated queries from a fixed seed: queries written from the
 catalog, and the same with tokens deleted, repeated, swapped and inserted and with long runs of one
-token up to the length cap. Each compile must not throw, must end within `parseTimeoutMs` and a
-margin, must refuse with a known code, a message and a fix, and must print SQL that reads only the
+token up to the length cap. Each case has a project of its own, so the cases share no parse
+budget. Each compile must not throw, must end within `parseTimeoutMs` and a margin, must refuse with a known code, a message and a fix, and must print SQL that reads only the
 `rql` views and calls only the functions of the compiler.
 
 ## Later
