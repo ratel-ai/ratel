@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/ratel-ai/ratel/compare/v0.8.0...v0.9.0) (2026-11-29)
+
+
+### Features
+
+* **web:** templates page with search, categories and pages ([#539](https://github.com/ratel-ai/ratel/issues/539)) ([d2dccd6](https://github.com/ratel-ai/ratel/commit/d2dccd62900baea3d2cfc7992fe9d2c51d514b89))
+
+
+### Bug Fixes
+
+* **web:** bound the parse time of RQL text ([#540](https://github.com/ratel-ai/ratel/issues/540)) ([edced7e](https://github.com/ratel-ai/ratel/commit/edced7e180257dcfc551622906825dbfddf4e455))
+* **web:** compile RQL without holding the server thread ([#544](https://github.com/ratel-ai/ratel/issues/544)) ([8539d17](https://github.com/ratel-ai/ratel/commit/8539d17e7fcb4cc56df2ab7d5a71ed9d03ebff12))
+* **web:** fairer RQL limits per organization and stricter input checks ([#541](https://github.com/ratel-ai/ratel/issues/541)) ([68f7509](https://github.com/ratel-ai/ratel/commit/68f75091b888b716c693d485c7830ec21c3ec366))
+
 ## [0.8.0](https://github.com/ratel-ai/ratel/compare/v0.7.0...v0.8.0) (2026-11-29)
 
 
