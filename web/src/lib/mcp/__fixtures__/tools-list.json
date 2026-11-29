@@ -4681,7 +4681,7 @@
   {
     "name": "list_dashboard_templates",
     "title": "List dashboard templates",
-    "description": "The dashboard templates: id, name, what each one shows, the data it needs, and whether this project has that data (with what is missing). import_dashboard with template makes a normal dashboard from one.",
+    "description": "The dashboard templates in the order of the console's templates page (defaults first, then by name): id, name, category, widgets, the data each needs and whether this project has it. search finds words in a name, description, tag or widget title; category keeps one category. import_dashboard with template makes a dashboard from one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4691,6 +4691,22 @@
           "type": "string",
           "minLength": 36,
           "maxLength": 36
+        },
+        "search": {
+          "description": "Words to find in the name, description, tags or widget titles, with no case. At most 100 characters.",
+          "type": "string",
+          "maxLength": 100
+        },
+        "category": {
+          "description": "Only the templates of this category.",
+          "type": "string",
+          "enum": [
+            "Operations",
+            "Cost",
+            "People",
+            "Quality",
+            "Context"
+          ]
         }
       }
     },

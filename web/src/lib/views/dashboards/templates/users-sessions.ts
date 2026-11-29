@@ -12,6 +12,8 @@ export const USERS_SESSIONS_TEMPLATE: DashboardTemplate = {
     "Active end users and sessions per day, what each user costs, and the busiest users.",
   prompt: "Show my active users and sessions per day and which users spend the most",
   needs: ["users", "sessions"],
+  category: "People",
+  tags: ["users", "sessions"],
   property: false,
   widgets: [
     rqlTemplateWidget(

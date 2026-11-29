@@ -12,6 +12,8 @@ export const QUALITY_TEMPLATE: DashboardTemplate = {
     "The results of each scorer over time, their pass rates, and the lowest-scoring traces.",
   prompt: "Show the pass rate of each scorer over time and the traces that score lowest",
   needs: ["scores"],
+  category: "Quality",
+  tags: ["scores", "scorers"],
   property: false,
   widgets: [
     formTemplateWidget("line", "scorer_average", "avg", {

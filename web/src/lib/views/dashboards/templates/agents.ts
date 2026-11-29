@@ -7,6 +7,8 @@ export const AGENTS_TEMPLATE: DashboardTemplate = {
   description: "Runs, cost and errors of each agent, and which agent hands off to which.",
   prompt: "Show the runs, cost and errors of each agent and their hand-offs",
   needs: ["agents"],
+  category: "Operations",
+  tags: ["agents"],
   property: false,
   widgets: [
     formTemplateWidget("line", "trace_count", "count", {

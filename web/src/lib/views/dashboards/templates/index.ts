@@ -14,7 +14,7 @@ import type { DashboardTemplate, TemplateWidget } from "@/lib/views/dashboards/t
 import { USERS_SESSIONS_TEMPLATE } from "@/lib/views/dashboards/templates/users-sessions";
 import { MAX_DASHBOARD_NAME, type Widget } from "@/lib/views/dashboards/types";
 
-/** The templates of the gallery, in its order. */
+/** The templates, in a fixed order. The templates page sorts them (`browse.ts`). */
 export const DASHBOARD_TEMPLATES: readonly DashboardTemplate[] = [
   TOOLS_TEMPLATE,
   COST_TEMPLATE,
