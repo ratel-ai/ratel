@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.0](https://github.com/ratel-ai/ratel/compare/v0.7.0...v0.8.0) (2026-11-29)
+
+
+### Features
+
+* **evals:** Datasets and Evals pages with score charts, runs inside each eval ([#521](https://github.com/ratel-ai/ratel/issues/521)) ([23e15a2](https://github.com/ratel-ai/ratel/commit/23e15a281ce65870454ae208e6b581e5188e2da5))
+* **evals:** datasets first-class, runs per eval, score history (RP-448, RP-449, RP-450) ([#519](https://github.com/ratel-ai/ratel/issues/519)) ([b4162ff](https://github.com/ratel-ai/ratel/commit/b4162ff88f9271ccd3a44c86977a3e682db007f9))
+* **evals:** eval definitions with datasets, suite runs and one suite table ([#509](https://github.com/ratel-ai/ratel/issues/509)) ([6ce2287](https://github.com/ratel-ai/ratel/commit/6ce228742a9193e5f0f7f4686ea6bb62c7670871))
+* **mcp:** sandbox and eval tools for Claude Code ([#491](https://github.com/ratel-ai/ratel/issues/491)) ([658a875](https://github.com/ratel-ai/ratel/commit/658a87522918582cbb6325f2c39b6eed96ce2359))
+* **sandboxes:** run pushed agent images on Ratel sandbox VMs ([#487](https://github.com/ratel-ai/ratel/issues/487)) ([61b561b](https://github.com/ratel-ai/ratel/commit/61b561b2bce2b44a95e0aad0016ecaead8f61444))
+* **web:** compare evals with a pinned baseline ([#464](https://github.com/ratel-ai/ratel/issues/464)) ([1f631e6](https://github.com/ratel-ai/ratel/commit/1f631e6c09d5572eb9ec2f605ca47e4c419c18fd))
+* **web:** run agents on Ratel sandboxes ([#462](https://github.com/ratel-ai/ratel/issues/462)) ([da135ea](https://github.com/ratel-ai/ratel/commit/da135ea1bebe664c09cf9b7636070a14e2fe067a))
+* **web:** run evals on Ratel sandboxes ([#463](https://github.com/ratel-ai/ratel/issues/463)) ([828021d](https://github.com/ratel-ai/ratel/commit/828021d6eade09a29d75999f9cef778b2beab289))
+* **web:** show inputs and outputs first on the sandbox and evals pages ([#492](https://github.com/ratel-ai/ratel/issues/492)) ([0cdbfff](https://github.com/ratel-ai/ratel/commit/0cdbfff8112ba47bb66e286da40ea1147813f9e3))
+
+
+### Bug Fixes
+
+* **evals:** adversarial review findings of the eval core stack ([#524](https://github.com/ratel-ai/ratel/issues/524)) ([5bffaaa](https://github.com/ratel-ai/ratel/commit/5bffaaafd5bf55ad2298bf66e720184ff002079c))
+* **web:** fix adversarial review findings of sandboxes and evals ([#465](https://github.com/ratel-ai/ratel/issues/465)) ([2bd1a27](https://github.com/ratel-ai/ratel/commit/2bd1a276764c005d6d34dd5582415f309fcf7074))
+
 ## [0.7.0](https://github.com/ratel-ai/ratel/compare/v0.6.0...v0.7.0) (2026-11-28)
 
 
