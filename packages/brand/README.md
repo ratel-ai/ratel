@@ -17,6 +17,23 @@ this package.
 @import "@ratel/brand/theme.css";
 ```
 
+## Light palette
+
+The console's light theme (`[data-theme="light"]` in `@ratel/design-system/styles.css`) is built
+from these colors:
+
+| Name | Value | Role in light |
+|---|---|---|
+| Sand Dune | `#dcd5bd` | Rail |
+| Sand Dune Light | `#f1e7d5` | Page |
+| Evergreen | `#023a2e` | Text, the badger mark |
+| Ratel Orange | `#f6572c` | Selection mark; a darker step of it is the filled accent and focus |
+| Teal | `#7ba0a0` | `--color-teal`, darkened to `#3e6161` for text |
+| Dust Gray | `#d2cfcf` | Base of the lines |
+
+The same block gives light values to the brand colors that do not alias to a token (`coral`,
+`green`, `indigo-300`, `teal`, `ink`) and to the `--color-ctx-*` data-viz colors.
+
 ## Fonts
 
 | Family | File | Role |

@@ -14,7 +14,8 @@ In the app's global stylesheet, after Tailwind:
 ```
 
 `styles.css` imports the brand theme, defines the semantic tokens (`bg-app`, `text-fg-muted`,
-`border-line`, `bg-accent`, ...), the z-index scale and the focus floor, and registers the
+`border-line`, `bg-accent`, ...) in dark and, under `[data-theme="light"]`, in light (DESIGN.md,
+Color), the z-index scale and the focus floor, and registers the
 components with `@source`, so Tailwind generates their classes. The app adds the package to
 `transpilePackages`.
 
@@ -32,7 +33,7 @@ The rules for using them, and for any UI in the platform, are in [`DESIGN.md`](D
 
 | Path | Contents |
 |---|---|
-| `src/styles.css` | tokens, utilities, focus styles |
+| `src/styles.css` | tokens (dark on `:root`, light on `[data-theme="light"]`), utilities, focus styles |
 | `src/ratel.css` | the brand's palette and type names (`canvas`, `cream`, `forest`, ...) on the semantic tokens, and the global classes `.eyebrow`, `.card-enter`, `.tabular` (also on `.font-mono`), `.pixel-header`, `.pixel-grid` and `.pixel-grid-fade`, `.dot-field`, the dialog entry (`.dialog-enter`, `.dialog-scrim-enter`), the onboarding exit (`.onboarding-settle`, `.onboarding-dissolve`) and the Health score's early-reading motion (`.score-beat`, `.score-wave`, `.live-dot`) |
 | `src/cn.ts` | `clsx` plus a `tailwind-merge` that knows the custom scale |
 | `src/components/*.tsx` | primitives |

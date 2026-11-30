@@ -7,7 +7,8 @@ Every UI change in the platform, in both editions, follows this document and is 
 
 - **Sentence case everywhere**, buttons and titles included.
 - **Coral is the accent** and the brand. Blue is for charts and info.
-- **Dark first.** Light mode comes later through the same semantic tokens.
+- **Dark first.** Dark is the default. Light is a second set of values for the same semantic
+  tokens, built from the brand palette (see Color, Light).
 - **Pixel and dot-matrix are the signature** (see Brand).
 
 ## Principles
@@ -112,6 +113,40 @@ and 1000 text. Grays carry a faint forest tint.
 - Status is never color alone: a dot or icon plus a word.
 - Numbers stay `text-fg`; a colored mark beside them carries the meaning.
 - Semantic names only: no raw hex, no palette utilities (`white`, `black`, `amber-*`).
+
+#### Light
+
+`[data-theme="light"]` in `styles.css` gives every token a light value. The root layout sets the
+attribute from the reader's choice (System, Light or Dark in the account menu) while the
+`lightTheme` flag is on; without the attribute the page is dark. Components do not change: they
+use the same token names.
+
+The light values come from the brand palette: Sand Dune Light `#f1e7d5` is the page, Sand Dune
+`#dcd5bd` the rail, Evergreen `#023a2e` the text, Ratel Orange `#f6572c` the selection mark, and
+Dust Gray `#d2cfcf` the base of the lines. The shades between them are OKLCH steps, so every gray
+keeps the cream and evergreen tint. Contrast is on the page / raised / rail.
+
+| Token | Light value | Contrast |
+|---|---|---|
+| `bg-rail`, `bg-app`, `bg-raised` | `#dcd5bd`, `#f1e7d5`, `#f9f1e4` | |
+| `bg-hover`, `bg-selected` | `#e6ddca`, `#ddd6c1` | |
+| `border-line`, `-strong`, `-active` | `#dbcfca`, `#c7bab0`, `#a69c8a` | |
+| `text-fg` | `#023a2e` | 10.4 / 11.4 / 8.7 |
+| `text-fg-muted` | `#1e4838` | 8.4 / 9.2 / 7.0 |
+| `text-fg-subtle` | `#405f49` | 5.8 / 6.4 / 4.8 |
+| `text-fg-faint` | `#66795f` | 3.8 / 4.2 / 3.2 (never body copy) |
+| `bg-accent`, `bg-accent-hover` | `#d93a01`, `#cd2c00` | white text 4.6:1, 5.3:1 |
+| `bg-accent-mark` | `#f6572c` | selection mark only |
+| `ring-focus` | `#db3c05` | 3.7 / 4.0 / 3.1 |
+| `text-success`, `-warning`, `-danger`, `-info` | `#006a1f`, `#844f00`, `#b51237`, `#005f99` | 5.5:1 on the page |
+| `bg-danger` | `#d63045` | white text 4.8:1 |
+| `text-brand-cream` | `#023a2e` | the badger mark in Evergreen |
+
+- Ratel Orange carries white text at 3.3:1 only, so the filled accent is a darker step of it.
+- Focus is a step darker than Ratel Orange, so the ring reaches 3:1 on every surface.
+- Chart and context-source colors have their own light steps, checked with the dataviz validator
+  against `#f1e7d5` (see Data visualization).
+- Shadows are Evergreen-tinted and lighter (`--ds-shadow-overlay`, `--ds-shadow-dialog`).
 
 ### Typography
 
@@ -347,6 +382,11 @@ A headline is a stat, a trend is a line or bars, a share is a `ShareBar`. No pie
 |---|---|---|---|---|---|---|
 | Hue | blue | aqua | violet | yellow | magenta | green |
 | Value | `#3987e5` | `#199e70` | `#9085e9` | `#c98500` | `#d55181` | `#008300` |
+| Light | `#3684e2` | `#019668` | `#8377da` | `#b87500` | `#d55181` | `#008300` |
+
+In light, each slot is the same hue darkened to 3:1 on `#f1e7d5`. The context sources (skills,
+tools, history, memory, user input) are `#ea4e23`, `#934f00`, `#886de9`, `#197cb3`, `#239452`.
+Both sets pass every check of the dataviz validator on that surface.
 
 - Slots in order, never cycled; a seventh series is "Other"; color follows the entity.
 - Sequential in blue, diverging blue to magenta; status colors are never series.
