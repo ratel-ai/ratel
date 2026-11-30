@@ -2,6 +2,7 @@ import { agentsOrganizationIds } from "@/lib/agents/gate";
 import type { DrainStep } from "@/lib/contracts/registry";
 import { getDb } from "@/lib/platform/db/client";
 import { alertsEventSource } from "./sources/alerts";
+import { scorerDefinitionsEventSource } from "./sources/scorer-definitions";
 import { scorersEventSource } from "./sources/scorers";
 import { tracesEventSource } from "./sources/traces";
 import { createDrizzleEventStore, type EventStore } from "./store";
@@ -33,9 +34,14 @@ export const defaultCollectDeps: CollectDeps = {
   now: () => new Date(),
 };
 
-/** The sources of v1: alerts, scorers and traces. */
+/** The sources of v1: alerts, scorer windows, scorer definitions and traces. */
 export function defaultEventSources(): EventSource[] {
-  return [alertsEventSource(getDb), scorersEventSource(getDb), tracesEventSource(getDb)];
+  return [
+    alertsEventSource(getDb),
+    scorersEventSource(getDb),
+    scorerDefinitionsEventSource(getDb),
+    tracesEventSource(getDb),
+  ];
 }
 
 export function eventsCollectStep(deps: CollectDeps = defaultCollectDeps): DrainStep {
@@ -58,6 +64,7 @@ export function eventsCollectStep(deps: CollectDeps = defaultCollectDeps): Drain
         const events = await source.collect(window);
         collected += events.length;
         written += await store.record(events);
+        await source.commit?.(events);
       }
       return { agentEventsCollected: collected, agentEventsWritten: written };
     },

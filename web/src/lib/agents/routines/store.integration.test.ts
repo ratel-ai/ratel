@@ -279,3 +279,23 @@ test("a routine turned on again reads only the events from then on", async () =>
   await store.update(created.id, { enabled: true }, CREATED);
   assert.deepEqual(await store.matchTriggered(new Date("2026-11-30T11:20:00Z"), allowAll), []);
 });
+
+test("the system routines are installed one time per project, only with the flag on", async () => {
+  const { SYSTEM_ROUTINES } = await import("./system/definitions");
+  const flagOn = async (ids: string[]) => ids.filter((id) => id !== OTHER_ORG);
+  assert.equal(await store.installSystem(SYSTEM_ROUTINES, flagOn, CREATED), 3);
+  assert.equal(await store.installSystem(SYSTEM_ROUTINES, flagOn, CREATED), 0);
+  const installed = (await store.list(PROJECT, "user_1")).filter((r) => r.origin === "system");
+  assert.deepEqual(installed.map((r) => r.systemKey).sort(), [
+    "event_triage",
+    "scorer_watch",
+    "trace_sweep",
+  ]);
+  const sweep = installed.find((r) => r.systemKey === "trace_sweep");
+  assert.equal(sweep?.nextRunAt?.toISOString(), "2026-11-25T12:00:00.000Z");
+  assert.equal((await store.list(OTHER_PROJECT, "user_1")).length, 0);
+  // Disabled by an admin, it stays disabled: no second install.
+  await store.update(sweep?.id ?? "", { enabled: false }, CREATED);
+  assert.equal(await store.installSystem(SYSTEM_ROUTINES, flagOn, CREATED), 0);
+  assert.equal((await store.get(sweep?.id ?? ""))?.enabled, false);
+});

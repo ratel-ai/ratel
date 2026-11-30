@@ -121,3 +121,30 @@ test("off, the Overview offers no Needs you widget and reads no card; on, it off
   );
   assert.equal(await defaultOverviewDeps.needsYou(PROJECT, apiKey), undefined);
 });
+
+test("off, the system routines install step and the triggered step enqueue nothing", async () => {
+  const { systemRoutinesInstallStep } = await import("./routines/system/install");
+  const { routinesTriggeredStep } = await import("./routines/due");
+  const allowed = (ids: string[]) =>
+    agentsOrganizationIds(
+      ids.map((id) => ({ id })),
+      { config: resolveConfig(), port: undefined },
+    );
+  const install = systemRoutinesInstallStep({
+    store: () => ({
+      installSystem: async (routines, keep) => (await keep(["org-1"])).length * routines.length,
+    }),
+    allowed,
+    now: () => new Date(),
+  });
+  assert.deepEqual(await install.run(), { agentSystemRoutinesInstalled: 0 });
+  const triggered = routinesTriggeredStep({
+    store: () => ({
+      matchTriggered: async (_now, keep) =>
+        (await keep(["org-1"])).map((id) => ({ runId: id, jobId: id, threadId: id })),
+    }),
+    allowed,
+    now: () => new Date(),
+  });
+  assert.deepEqual(await triggered.run(), { agentRoutineEventRunsEnqueued: 0 });
+});

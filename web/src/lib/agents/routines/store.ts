@@ -12,6 +12,7 @@ import {
 import { AGENT_RUN_JOB, type AgentRunPayload, threadTitle } from "@/lib/agents/threads/store";
 import { jobs } from "@/lib/jobs/schema";
 import type { getDb } from "@/lib/platform/db/client";
+import { projects } from "@/lib/platform/projects/schema";
 import { nextSlot } from "./schedule";
 import { eventRunKey, planTriggeredRuns } from "./triggers";
 import {
@@ -35,6 +36,8 @@ export type NewRoutine = RoutineFields & {
   projectId: string;
   organizationId: string;
   origin: RoutineOrigin;
+  /** A system routine's key: one of each per project. */
+  systemKey?: string;
   ownerId: string | null;
   ownerName: string | null;
   userId: string | null;
@@ -85,6 +88,16 @@ export interface RoutineStore {
     allowed: (organizationIds: string[]) => Promise<string[]>,
     limit?: number,
   ): Promise<StartedRun[]>;
+  /**
+   * Install the system routines in each project of the organizations that `allowed` keeps,
+   * where they are missing. A routine installed before (also a disabled one) stays as it is.
+   * Returns how many were installed.
+   */
+  installSystem(
+    routines: readonly { key: string; fields: RoutineFields & { budgetUsd: number } }[],
+    allowed: (organizationIds: string[]) => Promise<string[]>,
+    now: Date,
+  ): Promise<number>;
   /** The routine's runs, the newest first, with how each one went. */
   listRuns(routineId: string, limit: number): Promise<RoutineRun[]>;
   /** The run that a job is, for the `agent_run` job of a routine. */
@@ -269,6 +282,45 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
         }
         return started;
       });
+    },
+
+    async installSystem(routines, allowed, now) {
+      const keys = routines.map((routine) => routine.key);
+      const missing = await db
+        .select({ projectId: projects.id, organizationId: projects.organizationId })
+        .from(projects)
+        .where(
+          sql`(select count(*) from ${agentRoutines} where ${agentRoutines.projectId} = ${projects.id} and ${inArray(agentRoutines.systemKey, keys)}) < ${keys.length}`,
+        );
+      if (missing.length === 0) return 0;
+      const organizations = new Set(
+        await allowed([...new Set(missing.map((project) => project.organizationId))]),
+      );
+      const values = missing
+        .filter((project) => organizations.has(project.organizationId))
+        .flatMap((project) =>
+          routines.map((routine) => ({
+            ...routine.fields,
+            projectId: project.projectId,
+            organizationId: project.organizationId,
+            origin: "system",
+            systemKey: routine.key,
+            ownerId: null,
+            ownerName: null,
+            userId: null,
+            nextRunAt: firstSlot(routine.fields, now),
+            eventCursor: outboxEnd(project.projectId),
+            createdAt: now,
+            updatedAt: now,
+          })),
+        );
+      if (values.length === 0) return 0;
+      const rows = await db
+        .insert(agentRoutines)
+        .values(values)
+        .onConflictDoNothing()
+        .returning({ id: agentRoutines.id });
+      return rows.length;
     },
 
     async listRuns(routineId, limit) {
@@ -509,6 +561,7 @@ function toRoutine(row: Row): Routine {
     toolClasses: row.toolClasses as Routine["toolClasses"],
     outputChannels: row.outputChannels as Routine["outputChannels"],
     origin: row.origin as Routine["origin"],
+    systemKey: row.systemKey,
     ownerId: row.ownerId,
     ownerName: row.ownerName,
     enabled: row.enabled,

@@ -317,6 +317,8 @@ export const agentRoutines = pgTable(
     outputChannels: jsonb("output_channels").notNull().default(sql`'["needs_you"]'::jsonb`),
     // "system" | "agent" | "user"
     origin: text("origin").notNull(),
+    /** A system routine's key (`routines/system/`): one of each per project. */
+    systemKey: text("system_key"),
     /** Who owns it: the member who wrote it or accepted it; null for a system routine. */
     ownerId: text("owner_id"),
     ownerName: text("owner_name"),
@@ -329,6 +331,9 @@ export const agentRoutines = pgTable(
   },
   (t) => [
     index("agent_routines_project_idx").on(t.projectId),
+    uniqueIndex("agent_routines_project_system_key")
+      .on(t.projectId, t.systemKey)
+      .where(sql`${t.systemKey} is not null`),
     index("agent_routines_due_idx")
       .on(t.nextRunAt)
       .where(sql`${t.enabled} and ${t.kind} = 'periodic'`),
@@ -405,4 +410,23 @@ export const agentEvents = pgTable(
     index("agent_events_project_occurred_idx").on(t.projectId, t.occurredAt),
     index("agent_events_created_idx").on(t.createdAt),
   ],
+);
+
+/**
+ * The scorers the scorer watch knows (spec 6.4), per project: the scorer events source compares
+ * them with `trace_scorers` to see a scorer added, changed or removed, and updates them once the
+ * events are in the outbox.
+ */
+export const agentScorerWatch = pgTable(
+  "agent_scorer_watch",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    scorerId: uuid("scorer_id").notNull(),
+    name: text("name").notNull(),
+    /** The scorer's `updated_at` when the watch last saw it. */
+    scorerUpdatedAt: timestamp("scorer_updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.scorerId] })],
 );

@@ -42,4 +42,9 @@ export interface EventSource {
   /** The `source` of its events. */
   readonly name: string;
   collect(window: CollectWindow): Promise<AgentEventInput[]>;
+  /**
+   * For a source that compares with what it saw before: remember these events, once they are in
+   * the outbox. `collect` stays a read, so a failed write loses nothing.
+   */
+  commit?(events: readonly AgentEventInput[]): Promise<void>;
 }

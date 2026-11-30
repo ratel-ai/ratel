@@ -20,6 +20,7 @@ export function routineDto(routine: Routine) {
     toolClasses: routine.toolClasses,
     outputChannels: routine.outputChannels,
     origin: routine.origin,
+    systemKey: routine.systemKey,
     ownerName: routine.ownerName,
     enabled: routine.enabled,
     budgetUsd: routine.budgetUsd,

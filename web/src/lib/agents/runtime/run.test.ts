@@ -266,7 +266,7 @@ test("an act tool call does not run: the agent records a refusal that asks for a
   assert.match(tool?.summary ?? "", /proposal/);
 });
 
-test("a run stops with a clear message when it reaches its budget", async () => {
+test("a run stops with a clear message before a call that may pass its budget", async () => {
   const { model } = scriptedModel([
     invoke("list_traces", {}),
     invoke("list_traces", {}),
@@ -279,7 +279,9 @@ test("a run stops with a clear message when it reaches its budget", async () => 
   const summary = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
 
   assert.equal(summary.status, "stopped");
-  assert.equal(usage.length, 2);
+  // One call costs 0.01; a second may take the run to 0.02, past 0.015: it never runs.
+  assert.equal(usage.length, 1);
+  assert.ok(summary.costUsd <= 0.015);
   const last = (await store.listMessages(posted.threadId)).at(-1);
   assert.equal(last?.author, "system");
   assert.match(messageText(last ?? { parts: [] }), /budget of \$0\.01/);
