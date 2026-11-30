@@ -34,7 +34,7 @@ const catalog = buildMcpAppCatalog(
   new Set([...TOOLS, "get_agent_health"]),
 );
 
-async function call(method: string, agents = false) {
+async function call(method: string) {
   const limiter = () => createTokenBucketRateLimiter({ limitPerMinute: 600, burst: 900 });
   const handler = createMcpRouteHandler({
     authenticate: async () => ({ ok: true, auth }),
@@ -46,7 +46,6 @@ async function call(method: string, agents = false) {
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
     mcpApps: async () => true,
-    agents: async () => agents,
     appCatalog: () => catalog,
   });
   const response = await handler(
@@ -88,19 +87,6 @@ test("the tools are listed, with the widgets, and each has the view", async () =
     "attention",
     "alerts",
   ]);
-  assert.deepEqual(named("change_overview_layout")?.inputSchema.properties.widget.enum, [
-    "metrics",
-    "topology",
-    "health",
-    "attention",
-    "alerts",
-  ]);
-  // Needs you is the agents' widget: listed only for a caller with the `agents` flag on.
-  const withAgents = (await call("tools/list", true)).result.tools;
-  assert.deepEqual(
-    withAgents.find((tool) => tool.name === "get_overview")?.inputSchema.properties.widget.enum,
-    ["metrics", "topology", "health", "attention", "alerts", "needs_you"],
-  );
   const { resources } = (await call("resources/list")).result;
   assert.ok(resources.some(({ uri }) => uri === "ui://ratel/overview"));
 });

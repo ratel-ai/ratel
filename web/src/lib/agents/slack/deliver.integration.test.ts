@@ -156,6 +156,23 @@ test("nothing is posted with the flag off, without a channel or a connection", a
   assert.equal(slack.received.length, 0);
 });
 
+test("a private card is never posted, nor updated when it changes", async () => {
+  const created = await cards.recordFinding(
+    finding({ dedupeKey: "private", privateTo: "user_1" }),
+    limits,
+  );
+  assert.ok(created.outcome === "created");
+  await cards.resolve(PROJECT, created.card.id, {
+    type: "reject",
+    by: "user_1",
+    name: "Ana",
+    via: "ui",
+    at: new Date(),
+  });
+  assert.equal(slack.received.length, 0);
+  assert.equal(await slackCards.message(created.card.id), null);
+});
+
 test("a failed post gives the claim back and the card stands", async () => {
   slack.json({ ok: false, error: "not_in_channel" });
   const created = await cards.recordFinding(finding(), limits);

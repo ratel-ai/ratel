@@ -48,7 +48,6 @@ import {
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
-  ALL_WIDGETS,
   dashboardItemId,
   isDashboardItem,
   type OfferedWidgets,
@@ -58,11 +57,11 @@ import {
   type OverviewPlacement,
   type OverviewWidget,
   type OverviewWidgetId,
-  offeredWidgetsFor,
   onlyWidget,
   parseDashboardItem,
   placementTitle,
   visibleWidgets,
+  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
@@ -107,7 +106,6 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   health: ({ health }) => health && healthView(health),
   attention: ({ attention, root }) => attention && attentionView(attention, root),
   alerts: ({ alerts }) => alerts && alertsView(alerts),
-  needs_you: ({ needs_you }) => needs_you && needsYouView(needs_you),
 };
 
 export const defaultOverviewDeps: OverviewOperationDeps = {
@@ -115,9 +113,8 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   getOrganization: getOrganizationByProjectId,
   loadOverview: loadFocusedOverview,
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
-  widgets: ALL_WIDGETS,
-  offeredWidgets: async (projectId, auth) =>
-    offeredWidgetsFor({ agents: await agentsForProjectCaller(projectId, auth) }),
+  widgets: WIDGET_CATALOG,
+  offeredWidgets: async () => WIDGET_CATALOG,
   needsYou: async (projectId, auth) =>
     (await agentsForProjectCaller(projectId, auth)) ? mcpNeedsYou(projectId, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
@@ -302,12 +299,7 @@ export function overviewWriteOperations(
           .describe(
             "move needs a widget, x and y. resize needs a widget, w and h. add and remove need a widget. reset restores the default layout and needs no other parameter.",
           ),
-        // The JSON schema lists the widgets offered to this caller (Needs you only with `agents`).
-        widget: z
-          .enum(OVERVIEW_WIDGETS)
-          .optional()
-          .meta({ enum: deps.widgets.map(({ id }) => id) })
-          .describe("The widget to change."),
+        widget: z.enum(OVERVIEW_WIDGETS).optional().describe("The widget to change."),
         dashboardId: DASHBOARD_ID.optional().describe(
           "With widgetId, in place of widget: a dashboard widget. The Overview shows it as its dashboard has it now. add puts it at the bottom. list_dashboards gives the IDs.",
         ),
@@ -649,6 +641,8 @@ function pageData(data: FocusedOverviewData) {
     lastEventAt: data.lastEventAt?.toISOString() ?? null,
     hasTelemetry: data.hasTelemetry,
     traces: data.tracesSeen,
+    // The agent's cards sit above the widgets, not in the layout (plan decision overview-agent-panel).
+    ...(data.needs_you ? { needsYou: needsYouView(data.needs_you) } : {}),
   };
 }
 

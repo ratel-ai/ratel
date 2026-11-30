@@ -119,7 +119,11 @@ export function consoleNav({
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
   evalsPage?: boolean;
-  /** `agents` on for the shown organization: the Agent tab first, above Monitor (ADR-0014). */
+  /**
+   * `agents` on for the shown organization: the Agent item at the foot of the list, right before
+   * Settings (ADR-0014). The agent reaches the member on the Overview first; its page is a quiet
+   * destination, not the head of the rail.
+   */
   agentPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
@@ -400,7 +404,8 @@ export function consoleNav({
  * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
  * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
  * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
- * Catalog, the edition's setup rows and Settings close the list, unlabelled; MCP sits in the footer.
+ * Catalog, the edition's setup rows, Agent (with the `agents` flag) and Settings close the list,
+ * unlabelled; MCP sits in the footer.
  */
 function stageRailNav(
   root: string,
@@ -492,9 +497,9 @@ function stageRailNav(
     icon: "agent",
     shortcut: "k",
     keywords: ["project agent", "ask", "chat", "assistant", "threads"],
+    section: "settings",
   };
   return [
-    ...(agentPage ? [agent] : []),
     ...stage(
       "monitor",
       "Monitor",
@@ -539,6 +544,7 @@ function stageRailNav(
     { ...pick("catalog"), section: "settings" },
     ...setupRows.map((item) => ({ ...item, section: "settings" as const })),
     pick("mcp-setup"),
+    ...(agentPage ? [agent] : []),
     pick("settings"),
   ];
 }

@@ -85,6 +85,12 @@ Cloud edition keeps the Free tier's weekly budget behind the port.
 operations, and the agent operations call the agents' actions, so the two folders may import each
 other.
 
+**The agent is quiet in the rail and loud on the Overview.** With the flag on, the Agent item sits
+at the foot of the project rail, right before Settings, not at its head. The member meets the agent
+first on the Overview: the open card, then one composer. The Agent page is where a thread
+continues, so it is a destination like Settings. Both surfaces use the same composer, with no
+model or effort picker: the platform picks the model.
+
 ## Consequences
 
 - An operation that the console and MCP have is an agent tool. The risk classes come from

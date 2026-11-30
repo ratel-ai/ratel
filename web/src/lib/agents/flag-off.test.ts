@@ -7,7 +7,6 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { defaultOverviewDeps } from "@/lib/mcp/operations/overview";
 import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
-import { offeredWidgetsFor } from "@/lib/views/overview-layout/domain/layout";
 import { agentsEnabled, agentsOrganizationIds } from "./gate";
 
 /** The `agents` flag off: no Agent tab, no agent operation (ADR-0014). */
@@ -16,6 +15,7 @@ const PROJECT = "11111111-1111-4111-8111-111111111111";
 /** The thread, card and memory tools: the agent's own toolset never holds them (it has its own memory tools). */
 const THREAD_AND_CARD_OPERATIONS = [
   "send_agent_message",
+  "ask_agent_in_background",
   "list_agent_threads",
   "get_agent_thread",
   "get_agent_usage",
@@ -116,13 +116,10 @@ test("off, the routines drain step enqueues nothing", async () => {
   assert.deepEqual(asked, []);
 });
 
-test("off, the Overview offers no Needs you widget and reads no card; on, it offers it", async () => {
-  const ids = (agents: boolean) => offeredWidgetsFor({ agents }).map(({ id }) => id);
-  assert.equal(ids(false).includes("needs_you"), false);
-  assert.equal(ids(true).includes("needs_you"), true);
+test("off, the Overview reads no card; the cards are never a widget of its layout", async () => {
   const offered = await defaultOverviewDeps.offeredWidgets(PROJECT, apiKey);
   assert.equal(
-    offered.some(({ id }) => id === "needs_you"),
+    offered.some(({ id }) => (id as string) === "needs_you"),
     false,
   );
   assert.equal(await defaultOverviewDeps.needsYou(PROJECT, apiKey), undefined);

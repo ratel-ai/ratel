@@ -60,6 +60,7 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
           lastError: null,
           traceId: null,
           createdBy: input.authorId,
+          privateTo: input.privateTo ?? null,
           createdAt: at,
           lastMessageAt: at,
           heartbeatAt: null,
@@ -107,8 +108,14 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
       return { ...rest };
     },
 
-    listThreads: (projectId, limit) =>
-      list((t) => t.projectId === projectId && t.agent === "project", limit),
+    listThreads: (projectId, limit, viewer) =>
+      list(
+        (t) =>
+          t.projectId === projectId &&
+          t.agent === "project" &&
+          (t.privateTo === null || t.privateTo === viewer),
+        limit,
+      ),
 
     listUserThreads: (userId, limit) =>
       list((t) => t.userId === userId && t.agent === "user", limit),

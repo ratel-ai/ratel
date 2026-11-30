@@ -156,7 +156,7 @@ test("a message opens a thread of the caller's own agent, outside every project'
     "a new thread goes to the home project, where its run queues",
   );
   assert.equal(thread.status, "running");
-  assert.ok(!(await threads.listThreads(HOME, 50)).some((t) => t.id === thread.id));
+  assert.ok(!(await threads.listThreads(HOME, 50, "user_1")).some((t) => t.id === thread.id));
 
   const listed = await listUserAgentThreads({ status: "all" }, caller, actionDeps());
   assert.ok(listed.ok && listed.threads.some((t) => t.id === thread.id));
@@ -210,7 +210,7 @@ test("the user agent's tools reach every project of its user's organizations and
     question: "show me your traces",
   })) as { error?: string };
   assert.equal(asked.error, "no_access");
-  assert.equal((await threads.listThreads(FOREIGN, 10)).length, 0, "nothing reached it");
+  assert.equal((await threads.listThreads(FOREIGN, 10, "user_1")).length, 0, "nothing reached it");
 });
 
 test("usage names the organization the run worked on, and marks a guess before it worked on one", async () => {

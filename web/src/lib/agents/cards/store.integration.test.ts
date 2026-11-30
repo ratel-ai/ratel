@@ -80,7 +80,7 @@ test("a finding with the dedupe key of an open card updates that card", async ()
   assert.equal(second.card.summary, "Still not scored.");
   assert.equal(second.card.severity, "high");
   assert.equal(second.card.findings, 2);
-  assert.equal((await store.listCards(PROJECT, { limit: 10 })).length, 1);
+  assert.equal((await store.listCards(PROJECT, { limit: 10, viewer: "ana" })).length, 1);
 });
 
 test("a card that is applying is left as it is; a resolved one no longer dedupes", async () => {
@@ -158,7 +158,62 @@ test("links: context for and supersedes, inside the project only; a superseded c
   );
   assert.equal((await store.getCard(PROJECT, old.card.id))?.status, "superseded");
   assert.deepEqual(
-    (await store.listCards(PROJECT, { statuses: ["open"], limit: 10 })).map((c) => c.id).sort(),
+    (await store.listCards(PROJECT, { statuses: ["open"], limit: 10, viewer: "ana" }))
+      .map((c) => c.id)
+      .sort(),
     [target.card.id, context.card.id].sort(),
   );
+});
+
+test("a card's origin is the member's message or the routine run before it, the later one", async () => {
+  await client.exec(`
+    delete from agent_messages; delete from agent_routine_runs; delete from agent_routines;
+    insert into agent_routines (id, project_id, organization_id, name, instructions, kind, origin, budget_usd)
+      values ('66666666-6666-4666-8666-666666666666', '${PROJECT}', '${ORG}', 'Watch errors', 'x', 'triggered', 'member', 1);
+    insert into agent_routine_runs (routine_id, project_id, trigger, run_key, job_id, thread_id, created_at)
+      values ('66666666-6666-4666-8666-666666666666', '${PROJECT}', 'event', 'event:alert_fired:1',
+        gen_random_uuid(), '${OTHER_THREAD}', now() - interval '1 hour');
+    insert into agent_messages (thread_id, project_id, author, author_name, parts, created_at) values
+      ('${THREAD}', '${PROJECT}', 'human', 'Ada', '[{"type":"text","text":"Score refunds"}]', now() - interval '1 minute'),
+      ('${THREAD}', '${PROJECT}', 'agent', null, '[{"type":"text","text":"On it"}]', now() - interval '30 seconds');
+  `);
+  const asked = await store.recordFinding(finding(), limits);
+  const routine = await store.recordFinding(
+    finding({ projectId: OTHER_PROJECT, threadId: OTHER_THREAD, dedupeKey: "routine" }),
+    limits,
+  );
+  assert.ok(asked.outcome === "created" && routine.outcome === "created");
+  const origins = await store.origins([asked.card.id, routine.card.id]);
+  assert.deepEqual(
+    { ...origins.get(asked.card.id), at: undefined },
+    { kind: "request", text: "Score refunds", by: "Ada", at: undefined },
+  );
+  assert.deepEqual(
+    { ...origins.get(routine.card.id), at: undefined },
+    {
+      kind: "routine",
+      name: "Watch errors",
+      trigger: "event",
+      event: "alert_fired",
+      at: undefined,
+    },
+  );
+  assert.equal((await store.origins([])).size, 0);
+});
+
+test("listCards gives a viewer the shared cards and their own private ones", async () => {
+  const shared = await store.recordFinding(finding({ dedupeKey: "s" }), {
+    ...limits,
+    dailyCap: 10,
+  });
+  const own = await store.recordFinding(finding({ dedupeKey: "p", privateTo: "ana" }), {
+    ...limits,
+    dailyCap: 10,
+  });
+  assert.ok(shared.outcome === "created" && own.outcome === "created");
+  assert.equal(own.card.privateTo, "ana");
+  const ids = async (viewer: string) =>
+    (await store.listCards(PROJECT, { limit: 10, viewer })).map((c) => c.id).sort();
+  assert.deepEqual(await ids("ana"), [shared.card.id, own.card.id].sort());
+  assert.deepEqual(await ids("ben"), [shared.card.id]);
 });

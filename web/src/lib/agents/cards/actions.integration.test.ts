@@ -274,3 +274,28 @@ test("the kind decides the action; reading a card shows the member's state", asy
   );
   assert.equal(!missing.ok && missing.error, "This card does not exist.");
 });
+
+test("a private card is its member's alone: listed, read and acted on by them, missing for others", async () => {
+  const shared = await card({ title: "Shared" });
+  const mine = await card({ title: "Only Ana's", privateTo: "ana", dedupeKey: "private" });
+  assert.equal(mine.privateTo, "ana");
+  assert.equal(shared.privateTo, null, "a card is the project's by default");
+  assert.deepEqual((await listed("ana")).map((c) => c.title).sort(), ["Only Ana's", "Shared"]);
+  assert.deepEqual(
+    (await listed("ben")).map((c) => c.title),
+    ["Shared"],
+  );
+  const read = await readAgentCard({ projectId: PROJECT, cardId: mine.id }, deps("ben"));
+  assert.equal(read.ok, false);
+  const refused = await act("ben", mine.id, { action: "accept" });
+  assert.equal(refused.ok, false);
+  assert.equal(applied.length, 0);
+
+  const accepted = await act("ana", mine.id, { action: "accept" });
+  assert.ok(accepted.ok, JSON.stringify(accepted));
+  assert.equal(accepted.card.status, "resolved");
+  assert.equal(applied.length, 1, "it runs as the Project Agent");
+  const [entry] = await audit.listForCard(mine.id);
+  assert.equal(entry?.approverId, "ana");
+  assert.equal(entry?.agent, "project");
+});

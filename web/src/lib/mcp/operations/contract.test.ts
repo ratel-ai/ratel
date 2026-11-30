@@ -178,6 +178,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // The Agents page (RC-775).
   ["list_agents", false],
   ["send_agent_message", true],
+  ["ask_agent_in_background", true],
   ["list_agent_threads", false],
   ["get_agent_thread", false],
   ["send_user_agent_message", true],

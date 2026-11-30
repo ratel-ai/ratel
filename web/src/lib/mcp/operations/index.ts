@@ -48,11 +48,7 @@ import {
   scorerWriteOperations,
 } from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
-import {
-  defaultOverviewDeps,
-  overviewOperations,
-  overviewWriteOperations,
-} from "@/lib/mcp/operations/overview";
+import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
@@ -70,7 +66,6 @@ import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
-import { offeredWidgetsFor } from "@/lib/views/overview-layout/domain/layout";
 
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
@@ -105,11 +100,7 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
-    // Needs you is listed only for a caller with the `agents` flag on.
-    ...overviewOperations({
-      ...defaultOverviewDeps,
-      widgets: offeredWidgetsFor({ agents: options.agents === true }),
-    }),
+    ...overviewOperations(),
     ...catalogOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
@@ -154,10 +145,7 @@ export function assembleOperations(
     ...locationReadOperations(),
     ...propertyReadOperations(),
     ...writeOperations(),
-    ...overviewWriteOperations({
-      ...defaultOverviewDeps,
-      widgets: offeredWidgetsFor({ agents: options.agents === true }),
-    }),
+    ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
