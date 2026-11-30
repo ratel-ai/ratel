@@ -92,8 +92,7 @@
             "topology",
             "health",
             "attention",
-            "alerts",
-            "needs_you"
+            "alerts"
           ],
           "description": "The widget to read. Without it, the result is the whole Overview.",
           "type": "string"
@@ -3799,6 +3798,41 @@
     }
   },
   {
+    "name": "ask_agent_in_background",
+    "title": "Ask the project agent in the background",
+    "description": "Ask the project's agent a question in the background. It opens a thread that only you see, and the run ends with one card for you only: a notification with the answer, or a proposal when the answer is a change. Then call list_agent_cards or get_agent_thread with the threadId to read the result.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "The question."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Ask the project agent in the background",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "list_agent_threads",
     "title": "List the project agent's threads",
     "description": "The project agent's threads, open (it works on them) and closed, the newest message first: title, state, last message time. Call get_agent_thread for one thread's messages.",
@@ -6674,8 +6708,7 @@
             "topology",
             "health",
             "attention",
-            "alerts",
-            "needs_you"
+            "alerts"
           ]
         },
         "dashboardId": {
