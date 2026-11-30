@@ -35,7 +35,7 @@ function Card({ children, size = "default" }: { children: ReactNode; size?: "def
   return (
     <div
       className={cn(
-        "card-enter w-full rounded-2xl border border-forest-300/70 bg-forest-600/30 p-6 shadow-[0_24px_70px_-30px_rgba(0,0,0,0.85)] backdrop-blur-2xl sm:p-8",
+        "card-enter w-full rounded-2xl border border-forest-300/70 bg-forest-600/30 p-6 shadow-[0_24px_70px_-30px_color-mix(in_srgb,var(--ds-shadow-ink,black)_85%,transparent)] backdrop-blur-2xl sm:p-8",
         size === "default" && "mx-auto max-w-lg",
       )}
     >

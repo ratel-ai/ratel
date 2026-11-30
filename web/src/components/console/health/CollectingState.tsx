@@ -177,7 +177,7 @@ function NoTelemetry({
           className="absolute inset-x-6 bottom-2 h-8 rounded-[50%] bg-accent-mark/[0.06] blur-2xl"
           aria-hidden
         />
-        <SearchingBadger className="relative h-full w-full object-contain text-cream-dim drop-shadow-[0_14px_28px_rgba(0,0,0,0.65)]" />
+        <SearchingBadger className="relative h-full w-full object-contain text-cream-dim drop-shadow-[0_14px_28px_color-mix(in_srgb,var(--ds-shadow-ink,black)_65%,transparent)]" />
       </div>
       <div className="mt-4 font-mono text-[10px] uppercase tracking-[0.12em] text-accent-mark">
         No turns yet

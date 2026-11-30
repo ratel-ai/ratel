@@ -196,7 +196,7 @@ function MoreTools({
               listRef.current?.querySelector<HTMLButtonElement>("button") ??
               true
             }
-            className="w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-forest-300 bg-base-deep/97 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.9)] outline-none backdrop-blur-xl transition-[opacity,transform] duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
+            className="w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-forest-300 bg-base-deep/97 shadow-[0_24px_70px_-20px_color-mix(in_srgb,var(--ds-shadow-ink,black)_90%,transparent)] outline-none backdrop-blur-xl transition-[opacity,transform] duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
           >
             {searchable && (
               <div className="border-b border-forest-300/70 p-1.5">

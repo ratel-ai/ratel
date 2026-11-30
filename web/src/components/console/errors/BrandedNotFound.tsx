@@ -34,7 +34,7 @@ export function BrandedNotFound({
         className="absolute left-[12%] top-1/2 h-px w-[76%] -rotate-3 bg-gradient-to-r from-transparent via-accent-mark/55 to-transparent shadow-[0_0_24px_var(--color-accent-mark)]"
       />
 
-      <div className="card-enter relative grid w-full max-w-4xl overflow-hidden rounded-2xl border border-forest-300 bg-base-deep/90 shadow-[0_32px_100px_-40px_rgba(0,0,0,0.95)] backdrop-blur-sm md:grid-cols-[1.05fr_0.95fr]">
+      <div className="card-enter relative grid w-full max-w-4xl overflow-hidden rounded-2xl border border-forest-300 bg-base-deep/90 shadow-[0_32px_100px_-40px_color-mix(in_srgb,var(--ds-shadow-ink,black)_95%,transparent)] backdrop-blur-sm md:grid-cols-[1.05fr_0.95fr]">
         <div className="relative flex min-h-64 items-end justify-center overflow-hidden border-b border-forest-300 bg-forest-600/45 px-8 pt-10 md:min-h-[28rem] md:border-r md:border-b-0">
           <span
             aria-hidden
@@ -46,7 +46,7 @@ export function BrandedNotFound({
             aria-hidden
             className="absolute bottom-10 left-1/2 h-24 w-64 -translate-x-1/2 rounded-[50%] bg-accent-mark/[0.07] blur-3xl"
           />
-          <SearchingBadger className="relative z-10 h-auto w-full max-w-[21rem] text-cream-dim drop-shadow-[0_16px_38px_rgba(0,0,0,0.75)]" />
+          <SearchingBadger className="relative z-10 h-auto w-full max-w-[21rem] text-cream-dim drop-shadow-[0_16px_38px_color-mix(in_srgb,var(--ds-shadow-ink,black)_75%,transparent)]" />
         </div>
 
         <div className="flex flex-col justify-center px-7 py-10 sm:px-10 md:py-12">

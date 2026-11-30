@@ -66,7 +66,7 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
           backgroundSize: "auto, 28px 28px, 28px 28px",
         }}
       />
-      <div className="card-enter relative flex w-full max-w-xl flex-col items-center overflow-hidden rounded-2xl border border-forest-300 bg-base-deep/92 px-7 py-10 shadow-[0_32px_100px_-40px_rgba(0,0,0,0.95)] sm:px-12">
+      <div className="card-enter relative flex w-full max-w-xl flex-col items-center overflow-hidden rounded-2xl border border-forest-300 bg-base-deep/92 px-7 py-10 shadow-[0_32px_100px_-40px_color-mix(in_srgb,var(--ds-shadow-ink,black)_95%,transparent)] sm:px-12">
         <div className="relative flex h-24 w-64 items-end justify-center text-cream-dim">
           <div
             aria-hidden
@@ -75,7 +75,7 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
           <HoneybadgerImage
             src="/badgers/tangled.png"
             alt="Tangled honey badger"
-            className="relative z-10 max-h-24 w-auto drop-shadow-[0_10px_24px_rgba(0,0,0,0.7)]"
+            className="relative z-10 max-h-24 w-auto drop-shadow-[0_10px_24px_color-mix(in_srgb,var(--ds-shadow-ink,black)_70%,transparent)]"
             fallback={
               <BadgerMark
                 className="relative z-10 h-auto w-48"

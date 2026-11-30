@@ -63,7 +63,7 @@ export function ToolFlowCard({
       tabIndex={pinned ? -1 : undefined}
       onKeyDown={pinned ? onKeyDown : undefined}
       onPointerDown={(event) => event.stopPropagation()}
-      className={`absolute z-10 w-max max-w-60 rounded-md border bg-forest-600 px-2.5 py-1.5 text-xs text-cream shadow-[0_12px_30px_-12px_rgba(0,0,0,0.8)] outline-none ${
+      className={`absolute z-10 w-max max-w-60 rounded-md border bg-forest-600 px-2.5 py-1.5 text-xs text-cream shadow-[0_12px_30px_-12px_color-mix(in_srgb,var(--ds-shadow-ink,black)_80%,transparent)] outline-none ${
         pinned ? "pointer-events-auto border-cream-dim/40" : "pointer-events-none border-forest-300"
       }`}
       style={style}
