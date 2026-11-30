@@ -82,6 +82,17 @@ export function resolveScope(
     return { projectId: "", organizationId: authOrganizationId(auth) };
   }
 
+  if (auth.kind === "project-agent") {
+    // The project's agent acts as the project's service identity (ADR-0014): its own project only.
+    if (operation.scope === "organization") {
+      throw forbidden("The project agent cannot use organization-wide operations.");
+    }
+    if (requested && requested !== auth.projectId) {
+      throw forbidden("The project agent acts on its own project only. Omit projectId.");
+    }
+    return { projectId: auth.projectId, organizationId: authOrganizationId(auth) };
+  }
+
   if (auth.kind === "api-key") {
     if (requested && requested !== auth.projectId) {
       throw forbidden(

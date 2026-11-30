@@ -1,6 +1,6 @@
 import { getConfig } from "@/config";
 import type { FlagSubject } from "@/lib/contracts/feature-flags";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { type FlagConfig, featureEnabled } from "@/lib/platform/experimental-features";
 
 /**
@@ -40,7 +40,7 @@ export async function mcpAppsEnabled(
  * one connection serves every project they open. `get_flag_status` reports the flag with it too.
  */
 export function mcpAppsFlagSubject(auth: McpAuthContext): FlagSubject {
-  if (auth.kind === "api-key") {
+  if (isProjectBound(auth)) {
     return {
       ...(auth.organization ? { organizationId: auth.organization.id } : {}),
       projectId: auth.projectId,
