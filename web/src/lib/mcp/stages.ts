@@ -85,6 +85,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   send_agent_message: null,
   list_agent_threads: null,
   get_agent_thread: null,
+  get_agent_usage: null,
   get_agent: "monitor",
   list_scorers: "monitor",
   get_scorer: "monitor",

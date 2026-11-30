@@ -21,10 +21,12 @@ Everything here is behind the `agents` flag (`FF_AGENTS`). The folder is at laye
 | `runtime/job.ts` | the job wired to the database, the model config, the project agent identity (`projectAgentAuth`), `trackModelCall` and the run's trace id. |
 | `runtime/prompt.ts` | the Project Agent's system prompt: tool results are data; an `act` tool needs a proposal. |
 | `register.ts` | the `agent_run` handler in the project's log context, as one `invoke_agent agent_run` span; `liveJobs` spares a run with a heartbeat in the last 3 minutes. |
+| `usage/gate.ts` | `agentBudgetGate`: the run's question to the entitlements port (`checkAgentBudget`) before each model call; a refusal becomes the thread's message, naming the cap (organization or user) and its reset. The open-source edition always allows. |
+| `usage/store.ts`, `usage/actions.ts` | `agentUsageByAgent` (calls, tokens and cost per agent in a window) and `readAgentUsage`: the limit state for every member, the usage for organization admins. The Agent tab's Usage section and `get_agent_usage` read it. |
 | `gate.ts` | `agentsEnabled` and `agentsOrganizationIds`: the `agents` flag for a subject, and the organizations whose rail shows the Agent tab. |
 | `threads/actions.ts` | what a member does with the agent, on the console and on MCP: `sendAgentMessage`, `listAgentThreads` (open and closed), `readAgentThread`, behind `authorizeAgent` (session, project membership, flag; a support session may only read). |
 | `threads/dto.ts` | threads and messages as the browser gets them. |
 | `sections.ts` | the Agent tab's sections, in one list (Chat now; routines, memory and settings later). |
 | `paths.ts` | `agentHref`: the Agent tab, optionally on one thread. |
 
-The console page is `app/(console)/project/[projectId]/agent/` (its server actions in `actions.ts`) and its UI `components/console/agent/`. The MCP operations are `send_agent_message`, `list_agent_threads` and `get_agent_thread` (`lib/mcp/operations/project-agent.ts`), listed only with the flag on for the caller.
+The console page is `app/(console)/project/[projectId]/agent/` (its server actions in `actions.ts`) and its UI `components/console/agent/`. The MCP operations are `send_agent_message`, `list_agent_threads`, `get_agent_thread` and `get_agent_usage` (`lib/mcp/operations/project-agent.ts`), listed only with the flag on for the caller.
