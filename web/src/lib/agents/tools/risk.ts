@@ -2,8 +2,8 @@ import type { McpOperation } from "@/lib/mcp/registry";
 
 /**
  * The risk class of an agent tool (ADR-0014). `read` runs in scope. `act` changes state and runs
- * only with consent. `propose` is the class of the tools that make a card with an operation call;
- * they change nothing and arrive with the cards.
+ * only with consent. `propose` is the class of the card tools (`tools/cards.ts`): they make a card,
+ * which may hold an operation call, and change nothing else.
  */
 export type RiskClass = "read" | "propose" | "act";
 

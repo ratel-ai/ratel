@@ -589,6 +589,13 @@
       "when": 1796017270955,
       "tag": "0083_agent_message_author_name",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796018924352,
+      "tag": "0084_agent_cards",
+      "breakpoints": true
     }
   ]
 }

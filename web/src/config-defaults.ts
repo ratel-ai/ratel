@@ -69,6 +69,8 @@ export const CONFIG_DEFAULTS = {
   agents: {
     runBudgetUsd: 0.5,
     runMaxSteps: 16,
+    cardDailyCap: 20,
+    cardMinSeverity: "low",
   },
   evalGate: {
     mockModel: false,
