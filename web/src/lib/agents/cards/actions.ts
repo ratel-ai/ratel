@@ -1,4 +1,5 @@
 import type { AuditStore } from "@/lib/agents/audit/store";
+import type { CardSignal } from "@/lib/agents/memory/domain";
 import {
   type AgentAccessDeps,
   type AgentSubject,
@@ -28,7 +29,7 @@ import type { Card, CardLinkRow } from "./types";
  * Accept moves the card to `applying` in one transaction (the first resolution wins), runs the
  * card's operation as the Project Agent, ends in `resolved` or `failed`, writes an audit entry with
  * the approver and the surface, and says how it went in the card's thread. Ack, skip and defer
- * change only the member's own list.
+ * change only the member's own list. A reject, an accept and a skip become memory (`learn`).
  */
 
 export const MAX_FEEDBACK_LENGTH = 2_000;
@@ -42,6 +43,8 @@ export interface CardActionDeps extends AgentAccessDeps {
   applyOperation(card: Card): Promise<ApplyResult>;
   /** Write a line in the card's thread. */
   postToThread(card: Card, text: string): Promise<void>;
+  /** Keep what the member's answer teaches (spec 7): reject, accept and skip become memory. */
+  learn?(signal: CardSignal): Promise<void>;
   surface: CardSurface;
   now(): Date;
 }
@@ -108,6 +111,13 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
         ...(feedback ? { feedback } : {}),
       });
       if (!rejected.ok) return refusal(rejected);
+      await deps.learn?.({
+        card: rejected.card,
+        signal: "reject",
+        actor: { id: subject.actor, name: subject.name },
+        ...(feedback ? { feedback } : {}),
+        now: actor.at,
+      });
       await deps.postToThread(
         rejected.card,
         feedback
@@ -137,6 +147,12 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
       await deps.store.setUserState(cardId, subject.actor, {
         status: "skipped",
         deferredUntil: null,
+      });
+      await deps.learn?.({
+        card,
+        signal: "skip",
+        actor: { id: subject.actor, name: subject.name },
+        now: actor.at,
       });
       return cardView(subject, cardId, deps);
     }
@@ -234,6 +250,14 @@ async function accept(
     outcome: applied.ok ? "ok" : "failed",
     ...(applied.ok ? {} : { error: applied.message }),
   });
+  if (applied.ok) {
+    await deps.learn?.({
+      card: finished,
+      signal: "accept",
+      actor: { id: subject.actor, name: subject.name },
+      now: actor.at,
+    });
+  }
   await deps.postToThread(
     finished,
     applied.ok

@@ -1,14 +1,19 @@
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import { learnFromCard } from "@/lib/agents/memory/feedback";
+import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { projectAgentAuth } from "@/lib/agents/runtime/job";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { getDb } from "@/lib/platform/db/client";
+import { getLogger } from "@/lib/platform/logger";
 import type { ApplyResult, CardActionDeps } from "./actions";
 import type { CardSurface } from "./domain";
 import { createDrizzleCardStore } from "./store";
 import type { Card } from "./types";
+
+const logger = getLogger("agents/cards");
 
 /**
  * The card actions wired to the database and to the Project Agent's identity: the console's
@@ -17,10 +22,12 @@ import type { Card } from "./types";
 export function cardActionDeps(access: AgentAccessDeps, surface: CardSurface): CardActionDeps {
   const db = getDb();
   const threads = createDrizzleThreadStore(db);
+  const audit = createDrizzleAuditStore(db);
+  const memory = createDrizzleMemoryStore(db);
   return {
     ...access,
     store: createDrizzleCardStore(db),
-    audit: createDrizzleAuditStore(db),
+    audit,
     applyOperation: applyAsProjectAgent,
     postToThread: async (card, text) => {
       await threads.appendMessage({
@@ -30,6 +37,17 @@ export function cardActionDeps(access: AgentAccessDeps, surface: CardSurface): C
         parts: [{ type: "text", text }],
         runJobId: null,
       });
+    },
+    // The card's answer stands when its memory fails; the log says so.
+    learn: async (signal) => {
+      try {
+        await learnFromCard(signal, { store: memory, audit, surface });
+      } catch (error) {
+        logger.error(
+          { err: error, project_id: signal.card.projectId, card_id: signal.card.id },
+          "agent_memory_learn_failed",
+        );
+      }
     },
     surface,
     now: () => new Date(),

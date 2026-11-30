@@ -1,6 +1,7 @@
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
+import { agentMemoryOperations } from "@/lib/mcp/operations/agent-memory";
 import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
 import { agentsOperations } from "@/lib/mcp/operations/agents";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
@@ -120,7 +121,9 @@ export function assembleOperations(
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
-    ...(options.agents ? [...projectAgentOperations(), ...agentCardOperations()] : []),
+    ...(options.agents
+      ? [...projectAgentOperations(), ...agentCardOperations(), ...agentMemoryOperations()]
+      : []),
     ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),

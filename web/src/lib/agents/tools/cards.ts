@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { CardSeverity } from "@/lib/agents/cards/domain";
 import type { CardStore, FindingInput, FindingResult } from "@/lib/agents/cards/store";
 import { evidenceSchema, severitySchema, visualSchema } from "@/lib/agents/cards/types";
+import { findingKeyOf } from "@/lib/agents/memory/domain";
+import type { MemoryStore } from "@/lib/agents/memory/store";
 import type { AgentThread } from "@/lib/agents/threads/types";
 import type { McpOperation } from "@/lib/mcp/registry";
 import type { AgentToolset } from "./toolset";
@@ -15,7 +17,9 @@ import type { AgentToolset } from "./toolset";
  * A proposal names an operation of the run's own toolset, so an operation that the flags or the
  * identity leave out is unknown here too. Its params are checked against the operation's schema
  * now, so an accepted card does not fail on its params; secret params are never stored. A run
- * that requires it (the trace sweep) refuses a proposal without a visual.
+ * that requires it (the trace sweep) refuses a proposal without a visual. A finding that the team
+ * rejected (a live project memory item with its key, spec 7) is refused with the item's id, so the
+ * agent does not propose it again and cites the item.
  */
 
 export const PROPOSE_TOOL_ID = "propose_action";
@@ -32,6 +36,8 @@ export type CardToolsContext = {
    * message, so the model adds trace ids or a widget definition and tries again in the run.
    */
   requireVisual?: boolean;
+  /** The memory of the team's rejects; absent, no finding is refused for its feedback. */
+  memory?: Pick<MemoryStore, "rejectedFinding">;
 };
 
 export type CardToolRefusal = {
@@ -42,9 +48,12 @@ export type CardToolRefusal = {
     | "invalid_params"
     | "missing_visual"
     | "below_min_severity"
-    | "daily_cap";
+    | "daily_cap"
+    | "rejected_before";
   message: string;
   issues?: string[];
+  /** The memory item that holds the team's reject, for `rejected_before`. */
+  memoryId?: string;
 };
 
 export type CardToolResult =
@@ -175,6 +184,20 @@ async function record(
 ): Promise<CardToolResult> {
   const now = context.now?.() ?? new Date();
   const { thread } = context;
+  const rejected = await context.memory?.rejectedFinding(
+    thread.projectId,
+    findingKeyOf({ dedupeKey: finding.dedupeKey ?? null, title: finding.title }),
+    now,
+  );
+  if (rejected) {
+    return {
+      ...refusal(
+        "rejected_before",
+        `The team rejected this finding before [memory:${rejected.id}]: ${rejected.content} No card was made. Do not propose it again; tell the member and cite [memory:${rejected.id}].`,
+      ),
+      memoryId: rejected.id,
+    };
+  }
   const result = await context.store.recordFinding(
     {
       ...finding,

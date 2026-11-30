@@ -13,7 +13,7 @@ import { agentsEnabled, agentsOrganizationIds } from "./gate";
 /** The `agents` flag off: no Agent tab, no agent operation (ADR-0014). */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
-/** The thread and card tools: the agent's own toolset never holds them. */
+/** The thread, card and memory tools: the agent's own toolset never holds them (it has its own memory tools). */
 const THREAD_AND_CARD_OPERATIONS = [
   "send_agent_message",
   "list_agent_threads",
@@ -23,6 +23,10 @@ const THREAD_AND_CARD_OPERATIONS = [
   "get_agent_card",
   "resolve_agent_card",
   "change_agent_card_settings",
+  "list_agent_memory",
+  "save_agent_memory",
+  "change_agent_memory",
+  "delete_agent_memory",
 ];
 /** The routine tools: the agent's own toolset holds them, to read routines and propose one. */
 const ROUTINE_OPERATIONS = [

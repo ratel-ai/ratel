@@ -631,6 +631,13 @@
       "when": 1796023932709,
       "tag": "0089_agent_system_routines",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796026181031,
+      "tag": "0090_agent_memory",
+      "breakpoints": true
     }
   ]
 }
