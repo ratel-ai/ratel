@@ -20,7 +20,7 @@ export type AuditEntryInput = {
   approverId: string;
   approverName: string | null;
   surface: AuditSurface;
-  consent: "proposal" | "command" | "member";
+  consent: "proposal" | "command" | "member" | "agent";
   cardId?: string;
   threadId?: string;
   messageId?: string;

@@ -2,6 +2,8 @@ import { getConfig } from "@/config";
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelConfig } from "@/lib/agents/config";
+import { recallMemory } from "@/lib/agents/memory/recall";
+import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
@@ -12,6 +14,7 @@ import {
   type ThreadStore,
 } from "@/lib/agents/threads/store";
 import { withCardTools } from "@/lib/agents/tools/cards";
+import { withMemoryTools } from "@/lib/agents/tools/memory";
 import { withRoutineTools } from "@/lib/agents/tools/routines";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { agentBudgetGate } from "@/lib/agents/usage/gate";
@@ -31,7 +34,8 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
  * calls are children of one `invoke_agent agent_run` span in Ratel's own project.
  *
  * A routine's run (`routineRunId` in the payload) spends the routine's budget and has its tool
- * classes: without `propose`, it makes no card. A system routine's run triages first.
+ * classes: without `propose`, it makes no card. A system routine's run triages first. Each run
+ * gets the relevant memory items in its prompt, and the memory tools.
  */
 
 export const NO_MODEL_TEXT =
@@ -50,25 +54,35 @@ export async function agentRunJob(
     model: aiSdkAgentModel(config),
     toolset: async (thread) => {
       const db = getDb();
-      const base = withRoutineTools(
+      const audit = createDrizzleAuditStore(db);
+      const memory = createDrizzleMemoryStore(db);
+      const withRoutines = withRoutineTools(
         await buildAgentToolset({ auth: await projectAgentAuth(thread.projectId) }),
         {
           thread,
           threads: store,
           routines: {
             store: createDrizzleRoutineStore(db),
-            audit: createDrizzleAuditStore(db),
+            audit,
             defaultBudgetUsd: settings.runBudgetUsd,
             now: () => new Date(),
           },
         },
       );
+      const base = withMemoryTools(withRoutines, {
+        thread,
+        threads: store,
+        store: memory,
+        audit,
+        now: () => new Date(),
+      });
       if (routine && !routine.toolClasses.includes("propose")) return base;
       return withCardTools(base, {
         thread,
         store: createDrizzleCardStore(db),
         limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
         requireVisual: proposalsNeedVisual(routine),
+        memory,
       });
     },
     models: { cheap: config.cheapModel, strong: config.strongModel },
@@ -96,6 +110,14 @@ export async function agentRunJob(
     // The edition's caps, before each model call; the open-source edition always allows.
     beforeModelCall: agentBudgetGate(),
     // A system routine triages first: the cheap model, or no model when all is well.
+    // The relevant memory of the project and of the member the run talks to (spec 7).
+    recall: ({ thread, userId, query }) =>
+      recallMemory(createDrizzleMemoryStore(getDb()), {
+        projectId: thread.projectId,
+        userId,
+        query,
+        now: new Date(),
+      }),
     ...(routine?.systemKey ? { triage: () => systemTriage(routine, getDb(), new Date()) } : {}),
   };
   return runAgentTurn(job, deps);

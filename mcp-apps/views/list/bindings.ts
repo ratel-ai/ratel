@@ -54,6 +54,10 @@ export const ROUTINE_RUN_LABELS = {
   failed: "Failed",
   stopped: "Stopped",
 };
+/** A memory item's scope and source, as the Memory section says them. */
+export const MEMORY_SCOPE_TONES = { project: "accent", user: "neutral" } as const;
+export const MEMORY_SCOPE_LABELS = { project: "Project", user: "Only you" };
+export const MEMORY_SOURCE_LABELS = { card: "Card", thread: "Thread", user: "Member" };
 
 export const ALERT_TONES = {
   OK: "success",
@@ -705,6 +709,48 @@ export const listBindings: ListBinding[] = [
     },
   },
   {
+    tool: "list_agent_memory",
+    config: {
+      rows: "items",
+      rowKey: "id",
+      title: "content",
+      noun: { one: "memory item", many: "memory items" },
+      // components/console/agent/AgentMemory.tsx: content, scope, source, confidence, author, end.
+      columns: [
+        {
+          key: "scope",
+          label: "Scope",
+          format: "badge",
+          width: "6rem",
+          tones: MEMORY_SCOPE_TONES,
+          labels: MEMORY_SCOPE_LABELS,
+        },
+        { key: "content", label: "Memory" },
+        {
+          key: "source",
+          label: "Source",
+          format: "badge",
+          width: "6rem",
+          labels: MEMORY_SOURCE_LABELS,
+        },
+        { key: "confidence", label: "Conf.", format: "percent", width: "4.5rem" },
+        { key: "author", label: "Author", width: "6.5rem" },
+        // The day it stops counting; a dash when it has no end.
+        { key: "expiresOn", label: "Until", format: "date", width: "6.5rem" },
+      ],
+      search: ["content", "author"],
+      filters: [
+        { key: "scope", label: "Scope", kind: "values", badgeLabels: MEMORY_SCOPE_LABELS },
+        { key: "source", label: "Source", kind: "values", badgeLabels: MEMORY_SOURCE_LABELS },
+      ],
+      empty: {
+        title: "Nothing remembered yet",
+        description:
+          "Reject a card with feedback, or tell the agent a fact with save_agent_memory: its runs follow what it remembers.",
+      },
+    },
+  },
+  {
     tool: "list_agent_routine_runs",
     config: {
       rows: "runs",
@@ -835,7 +881,7 @@ export const listBindings: ListBinding[] = [
           key: "source",
           label: "Source",
           format: "badge",
-          width: "7rem",
+          width: "6rem",
           labels: { default: "Default", custom: "Changed" },
           tones: { default: "neutral", custom: "info" },
         },
@@ -856,7 +902,7 @@ export const listBindings: ListBinding[] = [
           key: "source",
           label: "Source",
           format: "badge",
-          width: "7rem",
+          width: "6rem",
           labels: { standard: "Standard", user: "Your own" },
           tones: { standard: "info", user: "neutral" },
         },

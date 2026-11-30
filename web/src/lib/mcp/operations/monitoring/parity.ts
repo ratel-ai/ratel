@@ -26,6 +26,7 @@ export const ACTION_FILES = {
     "lib/agents/usage/actions.ts",
     "lib/agents/cards/actions.ts",
     "lib/agents/routines/actions.ts",
+    "lib/agents/memory/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
@@ -131,6 +132,18 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "run_agent_routine",
   "app/(console)/project/[projectId]/agent/routine-actions.ts#listAgentRoutineRunsAction":
     "list_agent_routine_runs",
+  "lib/agents/memory/actions.ts#listAgentMemory": "list_agent_memory",
+  "lib/agents/memory/actions.ts#saveAgentMemory": "save_agent_memory",
+  "lib/agents/memory/actions.ts#changeAgentMemory": "change_agent_memory",
+  "lib/agents/memory/actions.ts#deleteAgentMemory": "delete_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#listAgentMemoryAction":
+    "list_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#saveAgentMemoryAction":
+    "save_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#changeAgentMemoryAction":
+    "change_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#deleteAgentMemoryAction":
+    "delete_agent_memory",
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#readAgentThreadAction": "get_agent_thread",
