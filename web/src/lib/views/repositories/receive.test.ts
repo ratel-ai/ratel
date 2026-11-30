@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
 import type { FlagSubject } from "@/lib/contracts/feature-flags";
-import { type ReceiveDeps, receiveWebhook } from "./receive";
+import { handleWebhook, type ReceiveDeps, receiveWebhook } from "./receive";
 import type { CommitInput, RepositoryLink } from "./store";
 
 const SECRET = "test-webhook-secret";
@@ -44,6 +44,7 @@ function fakes(links: RepositoryLink[], on: string[] = [ON]) {
   const asked: FlagSubject[] = [];
   const deps: ReceiveDeps = {
     secret: SECRET,
+    offForAll: () => false,
     linksForRepository: async (id) => links.filter((l) => l.repositoryId === id),
     enabled: async (subject) => {
       asked.push(subject);
@@ -65,6 +66,41 @@ test("without a webhook secret the route does not exist", async () => {
   const result = await deliver({ ...deps, secret: undefined }, pushBody());
   assert.equal(result.status, 404);
   assert.equal(recorded.length, 0);
+});
+
+const request = (body: string, headers: Record<string, string> = {}) =>
+  new Request("http://ratel.test/api/v1/github/webhook", {
+    method: "POST",
+    headers: { "x-github-event": "push", "x-hub-signature-256": sign(body), ...headers },
+    body,
+  });
+
+test("with the flag off for every organization the route does not exist, the body unread", async () => {
+  const { deps, recorded } = fakes([link(ON)]);
+  const req = request(pushBody());
+  const response = await handleWebhook(req, { ...deps, offForAll: () => true });
+  assert.equal(response.status, 404);
+  assert.equal(req.bodyUsed, false);
+  assert.equal(recorded.length, 0);
+});
+
+test("a delivery over the size cap is refused with 413, by its content-length or its body", async () => {
+  const { deps, recorded } = fakes([link(ON)]);
+  const body = pushBody();
+  const declared = request(body, { "content-length": "999999999" });
+  const byHeader = await handleWebhook(declared, deps);
+  assert.equal(byHeader.status, 413);
+  assert.equal(declared.bodyUsed, false);
+  const byBody = await handleWebhook(request(body), { ...deps, maxBytes: body.length - 1 });
+  assert.equal(byBody.status, 413);
+  assert.equal(recorded.length, 0);
+});
+
+test("a signed delivery through the route is recorded", async () => {
+  const { deps, recorded } = fakes([link(ON)]);
+  const response = await handleWebhook(request(pushBody()), deps);
+  assert.equal(response.status, 202);
+  assert.equal(recorded.length, 1);
 });
 
 test("a delivery GitHub did not sign is refused before it is read", async () => {

@@ -3,13 +3,15 @@ import type { CommitInput, RepositoryLink } from "./store";
 import { decideCommit, parseGitHubEvent, verifySignature } from "./webhook";
 
 /**
- * One GitHub webhook delivery: `POST /api/integrations/github/webhook`. Without a webhook secret
- * the route does not exist (404). A delivery GitHub did not sign is refused before its body is
+ * One GitHub webhook delivery: `POST /api/v1/github/webhook`. Without a webhook secret, or with
+ * `githubRepositories` off for every organization, the route does not exist (404). A delivery GitHub did not sign is refused before its body is
  * read. A commit is recorded only for projects with `githubRepositories` on; a repository that
  * only flag-off projects link answers as one nobody links.
  */
 export type ReceiveDeps = {
   secret: string | undefined;
+  /** The flag is off for every organization: known with no organization, so 404 comes first. */
+  offForAll(): boolean;
   linksForRepository(repositoryId: number): Promise<RepositoryLink[]>;
   enabled(subject: FlagSubject): Promise<boolean>;
   recordCommit(input: CommitInput): Promise<{ id: string; created: boolean }>;
@@ -28,11 +30,44 @@ export type ReceiveResult =
       };
     };
 
+/** GitHub caps a delivery at 25 MB; a larger body is refused before it is read in full. */
+export const MAX_WEBHOOK_BYTES = 25 * 1024 * 1024;
+
+export type HandleDeps = ReceiveDeps & {
+  /** The size cap, `MAX_WEBHOOK_BYTES` unless a test sets another. */
+  maxBytes?: number;
+  /** Called with the result of each delivery that reached the decision. */
+  onReceived?(result: ReceiveResult): void;
+};
+
+/** The route: the 404 gates, the size cap, then `receiveWebhook` on the body. */
+export async function handleWebhook(request: Request, deps: HandleDeps): Promise<Response> {
+  if (!deps.secret || deps.offForAll()) return new Response(null, { status: 404 });
+  const max = deps.maxBytes ?? MAX_WEBHOOK_BYTES;
+  if (Number(request.headers.get("content-length") ?? 0) > max) {
+    return new Response(null, { status: 413 });
+  }
+  const body = await request.text();
+  if (Buffer.byteLength(body) > max) return new Response(null, { status: 413 });
+  const result = await receiveWebhook(
+    {
+      event: request.headers.get("x-github-event"),
+      signature: request.headers.get("x-hub-signature-256"),
+      body,
+    },
+    deps,
+  );
+  deps.onReceived?.(result);
+  return result.body === null
+    ? new Response(null, { status: result.status })
+    : Response.json(result.body, { status: result.status });
+}
+
 export async function receiveWebhook(
   input: ReceiveInput,
   deps: ReceiveDeps,
 ): Promise<ReceiveResult> {
-  if (!deps.secret) return { status: 404, body: null };
+  if (!deps.secret || deps.offForAll()) return { status: 404, body: null };
   if (!verifySignature(deps.secret, input.body, input.signature)) {
     return { status: 401, body: null };
   }

@@ -53,7 +53,7 @@ Permissions:
 - One commit is one version, whether a push or a pull request named it.
 - Same-repository PRs make versions by default. Later, a link will say which branches run and how automatically (on every push, or on request).
 
-**Repositories per project:** several (decided 2026-11-27). In phase 1 the first push from CI links its repository, because the project key authenticates it. An agent, its tools and its prompts may each live in their own repository. Each link has its own `configPath`, and a monorepo can link the same repository from several projects. How a commit to a repository that holds no `ratel.yaml` (a tools library) rebuilds the agent is an open question.
+**Repositories per project:** several (decided 2026-11-27). A push from CI (`ratel push --ci`) records its commit inside the key's project only: the repository id it sends is a claim, and a push never makes or confirms a link. Only the App's installation check links a repository (see Security). An agent, its tools and its prompts may each live in their own repository. Each link has its own `configPath`, and a monorepo can link the same repository from several projects. How a commit to a repository that holds no `ratel.yaml` (a tools library) rebuilds the agent is an open question.
 
 ## 2. How the agent is built from source
 
@@ -183,8 +183,8 @@ The heuristic stays first because it is free, deterministic and explains itself.
 
 ## 5. Security
 
-- **Webhooks:** each delivery's `X-Hub-Signature-256` is checked in constant time before its body is read. Without `GITHUB_WEBHOOK_SECRET` the route answers 404. A repository that only flag-off projects link answers like one nobody links.
-- **Linking:** only a project admin links a repository, and only one that the App's installation reaches. Ratel checks this with an installation token when the link is made, so nobody can claim another organization's repository id.
+- **Webhooks:** each delivery's `X-Hub-Signature-256` is checked in constant time before its body is parsed. A body over 25 MB (GitHub's cap) answers 413. Without `GITHUB_WEBHOOK_SECRET`, or with the flag off for every organization, the route answers 404. A repository that only flag-off projects link answers like one nobody links.
+- **Linking:** only a project admin links a repository, and only one that the App's installation reaches. Ratel checks this with an installation token when the link is made, so nobody can claim another organization's repository id. A CI push does not link: its rows stay in the key's project.
 - **Tokens:** installation tokens are minted per use and never stored, logged or passed to a VM.
 - **Builds:** no secrets, no snapshot, a registry-only outbound allow-list, and time and size caps. Sandbox secrets still reach only the run VMs, as in #487.
 - **Fork PRs:** ignored. Their code would run with the project's sandbox secrets, such as the model key.

@@ -3,14 +3,17 @@ import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import type { PushedCommitInput } from "./store";
 
 /**
- * Build path B, the first one (decided 2026-11-27): the customer's CI (a GitHub Actions workflow)
- * runs `ratel push --ci` on each commit. Next to today's `git: { commit, dirty }`, the push says
+ * Build path B, the CI path (the App comes first, decision app-first): the customer's CI (a
+ * GitHub Actions workflow) runs `ratel push --ci` on each commit. Next to today's `git: { commit, dirty }`, the push says
  * which repository, branch and pull request the commit is on, what it compares against, and sends
  * the diff (`git.diff`, `git diff base...head`), so no GitHub App is needed to know what changed.
  * GitHub gives no secrets to a fork's workflow, so a fork cannot push: forks stay out on their own.
  *
  * The push API (the eval core's `POST /api/v1/sandboxes/versions`) calls `recordPush` once the
  * version exists; it never fails the push.
+ *
+ * The repository id the push sends is a claim of the key's project, not a link: the row stays in
+ * that project, and only the App's installation check links a repository (docs/github-repositories.md).
  */
 
 const sha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);

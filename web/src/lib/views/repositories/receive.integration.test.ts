@@ -50,6 +50,7 @@ after(async () => {
 
 const deps = () => ({
   secret: SECRET,
+  offForAll: () => false,
   linksForRepository: (id: number) => store.linksForRepository(id, db),
   enabled: async (subject: { projectId?: string }) => subject.projectId === ON,
   recordCommit: (input: store.CommitInput) => store.recordCommit(input, db),
