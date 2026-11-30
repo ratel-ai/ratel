@@ -1,39 +1,9 @@
 import { agentHref } from "@/lib/agents/paths";
-import type { CardView } from "./actions";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import type { CardView } from "./list";
 
-/**
- * A card as the browser and an MCP client get it: dates as ISO strings, the resolution as who,
- * how, where and when, the member's own state, the actions that apply, and the link to its thread.
- */
-export type CardDto = {
-  id: string;
-  kind: CardView["kind"];
-  status: CardView["status"];
-  outcome: CardView["outcome"];
-  severity: CardView["severity"];
-  title: string;
-  summary: string;
-  why: string | null;
-  evidence: CardView["evidence"];
-  visual: CardView["visual"];
-  action: CardView["action"];
-  threadId: string;
-  threadHref: string;
-  findings: number;
-  resolution: {
-    by: string;
-    name: string | null;
-    via: NonNullable<CardView["resolvedVia"]>;
-    at: string;
-  } | null;
-  feedback: string | null;
-  failure: string | null;
-  myState: { status: string; deferredUntil: string | null } | null;
-  actions: CardView["actions"];
-  links: CardView["links"];
-  createdAt: string;
-  updatedAt: string;
-};
+/** A card as the browser and an MCP client get it: the Overview's own shape (`NeedsYouCard`). */
+export type CardDto = NeedsYouCard;
 
 export function cardDto(card: CardView): CardDto {
   return {
