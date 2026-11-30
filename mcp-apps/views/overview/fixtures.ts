@@ -5,6 +5,7 @@ import type { DashboardItem } from "@/lib/views/home/dashboard-items";
 import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
 import type { ChangeSource } from "@/lib/views/overview-layout/domain/history";
 import {
+  ALL_WIDGETS,
   changeLayout,
   type DashboardItemId,
   DEFAULT_LAYOUT,
@@ -12,7 +13,6 @@ import {
   defaultLayout,
   type OverviewLayout,
   type OverviewWidgetId,
-  ALL_WIDGETS,
   onlyWidget,
 } from "@/lib/views/overview-layout/domain/layout";
 import { errorResult, okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";

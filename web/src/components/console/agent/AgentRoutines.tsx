@@ -336,7 +336,15 @@ function RoutineRow({
                     ) : null}
                   </td>
                   <td className="py-1.5">
-                    {run.traceId ? (
+                    {run.traceHref && run.traceId ? (
+                      <Link
+                        className="font-mono text-xs text-accent hover:underline"
+                        href={run.traceHref}
+                        title="Open the run's trace in Ratel's own project"
+                      >
+                        {run.traceId.slice(0, 12)}
+                      </Link>
+                    ) : run.traceId ? (
                       <code
                         className="text-xs text-fg-muted"
                         title="The run's trace in Ratel's own project"

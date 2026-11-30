@@ -37,6 +37,24 @@ export const THREAD_LABELS = {
   failed: "Failed",
   stopped: "Stopped",
 };
+/** A routine's switch and a routine run's status, as the Routines section says them. */
+export const ROUTINE_TONES = { on: "success", paused: "neutral" } as const;
+export const ROUTINE_LABELS = { on: "On", paused: "Paused" };
+export const ROUTINE_RUN_TONES = {
+  queued: "neutral",
+  running: "info",
+  succeeded: "success",
+  failed: "danger",
+  stopped: "warning",
+} as const;
+export const ROUTINE_RUN_LABELS = {
+  queued: "Queued",
+  running: "Running",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  stopped: "Stopped",
+};
+
 export const ALERT_TONES = {
   OK: "success",
   Alerting: "danger",
@@ -635,6 +653,91 @@ export const listBindings: ListBinding[] = [
         title: "No thread yet",
         description: "Send the project agent a message: it answers with the project's data.",
       },
+    },
+  },
+  {
+    tool: "list_agent_routines",
+    config: {
+      rows: "routines",
+      rowKey: "id",
+      title: "name",
+      noun: { one: "routine", many: "routines" },
+      // components/console/agent/AgentRoutines.tsx: name, on or paused, origin, schedule, next run.
+      columns: [
+        {
+          key: "state",
+          label: "State",
+          format: "badge",
+          width: "7rem",
+          tones: ROUTINE_TONES,
+          labels: ROUTINE_LABELS,
+        },
+        { key: "name", label: "Routine" },
+        {
+          key: "kind",
+          label: "Runs",
+          format: "badge",
+          width: "8rem",
+          labels: { periodic: "On a schedule", triggered: "On events", manual: "By hand" },
+        },
+        { key: "schedule", label: "Schedule", width: "9rem", hiddenBelow: "md", optional: true },
+        {
+          key: "origin",
+          label: "Origin",
+          format: "badge",
+          width: "7rem",
+          labels: { system: "System", agent: "Agent", user: "Member" },
+          hiddenBelow: "sm",
+        },
+        { key: "nextRunAt", label: "Next run", format: "relative", width: "8rem", optional: true },
+      ],
+      search: ["name", "description"],
+      filters: [
+        { key: "state", label: "State", kind: "values", badgeLabels: ROUTINE_LABELS },
+        { key: "origin", label: "Origin", kind: "values" },
+      ],
+      detail: { tool: "list_agent_routine_runs", args: { routineId: "id" } },
+      empty: {
+        title: "No routine yet",
+        description:
+          "Ask the project agent for one: “check every Monday that the error rate is under 2%”.",
+      },
+    },
+  },
+  {
+    tool: "list_agent_routine_runs",
+    config: {
+      rows: "runs",
+      rowKey: "id",
+      title: "createdAt",
+      noun: { one: "run", many: "runs" },
+      // The Routines section's run history: started, by, status, cost, cards, trace.
+      columns: [
+        {
+          key: "status",
+          label: "Status",
+          format: "badge",
+          width: "8rem",
+          tones: ROUTINE_RUN_TONES,
+          labels: ROUTINE_RUN_LABELS,
+        },
+        { key: "createdAt", label: "Started", format: "relative", width: "8rem" },
+        {
+          key: "trigger",
+          label: "By",
+          format: "badge",
+          width: "7rem",
+          labels: { schedule: "Schedule", manual: "A member", event: "Events" },
+        },
+        { key: "costUsd", label: "Cost", format: "currency", align: "right", width: "6rem" },
+        { key: "cards", label: "Cards", format: "number", align: "right", width: "5rem" },
+        { key: "traceId", label: "Trace", format: "id", width: "8rem", optional: true },
+      ],
+      filters: [
+        { key: "status", label: "Status", kind: "values", badgeLabels: ROUTINE_RUN_LABELS },
+      ],
+      defaultSort: { key: "createdAt", direction: "desc" },
+      empty: { title: "No run yet", description: "run_agent_routine starts one now." },
     },
   },
   {

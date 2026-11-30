@@ -6,6 +6,7 @@ import { routineDto, routineRunDto } from "@/lib/agents/routines/dto";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +44,7 @@ export default async function AgentRoutinesPage({
       routines.map(async (routine) => [
         routine.id,
         (await store.listRuns(routine.id, RUNS_SHOWN)).map((run) =>
-          routineRunDto(scope.project.id, run),
+          routineRunDto(scope.project.id, run, selfTelemetryProjectId()),
         ),
       ]),
     ),
