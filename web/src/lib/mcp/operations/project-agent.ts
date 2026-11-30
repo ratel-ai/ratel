@@ -126,7 +126,7 @@ export function projectAgentOperations(
       domain: "account",
       title: "Agent usage and limits",
       description:
-        "The agents' model use in the last 7 or 30 days, per agent: calls, input and output tokens, cost in USD, with totals (organization admins and project keys only). Also the limit state for the caller: allowed, allowed with a warning near a cap, or refused with the cap (organization or user) and its reset time.",
+        "The agents' model use in the last 7 or 30 days, per agent: calls, input and output tokens, cost in USD, with totals (an organization admin sees the organization's agents; a project key sees its project's agents only). Also the limit state for the caller: allowed, allowed with a warning near a cap, or refused with the cap (organization or user) and its reset time.",
       keywords: ["agent cost", "agent tokens", "agent budget", "agent limit"],
       scope: "project",
       mutates: false,
@@ -139,7 +139,13 @@ export function projectAgentOperations(
           { projectId: ctx.projectId, windowDays: params.windowDays },
           {
             ...actionDeps(ctx, deps),
-            isAdmin: async () => ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin",
+            // A project key or the project's agent reads its own project only (spec 11).
+            usageView: async () =>
+              ctx.auth.kind !== "oauth"
+                ? "project"
+                : callerRole(ctx) === "admin"
+                  ? "organization"
+                  : "none",
             usageByAgent: deps.usageByAgent,
             checkBudget: deps.checkBudget,
             now: deps.now,

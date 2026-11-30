@@ -4,15 +4,19 @@ import type { AgentUsageRow } from "./store";
 
 /**
  * The agents' usage and limit state, on the console and on MCP (ADR-0014). Every member sees the
- * limit state; only an organization admin sees the tokens and the cost per agent.
+ * limit state; an organization admin sees the tokens and the cost per agent of the organization,
+ * and a project's own credential (its key, its agent) those of its project only (spec 11).
  */
+
+/** Which usage rows the reader sees: the organization's, its project's, or none. */
+export type UsageView = "organization" | "project" | "none";
 
 export const USAGE_WINDOWS = [7, 30] as const;
 export type UsageWindow = (typeof USAGE_WINDOWS)[number];
 
 export interface AgentUsageDeps extends AgentAccessDeps {
-  /** Whether the reader is an admin of the project's organization. */
-  isAdmin(subject: { organizationId: string; actor: string }): Promise<boolean>;
+  /** Which usage rows the reader sees. */
+  usageView(subject: { organizationId: string; actor: string }): Promise<UsageView>;
   usageByAgent(organizationId: string, since: Date): Promise<AgentUsageRow[]>;
   checkBudget(request: AgentBudgetRequest): Promise<AgentBudgetAnswer>;
   now(): Date;
@@ -43,13 +47,15 @@ export async function readAgentUsage(
   const { subject } = access;
   const windowDays: UsageWindow = input.windowDays === 30 ? 30 : 7;
   const since = new Date(deps.now().getTime() - windowDays * 86_400_000);
-  const [limit, admin] = await Promise.all([
+  const [limit, view] = await Promise.all([
     deps.checkBudget({ organizationId: subject.organizationId, userId: subject.actor }),
-    deps.isAdmin(subject),
+    deps.usageView(subject),
   ]);
-  if (!admin)
+  if (view === "none")
     return { ok: true, organizationId: subject.organizationId, windowDays, limit, usage: null };
-  const agents = await deps.usageByAgent(subject.organizationId, since);
+  const rows = await deps.usageByAgent(subject.organizationId, since);
+  const agents =
+    view === "project" ? rows.filter((row) => row.projectId === subject.projectId) : rows;
   const totals = agents.reduce(
     (sum, row) => ({
       calls: sum.calls + row.calls,

@@ -48,7 +48,7 @@ export default async function AgentUsagePage({
         }),
         enabled: async () => true,
         isRestricted: async () => false,
-        isAdmin: async () => scope.role === "admin",
+        usageView: async () => (scope.role === "admin" ? "organization" : "none"),
         usageByAgent: (organizationId, since) => agentUsageByAgent(getDb(), organizationId, since),
         checkBudget: checkAgentBudget,
         now: () => new Date(),
