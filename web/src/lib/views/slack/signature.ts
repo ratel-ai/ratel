@@ -73,10 +73,18 @@ export function slackSignatureValid(
 }
 
 /**
- * The workspace a request names: `team_id` of a slash command or an event's form, or `team.id`
- * of an interaction's `payload`.
+ * The workspace a request names: `team_id` of a slash command's form or of an Events API JSON
+ * body, or `team.id` of an interaction's `payload`.
  */
 function teamOf(body: string): string | null {
+  if (body.trimStart().startsWith("{")) {
+    try {
+      const team = (JSON.parse(body) as { team_id?: unknown } | null)?.team_id;
+      return typeof team === "string" && team ? team : null;
+    } catch {
+      return null;
+    }
+  }
   const form = new URLSearchParams(body);
   const direct = form.get("team_id");
   if (direct) return direct;

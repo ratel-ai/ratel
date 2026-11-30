@@ -348,14 +348,14 @@ test("an edition that supplies the app decides alone", async () => {
   assert.equal(await slackSigningSecretOf(ORG, port), SIGNING);
 });
 
-test("the create-app link has the scopes, this instance's callbacks and its interactions", () => {
+test("the create-app link has the scopes, this instance's callbacks, its interactions and its DM events", () => {
   const url = new URL(slackManifestUrl("Ratel", "https://ratel.test"));
   assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
   assert.deepEqual(manifest.oauth_config, {
     redirect_urls: [REDIRECT, "https://ratel.test/api/integrations/slack/link/callback"],
     scopes: {
-      bot: ["chat:write", "chat:write.public", "channels:read", "groups:read"],
+      bot: ["chat:write", "chat:write.public", "channels:read", "groups:read", "im:history"],
       user: ["openid"],
     },
   });
@@ -363,6 +363,11 @@ test("the create-app link has the scopes, this instance's callbacks and its inte
     is_enabled: true,
     request_url: "https://ratel.test/api/integrations/slack/interactions",
   });
+  assert.deepEqual(manifest.settings.event_subscriptions, {
+    request_url: "https://ratel.test/api/integrations/slack/events",
+    bot_events: ["message.im"],
+  });
+  assert.equal(manifest.features.app_home.messages_tab_enabled, true);
   assert.equal(manifest.display_information.name, "Ratel");
 });
 

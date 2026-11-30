@@ -2,7 +2,7 @@ import type { ThreadStore } from "@/lib/agents/threads/store";
 import type { AgentThread, RequestPart } from "@/lib/agents/threads/types";
 import { checkGuards, nextHop, RATE_WINDOW_MS } from "./guards";
 import type { RequestStore } from "./store";
-import { actingUserOf, type RequestSender, senderKey } from "./types";
+import { type AgentRequest, actingUserOf, type RequestSender, senderKey } from "./types";
 
 /**
  * The agent-to-agent protocol (spec 3.3, ADR-0014). Every exchange is a row of `agent_requests`
@@ -32,6 +32,11 @@ export type RequestDeps = {
   now(): Date;
   /** Start a queued run now where this process runs jobs; the worker takes it otherwise. */
   scheduleRun?(projectId: string): void;
+  /**
+   * Deliver a `notify` on the user's channels (their Slack DM); true when it was. Absent or
+   * false, it stays `pending` for the user's agent.
+   */
+  deliverNotify?(request: AgentRequest, senderName: string): Promise<boolean>;
 };
 
 export type RequestRefusal = {
@@ -45,7 +50,7 @@ export type AskResult =
   | RequestRefusal;
 
 export type NotifyResult =
-  | { requestId: string; status: "pending"; summary: string }
+  | { requestId: string; status: "pending" | "delivered"; summary: string }
   | RequestRefusal;
 
 export const MAX_REQUEST_TEXT = 4_000;
@@ -149,21 +154,26 @@ export async function notifyUser(
     },
     deps.now(),
   );
+  const delivered =
+    (await deps.deliverNotify?.(request, sender.name)) === true &&
+    (await deps.requests.complete(request.id, { status: "delivered" }, deps.now()));
   await deps.threads.appendMessage({
     threadId: origin.id,
     projectId: origin.projectId,
     author: "agent",
     parts: [
-      requestPart(request.id, "sent", "notify"),
+      requestPart(request.id, "sent", "notify", delivered ? "delivered" : "pending"),
       { type: "text", text: `Asked the user's agent to tell them: ${input.text}` },
     ],
     runJobId: origin.runJobId,
   });
-  return {
-    requestId: request.id,
-    status: "pending",
-    summary: "The user's agent delivers it on their channels.",
-  };
+  return delivered
+    ? { requestId: request.id, status: "delivered", summary: "Delivered on the user's channels." }
+    : {
+        requestId: request.id,
+        status: "pending",
+        summary: "The user's agent delivers it on their channels.",
+      };
 }
 
 /**

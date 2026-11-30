@@ -10,6 +10,8 @@ export const SLACK_BOT_SCOPES = [
   "chat:write.public",
   "channels:read",
   "groups:read",
+  // The DMs to the bot, which the User Agent answers (D17).
+  "im:history",
 ] as const;
 
 /** Sign in with Slack: a person proves which Slack user they are, to link them to Ratel. */
@@ -19,6 +21,7 @@ const CALLBACK_PATH = "/api/integrations/slack/callback";
 const LINK_CALLBACK_PATH = "/api/integrations/slack/link/callback";
 const LINK_START_PATH = "/api/integrations/slack/link/start";
 const INTERACTIONS_PATH = "/api/integrations/slack/interactions";
+const EVENTS_PATH = "/api/integrations/slack/events";
 const CREATE_APP_URL = "https://api.slack.com/apps";
 /** Slack's limit of an app's name. */
 const MAX_APP_NAME = 35;
@@ -68,6 +71,11 @@ export function slackInteractionsUrl(origin: string = deploymentOrigin()): strin
   return `${origin}${INTERACTIONS_PATH}`;
 }
 
+/** Where Slack's Events API sends a DM to the bot. */
+export function slackEventsUrl(origin: string = deploymentOrigin()): string {
+  return `${origin}${EVENTS_PATH}`;
+}
+
 /** The link in the connect prompt: it names the organization, never a Slack user. */
 export function slackLinkStartUrl(organizationId: string, origin: string = deploymentOrigin()) {
   return `${origin}${LINK_START_PATH}?${new URLSearchParams({ organizationId })}`;
@@ -78,13 +86,18 @@ export function slackManifestUrl(appName: string, origin: string = deploymentOri
   const name = appName.slice(0, MAX_APP_NAME);
   const manifest = {
     display_information: { name },
-    features: { bot_user: { display_name: name, always_online: false } },
+    features: {
+      bot_user: { display_name: name, always_online: false },
+      // People write to their own agent in the bot's DM.
+      app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false },
+    },
     oauth_config: {
       redirect_urls: [slackRedirectUrl(origin), slackLinkRedirectUrl(origin)],
       scopes: { bot: SLACK_BOT_SCOPES, user: SLACK_USER_SCOPES },
     },
     settings: {
       interactivity: { is_enabled: true, request_url: slackInteractionsUrl(origin) },
+      event_subscriptions: { request_url: slackEventsUrl(origin), bot_events: ["message.im"] },
       org_deploy_enabled: false,
       socket_mode_enabled: false,
       token_rotation_enabled: false,

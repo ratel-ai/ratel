@@ -13,7 +13,7 @@ export type UserAgentMembership = {
 };
 
 export type UserAgentIdentity = {
-  /** The identity module's id for the user. */
+  /** The person's external id: the agents key people on it (threads, requests, Slack links). */
   userId: string;
   /** The identity provider's id: the flags' actor. */
   externalUserId: string;

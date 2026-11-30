@@ -1,3 +1,5 @@
+import { postToUserDm } from "@/lib/agents/slack/dm";
+import { slackDmDelivery } from "@/lib/agents/slack/dm-wiring";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { getDb } from "@/lib/platform/db/client";
@@ -19,5 +21,9 @@ export function requestDeps(db = getDb()): RequestDeps {
       ),
     now: () => new Date(),
     scheduleRun: (projectId) => scheduleProjectDrain(projectId),
+    // A project agent's note reaches the user in their DM with the bot (D17).
+    deliverNotify: async (request, senderName) =>
+      request.targetUserId !== null &&
+      postToUserDm(request.targetUserId, `${senderName}: ${request.text}`, slackDmDelivery()),
   };
 }

@@ -115,8 +115,9 @@ function callerOf(auth: McpAuthContext): UserAgentCaller {
       "Your own agent needs your sign-in: connect your MCP client with your account, not a project key.",
     );
   }
+  // The agents key a person on the external id, as their threads, cards and Slack links do.
   return {
-    userId: auth.userId,
+    userId: auth.externalUserId,
     externalUserId: auth.externalUserId,
     name: "A member",
     memberships: auth.memberships,

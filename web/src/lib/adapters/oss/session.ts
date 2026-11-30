@@ -49,7 +49,7 @@ export const ossSession: SessionPort = {
     return 1;
   },
   async userMemberships(userId) {
-    return userId === LOCAL_OPERATOR.id ? localSession().memberships : [];
+    return userId === LOCAL_OPERATOR.externalId ? localSession().memberships : [];
   },
   async actingAs() {
     return null;

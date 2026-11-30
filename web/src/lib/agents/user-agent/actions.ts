@@ -11,6 +11,7 @@ import type { UserAgentMembership } from "./identity";
  */
 
 export type UserAgentCaller = {
+  /** The person's external id: the agents key people on it. */
   userId: string;
   externalUserId: string;
   /** How the thread shows the user. */
