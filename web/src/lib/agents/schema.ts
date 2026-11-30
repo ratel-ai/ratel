@@ -54,6 +54,11 @@ export const agentThreads = pgTable(
     traceId: text("trace_id"),
     /** Who opened the thread; null for a thread the agent opened itself. */
     createdBy: text("created_by"),
+    /**
+     * The one member who sees a Project Agent thread (a background ask, plan decision
+     * private-cards); null: every member of the project sees it.
+     */
+    privateTo: text("private_to"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -182,6 +187,11 @@ export const agentCards = pgTable(
     failure: text("failure"),
     /** The operation's result once it ran. */
     result: jsonb("result"),
+    /**
+     * The card's audience: the one member who sees it (a card of a private thread), or null for
+     * the project. A private card is never posted to Slack.
+     */
+    privateTo: text("private_to"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

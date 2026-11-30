@@ -24,6 +24,16 @@ export type NeedsYouVisual =
   | { type: "traces"; traceIds: string[] }
   | { type: "eval"; evalId: string; runId?: string };
 
+export type NeedsYouOrigin =
+  | { kind: "request"; text: string; by: string | null; at: string }
+  | {
+      kind: "routine";
+      name: string;
+      trigger: "schedule" | "manual" | "event";
+      event: string | null;
+      at: string;
+    };
+
 /** A card as the browser and an MCP client get it: dates as ISO strings. */
 export type NeedsYouCard = {
   id: string;
@@ -49,6 +59,8 @@ export type NeedsYouCard = {
   myState: { status: string; deferredUntil: string | null } | null;
   actions: NeedsYouAction[];
   links: Array<{ fromCardId: string; toCardId: string; kind: "context_for" | "supersedes" }>;
+  /** Where it comes from: the member's message that asked for it, or the routine that made it. */
+  origin: NeedsYouOrigin | null;
   createdAt: string;
   updatedAt: string;
 };

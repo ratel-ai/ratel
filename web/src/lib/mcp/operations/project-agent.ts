@@ -4,6 +4,7 @@ import { agentHref } from "@/lib/agents/paths";
 import {
   type AgentAccessDeps,
   type AgentActionDeps,
+  askAgentInBackground,
   listAgentThreads,
   readAgentThread,
   sendAgentMessage,
@@ -87,6 +88,36 @@ export function projectAgentOperations(
             href: agentHref(ctx.projectId, sent.threadId),
           },
           hint: "The agent works on it in the background. Call get_agent_thread with this threadId in a few seconds; while it is open, read it again.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "ask_agent_in_background",
+      domain: "writes",
+      title: "Ask the project agent in the background",
+      description:
+        "Ask the project's agent a question in the background. It opens a thread that only you see, and the run ends with one card for you only: a notification with the answer, or a proposal when the answer is a change. Then call list_agent_cards or get_agent_thread with the threadId to read the result.",
+      keywords: ["ask the agent", "background", "private card", "project agent"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        text: z.string().min(1).max(8_000).describe("The question."),
+      }),
+      async execute(ctx, params) {
+        const asked = await askAgentInBackground(
+          { projectId: ctx.projectId, text: params.text },
+          actionDeps(ctx, deps),
+        );
+        if (!asked.ok) throw agentRefusal(asked.error);
+        return {
+          data: {
+            threadId: asked.threadId,
+            messageId: asked.messageId,
+            started: asked.started,
+            href: agentHref(ctx.projectId, asked.threadId),
+          },
+          hint: "The agent works on it in the background and ends with one card for you. Call list_agent_cards in a few seconds, or get_agent_thread with this threadId to follow the work.",
         };
       },
     }),
@@ -260,6 +291,7 @@ function threadRow(projectId: string, thread: ThreadSummary) {
     title: thread.title,
     status: thread.status,
     open: thread.open,
+    ...(thread.private ? { private: true } : {}),
     ...(thread.lastError ? { lastError: thread.lastError } : {}),
     lastMessageAt: thread.lastMessageAt.toISOString(),
     createdAt: thread.createdAt.toISOString(),

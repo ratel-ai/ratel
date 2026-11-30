@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   type AgentActionDeps,
+  askAgentInBackground,
   listAgentThreads,
   readAgentThread,
   sendAgentMessage,
@@ -122,4 +123,29 @@ test("an empty message, a bad thread id and another project's thread are refused
     d,
   );
   assert.deepEqual(missing, { ok: false, error: "This thread does not exist." });
+});
+
+test("a background ask opens a private thread whose run answers with a card; only its member sees it", async () => {
+  const { deps: d, scheduled, memory } = deps();
+  const asked = await askAgentInBackground({ projectId: PROJECT, text: "what changed today?" }, d);
+  assert.ok(asked.ok);
+  assert.equal(asked.started, true);
+  assert.deepEqual(scheduled, [PROJECT]);
+  assert.equal((await memory.store.getThread(asked.threadId))?.privateTo, "user_1");
+  const mine = await listAgentThreads({ projectId: PROJECT }, d);
+  assert.ok(mine.ok && mine.threads.some((t) => t.id === asked.threadId && t.private));
+
+  const other = {
+    ...d,
+    getSession: async () => ({ user: { id: "u2", externalId: "user_2", name: "Bo" } }),
+  };
+  const listed = await listAgentThreads({ projectId: PROJECT }, other);
+  assert.ok(listed.ok && !listed.threads.some((t) => t.id === asked.threadId));
+  const read = await readAgentThread({ projectId: PROJECT, threadId: asked.threadId }, other);
+  assert.equal(read.ok, false);
+  const wrote = await sendAgentMessage(
+    { projectId: PROJECT, threadId: asked.threadId, text: "me too" },
+    other,
+  );
+  assert.equal(wrote.ok, false);
 });

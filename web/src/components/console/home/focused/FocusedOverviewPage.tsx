@@ -5,7 +5,8 @@ import {
   saveOverviewLayout,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
-import { NeedsYouWidget } from "@/components/console/agent/NeedsYouWidget";
+import { LimitState } from "@/components/console/agent/AgentUsage";
+import { OverviewAgentPanel } from "@/components/console/agent/OverviewAgentPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
 import { FocusedOverviewView } from "@/components/console/home/focused/FocusedOverviewView";
@@ -18,6 +19,7 @@ import { agentsEnabled } from "@/lib/agents/gate";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
+import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
@@ -29,6 +31,9 @@ import { parseOverviewWindow } from "@/lib/views/home/overview-model";
 import { pageLayout } from "@/lib/views/overview-layout/readers";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 
+type AgentLimitUpsellComponent = NonNullable<
+  NonNullable<Awaited<ReturnType<NonNullable<typeof composition.ui>>>>["AgentLimitUpsell"]
+>;
 type LoadOrganization = Parameters<typeof loadFocusedOverview>[0]["organization"];
 
 /** Overview: the widgets, as this person arranged them. */
@@ -50,8 +55,9 @@ export async function FocusedOverviewPage({
   const window = parseOverviewWindow(range);
   const now = new Date();
   const { layout, revision, undo, read } = await pageLayout(project.id);
-  const [needsYou, ui] = await Promise.all([needsYouLoader(project.id, now), composition.ui?.()]);
+  const [agent, ui] = await Promise.all([agentOnOverview(project.id, now), composition.ui?.()]);
   const Upsell = ui?.AgentLimitUpsell;
+  const needsYou = agent?.load;
   const [data, linked] = await Promise.all([
     loadFocusedOverview({
       project,
@@ -94,20 +100,14 @@ export async function FocusedOverviewPage({
           />
         </span>
       }
-      needsYou={(cards) => {
-        const cap = cards.limit.allowed ? cards.limit.warning?.cap : cards.limit.cap;
-        return (
-          <NeedsYouWidget
-            projectId={project.id}
-            initial={cards}
-            upsell={
-              Upsell && cap ? (
-                <Upsell cap={cap} refused={!cards.limit.allowed} organizationId={organization.id} />
-              ) : null
-            }
+      agentPanel={
+        agent ? (
+          <OverviewAgentPanel
+            initial={data.needs_you && data.needs_you !== "failed" ? data.needs_you.cards : []}
+            notice={agentLimitNotice(agent.limit, Upsell, organization.id)}
           />
-        );
-      }}
+        ) : null
+      }
       setup={
         <SetupGuide
           projectId={project.id}
@@ -131,8 +131,14 @@ export async function FocusedOverviewPage({
   );
 }
 
-/** The signed-in member's cards, with the `agents` flag on for them; undefined otherwise. */
-async function needsYouLoader(projectId: string, now: Date): Promise<NeedsYouLoader | undefined> {
+/**
+ * The project agent on the Overview, with the `agents` flag on for the signed-in member: their
+ * cards and their limit state (the Free budget). Undefined otherwise.
+ */
+async function agentOnOverview(
+  projectId: string,
+  now: Date,
+): Promise<{ load: NeedsYouLoader; limit: AgentBudgetAnswer } | undefined> {
   const scope = await findProjectScope(projectId);
   if (!scope) return undefined;
   const actor = scope.user.externalId;
@@ -142,11 +148,30 @@ async function needsYouLoader(projectId: string, now: Date): Promise<NeedsYouLoa
     actor,
   }).catch(() => false);
   if (!on) return undefined;
-  return async () => {
-    const [listed, limit] = await Promise.all([
-      memberCards(createDrizzleCardStore(getDb()), projectId, actor, now),
-      checkAgentBudget({ organizationId: scope.organization.id, userId: actor }),
-    ]);
-    return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
+  const limit = await checkAgentBudget({ organizationId: scope.organization.id, userId: actor });
+  return {
+    limit,
+    load: async () => {
+      const listed = await memberCards(createDrizzleCardStore(getDb()), projectId, actor, now);
+      return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
+    },
   };
+}
+
+/** Above the agent panel: the limit state (spec 9.1) and the edition's upsell; null when fine. */
+function agentLimitNotice(
+  limit: AgentBudgetAnswer,
+  Upsell: AgentLimitUpsellComponent | undefined,
+  organizationId: string,
+) {
+  if (limit.allowed && !limit.warning) return null;
+  const cap = limit.allowed ? limit.warning?.cap : limit.cap;
+  return (
+    <>
+      <LimitState limit={limit} />
+      {Upsell && cap ? (
+        <Upsell cap={cap} refused={!limit.allowed} organizationId={organizationId} />
+      ) : null}
+    </>
+  );
 }

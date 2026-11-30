@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { AgentTab } from "@/components/console/agent/AgentTab";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { memberCards } from "@/lib/agents/cards/list";
+import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { listAgentThreads, readAgentThread } from "@/lib/agents/threads/actions";
@@ -12,7 +14,10 @@ import { getDb, isDbConfigured } from "@/lib/platform/db/client";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent" };
 
-/** The project's agent: a chat, and its open and closed threads (ADR-0014). Off, it does not exist. */
+/**
+ * The project's agent as a triage chat (ADR-0014): the member's threads, those of their waiting
+ * cards first, and one chat column. Off, it does not exist.
+ */
 export default async function AgentPage({
   params,
   searchParams,
@@ -44,11 +49,17 @@ export default async function AgentPage({
     store: createDrizzleThreadStore(getDb()),
     scheduleRun: () => {},
   };
-  const [listed, opened] = await Promise.all([
+  const [listed, opened, cards] = await Promise.all([
     listAgentThreads({ projectId: scope.project.id }, deps),
     query.thread
       ? readAgentThread({ projectId: scope.project.id, threadId: query.thread }, deps)
       : null,
+    memberCards(
+      createDrizzleCardStore(getDb()),
+      scope.project.id,
+      scope.user.externalId,
+      new Date(),
+    ),
   ]);
 
   return (
@@ -58,6 +69,9 @@ export default async function AgentPage({
       viewerId={scope.user.externalId}
       sections={agentSectionLinks(scope.project.id)}
       threads={listed.ok ? listed.threads.map(threadDto) : []}
+      cardThreadIds={cards.cards
+        .filter((card) => card.actions.length > 0)
+        .map((card) => card.threadId)}
       opened={
         opened?.ok
           ? {

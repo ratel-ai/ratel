@@ -180,7 +180,10 @@ async function propose(
 
 async function record(
   context: CardToolsContext,
-  finding: Omit<FindingInput, "projectId" | "organizationId" | "threadId" | "runJobId">,
+  finding: Omit<
+    FindingInput,
+    "projectId" | "organizationId" | "threadId" | "runJobId" | "privateTo"
+  >,
 ): Promise<CardToolResult> {
   const now = context.now?.() ?? new Date();
   const { thread } = context;
@@ -205,6 +208,8 @@ async function record(
       organizationId: thread.organizationId,
       threadId: thread.id,
       runJobId: thread.runJobId,
+      // A card of a member's private thread is theirs alone (plan decision private-cards).
+      privateTo: thread.privateTo,
     },
     { ...context.limits, dayStart: utcDayStart(now) },
   );

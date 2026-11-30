@@ -6,6 +6,7 @@ import {
   type UserCardState,
   visibleTo,
 } from "./domain";
+import type { CardOrigin } from "./origin";
 import type { CardStore, UserCardSettings } from "./store";
 import type { Card, CardLinkRow } from "./types";
 
@@ -24,20 +25,26 @@ export type CardView = Card & {
   myState: UserCardState | null;
   actions: MemberAction[];
   links: CardLinkRow[];
+  origin: CardOrigin | null;
 };
 
 export async function memberCards(
-  store: Pick<CardStore, "listCards" | "userStates" | "listLinks" | "userSettings">,
+  store: Pick<CardStore, "listCards" | "userStates" | "listLinks" | "userSettings" | "origins">,
   projectId: string,
   actor: string,
   now: Date,
 ): Promise<{ cards: CardView[]; settings: UserCardSettings }> {
-  const cards = await store.listCards(projectId, { statuses: LISTED, limit: LIST_LIMIT });
+  const cards = await store.listCards(projectId, {
+    statuses: LISTED,
+    limit: LIST_LIMIT,
+    viewer: actor,
+  });
   const ids = cards.map((card) => card.id);
-  const [states, links, settings] = await Promise.all([
+  const [states, links, settings, origins] = await Promise.all([
     store.userStates(actor, ids),
     store.listLinks(ids),
     store.userSettings(actor),
+    store.origins(ids),
   ]);
   const listed = cards.filter((card) => {
     if (!visibleTo(card, states.get(card.id), now)) return false;
@@ -45,19 +52,23 @@ export async function memberCards(
     return settings.showResolvedByOthers || !byOther;
   });
   return {
-    cards: orderCards(listed, links).map((card) => view(card, states.get(card.id), links)),
+    cards: orderCards(listed, links).map((card) =>
+      view(card, states.get(card.id), links, origins.get(card.id)),
+    ),
     settings,
   };
 }
 
-/** A card with the member's state, its actions and its links. */
+/** A card with the member's state, its actions, its links and its origin. */
 export function view(
   card: Card,
   state: UserCardState | undefined,
   links: readonly CardLinkRow[],
+  origin: CardOrigin | undefined,
 ): CardView {
   return {
     ...card,
+    origin: origin ?? null,
     myState: state ?? null,
     actions: memberActions(card),
     links: links.filter((link) => link.fromCardId === card.id || link.toCardId === card.id),
