@@ -1,0 +1,344 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { INVOKE_TOOL_ID } from "@ratel-ai/sdk";
+import type { ModelMessage, ToolSet } from "ai";
+import { z } from "zod";
+import { createMemoryThreadStore } from "@/lib/agents/threads/test-support";
+import { type MessagePart, messageText, type ToolCallPart } from "@/lib/agents/threads/types";
+import { buildAgentToolset } from "@/lib/agents/tools/toolset";
+import type { McpAuthContext } from "@/lib/mcp/auth";
+import { defineOperation } from "@/lib/mcp/registry";
+import type { AgentModel, SteerDecision, StepResult } from "./model";
+import { ACK_TEXT, FAILED_TEXT, type RunDeps, runAgentTurn } from "./run";
+
+const PROJECT = "11111111-1111-4111-8111-111111111111";
+const ORG = "22222222-2222-4222-8222-222222222222";
+const auth: McpAuthContext = {
+  kind: "project-agent",
+  projectId: PROJECT,
+  organization: { id: ORG, slug: "acme", effectivePlan: "free" },
+};
+const USAGE = { inputTokens: 100, outputTokens: 20, cachedTokens: 0 };
+
+const listTraces = defineOperation({
+  id: "list_traces",
+  domain: "observability",
+  title: "Traces",
+  description: "List the project's traces, with errors.",
+  scope: "project",
+  mutates: false,
+  params: z.object({ status: z.string().optional() }),
+  async execute() {
+    return { data: [{ id: "t1", status: "error" }] };
+  },
+});
+
+const deleteAlert = defineOperation({
+  id: "delete_alert",
+  domain: "writes",
+  title: "Delete alert",
+  description: "Delete an alert rule.",
+  scope: "project",
+  mutates: true,
+  params: z.object({ alertId: z.string() }),
+  async execute() {
+    return { data: { deleted: true } };
+  },
+});
+
+type Step = (input: { messages: ModelMessage[]; tools: ToolSet }) => Promise<StepResult>;
+
+/** A model that plays its steps in order and answers `decide` with the decisions given. */
+function scriptedModel(steps: Step[], decisions: SteerDecision[] = []) {
+  const seen: ModelMessage[][] = [];
+  const model: AgentModel = {
+    async step(input) {
+      seen.push([...input.messages]);
+      const next = steps.shift();
+      if (!next) throw new Error("no more steps");
+      return next(input);
+    },
+    async decide() {
+      return { decision: decisions.shift() ?? "queue", usage: USAGE };
+    },
+  };
+  return { model, seen };
+}
+
+function answer(text: string): Step {
+  return async () => ({
+    text,
+    toolCalls: [],
+    responseMessages: [{ role: "assistant", content: text }],
+    finished: true,
+    usage: USAGE,
+  });
+}
+
+/** A step that calls `invoke_tool` through the real toolset, as the AI SDK would. */
+function invoke(toolId: string, args: Record<string, unknown>, during?: () => Promise<void>): Step {
+  return async ({ tools }) => {
+    const input = { toolId, args };
+    const output = await tools[INVOKE_TOOL_ID]?.execute?.(input, {
+      toolCallId: "call-1",
+      messages: [],
+      context: {},
+    });
+    await during?.();
+    return {
+      text: "",
+      toolCalls: [{ toolCallId: "call-1", toolName: INVOKE_TOOL_ID, input, output }],
+      responseMessages: [{ role: "assistant", content: `called ${toolId}` }],
+      finished: false,
+      usage: USAGE,
+    };
+  };
+}
+
+function setup(model: AgentModel, overrides: Partial<RunDeps> = {}) {
+  const memory = createMemoryThreadStore();
+  const deps: RunDeps = {
+    store: memory.store,
+    model,
+    toolset: () =>
+      buildAgentToolset(
+        { auth },
+        { operations: () => [listTraces, deleteAlert], evalsEnabled: async () => false },
+      ),
+    models: { cheap: "claude-haiku-5-5", strong: "claude-sonnet-5-5" },
+    budgetUsd: 10,
+    maxSteps: 8,
+    price: () => 0.01,
+    track: (_model, call) => call(),
+    traceId: () => "trace-abc",
+    ...overrides,
+  };
+  return { ...memory, deps };
+}
+
+async function post(
+  store: ReturnType<typeof createMemoryThreadStore>["store"],
+  text: string,
+  threadId?: string,
+) {
+  return store.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    threadId,
+    authorId: "user_1",
+    text,
+  });
+}
+
+function runJob(threadId: string, runJobId: string) {
+  return { id: runJobId, projectId: PROJECT, payload: { threadId } };
+}
+
+function parts(messages: { parts: MessagePart[] }[]): MessagePart[] {
+  return messages.flatMap((m) => m.parts);
+}
+
+test("a run answers with a read tool, writes the compact tool call, and closes the thread", async () => {
+  const { model } = scriptedModel([
+    invoke("list_traces", { status: "error" }),
+    answer("One trace failed: t1."),
+  ]);
+  const { store, deps, usage } = setup(model);
+  const posted = await post(store, "which traces failed today?");
+  assert.ok(posted.runJobId);
+
+  const summary = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+
+  assert.equal(summary.status, "idle");
+  const messages = await store.listMessages(posted.threadId);
+  const tool = parts(messages).find((p): p is ToolCallPart => p.type === "tool");
+  assert.deepEqual(
+    { name: tool?.name, args: tool?.args, risk: tool?.risk, status: tool?.status },
+    { name: "list_traces", args: { status: "error" }, risk: "read", status: "ok" },
+  );
+  assert.equal(messageText(messages.at(-1) ?? { parts: [] }), "One trace failed: t1.");
+  const thread = await store.getThread(posted.threadId);
+  assert.equal(thread?.status, "idle");
+  assert.equal(thread?.traceId, "trace-abc");
+  assert.equal(usage.length, 2, "one usage record per model call");
+  assert.deepEqual(
+    {
+      org: usage[0]?.organizationId,
+      user: usage[0]?.userId,
+      agent: usage[0]?.agent,
+      model: usage[0]?.model,
+      cost: usage[0]?.costUsd,
+    },
+    { org: ORG, user: "user_1", agent: "project", model: "claude-sonnet-5-5", cost: 0.01 },
+  );
+});
+
+test("a second message during the run starts no second run, is acknowledged at once, and steers the work", async () => {
+  let second: Awaited<ReturnType<typeof post>> | undefined;
+  const memory = {
+    store: undefined as unknown as ReturnType<typeof createMemoryThreadStore>["store"],
+    threadId: "",
+  };
+  const { model, seen } = scriptedModel(
+    [
+      invoke("list_traces", {}, async () => {
+        second = await post(memory.store, "only the ones from the checkout agent", memory.threadId);
+      }),
+      answer("One checkout trace failed."),
+    ],
+    ["steer"],
+  );
+  const { store, deps } = setup(model);
+  memory.store = store;
+  const posted = await post(store, "which traces failed today?");
+  memory.threadId = posted.threadId;
+  assert.ok(posted.runJobId);
+
+  await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+
+  assert.equal(second?.runJobId, null, "the run in progress takes it");
+  const messages = await store.listMessages(posted.threadId);
+  const ack = messages.find((m) => m.parts.some((p) => p.type === "ack"));
+  assert.ok(ack);
+  assert.deepEqual(ack.parts[0], { type: "ack", messageId: second?.messageId, decision: "steer" });
+  assert.equal(messageText(ack), ACK_TEXT.steer);
+  const finalAnswer = messages.findIndex((m) => messageText(m) === "One checkout trace failed.");
+  assert.ok(messages.indexOf(ack) < finalAnswer, "acknowledged before the answer");
+  const lastPrompt =
+    seen.at(-1)?.map((m) => (typeof m.content === "string" ? m.content : "")) ?? [];
+  assert.ok(lastPrompt.includes("only the ones from the checkout agent"), "the next step sees it");
+});
+
+test("a message that queues is acknowledged, then answered after the current answer", async () => {
+  const memory = {
+    store: undefined as unknown as ReturnType<typeof createMemoryThreadStore>["store"],
+    threadId: "",
+  };
+  const { model, seen } = scriptedModel(
+    [
+      invoke("list_traces", {}, async () => {
+        await post(memory.store, "also: what did the agent cost this week?", memory.threadId);
+      }),
+      answer("One trace failed: t1."),
+      answer("It cost $4 this week."),
+    ],
+    ["queue"],
+  );
+  const { store, deps } = setup(model);
+  memory.store = store;
+  const posted = await post(store, "which traces failed today?");
+  memory.threadId = posted.threadId;
+  assert.ok(posted.runJobId);
+
+  const summary = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+
+  assert.equal(summary.status, "idle");
+  const texts = (await store.listMessages(posted.threadId)).map(messageText);
+  const ack = texts.indexOf(ACK_TEXT.queue);
+  const first = texts.indexOf("One trace failed: t1.");
+  const queued = texts.indexOf("It cost $4 this week.");
+  assert.ok(ack >= 0 && ack < first && first < queued, texts.join(" | "));
+  const secondPrompt = seen[1]?.map((m) => (typeof m.content === "string" ? m.content : "")) ?? [];
+  assert.equal(
+    secondPrompt.includes("also: what did the agent cost this week?"),
+    false,
+    "queued, not steered",
+  );
+  assert.equal((await store.getThread(posted.threadId))?.status, "idle");
+});
+
+test("an act tool call does not run: the agent records a refusal that asks for a proposal", async () => {
+  const { model } = scriptedModel([
+    invoke("delete_alert", { alertId: "a1" }),
+    answer("Deleting an alert needs a proposal that you accept."),
+  ]);
+  const { store, deps } = setup(model);
+  const posted = await post(store, "delete the alert a1");
+  assert.ok(posted.runJobId);
+
+  await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+
+  const tool = parts(await store.listMessages(posted.threadId)).find(
+    (p): p is ToolCallPart => p.type === "tool",
+  );
+  assert.equal(tool?.status, "refused");
+  assert.equal(tool?.risk, "act");
+  assert.match(tool?.summary ?? "", /proposal/);
+});
+
+test("a run stops with a clear message when it reaches its budget", async () => {
+  const { model } = scriptedModel([
+    invoke("list_traces", {}),
+    invoke("list_traces", {}),
+    answer("never"),
+  ]);
+  const { store, deps, usage } = setup(model, { budgetUsd: 0.015 });
+  const posted = await post(store, "which traces failed today?");
+  assert.ok(posted.runJobId);
+
+  const summary = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+
+  assert.equal(summary.status, "stopped");
+  assert.equal(usage.length, 2);
+  const last = (await store.listMessages(posted.threadId)).at(-1);
+  assert.equal(last?.author, "system");
+  assert.match(messageText(last ?? { parts: [] }), /budget of \$0\.01/);
+  assert.equal((await store.getThread(posted.threadId))?.status, "stopped");
+});
+
+test("a refusal before a model call stops the run with the gate's message", async () => {
+  const { model } = scriptedModel([answer("never")]);
+  const { store, deps, usage } = setup(model, {
+    beforeModelCall: async () => ({
+      allowed: false,
+      message: "The weekly agent budget is used up.",
+    }),
+  });
+  const posted = await post(store, "hi");
+  assert.ok(posted.runJobId);
+  const summary = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+  assert.equal(summary.status, "stopped");
+  assert.equal(usage.length, 0);
+  assert.equal(
+    messageText((await store.listMessages(posted.threadId)).at(-1) ?? { parts: [] }),
+    "The weekly agent budget is used up.",
+  );
+});
+
+test("a run that throws leaves the thread failed, and a new message restarts it", async () => {
+  const { model } = scriptedModel([
+    async () => {
+      throw new TypeError("boom");
+    },
+  ]);
+  const { store, deps } = setup(model);
+  const posted = await post(store, "which traces failed today?");
+  assert.ok(posted.runJobId);
+
+  await assert.rejects(runAgentTurn(runJob(posted.threadId, posted.runJobId), deps), /boom/);
+
+  const thread = await store.getThread(posted.threadId);
+  assert.equal(thread?.status, "failed");
+  assert.equal(
+    messageText((await store.listMessages(posted.threadId)).at(-1) ?? { parts: [] }),
+    FAILED_TEXT,
+  );
+  const again = await post(store, "try again", posted.threadId);
+  assert.ok(again.runJobId, "a new message starts a new run");
+  assert.notEqual(again.runJobId, posted.runJobId);
+});
+
+test("a run that dies leaves the thread failed, and a new message restarts it", async () => {
+  const { model } = scriptedModel([]);
+  const { store, startJob, endJob } = setup(model);
+  const posted = await post(store, "which traces failed today?");
+  assert.ok(posted.runJobId);
+  startJob(posted.runJobId);
+  assert.equal((await post(store, "still there?", posted.threadId)).runJobId, null);
+  endJob(posted.runJobId, "error");
+
+  const thread = await store.getThread(posted.threadId);
+  assert.equal(thread?.status, "failed");
+  assert.match(thread?.lastError ?? "", /stopped before it finished/);
+  assert.ok((await post(store, "try again", posted.threadId)).runJobId);
+});

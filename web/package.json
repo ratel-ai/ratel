@@ -38,6 +38,7 @@
     "@ai-sdk/anthropic": "^4.0.112",
     "@anthropic-ai/bedrock-sdk": "^0.36.0",
     "@anthropic-ai/sdk": "^0.137.0",
+    "@aws-sdk/credential-providers": "^3.1170.0",
     "@base-ui/react": "^1.6.0",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",

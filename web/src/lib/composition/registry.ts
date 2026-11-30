@@ -1,3 +1,4 @@
+import { agentsRegistration } from "@/lib/agents/register";
 import { composition } from "@/lib/composition/ports";
 import type { DrainStep, JobHandler, Registration, WorkerLane } from "@/lib/contracts/registry";
 import { geoIngest } from "@/lib/ingest/geo/ingest";
@@ -165,6 +166,7 @@ const CORE: Registration[] = [
   toolCrafterRegistration,
   evalGateRegistration,
   fixDraftsRegistration,
+  agentsRegistration,
   sessionReplayRegistration,
   taskScorersRegistration,
   taskEvalsRegistration,
