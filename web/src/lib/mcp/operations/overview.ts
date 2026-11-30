@@ -14,6 +14,7 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { mcpClientName, UNKNOWN_CLIENT } from "@/lib/mcp/telemetry/session";
 import { getDb } from "@/lib/platform/db/client";
+import { checkAgentBudget } from "@/lib/platform/entitlements";
 import type { Organization } from "@/lib/platform/organizations";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
@@ -416,13 +417,19 @@ async function agentsForProjectCaller(projectId: string, auth: McpAuthContext): 
 /** The caller's cards, as the widget lists them. */
 function mcpNeedsYou(projectId: string, auth: McpAuthContext): NeedsYouLoader {
   return async () => {
-    const listed = await memberCards(
-      createDrizzleCardStore(getDb()),
-      projectId,
-      mcpActor(auth, projectId),
-      new Date(),
-    );
-    return { cards: listed.cards.map(cardDto), settings: listed.settings };
+    const actor = mcpActor(auth, projectId);
+    const [listed, organization] = await Promise.all([
+      memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date()),
+      getOrganizationByProjectId(projectId),
+    ]);
+    // A project key has no person: only the organization's cap applies to it.
+    const limit = organization
+      ? await checkAgentBudget({
+          organizationId: organization.id,
+          userId: auth.kind === "oauth" ? actor : null,
+        })
+      : ({ allowed: true } as const);
+    return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
   };
 }
 
@@ -797,7 +804,10 @@ function needsYouView(needsYou: NeedsYou | "failed") {
       actions: card.actions,
       threadHref: card.threadHref,
     })),
-    hint: "Read one card with get_agent_card. Act on one with resolve_agent_card.",
+    limit: needsYou.limit,
+    hint: needsYou.limit.allowed
+      ? "Read one card with get_agent_card. Act on one with resolve_agent_card."
+      : "The agent stopped at its limit: it makes no new card until the reset. The cards here stay actionable: read one with get_agent_card, act on one with resolve_agent_card.",
   };
 }
 

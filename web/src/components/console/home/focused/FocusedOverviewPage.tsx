@@ -15,10 +15,12 @@ import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
+import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
+import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { loadFocusedOverview } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
@@ -48,7 +50,8 @@ export async function FocusedOverviewPage({
   const window = parseOverviewWindow(range);
   const now = new Date();
   const { layout, revision, undo, read } = await pageLayout(project.id);
-  const needsYou = await needsYouLoader(project.id, now);
+  const [needsYou, ui] = await Promise.all([needsYouLoader(project.id, now), composition.ui?.()]);
+  const Upsell = ui?.AgentLimitUpsell;
   const [data, linked] = await Promise.all([
     loadFocusedOverview({
       project,
@@ -91,7 +94,20 @@ export async function FocusedOverviewPage({
           />
         </span>
       }
-      needsYou={(cards) => <NeedsYouWidget projectId={project.id} initial={cards} />}
+      needsYou={(cards) => {
+        const cap = cards.limit.allowed ? cards.limit.warning?.cap : cards.limit.cap;
+        return (
+          <NeedsYouWidget
+            projectId={project.id}
+            initial={cards}
+            upsell={
+              Upsell && cap ? (
+                <Upsell cap={cap} refused={!cards.limit.allowed} organizationId={organization.id} />
+              ) : null
+            }
+          />
+        );
+      }}
       setup={
         <SetupGuide
           projectId={project.id}
@@ -127,7 +143,10 @@ async function needsYouLoader(projectId: string, now: Date): Promise<NeedsYouLoa
   }).catch(() => false);
   if (!on) return undefined;
   return async () => {
-    const listed = await memberCards(createDrizzleCardStore(getDb()), projectId, actor, now);
-    return { cards: listed.cards.map(cardDto), settings: listed.settings };
+    const [listed, limit] = await Promise.all([
+      memberCards(createDrizzleCardStore(getDb()), projectId, actor, now),
+      checkAgentBudget({ organizationId: scope.organization.id, userId: actor }),
+    ]);
+    return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
   };
 }

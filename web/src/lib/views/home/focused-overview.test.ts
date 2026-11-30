@@ -28,6 +28,7 @@ import {
   healthCard,
   loadFocusedOverview,
 } from "@/lib/views/home/focused-load";
+import type { NeedsYou } from "@/lib/views/home/needs-you";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import {
   ALL_WIDGETS,
@@ -253,7 +254,11 @@ test("Needs you: offered with the agents flag, its empty state, and who resolved
     ...placed,
     removed: placed.id !== "needs_you",
   }));
-  const none = { cards: [], settings: { showResolvedByOthers: true } };
+  const none: NeedsYou = {
+    cards: [],
+    settings: { showResolvedByOthers: true },
+    limit: { allowed: true },
+  };
   const empty = page(await load({}, { layout: onlyNeedsYou, needsYou: async () => none }));
   assert.deepEqual(order(empty), ["needs_you"]);
   assert.match(visibleText(empty), /Nothing needs you/);

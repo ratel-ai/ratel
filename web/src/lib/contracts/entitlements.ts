@@ -99,6 +99,11 @@ export type AgentBudgetRequest = {
   organizationId: string;
   /** The person who started the work; null for the agent's own work, which counts to the organization only. */
   userId: string | null;
+  /**
+   * The worst-case cost in USD of the model call about to start: a cap refuses it when it may pass
+   * the budget, so no cap is ever passed. Absent when the caller only reads the limit's state.
+   */
+  reserveUsd?: number;
 };
 
 /** The cap an answer is about: the organization's, or the person's across their organizations. */

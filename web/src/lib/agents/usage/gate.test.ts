@@ -20,9 +20,12 @@ test("the open-source edition always allows: core never refuses an agent call", 
   assert.deepEqual(await checkAgentBudget({ organizationId: ORG, userId: null }), {
     allowed: true,
   });
-  assert.deepEqual(await agentBudgetGate()({ organizationId: ORG, userId: "user_1" }), {
-    allowed: true,
-  });
+  assert.deepEqual(
+    await agentBudgetGate()({ organizationId: ORG, userId: "user_1", reserveUsd: 0.05 }),
+    {
+      allowed: true,
+    },
+  );
 });
 
 test("a refusal becomes a message that names the cap and the reset", async () => {
@@ -32,7 +35,7 @@ test("a refusal becomes a message that names the cap and the reset", async () =>
     resetsAt: "2026-12-06T14:10:00.000Z",
     message: "The weekly free budget is used up.",
   }));
-  const answer = await gate({ organizationId: ORG, userId: "user_1" });
+  const answer = await gate({ organizationId: ORG, userId: "user_1", reserveUsd: 0.05 });
   assert.equal(answer.allowed, false);
   assert.match(answer.allowed ? "" : answer.message, /across your organizations/);
   assert.match(answer.allowed ? "" : answer.message, /Sun, 06 Dec 2026 14:10:00 GMT/);
@@ -42,11 +45,11 @@ test("a refusal becomes a message that names the cap and the reset", async () =>
   );
 });
 
-test("the gate passes the organization and the person to the edition", async () => {
+test("the gate passes the organization, the person and the call's worst case to the edition", async () => {
   const asked: unknown[] = [];
   await agentBudgetGate(async (request) => {
     asked.push(request);
     return { allowed: true };
-  })({ organizationId: ORG, userId: null });
-  assert.deepEqual(asked, [{ organizationId: ORG, userId: null }]);
+  })({ organizationId: ORG, userId: null, reserveUsd: 0.05 });
+  assert.deepEqual(asked, [{ organizationId: ORG, userId: null, reserveUsd: 0.05 }]);
 });
