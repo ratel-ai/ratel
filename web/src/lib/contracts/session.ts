@@ -66,6 +66,12 @@ export type SessionPort = {
   getOrganization(id: string): Promise<Organization | null>;
   /** For the `maxMembers` quota. */
   countMembers(organizationId: string): Promise<number>;
+  /**
+   * Every organization one user belongs to, by the identity module's id, for work with no
+   * session: the agents' requests and the User Agent's background runs. Absent, a user has none,
+   * so nothing reaches them.
+   */
+  userMemberships?(userId: string): Promise<SessionMembership[]>;
   actingAs(): Promise<ActingAs>;
   /**
    * Whether the request carries a support-session marker at all, valid or not. Upstream refuses

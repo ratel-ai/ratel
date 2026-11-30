@@ -48,6 +48,9 @@ export const ossSession: SessionPort = {
   async countMembers() {
     return 1;
   },
+  async userMemberships(userId) {
+    return userId === LOCAL_OPERATOR.id ? localSession().memberships : [];
+  },
   async actingAs() {
     return null;
   },

@@ -3,6 +3,9 @@ import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { agentModelConfig } from "@/lib/agents/config";
 import { recallMemory } from "@/lib/agents/memory/recall";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
+import { completeAsks } from "@/lib/agents/requests/protocol";
+import type { RequestSender } from "@/lib/agents/requests/types";
+import { requestDeps } from "@/lib/agents/requests/wiring";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
@@ -13,8 +16,10 @@ import {
   createDrizzleThreadStore,
   type ThreadStore,
 } from "@/lib/agents/threads/store";
+import type { AgentThread } from "@/lib/agents/threads/types";
 import { withCardTools } from "@/lib/agents/tools/cards";
 import { withMemoryTools } from "@/lib/agents/tools/memory";
+import { withRequestTools } from "@/lib/agents/tools/requests";
 import { withRoutineTools } from "@/lib/agents/tools/routines";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { agentBudgetGate } from "@/lib/agents/usage/gate";
@@ -25,6 +30,7 @@ import { currentAgentRunTraceId } from "@/lib/platform/agent-run";
 import { getDb } from "@/lib/platform/db/client";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
+import { getProjectById } from "@/lib/platform/projects/queries";
 import { aiSdkAgentModel } from "./model";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
 
@@ -69,13 +75,19 @@ export async function agentRunJob(
           },
         },
       );
-      const base = withMemoryTools(withRoutines, {
+      const withMemory = withMemoryTools(withRoutines, {
         thread,
         threads: store,
         store: memory,
         audit,
         now: () => new Date(),
       });
+      // It reaches a member through their own agent (spec 3.3).
+      const base = withRequestTools(
+        withMemory,
+        { thread, sender: () => projectAgentSender(thread, store), deps: requestDeps(db) },
+        "project",
+      );
       if (routine && !routine.toolClasses.includes("propose")) return base;
       return withCardTools(base, {
         thread,
@@ -120,8 +132,30 @@ export async function agentRunJob(
         now: new Date(),
       }),
     ...(routine?.systemKey ? { triage: () => systemTriage(routine, getDb(), new Date()) } : {}),
+    // A thread that another agent's request opened sends its answer back (spec 3.3).
+    onFinish: async (thread, outcome) => {
+      await completeAsks(thread, outcome, requestDeps());
+    },
   };
   return runAgentTurn(job, deps);
+}
+
+/** The Project Agent as a request's sender: its project, and the member whose message it answers. */
+async function projectAgentSender(thread: AgentThread, store: ThreadStore): Promise<RequestSender> {
+  const project = await getProjectById(thread.projectId);
+  const member = (await store.listMessages(thread.id)).findLast(
+    (message) =>
+      message.author === "human" &&
+      message.authorId !== null &&
+      message.runJobId === thread.runJobId,
+  );
+  return {
+    agent: "project",
+    projectId: thread.projectId,
+    organizationId: thread.organizationId,
+    name: `The agent of ${project?.name ?? "a project"}`,
+    actingUserId: member?.authorId ?? null,
+  };
 }
 
 /** The routine whose run this job is, or null for a member's thread. */
