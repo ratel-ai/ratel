@@ -680,6 +680,13 @@
       "when": 1796115170306,
       "tag": "0096_agent_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796115171306,
+      "tag": "0097_agent_card_resolution",
+      "breakpoints": true
     }
   ]
 }

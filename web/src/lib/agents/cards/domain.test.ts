@@ -4,6 +4,7 @@ import {
   type CardEvent,
   type CardState,
   decideFinding,
+  memberActions,
   type OrderableCard,
   orderCards,
   transition,
@@ -11,7 +12,7 @@ import {
 } from "./domain";
 
 const AT = new Date("2026-11-30T10:00:00Z");
-const by = (who: string) => ({ by: who, via: "ui" as const, at: AT });
+const by = (who: string) => ({ by: who, name: who.toUpperCase(), via: "ui" as const, at: AT });
 
 const proposal = (status: CardState["status"] = "open"): CardState => ({
   kind: "proposal",
@@ -35,7 +36,13 @@ describe("transition", () => {
     const next = apply(proposal(), { type: "accept", ...by("ana") });
     assert.equal(next.status, "applying");
     assert.equal(next.outcome, "accepted");
-    assert.deepEqual(next.resolution, { by: "ana", via: "ui", at: AT, how: "accepted" });
+    assert.deepEqual(next.resolution, {
+      by: "ana",
+      name: "ANA",
+      via: "ui",
+      at: AT,
+      how: "accepted",
+    });
   });
 
   test("applied resolves an applying card; apply_failed fails it", () => {
@@ -70,7 +77,7 @@ describe("transition", () => {
         ok: false,
         reason: "already_resolved",
         status: "applying",
-        resolution: { by: "ana", via: "ui", at: AT, how: "accepted" },
+        resolution: { by: "ana", name: "ANA", via: "ui", at: AT, how: "accepted" },
       });
     }
     const acked = apply(notification(), { type: "ack", ...by("ana") });
@@ -232,5 +239,33 @@ describe("decideFinding", () => {
     assert.equal(low.action === "refuse" && low.reason, "below_min_severity");
     const capped = decideFinding({ ...base, createdToday: 3 });
     assert.equal(capped.action === "refuse" && capped.reason, "daily_cap");
+  });
+});
+
+describe("memberActions", () => {
+  test("the buttons follow the kind and the state", () => {
+    assert.deepEqual(memberActions({ kind: "proposal", status: "open" }), [
+      "accept",
+      "reject",
+      "skip",
+      "defer",
+    ]);
+    assert.deepEqual(memberActions({ kind: "notification", status: "open" }), [
+      "ack",
+      "skip",
+      "defer",
+    ]);
+    assert.deepEqual(memberActions({ kind: "proposal", status: "resolved" }), [
+      "ack",
+      "skip",
+      "defer",
+    ]);
+    assert.deepEqual(memberActions({ kind: "proposal", status: "failed" }), [
+      "ack",
+      "skip",
+      "defer",
+    ]);
+    assert.deepEqual(memberActions({ kind: "proposal", status: "applying" }), []);
+    assert.deepEqual(memberActions({ kind: "notification", status: "expired" }), []);
   });
 });

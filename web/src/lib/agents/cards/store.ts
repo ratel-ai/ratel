@@ -1,16 +1,26 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { agentCardLinks, agentCards } from "@/lib/agents/schema";
+import {
+  agentCardLinks,
+  agentCards,
+  agentCardUserStates,
+  agentUserSettings,
+} from "@/lib/agents/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import {
+  type CardEvent,
   type CardKind,
   type CardLinkKind,
+  type CardResolution,
   type CardSeverity,
+  type CardState,
   type CardStatus,
   type CardSurface,
   decideFinding,
   LIVE_STATUSES,
   transition,
+  type UserCardState,
+  type UserCardStatus,
 } from "./domain";
 import type { Card, CardAction, CardEvidence, CardLinkRow, CardVisual } from "./types";
 
@@ -18,6 +28,7 @@ import type { Card, CardAction, CardEvidence, CardLinkRow, CardVisual } from "./
  * Where the cards live. `recordFinding` is the one way a card is made: it locks the project row,
  * so the dedupe key, the daily cap and the minimum severity (`decideFinding`) are read and applied
  * in one transaction, and two findings at once never open two cards for one key or pass the cap.
+ * `resolve` locks the card row, so the first resolution wins and a second one reads it.
  */
 
 export type FindingInput = {
@@ -53,8 +64,31 @@ export type FindingResult =
   | { outcome: "unchanged"; card: Card; message: string }
   | { outcome: "refused"; reason: "below_min_severity" | "daily_cap"; message: string };
 
+/** A shared resolution: the event of a person, and what the card keeps with it. */
+export type ResolveEvent = Extract<CardEvent, { type: "accept" | "reject" | "ack" }> & {
+  feedback?: string;
+};
+
+export type ResolveResult =
+  | { ok: true; card: Card; before: CardStatus }
+  | { ok: false; reason: "already_resolved"; status: CardStatus; resolution: CardResolution | null }
+  | { ok: false; reason: "not_applicable"; message: string }
+  | { ok: false; reason: "not_found" };
+
+export type ApplyOutcome = { ok: true; result: unknown } | { ok: false; failure: string };
+
+export type UserCardSettings = { showResolvedByOthers: boolean };
+
 export interface CardStore {
   recordFinding(input: FindingInput, limits: FindingLimits): Promise<FindingResult>;
+  /** A person's accept, reject or ack, in one transaction with the card row locked. */
+  resolve(projectId: string, cardId: string, event: ResolveEvent): Promise<ResolveResult>;
+  /** The end of an accepted card's operation: resolved, or failed with why. */
+  finishApply(cardId: string, outcome: ApplyOutcome): Promise<Card>;
+  setUserState(cardId: string, userId: string, state: UserCardState): Promise<void>;
+  userStates(userId: string, cardIds: readonly string[]): Promise<Map<string, UserCardState>>;
+  userSettings(userId: string): Promise<UserCardSettings>;
+  setUserSettings(userId: string, settings: UserCardSettings): Promise<void>;
   getCard(projectId: string, cardId: string): Promise<Card | null>;
   listCards(
     projectId: string,
@@ -67,12 +101,86 @@ type Db = ReturnType<typeof getDb>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type CardRow = typeof agentCards.$inferSelect;
 
+/** The result kept on a card; a larger one is replaced by a note. */
+const MAX_RESULT_BYTES = 20_000;
+
 export const APPLYING_MESSAGE =
   "A card with this dedupe key is being applied now. It was left as it is.";
 
 export function createDrizzleCardStore(db: Db): CardStore {
   return {
     recordFinding: (input, limits) => db.transaction((tx) => recordFinding(tx, input, limits)),
+
+    resolve: (projectId, cardId, event) =>
+      db.transaction((tx) => resolve(tx, projectId, cardId, event)),
+
+    finishApply: (cardId, outcome) =>
+      db.transaction(async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(agentCards)
+          .where(eq(agentCards.id, cardId))
+          .for("update");
+        if (!row) throw new Error(`card ${cardId} does not exist`);
+        const next = transition(stateOf(row), { type: outcome.ok ? "applied" : "apply_failed" });
+        if (!next.ok) throw new Error(`card ${cardId} is not applying`);
+        const [updated] = await tx
+          .update(agentCards)
+          .set({
+            status: next.state.status,
+            ...(outcome.ok ? { result: keptResult(outcome.result) } : { failure: outcome.failure }),
+            updatedAt: new Date(),
+          })
+          .where(eq(agentCards.id, cardId))
+          .returning();
+        // A failed card comes back to the member who accepted it.
+        if (!outcome.ok && row.resolvedBy) {
+          await upsertUserState(tx, cardId, row.resolvedBy, {
+            status: "seen",
+            deferredUntil: null,
+          });
+        }
+        return toCard(updated as CardRow);
+      }),
+
+    setUserState: (cardId, userId, state) => upsertUserState(db, cardId, userId, state),
+
+    async userStates(userId, cardIds) {
+      if (cardIds.length === 0) return new Map();
+      const rows = await db
+        .select()
+        .from(agentCardUserStates)
+        .where(
+          and(
+            eq(agentCardUserStates.userId, userId),
+            inArray(agentCardUserStates.cardId, [...cardIds]),
+          ),
+        );
+      return new Map(
+        rows.map((row) => [
+          row.cardId,
+          { status: row.status as UserCardStatus, deferredUntil: row.deferredUntil },
+        ]),
+      );
+    },
+
+    async userSettings(userId) {
+      const [row] = await db
+        .select()
+        .from(agentUserSettings)
+        .where(eq(agentUserSettings.userId, userId));
+      return { showResolvedByOthers: row?.showResolvedByOthers ?? true };
+    },
+
+    async setUserSettings(userId, settings) {
+      await db
+        .insert(agentUserSettings)
+        .values({ userId, ...settings })
+        .onConflictDoUpdate({
+          target: agentUserSettings.userId,
+          set: { ...settings, updatedAt: new Date() },
+        });
+    },
 
     async getCard(projectId, cardId) {
       const [row] = await db
@@ -113,6 +221,85 @@ export function createDrizzleCardStore(db: Db): CardStore {
       }));
     },
   };
+}
+
+async function resolve(
+  tx: Tx,
+  projectId: string,
+  cardId: string,
+  event: ResolveEvent,
+): Promise<ResolveResult> {
+  const [row] = await tx
+    .select()
+    .from(agentCards)
+    .where(and(eq(agentCards.id, cardId), eq(agentCards.projectId, projectId)))
+    .for("update");
+  if (!row) return { ok: false, reason: "not_found" };
+  const next = transition(stateOf(row), event);
+  if (!next.ok) return next;
+  const resolution = next.state.resolution;
+  const [updated] = await tx
+    .update(agentCards)
+    .set({
+      status: next.state.status,
+      outcome: next.state.outcome,
+      resolvedBy: resolution?.by ?? null,
+      resolvedByName: resolution?.name ?? null,
+      resolvedVia: resolution?.via ?? null,
+      resolvedAt: resolution?.at ?? null,
+      ...(event.type === "reject" && event.feedback ? { feedback: event.feedback } : {}),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(agentCards.id, cardId), eq(agentCards.status, row.status)))
+    .returning();
+  await upsertUserState(tx, cardId, event.by, {
+    status: event.type === "ack" ? "acked" : "resolved_by_me",
+    deferredUntil: null,
+  });
+  return { ok: true, card: toCard(updated as CardRow), before: row.status as CardStatus };
+}
+
+async function upsertUserState(
+  db: Db | Tx,
+  cardId: string,
+  userId: string,
+  state: UserCardState,
+): Promise<void> {
+  await db
+    .insert(agentCardUserStates)
+    .values({ cardId, userId, status: state.status, deferredUntil: state.deferredUntil })
+    .onConflictDoUpdate({
+      target: [agentCardUserStates.cardId, agentCardUserStates.userId],
+      set: { status: state.status, deferredUntil: state.deferredUntil, updatedAt: new Date() },
+    });
+}
+
+/** A row's shared state, as the state machine reads it. */
+function stateOf(row: CardRow): CardState {
+  return {
+    kind: row.kind as CardKind,
+    status: row.status as CardStatus,
+    outcome: (row.outcome as CardState["outcome"]) ?? null,
+    resolution: row.resolvedBy
+      ? {
+          by: row.resolvedBy,
+          name: row.resolvedByName,
+          via: row.resolvedVia as CardSurface,
+          at: row.resolvedAt ?? row.updatedAt,
+          how:
+            row.status === "acknowledged"
+              ? "acknowledged"
+              : ((row.outcome ?? "accepted") as CardResolution["how"]),
+        }
+      : null,
+  };
+}
+
+function keptResult(result: unknown): unknown {
+  const json = JSON.stringify(result ?? null);
+  return json.length > MAX_RESULT_BYTES
+    ? { truncated: true, bytes: json.length }
+    : (result ?? null);
 }
 
 async function recordFinding(
@@ -238,16 +425,8 @@ async function link(tx: Tx, card: CardRow, input: FindingInput): Promise<void> {
 
   for (const entry of links) {
     if (entry.kind !== "supersedes") continue;
-    const target = toCard(byId.get(entry.toCardId) as CardRow);
-    const next = transition(
-      {
-        kind: target.kind,
-        status: target.status,
-        outcome: target.outcome,
-        resolution: null,
-      },
-      { type: "supersede" },
-    );
+    const target = byId.get(entry.toCardId) as CardRow;
+    const next = transition(stateOf(target), { type: "supersede" });
     if (!next.ok) continue;
     await tx
       .update(agentCards)
@@ -277,6 +456,7 @@ export function toCard(row: CardRow): Card {
     runJobId: row.runJobId,
     findings: row.findings,
     resolvedBy: row.resolvedBy,
+    resolvedByName: row.resolvedByName,
     resolvedVia: (row.resolvedVia as CardSurface | null) ?? null,
     resolvedAt: row.resolvedAt,
     feedback: row.feedback,

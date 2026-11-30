@@ -23,7 +23,7 @@ export const CARD_TOOL_IDS: readonly string[] = [PROPOSE_TOOL_ID, NOTIFY_TOOL_ID
 
 export type CardToolsContext = {
   thread: AgentThread;
-  store: CardStore;
+  store: Pick<CardStore, "recordFinding">;
   limits: { dailyCap: number; minSeverity: CardSeverity };
   now?: () => Date;
 };

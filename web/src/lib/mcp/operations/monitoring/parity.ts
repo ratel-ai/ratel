@@ -21,7 +21,11 @@ export const ACTION_FILES = {
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
-  agents: ["lib/agents/threads/actions.ts", "lib/agents/usage/actions.ts"],
+  agents: [
+    "lib/agents/threads/actions.ts",
+    "lib/agents/usage/actions.ts",
+    "lib/agents/cards/actions.ts",
+  ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
   evals: ["lib/views/evals/console-api.ts", "lib/views/evals/baseline-api.ts"],
@@ -93,6 +97,17 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/agents/threads/actions.ts#readAgentThread": "get_agent_thread",
   "lib/agents/threads/actions.ts#authorizeAgent": CHECK,
   "lib/agents/usage/actions.ts#readAgentUsage": "get_agent_usage",
+  "lib/agents/cards/actions.ts#listAgentCards": "list_agent_cards",
+  "lib/agents/cards/actions.ts#readAgentCard": "get_agent_card",
+  "lib/agents/cards/actions.ts#actOnAgentCard": "resolve_agent_card",
+  "lib/agents/cards/actions.ts#changeAgentCardSettings": "change_agent_card_settings",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#listAgentCardsAction":
+    "list_agent_cards",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#readAgentCardAction": "get_agent_card",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#actOnAgentCardAction":
+    "resolve_agent_card",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#changeAgentCardSettingsAction":
+    "change_agent_card_settings",
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#readAgentThreadAction": "get_agent_thread",
