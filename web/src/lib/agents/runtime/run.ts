@@ -1,5 +1,7 @@
 import { INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk";
 import type { ModelMessage } from "ai";
+import { memoryPromptBlock } from "@/lib/agents/memory/domain";
+import type { MemoryItem } from "@/lib/agents/memory/types";
 import type { AgentRunPayload, ThreadStore } from "@/lib/agents/threads/store";
 import {
   type AgentMessage,
@@ -65,6 +67,15 @@ export type RunDeps = {
   beforeModelCall?: ModelCallGate;
   /** A routine's triage before the strong model; absent, the run goes straight on. */
   triage?: (thread: AgentThread) => Promise<RunTriage | null>;
+  /**
+   * The memory items relevant to the run's work (spec 7): the project's, and those of the member
+   * it talks to. They go into the system prompt with their ids. Absent, the run has no memory.
+   */
+  recall?: (input: {
+    thread: AgentThread;
+    userId: string | null;
+    query: string;
+  }) => Promise<MemoryItem[]>;
 };
 
 export type RunSummary = {
@@ -123,6 +134,12 @@ class Run {
     conversation.push(...taken.map(userMessage));
     let work = taken.map(messageText).join("\n");
     const queued: AgentMessage[] = [];
+    const memory = await this.deps.recall?.({
+      thread: this.thread,
+      userId: this.userId,
+      query: work,
+    });
+    const system = projectAgentSystemPrompt(memoryPromptBlock(memory ?? []));
     const triage = await this.deps.triage?.(this.thread);
     if (triage) {
       const ended = await this.triage(triage, conversation);
@@ -139,7 +156,7 @@ class Run {
       const step = await this.call(this.deps.models.strong, () =>
         this.deps.model.step({
           model: this.deps.models.strong,
-          system: projectAgentSystemPrompt(),
+          system,
           messages: conversation,
           tools: this.toolset?.tools ?? {},
         }),
