@@ -2,6 +2,7 @@ import { getConfig } from "@/config";
 import { agentModelConfig } from "@/lib/agents/config";
 import { createDrizzleThreadStore, type ThreadStore } from "@/lib/agents/threads/store";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
+import { agentBudgetGate } from "@/lib/agents/usage/gate";
 import type { JobRecord } from "@/lib/contracts/registry";
 import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { type McpAuthContext, toMcpOrganization } from "@/lib/mcp/auth";
@@ -55,6 +56,8 @@ export async function agentRunJob(
         (result) => result.usage,
       ),
     traceId: currentAgentRunTraceId,
+    // The edition's caps, before each model call; the open-source edition always allows.
+    beforeModelCall: agentBudgetGate(),
   };
   return runAgentTurn(job, deps);
 }

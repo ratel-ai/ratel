@@ -11,7 +11,12 @@ import { agentsEnabled } from "./gate";
 /** The `agents` flag off: no Agent tab, no agent operation (ADR-0014). */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
-const AGENT_OPERATIONS = ["send_agent_message", "list_agent_threads", "get_agent_thread"];
+const AGENT_OPERATIONS = [
+  "send_agent_message",
+  "list_agent_threads",
+  "get_agent_thread",
+  "get_agent_usage",
+];
 const apiKey: McpAuthContext = {
   kind: "api-key",
   projectId: PROJECT,

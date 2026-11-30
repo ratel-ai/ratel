@@ -368,3 +368,19 @@ test("a later run reads which tools the agent called earlier, never their result
     false,
   );
 });
+
+test("the run asks the gate before each model call, with the organization and the person", async () => {
+  const asked: unknown[] = [];
+  const { model } = scriptedModel([invoke("list_traces", {}), answer("Done.")]);
+  const { store, deps, usage } = setup(model, {
+    beforeModelCall: async (request) => {
+      asked.push(request);
+      return { allowed: true };
+    },
+  });
+  const posted = await post(store, "which traces failed today?");
+  assert.ok(posted.runJobId);
+  await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+  assert.equal(asked.length, usage.length);
+  assert.deepEqual(asked[0], { organizationId: ORG, userId: "user_1" });
+});

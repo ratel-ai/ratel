@@ -9,14 +9,19 @@ import {
 } from "@/lib/agents/threads/actions";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { type AgentMessage, messageText, type ThreadSummary } from "@/lib/agents/threads/types";
+import { readAgentUsage } from "@/lib/agents/usage/actions";
+import { type AgentUsageRow, agentUsageByAgent } from "@/lib/agents/usage/store";
+import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/entitlements";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { forbidden, invalidParams, McpOperationError } from "@/lib/mcp/errors";
 import { mcpActor } from "@/lib/mcp/operations/health";
 import { mcpSessionDeps } from "@/lib/mcp/operations/loop/tasks";
+import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { getDb } from "@/lib/platform/db/client";
+import { checkAgentBudget } from "@/lib/platform/entitlements";
 
 /**
  * The project's agent over MCP (ADR-0014): send it a message, list its threads, read one. Each
@@ -28,6 +33,9 @@ export interface ProjectAgentOperationDeps {
   store(): AgentActionDeps["store"];
   enabled: AgentActionDeps["enabled"];
   scheduleRun(projectId: string): void;
+  usageByAgent(organizationId: string, since: Date): Promise<AgentUsageRow[]>;
+  checkBudget(request: AgentBudgetRequest): Promise<AgentBudgetAnswer>;
+  now(): Date;
 }
 
 export const defaultProjectAgentDeps: ProjectAgentOperationDeps = {
@@ -35,6 +43,9 @@ export const defaultProjectAgentDeps: ProjectAgentOperationDeps = {
   enabled: ({ projectId, organizationId, actor }) =>
     agentsEnabled({ projectId, organizationId, actor }),
   scheduleRun: (projectId) => scheduleProjectDrain(projectId),
+  usageByAgent: (organizationId, since) => agentUsageByAgent(getDb(), organizationId, since),
+  checkBudget: checkAgentBudget,
+  now: () => new Date(),
 };
 
 const threadIdParam = z
@@ -105,6 +116,52 @@ export function projectAgentOperations(
           },
           ...(listed.threads.length === 0
             ? { hint: "No thread yet. send_agent_message opens one." }
+            : {}),
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_agent_usage",
+      domain: "account",
+      title: "Agent usage and limits",
+      description:
+        "The agents' model use in the last 7 or 30 days, per agent: calls, input and output tokens, cost in USD, with totals (organization admins and project keys only). Also the limit state for the caller: allowed, allowed with a warning near a cap, or refused with the cap (organization or user) and its reset time.",
+      keywords: ["agent cost", "agent tokens", "agent budget", "agent limit"],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        windowDays: z.union([z.literal(7), z.literal(30)]).default(7),
+      }),
+      async execute(ctx, params) {
+        const read = await readAgentUsage(
+          { projectId: ctx.projectId, windowDays: params.windowDays },
+          {
+            ...actionDeps(ctx, deps),
+            isAdmin: async () => ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin",
+            usageByAgent: deps.usageByAgent,
+            checkBudget: deps.checkBudget,
+            now: deps.now,
+          },
+        );
+        if (!read.ok) throw agentRefusal(read.error);
+        return {
+          data: {
+            windowDays: read.windowDays,
+            limit: read.limit,
+            usage: read.usage
+              ? {
+                  agents: read.usage.agents.map((row) => ({
+                    ...row,
+                    costUsd: round4(row.costUsd),
+                  })),
+                  totals: { ...read.usage.totals, costUsd: round4(read.usage.totals.costUsd) },
+                }
+              : null,
+            href: `${agentHref(ctx.projectId)}/usage`,
+          },
+          ...(read.usage === null
+            ? { hint: "Tokens and cost per agent are for organization admins." }
             : {}),
         };
       },
@@ -222,6 +279,10 @@ function threadView(
       ),
     })),
   };
+}
+
+function round4(value: number): number {
+  return Math.round(value * 10_000) / 10_000;
 }
 
 /** An action's refusal as the tool's error. */
