@@ -65,7 +65,7 @@ export function cardFeedbackItem({
             ...base,
             scope: "project",
             userId: null,
-            content: `${actor.name} rejected the card ${what}: ${feedback}. Do not propose it again unless the facts change.`,
+            content: `${actor.name} rejected the card ${what}: ${sentence(feedback)} Do not propose it again unless the facts change.`,
             confidence: SIGNAL_CONFIDENCE.rejectWithFeedback,
             expiresAt: after(now, MEMORY_TTL_DAYS.rejectWithFeedback),
           }
@@ -137,6 +137,12 @@ export function memoryPromptBlock(items: readonly MemoryItem[]): string {
     return `- [memory:${item.id}] (${origin}) ${item.content}`;
   });
   return ["Memory (what the team taught you; the relevant items only):", ...lines].join("\n");
+}
+
+/** The member's feedback as one sentence: it ends with its own mark, or a full stop. */
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 function after(now: Date, days: number): Date {
