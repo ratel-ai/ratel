@@ -1,4 +1,3 @@
-import { agentsEnabled } from "@/lib/agents/gate";
 import { sendUserAgentMessage } from "@/lib/agents/user-agent/actions";
 import { userAgentActionDeps, userAgentMemberships } from "@/lib/agents/user-agent/wiring";
 import { getDb } from "@/lib/platform/db/client";
@@ -24,7 +23,7 @@ export function slackDmDelivery(): Pick<SlackDmDeps, "dms" | "post" | "log"> {
   };
 }
 
-/** The events endpoint on the database, Slack and the flag. */
+/** The events endpoint on the database and Slack. */
 export function slackDmDeps(later: SlackDmDeps["later"]): SlackDmDeps {
   return {
     ...slackDmDelivery(),
@@ -34,7 +33,6 @@ export function slackDmDeps(later: SlackDmDeps["later"]): SlackDmDeps {
         signingSecret: (organizationId) => slackSigningSecretOf(organizationId),
         now: () => new Date(),
       }),
-    enabled: (organizationId) => agentsEnabled({ organizationId }),
     actor: (who) => slackActor(who, { find: (key) => findSlackUserLink(key) }),
     memberships: (userId) => userAgentMemberships(userId),
     send: (input, caller) => sendUserAgentMessage(input, caller, userAgentActionDeps()),

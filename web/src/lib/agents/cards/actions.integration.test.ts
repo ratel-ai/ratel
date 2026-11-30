@@ -67,7 +67,6 @@ function deps(
     }),
     findProjectScope: async (projectId) =>
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
-    enabled: async () => true,
     isRestricted: async () => false,
     store,
     audit,

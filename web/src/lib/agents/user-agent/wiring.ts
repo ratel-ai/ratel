@@ -1,5 +1,4 @@
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { requestDeps } from "@/lib/agents/requests/wiring";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import type { SharedRunDeps } from "@/lib/agents/runtime/job";
@@ -31,7 +30,6 @@ const RUN_DONE_ELSEWHERE =
 export function userAgentActionDeps(): UserAgentActionDeps {
   return {
     store: createDrizzleThreadStore(getDb()),
-    enabledMemberships: (caller) => withAgentsOn(caller.memberships, caller.externalUserId),
     homeProject: async (organizationIds) => {
       const [home] = await listProjectsForOrganizations(organizationIds);
       return home ? { projectId: home.id, organizationId: home.organizationId } : null;
@@ -83,15 +81,14 @@ export async function userAgentRunDeps(
   };
 }
 
-/** The user's memberships with the agents on, as their agent reaches them. */
+/** The user's memberships, as their agent reaches them. */
 export async function userAgentMemberships(userId: string): Promise<UserAgentMembership[]> {
-  const memberships = (await getUserMemberships(userId)).flatMap((membership) => {
+  return (await getUserMemberships(userId)).flatMap((membership) => {
     const organization = toMcpOrganization(membership.organization);
     return organization
       ? [{ organizationId: organization.id, role: membership.role, organization }]
       : [];
   });
-  return withAgentsOn(memberships, userId);
 }
 
 /**
@@ -139,15 +136,3 @@ function reachOf(thread: AgentThread, identity: UserAgentIdentity): { slug: stri
   return { slug: membership?.organization.slug ?? "of this workspace" };
 }
 
-/** The memberships whose organization has the agents on for this person. */
-async function withAgentsOn(
-  memberships: readonly UserAgentMembership[],
-  actor: string,
-): Promise<UserAgentMembership[]> {
-  const on = await Promise.all(
-    memberships.map((membership) =>
-      agentsEnabled({ organizationId: membership.organizationId, actor }).catch(() => false),
-    ),
-  );
-  return memberships.filter((_, index) => on[index]);
-}

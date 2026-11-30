@@ -8,8 +8,7 @@ import { connectPrompt, escapeMrkdwn } from "./message";
 /**
  * The User Agent in a Slack DM (D13, D17): the bot that posts the cards to channels answers its
  * DMs as the writer's own agent. The Events API sends each DM (`message.im`). Nothing in the
- * request is trusted before its signature matches; with the `agents` flag off for the
- * workspace's organizations, the endpoint refuses. A DM from a Slack user linked to a Ratel user
+ * request is trusted before its signature matches. A DM from a Slack user linked to a Ratel user
  * goes to that user's agent, in the thread the DM continues; an unlinked one gets the connect
  * prompt, and nothing runs. Slack waits three seconds, so the work runs after the answer
  * (`later`). The agent's answer, the results of the user's routines and the project agents'
@@ -34,11 +33,9 @@ export type SlackTarget = { organizationId: string; teamId: string; channelId: s
 
 export interface SlackDmDeps {
   verify(body: string, headers: Headers): Promise<Verified>;
-  /** The `agents` flag of an organization. */
-  enabled(organizationId: string): Promise<boolean>;
   actor(who: { organizationId: string; teamId: string; slackUserId: string }): Promise<SlackActor>;
   dms: UserSlackDmStore;
-  /** The user's memberships with the agents on: their agent's reach. */
+  /** The user's memberships: their agent's reach. */
   memberships(userId: string): Promise<UserAgentMembership[]>;
   /** `sendUserAgentMessage` on the database. */
   send(
@@ -71,7 +68,6 @@ type PostKind = "connect_prompt" | "error" | "answer";
 
 const OK: EventAnswer = { status: 200 };
 const REFUSED: EventAnswer = { status: 401 };
-const FORBIDDEN: EventAnswer = { status: 403 };
 const MAX_TEXT = 8_000;
 /** `X-Slack-Retry-Reason` after a first delivery that Slack saw answered with an error. */
 const REFUSED_FIRST = "http_error";
@@ -97,8 +93,6 @@ export async function handleSlackEvent(
   }
   const verified = await deps.verify(body, headers);
   if (!verified.ok) return REFUSED;
-  const on = await onFor(verified.organizationIds, deps);
-  if (on.length === 0) return FORBIDDEN;
   // Slack retries an event it thinks we missed. After a slow answer the first delivery did the
   // work. After an answer that was an error (`http_error`) it did not: every refusal here comes
   // before the work, so that retry is the event's only run.
@@ -118,7 +112,7 @@ export async function handleSlackEvent(
 
   deps.later(async () => {
     try {
-      await answerDm(dm, on, deps);
+      await answerDm(dm, verified.organizationIds, deps);
     } catch (error) {
       deps.log({ error: error instanceof Error ? error.name : "unknown" }, "agent_slack_dm_failed");
     }
@@ -215,11 +209,6 @@ async function post(
   const posted = await deps.post(target, message);
   if (!posted.ok) deps.log({ kind, code: posted.code }, "agent_slack_dm_post_failed");
   return posted.ok;
-}
-
-async function onFor(organizationIds: string[], deps: SlackDmDeps): Promise<string[]> {
-  const on = await Promise.all(organizationIds.map((id) => deps.enabled(id).catch(() => false)));
-  return organizationIds.filter((_, index) => on[index]);
 }
 
 /** A person's DM to the bot, or why the event is not one (a bot's message, an edit, a channel). */

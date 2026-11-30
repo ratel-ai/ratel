@@ -2,7 +2,6 @@ import { z } from "zod";
 import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
@@ -84,7 +83,7 @@ export interface OverviewOperationDeps {
   /** Every widget there is, which the parameter lists. A project may be offered fewer. */
   widgets: OfferedWidgets;
   offeredWidgets: (projectId: string, auth: McpAuthContext) => Promise<OfferedWidgets>;
-  /** The caller's cards for Needs you, with the `agents` flag on for them; undefined otherwise. */
+  /** The caller's cards for Needs you; undefined for the Project Agent itself. */
   needsYou: (
     project: { id: string; organizationId: string },
     auth: McpAuthContext,
@@ -119,7 +118,7 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   widgets: WIDGET_CATALOG,
   offeredWidgets: async () => WIDGET_CATALOG,
   needsYou: async (project, auth) =>
-    (await agentsForProjectCaller(project, auth)) ? mcpNeedsYou(project.id, auth) : undefined,
+    needsYouFor(auth) ? mcpNeedsYou(project.id, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   widgetData: WIDGET_DATA,
   restricted: isRestrictedBySupportSession,
@@ -401,21 +400,9 @@ export function mcpLayoutReader(
 
 // — Helpers ——————————————————————————————————————————————————————————————————
 
-/**
- * The `agents` flag for this caller in this project, decided for the project's own organization;
- * a failed decision hides Needs you.
- */
-export async function agentsForProjectCaller(
-  project: { id: string; organizationId: string },
-  auth: McpAuthContext,
-  enabled: typeof agentsEnabled = agentsEnabled,
-): Promise<boolean> {
-  if (auth.kind === "project-agent") return false;
-  return enabled({
-    projectId: project.id,
-    organizationId: project.organizationId,
-    actor: mcpActor(auth, project.id),
-  }).catch(() => false);
+/** Whether the caller has a Needs you: every caller but the Project Agent itself. */
+function needsYouFor(auth: McpAuthContext): boolean {
+  return auth.kind !== "project-agent";
 }
 
 /** The caller's cards, as the widget lists them. */

@@ -99,7 +99,6 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   );
   const sandboxPage = Boolean(organization && data.sandboxOrganizations?.includes(organization.id));
   const evalsPage = Boolean(organization && data.evalsOrganizations?.includes(organization.id));
-  const agentPage = Boolean(organization && data.agentOrganizations?.includes(organization.id));
   const items = useMemo(
     () =>
       consoleNav({
@@ -111,7 +110,6 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         entityPages,
         sandboxPage,
         evalsPage,
-        agentPage,
       }),
     [
       project,
@@ -122,7 +120,6 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
       entityPages,
       sandboxPage,
       evalsPage,
-      agentPage,
     ],
   );
   const activeId = activeNavItemId(pathname, items);

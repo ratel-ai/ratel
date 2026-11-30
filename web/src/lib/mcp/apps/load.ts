@@ -47,10 +47,7 @@ export const defaultMcpAppLoadDeps: McpAppLoadDeps = {
   // The full set, writes included: a binding is checked against every tool the
   // server can register (behind any flag), not against what one caller happens to reach.
   toolIds: () =>
-    new Set([
-      "whoami",
-      ...assembleOperations({ evals: true, agents: true }).map((operation) => operation.id),
-    ]),
+    new Set(["whoami", ...assembleOperations({ evals: true }).map((operation) => operation.id)]),
 };
 
 /**

@@ -19,10 +19,10 @@ export const RUN_HEARTBEAT_MS = 3 * 60_000;
 /**
  * The agents' registration (ADR-0016): the `agent_run` job, in its project's log context and as
  * one agent run (`invoke_agent agent_run`), the running threads' heartbeats for the reaper, and
- * the drain steps: install the system routines, collect the events into the outbox, start the routines that are due and those
- * whose triggers matched (all only with the `agents` flag on), and prune old events. While the
- * agents cannot run anywhere (the flag off for everyone, or no model), the steps and the
- * heartbeats return before any database read (`drain-gate.ts`).
+ * the drain steps: install the system routines, collect the events into the outbox, start the
+ * routines that are due and those whose triggers matched, and prune old events. While the
+ * deployment has no model, the steps and the heartbeats return before any database read
+ * (`drain-gate.ts`).
  */
 export const agentsRegistration: Registration = {
   jobs: {

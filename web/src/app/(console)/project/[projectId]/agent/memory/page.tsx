@@ -1,7 +1,5 @@
-import { notFound } from "next/navigation";
 import { AgentMemoryView } from "@/components/console/agent/AgentMemory";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { memoryItemDto } from "@/lib/agents/memory/dto";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { agentSectionLinks } from "@/lib/agents/sections";
@@ -26,13 +24,6 @@ export default async function AgentMemoryPage({
     );
   }
   const scope = await requireProjectScope(projectId);
-  const subject = {
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor: scope.user.externalId,
-  };
-  if (!(await agentsEnabled(subject))) notFound();
-
   const items = await createDrizzleMemoryStore(getDb()).list(
     scope.project.id,
     scope.user.externalId,

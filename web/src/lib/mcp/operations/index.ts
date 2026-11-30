@@ -83,13 +83,11 @@ export interface AssembleOptions {
   evals?: boolean;
   /** List the linked repository tools (`githubRepositories` of the caller). Off, they do not exist. */
   repositories?: boolean;
-  /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
-  agents?: boolean;
   /**
-   * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
-   * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
+   * The Project Agent's own toolset: of the agent tools, only the routine tools, so it reads the
+   * routines and proposes one (`create_agent_routine`). Without it, every agent tool is listed.
    */
-  agentRoutines?: boolean;
+  projectAgentToolset?: boolean;
 }
 
 /**
@@ -134,17 +132,17 @@ export function assembleOperations(
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
-    ...(options.agents
-      ? [
+    ...(options.projectAgentToolset
+      ? []
+      : [
           ...projectAgentOperations(),
           ...agentCardOperations(),
           ...agentApprovalOperations(),
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
           ...userAgentOperations(),
-        ]
-      : []),
-    ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
+        ]),
+    ...agentRoutineOperations(),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),

@@ -23,8 +23,6 @@ export interface AgentAccessDeps {
     projectId: string,
     userId: string,
   ): Promise<{ project: { id: string }; organization: { id: string } } | null>;
-  /** The `agents` flag for this project and person. */
-  enabled(subject: { projectId: string; organizationId: string; actor: string }): Promise<boolean>;
   /** An admin support session may look but not write. */
   isRestricted(): Promise<boolean>;
 }
@@ -229,7 +227,7 @@ export async function readAgentThread(raw: unknown, deps: AgentActionDeps): Prom
   };
 }
 
-/** Require a session, project membership, the `agents` flag, and no support session to write. */
+/** Require a session, project membership, and no support session to write. */
 export async function authorizeAgent(
   rawProjectId: unknown,
   deps: AgentAccessDeps,
@@ -247,7 +245,6 @@ export async function authorizeAgent(
     actor: session.user.externalId,
     name: session.user.name || session.user.email || session.user.externalId,
   };
-  if (!(await deps.enabled(subject))) return { ok: false, error: "The agent is not on." };
   if (options.write && (await deps.isRestricted())) {
     return { ok: false, error: "A support session cannot write to the agent." };
   }

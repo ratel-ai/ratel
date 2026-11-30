@@ -15,7 +15,6 @@ import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
@@ -132,8 +131,8 @@ export async function FocusedOverviewPage({
 }
 
 /**
- * The project agent on the Overview, with the `agents` flag on for the signed-in member: their
- * cards and their limit state (the Free budget). Undefined otherwise.
+ * The project agent on the Overview for the signed-in member: their cards and their limit state
+ * (the Free budget). Undefined when they are not a member of the project.
  */
 async function agentOnOverview(
   projectId: string,
@@ -142,12 +141,6 @@ async function agentOnOverview(
   const scope = await findProjectScope(projectId);
   if (!scope) return undefined;
   const actor = scope.user.externalId;
-  const on = await agentsEnabled({
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor,
-  }).catch(() => false);
-  if (!on) return undefined;
   const limit = await checkAgentBudget({ organizationId: scope.organization.id, userId: actor });
   return {
     limit,

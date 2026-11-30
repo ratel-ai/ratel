@@ -20,7 +20,7 @@ export interface EventStore {
   listAfter(projectId: string, afterSeq: number, limit: number): Promise<AgentEvent[]>;
   /** Delete one batch of events older than the retention. */
   prune(now: Date): Promise<number>;
-  /** Every project with its organization, for the collect to keep those with the flag on. */
+  /** Every project with its organization: the projects a collect reads. */
   projects(): Promise<EventProject[]>;
 }
 

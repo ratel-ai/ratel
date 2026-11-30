@@ -1,6 +1,5 @@
 "use server";
 
-import { agentsEnabled } from "@/lib/agents/gate";
 import {
   finishPageCommand,
   listPageCommands,
@@ -54,7 +53,6 @@ function deps(): AgentActionDeps {
   return {
     getSession: getSessionContext,
     findProjectScope: (projectId) => findProjectScope(projectId),
-    enabled: (subject) => agentsEnabled(subject),
     isRestricted: isRestrictedBySupportSession,
     store: createDrizzleThreadStore(getDb()),
     approvals: createDrizzleApprovalStore(getDb()),

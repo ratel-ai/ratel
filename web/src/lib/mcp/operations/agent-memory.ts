@@ -16,27 +16,20 @@ import { memoryActionDeps } from "@/lib/agents/memory/wiring";
 import { agentHref } from "@/lib/agents/paths";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import {
-  agentRefusal,
-  defaultProjectAgentDeps,
-  mcpAgentAccess,
-} from "@/lib/mcp/operations/project-agent";
+import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 
 /**
  * The agents' memory over MCP (spec 7, 9.5): list it, save an item, change one, delete one. Each
  * calls the same action as the Agent tab's Memory section, with the surface `mcp` in the audit.
  * A coding agent sees the project's items and the items of the person whose credential it uses.
- * Listed with the `agents` flag on for the caller.
  */
 
 export interface AgentMemoryOperationDeps {
-  enabled: AgentAccessDeps["enabled"];
   memoryDeps(access: AgentAccessDeps): MemoryActionDeps;
 }
 
 export const defaultAgentMemoryDeps: AgentMemoryOperationDeps = {
-  enabled: defaultProjectAgentDeps.enabled,
   memoryDeps: (access) => memoryActionDeps(access, "mcp"),
 };
 
@@ -48,7 +41,7 @@ const itemIdParam = z
 export function agentMemoryOperations(
   deps: AgentMemoryOperationDeps = defaultAgentMemoryDeps,
 ): McpOperation[] {
-  const actionDeps = (ctx: OperationContext) => deps.memoryDeps(mcpAgentAccess(ctx, deps.enabled));
+  const actionDeps = (ctx: OperationContext) => deps.memoryDeps(mcpAgentAccess(ctx));
   return [
     defineOperation({
       id: "list_agent_memory",

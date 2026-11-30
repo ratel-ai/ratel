@@ -13,28 +13,21 @@ import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import {
-  agentRefusal,
-  defaultProjectAgentDeps,
-  mcpAgentAccess,
-} from "@/lib/mcp/operations/project-agent";
+import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 
 /**
  * The cards of "Needs you" over MCP (spec 8.3 to 8.5, D8): list them in the console's order, read
  * one, act on one (accept, reject with feedback, ack, skip, defer), and choose whether cards that
  * others resolved stay listed. Each calls the same action as the Overview widget, with the surface
- * `mcp` in the audit. Listed only with the `agents` flag on for the caller, as the other agent
- * operations (`agentsForCaller`).
+ * `mcp` in the audit.
  */
 
 export interface AgentCardOperationDeps {
-  enabled: AgentAccessDeps["enabled"];
   cardDeps(access: AgentAccessDeps, approver: ApproverLookup): CardActionDeps;
 }
 
 export const defaultAgentCardDeps: AgentCardOperationDeps = {
-  enabled: defaultProjectAgentDeps.enabled,
   cardDeps: (access, approver) => cardActionDeps(access, "mcp", approver),
 };
 
@@ -57,7 +50,7 @@ export function agentCardOperations(
       async execute(ctx) {
         const listed = await listAgentCards(
           { projectId: ctx.projectId },
-          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+          deps.cardDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!listed.ok) throw agentRefusal(listed.error);
         return {
@@ -83,7 +76,7 @@ export function agentCardOperations(
       async execute(ctx, params) {
         const read = await readAgentCard(
           { projectId: ctx.projectId, cardId: params.cardId },
-          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+          deps.cardDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!read.ok) throw agentRefusal(read.error);
         return { data: cardDto(read.card) };
@@ -118,7 +111,7 @@ export function agentCardOperations(
       async execute(ctx, params) {
         const acted = await actOnAgentCard(
           { ...params, projectId: ctx.projectId },
-          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+          deps.cardDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!acted.ok) {
           if (acted.error.startsWith("Already resolved by")) {
@@ -142,7 +135,7 @@ export function agentCardOperations(
       async execute(ctx, params) {
         const changed = await changeAgentCardSettings(
           { projectId: ctx.projectId, showResolvedByOthers: params.showResolvedByOthers },
-          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+          deps.cardDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!changed.ok) throw agentRefusal(changed.error);
         return { data: changed.settings };

@@ -82,7 +82,6 @@ const FLAG_ENV = {
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   evals: "FF_EVALS",
   githubRepositories: "FF_GITHUB_REPOSITORIES",
-  agents: "FF_AGENTS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

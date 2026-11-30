@@ -80,9 +80,8 @@ const agentRegistry = buildRegistry(
   ),
 );
 
-function operations(enabled = true) {
+function operations() {
   const list = agentCardOperations({
-    enabled: async () => enabled,
     cardDeps: (access, approver) => ({
       ...access,
       store,
@@ -104,13 +103,8 @@ function operations(enabled = true) {
   return new Map(list.map((operation) => [operation.id, operation]));
 }
 
-async function run(
-  id: string,
-  params: Record<string, unknown>,
-  enabled = true,
-  as: OperationContext = ctx,
-) {
-  const operation = operations(enabled).get(id);
+async function run(id: string, params: Record<string, unknown>, as: OperationContext = ctx) {
+  const operation = operations().get(id);
   assert.ok(operation, id);
   return operation.execute(as, operation.params.parse({ projectId: PROJECT, ...params }));
 }
@@ -181,13 +175,6 @@ test("list_agent_cards then resolve_agent_card accepts one, audited with the sur
   assert.equal(read.myState.status, "resolved_by_me");
 });
 
-test("with the flag off for the caller, the card operations refuse", async () => {
-  await assert.rejects(
-    run("list_agent_cards", {}, false),
-    (error: unknown) => error instanceof McpOperationError && error.code === "forbidden",
-  );
-});
-
 test("a private card reaches only its member through MCP: not another member, not a project key", async () => {
   const made = await store.recordFinding(
     {
@@ -207,14 +194,14 @@ test("a private card reaches only its member through MCP: not another member, no
   assert.ok(made.outcome === "created");
   const titles = async (as: OperationContext) =>
     (
-      (await run("list_agent_cards", {}, true, as)).data as { cards: Array<{ title: string }> }
+      (await run("list_agent_cards", {}, as)).data as { cards: Array<{ title: string }> }
     ).cards.map((card) => card.title);
   assert.ok((await titles(ctx)).includes("Your answer"));
   assert.ok(!(await titles(ben)).includes("Your answer"));
   assert.ok(!(await titles(apiKey)).includes("Your answer"));
   for (const as of [ben, apiKey]) {
     await assert.rejects(
-      run("get_agent_card", { cardId: made.card.id }, true, as),
+      run("get_agent_card", { cardId: made.card.id }, as),
       (error: unknown) => error instanceof McpOperationError && error.code === "not_found",
     );
   }

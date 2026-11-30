@@ -51,7 +51,6 @@ function deps(user: "ana" | "ben", options: { restricted?: boolean } = {}): Memo
     }),
     findProjectScope: async (projectId) =>
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
-    enabled: async () => true,
     isRestricted: async () => options.restricted ?? false,
     store,
     audit,

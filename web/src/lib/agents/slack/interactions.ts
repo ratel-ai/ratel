@@ -33,8 +33,6 @@ export interface InteractionDeps {
   verify(body: string, headers: Headers): Promise<Verified>;
   /** The card's project, for its organization. */
   project(projectId: string): Promise<{ id: string; organizationId: string } | null>;
-  /** The `agents` flag. */
-  enabled: AgentAccessDeps["enabled"];
   actor(who: { organizationId: string; teamId: string; slackUserId: string }): Promise<SlackActor>;
   getCard(projectId: string, cardId: string): Promise<Card | null>;
   /**
@@ -120,8 +118,6 @@ export async function handleSlackInteraction(
   // A card of an organization that this workspace's signature did not prove is nobody's here.
   if (!project || !verified.organizationIds.includes(project.organizationId)) return FORBIDDEN;
   const organizationId = project.organizationId;
-  const projectSubject = { projectId: project.id, organizationId, actor: `project:${project.id}` };
-  if (!(await deps.enabled(projectSubject))) return FORBIDDEN;
 
   const who = await deps.actor({
     organizationId,
@@ -173,7 +169,6 @@ export async function handleSlackInteraction(
       projectId === project.id
         ? { project: { id: project.id }, organization: { id: organizationId } }
         : null,
-    enabled: deps.enabled,
     isRestricted: async () => false,
   };
   const action = press.action === "reject_form" ? "reject" : press.action;

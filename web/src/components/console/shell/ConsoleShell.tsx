@@ -1,7 +1,6 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
-import { agentsOrganizationIds } from "@/lib/agents/gate";
 import { composition } from "@/lib/composition";
 import { getConsoleScope } from "@/lib/console/shell-data";
 import {
@@ -29,13 +28,11 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
   // Every organization the reader belongs to and their projects: the frame picks the one shown.
   const projects = scope?.memberProjects ?? [];
   const organizations = scope?.organizations ?? [];
-  const [entityPagesOrganizations, sandboxOrganizations, evalsOrganizations, agentOrganizations] =
-    await Promise.all([
-      entityPagesOrganizationIds(organizations),
-      sandboxOrganizationIds(organizations),
-      evalsOrganizationIds(organizations),
-      agentsOrganizationIds(organizations),
-    ]);
+  const [entityPagesOrganizations, sandboxOrganizations, evalsOrganizations] = await Promise.all([
+    entityPagesOrganizationIds(organizations),
+    sandboxOrganizationIds(organizations),
+    evalsOrganizationIds(organizations),
+  ]);
   const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
   const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
     ? Object.fromEntries(
@@ -66,7 +63,6 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
           entityPagesOrganizations,
           sandboxOrganizations,
           evalsOrganizations,
-          agentOrganizations,
           productName: productName(),
           scopeSwitcher: ScopeSwitcher
             ? {

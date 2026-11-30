@@ -21,9 +21,6 @@ export const CORE_FLAGS = [
   // Owner: marcelloghiozzi (RTL-408). A project links its GitHub repository: each new commit is a
   // version, and only the evals a change touches run. See docs/github-repositories.md.
   "githubRepositories",
-  // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
-  // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
-  "agents",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

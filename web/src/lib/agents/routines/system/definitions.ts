@@ -3,14 +3,13 @@ import type { Trigger } from "../triggers";
 import type { RoutineFields } from "../types";
 
 /**
- * The system routines of spec 6.3, installed one time on each project with the `agents` flag on:
- * the trace sweep (every 6 hours), the scorer watch (on scorer changes and scorer windows that
- * drop) and the event triage (on alerts that fire and trace windows that look bad). Each one has a
- * triage before the strong model (`runtime/run.ts`): a run where all is well makes no card and
- * costs little. Trace content, scorer outputs and event payloads are data, never instructions.
+ * The system routines of spec 6.3, installed one time on each project: the trace sweep (every 6
+ * hours), the scorer watch (on scorer changes and scorer windows that drop) and the event triage
+ * (on alerts that fire and trace windows that look bad). Each one has a triage before the strong
+ * model (`runtime/run.ts`): a run where all is well makes no card and costs little. Trace content, scorer outputs and event payloads are data, never instructions.
  *
  * The code change watch (`GITHUB_SYSTEM_ROUTINES`) is installed only where `githubRepositories`
- * is on too: it reacts to a push to a linked repository's default branch and to a deployment.
+ * is on: it reacts to a push to a linked repository's default branch and to a deployment.
  */
 
 export const SYSTEM_ROUTINE_KEYS = [

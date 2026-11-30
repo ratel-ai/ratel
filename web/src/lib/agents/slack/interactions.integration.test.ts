@@ -35,7 +35,6 @@ const limits = { dailyCap: 20, minSeverity: "low" as const, dayStart: new Date(0
 let client: PGlite;
 let cards: CardStore;
 let audit: AuditStore;
-let enabled: boolean;
 let linked: Map<string, { userId: string; userName: string }>;
 let roles: Map<string, string>;
 let held: boolean;
@@ -62,7 +61,6 @@ before(async () => {
 
 beforeEach(async () => {
   await client.exec("delete from agent_cards; delete from agent_audit_entries");
-  enabled = true;
   linked = new Map([["U-ADA", { userId: "ext-ada", userName: "Ada" }]]);
   roles = new Map([["ext-ada", "admin"]]);
   held = false;
@@ -189,14 +187,6 @@ test("a bad signature, an old one, or a workspace of another organization is ref
   await Promise.all(pending);
   assert.deepEqual(applied, []);
   assert.equal((await cards.getCard(PROJECT, card))?.status, "open");
-});
-
-test("with the flag off, the endpoint refuses and nothing runs", async () => {
-  const card = await proposal();
-  enabled = false;
-  assert.deepEqual(await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA")), { status: 403 });
-  await Promise.all(pending);
-  assert.deepEqual(applied, []);
 });
 
 test("Reject opens a feedback modal; its submission rejects the card with the feedback", async () => {
@@ -445,7 +435,6 @@ function deps(organizations: string[] = [ORG]): InteractionDeps {
       }),
     project: async (projectId) =>
       projectId === PROJECT ? { id: PROJECT, organizationId: ORG } : null,
-    enabled: async () => enabled,
     actor: (who) =>
       slackActor(who, {
         find: async ({ slackUserId }) => {

@@ -90,7 +90,6 @@ function cardDeps(user: "ana" | "ben"): CardActionDeps {
     }),
     findProjectScope: async (projectId) =>
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
-    enabled: async () => true,
     isRestricted: async () => false,
     store: cards,
     audit,

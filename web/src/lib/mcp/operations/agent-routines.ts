@@ -24,28 +24,22 @@ import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
 import { forbidden } from "@/lib/mcp/errors";
 import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import {
-  agentRefusal,
-  defaultProjectAgentDeps,
-  mcpAgentAccess,
-} from "@/lib/mcp/operations/project-agent";
+import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 
 /**
  * The agent's routines over MCP (spec 6, 9.5): list, create, change, enable, disable and run
  * them, and read a routine's run history. Each calls the same action as the Agent tab's Routines
- * section, with the surface `mcp` in the audit. Listed with the `agents` flag on for the caller;
- * the Project Agent's own toolset has them too, so it proposes a routine with `propose_action` and
- * `create_agent_routine`, and an accepted card creates it with the origin `agent`.
+ * section, with the surface `mcp` in the audit. The Project Agent's own toolset has them too, so
+ * it proposes a routine with `propose_action` and `create_agent_routine`, and an accepted card
+ * creates it with the origin `agent`.
  */
 
 export interface AgentRoutineOperationDeps {
-  enabled: AgentAccessDeps["enabled"];
   routineDeps(access: AgentAccessDeps, isAdmin: RoutineActionDeps["isAdmin"]): RoutineActionDeps;
 }
 
 export const defaultAgentRoutineDeps: AgentRoutineOperationDeps = {
-  enabled: defaultProjectAgentDeps.enabled,
   routineDeps: (access, isAdmin) => routineActionDeps(access, { surface: "mcp", isAdmin }),
 };
 
@@ -60,7 +54,7 @@ export function agentRoutineOperations(
   const isAdmin = (ctx: OperationContext) =>
     ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin";
   const actionDeps = (ctx: OperationContext) =>
-    deps.routineDeps(mcpAgentAccess(ctx, deps.enabled), async () => isAdmin(ctx));
+    deps.routineDeps(mcpAgentAccess(ctx), async () => isAdmin(ctx));
   /** Only an admin changes or disables a system routine: also checked for a card's approver. */
   const adminForSystem = async (ctx: OperationContext, params: { routineId: string }) => {
     if (isAdmin(ctx)) return;
