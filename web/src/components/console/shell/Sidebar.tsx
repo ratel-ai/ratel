@@ -9,6 +9,7 @@ import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { type NavItem, railParts } from "@/lib/console/navigation";
 import type { ConsoleAccount, ConsoleProject } from "@/lib/console/shell-data";
+import type { ThemeChoice } from "@/lib/console/theme/theme";
 import { AccountMenu } from "./AccountMenu";
 import { AnalysisFreshness } from "./AnalysisFreshness";
 import { NAV_ICONS } from "./nav-icons";
@@ -24,6 +25,8 @@ export type SidebarProps = {
   account: ConsoleAccount | null;
   accountMenuItems?: ReactNode;
   accountMenuEndItems?: ReactNode;
+  /** The reader's theme choice with `lightTheme` on; null hides Appearance. */
+  theme?: { choice: ThemeChoice } | null;
   /** The edition's switcher, one rendering per rail width; the project switcher otherwise. */
   scopeSwitcher?: { expanded: ReactNode; collapsed: ReactNode } | null;
   collapsed: boolean;
@@ -49,6 +52,7 @@ export function SidebarContent({
   account,
   accountMenuItems,
   accountMenuEndItems,
+  theme,
   scopeSwitcher,
   collapsed,
   onToggleCollapsed,
@@ -180,6 +184,7 @@ export function SidebarContent({
               collapsed={collapsed}
               editionItems={accountMenuItems}
               editionEndItems={accountMenuEndItems}
+              theme={theme}
               onShortcuts={onShortcuts}
             />
           ) : null}

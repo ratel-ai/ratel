@@ -189,6 +189,14 @@
   --ds-support-banner-fg: var(--ds-warning);
 }
 
+/*
+ * Values (light), on <html data-theme="light"> while the lightTheme flag is on
+ * (web/src/lib/console/theme). Dark stays the default: no attribute, no change.
+ */
+[data-theme="light"] {
+  color-scheme: light;
+}
+
 /* Tailwind v4 drops the default button pointer cursor: restore it. */
 button:not(:disabled),
 [role="button"] {
