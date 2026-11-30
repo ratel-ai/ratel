@@ -27,17 +27,7 @@ test("an agents drain step runs as it is while the agents can run", async () => 
   assert.deepEqual(await step.run(), { agentEventsPruned: 2 });
 });
 
-test("the agents cannot run with the flag off for everyone, or with no model", () => {
-  const oss = { edition: "Ratel OSS", port: undefined };
-  const on = resolveConfig({ env: { FF_AGENTS: "1", ANTHROPIC_API_KEY: "sk-ant-test" } });
-  assert.equal(agentsCanRun({ ...oss, config: on }), true);
-  // The flag unset in the open-source edition: off for every project.
-  const unset = resolveConfig({ env: { ANTHROPIC_API_KEY: "sk-ant-test" } });
-  assert.equal(agentsCanRun({ ...oss, config: unset }), false);
-  // The flag on, but no model key.
-  const noKey = resolveConfig({ env: { FF_AGENTS: "1" } });
-  assert.equal(agentsCanRun({ ...oss, config: noKey }), false);
-  // An edition that decides the flag per organization: it may be on, so the steps run.
-  const decided = { edition: "Ratel", port: { enabled: async () => true } } as never;
-  assert.equal(agentsCanRun({ ...(decided as object), config: unset } as never), true);
+test("the agents cannot run with no model", () => {
+  assert.equal(agentsCanRun(resolveConfig({ env: { ANTHROPIC_API_KEY: "sk-ant-test" } })), true);
+  assert.equal(agentsCanRun(resolveConfig({ env: {} })), false);
 });
