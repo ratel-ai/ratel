@@ -46,6 +46,7 @@ import {
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
+import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
 import { repositoryOperations } from "@/lib/mcp/operations/repositories";
@@ -72,6 +73,8 @@ export interface AssembleOptions {
   evals?: boolean;
   /** List the linked repository tools (`githubRepositories` of the caller). Off, they do not exist. */
   repositories?: boolean;
+  /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
+  agents?: boolean;
 }
 
 /**
@@ -114,6 +117,7 @@ export function assembleOperations(
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
+    ...(options.agents ? projectAgentOperations() : []),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),

@@ -58,6 +58,7 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
         threadId: thread.id,
         author: "human",
         authorId: input.authorId,
+        authorName: input.authorName ?? null,
         parts: [{ type: "text", text: input.text }],
         runJobId: null,
         handledAt: null,
@@ -93,6 +94,15 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
       return { ...rest };
     },
 
+    async listThreads(projectId, limit) {
+      const listed = [...threads.values()]
+        .filter((t) => t.projectId === projectId)
+        .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())
+        .slice(0, limit);
+      const read = await Promise.all(listed.map((t) => store.getThread(t.id)));
+      return read.flatMap((t) => (t ? [t] : []));
+    },
+
     async listMessages(threadId) {
       return messages.filter((m) => m.threadId === threadId).map((m) => ({ ...m }));
     },
@@ -111,6 +121,7 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
         threadId: input.threadId,
         author: input.author,
         authorId: input.authorId ?? null,
+        authorName: null,
         parts: input.parts,
         runJobId: input.runJobId,
         handledAt: null,

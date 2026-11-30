@@ -342,3 +342,29 @@ test("a run that dies leaves the thread failed, and a new message restarts it", 
   assert.match(thread?.lastError ?? "", /stopped before it finished/);
   assert.ok((await post(store, "try again", posted.threadId)).runJobId);
 });
+
+test("a later run reads which tools the agent called earlier, never their results", async () => {
+  const { model, seen } = scriptedModel([
+    invoke("list_traces", {}),
+    answer("One trace failed: t1."),
+    answer("Yes, I checked list_traces."),
+  ]);
+  const { store, deps, endJob } = setup(model);
+  const first = await post(store, "which traces failed today?");
+  assert.ok(first.runJobId);
+  await runAgentTurn(runJob(first.threadId, first.runJobId), deps);
+  endJob(first.runJobId, "done");
+  const second = await post(store, "did you really check?", first.threadId);
+  assert.ok(second.runJobId);
+  await runAgentTurn(runJob(first.threadId, second.runJobId), deps);
+
+  const prompt = (seen.at(-1) ?? []).map((m) => (typeof m.content === "string" ? m.content : ""));
+  assert.ok(
+    prompt.some((content) => content.includes("(Called list_traces: ok.)")),
+    prompt.join(" | "),
+  );
+  assert.equal(
+    prompt.some((content) => content.includes('"status":"error"')),
+    false,
+  );
+});
