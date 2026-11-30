@@ -282,14 +282,14 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         projectsInSwitcher={Boolean(data.scopeSwitcher)}
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
-      {project && agentPage && !onAgentPage(pathname, project.id) ? <FloatingAgent /> : null}
+      {project && !onAgentPage(pathname, project.id) ? <FloatingAgent /> : null}
       {data.overlays}
       <Toaster />
     </TooltipProvider>
   );
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page
   // in view that an interactive message carries.
-  return project && agentPage ? (
+  return project ? (
     <AgentPageProvider projectId={project.id}>
       <AgentAsksProvider projectId={project.id}>{frame}</AgentAsksProvider>
     </AgentPageProvider>

@@ -193,9 +193,9 @@ test("a private card reaches only its member through MCP: not another member, no
   );
   assert.ok(made.outcome === "created");
   const titles = async (as: OperationContext) =>
-    (
-      (await run("list_agent_cards", {}, as)).data as { cards: Array<{ title: string }> }
-    ).cards.map((card) => card.title);
+    ((await run("list_agent_cards", {}, as)).data as { cards: Array<{ title: string }> }).cards.map(
+      (card) => card.title,
+    );
   assert.ok((await titles(ctx)).includes("Your answer"));
   assert.ok(!(await titles(ben)).includes("Your answer"));
   assert.ok(!(await titles(apiKey)).includes("Your answer"));

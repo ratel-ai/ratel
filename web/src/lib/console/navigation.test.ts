@@ -47,7 +47,6 @@ test("with a project, the rail links every core destination to that project", ()
   assert.deepEqual(
     items.map(({ id, href }) => ({ id, href })),
     [
-      { id: "agent", href: `/project/${P1}/agent` },
       { id: "overview", href: `/project/${P1}` },
       { id: "dashboards", href: `/project/${P1}/dashboards` },
       { id: "explore", href: `/project/${P1}/explore` },
@@ -61,6 +60,7 @@ test("with a project, the rail links every core destination to that project", ()
       { id: "ship", href: `/project/${P1}/ship` },
       { id: "catalog", href: `/project/${P1}/catalogs` },
       { id: "mcp-setup", href: `/project/${P1}/mcp-setup` },
+      { id: "agent", href: `/project/${P1}/agent` },
       { id: "settings", href: `/project/${P1}/settings` },
     ],
   );
@@ -146,7 +146,6 @@ test("outside a project, the organization rail lists its projects page", () => {
   assert.deepEqual(
     consoleNav({ projectId: P1, organizationSlug: "acme", additions: [] }).map(({ id }) => id),
     [
-      "agent",
       "overview",
       "dashboards",
       "explore",
@@ -160,6 +159,7 @@ test("outside a project, the organization rail lists its projects page", () => {
       "ship",
       "catalog",
       "mcp-setup",
+      "agent",
       "settings",
     ],
   );
@@ -193,7 +193,6 @@ test("the OSS composition adds no destination", () => {
   assert.deepEqual(
     items.map(({ id }) => id),
     [
-      "agent",
       "overview",
       "dashboards",
       "explore",
@@ -207,6 +206,7 @@ test("the OSS composition adds no destination", () => {
       "ship",
       "catalog",
       "mcp-setup",
+      "agent",
       "settings",
     ],
   );
@@ -236,7 +236,6 @@ test("an edition's project group sits between the core pages and Settings, under
       ({ id, section, sectionLabel }) => `${section ?? "main"}:${id}:${sectionLabel ?? ""}`,
     ),
     [
-      "main:agent:",
       "group:monitor:overview:Monitor",
       "group:monitor:dashboards:",
       "group:monitor:explore:",
@@ -252,6 +251,7 @@ test("an edition's project group sits between the core pages and Settings, under
       "group:apis:project-models/tool-picker:",
       "settings:catalog:",
       "footer:mcp-setup:",
+      "settings:agent:",
       "settings:settings:",
     ],
   );
@@ -297,7 +297,6 @@ test("an edition's group placed in setup is one collapsible row between Catalog 
       ({ id, section, sectionLabel }) => `${section ?? "main"}:${id}:${sectionLabel ?? ""}`,
     ),
     [
-      "main:agent:",
       "group:monitor:overview:Monitor",
       "group:monitor:dashboards:",
       "group:monitor:explore:",
@@ -312,6 +311,7 @@ test("an edition's group placed in setup is one collapsible row between Catalog 
       "settings:catalog:",
       "settings:group-apis:",
       "footer:mcp-setup:",
+      "settings:agent:",
       "settings:settings:",
     ],
   );
@@ -356,7 +356,7 @@ test("the Cloud edition's rail matches upstream's: the APIs row in setup, Member
   const project = consoleNav({ projectId: P1, additions: [], projectGroups: cloud.projectNav });
   assert.deepEqual(
     project.filter(({ section }) => section === "settings").map(({ id }) => id),
-    ["catalog", "group-apis", "settings"],
+    ["catalog", "group-apis", "agent", "settings"],
   );
   assert.deepEqual(
     project.filter(({ section }) => section === "footer").map(({ id }) => id),
@@ -409,7 +409,6 @@ test("Settings sits in a section of its own in both rails, MCP in the footer, th
   assert.deepEqual(
     sectionsOf(consoleNav({ projectId: P1, additions: [{ href: "/admin", label: "Admin" }] })),
     [
-      "main:agent",
       "group:monitor:overview",
       "group:monitor:dashboards",
       "group:monitor:explore",
@@ -423,6 +422,7 @@ test("Settings sits in a section of its own in both rails, MCP in the footer, th
       "group:ship:ship",
       "settings:catalog",
       "footer:mcp-setup",
+      "settings:agent",
       "settings:settings",
       "edition:edition:/admin",
     ],
@@ -578,7 +578,6 @@ test("the command menu lists the project's pages, the organization's, then every
   assert.deepEqual(
     entries.map(({ label, group, href }) => `${group}|${label}|${href}`),
     [
-      `Project|Agent|/project/${P1}/agent`,
       `Project|Overview|/project/${P1}`,
       `Project|Dashboards|/project/${P1}/dashboards`,
       `Project|Explore|/project/${P1}/explore`,
@@ -600,6 +599,7 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Skills|/project/${P1}/catalogs/skills`,
       `Project|Test a search|/project/${P1}/playground`,
       `Project|MCP|/project/${P1}/mcp-setup`,
+      `Project|Agent|/project/${P1}/agent`,
       `Project|Settings|/project/${P1}/settings`,
       `Pages|Admin|/admin`,
       `Settings|API keys|/project/${P1}/settings/api-keys`,
@@ -712,7 +712,6 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
   assert.deepEqual(
     project.map(({ id, shortcut }) => `${id}:${shortcut ?? ""}`),
     [
-      "agent:k",
       "overview:o",
       "dashboards:",
       "explore:",
@@ -726,6 +725,7 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
       "ship:l",
       "catalog:c",
       "mcp-setup:",
+      "agent:k",
       "settings:s",
       "edition:/admin:",
     ],
@@ -762,7 +762,6 @@ test("the project rail groups into Monitor, Insights, Improve and Ship, then set
   assert.deepEqual(
     items.map(({ id, section, sectionLabel }) => `${id}|${section ?? ""}|${sectionLabel ?? ""}`),
     [
-      "agent||",
       "overview|group:monitor|Monitor",
       "dashboards|group:monitor|",
       "explore|group:monitor|",
@@ -777,6 +776,7 @@ test("the project rail groups into Monitor, Insights, Improve and Ship, then set
       "project-models/x|group:apis|APIs",
       "catalog|settings|",
       "mcp-setup|footer|",
+      "agent|settings|",
       "settings|settings|",
     ],
   );
@@ -872,12 +872,10 @@ test("MCP sits in the rail footer of every project rail, and Settings stays last
   );
 });
 
-test("with the agents flag on, Agent sits right before Settings in every project rail; off, it is absent", () => {
+test("Agent sits right before Settings in every project rail", () => {
   const cloud = createComposition("cloud", { eeComposition: createComposition("oss") });
   for (const projectGroups of [[], cloud.projectNav]) {
-    const on = railParts(
-      consoleNav({ projectId: P1, additions: [], projectGroups, agentPage: true }),
-    );
+    const on = railParts(consoleNav({ projectId: P1, additions: [], projectGroups }));
     const ids = on.list.map(({ id }) => id);
     assert.deepEqual(ids.slice(-2), ["agent", "settings"]);
     assert.notEqual(ids[0], "agent", "the agent no longer heads the rail");
@@ -886,11 +884,6 @@ test("with the agents flag on, Agent sits right before Settings in every project
     assert.equal(agent?.href, `/project/${P1}/agent`);
     assert.equal(
       on.footer.some(({ id }) => id === "agent"),
-      false,
-    );
-    const off = flattenNav(consoleNav({ projectId: P1, additions: [], projectGroups }));
-    assert.equal(
-      off.some(({ id }) => id === "agent"),
       false,
     );
   }
@@ -906,7 +899,6 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
   assert.deepEqual(
     list.map(({ id }) => id),
     [
-      "agent",
       "overview",
       "dashboards",
       "explore",
@@ -919,6 +911,7 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
       "improvements",
       "ship",
       "catalog",
+      "agent",
       "settings",
       "edition:/admin",
     ],

@@ -395,7 +395,7 @@ export function consoleNav({
  * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
  * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
  * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
- * Catalog, the edition's setup rows, Agent (with the `agents` flag) and Settings close the list,
+ * Catalog, the edition's setup rows, Agent and Settings close the list,
  * unlabelled; MCP sits in the footer.
  */
 function stageRailNav(

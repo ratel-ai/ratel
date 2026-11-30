@@ -722,7 +722,7 @@ test("Needs attention waits for Agent health: its progress instead of issues it 
   assert.match(visibleText(building), /Agent health is building its first reading/);
 });
 
-test("the agent's cards load beside the widgets, whatever the layout; without the flag, none", async () => {
+test("the agent's cards load beside the widgets, whatever the layout; without a loader, none", async () => {
   const cards = {
     cards: [],
     settings: { showResolvedByOthers: true },

@@ -86,7 +86,6 @@ test("the tools are listed, with the widgets, and each has the view", async () =
     "health",
     "attention",
     "alerts",
-    "needs_you",
   ]);
   const { resources } = (await call("resources/list")).result;
   assert.ok(resources.some(({ uri }) => uri === "ui://ratel/overview"));
