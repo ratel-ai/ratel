@@ -11,8 +11,11 @@ import {
   type ToolCallPart,
 } from "@/lib/agents/threads/types";
 import type { AgentToolset } from "@/lib/agents/tools/toolset";
+import { getLogger } from "@/lib/platform/logger";
 import type { AgentModel, SteerDecision, StepResult, StepUsage } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
+
+const log = getLogger("agents.run");
 
 /**
  * One agent run (ADR-0014): the `agent_run` job of a thread. It takes the thread's new messages
@@ -76,6 +79,21 @@ export type RunDeps = {
     userId: string | null;
     query: string;
   }) => Promise<MemoryItem[]>;
+  /** The system prompt, with the memory section; the Project Agent's by default. */
+  systemPrompt?: (memoryBlock: string) => string;
+  /**
+   * Who each model call is billed to (spec 12, D30); the thread's organization and project by
+   * default. A User Agent's run names the organization it worked on, or a marked best guess.
+   */
+  billing?: () => { organizationId: string; organizationGuess: boolean; projectId: string | null };
+  /**
+   * Called once the run ended, with its last answer (null when it gave none): the requests that
+   * opened the thread get it (`requests/protocol.ts`). A throw here is logged, never fails the run.
+   */
+  onFinish?: (
+    thread: AgentThread,
+    outcome: { status: "idle" | "failed" | "stopped"; answer: string | null; error?: string },
+  ) => Promise<void>;
 };
 
 export type RunSummary = {
@@ -117,6 +135,8 @@ class Run {
   private traceStored = false;
   private userId: string | null = null;
   private toolset: AgentToolset | undefined;
+  /** The run's last answer: the text of its last step with text. */
+  private answer: string | null = null;
 
   constructor(
     private readonly runJobId: string,
@@ -139,7 +159,9 @@ class Run {
       userId: this.userId,
       query: work,
     });
-    const system = projectAgentSystemPrompt(memoryPromptBlock(memory ?? []));
+    const system = (this.deps.systemPrompt ?? projectAgentSystemPrompt)(
+      memoryPromptBlock(memory ?? []),
+    );
     const triage = await this.deps.triage?.(this.thread);
     if (triage) {
       const ended = await this.triage(triage, conversation);
@@ -162,6 +184,7 @@ class Run {
         }),
       );
       this.steps += 1;
+      if (step.text.trim()) this.answer = step.text.trim();
       conversation.push(...step.responseMessages);
       await this.writeStep(step);
       await store.heartbeat(this.thread.id);
@@ -183,6 +206,7 @@ class Run {
         queued.length === 0 &&
         (await store.finishRun(this.thread.id, this.runJobId, { status: "idle" }))
       ) {
+        await this.finished({ status: "idle" });
         return this.summary("idle");
       }
       // Answer what waited: the queued messages, and any that came after the last check.
@@ -236,7 +260,9 @@ class Run {
       parts: [{ type: "text", text }],
       runJobId: this.runJobId,
     });
+    this.answer = text;
     if (await this.deps.store.finishRun(this.thread.id, this.runJobId, { status: "idle" })) {
+      await this.finished({ status: "idle" });
       return this.summary("idle");
     }
     return null;
@@ -257,6 +283,19 @@ class Run {
         status: "failed",
         error: `${FAILED_TEXT} (${error instanceof Error ? error.name : "error"})`,
       });
+      await this.finished({ status: "failed", error: FAILED_TEXT });
+    }
+  }
+
+  /** Tell `onFinish` how the run ended. It never fails the run. */
+  private async finished(outcome: { status: "idle" | "failed" | "stopped"; error?: string }) {
+    try {
+      await this.deps.onFinish?.(this.thread, {
+        ...outcome,
+        answer: outcome.status === "idle" ? this.answer : null,
+      });
+    } catch (error) {
+      log.error({ err: error, threadId: this.thread.id }, "agent run: onFinish failed");
     }
   }
 
@@ -269,7 +308,7 @@ class Run {
       return `The run stopped: it reached its budget of $${this.deps.budgetUsd.toFixed(2)}.`;
     }
     const gate = await this.deps.beforeModelCall?.({
-      organizationId: this.thread.organizationId,
+      organizationId: this.billedTo().organizationId,
       userId: this.userId,
     });
     return gate && !gate.allowed ? gate.message : null;
@@ -298,8 +337,7 @@ class Run {
     this.costUsd += costUsd;
     this.dearestCall = Math.max(this.dearestCall, costUsd);
     await this.deps.store.recordUsage({
-      organizationId: this.thread.organizationId,
-      projectId: this.thread.projectId,
+      ...this.billedTo(),
       userId: this.userId,
       agent: this.thread.agent,
       threadId: this.thread.id,
@@ -314,6 +352,16 @@ class Run {
       await this.deps.store.setTraceId(this.thread.id, traceId);
     }
     return result;
+  }
+
+  private billedTo() {
+    return (
+      this.deps.billing?.() ?? {
+        organizationId: this.thread.organizationId,
+        organizationGuess: false,
+        projectId: this.thread.projectId,
+      }
+    );
   }
 
   private async writeStep(step: StepResult): Promise<void> {
@@ -395,6 +443,7 @@ class Run {
       runJobId: this.runJobId,
     });
     await this.deps.store.finishRun(this.thread.id, this.runJobId, { status, error: message });
+    await this.finished({ status, error: message });
     return this.summary(status);
   }
 
@@ -412,8 +461,12 @@ function historyMessages(messages: readonly AgentMessage[]): ModelMessage[] {
   return messages.flatMap((message): ModelMessage[] => {
     if (message.parts.some((part) => part.type === "ack")) return [];
     const text = messageText(message);
-    if (message.author === "human" || message.author === "routine") {
-      return text ? [{ role: "user", content: text }] : [];
+    if (
+      message.author === "human" ||
+      message.author === "routine" ||
+      message.author === "request"
+    ) {
+      return text ? [{ role: "user", content: framed(message, text) }] : [];
     }
     if (message.author !== "agent") return [];
     const calls = message.parts.flatMap((part) =>
@@ -425,7 +478,14 @@ function historyMessages(messages: readonly AgentMessage[]): ModelMessage[] {
 }
 
 function userMessage(message: AgentMessage): ModelMessage {
-  return { role: "user", content: messageText(message) };
+  return { role: "user", content: framed(message, messageText(message)) };
+}
+
+/** Another agent's message names its sender: it is a request or an answer, not a member's words. */
+function framed(message: AgentMessage, text: string): string {
+  return message.author === "request"
+    ? `(From ${message.authorName ?? "another agent"}, an agent:) ${text}`
+    : text;
 }
 
 /** How an `invoke_tool` call went, in a short line that holds none of the result's data. */

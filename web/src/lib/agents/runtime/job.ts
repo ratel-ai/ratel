@@ -3,6 +3,9 @@ import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { agentModelConfig } from "@/lib/agents/config";
 import { recallMemory } from "@/lib/agents/memory/recall";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
+import { completeAsks } from "@/lib/agents/requests/protocol";
+import type { RequestSender } from "@/lib/agents/requests/types";
+import { requestDeps } from "@/lib/agents/requests/wiring";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
@@ -13,11 +16,14 @@ import {
   createDrizzleThreadStore,
   type ThreadStore,
 } from "@/lib/agents/threads/store";
+import type { AgentThread } from "@/lib/agents/threads/types";
 import { withCardTools } from "@/lib/agents/tools/cards";
 import { withMemoryTools } from "@/lib/agents/tools/memory";
+import { withRequestTools } from "@/lib/agents/tools/requests";
 import { withRoutineTools } from "@/lib/agents/tools/routines";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { agentBudgetGate } from "@/lib/agents/usage/gate";
+import { userAgentRunDeps } from "@/lib/agents/user-agent/wiring";
 import type { JobRecord } from "@/lib/contracts/registry";
 import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { type McpAuthContext, toMcpOrganization } from "@/lib/mcp/auth";
@@ -25,6 +31,7 @@ import { currentAgentRunTraceId } from "@/lib/platform/agent-run";
 import { getDb } from "@/lib/platform/db/client";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
+import { getProjectById } from "@/lib/platform/projects/queries";
 import { aiSdkAgentModel } from "./model";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
 
@@ -49,9 +56,18 @@ export async function agentRunJob(
   if (!config) return stopWithoutModel(job, store);
   const settings = getConfig().agents;
   const routine = await routineOf(job);
+  const shared = sharedRunDeps(job, config, store, routine?.budgetUsd ?? settings.runBudgetUsd);
+  const { threadId } = job.payload as AgentRunPayload;
+  const runThread = await store.getThread(threadId);
+  // A User Agent's thread runs as its user (spec 3.2).
+  if (runThread?.agent === "user") {
+    return runAgentTurn(
+      job,
+      await userAgentRunDeps(runThread, shared, settings.runBudgetUsd, { routineRun: !!routine }),
+    );
+  }
   const deps: RunDeps = {
-    store,
-    model: aiSdkAgentModel(config),
+    ...shared,
     toolset: async (thread) => {
       const db = getDb();
       const audit = createDrizzleAuditStore(db);
@@ -69,13 +85,19 @@ export async function agentRunJob(
           },
         },
       );
-      const base = withMemoryTools(withRoutines, {
+      const withMemory = withMemoryTools(withRoutines, {
         thread,
         threads: store,
         store: memory,
         audit,
         now: () => new Date(),
       });
+      // It reaches a member through their own agent (spec 3.3).
+      const base = withRequestTools(
+        withMemory,
+        { thread, sender: () => projectAgentSender(thread, store), deps: requestDeps(db) },
+        "project",
+      );
       if (routine && !routine.toolClasses.includes("propose")) return base;
       return withCardTools(base, {
         thread,
@@ -86,9 +108,35 @@ export async function agentRunJob(
         memory,
       });
     },
+    // A system routine triages first: the cheap model, or no model when all is well.
+    // The relevant memory of the project and of the member the run talks to (spec 7).
+    recall: ({ thread, userId, query }) =>
+      recallMemory(createDrizzleMemoryStore(getDb()), {
+        projectId: thread.projectId,
+        userId,
+        query,
+        now: new Date(),
+      }),
+    ...(routine?.systemKey ? { triage: () => systemTriage(routine, getDb(), new Date()) } : {}),
+  };
+  return runAgentTurn(job, deps);
+}
+
+/** What every run shares: the store, the model, the budget, the metering and the hooks. */
+export type SharedRunDeps = Omit<RunDeps, "toolset">;
+
+function sharedRunDeps(
+  job: JobRecord,
+  config: NonNullable<ReturnType<typeof agentModelConfig>>,
+  store: ThreadStore,
+  budgetUsd: number,
+): SharedRunDeps {
+  return {
+    store,
+    model: aiSdkAgentModel(config),
     models: { cheap: config.cheapModel, strong: config.strongModel },
-    budgetUsd: routine?.budgetUsd ?? settings.runBudgetUsd,
-    maxSteps: settings.runMaxSteps,
+    budgetUsd,
+    maxSteps: getConfig().agents.runMaxSteps,
     price: (model, usage) =>
       ratelBudgetCostFor(model, {
         input_tokens: usage.inputTokens,
@@ -110,18 +158,29 @@ export async function agentRunJob(
     traceId: currentAgentRunTraceId,
     // The edition's caps, before each model call; the open-source edition always allows.
     beforeModelCall: agentBudgetGate(),
-    // A system routine triages first: the cheap model, or no model when all is well.
-    // The relevant memory of the project and of the member the run talks to (spec 7).
-    recall: ({ thread, userId, query }) =>
-      recallMemory(createDrizzleMemoryStore(getDb()), {
-        projectId: thread.projectId,
-        userId,
-        query,
-        now: new Date(),
-      }),
-    ...(routine?.systemKey ? { triage: () => systemTriage(routine, getDb(), new Date()) } : {}),
+    // A thread that another agent's request opened sends its answer back (spec 3.3).
+    onFinish: async (thread, outcome) => {
+      await completeAsks(thread, outcome, requestDeps());
+    },
   };
-  return runAgentTurn(job, deps);
+}
+
+/** The Project Agent as a request's sender: its project, and the member whose message it answers. */
+async function projectAgentSender(thread: AgentThread, store: ThreadStore): Promise<RequestSender> {
+  const project = await getProjectById(thread.projectId);
+  const member = (await store.listMessages(thread.id)).findLast(
+    (message) =>
+      message.author === "human" &&
+      message.authorId !== null &&
+      message.runJobId === thread.runJobId,
+  );
+  return {
+    agent: "project",
+    projectId: thread.projectId,
+    organizationId: thread.organizationId,
+    name: `The agent of ${project?.name ?? "a project"}`,
+    actingUserId: member?.authorId ?? null,
+  };
 }
 
 /** The routine whose run this job is, or null for a member's thread. */

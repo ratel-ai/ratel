@@ -1,7 +1,7 @@
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import type { ThreadStore } from "./store";
 import { ThreadNotFoundError } from "./store";
-import type { AgentMessage, AgentThread, ThreadSummary } from "./types";
+import { type AgentMessage, type AgentThread, type ThreadSummary, threadSummary } from "./types";
 
 /**
  * What a member does with the project's agent, on the console and on MCP (ADR-0014): send a
@@ -99,7 +99,7 @@ export async function listAgentThreads(raw: unknown, deps: AgentActionDeps): Pro
   const filter: ThreadFilter =
     input.status === "open" || input.status === "closed" ? input.status : "all";
   const threads = (await deps.store.listThreads(access.subject.projectId, THREAD_LIMIT))
-    .map(summary)
+    .map(threadSummary)
     .filter((thread) => filter === "all" || thread.open === (filter === "open"));
   return { ok: true, threads };
 }
@@ -114,7 +114,7 @@ export async function readAgentThread(raw: unknown, deps: AgentActionDeps): Prom
   const thread = await deps.store.getThread(threadId);
   if (!thread || thread.projectId !== access.subject.projectId) return MISSING;
   const messages = await deps.store.listMessages(threadId);
-  return { ok: true, thread: { ...summary(thread), traceId: thread.traceId }, messages };
+  return { ok: true, thread: { ...threadSummary(thread), traceId: thread.traceId }, messages };
 }
 
 /** Require a session, project membership, the `agents` flag, and no support session to write. */
@@ -140,19 +140,6 @@ export async function authorizeAgent(
     return { ok: false, error: "A support session cannot write to the agent." };
   }
   return { ok: true, subject };
-}
-
-function summary(thread: AgentThread): ThreadSummary {
-  return {
-    id: thread.id,
-    title: thread.title,
-    status: thread.status,
-    lastError: thread.lastError,
-    createdBy: thread.createdBy,
-    createdAt: thread.createdAt,
-    lastMessageAt: thread.lastMessageAt,
-    open: thread.status === "running",
-  };
 }
 
 function record(raw: unknown): Record<string, unknown> {

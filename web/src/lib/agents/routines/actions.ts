@@ -52,6 +52,8 @@ export type RoutineRunResult =
 export type RoutineAuthor = {
   subject: AgentSubject;
   origin: RoutineOrigin;
+  /** `user`: a routine of the author's own User Agent (always scope `user`). */
+  agent?: "user";
   consent: AuditEntryInput["consent"];
   threadId?: string;
   messageId?: string;
@@ -113,8 +115,12 @@ export async function writeNewRoutine(
   if (author.origin === "agent" && fields.scope === "user") {
     return { ok: false, error: "The project agent makes project routines only." };
   }
+  if (author.agent === "user" && fields.scope !== "user") {
+    return { ok: false, error: "Your own agent's routines are yours only: use scope user." };
+  }
   const routine: NewRoutine = {
     ...fields,
+    ...(author.agent === "user" ? { agent: "user" as const } : {}),
     budgetUsd: fields.budgetUsd ?? deps.defaultBudgetUsd,
     projectId: subject.projectId,
     organizationId: subject.organizationId,
