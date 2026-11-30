@@ -10,10 +10,16 @@ import {
   type RoutineActionDeps,
   runAgentRoutine,
 } from "@/lib/agents/routines/actions";
-import { routineDto, routineRunDto } from "@/lib/agents/routines/dto";
+import {
+  routineDto,
+  routineRunDto,
+  routineRunsSummary,
+  routinesSummary,
+} from "@/lib/agents/routines/dto";
 import { routineFieldsSchema, routinePatchSchema } from "@/lib/agents/routines/types";
 import { routineActionDeps } from "@/lib/agents/routines/wiring";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
+import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
 import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import {
@@ -70,6 +76,7 @@ export function agentRoutineOperations(
         if (!listed.ok) throw agentRefusal(listed.error);
         return {
           data: {
+            summary: routinesSummary(listed.routines),
             count: listed.routines.length,
             routines: listed.routines.map(routineDto),
             href: routinesHref(ctx.projectId),
@@ -209,9 +216,12 @@ export function agentRoutineOperations(
         if (!read.ok) throw agentRefusal(read.error);
         return {
           data: {
+            summary: routineRunsSummary(read.routine, read.runs),
             routine: routineDto(read.routine),
             count: read.runs.length,
-            runs: read.runs.map((run) => routineRunDto(ctx.projectId, run)),
+            runs: read.runs.map((run) =>
+              routineRunDto(ctx.projectId, run, selfTelemetryProjectId()),
+            ),
           },
           ...(read.runs.length === 0 ? { hint: "No run yet. run_agent_routine starts one." } : {}),
         };

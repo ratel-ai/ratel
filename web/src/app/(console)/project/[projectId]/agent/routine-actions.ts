@@ -18,6 +18,7 @@ import {
 } from "@/lib/agents/routines/dto";
 import { routineActionDeps } from "@/lib/agents/routines/wiring";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
+import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -107,7 +108,10 @@ export async function listAgentRoutineRunsAction(input: {
 }): Promise<{ ok: true; runs: RoutineRunDto[] } | { ok: false; error: string }> {
   const read = await listAgentRoutineRuns(input, deps(input.projectId));
   return read.ok
-    ? { ok: true, runs: read.runs.map((run) => routineRunDto(input.projectId, run)) }
+    ? {
+        ok: true,
+        runs: read.runs.map((run) => routineRunDto(input.projectId, run, selfTelemetryProjectId())),
+      }
     : read;
 }
 
