@@ -23,9 +23,12 @@ import { projects } from "@/lib/platform/projects/schema";
  */
 
 /**
- * One conversation with a project's agent. Every member of the project's organization may write
- * in it. `status` is `running` while a run works on it (the thread is open), and `idle`, `failed`
- * or `stopped` otherwise. `runJobId` is the `agent_run` job that works on it.
+ * One conversation with an agent. A Project Agent's thread (`agent` `project`) is the project's:
+ * every member of its organization may write in it. A User Agent's thread (`agent` `user`) is
+ * its user's only (`userId`); its `projectId` is only its home, where its run job queues: it
+ * grants nothing, as the User Agent acts with its user's memberships. `status` is `running`
+ * while a run works on it (the thread is open), and `idle`, `failed` or `stopped` otherwise.
+ * `runJobId` is the `agent_run` job that works on it.
  */
 export const agentThreads = pgTable(
   "agent_threads",
@@ -35,8 +38,10 @@ export const agentThreads = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     organizationId: uuid("organization_id").notNull(),
-    /** `project`: the Project Agent. The User Agent's threads come later. */
+    // "project" | "user"
     agent: text("agent").notNull().default("project"),
+    /** The User Agent's user, for a `user` thread. */
+    userId: text("user_id"),
     title: text("title").notNull(),
     // "idle" | "running" | "failed" | "stopped"
     status: text("status").notNull().default("idle"),
@@ -55,6 +60,9 @@ export const agentThreads = pgTable(
   (t) => [
     index("agent_threads_project_last_message_idx").on(t.projectId, t.lastMessageAt),
     index("agent_threads_status_idx").on(t.status),
+    index("agent_threads_user_last_message_idx")
+      .on(t.userId, t.lastMessageAt)
+      .where(sql`${t.userId} is not null`),
   ],
 );
 
@@ -90,13 +98,16 @@ export const agentMessages = pgTable(
 
 /**
  * One model call of an agent: who it is billed to (the organization, and the user when a person
- * started the work), which agent and thread, the model, the tokens and the cost.
+ * started the work), which agent and thread, the model, the tokens and the cost. A User Agent
+ * works across organizations: its record names the organization it worked on, and
+ * `organizationGuess` marks a best guess when no tool call named one yet.
  */
 export const agentUsage = pgTable(
   "agent_usage",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     organizationId: uuid("organization_id").notNull(),
+    organizationGuess: boolean("organization_guess").notNull().default(false),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     /** The person who started the work; null for the agent's own work. */
     userId: text("user_id"),
@@ -296,6 +307,11 @@ export const agentRoutines = pgTable(
     organizationId: uuid("organization_id").notNull(),
     // "project" | "user"
     scope: text("scope").notNull().default("project"),
+    /**
+     * `project`: the Project Agent runs it. `user`: the User Agent of `userId` runs it, in its own
+     * thread; its project is the User Agent's home, where the run queues.
+     */
+    agent: text("agent").notNull().default("project"),
     /** The member whose routine it is, for a `user` routine. */
     userId: text("user_id"),
     name: text("name").notNull(),

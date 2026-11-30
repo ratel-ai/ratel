@@ -36,6 +36,8 @@ export type NewRoutine = RoutineFields & {
   projectId: string;
   organizationId: string;
   origin: RoutineOrigin;
+  /** `user`: the User Agent's routine; the Project Agent's by default. */
+  agent?: "project" | "user";
   /** A system routine's key: one of each per project. */
   systemKey?: string;
   ownerId: string | null;
@@ -45,7 +47,7 @@ export type NewRoutine = RoutineFields & {
 };
 
 export type RoutineChange = Partial<
-  Omit<NewRoutine, "projectId" | "organizationId" | "origin" | "ownerId" | "ownerName">
+  Omit<NewRoutine, "projectId" | "organizationId" | "origin" | "ownerId" | "ownerName" | "agent">
 > & { enabled?: boolean };
 
 export type StartRunInput = {
@@ -140,6 +142,7 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
         .where(
           and(
             eq(agentRoutines.projectId, projectId),
+            eq(agentRoutines.agent, "project"),
             or(eq(agentRoutines.scope, "project"), eq(agentRoutines.userId, viewerId)),
           ),
         )
@@ -424,6 +427,8 @@ async function startRun(
     id: threadId,
     projectId: routine.projectId,
     organizationId: routine.organizationId,
+    // A User Agent's routine runs in a thread of its own, where its user reads the result.
+    ...(routine.agent === "user" ? { agent: "user", userId: routine.userId } : {}),
     title: threadTitle(`Routine: ${routine.name}`),
     status: "running",
     runJobId: jobId,
@@ -475,9 +480,12 @@ export function routineMessage(routine: Routine, input: StartRunInput): string {
         input.droppedEvents ? `${input.droppedEvents} more matching events are not listed.` : "",
       ]
     : [];
-  const output = routine.toolClasses.includes("propose")
-    ? "Report what the team must see or change as cards. When all is well, say so in one line and make no card."
-    : "Answer in this thread. You cannot make cards in this run.";
+  const output =
+    routine.agent === "user"
+      ? "Your user reads this thread: answer with the result in a short message."
+      : routine.toolClasses.includes("propose")
+        ? "Report what the team must see or change as cards. When all is well, say so in one line and make no card."
+        : "Answer in this thread. You cannot make cards in this run.";
   return [
     `Run of the routine "${routine.name}", started by ${when}.`,
     routine.description ? `Purpose: ${routine.description}` : "",
@@ -549,6 +557,7 @@ function toRoutine(row: Row): Routine {
     projectId: row.projectId,
     organizationId: row.organizationId,
     scope: row.scope as Routine["scope"],
+    agent: row.agent === "user" ? "user" : "project",
     userId: row.userId,
     name: row.name,
     description: row.description,

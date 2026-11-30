@@ -79,6 +79,13 @@ export type RunDeps = {
     userId: string | null;
     query: string;
   }) => Promise<MemoryItem[]>;
+  /** The system prompt, with the memory section; the Project Agent's by default. */
+  systemPrompt?: (memoryBlock: string) => string;
+  /**
+   * Who each model call is billed to (spec 12, D30); the thread's organization and project by
+   * default. A User Agent's run names the organization it worked on, or a marked best guess.
+   */
+  billing?: () => { organizationId: string; organizationGuess: boolean; projectId: string | null };
   /**
    * Called once the run ended, with its last answer (null when it gave none): the requests that
    * opened the thread get it (`requests/protocol.ts`). A throw here is logged, never fails the run.
@@ -152,7 +159,9 @@ class Run {
       userId: this.userId,
       query: work,
     });
-    const system = projectAgentSystemPrompt(memoryPromptBlock(memory ?? []));
+    const system = (this.deps.systemPrompt ?? projectAgentSystemPrompt)(
+      memoryPromptBlock(memory ?? []),
+    );
     const triage = await this.deps.triage?.(this.thread);
     if (triage) {
       const ended = await this.triage(triage, conversation);
@@ -299,7 +308,7 @@ class Run {
       return `The run stopped: it reached its budget of $${this.deps.budgetUsd.toFixed(2)}.`;
     }
     const gate = await this.deps.beforeModelCall?.({
-      organizationId: this.thread.organizationId,
+      organizationId: this.billedTo().organizationId,
       userId: this.userId,
     });
     return gate && !gate.allowed ? gate.message : null;
@@ -328,8 +337,7 @@ class Run {
     this.costUsd += costUsd;
     this.dearestCall = Math.max(this.dearestCall, costUsd);
     await this.deps.store.recordUsage({
-      organizationId: this.thread.organizationId,
-      projectId: this.thread.projectId,
+      ...this.billedTo(),
       userId: this.userId,
       agent: this.thread.agent,
       threadId: this.thread.id,
@@ -344,6 +352,16 @@ class Run {
       await this.deps.store.setTraceId(this.thread.id, traceId);
     }
     return result;
+  }
+
+  private billedTo() {
+    return (
+      this.deps.billing?.() ?? {
+        organizationId: this.thread.organizationId,
+        organizationGuess: false,
+        projectId: this.thread.projectId,
+      }
+    );
   }
 
   private async writeStep(step: StepResult): Promise<void> {

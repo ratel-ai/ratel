@@ -41,6 +41,8 @@ export type PostMessageInput = {
   author?: "human" | "request";
   /** Parts before the text, as a request's `RequestPart`. */
   parts?: MessagePart[];
+  /** For a new thread: a User Agent's (`userId`'s), its `projectId` its home. A project's by default. */
+  owner?: { agent: "user"; userId: string };
 };
 
 export type PostMessageResult = {
@@ -64,8 +66,10 @@ export type RunOutcome = { status: Exclude<ThreadStatus, "running">; error?: str
 export interface ThreadStore {
   postMessage(input: PostMessageInput): Promise<PostMessageResult>;
   getThread(threadId: string): Promise<AgentThread | null>;
-  /** The project's threads, the newest message first. */
+  /** The Project Agent's threads of a project, the newest message first. */
   listThreads(projectId: string, limit: number): Promise<AgentThread[]>;
+  /** A user's User Agent threads, the newest message first. */
+  listUserThreads(userId: string, limit: number): Promise<AgentThread[]>;
   listMessages(threadId: string): Promise<AgentMessage[]>;
   /** Take the human and routine messages that no run took yet, oldest first, for this run. */
   takeNewMessages(threadId: string, runJobId: string): Promise<AgentMessage[]>;
@@ -107,7 +111,18 @@ export function createDrizzleThreadStore(db: Db): ThreadStore {
         .select({ thread: agentThreads, jobStatus: jobs.status })
         .from(agentThreads)
         .leftJoin(jobs, eq(jobs.id, agentThreads.runJobId))
-        .where(eq(agentThreads.projectId, projectId))
+        .where(and(eq(agentThreads.projectId, projectId), eq(agentThreads.agent, "project")))
+        .orderBy(desc(agentThreads.lastMessageAt), desc(agentThreads.id))
+        .limit(limit);
+      return rows.map((row) => withDeadRun(toThread(row.thread), row.jobStatus));
+    },
+
+    async listUserThreads(userId, limit) {
+      const rows = await db
+        .select({ thread: agentThreads, jobStatus: jobs.status })
+        .from(agentThreads)
+        .leftJoin(jobs, eq(jobs.id, agentThreads.runJobId))
+        .where(and(eq(agentThreads.userId, userId), eq(agentThreads.agent, "user")))
         .orderBy(desc(agentThreads.lastMessageAt), desc(agentThreads.id))
         .limit(limit);
       return rows.map((row) => withDeadRun(toThread(row.thread), row.jobStatus));
@@ -279,6 +294,7 @@ async function createThread(tx: Tx, input: PostMessageInput, now: Date) {
     .values({
       projectId: input.projectId,
       organizationId: input.organizationId,
+      ...(input.owner ? { agent: input.owner.agent, userId: input.owner.userId } : {}),
       title: threadTitle(input.text),
       createdBy: input.authorId,
       createdAt: now,
@@ -331,6 +347,7 @@ function toThread(row: typeof agentThreads.$inferSelect): AgentThread {
     projectId: row.projectId,
     organizationId: row.organizationId,
     agent: row.agent,
+    userId: row.userId,
     title: row.title,
     status: row.status as ThreadStatus,
     runJobId: row.runJobId,

@@ -28,6 +28,7 @@ export const ACTION_FILES = {
     "lib/agents/routines/actions.ts",
     "lib/agents/memory/actions.ts",
     "lib/agents/slack/actions.ts",
+    "lib/agents/user-agent/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
@@ -75,6 +76,10 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/scorers/preview.ts#previewScorer": "test_scorer",
   "lib/views/scorers/preview.ts#countLastWeek": "test_scorer",
   "lib/agents/threads/actions.ts#sendAgentMessage": "send_agent_message",
+  // The User Agent has no console page (D13): MCP and Slack are its surfaces.
+  "lib/agents/user-agent/actions.ts#sendUserAgentMessage": "send_user_agent_message",
+  "lib/agents/user-agent/actions.ts#listUserAgentThreads": "list_user_agent_threads",
+  "lib/agents/user-agent/actions.ts#readUserAgentThread": "get_user_agent_thread",
   "lib/agents/threads/actions.ts#listAgentThreads": "list_agent_threads",
   "lib/agents/threads/actions.ts#readAgentThread": "get_agent_thread",
   "lib/agents/threads/actions.ts#authorizeAgent": CHECK,

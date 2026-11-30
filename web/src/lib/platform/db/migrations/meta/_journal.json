@@ -659,6 +659,13 @@
       "when": 1796030584813,
       "tag": "0093_agent_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796030993992,
+      "tag": "0094_user_agent",
+      "breakpoints": true
     }
   ]
 }

@@ -46,7 +46,10 @@ export type AgentThread = {
   id: string;
   projectId: string;
   organizationId: string;
+  /** `project` or `user` (`schema.ts`). */
   agent: string;
+  /** The User Agent's user, for a `user` thread. */
+  userId: string | null;
   title: string;
   status: ThreadStatus;
   runJobId: string | null;
@@ -78,7 +81,10 @@ export type ThreadSummary = Pick<
 /** One model call, as a usage record stores it. */
 export type UsageRecord = {
   organizationId: string;
-  projectId: string;
+  /** The organization is a best guess: the run named none yet (a User Agent's run). */
+  organizationGuess?: boolean;
+  /** Null for a User Agent's call: it is no project's. */
+  projectId: string | null;
   userId: string | null;
   agent: string;
   threadId: string;
@@ -96,4 +102,18 @@ export function messageText(message: Pick<AgentMessage, "parts">): string {
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n")
     .trim();
+}
+
+/** A thread as a list shows it: open while a run works on it. */
+export function threadSummary(thread: AgentThread): ThreadSummary {
+  return {
+    id: thread.id,
+    title: thread.title,
+    status: thread.status,
+    lastError: thread.lastError,
+    createdBy: thread.createdBy,
+    createdAt: thread.createdAt,
+    lastMessageAt: thread.lastMessageAt,
+    open: thread.status === "running",
+  };
 }
