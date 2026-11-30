@@ -146,7 +146,9 @@ keeps the cream and evergreen tint. Contrast is on the page / raised / rail.
 - Focus is a step darker than Ratel Orange, so the ring reaches 3:1 on every surface.
 - Chart and context-source colors have their own light steps, checked with the dataviz validator
   against `#f1e7d5` (see Data visualization).
-- Shadows are Evergreen-tinted and lighter (`--ds-shadow-overlay`, `--ds-shadow-dialog`).
+- Shadows are Evergreen-tinted and lighter (`--ds-shadow-overlay`, `--ds-shadow-dialog`). A
+  one-off shadow mixes `--ds-shadow-ink` toward transparent instead of a raw black, so it follows
+  the theme. A label halo (the intent map) uses `--ds-halo`: black in dark, the page in light.
 
 ### Typography
 

@@ -171,6 +171,11 @@
     0 16px 32px -8px rgb(0 0 0 / 0.55);
   --ds-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.4), 0 8px 16px -4px rgb(0 0 0 / 0.4),
     0 32px 64px -12px rgb(0 0 0 / 0.65);
+  /* The ink of a one-off shadow (a lifted card, a mascot's drop shadow): mix it toward transparent
+     for the strength, `color-mix(in srgb, var(--ds-shadow-ink) 80%, transparent)`. */
+  --ds-shadow-ink: rgb(0 0 0);
+  /* The halo that keeps a label readable over any tint (the intent map): the page's far end. */
+  --ds-halo: rgb(0 0 0);
 }
 
 /* Light values. The identity hues each clear 3:1 for marks on the page #f5f5f3 / raised
@@ -263,6 +268,10 @@
     0 16px 32px -8px rgb(2 40 30 / 0.14);
   --ds-shadow-dialog: 0 0 0 1px rgb(2 40 30 / 0.12), 0 8px 16px -4px rgb(2 40 30 / 0.1),
     0 32px 64px -12px rgb(2 40 30 / 0.2);
+  /* Evergreen at 22%: a mix of 80 to 95% lands near the dialog shadow's strength. */
+  --ds-shadow-ink: rgb(2 40 30 / 0.22);
+  /* The page: a light halo behind Evergreen letters. */
+  --ds-halo: #f1e7d5;
 
   /* Brand colors that do not alias to a token (packages/brand/src/theme.css), used as text in
      web/src: each darkened to 4.6:1 on the rail. Ink is the text on a cream fill, and cream is
