@@ -40,6 +40,7 @@ export function cardDto(card: CardView): CardDto {
       : null,
     actions: card.actions,
     links: card.links,
+    origin: card.origin ? { ...card.origin, at: card.origin.at.toISOString() } : null,
     createdAt: card.createdAt.toISOString(),
     updatedAt: card.updatedAt.toISOString(),
   };

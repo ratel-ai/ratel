@@ -143,9 +143,12 @@ test("one widget: nothing to show, a failed read and no data each have their own
   assert.match(draw("get_overview · alerts, none").text, /No alert fires now.*Open Alerts/);
   assert.match(draw("get_overview · needs you, nothing").text, /Nothing needs you/);
   const cards = draw("get_overview · needs_you").text;
-  assert.match(cards, /Score the refund answers.*\+ name: Refund answers.*Talk to the agent/);
-  assert.match(cards, /Acked by Ana in the console/);
-  assert.doesNotMatch(cards, /Accept|Reject/, "the view draws no buttons");
+  assert.match(
+    cards,
+    /Ana asked Can you check why refund answers fail\?.*Score the refund answers Needs your decision\..*\+ name: Refund answers.*Reply/,
+  );
+  assert.doesNotMatch(cards, /Accept|Dismiss|Not now/, "the view draws no button but Reply");
+  assert.doesNotMatch(cards, /The payments server fails more often/, "the next card waits behind");
   const failed = draw("get_overview · topology, failed read");
   assert.match(failed.text, /The map did not load.*Try again/);
   assert.deepEqual(failed.ids, ["topology"]);

@@ -60,6 +60,24 @@
   }
 }
 
+/* The top card of a stack comes forward when the member switches. Reduced motion gets the end. */
+@keyframes card-stack-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card-stack-enter {
+    animation: card-stack-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+}
+
 /* The dot texture on a decorative, `aria-hidden` layer behind a panel or card. */
 .pixel-grid {
   background-image: var(--pixel-grid-image);

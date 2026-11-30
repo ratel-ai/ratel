@@ -279,6 +279,7 @@ test("Needs you: offered with the agents flag, its empty state, and who resolved
     myState: null,
     actions: ["ack" as const, "skip" as const, "defer" as const],
     links: [],
+    origin: null,
     createdAt: NOW.toISOString(),
     updatedAt: NOW.toISOString(),
   };
