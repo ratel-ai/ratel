@@ -430,3 +430,50 @@ export const agentScorerWatch = pgTable(
   },
   (t) => [primaryKey({ columns: [t.projectId, t.scorerId] })],
 );
+
+/**
+ * What the agents remember (spec section 7, D23): durable facts and the team's feedback. A
+ * `project` item is the project's and every member sees it; a `user` item is one member's only.
+ * `source` says where it came from (`thread`, `card` or `user`), `findingKey` ties the feedback of
+ * a card to its finding, so the next run on the same finding finds it. An item stops counting at
+ * `expiresAt`: old items expire, and a contradicted one expires at once.
+ */
+export const agentMemoryItems = pgTable(
+  "agent_memory_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    // "project" | "user"
+    scope: text("scope").notNull(),
+    /** The member whose item it is, for a `user` item. */
+    userId: text("user_id"),
+    // "fact" | "feedback"
+    kind: text("kind").notNull(),
+    content: text("content").notNull(),
+    // "thread" | "card" | "user"
+    source: text("source").notNull(),
+    /** The thread or the card it came from. */
+    sourceId: uuid("source_id"),
+    /** The finding a card's feedback is about: its dedupe key, else its title. */
+    findingKey: text("finding_key"),
+    // "reject" | "skip" | "accept", for a card's feedback
+    signal: text("signal"),
+    /** From 0 to 1: a reject with feedback is strong, a skip weak. */
+    confidence: doublePrecision("confidence").notNull(),
+    /** Who wrote it: a member, or `project-agent`. */
+    authorId: text("author_id").notNull(),
+    authorName: text("author_name"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("agent_memory_items_project_idx").on(t.projectId, t.scope, t.userId),
+    index("agent_memory_items_finding_idx")
+      .on(t.projectId, t.findingKey)
+      .where(sql`${t.findingKey} is not null`),
+  ],
+);

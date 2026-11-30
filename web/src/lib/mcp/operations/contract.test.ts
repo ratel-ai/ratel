@@ -301,6 +301,11 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["disable_agent_routine", true],
   ["run_agent_routine", true],
   ["list_agent_routine_runs", false],
+  // The agents' memory (RTL-463): list reads; save, change and delete change an item.
+  ["list_agent_memory", false],
+  ["save_agent_memory", true],
+  ["change_agent_memory", true],
+  ["delete_agent_memory", true],
 ];
 
 test("the operation contract matches the reviewed snapshot", () => {

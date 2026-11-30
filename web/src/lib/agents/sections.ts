@@ -1,12 +1,13 @@
 import { agentHref } from "./paths";
 
 /**
- * The sections of a project's Agent tab, in order. One list: later sections (memory, settings)
- * are added here, and the tab shows each one.
+ * The sections of a project's Agent tab, in order. One list: a later section (settings) is
+ * added here, and the tab shows each one.
  */
 export const AGENT_SECTIONS = [
   { id: "chat", label: "Chat", path: "" },
   { id: "routines", label: "Routines", path: "routines" },
+  { id: "memory", label: "Memory", path: "memory" },
   { id: "usage", label: "Usage", path: "usage" },
 ] as const;
 
