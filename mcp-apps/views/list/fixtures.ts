@@ -1,4 +1,5 @@
 import {
+  agentMemory,
   agentRoutineRuns,
   agentRoutines,
   agentThreadDetail,
@@ -510,6 +511,34 @@ const fixtures: ViewFixtures = {
       tool: "list_agent_routines",
       input,
       result: okResult({ summary: "No routine yet.", count: 0, routines: [] }),
+    },
+  ),
+  ...scenarios(
+    "list_agent_memory",
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({
+        summary: "5 memory items: 4 of the project, 1 of your own.",
+        count: 5,
+        items: agentMemory(5),
+        href: "/project/p1/agent/memory",
+      }),
+    },
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({
+        summary: "40 memory items: 32 of the project, 8 of your own.",
+        count: 40,
+        items: agentMemory(40),
+        href: "/project/p1/agent/memory",
+      }),
+    },
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({ summary: "The agent remembers nothing yet.", count: 0, items: [] }),
     },
   ),
   ...scenarios(

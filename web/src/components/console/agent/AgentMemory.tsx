@@ -14,7 +14,6 @@ import {
   saveAgentMemoryAction,
 } from "@/app/(console)/project/[projectId]/agent/memory-actions";
 import type { MemoryItemDto } from "@/lib/agents/memory/dto";
-import { agentHref } from "@/lib/agents/paths";
 
 const SCOPE_OPTIONS = [
   { value: "project", label: "The project (the whole team)" },
@@ -102,7 +101,6 @@ export function AgentMemoryView({
           <MemoryList
             title="Project"
             empty="Nothing yet. When a member rejects a card with feedback, the agent keeps it here."
-            projectId={projectId}
             items={project}
             onChange={change}
             onRemove={(item) => void remove(item)}
@@ -110,7 +108,6 @@ export function AgentMemoryView({
           <MemoryList
             title="Only you"
             empty="Nothing yet. Items you keep for yourself show here, and only you see them."
-            projectId={projectId}
             items={own}
             onChange={change}
             onRemove={(item) => void remove(item)}
@@ -124,14 +121,12 @@ export function AgentMemoryView({
 function MemoryList({
   title,
   empty,
-  projectId,
   items,
   onChange,
   onRemove,
 }: {
   title: string;
   empty: string;
-  projectId: string;
   items: MemoryItemDto[];
   onChange(item: MemoryItemDto, content: string): Promise<string | null>;
   onRemove(item: MemoryItemDto): void;
@@ -146,7 +141,6 @@ function MemoryList({
           {items.map((item) => (
             <MemoryRow
               key={item.id}
-              projectId={projectId}
               item={item}
               onChange={(content) => onChange(item, content)}
               onRemove={() => onRemove(item)}
@@ -159,12 +153,10 @@ function MemoryList({
 }
 
 function MemoryRow({
-  projectId,
   item,
   onChange,
   onRemove,
 }: {
-  projectId: string;
   item: MemoryItemDto;
   onChange(content: string): Promise<string | null>;
   onRemove(): void;
@@ -231,7 +223,7 @@ function MemoryRow({
         <Badge tone={item.kind === "feedback" ? "accent" : "neutral"}>
           {item.signal ? SIGNAL_LABEL[item.signal] : item.kind === "feedback" ? "Feedback" : "Fact"}
         </Badge>
-        <Source projectId={projectId} item={item} />
+        <Source item={item} />
         <span>· confidence {item.confidence.toFixed(1)}</span>
         <span>· by {item.authorName ?? item.authorId}</span>
         <span>· {new Date(item.createdAt).toLocaleDateString()}</span>
@@ -243,17 +235,21 @@ function MemoryRow({
   );
 }
 
-/** Where an item came from: a thread (linked), a card, or a member. */
-function Source({ projectId, item }: { projectId: string; item: MemoryItemDto }) {
-  if (item.source === "thread" && item.sourceId) {
-    return (
-      <Link href={agentHref(projectId, item.sourceId)} className="underline">
-        From a thread
-      </Link>
-    );
-  }
-  if (item.source === "card") return <span>From a card</span>;
-  return <span>Written by a member</span>;
+/** Where an item came from: a thread or a card (linked to the thread it opens in), or a member. */
+function Source({ item }: { item: MemoryItemDto }) {
+  const label =
+    item.source === "thread"
+      ? "From a thread"
+      : item.source === "card"
+        ? "From a card"
+        : "Written by a member";
+  return item.sourceHref ? (
+    <Link href={item.sourceHref} className="underline">
+      {label}
+    </Link>
+  ) : (
+    <span>{label}</span>
+  );
 }
 
 function NewItemForm({

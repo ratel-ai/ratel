@@ -17,6 +17,7 @@ function item(id: string, content: string, confidence = 0.7): MemoryItem {
     content,
     source: "user",
     sourceId: null,
+    sourceThreadId: null,
     findingKey: null,
     signal: null,
     confidence,
