@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigserial,
   boolean,
   doublePrecision,
   index,
@@ -359,5 +360,39 @@ export const agentRoutineRuns = pgTable(
     index("agent_routine_runs_routine_created_idx").on(t.routineId, t.createdAt),
     uniqueIndex("agent_routine_runs_routine_slot").on(t.routineId, t.slot),
     uniqueIndex("agent_routine_runs_job").on(t.jobId),
+  ],
+);
+
+/**
+ * One normalized event of the outbox (spec 5.2): what happened in a project, from one source
+ * (`alerts`, `scorers`, `traces`; later integrations add theirs). High-volume sources write one
+ * event per window, never one per trace. `dedupeKey` is unique per project, so a source that sees
+ * the same thing twice writes it once. `seq` orders the outbox for the readers (the triggers).
+ */
+export const agentEvents = pgTable(
+  "agent_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    seq: bigserial("seq", { mode: "number" }).notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    type: text("type").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    /** What it is about: `{ kind, id }` references (trace, scorer, alert rule, dashboard…). */
+    subjects: jsonb("subjects").notNull().default(sql`'[]'::jsonb`),
+    payload: jsonb("payload").notNull().default(sql`'{}'::jsonb`),
+    // "info" | "low" | "medium" | "high" | "critical": a hint, the routine decides.
+    severity: text("severity").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("agent_events_project_dedupe_key").on(t.projectId, t.dedupeKey),
+    uniqueIndex("agent_events_seq").on(t.seq),
+    index("agent_events_project_occurred_idx").on(t.projectId, t.occurredAt),
+    index("agent_events_created_idx").on(t.createdAt),
   ],
 );

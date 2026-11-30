@@ -610,6 +610,13 @@
       "when": 1796021582552,
       "tag": "0086_agent_routines",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796022706128,
+      "tag": "0087_agent_events",
+      "breakpoints": true
     }
   ]
 }
