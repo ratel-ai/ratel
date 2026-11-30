@@ -5,7 +5,6 @@ import type { DashboardItem } from "@/lib/views/home/dashboard-items";
 import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
 import type { ChangeSource } from "@/lib/views/overview-layout/domain/history";
 import {
-  ALL_WIDGETS,
   changeLayout,
   type DashboardItemId,
   DEFAULT_LAYOUT,
@@ -14,6 +13,7 @@ import {
   type OverviewLayout,
   type OverviewWidgetId,
   onlyWidget,
+  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import { errorResult, okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
 
@@ -256,7 +256,7 @@ function single(
   widget: OverviewWidgetId,
   over: Partial<Omit<FocusedOverviewData, "lastEventAt">> = {},
 ): ViewFixture {
-  const entry = ALL_WIDGETS.find(({ id }) => id === widget);
+  const entry = WIDGET_CATALOG.find(({ id }) => id === widget);
   if (!entry) throw new Error(`no widget ${widget}`);
   const overview = {
     ...DATA,
@@ -456,7 +456,6 @@ function history(entries: readonly ReturnType<typeof entry>[]): ViewFixture {
 
 const fixtures: ViewFixtures = {
   get_overview: fixture(),
-  "get_overview · with the agents flag": fixture({}, defaultLayout(ALL_WIDGETS)),
   "get_overview · dashboard widgets": fixture({ topology: null, dashboards: ITEMS }, WITH_ITEMS),
   "get_overview · dashboard widgets, failed read": fixture({ dashboards: "failed" }, WITH_ITEMS),
   "get_overview · a dashboard widget": aloneItem(),
@@ -490,10 +489,6 @@ const fixtures: ViewFixtures = {
     },
   }),
   "get_overview · alerts": single("alerts"),
-  "get_overview · needs_you": single("needs_you"),
-  "get_overview · needs you, nothing": single("needs_you", {
-    needs_you: { cards: [], settings: { showResolvedByOthers: true } },
-  }),
   "get_overview · alerts, none": single("alerts", {
     alerts: noAlerts({ total: 2, on: 2, noData: 0 }),
   }),

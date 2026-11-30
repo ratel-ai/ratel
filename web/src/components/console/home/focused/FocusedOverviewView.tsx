@@ -21,7 +21,6 @@ import {
 import { widgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
-import type { NeedsYou } from "@/lib/views/home/needs-you";
 import { OVERVIEW_WINDOWS, overviewRangeParam } from "@/lib/views/home/overview-model";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import type { LayoutSnapshot } from "@/lib/views/overview-layout/actions";
@@ -40,7 +39,7 @@ export function FocusedOverviewView({
   actions,
   setup,
   contextPanel,
-  needsYou,
+  agentPanel,
 }: {
   data: FocusedOverviewData;
   now: Date;
@@ -58,8 +57,8 @@ export function FocusedOverviewView({
   setup: ReactNode;
   /** The `?peek=context` panel, rendered by the page. */
   contextPanel?: ReactNode;
-  /** Needs you with its buttons, drawn by the page; absent, the cards are read-only. */
-  needsYou?: (cards: NeedsYou) => ReactNode;
+  /** The project agent's panel above the widgets (the `agents` flag): its cards, then its composer. */
+  agentPanel?: ReactNode;
 }) {
   const { project, root, hasTelemetry } = data;
   return (
@@ -91,16 +90,11 @@ export function FocusedOverviewView({
           />
         </HeaderInEditMode>
         <PageBody>
+          {agentPanel}
           {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
           {hasTelemetry ? (
             <OverviewGrid
-              bodies={{
-                ...widgetBodies(data, linked),
-                ...(needsYou && data.needs_you && data.needs_you !== "failed"
-                  ? { needs_you: needsYou(data.needs_you) }
-                  : {}),
-                ...itemBodies(data),
-              }}
+              bodies={{ ...widgetBodies(data, linked), ...itemBodies(data) }}
               items={itemFrames(data)}
             />
           ) : (

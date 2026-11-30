@@ -19,14 +19,7 @@ import {
  * every function gives a layout that can be drawn. What is stored is in `stored.ts`.
  */
 
-export const OVERVIEW_WIDGETS = [
-  "metrics",
-  "topology",
-  "health",
-  "attention",
-  "alerts",
-  "needs_you",
-] as const;
+export const OVERVIEW_WIDGETS = ["metrics", "topology", "health", "attention", "alerts"] as const;
 export type OverviewWidgetId = (typeof OVERVIEW_WIDGETS)[number];
 
 const DASHBOARD = "dashboard:";
@@ -65,7 +58,6 @@ export const WIDGET_TITLES: Readonly<Record<OverviewWidgetId, string>> = {
   health: "Health score",
   attention: "Needs attention",
   alerts: "Alerts",
-  needs_you: "Needs you",
 };
 
 /** The widgets that are offered: the page, the dialog and the default layout know no other. */
@@ -79,24 +71,6 @@ export const WIDGET_CATALOG: OfferedWidgets = [
   { id: "attention", min: { w: 5, h: 3 }, place: { x: 4, y: 10, w: 8, h: 6 } },
   { id: "alerts", min: { w: 4, h: 3 }, place: { x: 0, y: 16, w: 12, h: 4 } },
 ];
-
-/** The agent's cards, under the rest: behind the `agents` flag. */
-export const NEEDS_YOU_WIDGET: OverviewWidget = {
-  id: "needs_you",
-  min: { w: 5, h: 4 },
-  place: { x: 0, y: 20, w: 12, h: 7 },
-};
-
-/** Every widget there is, also those behind a flag. */
-export const ALL_WIDGETS: OfferedWidgets = [...WIDGET_CATALOG, NEEDS_YOU_WIDGET];
-
-/** The widgets behind a flag, by the flag. */
-export type WidgetFlags = { agents: boolean };
-
-/** The widgets offered with these flags: Needs you only with the `agents` flag. */
-export function offeredWidgetsFor(flags: WidgetFlags): OfferedWidgets {
-  return flags.agents ? ALL_WIDGETS : WIDGET_CATALOG;
-}
 
 export interface OverviewPlacement extends GridItem {
   id: OverviewItemId;

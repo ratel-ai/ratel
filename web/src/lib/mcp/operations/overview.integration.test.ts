@@ -37,7 +37,6 @@ import {
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
-  ALL_WIDGETS,
   type DashboardItemRef,
   DEFAULT_LAYOUT,
   dashboardItemId,
@@ -467,8 +466,7 @@ test("the view gets the page's own data, and only a view does", async () => {
 });
 
 test("one widget: only its data, with the page's numbers, for both ranges", async () => {
-  // With the agents flag on, so Needs you is offered too.
-  const { call } = await setup({ offeredWidgets: async () => ALL_WIDGETS });
+  const { call } = await setup();
   for (const range of ["7d", "30d"]) {
     const page = dataOf(await call("get_overview", { range }));
     for (const widget of OVERVIEW_WIDGETS) {
@@ -487,7 +485,6 @@ test("one widget: only its data, with the page's numbers, for both ranges", asyn
 test("one widget: the loader is asked for it alone, and its view draws it alone", async () => {
   const asked: string[][] = [];
   const { call } = await setup({
-    offeredWidgets: async () => ALL_WIDGETS,
     loadOverview: async (input) => {
       asked.push((input.layout ?? []).map(({ id }) => id));
       return empty(input);
@@ -743,4 +740,14 @@ test("a dashboard widget: the same refusals as the web", async () => {
     "forbidden",
     "support_session",
   ]);
+});
+
+test("the agent's cards are in the overview data, never a widget of its layout", async () => {
+  const { call } = await setup();
+  const page = dataOf(await call("get_overview"));
+  assert.equal(page.needsYou.count, 0);
+  assert.deepEqual(page.needsYou.cards, []);
+  assert.ok(!page.layout.widgets.some(({ id }: { id: string }) => id === "needs_you"));
+  const added = await call("change_overview_layout", { change: "add", widget: "needs_you" });
+  assert.equal(added.ok, false);
 });

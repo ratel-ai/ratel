@@ -164,3 +164,15 @@ test("a run's status is its latest step: a tool call, the start of its text, or 
     "Thinking…",
   );
 });
+
+test("on the Overview, a finished ask brings its card forward in the panel and opens nothing", () => {
+  const working = at("closed", { asks: [{ threadId: "t1", question: "Q", status: null }] });
+  const done = widgetReducer(working, {
+    type: "finished",
+    threadId: "t1",
+    cardId: "c1",
+    inPlace: true,
+  });
+  assert.equal(done.view, "closed");
+  assert.equal(done.arrived, "c1");
+});

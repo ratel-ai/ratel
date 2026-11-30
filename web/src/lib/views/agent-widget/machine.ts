@@ -23,7 +23,8 @@ export type WidgetEvent =
   | { type: "escape" }
   | { type: "sent"; how: "background" | "open"; threadId: string; question: string }
   | { type: "status"; threadId: string; status: string }
-  | { type: "finished"; threadId: string; cardId: string | null }
+  /** `inPlace`: the Overview's panel shows the stack, so the floating view stays as it is. */
+  | { type: "finished"; threadId: string; cardId: string | null; inPlace?: boolean }
   | { type: "resume"; asks: Ask[] };
 
 /** What the pill shows when the widget is closed or expanded. */
@@ -66,7 +67,7 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
     case "finished": {
       const asks = state.asks.filter((ask) => ask.threadId !== event.threadId);
       if (asks.length === state.asks.length) return state;
-      return { asks, view: "cards", arrived: event.cardId };
+      return { asks, view: event.inPlace ? state.view : "cards", arrived: event.cardId };
     }
     case "resume": {
       const known = new Set(state.asks.map((ask) => ask.threadId));
