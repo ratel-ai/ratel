@@ -71,9 +71,12 @@ async function createRequested(
         "No member asked for a routine in this run. Only a member's own request creates one; propose it with propose_action and create_agent_routine instead.",
     };
   }
+  // In a User Agent's thread, the routine is its user's own agent's.
+  const mine = thread.agent === "user";
   const created = await writeNewRoutine(
-    args,
+    mine ? { ...args, scope: "user" } : args,
     {
+      ...(mine ? { agent: "user" as const } : {}),
       subject: {
         projectId: thread.projectId,
         organizationId: thread.organizationId,

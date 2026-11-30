@@ -25,6 +25,7 @@ const thread: AgentThread = {
   projectId: PROJECT,
   organizationId: "org-1",
   agent: "project",
+  userId: null,
   title: "Scorers",
   status: "running",
   runJobId: "job-1",

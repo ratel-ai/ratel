@@ -8,6 +8,7 @@ const routine = (over: Partial<Routine> = {}): Routine => ({
   projectId: "p1",
   organizationId: "o1",
   scope: "project",
+  agent: "project",
   userId: null,
   name: "Trace sweep",
   description: "",
