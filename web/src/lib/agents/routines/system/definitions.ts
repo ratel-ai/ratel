@@ -116,7 +116,9 @@ export const SYSTEM_ROUTINES: readonly SystemRoutine[] = [
       scope: "project",
       toolClasses: ["read", "propose"],
       outputChannels: ["needs_you"],
-      budgetUsd: 0.3,
+      // A run reserves each call's worst case (runtime/run.ts): at $0.30 a real project's watch
+      // stopped before its findings ($0.20 spent, the next call's worst case did not fit).
+      budgetUsd: 0.5,
     },
     triage: [
       "You triage scorer events of an AI agent project: scorers added, changed or removed, and scorer windows with a low pass rate.",
