@@ -1,0 +1,35 @@
+{
+  "layoutWidgets": [
+    "metrics",
+    "topology",
+    "health",
+    "attention",
+    "alerts"
+  ],
+  "needsYou": {
+    "count": 6,
+    "firstCard": {
+      "id": "03a9095b-6398-4cad-b62d-257ef9977bad",
+      "kind": "proposal",
+      "status": "open",
+      "severity": "high",
+      "title": "Add a timeout retry to track_material_delivery",
+      "summary": "20 of its 64 calls failed this week, most on a 30 s timeout.",
+      "action": {
+        "params": {
+          "tool": "track_material_delivery",
+          "retries": 1,
+          "timeoutMs": 10000
+        },
+        "operationId": "set_catalog_override"
+      },
+      "actions": [
+        "accept",
+        "reject",
+        "skip",
+        "defer"
+      ],
+      "threadHref": "/project/d68997fd-df67-8d09-8433-887a582ef3f6/agent?thread=b36859f9-efd7-47f2-b8b2-5154a5c541fb"
+    }
+  }
+}

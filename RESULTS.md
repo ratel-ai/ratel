@@ -4,7 +4,7 @@ Stacks: OSS edition (`next dev`, port 39470, `FF_AGENTS=1`, own `ANTHROPIC_API_K
 
 | # | Check | State | Proof |
 |---|---|---|---|
-| 1 | PA runs the trace sweep on a schedule, makes a real proposal card with a visual | met | `05-needs-you.png` (card with 5 failing-trace samples, `change_alert` diff). The sweep ran by its schedule (`0 */6 * * *`; next slot moved to now in the DB), cost $0.394 of $0.50. `11-routine-runs.png` |
+| 1 | PA runs the trace sweep on a schedule, makes a real proposal card with a visual | met | `05-needs-you.png` (before the UI review; now `40-overview-stack.png`) (card with 5 failing-trace samples, `change_alert` diff). The sweep ran by its schedule (`0 */6 * * *`; next slot moved to now in the DB), cost $0.394 of $0.50. `11-routine-runs.png` |
 | 2 | Member accepts in the Overview widget; action runs as the PA; audit names the member; others see who resolved | met (team view with a second actor, not a second person) | `06-accept.gif`, `06-accepted.png`; audit row: agent `project`, approver `Local operator`, surface `ui`, consent `proposal`. `32-resolved-by-other.png`: a project key accepted over MCP, and the person sees "Accepted by A project API key through MCP on ..." with Ack. A second Clerk person needs real Clerk keys |
 | 3 | User asks their UA (MCP or Slack DM) about a project; UA asks the right PA and answers | met (MCP) | `30-mcp-user-agent.md`: UA picked Site Copilot in Second Org, `ask_project_agent` request `e9c3223d...` answered, the UA relayed it. Slack DM: not done, with check 5 |
 | 4 | Self-hosted install runs the agent with its own model key | met | `03-oss-chat.png` (OSS edition, own key, no limit: the gate always allows) |
@@ -13,6 +13,15 @@ Stacks: OSS edition (`next dev`, port 39470, `FF_AGENTS=1`, own `ANTHROPIC_API_K
 | 7 | User writes a manual routine in chat; it runs on schedule | met | `08-routine-chat.gif`, `08-routine-created.png`, `11-routine-runs.png` (run "By Schedule" at 10:15 UTC) |
 | 8 | Free org hits the org cap; user with only free orgs hits the user cap in all orgs; reset 7 days after first usage | met | `22-org-cap.png`, `23-cloud-usage.png`, `24-cloud-needs-you-limit.png` (org cap, upsell). User cap: earlier spend of $0.20 (org A) and $0.15 (org B) written to `agent_usage`, then real chats stopped in both orgs naming the user cap. `27-user-cap-then-reset.png`: stop, then after moving the window back 7 days a new window opens at the next usage and the agent answers |
 | 9 | A coding agent does all of the above through MCP | met except Slack | `09-mcp-run1.md`, `10-mcp-run2.md` (cards list/read/reject+feedback/defer, routines list/run/history, memory read/save, usage, talk to PA), `30-mcp-user-agent.md` (UA), `31-mcp-second-actor.md` (propose + accept) |
+
+## After the agent UI review (merged into the feature at 3252fc7c8)
+
+The agent-ui-review milestone changed how checks 1, 2 and 9 look. The checks themselves still hold.
+
+- Check 1 and 2: the cards are no longer a Needs you widget. The Overview starts with the agent panel: the card stack, then one composer (`40-overview-stack.png`, `41-overview-no-card.png`, `42-overview-scroll.gif`). Accept, Not now, Reply and Dismiss work on the stack (`43-card-stack.gif`, `44-card-proposal.png`). The Free-limit notice and the edition's upsell show above the stack.
+- Every project page has a floating agent (Cmd+E): the stack, a question in the background, the answer as a private card (`45-floating-agent.gif`).
+- The Agent page is a triage chat: threads left, one chat column, folded tool calls (`46-agent-page.png`, `47-agent-page-tools.png`).
+- Check 9 (MCP): `get_overview` has no `needs_you` widget; the cards stay in its data as `needsYou` (`48-mcp-overview.json`).
 
 ## Gaps found and fixed (test-first)
 
