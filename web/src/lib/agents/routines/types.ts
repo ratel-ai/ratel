@@ -104,6 +104,8 @@ export type Routine = {
   toolClasses: RoutineToolClass[];
   outputChannels: RoutineOutputChannel[];
   origin: RoutineOrigin;
+  /** A system routine's key (`system/definitions.ts`); null for any other. */
+  systemKey: string | null;
   ownerId: string | null;
   ownerName: string | null;
   enabled: boolean;

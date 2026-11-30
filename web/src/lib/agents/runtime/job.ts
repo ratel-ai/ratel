@@ -3,6 +3,7 @@ import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelConfig } from "@/lib/agents/config";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
+import { systemTriage } from "@/lib/agents/routines/system/triage";
 import type { Routine } from "@/lib/agents/routines/types";
 import {
   type AgentRunPayload,
@@ -29,7 +30,7 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
  * calls are children of one `invoke_agent agent_run` span in Ratel's own project.
  *
  * A routine's run (`routineRunId` in the payload) spends the routine's budget and has its tool
- * classes: without `propose`, it makes no card.
+ * classes: without `propose`, it makes no card. A system routine's run triages first.
  */
 
 export const NO_MODEL_TEXT =
@@ -92,6 +93,8 @@ export async function agentRunJob(
     traceId: currentAgentRunTraceId,
     // The edition's caps, before each model call; the open-source edition always allows.
     beforeModelCall: agentBudgetGate(),
+    // A system routine triages first: the cheap model, or no model when all is well.
+    ...(routine?.systemKey ? { triage: () => systemTriage(routine, getDb(), new Date()) } : {}),
   };
   return runAgentTurn(job, deps);
 }
