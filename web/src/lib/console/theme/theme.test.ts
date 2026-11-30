@@ -35,25 +35,19 @@ test("the cookie lasts a year on every path, SameSite=Lax", () => {
   assert.equal(THEME_COOKIE, "ratel-theme");
 });
 
-test("flag off: the html gets no theme attributes, whatever the choice", () => {
-  for (const choice of ["system", "light", "dark"] as const) {
-    assert.deepEqual(htmlThemeAttributes(choice, false), {});
-  }
-});
-
-test("flag on: light and dark are set on the server", () => {
-  assert.deepEqual(htmlThemeAttributes("light", true), {
+test("light and dark are set on the server", () => {
+  assert.deepEqual(htmlThemeAttributes("light"), {
     "data-theme": "light",
     "data-theme-choice": "light",
   });
-  assert.deepEqual(htmlThemeAttributes("dark", true), {
+  assert.deepEqual(htmlThemeAttributes("dark"), {
     "data-theme": "dark",
     "data-theme-choice": "dark",
   });
 });
 
-test("flag on, system: the server renders dark and the head script corrects it before paint", () => {
-  assert.deepEqual(htmlThemeAttributes("system", true), {
+test("system: the server renders dark and the head script corrects it before paint", () => {
+  assert.deepEqual(htmlThemeAttributes("system"), {
     "data-theme": "dark",
     "data-theme-choice": "system",
   });

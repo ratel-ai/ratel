@@ -8,7 +8,7 @@ import {
   parseSidebarCollapsedCookie,
   SIDEBAR_COLLAPSED_COOKIE,
 } from "@/lib/console/sidebar-cookie";
-import { getThemeState } from "@/lib/console/theme/server";
+import { getThemeChoice } from "@/lib/console/theme/server";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
@@ -21,7 +21,7 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
     getConsoleScope(),
     cookies(),
     ui?.accountNote?.(),
-    getThemeState(),
+    getThemeChoice(),
   ]);
   const AccountMenuItems = ui?.AccountMenuItems;
   const AccountMenuEndItems = ui?.AccountMenuEndItems;

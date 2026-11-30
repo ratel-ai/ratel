@@ -1,8 +1,6 @@
 /**
  * The console's theme choice (System, Light or Dark), kept in the `ratel-theme` cookie, and the
- * html attributes it gives. Pure: the root layout and the account menu share it. The `lightTheme`
- * flag gates the whole switch; with it off the html gets no theme attribute and the page is the
- * dark it always was.
+ * html attributes it gives. Pure: the root layout and the account menu share it.
  */
 
 export const THEME_CHOICES = ["system", "light", "dark"] as const;
@@ -18,17 +16,16 @@ const COOKIE_MAX_AGE_SECONDS = 31_536_000;
 const DEFAULT_CHOICE: ThemeChoice = "dark";
 
 /**
- * Runs in the head before paint while the flag is on. For System it sets `data-theme` from
+ * Runs in the head before paint. For System it sets `data-theme` from
  * prefers-color-scheme, and again each time the operating system changes it.
  */
 export const THEME_SCRIPT = `(function(){var d=document.documentElement,m=matchMedia("(prefers-color-scheme: light)");function a(){if(d.dataset.themeChoice==="system")d.dataset.theme=m.matches?"light":"dark"}a();m.addEventListener("change",a)})()`;
 
-/** The html attributes for a choice; none with the flag off. System renders dark until the script runs. */
-export function htmlThemeAttributes(
-  choice: ThemeChoice,
-  flagOn: boolean,
-): { "data-theme"?: Theme; "data-theme-choice"?: ThemeChoice } {
-  if (!flagOn) return {};
+/** The html attributes for a choice. System renders dark until the script runs. */
+export function htmlThemeAttributes(choice: ThemeChoice): {
+  "data-theme": Theme;
+  "data-theme-choice": ThemeChoice;
+} {
   return { "data-theme": resolveTheme(choice, false), "data-theme-choice": choice };
 }
 

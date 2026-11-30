@@ -24,9 +24,6 @@ export const CORE_FLAGS = [
   // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
   // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
   "agents",
-  // The console's light theme and the Appearance item of the account menu. Owner: rstagi. Remove
-  // once `lightTheme` is on for every organization.
-  "lightTheme",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

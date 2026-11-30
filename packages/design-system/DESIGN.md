@@ -117,9 +117,8 @@ and 1000 text. Grays carry a faint forest tint.
 #### Light
 
 `[data-theme="light"]` in `styles.css` gives every token a light value. The root layout sets the
-attribute from the reader's choice (System, Light or Dark in the account menu) while the
-`lightTheme` flag is on; without the attribute the page is dark. Components do not change: they
-use the same token names.
+attribute from the reader's choice (System, Light or Dark in the account menu); without the
+attribute the page is dark. Components do not change: they use the same token names.
 
 The light values come from the brand palette: Sand Dune Light `#f1e7d5` is the page, Sand Dune
 `#dcd5bd` the rail, Evergreen `#023a2e` the text, Ratel Orange `#f6572c` the selection mark, and
