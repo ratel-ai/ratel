@@ -477,3 +477,38 @@ export const agentMemoryItems = pgTable(
       .where(sql`${t.findingKey} is not null`),
   ],
 );
+
+/**
+ * The one Slack channel where a project's cards go (D25). An admin picks it; none means the
+ * cards stay in the console. The workspace is the organization's one connection.
+ */
+export const agentSlackChannels = pgTable("agent_slack_channels", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").notNull(),
+  channelId: text("channel_id").notNull(),
+  channelName: text("channel_name").notNull(),
+  setBy: text("set_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * The one Slack message of a card. A row with no `ts` is a post under way: it keeps a second post
+ * of the same card out. The message is updated in place when the card changes.
+ */
+export const agentCardSlackMessages = pgTable(
+  "agent_card_slack_messages",
+  {
+    cardId: uuid("card_id")
+      .primaryKey()
+      .references(() => agentCards.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    teamId: text("team_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    ts: text("ts"),
+    postedAt: timestamp("posted_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("agent_card_slack_messages_project_idx").on(t.projectId)],
+);

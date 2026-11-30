@@ -6,7 +6,13 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { slackCaller } from "./api";
-import { SLACK_BOT_SCOPES, slackAppOf, slackAppStatus, slackManifestUrl } from "./app";
+import {
+  SLACK_BOT_SCOPES,
+  slackAppOf,
+  slackAppStatus,
+  slackManifestUrl,
+  slackSigningSecretOf,
+} from "./app";
 import { changeSlackApp, type SlackAppDeps } from "./app-actions";
 import { forgetOrganization } from "./forget";
 import { finishInstall, type InstallDeps, startInstall } from "./install";
@@ -21,6 +27,7 @@ const CLIENT_ID = "1234567890.0987654321";
 const SECRET = "s3cretClientSecretValue0";
 const TOKEN = "xoxb-s3cret-token";
 const CODE = "s3cret-code";
+const SIGNING = "s3cretSigning0123456789ab";
 const REDIRECT = "https://ratel.test/api/integrations/slack/callback";
 const GRANTED = {
   ok: true,
@@ -290,55 +297,85 @@ test("F447-3: an organization that is deleted leaves no connection and no app, a
   assert.equal(slack.received.length, 1);
 });
 
-test("only an admin changes the app, and no answer holds its secret", async () => {
+test("only an admin changes the app, and no answer holds its secrets", async () => {
+  const app = { clientId: CLIENT_ID, clientSecret: SECRET, signingSecret: SIGNING };
   const results = [
-    await change({ action: "save", clientId: CLIENT_ID, clientSecret: SECRET }, { role: "member" }),
+    await change({ action: "save", ...app }, { role: "member" }),
     await change({ action: "remove" }, { role: "member" }),
-    await change({ action: "save", clientId: CLIENT_ID, clientSecret: SECRET }, { edition: true }),
-    await change({ action: "save", clientId: "s3cret", clientSecret: SECRET }),
-    await change({ action: "save", clientId: CLIENT_ID, clientSecret: "s3cret!" }),
+    await change({ action: "save", ...app }, { edition: true }),
+    await change({ action: "save", ...app, clientId: "s3cret" }),
+    await change({ action: "save", ...app, clientSecret: "s3cret!" }),
+    await change({ action: "save", ...app, signingSecret: "s3cret!" }),
+    await change({ action: "save", clientId: CLIENT_ID, clientSecret: SECRET }),
     await change({ action: "nope" }),
   ];
   assert.deepEqual(
     results.map(({ ok }) => ok),
-    Array(6).fill(false),
+    Array(8).fill(false),
   );
   assert.equal(await store.savedClientId(ORG, db), null);
-  const saved = await change({ action: "save", clientId: ` ${CLIENT_ID} `, clientSecret: SECRET });
+  const saved = await change({ action: "save", ...app, clientId: ` ${CLIENT_ID} ` });
   assert.deepEqual(saved, { ok: true });
   assert.deepEqual(await store.readSlackApp(ORG, db, KEY), {
     clientId: CLIENT_ID,
     clientSecret: SECRET,
   });
+  assert.equal(await store.readSlackSigningSecret(ORG, db, KEY), SIGNING);
+  const row = await client.query<{ sealed_signing_secret: string }>(
+    "select sealed_signing_secret from slack_apps",
+  );
+  assert.doesNotMatch(JSON.stringify(row.rows), /s3cret/);
   assert.doesNotMatch(JSON.stringify([results, saved, seen]), /s3cret/);
   assert.ok((await change({ action: "remove" })).ok);
   assert.equal(await store.savedClientId(ORG, db), null);
+  assert.equal(await store.readSlackSigningSecret(ORG, db, KEY), null);
 });
 
 test("an edition that supplies the app decides alone", async () => {
   const app = { clientId: CLIENT_ID, clientSecret: SECRET };
   let answer: typeof app | null = null;
-  const port: SlackAppPort = { credentials: async () => answer };
+  let signing: string | null = null;
+  const port: SlackAppPort = {
+    credentials: async () => answer,
+    signingSecret: async () => signing,
+  };
   assert.deepEqual(await slackAppStatus(ORG, port), { kind: "edition", available: false });
+  assert.equal(await slackSigningSecretOf(ORG, port), null);
   answer = app;
+  signing = SIGNING;
   assert.deepEqual(await slackAppStatus(ORG, port), { kind: "edition", available: true });
   assert.deepEqual(await slackAppOf(ORG, port), app);
+  assert.equal(await slackSigningSecretOf(ORG, port), SIGNING);
 });
 
-test("the create-app link has the four scopes and this instance's callback", () => {
-  const url = new URL(slackManifestUrl("Ratel", REDIRECT));
+test("the create-app link has the scopes, this instance's callbacks and its interactions", () => {
+  const url = new URL(slackManifestUrl("Ratel", "https://ratel.test"));
   assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
   assert.deepEqual(manifest.oauth_config, {
-    redirect_urls: [REDIRECT],
-    scopes: { bot: ["chat:write", "chat:write.public", "channels:read", "groups:read"] },
+    redirect_urls: [REDIRECT, "https://ratel.test/api/integrations/slack/link/callback"],
+    scopes: {
+      bot: ["chat:write", "chat:write.public", "channels:read", "groups:read"],
+      user: ["openid"],
+    },
+  });
+  assert.deepEqual(manifest.settings.interactivity, {
+    is_enabled: true,
+    request_url: "https://ratel.test/api/integrations/slack/interactions",
   });
   assert.equal(manifest.display_information.name, "Ratel");
 });
 
 function saveApp() {
   return store.saveSlackApp(
-    { organizationId: ORG, clientId: CLIENT_ID, clientSecret: SECRET, actor: "ext", key: KEY },
+    {
+      organizationId: ORG,
+      clientId: CLIENT_ID,
+      clientSecret: SECRET,
+      signingSecret: SIGNING,
+      actor: "ext",
+      key: KEY,
+    },
     db,
   );
 }

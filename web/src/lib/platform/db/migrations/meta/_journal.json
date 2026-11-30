@@ -638,6 +638,20 @@
       "when": 1796026181031,
       "tag": "0090_agent_memory",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796028876221,
+      "tag": "0091_slack_user_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796029211633,
+      "tag": "0092_agent_card_slack",
+      "breakpoints": true
     }
   ]
 }

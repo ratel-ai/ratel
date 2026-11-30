@@ -74,6 +74,8 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_agent_card: null,
   resolve_agent_card: null,
   change_agent_card_settings: null,
+  get_agent_slack_channel: null,
+  set_agent_slack_channel: null,
   list_agent_routines: null,
   create_agent_routine: null,
   change_agent_routine: null,

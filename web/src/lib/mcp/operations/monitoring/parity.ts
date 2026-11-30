@@ -27,6 +27,7 @@ export const ACTION_FILES = {
     "lib/agents/cards/actions.ts",
     "lib/agents/routines/actions.ts",
     "lib/agents/memory/actions.ts",
+    "lib/agents/slack/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
@@ -82,6 +83,12 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/agents/cards/actions.ts#readAgentCard": "get_agent_card",
   "lib/agents/cards/actions.ts#actOnAgentCard": "resolve_agent_card",
   "lib/agents/cards/actions.ts#changeAgentCardSettings": "change_agent_card_settings",
+  "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
+  "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
+  "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":
+    "get_agent_slack_channel",
+  "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#setCardChannelAction":
+    "set_agent_slack_channel",
   "app/(console)/project/[projectId]/agent/card-actions.ts#listAgentCardsAction":
     "list_agent_cards",
   "app/(console)/project/[projectId]/agent/card-actions.ts#readAgentCardAction": "get_agent_card",
