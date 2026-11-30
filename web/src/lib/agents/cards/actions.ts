@@ -93,7 +93,7 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
   const action = ACTIONS.find((entry) => entry === input.action);
   if (!cardId || !action) return INVALID;
   const { subject } = access;
-  const card = await deps.store.getCard(subject.projectId, cardId);
+  const card = seenBy(await deps.store.getCard(subject.projectId, cardId), subject.actor);
   if (!card) return MISSING;
   const actor = { by: subject.actor, name: subject.name, via: deps.surface, at: deps.now() };
 
@@ -272,7 +272,7 @@ async function cardView(
   cardId: string,
   deps: CardActionDeps,
 ): Promise<CardResult> {
-  const card = await deps.store.getCard(subject.projectId, cardId);
+  const card = seenBy(await deps.store.getCard(subject.projectId, cardId), subject.actor);
   if (!card) return MISSING;
   const [states, links, origins] = await Promise.all([
     deps.store.userStates(subject.actor, [cardId]),
@@ -280,6 +280,11 @@ async function cardView(
     deps.store.origins([cardId]),
   ]);
   return { ok: true, card: view(card, states.get(cardId), links, origins.get(cardId)) };
+}
+
+/** The card when the member sees it: a private card is its member's alone. */
+function seenBy(card: Card | null, actor: string): Card | null {
+  return card && (card.privateTo === null || card.privateTo === actor) ? card : null;
 }
 
 function refusal(result: Exclude<ResolveResult, { ok: true }>): { ok: false; error: string } {

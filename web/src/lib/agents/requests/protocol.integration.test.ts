@@ -133,7 +133,7 @@ test("an ask to a project the acting user cannot access is refused, and nothing 
   assert.ok("isError" in result);
   assert.equal(result.error, "no_access");
   assert.equal((await requests.listByOrigin(origin.id)).length, 0);
-  assert.equal((await threads.listThreads(FOREIGN_PROJECT, 10)).length, 0);
+  assert.equal((await threads.listThreads(FOREIGN_PROJECT, 10, "user_1")).length, 0);
 });
 
 test("the project agent's answer goes back to the origin thread and starts the asking agent again", async () => {

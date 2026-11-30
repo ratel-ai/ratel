@@ -76,6 +76,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/scorers/preview.ts#previewScorer": "test_scorer",
   "lib/views/scorers/preview.ts#countLastWeek": "test_scorer",
   "lib/agents/threads/actions.ts#sendAgentMessage": "send_agent_message",
+  "lib/agents/threads/actions.ts#askAgentInBackground": "ask_agent_in_background",
   // The User Agent has no console page (D13): MCP and Slack are its surfaces.
   "lib/agents/user-agent/actions.ts#sendUserAgentMessage": "send_user_agent_message",
   "lib/agents/user-agent/actions.ts#listUserAgentThreads": "list_user_agent_threads",
@@ -136,6 +137,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/agent/memory-actions.ts#deleteAgentMemoryAction":
     "delete_agent_memory",
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
+  "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
+    "ask_agent_in_background",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#readAgentThreadAction": "get_agent_thread",
   "lib/views/alerts/actions.ts#changeAlert": "change_alert",

@@ -673,6 +673,13 @@
       "when": 1796031558739,
       "tag": "0095_agent_user_slack_dms",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796069784047,
+      "tag": "0096_agent_private_cards",
+      "breakpoints": true
     }
   ]
 }

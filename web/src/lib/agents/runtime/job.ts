@@ -1,5 +1,10 @@
 import { getConfig } from "@/config";
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import {
+  ANSWER_AS_CARD_PROMPT,
+  countingCardStore,
+  ensureAnswerCard,
+} from "@/lib/agents/cards/answer";
 import { agentModelConfig } from "@/lib/agents/config";
 import { recallMemory } from "@/lib/agents/memory/recall";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
@@ -33,6 +38,7 @@ import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { aiSdkAgentModel } from "./model";
+import { projectAgentSystemPrompt } from "./prompt";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
 
 /**
@@ -42,7 +48,8 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
  *
  * A routine's run (`routineRunId` in the payload) spends the routine's budget and has its tool
  * classes: without `propose`, it makes no card. A system routine's run triages first. Each run
- * gets the relevant memory items in its prompt, and the memory tools.
+ * gets the relevant memory items in its prompt, and the memory tools. A member's background ask
+ * (`answerAsCard`) is told to end with one card for them, and gets one when it made none.
  */
 
 export const NO_MODEL_TEXT =
@@ -57,7 +64,7 @@ export async function agentRunJob(
   const settings = getConfig().agents;
   const routine = await routineOf(job);
   const shared = sharedRunDeps(job, config, store, routine?.budgetUsd ?? settings.runBudgetUsd);
-  const { threadId } = job.payload as AgentRunPayload;
+  const { threadId, answerAsCard } = job.payload as AgentRunPayload;
   const runThread = await store.getThread(threadId);
   // A User Agent's thread runs as its user (spec 3.2).
   if (runThread?.agent === "user") {
@@ -66,8 +73,24 @@ export async function agentRunJob(
       await userAgentRunDeps(runThread, shared, settings.runBudgetUsd, { routineRun: !!routine }),
     );
   }
+  // A member's background ask ends with one card for them (plan decision private-cards).
+  const cards = countingCardStore(slackSyncedCardStore(getDb()));
   const deps: RunDeps = {
     ...shared,
+    ...(answerAsCard
+      ? {
+          systemPrompt: (memoryBlock: string) =>
+            `${projectAgentSystemPrompt(memoryBlock)}\n${ANSWER_AS_CARD_PROMPT}`,
+          onFinish: async (thread, outcome) => {
+            await shared.onFinish?.(thread, outcome);
+            await ensureAnswerCard(thread, outcome, {
+              store: cards.store,
+              made: cards.made(),
+              now: new Date(),
+            });
+          },
+        }
+      : {}),
     toolset: async (thread) => {
       const db = getDb();
       const audit = createDrizzleAuditStore(db);
@@ -101,8 +124,8 @@ export async function agentRunJob(
       if (routine && !routine.toolClasses.includes("propose")) return base;
       return withCardTools(base, {
         thread,
-        // A new card goes to the project's Slack channel at once.
-        store: slackSyncedCardStore(db),
+        // A new card goes to the project's Slack channel at once (a private one never does).
+        store: cards.store,
         limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
         requireVisual: proposalsNeedVisual(routine),
         memory,

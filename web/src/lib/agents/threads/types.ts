@@ -56,6 +56,8 @@ export type AgentThread = {
   lastError: string | null;
   traceId: string | null;
   createdBy: string | null;
+  /** The one member who sees this Project Agent thread; null: the whole project. */
+  privateTo: string | null;
   createdAt: Date;
   lastMessageAt: Date;
 };
@@ -76,7 +78,11 @@ export type AgentMessage = {
 export type ThreadSummary = Pick<
   AgentThread,
   "id" | "title" | "status" | "lastError" | "createdBy" | "createdAt" | "lastMessageAt"
-> & { open: boolean };
+> & {
+  open: boolean;
+  /** Only its member sees it (a background ask). */
+  private: boolean;
+};
 
 /** One model call, as a usage record stores it. */
 export type UsageRecord = {
@@ -112,6 +118,7 @@ export function threadSummary(thread: AgentThread): ThreadSummary {
     status: thread.status,
     lastError: thread.lastError,
     createdBy: thread.createdBy,
+    private: thread.privateTo !== null,
     createdAt: thread.createdAt,
     lastMessageAt: thread.lastMessageAt,
     open: thread.status === "running",

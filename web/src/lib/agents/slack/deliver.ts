@@ -7,7 +7,7 @@ import type { SlackCardStore } from "./store";
 /**
  * Each new card goes to its project's channel at once, as one message, and that message follows
  * the card wherever it changes (spec 9.3): the console, Slack, MCP or a run. Slack never decides
- * a card: a failed post or update is logged and the card stands.
+ * a card: a failed post or update is logged and the card stands. A private card is never posted.
  */
 
 export interface SyncDeps {
@@ -67,6 +67,8 @@ export function withSlackSync(store: CardStore, sync: (card: Card) => Promise<un
 }
 
 async function sync(card: Card, deps: SyncDeps): Promise<SyncOutcome> {
+  // A private card is its member's alone: the project's channel never sees it.
+  if (card.privateTo !== null) return "skipped";
   if (!(await deps.enabled(card))) return "skipped";
   const message = cardMessage(card, deps.origin);
   const ref = await deps.store.message(card.id);

@@ -53,7 +53,7 @@ export const JOB_ASKS = {
   what_if_step: { words: "Run a what-if step", allow: { runId: true, variant: false } },
   agent_run: {
     words: "Answer a project agent thread or run a routine",
-    allow: { threadId: true, routineRunId: true },
+    allow: { threadId: true, routineRunId: true, answerAsCard: true },
   },
 } as const satisfies Record<string, JobAskSpec>;
 

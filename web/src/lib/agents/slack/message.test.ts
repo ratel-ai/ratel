@@ -43,6 +43,7 @@ function card(over: Partial<Card> = {}): Card {
     feedback: null,
     failure: null,
     result: null,
+    privateTo: null,
     createdAt: AT,
     updatedAt: AT,
     ...over,

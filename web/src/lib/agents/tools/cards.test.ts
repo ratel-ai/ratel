@@ -32,6 +32,7 @@ const thread: AgentThread = {
   lastError: null,
   traceId: null,
   createdBy: "user-1",
+  privateTo: null,
   createdAt: new Date(),
   lastMessageAt: new Date(),
 };
@@ -89,7 +90,11 @@ function fakeStore(result?: (input: FindingInput) => FindingResult) {
   return { store, calls };
 }
 
-async function tools(store: Pick<CardStore, "recordFinding">, requireVisual = false) {
+async function tools(
+  store: Pick<CardStore, "recordFinding">,
+  requireVisual = false,
+  inThread: AgentThread = thread,
+) {
   // The evals flag is off for this caller, so `run_eval` is not in the toolset.
   const toolset = await buildAgentToolset(
     { auth },
@@ -101,7 +106,7 @@ async function tools(store: Pick<CardStore, "recordFinding">, requireVisual = fa
     },
   );
   return withCardTools(toolset, {
-    thread,
+    thread: inThread,
     store,
     limits: { dailyCap: 5, minSeverity: "low" },
     now: () => new Date("2026-11-30T15:30:00Z"),
@@ -210,6 +215,14 @@ test("notify_team makes a notification card with no action", async () => {
   assert.deepEqual(input?.visual, [{ type: "traces", traceIds: ["t1", "t2"] }]);
 });
 
+test("a card made in a private thread is private to its member; in a shared one, the project's", async () => {
+  const { store, calls } = fakeStore();
+  await call(await tools(store, false, { ...thread, privateTo: "user-1" }), NOTIFY_TOOL_ID, card);
+  await call(await tools(store), NOTIFY_TOOL_ID, card);
+  assert.equal(calls[0]?.input.privateTo, "user-1");
+  assert.equal(calls[1]?.input.privateTo, null);
+});
+
 test("the store's refusal and dedupe update come back to the model", async () => {
   const refused = fakeStore(() => ({ outcome: "refused", reason: "daily_cap", message: "cap" }));
   const capped = await call(await tools(refused.store), NOTIFY_TOOL_ID, card);
@@ -251,6 +264,7 @@ function cardOf(input: FindingInput): Card {
     feedback: null,
     failure: null,
     result: null,
+    privateTo: input.privateTo ?? null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

@@ -16,6 +16,7 @@ const PROJECT = "11111111-1111-4111-8111-111111111111";
 /** The thread, card and memory tools: the agent's own toolset never holds them (it has its own memory tools). */
 const THREAD_AND_CARD_OPERATIONS = [
   "send_agent_message",
+  "ask_agent_in_background",
   "list_agent_threads",
   "get_agent_thread",
   "get_agent_usage",
