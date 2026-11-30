@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { cappedResult, headline } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
@@ -193,7 +193,7 @@ export function overviewOperations(
             ...pageData(data),
             layout: {
               of:
-                ctx.auth.kind === "api-key" || (await deps.restricted())
+                isProjectBound(ctx.auth) || (await deps.restricted())
                   ? ("default" as const)
                   : ("person" as const),
               ...snapshotView(saved),
@@ -375,7 +375,7 @@ export function mcpLayoutReader(
   restricted: () => Promise<boolean>,
 ): LayoutDeps["reader"] {
   return async (projectId): Promise<LayoutReader> =>
-    auth.kind === "api-key"
+    isProjectBound(auth)
       ? { kind: "api-key" }
       : {
           kind: "person",

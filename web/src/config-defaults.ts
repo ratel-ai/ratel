@@ -66,6 +66,10 @@ export const CONFIG_DEFAULTS = {
   openai: {},
   slack: { url: "https://slack.com" },
   models: {},
+  agents: {
+    runBudgetUsd: 0.5,
+    runMaxSteps: 16,
+  },
   evalGate: {
     mockModel: false,
     replayBudgetUsd: 1,

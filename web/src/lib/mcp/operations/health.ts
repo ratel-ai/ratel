@@ -2,7 +2,7 @@ import { z } from "zod";
 import { composition } from "@/lib/composition/ports";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
@@ -196,13 +196,13 @@ export const defaultHealthDeps: HealthOperationDeps = {
 
 /** Who acted, as stored rows and events name them: `project:<id>` for a key, the Clerk id for OAuth. */
 export function mcpActor(auth: McpAuthContext, projectId: string): string {
-  return auth.kind === "api-key" ? `project:${projectId}` : auth.externalUserId;
+  return isProjectBound(auth) ? `project:${projectId}` : auth.externalUserId;
 }
 
 /** The analytics context of an MCP write, as `loop/index.ts` builds it. */
 export function mcpEventContext(ctx: OperationContext) {
   const orgId = ctx.organizationId ? { orgId: ctx.organizationId } : {};
-  return ctx.auth.kind === "api-key"
+  return isProjectBound(ctx.auth)
     ? { projectId: ctx.projectId, ...orgId }
     : { externalId: ctx.auth.externalUserId, projectId: ctx.projectId, ...orgId };
 }

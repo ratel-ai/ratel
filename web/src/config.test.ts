@@ -171,6 +171,7 @@ test("each flag has its own env var and file key", () => {
     FF_TOOL_RUN_INSIGHTS: "1",
     FF_EVALS: "1",
     FF_GITHUB_REPOSITORIES: "1",
+    FF_AGENTS: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -197,6 +198,7 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       // Linked GitHub repositories (RTL-408): commits recorded on top of evals' versions, not a
       // switch for sandboxes or evals themselves.
       "githubRepositories",
+      "agents",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

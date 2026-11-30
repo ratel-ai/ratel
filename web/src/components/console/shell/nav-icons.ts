@@ -4,6 +4,7 @@ import {
   Bell,
   Blocks,
   BookOpen,
+  Bot,
   Building2,
   Cable,
   Compass,
@@ -52,5 +53,6 @@ export const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   apis: Plug,
   evals: FlaskConical,
   datasets: Table2,
+  agent: Bot,
   edition: Blocks,
 };

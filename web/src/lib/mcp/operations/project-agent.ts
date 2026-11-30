@@ -1,0 +1,295 @@
+import { z } from "zod";
+import { agentsEnabled } from "@/lib/agents/gate";
+import { agentHref } from "@/lib/agents/paths";
+import {
+  type AgentActionDeps,
+  listAgentThreads,
+  readAgentThread,
+  sendAgentMessage,
+} from "@/lib/agents/threads/actions";
+import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
+import { type AgentMessage, messageText, type ThreadSummary } from "@/lib/agents/threads/types";
+import { readAgentUsage } from "@/lib/agents/usage/actions";
+import { type AgentUsageRow, agentUsageByAgent } from "@/lib/agents/usage/store";
+import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/entitlements";
+import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
+import { forbidden, invalidParams, McpOperationError } from "@/lib/mcp/errors";
+import { mcpActor } from "@/lib/mcp/operations/health";
+import { mcpSessionDeps } from "@/lib/mcp/operations/loop/tasks";
+import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
+import { projectScoped } from "@/lib/mcp/operations/params";
+import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+import { getDb } from "@/lib/platform/db/client";
+import { checkAgentBudget } from "@/lib/platform/entitlements";
+
+/**
+ * The project's agent over MCP (ADR-0014): send it a message, list its threads, read one. Each
+ * calls the same action as the Agent tab, behind the same `agents` flag and access check. Listed
+ * only with the flag on for the caller (`agentsForCaller`); off, they do not exist.
+ */
+
+export interface ProjectAgentOperationDeps {
+  store(): AgentActionDeps["store"];
+  enabled: AgentActionDeps["enabled"];
+  scheduleRun(projectId: string): void;
+  usageByAgent(organizationId: string, since: Date): Promise<AgentUsageRow[]>;
+  checkBudget(request: AgentBudgetRequest): Promise<AgentBudgetAnswer>;
+  now(): Date;
+}
+
+export const defaultProjectAgentDeps: ProjectAgentOperationDeps = {
+  store: () => createDrizzleThreadStore(getDb()),
+  enabled: ({ projectId, organizationId, actor }) =>
+    agentsEnabled({ projectId, organizationId, actor }),
+  scheduleRun: (projectId) => scheduleProjectDrain(projectId),
+  usageByAgent: (organizationId, since) => agentUsageByAgent(getDb(), organizationId, since),
+  checkBudget: checkAgentBudget,
+  now: () => new Date(),
+};
+
+const threadIdParam = z
+  .string()
+  .uuid()
+  .describe("The thread id, as list_agent_threads returns it.");
+
+export function projectAgentOperations(
+  deps: ProjectAgentOperationDeps = defaultProjectAgentDeps,
+): McpOperation[] {
+  return [
+    defineOperation({
+      id: "send_agent_message",
+      domain: "writes",
+      title: "Message the project agent",
+      description:
+        "Send a message to the project's agent, in a new thread or in an existing one. The agent answers in the background with the project's read tools. Then call get_agent_thread to read the answer. A message sent while it works steers or follows the answer in progress.",
+      keywords: ["project agent", "ask the agent", "chat", "agent thread"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        text: z.string().min(1).max(8_000).describe("The message."),
+        threadId: threadIdParam.optional().describe("Omit to open a new thread."),
+      }),
+      async execute(ctx, params) {
+        const actions = actionDeps(ctx, deps);
+        const sent = await sendAgentMessage(
+          { projectId: ctx.projectId, threadId: params.threadId, text: params.text },
+          actions,
+        );
+        if (!sent.ok) throw agentRefusal(sent.error);
+        return {
+          data: {
+            threadId: sent.threadId,
+            messageId: sent.messageId,
+            started: sent.started,
+            href: agentHref(ctx.projectId, sent.threadId),
+          },
+          hint: "The agent works on it in the background. Call get_agent_thread with this threadId in a few seconds; while it is open, read it again.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "list_agent_threads",
+      domain: "observability",
+      title: "List the project agent's threads",
+      description:
+        "The project agent's threads, open (it works on them) and closed, the newest message first: title, state, last message time. Call get_agent_thread for one thread's messages.",
+      keywords: ["agent threads", "conversations"],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        status: z.enum(["open", "closed", "all"]).default("all"),
+      }),
+      async execute(ctx, params) {
+        const listed = await listAgentThreads(
+          { projectId: ctx.projectId, status: params.status },
+          actionDeps(ctx, deps),
+        );
+        if (!listed.ok) throw agentRefusal(listed.error);
+        return {
+          data: {
+            count: listed.threads.length,
+            threads: listed.threads.map((thread) => threadRow(ctx.projectId, thread)),
+            href: agentHref(ctx.projectId),
+          },
+          ...(listed.threads.length === 0
+            ? { hint: "No thread yet. send_agent_message opens one." }
+            : {}),
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_agent_usage",
+      domain: "account",
+      title: "Agent usage and limits",
+      description:
+        "The agents' model use in the last 7 or 30 days, per agent: calls, input and output tokens, cost in USD, with totals (organization admins and project keys only). Also the limit state for the caller: allowed, allowed with a warning near a cap, or refused with the cap (organization or user) and its reset time.",
+      keywords: ["agent cost", "agent tokens", "agent budget", "agent limit"],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        windowDays: z.union([z.literal(7), z.literal(30)]).default(7),
+      }),
+      async execute(ctx, params) {
+        const read = await readAgentUsage(
+          { projectId: ctx.projectId, windowDays: params.windowDays },
+          {
+            ...actionDeps(ctx, deps),
+            isAdmin: async () => ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin",
+            usageByAgent: deps.usageByAgent,
+            checkBudget: deps.checkBudget,
+            now: deps.now,
+          },
+        );
+        if (!read.ok) throw agentRefusal(read.error);
+        return {
+          data: {
+            windowDays: read.windowDays,
+            limit: read.limit,
+            usage: read.usage
+              ? {
+                  agents: read.usage.agents.map((row) => ({
+                    ...row,
+                    costUsd: round4(row.costUsd),
+                  })),
+                  totals: { ...read.usage.totals, costUsd: round4(read.usage.totals.costUsd) },
+                }
+              : null,
+            href: `${agentHref(ctx.projectId)}/usage`,
+          },
+          ...(read.usage === null
+            ? { hint: "Tokens and cost per agent are for organization admins." }
+            : {}),
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_agent_thread",
+      domain: "observability",
+      title: "Read a project agent thread",
+      description:
+        "One thread of the project's agent: its state, and its messages oldest first, each with its author, its text and its tool calls in compact form.",
+      keywords: ["agent answer", "agent thread messages"],
+      scope: "project",
+      mutates: false,
+      params: z.object({ ...projectScoped, threadId: threadIdParam }),
+      async execute(ctx, params) {
+        const read = await readAgentThread(
+          { projectId: ctx.projectId, threadId: params.threadId },
+          actionDeps(ctx, deps),
+        );
+        if (!read.ok) throw agentRefusal(read.error);
+        return {
+          data: threadView(ctx.projectId, read.thread, read.messages),
+          ...(read.thread.open
+            ? { hint: "The agent still works. Read again in a few seconds." }
+            : {}),
+        };
+      },
+    }),
+  ];
+}
+
+/** Whether the agent tools are listed for a caller. A failed decision hides them. */
+export async function agentsForCaller(auth: McpAuthContext): Promise<boolean> {
+  try {
+    if (auth.kind === "project-agent") return false;
+    if (isProjectBound(auth)) {
+      return await agentsEnabled({
+        projectId: auth.projectId,
+        ...(auth.organization ? { organizationId: auth.organization.id } : {}),
+        actor: `project:${auth.projectId}`,
+      });
+    }
+    const checks = await Promise.all(
+      auth.memberships.map(({ organizationId }) =>
+        agentsEnabled({ organizationId, actor: auth.externalUserId }),
+      ),
+    );
+    return checks.some(Boolean);
+  } catch {
+    return false;
+  }
+}
+
+/** The actions' access check, answered for the MCP caller. */
+function actionDeps(ctx: OperationContext, deps: ProjectAgentOperationDeps): AgentActionDeps {
+  const actor = mcpActor(ctx.auth, ctx.projectId);
+  const session = mcpSessionDeps(ctx, actor);
+  return {
+    ...session,
+    getSession: async () => ({
+      user: { id: actor, externalId: actor, name: authorName(ctx.auth) },
+    }),
+    enabled: deps.enabled,
+    isRestricted: async () => false,
+    store: deps.store(),
+    scheduleRun: deps.scheduleRun,
+  };
+}
+
+function authorName(auth: McpAuthContext): string {
+  if (auth.kind === "oauth") return "A member, through MCP";
+  return "A project API key";
+}
+
+function threadRow(projectId: string, thread: ThreadSummary) {
+  return {
+    id: thread.id,
+    title: thread.title,
+    status: thread.status,
+    open: thread.open,
+    ...(thread.lastError ? { lastError: thread.lastError } : {}),
+    lastMessageAt: thread.lastMessageAt.toISOString(),
+    createdAt: thread.createdAt.toISOString(),
+    href: agentHref(projectId, thread.id),
+  };
+}
+
+function threadView(
+  projectId: string,
+  thread: ThreadSummary & { traceId: string | null },
+  messages: readonly AgentMessage[],
+) {
+  return {
+    thread: {
+      ...threadRow(projectId, thread),
+      ...(thread.traceId ? { traceId: thread.traceId } : {}),
+    },
+    messages: messages.map((message) => ({
+      id: message.id,
+      author: message.author,
+      ...(message.authorName ? { authorName: message.authorName } : {}),
+      createdAt: message.createdAt.toISOString(),
+      text: messageText(message),
+      tools: message.parts.flatMap((part) =>
+        part.type === "tool"
+          ? [
+              {
+                name: part.name,
+                status: part.status,
+                ...(part.risk ? { risk: part.risk } : {}),
+                ...(part.summary ? { summary: part.summary } : {}),
+              },
+            ]
+          : [],
+      ),
+    })),
+  };
+}
+
+function round4(value: number): number {
+  return Math.round(value * 10_000) / 10_000;
+}
+
+/** An action's refusal as the tool's error. */
+function agentRefusal(message: string): McpOperationError {
+  if (/does not exist/.test(message)) return new McpOperationError("not_found", message);
+  if (/^(You cannot|Sign in|The agent is not on|A support session)/.test(message)) {
+    return forbidden(message);
+  }
+  return invalidParams(message);
+}

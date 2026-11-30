@@ -1,4 +1,6 @@
 import {
+  agentThreadDetail,
+  agentThreads,
   alertDestinations,
   alertDetail,
   alerts,
@@ -454,6 +456,21 @@ const fixtures: ViewFixtures = {
       input,
       result: okResult({ summary: "No trace property yet", count: 0, rows: [], href: "/p" }),
     },
+  ),
+  ...scenarios(
+    "list_agent_threads",
+    {
+      tool: "list_agent_threads",
+      input,
+      result: okResult({ count: 4, threads: agentThreads(4), href: "/project/p1/agent" }),
+      calls: { get_agent_thread: okResult(agentThreadDetail(agentThreads(1)[0])) },
+    },
+    {
+      tool: "list_agent_threads",
+      input,
+      result: okResult({ count: 30, threads: agentThreads(30), href: "/project/p1/agent" }),
+    },
+    { tool: "list_agent_threads", input, result: okResult({ count: 0, threads: [] }) },
   ),
   ...scenarios(
     "list_dashboards",

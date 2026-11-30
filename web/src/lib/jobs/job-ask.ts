@@ -51,6 +51,7 @@ export const JOB_ASKS = {
   cluster_intents: { words: "Cluster intents", allow: {} },
   draft_fix: { words: "Draft a fix", allow: { fixId: true, requestedBy: false } },
   what_if_step: { words: "Run a what-if step", allow: { runId: true, variant: false } },
+  agent_run: { words: "Answer a project agent thread", allow: { threadId: true } },
 } as const satisfies Record<string, JobAskSpec>;
 
 /** A job kind that runs as one agent run. */

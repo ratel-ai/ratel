@@ -47,6 +47,7 @@ export type NavIconName =
   | "apis"
   | "evals"
   | "datasets"
+  | "agent"
   | "edition";
 
 /** An organization page an edition adds: `/org/<slug>/<path>`. */

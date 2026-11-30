@@ -659,6 +659,20 @@
       "when": 1796115167306,
       "tag": "0093_github_installations_push_access",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796115168306,
+      "tag": "0094_agent_threads",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796115169306,
+      "tag": "0095_agent_message_author_name",
+      "breakpoints": true
     }
   ]
 }
