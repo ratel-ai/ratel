@@ -9,6 +9,7 @@ import { TooltipProvider } from "@ratel/design-system/tooltip";
 import { Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FloatingAgent } from "@/components/console/agent/FloatingAgent";
 import { consoleCommandActions } from "@/lib/console/command-actions";
 import {
   activeNavItemId,
@@ -16,6 +17,7 @@ import {
   consoleNav,
   findProject,
   projectIdFromPath,
+  projectRoot,
   shellOrganization,
   shortcutHref,
   visibleOrganizationNav,
@@ -281,8 +283,17 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         projectsInSwitcher={Boolean(data.scopeSwitcher)}
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
+      {project && agentPage && !onAgentPage(pathname, project.id) ? (
+        <FloatingAgent projectId={project.id} />
+      ) : null}
       {data.overlays}
       <Toaster />
     </TooltipProvider>
   );
+}
+
+/** The Agent page and its sections have the chat itself: no floating agent there. */
+function onAgentPage(pathname: string, projectId: string): boolean {
+  const base = `${projectRoot(projectId)}/agent`;
+  return pathname === base || pathname.startsWith(`${base}/`);
 }
