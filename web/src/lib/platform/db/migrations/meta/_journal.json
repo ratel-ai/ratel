@@ -687,6 +687,34 @@
       "when": 1796115171306,
       "tag": "0097_agent_card_resolution",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796115172306,
+      "tag": "0098_agent_routines",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796115173306,
+      "tag": "0099_agent_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796115174306,
+      "tag": "0100_agent_routine_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796115175306,
+      "tag": "0101_agent_system_routines",
+      "breakpoints": true
     }
   ]
 }

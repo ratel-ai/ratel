@@ -17,7 +17,8 @@ import { projectAgentSystemPrompt } from "./prompt";
  * and answers them step by step. Between two model steps it reads the messages that arrived
  * meanwhile, acknowledges each one at once, and then steers (the message joins the work in
  * progress now) or queues it (it is answered after the current answer). Each model call writes one
- * usage record. Before each call the run checks its budget and asks `beforeModelCall` (the
+ * usage record. Before each call the run checks its budget (it stops when the next call, as dear
+ * as its dearest so far, may pass it) and asks `beforeModelCall` (the
  * edition's limits); either can stop it with a clear message in the thread. A run that throws
  * leaves the thread failed; a new message restarts it.
  */
@@ -28,6 +29,24 @@ export type ModelCallGate = (call: {
   organizationId: string;
   userId: string | null;
 }) => Promise<{ allowed: true } | { allowed: false; message: string }>;
+
+/**
+ * The triage of a routine's run (spec 6.3): facts computed before any model call, an answer
+ * that ends the run with no model call when all is well, and the cheap model's instructions. The
+ * cheap model answers `NO_ACTION` (the run ends with its reason) or `INVESTIGATE` (the strong
+ * model goes on with the tools). Its call counts in the run's budget.
+ */
+export type RunTriage = {
+  /** Facts for the triage and the run, as one more message. */
+  context?: string;
+  /** Set: all is well; the run writes this and ends without a model call. */
+  quiet?: string;
+  /** The cheap model's instructions. */
+  system: string;
+};
+
+export const NO_ACTION = "NO_ACTION";
+export const INVESTIGATE = "INVESTIGATE";
 
 export type RunDeps = {
   store: ThreadStore;
@@ -44,6 +63,8 @@ export type RunDeps = {
   traceId(): string | undefined;
   /** Asked before each model call; absent, every call is allowed. */
   beforeModelCall?: ModelCallGate;
+  /** A routine's triage before the strong model; absent, the run goes straight on. */
+  triage?: (thread: AgentThread) => Promise<RunTriage | null>;
 };
 
 export type RunSummary = {
@@ -80,6 +101,8 @@ class Run {
   private steps = 0;
   private modelCalls = 0;
   private costUsd = 0;
+  /** The dearest model call so far: the next one may cost as much. */
+  private dearestCall = 0;
   private traceStored = false;
   private userId: string | null = null;
   private toolset: AgentToolset | undefined;
@@ -100,6 +123,11 @@ class Run {
     conversation.push(...taken.map(userMessage));
     let work = taken.map(messageText).join("\n");
     const queued: AgentMessage[] = [];
+    const triage = await this.deps.triage?.(this.thread);
+    if (triage) {
+      const ended = await this.triage(triage, conversation);
+      if (ended) return ended;
+    }
     this.toolset = await this.deps.toolset(this.thread);
 
     while (true) {
@@ -147,6 +175,56 @@ class Run {
     }
   }
 
+  /**
+   * The triage: the quiet answer, or one call of the cheap model without tools. Returns the run's
+   * end, or null to go on with the strong model (the triage's reason joins the conversation).
+   */
+  private async triage(
+    triage: RunTriage,
+    conversation: ModelMessage[],
+  ): Promise<RunSummary | null> {
+    if (triage.context) conversation.push({ role: "user", content: triage.context });
+    if (triage.quiet) return this.endQuietly(triage.quiet);
+    const stop = await this.mayCall();
+    if (stop) return this.finish("stopped", stop);
+    const step = await this.call(this.deps.models.cheap, () =>
+      this.deps.model.step({
+        model: this.deps.models.cheap,
+        system: triage.system,
+        messages: conversation,
+        tools: {},
+      }),
+    );
+    const text = step.text.trim();
+    if (text.toUpperCase().startsWith(NO_ACTION)) {
+      return this.endQuietly(text.slice(NO_ACTION.length).replace(/^[\s:.-]+/, "") || "No action.");
+    }
+    const reason = text.toUpperCase().startsWith(INVESTIGATE)
+      ? text.slice(INVESTIGATE.length).replace(/^[\s:.-]+/, "")
+      : text;
+    conversation.push({ role: "assistant", content: `Triage: ${reason}` });
+    conversation.push({
+      role: "user",
+      content: "Investigate now with your tools, as the triage said, and finish the instructions.",
+    });
+    return null;
+  }
+
+  /** End the run with one answer of the agent and no further model call. */
+  private async endQuietly(text: string): Promise<RunSummary | null> {
+    await this.deps.store.appendMessage({
+      threadId: this.thread.id,
+      projectId: this.thread.projectId,
+      author: "agent",
+      parts: [{ type: "text", text }],
+      runJobId: this.runJobId,
+    });
+    if (await this.deps.store.finishRun(this.thread.id, this.runJobId, { status: "idle" })) {
+      return this.summary("idle");
+    }
+    return null;
+  }
+
   /** Leave the thread failed, with a message that says so. */
   async fail(error: unknown): Promise<void> {
     try {
@@ -167,7 +245,10 @@ class Run {
 
   /** Why the next model call may not run, or null when it may. */
   private async mayCall(): Promise<string | null> {
-    if (this.costUsd >= this.deps.budgetUsd) {
+    if (
+      this.costUsd >= this.deps.budgetUsd ||
+      this.costUsd + this.dearestCall > this.deps.budgetUsd
+    ) {
       return `The run stopped: it reached its budget of $${this.deps.budgetUsd.toFixed(2)}.`;
     }
     const gate = await this.deps.beforeModelCall?.({
@@ -198,6 +279,7 @@ class Run {
     const costUsd = this.deps.price(model, result.usage);
     this.modelCalls += 1;
     this.costUsd += costUsd;
+    this.dearestCall = Math.max(this.dearestCall, costUsd);
     await this.deps.store.recordUsage({
       organizationId: this.thread.organizationId,
       projectId: this.thread.projectId,
@@ -313,7 +395,9 @@ function historyMessages(messages: readonly AgentMessage[]): ModelMessage[] {
   return messages.flatMap((message): ModelMessage[] => {
     if (message.parts.some((part) => part.type === "ack")) return [];
     const text = messageText(message);
-    if (message.author === "human") return text ? [{ role: "user", content: text }] : [];
+    if (message.author === "human" || message.author === "routine") {
+      return text ? [{ role: "user", content: text }] : [];
+    }
     if (message.author !== "agent") return [];
     const calls = message.parts.flatMap((part) =>
       part.type === "tool" ? [`(Called ${part.name}: ${part.status}.)`] : [],

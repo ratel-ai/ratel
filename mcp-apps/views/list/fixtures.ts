@@ -1,4 +1,6 @@
 import {
+  agentRoutineRuns,
+  agentRoutines,
   agentThreadDetail,
   agentThreads,
   alertDestinations,
@@ -471,6 +473,77 @@ const fixtures: ViewFixtures = {
       result: okResult({ count: 30, threads: agentThreads(30), href: "/project/p1/agent" }),
     },
     { tool: "list_agent_threads", input, result: okResult({ count: 0, threads: [] }) },
+  ),
+  ...scenarios(
+    "list_agent_routines",
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({
+        summary:
+          "4 routines: Trace sweep (periodic 0 */6 * * *, on); Scorer watch (triggered, on); Event triage (triggered, on); Error rate check (periodic 0 */6 * * *, paused).",
+        count: 4,
+        routines: agentRoutines(4),
+        href: "/project/p1/agent/routines",
+      }),
+      calls: {
+        list_agent_routine_runs: okResult({
+          summary:
+            "Trace sweep: 3 runs. The last one succeeded (schedule), cost $0.05, made 1 card.",
+          routine: agentRoutines(1)[0],
+          count: 3,
+          runs: agentRoutineRuns(3),
+        }),
+      },
+    },
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({
+        summary: "24 routines.",
+        count: 24,
+        routines: agentRoutines(24),
+        href: "/project/p1/agent/routines",
+      }),
+    },
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({ summary: "No routine yet.", count: 0, routines: [] }),
+    },
+  ),
+  ...scenarios(
+    "list_agent_routine_runs",
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: 5 runs. The last one succeeded (schedule), cost $0.05, made 1 card.",
+        routine: agentRoutines(1)[0],
+        count: 5,
+        runs: agentRoutineRuns(5),
+      }),
+    },
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: 50 runs.",
+        routine: agentRoutines(1)[0],
+        count: 50,
+        runs: agentRoutineRuns(50),
+      }),
+    },
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: no run yet.",
+        routine: agentRoutines(1)[0],
+        count: 0,
+        runs: [],
+      }),
+    },
   ),
   ...scenarios(
     "list_dashboards",

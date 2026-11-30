@@ -1,8 +1,18 @@
 import { getConfig } from "@/config";
+import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelConfig } from "@/lib/agents/config";
-import { createDrizzleThreadStore, type ThreadStore } from "@/lib/agents/threads/store";
+import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
+import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
+import { systemTriage } from "@/lib/agents/routines/system/triage";
+import type { Routine } from "@/lib/agents/routines/types";
+import {
+  type AgentRunPayload,
+  createDrizzleThreadStore,
+  type ThreadStore,
+} from "@/lib/agents/threads/store";
 import { withCardTools } from "@/lib/agents/tools/cards";
+import { withRoutineTools } from "@/lib/agents/tools/routines";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { agentBudgetGate } from "@/lib/agents/usage/gate";
 import type { JobRecord } from "@/lib/contracts/registry";
@@ -19,6 +29,9 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
  * The `agent_run` job wired to the database, the configured model and the project agent's
  * identity. `register.ts` runs it in the project's log context and as one agent run, so its model
  * calls are children of one `invoke_agent agent_run` span in Ratel's own project.
+ *
+ * A routine's run (`routineRunId` in the payload) spends the routine's budget and has its tool
+ * classes: without `propose`, it makes no card. A system routine's run triages first.
  */
 
 export const NO_MODEL_TEXT =
@@ -31,17 +44,35 @@ export async function agentRunJob(
   const config = agentModelConfig();
   if (!config) return stopWithoutModel(job, store);
   const settings = getConfig().agents;
+  const routine = await routineOf(job);
   const deps: RunDeps = {
     store,
     model: aiSdkAgentModel(config),
-    toolset: async (thread) =>
-      withCardTools(await buildAgentToolset({ auth: await projectAgentAuth(thread.projectId) }), {
+    toolset: async (thread) => {
+      const db = getDb();
+      const base = withRoutineTools(
+        await buildAgentToolset({ auth: await projectAgentAuth(thread.projectId) }),
+        {
+          thread,
+          threads: store,
+          routines: {
+            store: createDrizzleRoutineStore(db),
+            audit: createDrizzleAuditStore(db),
+            defaultBudgetUsd: settings.runBudgetUsd,
+            now: () => new Date(),
+          },
+        },
+      );
+      if (routine && !routine.toolClasses.includes("propose")) return base;
+      return withCardTools(base, {
         thread,
-        store: createDrizzleCardStore(getDb()),
+        store: createDrizzleCardStore(db),
         limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
-      }),
+        requireVisual: proposalsNeedVisual(routine),
+      });
+    },
     models: { cheap: config.cheapModel, strong: config.strongModel },
-    budgetUsd: settings.runBudgetUsd,
+    budgetUsd: routine?.budgetUsd ?? settings.runBudgetUsd,
     maxSteps: settings.runMaxSteps,
     price: (model, usage) =>
       ratelBudgetCostFor(model, {
@@ -64,8 +95,16 @@ export async function agentRunJob(
     traceId: currentAgentRunTraceId,
     // The edition's caps, before each model call; the open-source edition always allows.
     beforeModelCall: agentBudgetGate(),
+    // A system routine triages first: the cheap model, or no model when all is well.
+    ...(routine?.systemKey ? { triage: () => systemTriage(routine, getDb(), new Date()) } : {}),
   };
   return runAgentTurn(job, deps);
+}
+
+/** The routine whose run this job is, or null for a member's thread. */
+async function routineOf(job: JobRecord): Promise<Routine | null> {
+  if (!(job.payload as AgentRunPayload | null)?.routineRunId) return null;
+  return (await createDrizzleRoutineStore(getDb()).getRunByJob(job.id))?.routine ?? null;
 }
 
 /** The project's agent, as the MCP operations see it: the project's service identity. */

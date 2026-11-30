@@ -19,7 +19,11 @@ import type {
 
 export const AGENT_RUN_JOB = "agent_run";
 
-export type AgentRunPayload = { threadId: string };
+/** `routineRunId`: the run is one of a routine (`routines/store.ts`). */
+export type AgentRunPayload = { threadId: string; routineRunId?: string };
+
+/** The authors whose messages a run takes and answers: a member, and a routine's run. */
+const TAKEN_AUTHORS = ["human", "routine"];
 
 export type PostMessageInput = {
   projectId: string;
@@ -56,7 +60,7 @@ export interface ThreadStore {
   /** The project's threads, the newest message first. */
   listThreads(projectId: string, limit: number): Promise<AgentThread[]>;
   listMessages(threadId: string): Promise<AgentMessage[]>;
-  /** Take the human messages that no run took yet, oldest first, for this run. */
+  /** Take the human and routine messages that no run took yet, oldest first, for this run. */
   takeNewMessages(threadId: string, runJobId: string): Promise<AgentMessage[]>;
   appendMessage(input: AppendMessageInput): Promise<AgentMessage>;
   heartbeat(threadId: string): Promise<void>;
@@ -118,7 +122,7 @@ export function createDrizzleThreadStore(db: Db): ThreadStore {
         .where(
           and(
             eq(agentMessages.threadId, threadId),
-            eq(agentMessages.author, "human"),
+            inArray(agentMessages.author, TAKEN_AUTHORS),
             isNull(agentMessages.handledAt),
           ),
         )
@@ -173,7 +177,7 @@ export function createDrizzleThreadStore(db: Db): ThreadStore {
             .where(
               and(
                 eq(agentMessages.threadId, threadId),
-                eq(agentMessages.author, "human"),
+                inArray(agentMessages.author, TAKEN_AUTHORS),
                 isNull(agentMessages.handledAt),
               ),
             )

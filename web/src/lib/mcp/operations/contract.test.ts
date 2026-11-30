@@ -293,6 +293,14 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["evals_preview_dataset", false],
   ["evals_edit", true],
   ["evals_unpin_baseline", true],
+  // The agent's routines (RTL-459): list and run history read; the rest change a routine.
+  ["list_agent_routines", false],
+  ["create_agent_routine", true],
+  ["change_agent_routine", true],
+  ["enable_agent_routine", true],
+  ["disable_agent_routine", true],
+  ["run_agent_routine", true],
+  ["list_agent_routine_runs", false],
 ];
 
 test("the operation contract matches the reviewed snapshot", () => {

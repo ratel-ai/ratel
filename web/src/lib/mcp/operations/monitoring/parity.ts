@@ -25,6 +25,7 @@ export const ACTION_FILES = {
     "lib/agents/threads/actions.ts",
     "lib/agents/usage/actions.ts",
     "lib/agents/cards/actions.ts",
+    "lib/agents/routines/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
@@ -108,6 +109,28 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "resolve_agent_card",
   "app/(console)/project/[projectId]/agent/card-actions.ts#changeAgentCardSettingsAction":
     "change_agent_card_settings",
+  "lib/agents/routines/actions.ts#listAgentRoutines": "list_agent_routines",
+  "lib/agents/routines/actions.ts#createAgentRoutine": "create_agent_routine",
+  "lib/agents/routines/actions.ts#writeNewRoutine": "create_agent_routine",
+  "lib/agents/routines/actions.ts#changeAgentRoutine": "change_agent_routine",
+  "lib/agents/routines/actions.ts#enableAgentRoutine": "enable_agent_routine",
+  "lib/agents/routines/actions.ts#disableAgentRoutine": "disable_agent_routine",
+  "lib/agents/routines/actions.ts#runAgentRoutine": "run_agent_routine",
+  "lib/agents/routines/actions.ts#listAgentRoutineRuns": "list_agent_routine_runs",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#listAgentRoutinesAction":
+    "list_agent_routines",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#createAgentRoutineAction":
+    "create_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#changeAgentRoutineAction":
+    "change_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#enableAgentRoutineAction":
+    "enable_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#disableAgentRoutineAction":
+    "disable_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#runAgentRoutineAction":
+    "run_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#listAgentRoutineRunsAction":
+    "list_agent_routine_runs",
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#readAgentThreadAction": "get_agent_thread",

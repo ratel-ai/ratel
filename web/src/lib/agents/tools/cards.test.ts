@@ -88,7 +88,7 @@ function fakeStore(result?: (input: FindingInput) => FindingResult) {
   return { store, calls };
 }
 
-async function tools(store: Pick<CardStore, "recordFinding">) {
+async function tools(store: Pick<CardStore, "recordFinding">, requireVisual = false) {
   // The evals flag is off for this caller, so `run_eval` is not in the toolset.
   const toolset = await buildAgentToolset(
     { auth },
@@ -104,6 +104,7 @@ async function tools(store: Pick<CardStore, "recordFinding">) {
     store,
     limits: { dailyCap: 5, minSeverity: "low" },
     now: () => new Date("2026-11-30T15:30:00Z"),
+    requireVisual,
   });
 }
 
@@ -253,3 +254,35 @@ function cardOf(input: FindingInput): Card {
     updatedAt: new Date(),
   };
 }
+
+test("a run that requires a visual refuses a proposal without one, and takes it with one", async () => {
+  const { store, calls } = fakeStore();
+  const toolset = await tools(store, true);
+  const proposal = {
+    ...card,
+    operationId: "change_scorer",
+    params: { name: "refunds", threshold: 0.7 },
+  };
+  const refused = await call(toolset, PROPOSE_TOOL_ID, proposal);
+  assert.equal(refused.isError, true);
+  assert.equal(refused.error, "missing_visual");
+  assert.match(refused.message, /trace ids or a widget definition/);
+  assert.equal(calls.length, 0);
+
+  const visual = [{ type: "traces", traceIds: ["t1", "t2"] }];
+  const made = await call(toolset, PROPOSE_TOOL_ID, { ...proposal, visual });
+  assert.equal(made.outcome, "created");
+  assert.deepEqual(calls[0]?.input.visual, visual);
+});
+
+test("by default a proposal and a notification need no visual", async () => {
+  const { store, calls } = fakeStore();
+  const toolset = await tools(store);
+  const made = await call(toolset, PROPOSE_TOOL_ID, {
+    ...card,
+    operationId: "change_scorer",
+    params: { name: "refunds", threshold: 0.7 },
+  });
+  assert.equal(made.outcome, "created");
+  assert.equal(calls[0]?.input.visual, undefined);
+});
