@@ -124,3 +124,25 @@ test("usage, trace link, heartbeat and live runs", async () => {
   assert.ok((await store.liveRunJobIds(new Date(Date.now() - 60_000))).includes(posted.runJobId));
   assert.ok(!(await store.liveRunJobIds(new Date(Date.now() + 60_000))).includes(posted.runJobId));
 });
+
+test("a private thread is listed only for its member, and its run answers with a card", async () => {
+  const shared = await post("shared question");
+  const asked = await store.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    authorId: "user_1",
+    text: "what changed today?",
+    privateTo: "user_1",
+    answerAsCard: true,
+  });
+  const thread = await store.getThread(asked.threadId);
+  assert.equal(thread?.privateTo, "user_1");
+  assert.ok(asked.runJobId);
+  const [job] = await db.select().from(jobs).where(eq(jobs.id, asked.runJobId));
+  assert.deepEqual(job?.payload, { threadId: asked.threadId, answerAsCard: true });
+  const mine = (await store.listThreads(PROJECT, 50, "user_1")).map((t) => t.id);
+  const theirs = (await store.listThreads(PROJECT, 50, "user_2")).map((t) => t.id);
+  assert.ok(mine.includes(asked.threadId) && mine.includes(shared.threadId));
+  assert.ok(!theirs.includes(asked.threadId) && theirs.includes(shared.threadId));
+  assert.equal((await store.getThread(shared.threadId))?.privateTo, null, "shared by default");
+});

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { agentMessages, agentThreads, agentUsage } from "@/lib/agents/schema";
 import { jobs } from "@/lib/jobs/schema";
 import type { getDb } from "@/lib/platform/db/client";
@@ -19,8 +19,11 @@ import type {
 
 export const AGENT_RUN_JOB = "agent_run";
 
-/** `routineRunId`: the run is one of a routine (`routines/store.ts`). */
-export type AgentRunPayload = { threadId: string; routineRunId?: string };
+/**
+ * `routineRunId`: the run is one of a routine (`routines/store.ts`). `answerAsCard`: a member's
+ * background ask; the run ends with one card for them (`cards/answer.ts`).
+ */
+export type AgentRunPayload = { threadId: string; routineRunId?: string; answerAsCard?: true };
 
 /**
  * The authors whose messages a run takes and answers: a member, a routine's run, and another
@@ -43,6 +46,10 @@ export type PostMessageInput = {
   parts?: MessagePart[];
   /** For a new thread: a User Agent's (`userId`'s), its `projectId` its home. A project's by default. */
   owner?: { agent: "user"; userId: string };
+  /** For a new thread: the one member who sees it. The whole project by default. */
+  privateTo?: string;
+  /** The run this message starts ends with one card for the member (a background ask). */
+  answerAsCard?: boolean;
 };
 
 export type PostMessageResult = {
@@ -66,8 +73,11 @@ export type RunOutcome = { status: Exclude<ThreadStatus, "running">; error?: str
 export interface ThreadStore {
   postMessage(input: PostMessageInput): Promise<PostMessageResult>;
   getThread(threadId: string): Promise<AgentThread | null>;
-  /** The Project Agent's threads of a project, the newest message first. */
-  listThreads(projectId: string, limit: number): Promise<AgentThread[]>;
+  /**
+   * The Project Agent's threads of a project that `viewer` sees (the shared ones and their own
+   * private ones), the newest message first.
+   */
+  listThreads(projectId: string, limit: number, viewer: string): Promise<AgentThread[]>;
   /** A user's User Agent threads, the newest message first. */
   listUserThreads(userId: string, limit: number): Promise<AgentThread[]>;
   listMessages(threadId: string): Promise<AgentMessage[]>;
@@ -106,12 +116,18 @@ export function createDrizzleThreadStore(db: Db): ThreadStore {
       return row ? withDeadRun(toThread(row.thread), row.jobStatus) : null;
     },
 
-    async listThreads(projectId, limit) {
+    async listThreads(projectId, limit, viewer) {
       const rows = await db
         .select({ thread: agentThreads, jobStatus: jobs.status })
         .from(agentThreads)
         .leftJoin(jobs, eq(jobs.id, agentThreads.runJobId))
-        .where(and(eq(agentThreads.projectId, projectId), eq(agentThreads.agent, "project")))
+        .where(
+          and(
+            eq(agentThreads.projectId, projectId),
+            eq(agentThreads.agent, "project"),
+            or(isNull(agentThreads.privateTo), eq(agentThreads.privateTo, viewer)),
+          ),
+        )
         .orderBy(desc(agentThreads.lastMessageAt), desc(agentThreads.id))
         .limit(limit);
       return rows.map((row) => withDeadRun(toThread(row.thread), row.jobStatus));
@@ -263,7 +279,10 @@ async function postMessage(tx: Tx, input: PostMessageInput): Promise<PostMessage
         projectId: input.projectId,
         kind: AGENT_RUN_JOB,
         status: "queued",
-        payload: { threadId: thread.id } satisfies AgentRunPayload,
+        payload: {
+          threadId: thread.id,
+          ...(input.answerAsCard ? { answerAsCard: true as const } : {}),
+        } satisfies AgentRunPayload,
       })
       .returning({ id: jobs.id });
     runJobId = job.id;
@@ -295,6 +314,7 @@ async function createThread(tx: Tx, input: PostMessageInput, now: Date) {
       projectId: input.projectId,
       organizationId: input.organizationId,
       ...(input.owner ? { agent: input.owner.agent, userId: input.owner.userId } : {}),
+      privateTo: input.privateTo ?? null,
       title: threadTitle(input.text),
       createdBy: input.authorId,
       createdAt: now,
@@ -354,6 +374,7 @@ function toThread(row: typeof agentThreads.$inferSelect): AgentThread {
     lastError: row.lastError,
     traceId: row.traceId,
     createdBy: row.createdBy,
+    privateTo: row.privateTo,
     createdAt: row.createdAt,
     lastMessageAt: row.lastMessageAt,
   };

@@ -83,6 +83,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   list_agents: "monitor",
   // The project agent is a helper beside the loop, not a stage of it.
   send_agent_message: null,
+  ask_agent_in_background: null,
   list_agent_threads: null,
   get_agent_thread: null,
   get_agent_usage: null,

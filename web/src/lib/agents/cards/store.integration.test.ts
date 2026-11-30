@@ -80,7 +80,7 @@ test("a finding with the dedupe key of an open card updates that card", async ()
   assert.equal(second.card.summary, "Still not scored.");
   assert.equal(second.card.severity, "high");
   assert.equal(second.card.findings, 2);
-  assert.equal((await store.listCards(PROJECT, { limit: 10 })).length, 1);
+  assert.equal((await store.listCards(PROJECT, { limit: 10, viewer: "ana" })).length, 1);
 });
 
 test("a card that is applying is left as it is; a resolved one no longer dedupes", async () => {
@@ -158,7 +158,9 @@ test("links: context for and supersedes, inside the project only; a superseded c
   );
   assert.equal((await store.getCard(PROJECT, old.card.id))?.status, "superseded");
   assert.deepEqual(
-    (await store.listCards(PROJECT, { statuses: ["open"], limit: 10 })).map((c) => c.id).sort(),
+    (await store.listCards(PROJECT, { statuses: ["open"], limit: 10, viewer: "ana" }))
+      .map((c) => c.id)
+      .sort(),
     [target.card.id, context.card.id].sort(),
   );
 });
@@ -197,4 +199,21 @@ test("a card's origin is the member's message or the routine run before it, the 
     },
   );
   assert.equal((await store.origins([])).size, 0);
+});
+
+test("listCards gives a viewer the shared cards and their own private ones", async () => {
+  const shared = await store.recordFinding(finding({ dedupeKey: "s" }), {
+    ...limits,
+    dailyCap: 10,
+  });
+  const own = await store.recordFinding(finding({ dedupeKey: "p", privateTo: "ana" }), {
+    ...limits,
+    dailyCap: 10,
+  });
+  assert.ok(shared.outcome === "created" && own.outcome === "created");
+  assert.equal(own.card.privateTo, "ana");
+  const ids = async (viewer: string) =>
+    (await store.listCards(PROJECT, { limit: 10, viewer })).map((c) => c.id).sort();
+  assert.deepEqual(await ids("ana"), [shared.card.id, own.card.id].sort());
+  assert.deepEqual(await ids("ben"), [shared.card.id]);
 });

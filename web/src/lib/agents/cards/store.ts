@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   agentCardLinks,
   agentCards,
@@ -51,6 +51,8 @@ export type FindingInput = {
   contextFor?: readonly string[];
   /** Cards of the project that this card takes the place of. */
   supersedes?: readonly string[];
+  /** The one member who sees the card (a card of a private thread); the project by default. */
+  privateTo?: string | null;
 };
 
 export type FindingLimits = {
@@ -91,9 +93,10 @@ export interface CardStore {
   userSettings(userId: string): Promise<UserCardSettings>;
   setUserSettings(userId: string, settings: UserCardSettings): Promise<void>;
   getCard(projectId: string, cardId: string): Promise<Card | null>;
+  /** The project's cards that `viewer` sees: the shared ones and their own private ones. */
   listCards(
     projectId: string,
-    options: { statuses?: readonly CardStatus[]; limit: number },
+    options: { statuses?: readonly CardStatus[]; limit: number; viewer: string },
   ): Promise<Card[]>;
   listLinks(cardIds: readonly string[]): Promise<CardLinkRow[]>;
   /** Where each card comes from (`origin.ts`), by card id; a card with none is absent. */
@@ -193,7 +196,7 @@ export function createDrizzleCardStore(db: Db): CardStore {
       return row ? toCard(row) : null;
     },
 
-    async listCards(projectId, { statuses, limit }) {
+    async listCards(projectId, { statuses, limit, viewer }) {
       const rows = await db
         .select()
         .from(agentCards)
@@ -201,6 +204,7 @@ export function createDrizzleCardStore(db: Db): CardStore {
           and(
             eq(agentCards.projectId, projectId),
             statuses ? inArray(agentCards.status, [...statuses]) : undefined,
+            or(isNull(agentCards.privateTo), eq(agentCards.privateTo, viewer)),
           ),
         )
         .orderBy(desc(agentCards.updatedAt), desc(agentCards.id))
@@ -359,20 +363,25 @@ async function recordFinding(
   input: FindingInput,
   limits: FindingLimits,
 ): Promise<FindingResult> {
+  // A private card dedupes only with its member's private cards, never with a shared one.
+  const dedupeKey =
+    input.dedupeKey && input.privateTo
+      ? `private:${input.privateTo}:${input.dedupeKey}`
+      : input.dedupeKey;
   await tx
     .select({ id: projects.id })
     .from(projects)
     .where(eq(projects.id, input.projectId))
     .for("update");
 
-  const [live] = input.dedupeKey
+  const [live] = dedupeKey
     ? await tx
         .select()
         .from(agentCards)
         .where(
           and(
             eq(agentCards.projectId, input.projectId),
-            eq(agentCards.dedupeKey, input.dedupeKey),
+            eq(agentCards.dedupeKey, dedupeKey),
             inArray(agentCards.status, [...LIVE_STATUSES]),
           ),
         )
@@ -423,7 +432,8 @@ async function recordFinding(
           organizationId: input.organizationId,
           threadId: input.threadId,
           runJobId: input.runJobId,
-          dedupeKey: input.dedupeKey ?? null,
+          dedupeKey: dedupeKey ?? null,
+          privateTo: input.privateTo ?? null,
           ...content(input),
         })
         .returning();
@@ -514,6 +524,7 @@ export function toCard(row: CardRow): Card {
     feedback: row.feedback,
     failure: row.failure,
     result: row.result,
+    privateTo: row.privateTo,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

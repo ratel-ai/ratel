@@ -34,7 +34,11 @@ export async function memberCards(
   actor: string,
   now: Date,
 ): Promise<{ cards: CardView[]; settings: UserCardSettings }> {
-  const cards = await store.listCards(projectId, { statuses: LISTED, limit: LIST_LIMIT });
+  const cards = await store.listCards(projectId, {
+    statuses: LISTED,
+    limit: LIST_LIMIT,
+    viewer: actor,
+  });
   const ids = cards.map((card) => card.id);
   const [states, links, settings, origins] = await Promise.all([
     store.userStates(actor, ids),

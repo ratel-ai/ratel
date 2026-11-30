@@ -83,6 +83,8 @@ export type Card = {
   feedback: string | null;
   failure: string | null;
   result: unknown;
+  /** The one member who sees it; null: the whole project. */
+  privateTo: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
