@@ -1,6 +1,8 @@
 import { getConfig } from "@/config";
+import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelConfig } from "@/lib/agents/config";
 import { createDrizzleThreadStore, type ThreadStore } from "@/lib/agents/threads/store";
+import { withCardTools } from "@/lib/agents/tools/cards";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { agentBudgetGate } from "@/lib/agents/usage/gate";
 import type { JobRecord } from "@/lib/contracts/registry";
@@ -33,7 +35,11 @@ export async function agentRunJob(
     store,
     model: aiSdkAgentModel(config),
     toolset: async (thread) =>
-      buildAgentToolset({ auth: await projectAgentAuth(thread.projectId) }),
+      withCardTools(await buildAgentToolset({ auth: await projectAgentAuth(thread.projectId) }), {
+        thread,
+        store: createDrizzleCardStore(getDb()),
+        limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
+      }),
     models: { cheap: config.cheapModel, strong: config.strongModel },
     budgetUsd: settings.runBudgetUsd,
     maxSteps: settings.runMaxSteps,

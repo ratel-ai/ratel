@@ -1,0 +1,80 @@
+"use server";
+
+import {
+  actOnAgentCard,
+  type CardActionInput,
+  changeAgentCardSettings,
+  listAgentCards,
+  readAgentCard,
+} from "@/lib/agents/cards/actions";
+import { type CardDto, cardDto } from "@/lib/agents/cards/dto";
+import type { UserCardSettings } from "@/lib/agents/cards/store";
+import { cardActionDeps } from "@/lib/agents/cards/wiring";
+import { agentsEnabled } from "@/lib/agents/gate";
+import { findProjectScope } from "@/lib/console/scope/project-scope";
+import { getLogger } from "@/lib/platform/logger";
+import { getSessionContext } from "@/lib/platform/session";
+import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+
+/** The cards of "Needs you" from the console: the surface `ui` in the audit. */
+
+const logger = getLogger("agents/card-actions");
+
+function deps() {
+  return cardActionDeps(
+    {
+      getSession: getSessionContext,
+      findProjectScope: (projectId) => findProjectScope(projectId),
+      enabled: (subject) => agentsEnabled(subject),
+      isRestricted: isRestrictedBySupportSession,
+    },
+    "ui",
+  );
+}
+
+export type CardActionResult = { ok: true; card: CardDto } | { ok: false; error: string };
+
+/** The member's cards in the order of spec 8.6, and their card settings. */
+export async function listAgentCardsAction(input: {
+  projectId: string;
+}): Promise<
+  { ok: true; cards: CardDto[]; settings: UserCardSettings } | { ok: false; error: string }
+> {
+  const listed = await listAgentCards(input, deps());
+  return listed.ok
+    ? { ok: true, cards: listed.cards.map(cardDto), settings: listed.settings }
+    : listed;
+}
+
+/** One card, with the member's own state. */
+export async function readAgentCardAction(input: {
+  projectId: string;
+  cardId: string;
+}): Promise<CardActionResult> {
+  const read = await readAgentCard(input, deps());
+  return read.ok ? { ok: true, card: cardDto(read.card) } : read;
+}
+
+/** Accept, reject with feedback, ack, skip or defer one card. */
+export async function actOnAgentCardAction(
+  input: { projectId: string; cardId: string } & CardActionInput,
+): Promise<CardActionResult> {
+  try {
+    const acted = await actOnAgentCard(input, deps());
+    return acted.ok ? { ok: true, card: cardDto(acted.card) } : acted;
+  } catch (error) {
+    logger.error(
+      { err: error, project_id: input.projectId, card_id: input.cardId },
+      "agent_card_action_failed",
+    );
+    return { ok: false, error: "Could not do that. Try again." };
+  }
+}
+
+/** Show or hide the cards that other members resolved. */
+export async function changeAgentCardSettingsAction(input: {
+  projectId: string;
+  showResolvedByOthers: boolean;
+}): Promise<{ ok: true; settings: UserCardSettings } | { ok: false; error: string }> {
+  return changeAgentCardSettings(input, deps());
+}

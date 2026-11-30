@@ -37,6 +37,7 @@ import {
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
+  ALL_WIDGETS,
   type DashboardItemRef,
   DEFAULT_LAYOUT,
   dashboardItemId,
@@ -92,6 +93,7 @@ async function setup(over: Partial<OverviewOperationDeps> = {}) {
     loadOverview: (input) => loadFocusedOverview({ ...input, db }),
     layoutStore: store,
     offeredWidgets: async () => WIDGET_CATALOG,
+    needsYou: async () => async () => ({ cards: [], settings: { showResolvedByOthers: true } }),
     dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref, db as never),
     restricted: async () => false,
     clientName: async () => "claude-code",
@@ -135,6 +137,7 @@ const empty = ({ layout = DEFAULT_LAYOUT }: Parameters<typeof loadFocusedOvervie
   health: null,
   attention: null,
   alerts: null,
+  needs_you: null,
   dashboards: null,
   context: null,
 });
@@ -464,7 +467,8 @@ test("the view gets the page's own data, and only a view does", async () => {
 });
 
 test("one widget: only its data, with the page's numbers, for both ranges", async () => {
-  const { call } = await setup();
+  // With the agents flag on, so Needs you is offered too.
+  const { call } = await setup({ offeredWidgets: async () => ALL_WIDGETS });
   for (const range of ["7d", "30d"]) {
     const page = dataOf(await call("get_overview", { range }));
     for (const widget of OVERVIEW_WIDGETS) {
@@ -483,6 +487,7 @@ test("one widget: only its data, with the page's numbers, for both ranges", asyn
 test("one widget: the loader is asked for it alone, and its view draws it alone", async () => {
   const asked: string[][] = [];
   const { call } = await setup({
+    offeredWidgets: async () => ALL_WIDGETS,
     loadOverview: async (input) => {
       asked.push((input.layout ?? []).map(({ id }) => id));
       return empty(input);

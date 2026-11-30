@@ -5,7 +5,9 @@ import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { assembleOperations } from "@/lib/mcp/operations";
+import { defaultOverviewDeps } from "@/lib/mcp/operations/overview";
 import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
+import { offeredWidgetsFor } from "@/lib/views/overview-layout/domain/layout";
 import { agentsEnabled } from "./gate";
 
 /** The `agents` flag off: no Agent tab, no agent operation (ADR-0014). */
@@ -16,6 +18,10 @@ const AGENT_OPERATIONS = [
   "list_agent_threads",
   "get_agent_thread",
   "get_agent_usage",
+  "list_agent_cards",
+  "get_agent_card",
+  "resolve_agent_card",
+  "change_agent_card_settings",
 ];
 const apiKey: McpAuthContext = {
   kind: "api-key",
@@ -68,4 +74,16 @@ test("the agent's own toolset never holds the agent operations", async () => {
     { evalsEnabled: async () => false },
   );
   for (const id of AGENT_OPERATIONS) assert.equal(toolset.registry.has(id), false, id);
+});
+
+test("off, the Overview offers no Needs you widget and reads no card; on, it offers it", async () => {
+  const ids = (agents: boolean) => offeredWidgetsFor({ agents }).map(({ id }) => id);
+  assert.equal(ids(false).includes("needs_you"), false);
+  assert.equal(ids(true).includes("needs_you"), true);
+  const offered = await defaultOverviewDeps.offeredWidgets(PROJECT, apiKey);
+  assert.equal(
+    offered.some(({ id }) => id === "needs_you"),
+    false,
+  );
+  assert.equal(await defaultOverviewDeps.needsYou(PROJECT, apiKey), undefined);
 });
