@@ -18,6 +18,7 @@ import {
 } from "@/app/(console)/project/[projectId]/agent/routine-actions";
 import { agentHref } from "@/lib/agents/paths";
 import type { RoutineDto, RoutineRunDto } from "@/lib/agents/routines/dto";
+import { formatConditions, parseConditions } from "@/lib/agents/routines/triggers";
 
 const RUN_TONE: Record<RoutineRunDto["status"], Tone> = {
   queued: "neutral",
@@ -35,8 +36,40 @@ const ORIGIN_LABEL: Record<RoutineDto["origin"], string> = {
 
 const KIND_OPTIONS = [
   { value: "periodic", label: "On a schedule" },
+  { value: "triggered", label: "On events" },
   { value: "manual", label: "Only when run" },
 ];
+
+const SOURCE_OPTIONS = [
+  { value: "alerts", label: "Alerts" },
+  { value: "scorers", label: "Scorers" },
+  { value: "traces", label: "Traces" },
+];
+
+const WINDOW_OPTIONS = [
+  { value: "1", label: "1 minute" },
+  { value: "5", label: "5 minutes" },
+  { value: "15", label: "15 minutes" },
+  { value: "60", label: "1 hour" },
+  { value: "1440", label: "1 day" },
+];
+
+/** A trigger as the form edits it: the conditions on one line. */
+type DraftTrigger = {
+  source: string;
+  type: string;
+  windowMinutes: string;
+  dedupeField: string;
+  conditions: string;
+};
+
+const NEW_TRIGGER: DraftTrigger = {
+  source: "alerts",
+  type: "alert.fired",
+  windowMinutes: "5",
+  dedupeField: "",
+  conditions: "",
+};
 
 const usd = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -48,9 +81,10 @@ type Draft = {
   name: string;
   description: string;
   instructions: string;
-  kind: "periodic" | "manual";
+  kind: "periodic" | "triggered" | "manual";
   schedule: string;
   timeZone: string;
+  triggers: DraftTrigger[];
   budgetUsd: string;
 };
 
@@ -107,7 +141,20 @@ export function AgentRoutinesView({
   };
 
   const save = async (routine: RoutineDto | null, draft: Draft): Promise<string | null> => {
+    const triggers = [];
+    for (const trigger of draft.kind === "triggered" ? draft.triggers : []) {
+      const parsed = parseConditions(trigger.conditions);
+      if (!parsed.ok) return parsed.error;
+      triggers.push({
+        source: trigger.source,
+        type: trigger.type,
+        windowMinutes: Number(trigger.windowMinutes),
+        filter: parsed.conditions,
+        ...(trigger.dedupeField ? { dedupeField: trigger.dedupeField } : {}),
+      });
+    }
     const fields = {
+      triggers,
       name: draft.name,
       description: draft.description,
       instructions: draft.instructions,
@@ -211,7 +258,9 @@ function RoutineRow({
           <p className="text-xs text-fg-subtle">
             {routine.kind === "periodic"
               ? `Schedule ${routine.schedule} (${routine.timeZone})`
-              : "Runs only when someone runs it"}
+              : routine.kind === "triggered"
+                ? `On ${routine.triggers.map((t) => `${t.type} (${t.windowMinutes} min window)`).join(", ")}`
+                : "Runs only when someone runs it"}
             {routine.nextRunAt ? ` · next ${new Date(routine.nextRunAt).toLocaleString()}` : ""}
             {` · up to ${usd.format(routine.budgetUsd)} a run`}
             {routine.ownerName ? ` · by ${routine.ownerName}` : ""}
@@ -266,7 +315,7 @@ function RoutineRow({
                       ? "Schedule"
                       : run.trigger === "manual"
                         ? "A member"
-                        : "An event"}
+                        : `${run.eventCount} events`}
                   </td>
                   <td className="py-1.5">
                     <Badge tone={RUN_TONE[run.status]}>{run.status}</Badge>
@@ -321,11 +370,27 @@ function RoutineForm({
     name: routine?.name ?? "",
     description: routine?.description ?? "",
     instructions: routine?.instructions ?? "",
-    kind: routine?.kind === "manual" ? "manual" : "periodic",
+    kind: routine?.kind ?? "periodic",
     schedule: routine?.schedule ?? "0 9 * * 1",
     timeZone: routine?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC",
+    triggers: routine?.triggers.length
+      ? routine.triggers.map((trigger) => ({
+          source: trigger.source,
+          type: trigger.type,
+          windowMinutes: String(trigger.windowMinutes),
+          dedupeField: trigger.dedupeField ?? "",
+          conditions: formatConditions(trigger.filter),
+        }))
+      : [NEW_TRIGGER],
     budgetUsd: routine ? String(routine.budgetUsd) : "",
   });
+  const setTrigger = (index: number, key: keyof DraftTrigger, value: string) =>
+    setDraft((current) => ({
+      ...current,
+      triggers: current.triggers.map((trigger, i) =>
+        i === index ? { ...trigger, [key]: value } : trigger,
+      ),
+    }));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = (key: keyof Draft) => (value: string) =>
@@ -421,6 +486,98 @@ function RoutineForm({
           )}
         </Field>
       </div>
+      {draft.kind === "triggered" ? (
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-2 text-xs font-medium text-fg-muted">
+            Triggers: one run per window with all the matching events
+          </legend>
+          {draft.triggers.map((trigger, index) => (
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: the triggers have no id; the order is the identity
+              key={index}
+              className="flex flex-wrap items-end gap-3 rounded-md border border-line p-3"
+            >
+              <Field label="Source">
+                {(control) => (
+                  <Select
+                    {...control}
+                    aria-label="Source"
+                    options={SOURCE_OPTIONS}
+                    value={trigger.source}
+                    onValueChange={(value) => setTrigger(index, "source", value)}
+                  />
+                )}
+              </Field>
+              <Field label="Event type" description="As alert.fired, or alert.* for all.">
+                {(control) => (
+                  <Input
+                    {...control}
+                    value={trigger.type}
+                    onChange={(e) => setTrigger(index, "type", e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label="Window">
+                {(control) => (
+                  <Select
+                    {...control}
+                    aria-label="Window"
+                    options={WINDOW_OPTIONS}
+                    value={trigger.windowMinutes}
+                    onValueChange={(value) => setTrigger(index, "windowMinutes", value)}
+                  />
+                )}
+              </Field>
+              <Field label="Filter" description="As payload.errorRate gte 0.05; severity gte high">
+                {(control) => (
+                  <Input
+                    {...control}
+                    value={trigger.conditions}
+                    onChange={(e) => setTrigger(index, "conditions", e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label="Dedupe field" description="As subjects.id: counted once a run.">
+                {(control) => (
+                  <Input
+                    {...control}
+                    value={trigger.dedupeField}
+                    onChange={(e) => setTrigger(index, "dedupeField", e.target.value)}
+                  />
+                )}
+              </Field>
+              {draft.triggers.length > 1 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    setDraft((current) => ({
+                      ...current,
+                      triggers: current.triggers.filter((_, i) => i !== index),
+                    }))
+                  }
+                >
+                  Remove
+                </Button>
+              ) : null}
+            </div>
+          ))}
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                setDraft((current) => ({
+                  ...current,
+                  triggers: [...current.triggers, NEW_TRIGGER],
+                }))
+              }
+            >
+              Add a trigger
+            </Button>
+          </div>
+        </fieldset>
+      ) : null}
       {error ? (
         <p role="alert" className="text-ui text-danger">
           {error}

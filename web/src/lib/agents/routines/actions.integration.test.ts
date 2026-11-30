@@ -271,3 +271,56 @@ test("the agent creates a routine a member asked for in the thread, audited as t
   assert.equal(entry.surface, "agent");
   assert.equal(entry.message_id, posted.messageId);
 });
+
+test("a triggered routine needs a trigger; its triggers are changed like any field", async () => {
+  const none = await createAgentRoutine({ ...weekly, kind: "triggered" }, deps());
+  assert.deepEqual(none, { ok: false, error: "A triggered routine needs at least one trigger." });
+  const created = await createAgentRoutine(
+    {
+      ...weekly,
+      kind: "triggered",
+      triggers: [{ source: "alerts", type: "alert.fired", windowMinutes: 5 }],
+    },
+    deps(),
+  );
+  assert.ok(created.ok);
+  assert.equal(created.routine.schedule, null);
+  assert.equal(created.routine.nextRunAt, null);
+  assert.deepEqual(created.routine.triggers, [
+    { source: "alerts", type: "alert.fired", windowMinutes: 5, filter: [] },
+  ]);
+  const changed = await changeAgentRoutine(
+    {
+      projectId: PROJECT,
+      routineId: created.routine.id,
+      triggers: [
+        {
+          source: "scorers",
+          type: "scorer.window",
+          windowMinutes: 60,
+          filter: [{ field: "payload.passRate", op: "lt", value: 0.7 }],
+        },
+      ],
+    },
+    deps(),
+  );
+  assert.ok(changed.ok);
+  assert.equal(changed.routine.triggers[0].source, "scorers");
+  const bad = await changeAgentRoutine(
+    { projectId: PROJECT, routineId: created.routine.id, triggers: [{ source: "alerts" }] },
+    deps(),
+  );
+  assert.equal(bad.ok, false);
+  const periodic = await changeAgentRoutine(
+    { projectId: PROJECT, routineId: created.routine.id, kind: "periodic" },
+    deps(),
+  );
+  assert.deepEqual(periodic, { ok: false, error: "A periodic routine needs a schedule." });
+  const scheduled = await changeAgentRoutine(
+    { projectId: PROJECT, routineId: created.routine.id, kind: "periodic", schedule: "0 9 * * 1" },
+    deps(),
+  );
+  assert.ok(scheduled.ok);
+  assert.deepEqual(scheduled.routine.triggers, []);
+  assert.ok(scheduled.routine.nextRunAt);
+});

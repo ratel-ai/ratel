@@ -60,7 +60,7 @@ export function agentRoutineOperations(
       domain: "observability",
       title: "List the agent's routines",
       description:
-        "The project agent's routines and your own: what each does, its kind (periodic on a cron, or manual), schedule and time zone, origin (system, agent, user), whether it is on, its budget per run, and its next and last run.",
+        "The project agent's routines and your own: what each does, its kind (periodic on a cron, triggered by events, or manual), schedule or triggers, origin (system, agent, user), whether it is on, its budget per run, and its next and last run.",
       keywords: ["routines", "scheduled checks", "agent schedule", "recurring check"],
       scope: "project",
       mutates: false,
@@ -85,7 +85,7 @@ export function agentRoutineOperations(
       domain: "writes",
       title: "Create an agent routine",
       description:
-        "Create a routine of the project agent: instructions it follows on each run, periodic on a five-field cron in a time zone (`0 9 * * 1` is Mondays at 09:00) or manual. Each run is a background agent run that reads the project and makes cards in Needs you.",
+        "Create a routine of the project agent: instructions it follows on each run; periodic on a five-field cron in a time zone (`0 9 * * 1` is Mondays at 09:00), triggered by events (an alert that fires, a scorer window, a traces window) with a filter and a batching window, or manual. Each run is a background agent run.",
       keywords: ["schedule a check", "recurring check", "every monday", "cron"],
       scope: "project",
       mutates: true,
@@ -105,7 +105,7 @@ export function agentRoutineOperations(
       domain: "writes",
       title: "Change an agent routine",
       description:
-        "Change a routine's name, description, instructions, kind, schedule, time zone, tool classes or budget per run. Only an organization admin changes a system routine.",
+        "Change a routine's name, description, instructions, kind, schedule, time zone, triggers, tool classes or budget per run. Only an organization admin changes a system routine.",
       keywords: ["edit routine", "reschedule"],
       scope: "project",
       mutates: true,
@@ -192,7 +192,7 @@ export function agentRoutineOperations(
       domain: "observability",
       title: "A routine's run history",
       description:
-        "The runs of one routine, the newest first: what started it (schedule, manual), its status, start and end, steps, cost in USD, the cards it made, its thread and its trace id.",
+        "The runs of one routine, the newest first: what started it (schedule, manual, events, with the events it received), its status, start and end, steps, cost in USD, the cards it made, its thread and its trace id.",
       keywords: ["routine runs", "routine history", "did the routine run"],
       scope: "project",
       mutates: false,

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   bigserial,
   boolean,
   doublePrecision,
@@ -304,6 +305,10 @@ export const agentRoutines = pgTable(
     kind: text("kind").notNull(),
     /** A five-field cron, for a `periodic` routine. */
     schedule: text("schedule"),
+    /** The triggers of a `triggered` routine (`routines/triggers.ts`). */
+    triggers: jsonb("triggers").notNull().default(sql`'[]'::jsonb`),
+    /** The last outbox event (`agent_events.seq`) the triggers read. */
+    eventCursor: bigint("event_cursor", { mode: "number" }).notNull().default(0),
     /** The IANA time zone of the schedule. */
     timeZone: text("time_zone").notNull().default("UTC"),
     /** The tool classes a run may use: `read`, `propose`. */
@@ -332,7 +337,8 @@ export const agentRoutines = pgTable(
 
 /**
  * One run of a routine (spec 6.5): what started it (`schedule`, `manual`, `event`), the due slot
- * of a scheduled run (one run per routine and slot: the unique index), its `agent_run` job and
+ * of a scheduled run or the window of an event run, its key (one run per routine and key: the
+ * unique index; null for a manual run), the events it received, its `agent_run` job and
  * thread. How it went is read from them: the status, steps and error from the job and its
  * result, the cost from the usage records, the cards and the trace from the thread.
  */
@@ -348,8 +354,12 @@ export const agentRoutineRuns = pgTable(
       .references(() => projects.id, { onDelete: "cascade" }),
     // "schedule" | "manual" | "event"
     trigger: text("trigger").notNull(),
-    /** The due slot of a scheduled run; null for a manual run. */
+    /** The due slot of a scheduled run, or the window start of an event run. */
     slot: timestamp("slot", { withTimezone: true }),
+    /** `schedule:<slot>` or `event:<trigger>:<window>`: one run per key. Null for a manual run. */
+    runKey: text("run_key"),
+    /** The outbox events an event run received, oldest first. */
+    events: jsonb("events").notNull().default(sql`'[]'::jsonb`),
     /** The member who ran it by hand. */
     requestedBy: text("requested_by"),
     jobId: uuid("job_id").notNull(),
@@ -358,7 +368,7 @@ export const agentRoutineRuns = pgTable(
   },
   (t) => [
     index("agent_routine_runs_routine_created_idx").on(t.routineId, t.createdAt),
-    uniqueIndex("agent_routine_runs_routine_slot").on(t.routineId, t.slot),
+    uniqueIndex("agent_routine_runs_routine_key").on(t.routineId, t.runKey),
     uniqueIndex("agent_routine_runs_job").on(t.jobId),
   ],
 );

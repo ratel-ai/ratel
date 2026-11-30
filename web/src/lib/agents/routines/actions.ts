@@ -150,7 +150,13 @@ export async function changeAgentRoutine(
   const merged = normalized({ ...routine, ...patch });
   const checked = checkFields(merged, deps.now());
   if (!checked.ok) return checked;
-  const change: RoutineChange = { ...patch, schedule: merged.schedule };
+  const change: RoutineChange = {
+    ...patch,
+    schedule: merged.schedule,
+    ...(patch.kind !== undefined || patch.triggers !== undefined
+      ? { triggers: merged.triggers }
+      : {}),
+  };
   const changed = await deps.store.update(routine.id, change, deps.now());
   if (!changed) return MISSING;
   await audit(
@@ -269,22 +275,28 @@ async function visibleRoutine(
   return routine;
 }
 
-/** A `periodic` routine has a valid schedule; any other kind has none. */
+/** A `periodic` routine has a valid schedule, a `triggered` one at least one trigger. */
 function checkFields(
-  fields: Pick<RoutineFields, "kind" | "schedule" | "timeZone">,
+  fields: Pick<RoutineFields, "kind" | "schedule" | "timeZone" | "triggers">,
   now: Date,
 ): { ok: true } | { ok: false; error: string } {
   if (fields.kind === "triggered") {
-    return { ok: false, error: "A triggered routine needs triggers, which come later." };
+    return fields.triggers.length > 0
+      ? { ok: true }
+      : { ok: false, error: "A triggered routine needs at least one trigger." };
   }
   if (fields.kind !== "periodic") return { ok: true };
   if (!fields.schedule) return { ok: false, error: "A periodic routine needs a schedule." };
   return checkSchedule(fields.schedule, fields.timeZone, now);
 }
 
-/** The schedule only for a `periodic` routine. */
-function normalized<T extends Pick<RoutineFields, "kind" | "schedule">>(fields: T): T {
-  return { ...fields, schedule: fields.kind === "periodic" ? fields.schedule || null : null };
+/** The schedule only for a `periodic` routine, the triggers only for a `triggered` one. */
+function normalized<T extends Pick<RoutineFields, "kind" | "schedule" | "triggers">>(fields: T): T {
+  return {
+    ...fields,
+    schedule: fields.kind === "periodic" ? fields.schedule || null : null,
+    triggers: fields.kind === "triggered" ? fields.triggers : [],
+  };
 }
 
 async function audit(
