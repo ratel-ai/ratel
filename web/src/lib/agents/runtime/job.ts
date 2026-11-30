@@ -3,6 +3,7 @@ import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelConfig } from "@/lib/agents/config";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
+import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
 import type { Routine } from "@/lib/agents/routines/types";
 import {
@@ -67,6 +68,7 @@ export async function agentRunJob(
         thread,
         store: createDrizzleCardStore(db),
         limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
+        requireVisual: proposalsNeedVisual(routine),
       });
     },
     models: { cheap: config.cheapModel, strong: config.strongModel },

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { AgentEvent } from "@/lib/agents/events/types";
 import { matchesTrigger } from "../triggers";
 import { routineFieldsSchema } from "../types";
-import { SYSTEM_ROUTINES, systemRoutine } from "./definitions";
+import { proposalsNeedVisual, SYSTEM_ROUTINES, systemRoutine } from "./definitions";
 
 const event = (over: Partial<AgentEvent>): AgentEvent => ({
   id: "e",
@@ -56,4 +56,12 @@ test("the event triage reacts to a fired alert and a bad trace window", () => {
     reacts("event_triage", event({ source: "traces", type: "traces.window", severity: "info" })),
     false,
   );
+});
+
+test("only the system trace sweep needs a visual on each proposal", () => {
+  assert.equal(proposalsNeedVisual(null), false, "a chat run");
+  assert.equal(proposalsNeedVisual({ origin: "user", systemKey: null }), false, "a user routine");
+  assert.equal(proposalsNeedVisual({ origin: "agent", systemKey: null }), false);
+  assert.equal(proposalsNeedVisual({ origin: "system", systemKey: "event_triage" }), false);
+  assert.equal(proposalsNeedVisual({ origin: "system", systemKey: "trace_sweep" }), true);
 });

@@ -14,7 +14,8 @@ import type { AgentToolset } from "./toolset";
  *
  * A proposal names an operation of the run's own toolset, so an operation that the flags or the
  * identity leave out is unknown here too. Its params are checked against the operation's schema
- * now, so an accepted card does not fail on its params; secret params are never stored.
+ * now, so an accepted card does not fail on its params; secret params are never stored. A run
+ * that requires it (the trace sweep) refuses a proposal without a visual.
  */
 
 export const PROPOSE_TOOL_ID = "propose_action";
@@ -26,6 +27,11 @@ export type CardToolsContext = {
   store: Pick<CardStore, "recordFinding">;
   limits: { dailyCap: number; minSeverity: CardSeverity };
   now?: () => Date;
+  /**
+   * A proposal must have a visual (the system trace sweep): one without is refused with a
+   * message, so the model adds trace ids or a widget definition and tries again in the run.
+   */
+  requireVisual?: boolean;
 };
 
 export type CardToolRefusal = {
@@ -34,6 +40,7 @@ export type CardToolRefusal = {
     | "unknown_operation"
     | "not_an_action"
     | "invalid_params"
+    | "missing_visual"
     | "below_min_severity"
     | "daily_cap";
   message: string;
@@ -137,6 +144,12 @@ async function propose(
     return refusal(
       "not_an_action",
       `${operation.id} changes nothing, so it needs no proposal. Call it with invoke_tool.`,
+    );
+  }
+  if (context.requireVisual && !input.visual) {
+    return refusal(
+      "missing_visual",
+      'This run\'s proposals need a visual: add trace ids or a widget definition. Set `visual` to the failing traces ({ type: "traces", traceIds }) or to a widget definition that shows the pattern, then call propose_action again. No card was made.',
     );
   }
   const params = withoutSecrets(operation, input.params);

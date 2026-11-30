@@ -157,6 +157,16 @@ export const SYSTEM_ROUTINES: readonly SystemRoutine[] = [
   },
 ];
 
+/**
+ * Whether each proposal of a run must have a visual: only the system trace sweep's (milestone
+ * criterion 1). A chat run and any other routine keep the visual optional.
+ */
+export function proposalsNeedVisual(
+  routine: { origin: string; systemKey: string | null } | null,
+): boolean {
+  return routine?.origin === "system" && routine.systemKey === "trace_sweep";
+}
+
 export function systemRoutine(key: string | null): SystemRoutine | undefined {
   return SYSTEM_ROUTINES.find((routine) => routine.key === key);
 }
