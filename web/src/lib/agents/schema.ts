@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  bigserial,
   boolean,
   doublePrecision,
   index,
@@ -57,7 +59,8 @@ export const agentThreads = pgTable(
 );
 
 /**
- * One message of a thread. `author` is `human` (with `authorId`), `agent` or `system`. `parts` are
+ * One message of a thread. `author` is `human` (with `authorId`), `agent`, `system` or `routine`
+ * (the first message of a routine's run). `parts` are
  * the message's content: text, compact tool calls and acknowledgements (`threads/types.ts`).
  * `handledAt` is set when a run takes a human message, so each one is answered once.
  */
@@ -250,9 +253,9 @@ export const agentAuditEntries = pgTable(
     agent: text("agent").notNull(),
     approverId: text("approver_id").notNull(),
     approverName: text("approver_name"),
-    // "ui" | "slack" | "mcp"
+    // "ui" | "slack" | "mcp" | "agent" (a command a member wrote in a thread)
     surface: text("surface").notNull(),
-    // "proposal" | "command"
+    // "proposal" | "command" | "member" (a member's own change of a routine)
     consent: text("consent").notNull(),
     cardId: uuid("card_id").references(() => agentCards.id, { onDelete: "set null" }),
     threadId: uuid("thread_id").references(() => agentThreads.id, { onDelete: "set null" }),
@@ -272,4 +275,158 @@ export const agentAuditEntries = pgTable(
     index("agent_audit_entries_project_created_idx").on(t.projectId, t.createdAt),
     index("agent_audit_entries_card_idx").on(t.cardId),
   ],
+);
+
+/**
+ * One routine of an agent (spec 6.1): work that runs on a schedule (`periodic`, a cron in a time
+ * zone), on events (`triggered`) or only when a member runs it (`manual`). A run is an `agent_run`
+ * job in a new thread, with the routine's instructions, its tool classes and its budget.
+ * `origin` is `system` (installed on each project), `agent` (an accepted proposal) or `user` (a
+ * member wrote it on the console, in a thread or through MCP). `scope` is `project` (the Project
+ * Agent's, shared by the team) or `user` (one member's own, `userId`). `nextRunAt` is the next
+ * due slot of a `periodic` routine; the drain step enqueues it when it is due.
+ */
+export const agentRoutines = pgTable(
+  "agent_routines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    // "project" | "user"
+    scope: text("scope").notNull().default("project"),
+    /** The member whose routine it is, for a `user` routine. */
+    userId: text("user_id"),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    instructions: text("instructions").notNull(),
+    // "periodic" | "triggered" | "manual"
+    kind: text("kind").notNull(),
+    /** A five-field cron, for a `periodic` routine. */
+    schedule: text("schedule"),
+    /** The triggers of a `triggered` routine (`routines/triggers.ts`). */
+    triggers: jsonb("triggers").notNull().default(sql`'[]'::jsonb`),
+    /** The last outbox event (`agent_events.seq`) the triggers read. */
+    eventCursor: bigint("event_cursor", { mode: "number" }).notNull().default(0),
+    /** The IANA time zone of the schedule. */
+    timeZone: text("time_zone").notNull().default("UTC"),
+    /** The tool classes a run may use: `read`, `propose`. */
+    toolClasses: jsonb("tool_classes").notNull().default(sql`'["read","propose"]'::jsonb`),
+    /** Where the run's output goes: `needs_you`, later Slack. */
+    outputChannels: jsonb("output_channels").notNull().default(sql`'["needs_you"]'::jsonb`),
+    // "system" | "agent" | "user"
+    origin: text("origin").notNull(),
+    /** A system routine's key (`routines/system/`): one of each per project. */
+    systemKey: text("system_key"),
+    /** Who owns it: the member who wrote it or accepted it; null for a system routine. */
+    ownerId: text("owner_id"),
+    ownerName: text("owner_name"),
+    enabled: boolean("enabled").notNull().default(true),
+    budgetUsd: doublePrecision("budget_usd").notNull(),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("agent_routines_project_idx").on(t.projectId),
+    uniqueIndex("agent_routines_project_system_key")
+      .on(t.projectId, t.systemKey)
+      .where(sql`${t.systemKey} is not null`),
+    index("agent_routines_due_idx")
+      .on(t.nextRunAt)
+      .where(sql`${t.enabled} and ${t.kind} = 'periodic'`),
+  ],
+);
+
+/**
+ * One run of a routine (spec 6.5): what started it (`schedule`, `manual`, `event`), the due slot
+ * of a scheduled run or the window of an event run, its key (one run per routine and key: the
+ * unique index; null for a manual run), the events it received, its `agent_run` job and
+ * thread. How it went is read from them: the status, steps and error from the job and its
+ * result, the cost from the usage records, the cards and the trace from the thread.
+ */
+export const agentRoutineRuns = pgTable(
+  "agent_routine_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    routineId: uuid("routine_id")
+      .notNull()
+      .references(() => agentRoutines.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    // "schedule" | "manual" | "event"
+    trigger: text("trigger").notNull(),
+    /** The due slot of a scheduled run, or the window start of an event run. */
+    slot: timestamp("slot", { withTimezone: true }),
+    /** `schedule:<slot>` or `event:<trigger>:<window>`: one run per key. Null for a manual run. */
+    runKey: text("run_key"),
+    /** The outbox events an event run received, oldest first. */
+    events: jsonb("events").notNull().default(sql`'[]'::jsonb`),
+    /** The member who ran it by hand. */
+    requestedBy: text("requested_by"),
+    jobId: uuid("job_id").notNull(),
+    threadId: uuid("thread_id").references(() => agentThreads.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("agent_routine_runs_routine_created_idx").on(t.routineId, t.createdAt),
+    uniqueIndex("agent_routine_runs_routine_key").on(t.routineId, t.runKey),
+    uniqueIndex("agent_routine_runs_job").on(t.jobId),
+  ],
+);
+
+/**
+ * One normalized event of the outbox (spec 5.2): what happened in a project, from one source
+ * (`alerts`, `scorers`, `traces`; later integrations add theirs). High-volume sources write one
+ * event per window, never one per trace. `dedupeKey` is unique per project, so a source that sees
+ * the same thing twice writes it once. `seq` orders the outbox for the readers (the triggers).
+ */
+export const agentEvents = pgTable(
+  "agent_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    seq: bigserial("seq", { mode: "number" }).notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    type: text("type").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    /** What it is about: `{ kind, id }` references (trace, scorer, alert rule, dashboard…). */
+    subjects: jsonb("subjects").notNull().default(sql`'[]'::jsonb`),
+    payload: jsonb("payload").notNull().default(sql`'{}'::jsonb`),
+    // "info" | "low" | "medium" | "high" | "critical": a hint, the routine decides.
+    severity: text("severity").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("agent_events_project_dedupe_key").on(t.projectId, t.dedupeKey),
+    uniqueIndex("agent_events_seq").on(t.seq),
+    index("agent_events_project_occurred_idx").on(t.projectId, t.occurredAt),
+    index("agent_events_created_idx").on(t.createdAt),
+  ],
+);
+
+/**
+ * The scorers the scorer watch knows (spec 6.4), per project: the scorer events source compares
+ * them with `trace_scorers` to see a scorer added, changed or removed, and updates them once the
+ * events are in the outbox.
+ */
+export const agentScorerWatch = pgTable(
+  "agent_scorer_watch",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    scorerId: uuid("scorer_id").notNull(),
+    name: text("name").notNull(),
+    /** The scorer's `updated_at` when the watch last saw it. */
+    scorerUpdatedAt: timestamp("scorer_updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.scorerId] })],
 );
