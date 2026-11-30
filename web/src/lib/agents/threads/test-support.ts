@@ -3,6 +3,7 @@ import {
   type AppendMessageInput,
   type PostMessageInput,
   type RunOutcome,
+  TAKEN_AUTHORS,
   ThreadNotFoundError,
   type ThreadStore,
   threadTitle,
@@ -27,9 +28,17 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
 
   const waiting = (threadId: string) =>
     messages.filter(
-      (m) =>
-        m.threadId === threadId && (m.author === "human" || m.author === "routine") && !m.handledAt,
+      (m) => m.threadId === threadId && TAKEN_AUTHORS.includes(m.author) && !m.handledAt,
     );
+
+  const list = async (keep: (thread: AgentThread) => boolean, limit: number) => {
+    const listed = [...threads.values()]
+      .filter(keep)
+      .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())
+      .slice(0, limit);
+    const read = await Promise.all(listed.map((t) => store.getThread(t.id)));
+    return read.flatMap((t) => (t ? [t] : []));
+  };
 
   const store: ThreadStore = {
     async postMessage(input: PostMessageInput) {
@@ -43,7 +52,8 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
           id: randomUUID(),
           projectId: input.projectId,
           organizationId: input.organizationId,
-          agent: "project",
+          agent: input.owner?.agent ?? "project",
+          userId: input.owner?.userId ?? null,
           title: threadTitle(input.text),
           status: "idle",
           runJobId: null,
@@ -59,10 +69,10 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
       const message: AgentMessage = {
         id: randomUUID(),
         threadId: thread.id,
-        author: "human",
+        author: input.author ?? "human",
         authorId: input.authorId,
         authorName: input.authorName ?? null,
-        parts: [{ type: "text", text: input.text }],
+        parts: [...(input.parts ?? []), { type: "text", text: input.text }],
         runJobId: null,
         handledAt: null,
         createdAt: at,
@@ -97,14 +107,11 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
       return { ...rest };
     },
 
-    async listThreads(projectId, limit) {
-      const listed = [...threads.values()]
-        .filter((t) => t.projectId === projectId)
-        .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())
-        .slice(0, limit);
-      const read = await Promise.all(listed.map((t) => store.getThread(t.id)));
-      return read.flatMap((t) => (t ? [t] : []));
-    },
+    listThreads: (projectId, limit) =>
+      list((t) => t.projectId === projectId && t.agent === "project", limit),
+
+    listUserThreads: (userId, limit) =>
+      list((t) => t.userId === userId && t.agent === "user", limit),
 
     async listMessages(threadId) {
       return messages.filter((m) => m.threadId === threadId).map((m) => ({ ...m }));

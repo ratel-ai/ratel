@@ -4,8 +4,11 @@
 
 export type ThreadStatus = "idle" | "running" | "failed" | "stopped";
 
-/** `routine`: the first message of a routine's run, with its instructions. */
-export type MessageAuthor = "human" | "agent" | "system" | "routine";
+/**
+ * `routine`: the first message of a routine's run, with its instructions. `request`: a message
+ * from another agent (spec 3.3): a request it sends, or the answer to one this thread sent.
+ */
+export type MessageAuthor = "human" | "agent" | "system" | "routine" | "request";
 
 /** A tool call in compact form: what ran, with which args (secrets redacted), and how it went. */
 export type ToolCallPart = {
@@ -24,13 +27,29 @@ export type MessagePart =
   | { type: "text"; text: string }
   | ToolCallPart
   /** The agent saw a message that arrived while it worked, and what it does with it. */
-  | { type: "ack"; messageId: string; decision: "steer" | "queue" };
+  | { type: "ack"; messageId: string; decision: "steer" | "queue" }
+  | RequestPart;
+
+/**
+ * An agent-to-agent request in a thread (`requests/`): `sent` in its origin thread, `received` in
+ * the thread it opened, `answer` back in the origin thread. The text is in a text part beside it.
+ */
+export type RequestPart = {
+  type: "request";
+  requestId: string;
+  direction: "sent" | "received" | "answer";
+  intent: "ask" | "notify";
+  status: "pending" | "answered" | "delivered" | "failed";
+};
 
 export type AgentThread = {
   id: string;
   projectId: string;
   organizationId: string;
+  /** `project` or `user` (`schema.ts`). */
   agent: string;
+  /** The User Agent's user, for a `user` thread. */
+  userId: string | null;
   title: string;
   status: ThreadStatus;
   runJobId: string | null;
@@ -62,7 +81,10 @@ export type ThreadSummary = Pick<
 /** One model call, as a usage record stores it. */
 export type UsageRecord = {
   organizationId: string;
-  projectId: string;
+  /** The organization is a best guess: the run named none yet (a User Agent's run). */
+  organizationGuess?: boolean;
+  /** Null for a User Agent's call: it is no project's. */
+  projectId: string | null;
   userId: string | null;
   agent: string;
   threadId: string;
@@ -80,4 +102,18 @@ export function messageText(message: Pick<AgentMessage, "parts">): string {
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n")
     .trim();
+}
+
+/** A thread as a list shows it: open while a run works on it. */
+export function threadSummary(thread: AgentThread): ThreadSummary {
+  return {
+    id: thread.id,
+    title: thread.title,
+    status: thread.status,
+    lastError: thread.lastError,
+    createdBy: thread.createdBy,
+    createdAt: thread.createdAt,
+    lastMessageAt: thread.lastMessageAt,
+    open: thread.status === "running",
+  };
 }

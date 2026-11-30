@@ -63,6 +63,7 @@ import {
   toolCrafterWriteOperations,
 } from "@/lib/mcp/operations/tool-crafter";
 import { toolExplorerOperations } from "@/lib/mcp/operations/tool-explorer";
+import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
@@ -132,6 +133,7 @@ export function assembleOperations(
           ...agentCardOperations(),
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
+          ...userAgentOperations(),
         ]
       : []),
     ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),

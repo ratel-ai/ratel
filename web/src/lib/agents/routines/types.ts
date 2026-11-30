@@ -88,9 +88,12 @@ export type RoutinePatch = z.output<typeof routinePatchSchema>;
 
 export type Routine = {
   id: string;
+  /** For a User Agent's routine: its home project, where the run queues. */
   projectId: string;
   organizationId: string;
   scope: RoutineScope;
+  /** Who runs it: the Project Agent, or the User Agent of `userId` (always scope `user`). */
+  agent: "project" | "user";
   userId: string | null;
   name: string;
   description: string;

@@ -147,3 +147,17 @@ test("a secret that cannot be opened counts as none", async () => {
   });
   assert.deepEqual(result, { ok: true, teamId: "T1", organizationIds: ["org-b"] });
 });
+
+test("an Events API JSON body names its workspace with team_id", async () => {
+  const body = JSON.stringify({
+    type: "event_callback",
+    team_id: "T1",
+    event: { type: "message" },
+  });
+  const verified = await verifySlackRequest(body, headers(body, NOW_SECONDS), {
+    organizationsOfTeam: async (teamId) => (teamId === "T1" ? ["org-1"] : []),
+    signingSecret: async () => SIGNING,
+    now: () => NOW,
+  });
+  assert.deepEqual(verified, { ok: true, teamId: "T1", organizationIds: ["org-1"] });
+});
