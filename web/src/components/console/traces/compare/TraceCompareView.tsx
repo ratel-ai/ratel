@@ -32,7 +32,7 @@ export function TraceCompareView({
         <div className="mt-3 grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <TraceIdentity trace={left} align="left" />
           <span
-            className="mx-auto grid size-8 place-items-center rounded-full border border-chart-3/25 bg-chart-3/10 font-mono text-xs text-chart-3"
+            className="mx-auto grid size-8 place-items-center rounded-full border border-violet/25 bg-violet/10 font-mono text-xs text-violet"
             aria-hidden
           >
             ↔
@@ -67,7 +67,7 @@ function TraceIdentity({
 }) {
   return (
     <div className={align === "right" ? "sm:text-right" : undefined}>
-      <span className="font-mono text-[10px] uppercase tracking-[0.09em] text-chart-3">
+      <span className="font-mono text-[10px] uppercase tracking-[0.09em] text-violet">
         Trace {align === "left" ? "A" : "B"}
       </span>
       <h2 className="mt-1 truncate font-display text-xl font-semibold tracking-tight text-cream">

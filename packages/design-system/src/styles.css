@@ -56,6 +56,11 @@
   --color-chart-4: var(--ds-chart-4);
   --color-chart-5: var(--ds-chart-5);
   --color-chart-6: var(--ds-chart-6);
+  --color-brand-green: var(--ds-brand-green);
+  --color-muted-teal: var(--ds-muted-teal);
+  --color-amber: var(--ds-amber);
+  --color-violet: var(--ds-violet);
+  --color-steel: var(--ds-steel);
 
   /* Dense UI size (rows, navigation, controls). Copy stays text-sm. */
   --text-ui: 0.8125rem;
@@ -137,6 +142,24 @@
   --ds-family-6: #379ecc;
   --ds-family-7: #af3d60;
   --ds-family-8: #af70bd;
+
+  /* Identity hues the console screens used before the tokens: experiment arms, event kinds,
+     health tiles, the onboarding badger. Kept apart from status (success, warning, info) and
+     chart slots so dark stays exactly as it was. */
+  --ds-brand-green: #239452;
+  --ds-muted-teal: #7ba0a0;
+  --ds-amber: #e0922f;
+  --ds-violet: #9b8cff;
+  --ds-steel: #5b9bd5;
+}
+
+/* Light values of the identity hues: each clears 3:1 for marks on white and on #f4f3ef. */
+[data-theme="light"] {
+  --ds-brand-green: #1f7a46;
+  --ds-muted-teal: #5e8686;
+  --ds-amber: #a8650a;
+  --ds-violet: #6a5ad6;
+  --ds-steel: #3d78b3;
 }
 
 /* Tailwind v4 drops the default button pointer cursor: restore it. */

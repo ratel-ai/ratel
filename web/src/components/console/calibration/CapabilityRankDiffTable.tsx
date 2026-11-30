@@ -160,7 +160,7 @@ function RankCell({
             delta > 0
               ? "border-accent-mark/25 bg-accent-mark/10 text-accent-mark"
               : delta < 0
-                ? "border-success/25 bg-success/10 text-success"
+                ? "border-brand-green/25 bg-brand-green/10 text-brand-green"
                 : "border-forest-300 bg-forest/40 text-warm-muted",
           )}
           title="Average rank movement versus baseline"
@@ -186,7 +186,7 @@ function ReportedHitFallback({
   return (
     <div className="mt-3 overflow-hidden rounded-2xl border border-dashed border-forest-300 bg-forest-600/20">
       <div className="border-b border-forest-300/70 px-4 py-3">
-        <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-warning">
+        <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-amber">
           No comparable rankings
         </div>
         <p className="mt-1 text-xs leading-relaxed text-warm-muted">
@@ -209,7 +209,7 @@ function ReportedHitFallback({
                 <span
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
-                    baseline ? "bg-accent-mark" : "bg-info",
+                    baseline ? "bg-accent-mark" : "bg-steel",
                   )}
                   aria-hidden
                 />

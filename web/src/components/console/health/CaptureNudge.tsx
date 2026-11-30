@@ -89,7 +89,7 @@ export function CaptureNudge({
       style={{ animationDelay: "60ms" }}
     >
       <div className="flex items-start gap-3">
-        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-info/35 bg-info/10 text-info">
+        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-steel/35 bg-steel/10 text-steel">
           <ScanText className="size-4" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
@@ -188,14 +188,14 @@ function CaptureDiff({ lines, otel }: { lines: readonly DiffLine[]; otel: boolea
               key={index}
               className={cn(
                 "flex px-3",
-                line.added ? "bg-success/10 text-cream" : "text-warm-muted",
+                line.added ? "bg-brand-green/10 text-cream" : "text-warm-muted",
               )}
             >
               <span
                 aria-hidden
                 className={cn(
                   "w-4 shrink-0 select-none",
-                  line.added ? "text-success" : "text-warm-muted",
+                  line.added ? "text-brand-green" : "text-warm-muted",
                 )}
               >
                 {line.added ? "+" : " "}

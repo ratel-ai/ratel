@@ -51,8 +51,8 @@ import {
  * an eye for something merely worth a look.
  */
 const VERDICT_ICON: Record<ExampleVerdict, { Icon: LucideIcon; className: string }> = {
-  agent_right: { Icon: CircleCheck, className: "text-success" },
-  agent_struggled: { Icon: TriangleAlert, className: "text-warning" },
+  agent_right: { Icon: CircleCheck, className: "text-brand-green" },
+  agent_struggled: { Icon: TriangleAlert, className: "text-amber" },
   tool_problem: { Icon: OctagonAlert, className: "text-accent-mark" },
   catalog_gap: { Icon: SearchX, className: "text-cream-dim" },
   unclear: { Icon: Eye, className: "text-cream-dim" },

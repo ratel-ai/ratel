@@ -285,7 +285,7 @@ export function ProblemCard({
 
 const TONE_TEXT = {
   coral: "text-accent-mark",
-  amber: "text-warning",
+  amber: "text-amber",
   muted: "text-warm-muted",
 } as const;
 

@@ -130,7 +130,7 @@ const SAMPLE_ROWS: readonly SampleRow[] = [
 
 const TONE: Readonly<Record<SampleRow["tone"], string>> = {
   coral: "border-accent-mark/40 bg-accent-mark/10 text-accent-mark",
-  blue: "border-info/40 bg-info/10 text-info",
+  blue: "border-steel/40 bg-steel/10 text-steel",
   grey: "border-forest-300 bg-forest-600/60 text-warm-muted",
 };
 

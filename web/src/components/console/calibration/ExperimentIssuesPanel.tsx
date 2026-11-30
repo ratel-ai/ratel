@@ -23,14 +23,14 @@ const SEVERITY: Record<
   },
   warning: {
     label: "Watch",
-    rail: "border-l-warning",
-    badge: "border-warning/30 bg-warning/10 text-warning",
+    rail: "border-l-amber",
+    badge: "border-amber/30 bg-amber/10 text-amber",
     glyph: "△",
   },
   info: {
     label: "Info",
-    rail: "border-l-info",
-    badge: "border-info/30 bg-info/10 text-info",
+    rail: "border-l-steel",
+    badge: "border-steel/30 bg-steel/10 text-steel",
     glyph: "i",
   },
 };
@@ -70,8 +70,8 @@ export function ExperimentIssuesPanel({
       </div>
 
       {cards.length === 0 ? (
-        <div className="mt-3 flex items-center gap-3 rounded-xl border border-success/20 bg-success/[0.045] px-4 py-3">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-success/30 bg-success/10 font-mono text-xs text-success">
+        <div className="mt-3 flex items-center gap-3 rounded-xl border border-brand-green/20 bg-brand-green/[0.045] px-4 py-3">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-brand-green/30 bg-brand-green/10 font-mono text-xs text-brand-green">
             ✓
           </span>
           <div className="min-w-0">

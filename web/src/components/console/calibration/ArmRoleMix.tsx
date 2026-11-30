@@ -7,9 +7,9 @@ const ARM_ACCENTS = [
     glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-danger)_30%,transparent)]",
   },
   {
-    border: "border-chart-3/35",
-    dot: "bg-chart-3",
-    glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-chart-3)_30%,transparent)]",
+    border: "border-violet/35",
+    dot: "bg-violet",
+    glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-violet)_30%,transparent)]",
   },
 ] as const;
 
@@ -57,7 +57,7 @@ export function ArmRoleMix({ arms }: { arms: ArmRoleBreakdown[] }) {
                   label="shadowing"
                   rate={arm.shadowingRate}
                   count={arm.shadowingCount}
-                  tone="text-chart-3"
+                  tone="text-violet"
                 />
               </dl>
               <div className="flex h-1 bg-forest-300/35" aria-hidden>
@@ -66,7 +66,7 @@ export function ArmRoleMix({ arms }: { arms: ArmRoleBreakdown[] }) {
                   style={{ width: `${arm.servingRate * 100}%` }}
                 />
                 <span
-                  className="bg-chart-3 transition-[width] duration-500"
+                  className="bg-violet transition-[width] duration-500"
                   style={{ width: `${arm.shadowingRate * 100}%` }}
                 />
               </div>

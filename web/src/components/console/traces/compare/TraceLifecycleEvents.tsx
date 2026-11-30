@@ -171,7 +171,7 @@ function LifecycleEventRow({
                 <span className="truncate font-mono text-xs text-cream">{event.experimentArm}</span>
               )}
               {event.experimentRole && (
-                <span className="rounded-md border border-chart-3/20 bg-chart-3/[0.055] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-chart-3">
+                <span className="rounded-md border border-violet/20 bg-violet/[0.055] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-violet">
                   {event.experimentRole}
                 </span>
               )}
@@ -239,11 +239,11 @@ function ComparisonCount({ value, changed }: { value: number; changed: boolean }
     <div
       className={cn(
         "border-l border-t border-forest-300/45 px-4 py-2.5 font-mono tabular-nums text-cream-dim",
-        changed && "bg-chart-3/[0.065] text-cream",
+        changed && "bg-violet/[0.065] text-cream",
       )}
     >
       <span className="flex items-center gap-2">
-        {changed && <span className="size-1.5 shrink-0 rounded-full bg-chart-3" aria-hidden />}
+        {changed && <span className="size-1.5 shrink-0 rounded-full bg-violet" aria-hidden />}
         {value.toLocaleString("en-US")}
       </span>
     </div>

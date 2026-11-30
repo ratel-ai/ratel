@@ -76,7 +76,7 @@ function DailyLine({ points }: { points: readonly { day: string; value: number |
     <figure data-evidence-chart="sparkline">
       <figcaption className="text-[13px] text-warm-muted">Day by day</figcaption>
       <div className="mt-3 w-full max-w-60">
-        <Sparkline data={values} color="var(--color-warning)" width={240} height={40} />
+        <Sparkline data={values} color="var(--color-amber)" width={240} height={40} />
         {first && last && (
           <div className="mt-1 flex justify-between font-mono text-[10px] uppercase tracking-[0.08em] text-warm-muted">
             <span>{storyDay(`${first}T00:00:00.000Z`)}</span>

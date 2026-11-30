@@ -17,9 +17,9 @@ import {
 
 export const TINT_COLOR: Record<FlowTint, string> = {
   magnet: "var(--color-accent-mark)",
-  buried: "var(--color-warning)",
+  buried: "var(--color-amber)",
   dead: "var(--color-warm-muted)",
-  healthy: "var(--color-success)",
+  healthy: "var(--color-brand-green)",
   none: "var(--color-cream-dim)",
 };
 

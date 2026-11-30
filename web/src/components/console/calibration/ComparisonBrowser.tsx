@@ -178,7 +178,7 @@ export function ComparisonBrowser({
       className="overflow-hidden rounded-2xl border border-forest-300 bg-forest-600/35"
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-forest-300 bg-base-deep/30 px-4 py-2.5">
-        <span className="h-px w-5 bg-chart-3/80" aria-hidden />
+        <span className="h-px w-5 bg-violet/80" aria-hidden />
         <h2 id="comparison-browser-title" className="eyebrow">
           {selectionTitle(view.selection)}
         </h2>
@@ -459,8 +459,8 @@ function FilterButton({
       className={cn(
         "rounded-md border px-2 py-1 font-mono text-[10px] uppercase tracking-wide transition-colors",
         active
-          ? "border-chart-3/40 bg-chart-3/10 text-chart-3"
-          : "border-forest-300 text-warm-muted hover:border-chart-3/30 hover:text-cream-dim",
+          ? "border-violet/40 bg-violet/10 text-violet"
+          : "border-forest-300 text-warm-muted hover:border-violet/30 hover:text-cream-dim",
         disabled && "cursor-not-allowed hover:border-forest-300",
       )}
     >
@@ -493,7 +493,7 @@ function PaginationButton({
       onClick={onClick}
       onPointerEnter={onWarm}
       onFocus={onWarm}
-      className="rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim transition-colors hover:border-chart-3/35 hover:bg-chart-3/10 hover:text-chart-3"
+      className="rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim transition-colors hover:border-violet/35 hover:bg-violet/10 hover:text-violet"
     >
       {children}
     </button>
@@ -540,7 +540,7 @@ function ErrorState({ onRetry }: { onRetry: () => void }) {
         <button
           type="button"
           onClick={onRetry}
-          className="text-chart-3 underline-offset-2 hover:underline"
+          className="text-violet underline-offset-2 hover:underline"
         >
           Try again
         </button>
@@ -572,7 +572,7 @@ function EmptyState({
             <button
               type="button"
               onClick={onClearFacets}
-              className="text-chart-3 underline-offset-2 hover:underline"
+              className="text-violet underline-offset-2 hover:underline"
             >
               Clear the mismatch types
             </button>
@@ -584,7 +584,7 @@ function EmptyState({
             <button
               type="button"
               onClick={onBrowseAll}
-              className="text-chart-3 underline-offset-2 hover:underline"
+              className="text-violet underline-offset-2 hover:underline"
             >
               Browse all comparisons
             </button>

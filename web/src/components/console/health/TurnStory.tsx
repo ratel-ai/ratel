@@ -35,14 +35,14 @@ const FLAG_STYLE: Record<FlagTone, { ring: string; glyph: string; label: string 
     label: "text-accent-mark",
   },
   clutter: {
-    ring: "border border-dashed border-warning/80 bg-base-deep bg-linear-to-r from-warning/10 to-warning/10",
-    glyph: "text-warning",
-    label: "text-warning",
+    ring: "border border-dashed border-amber/80 bg-base-deep bg-linear-to-r from-amber/10 to-amber/10",
+    glyph: "text-amber",
+    label: "text-amber",
   },
   note: {
-    ring: "bg-base-deep bg-linear-to-r from-warning/12 to-warning/12 ring-1 ring-warning/70",
-    glyph: "text-warning",
-    label: "text-warning",
+    ring: "bg-base-deep bg-linear-to-r from-amber/12 to-amber/12 ring-1 ring-amber/70",
+    glyph: "text-amber",
+    label: "text-amber",
   },
   neutral: {
     ring: "bg-forest ring-1 ring-warm-muted/60",
@@ -399,7 +399,7 @@ function StoryStep({
         )}
         {rightPick && (
           <span
-            className="inline-flex items-center gap-1 self-center text-[11px] text-success"
+            className="inline-flex items-center gap-1 self-center text-[11px] text-brand-green"
             data-right-pick-mark="true"
           >
             <Check className="size-3" strokeWidth={2.25} aria-hidden />

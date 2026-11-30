@@ -98,7 +98,7 @@ function CodeBlock({ code, stack }: { code: string; stack: string }) {
           className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-warm-muted transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
         >
           {state === "copied" ? (
-            <Check aria-hidden className="size-3 text-success" />
+            <Check aria-hidden className="size-3 text-brand-green" />
           ) : (
             <Copy aria-hidden className="size-3" />
           )}

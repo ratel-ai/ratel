@@ -16,14 +16,14 @@ test("presentationFor returns the branded presentation for known event names", (
       {
         label: "Results",
         description: "Arm results recorded",
-        markerClass: "bg-success",
-        badgeClass: "border-success/25 bg-success/8 text-success",
+        markerClass: "bg-brand-green",
+        badgeClass: "border-brand-green/25 bg-brand-green/8 text-brand-green",
       },
       {
         label: "Comparison",
         description: "Serving and shadow results compared",
-        markerClass: "bg-chart-3",
-        badgeClass: "border-chart-3/25 bg-chart-3/8 text-chart-3",
+        markerClass: "bg-violet",
+        badgeClass: "border-violet/25 bg-violet/8 text-violet",
       },
       {
         label: "Skip",
@@ -34,8 +34,8 @@ test("presentationFor returns the branded presentation for known event names", (
       {
         label: "Fallback",
         description: "Serving moved to another arm",
-        markerClass: "bg-warning",
-        badgeClass: "border-warning/25 bg-warning/8 text-warning",
+        markerClass: "bg-amber",
+        badgeClass: "border-amber/25 bg-amber/8 text-amber",
       },
       {
         label: "Drop",
@@ -46,8 +46,8 @@ test("presentationFor returns the branded presentation for known event names", (
       {
         label: "Outcome",
         description: "Delayed outcome recorded",
-        markerClass: "bg-info",
-        badgeClass: "border-info/25 bg-info/8 text-info",
+        markerClass: "bg-steel",
+        badgeClass: "border-steel/25 bg-steel/8 text-steel",
       },
     ],
   );

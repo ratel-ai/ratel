@@ -77,7 +77,7 @@ export function TrendChip({
         size === "md"
           ? "gap-1 px-2 py-1 text-xs leading-none"
           : "gap-0.5 px-1.5 py-0.5 text-[11px]",
-        good ? "bg-success/12 text-success" : "bg-accent-mark/12 text-accent-mark",
+        good ? "bg-brand-green/12 text-brand-green" : "bg-accent-mark/12 text-accent-mark",
       )}
       title={title}
     >

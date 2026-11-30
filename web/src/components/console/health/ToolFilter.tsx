@@ -27,7 +27,7 @@ import { signalTone } from "@/lib/views/health/card-model";
 /** A figure's colour, kept quiet: the chip is a filter, not an alarm. */
 const TONE_TEXT = {
   coral: "text-accent-mark/80",
-  amber: "text-warning/80",
+  amber: "text-amber/80",
   muted: "text-warm-muted",
 } as const;
 

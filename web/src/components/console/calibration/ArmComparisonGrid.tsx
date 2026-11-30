@@ -207,7 +207,7 @@ function ArmHeaderCell({ arm, baseline, role }: { arm: string; baseline: boolean
     <th scope="col" className="min-w-36 px-4 py-2.5 text-right align-bottom font-normal">
       <span className="flex items-center justify-end gap-2">
         <span
-          className={cn("size-1.5 shrink-0 rounded-full", baseline ? "bg-accent-mark" : "bg-info")}
+          className={cn("size-1.5 shrink-0 rounded-full", baseline ? "bg-accent-mark" : "bg-steel")}
           aria-hidden
         />
         <span className="min-w-0 truncate font-mono text-xs font-medium text-cream" title={arm}>

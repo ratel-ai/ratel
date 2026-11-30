@@ -29,7 +29,7 @@ export interface WorkflowRowProps {
 const PILL: Readonly<Record<WorkflowStatus, string>> = {
   failing: "border-accent-mark/40 bg-accent-mark/10 text-accent-mark",
   slow: "border-accent-mark/40 bg-accent-mark/10 text-accent-mark",
-  build: "border-info/40 bg-info/10 text-info",
+  build: "border-steel/40 bg-steel/10 text-steel",
   fine: "border-forest-300 bg-forest-600/60 text-warm-muted",
 };
 

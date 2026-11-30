@@ -352,6 +352,8 @@ A headline is a stat, a trend is a line or bars, a share is a `ShareBar`. No pie
 - Slots in order, never cycled; a seventh series is "Other"; color follows the entity.
 - Tool families (tool journey, step flow) have their own eight slots, `--ds-family-1` to
   `--ds-family-8`; they are identity hues, never series and never status.
+- The older screens keep five identity hues of their own: `brand-green`, `muted-teal`, `amber`,
+  `violet` and `steel` (experiment arms, event kinds, health tiles). They are not status colors.
 - Sequential in blue, diverging blue to magenta; status colors are never series.
 - 2 px lines, 4 px rounded bar ends, one y-axis.
 

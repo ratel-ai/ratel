@@ -73,7 +73,7 @@ export function RankingCalibrationContent({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={mismatchesHref}
-            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-chart-3/35 bg-chart-3/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-chart-3 transition-colors hover:border-chart-3/60 hover:bg-chart-3/15"
+            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-violet/35 bg-violet/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-violet transition-colors hover:border-violet/60 hover:bg-violet/15"
           >
             View mismatches
             <span className="tabular-nums text-cream-dim">

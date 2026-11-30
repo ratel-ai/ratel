@@ -97,7 +97,7 @@ export const SIGNAL_KIND_ICONS: { readonly [K in SignalKind]: LucideIcon } = {
  */
 const TONE_ICON_CLASS: Record<SignalTone, string> = {
   coral: "text-accent-mark",
-  amber: "text-warning",
+  amber: "text-amber",
   muted: "text-warm-muted/60",
 };
 

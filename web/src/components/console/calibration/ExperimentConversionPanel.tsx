@@ -94,7 +94,7 @@ function ArmConversionCard({
             {arm}
           </h3>
         </div>
-        <span className="rounded-full border border-success/25 bg-success/8 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.08em] text-success">
+        <span className="rounded-full border border-brand-green/25 bg-brand-green/8 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.08em] text-brand-green">
           served
         </span>
       </header>
@@ -209,8 +209,8 @@ function SummaryMetric({
   tone: "green" | "indigo" | "coral";
 }) {
   const toneClass = {
-    green: "text-success",
-    indigo: "text-chart-3",
+    green: "text-brand-green",
+    indigo: "text-violet",
     coral: "text-accent-mark",
   }[tone];
   return (

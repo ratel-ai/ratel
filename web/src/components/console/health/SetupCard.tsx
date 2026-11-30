@@ -80,7 +80,7 @@ export function SetupCard({ projectId, model, captureLevel }: SetupCardProps) {
       style={{ animationDelay: "60ms" }}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-amber" />
         <h2 id="setup-card-title" className="text-[13px] font-semibold text-cream">
           {model.title}
         </h2>

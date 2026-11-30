@@ -17,14 +17,14 @@ export function TraceStatusBadge({
         status === 2
           ? "border-accent-mark/35 bg-accent-mark/10 text-accent-mark"
           : status === 1
-            ? "border-success/25 bg-success/10 text-success"
+            ? "border-brand-green/25 bg-brand-green/10 text-brand-green"
             : "border-forest-300 bg-forest/45 text-cream-dim",
       )}
     >
       <span
         className={cn(
           "size-1.5 rounded-full",
-          status === 2 ? "bg-accent-mark" : status === 1 ? "bg-success" : "bg-warm-muted",
+          status === 2 ? "bg-accent-mark" : status === 1 ? "bg-brand-green" : "bg-warm-muted",
         )}
         aria-hidden
       />

@@ -57,7 +57,7 @@ export function WorkflowFocusPanel({ projectId, row, onClear }: WorkflowFocusPan
             />
           )}
           {slowest && (
-            <Fact icon={<Clock3 className="size-3.5 text-warning" aria-hidden />} text={slowest} />
+            <Fact icon={<Clock3 className="size-3.5 text-amber" aria-hidden />} text={slowest} />
           )}
           {row.build && (
             <Fact

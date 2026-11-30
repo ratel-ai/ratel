@@ -6,7 +6,7 @@ import type {
 /*
  * Reliability's accent used the brand's high-chroma violet as a solid fill, which
  * glared against the near-black instrument surfaces and fought the coral accent
- * for attention. It is the `info` steel blue throughout now: the same "shadow arm,
+ * for attention. It is the `steel` identity hue throughout now: the same "shadow arm,
  * not the serving arm" distinction at a far lower intensity, and the cool
  * counterpart to coral.
  */
@@ -108,7 +108,7 @@ function ReliabilityPanel({ metrics }: { metrics: readonly ExperimentLifecycleAr
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-base-deep/70" aria-hidden>
               <div
-                className="h-full rounded-full bg-info"
+                className="h-full rounded-full bg-steel"
                 style={{ width: coverageWidth(arm.shadowCoverage) }}
               />
             </div>
@@ -154,7 +154,7 @@ function PanelHeader({
           className={
             accent === "coral"
               ? "size-2 rounded-full bg-accent-mark"
-              : "size-2 rounded-full bg-info"
+              : "size-2 rounded-full bg-steel"
           }
           aria-hidden
         />
@@ -171,7 +171,7 @@ function ArmHeader({ arm, role }: { arm: string; role: "shadow" }) {
       <span className="truncate font-mono text-xs font-medium text-cream" title={arm}>
         {arm}
       </span>
-      <span className="rounded-md border border-info/25 bg-info/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-info">
+      <span className="rounded-md border border-steel/25 bg-steel/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-steel">
         {role}
       </span>
     </div>
@@ -206,7 +206,7 @@ function MissingLifecycleState({ latestLogAt }: { latestLogAt: Date | null }) {
 function ZeroMetricsState({ latestLogAt }: { latestLogAt: Date | null }) {
   return (
     <div className="mt-3 rounded-2xl border border-dashed border-forest-300 bg-forest-600/20 px-5 py-6">
-      <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-success">
+      <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-brand-green">
         Lifecycle events are arriving
       </div>
       <p className="mt-2 text-xs leading-relaxed text-warm-muted">
