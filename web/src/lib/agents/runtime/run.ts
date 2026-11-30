@@ -1,5 +1,5 @@
 import { INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk";
-import type { ModelMessage } from "ai";
+import type { ModelMessage, ToolSet } from "ai";
 import { memoryPromptBlock } from "@/lib/agents/memory/domain";
 import type { MemoryItem } from "@/lib/agents/memory/types";
 import type { AgentRunPayload, ThreadStore } from "@/lib/agents/threads/store";
@@ -12,7 +12,14 @@ import {
 } from "@/lib/agents/threads/types";
 import type { AgentToolset } from "@/lib/agents/tools/toolset";
 import { getLogger } from "@/lib/platform/logger";
-import type { AgentModel, SteerDecision, StepResult, StepUsage } from "./model";
+import {
+  type AgentModel,
+  DECIDE_MAX_OUTPUT_TOKENS,
+  STEP_MAX_OUTPUT_TOKENS,
+  type SteerDecision,
+  type StepResult,
+  type StepUsage,
+} from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
 
 const log = getLogger("agents.run");
@@ -22,8 +29,9 @@ const log = getLogger("agents.run");
  * and answers them step by step. Between two model steps it reads the messages that arrived
  * meanwhile, acknowledges each one at once, and then steers (the message joins the work in
  * progress now) or queues it (it is answered after the current answer). Each model call writes one
- * usage record. Before each call the run checks its budget (it stops when the next call, as dear
- * as its dearest so far, may pass it) and asks `beforeModelCall` (the
+ * usage record. Before each call the run reserves the call's worst case (its input, estimated high,
+ * and its whole output cap) and stops when that may pass its budget, so no run ends above it. It
+ * also asks `beforeModelCall` (the
  * edition's limits); either can stop it with a clear message in the thread. A run that throws
  * leaves the thread failed; a new message restarts it.
  */
@@ -49,6 +57,11 @@ export type RunTriage = {
   /** The cheap model's instructions. */
   system: string;
 };
+
+/** Characters per token in the worst-case estimate: fewer than the usual four, so it errs high. */
+const CHARS_PER_TOKEN = 3;
+/** The tokens of the decision's own instructions, which the run does not see. */
+const DECIDE_OVERHEAD_TOKENS = 200;
 
 export const NO_ACTION = "NO_ACTION";
 export const INVESTIGATE = "INVESTIGATE";
@@ -130,8 +143,6 @@ class Run {
   private steps = 0;
   private modelCalls = 0;
   private costUsd = 0;
-  /** The dearest model call so far: the next one may cost as much. */
-  private dearestCall = 0;
   private traceStored = false;
   private userId: string | null = null;
   private toolset: AgentToolset | undefined;
@@ -170,7 +181,11 @@ class Run {
     this.toolset = await this.deps.toolset(this.thread);
 
     while (true) {
-      const stop = await this.mayCall();
+      const tools = this.toolset?.tools ?? {};
+      const stop = await this.mayCall(this.deps.models.strong, {
+        inputTokens: worstTokens(system, conversation, toolsText(tools)),
+        outputTokens: STEP_MAX_OUTPUT_TOKENS,
+      });
       if (stop) return this.finish("stopped", stop);
       if (this.steps >= this.deps.maxSteps) {
         return this.finish("stopped", `The run stopped after ${this.deps.maxSteps} steps.`);
@@ -180,7 +195,8 @@ class Run {
           model: this.deps.models.strong,
           system,
           messages: conversation,
-          tools: this.toolset?.tools ?? {},
+          tools,
+          maxOutputTokens: STEP_MAX_OUTPUT_TOKENS,
         }),
       );
       this.steps += 1;
@@ -226,7 +242,10 @@ class Run {
   ): Promise<RunSummary | null> {
     if (triage.context) conversation.push({ role: "user", content: triage.context });
     if (triage.quiet) return this.endQuietly(triage.quiet);
-    const stop = await this.mayCall();
+    const stop = await this.mayCall(this.deps.models.cheap, {
+      inputTokens: worstTokens(triage.system, conversation),
+      outputTokens: STEP_MAX_OUTPUT_TOKENS,
+    });
     if (stop) return this.finish("stopped", stop);
     const step = await this.call(this.deps.models.cheap, () =>
       this.deps.model.step({
@@ -234,6 +253,7 @@ class Run {
         system: triage.system,
         messages: conversation,
         tools: {},
+        maxOutputTokens: STEP_MAX_OUTPUT_TOKENS,
       }),
     );
     const text = step.text.trim();
@@ -299,12 +319,16 @@ class Run {
     }
   }
 
-  /** Why the next model call may not run, or null when it may. */
-  private async mayCall(): Promise<string | null> {
-    if (
-      this.costUsd >= this.deps.budgetUsd ||
-      this.costUsd + this.dearestCall > this.deps.budgetUsd
-    ) {
+  /**
+   * Why the next model call may not run, or null when it may. The call's worst case (`estimate`,
+   * priced with no cache) must fit in what is left of the budget.
+   */
+  private async mayCall(
+    model: string,
+    estimate: { inputTokens: number; outputTokens: number },
+  ): Promise<string | null> {
+    const worstUsd = this.deps.price(model, { ...estimate, cachedTokens: 0 });
+    if (this.costUsd >= this.deps.budgetUsd || this.costUsd + worstUsd > this.deps.budgetUsd) {
       return `The run stopped: it reached its budget of $${this.deps.budgetUsd.toFixed(2)}.`;
     }
     const gate = await this.deps.beforeModelCall?.({
@@ -315,12 +339,18 @@ class Run {
   }
 
   private async decide(work: string, message: AgentMessage): Promise<SteerDecision> {
-    if (await this.mayCall()) return "queue";
+    const text = messageText(message);
+    const stop = await this.mayCall(this.deps.models.cheap, {
+      inputTokens: worstTokens(work, text) + DECIDE_OVERHEAD_TOKENS,
+      outputTokens: DECIDE_MAX_OUTPUT_TOKENS,
+    });
+    if (stop) return "queue";
     const { decision } = await this.call(this.deps.models.cheap, () =>
       this.deps.model.decide({
         model: this.deps.models.cheap,
         work,
-        message: messageText(message),
+        message: text,
+        maxOutputTokens: DECIDE_MAX_OUTPUT_TOKENS,
       }),
     );
     return decision;
@@ -335,7 +365,6 @@ class Run {
     const costUsd = this.deps.price(model, result.usage);
     this.modelCalls += 1;
     this.costUsd += costUsd;
-    this.dearestCall = Math.max(this.dearestCall, costUsd);
     await this.deps.store.recordUsage({
       ...this.billedTo(),
       userId: this.userId,
@@ -486,6 +515,33 @@ function framed(message: AgentMessage, text: string): string {
   return message.author === "request"
     ? `(From ${message.authorName ?? "another agent"}, an agent:) ${text}`
     : text;
+}
+
+/** A high estimate of the tokens a model reads in these parts (text, or values as JSON). */
+function worstTokens(...parts: unknown[]): number {
+  let chars = 0;
+  for (const part of parts) {
+    chars += typeof part === "string" ? part.length : safeJson(part).length;
+  }
+  return Math.ceil(chars / CHARS_PER_TOKEN);
+}
+
+/** The tools as the model reads them: each one's name, description and input schema. */
+function toolsText(tools: ToolSet): string {
+  return Object.entries(tools)
+    .map(([name, tool]) => {
+      const schema = tool.inputSchema as { jsonSchema?: unknown } | undefined;
+      return `${name}\n${tool.description ?? ""}\n${safeJson(schema?.jsonSchema ?? schema)}`;
+    })
+    .join("\n");
+}
+
+function safeJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? "";
+  } catch {
+    return "";
+  }
 }
 
 /** How an `invoke_tool` call went, in a short line that holds none of the result's data. */

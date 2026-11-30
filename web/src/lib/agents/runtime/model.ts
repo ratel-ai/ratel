@@ -34,18 +34,25 @@ export type StepResult = {
 
 export type SteerDecision = "steer" | "queue";
 
+/** The output cap of one step: with the input, the most a step can cost (the run reserves it). */
+export const STEP_MAX_OUTPUT_TOKENS = 4096;
+/** The output cap of a steer-or-queue decision: one word. */
+export const DECIDE_MAX_OUTPUT_TOKENS = 16;
+
 export interface AgentModel {
   step(input: {
     model: string;
     system: string;
     messages: ModelMessage[];
     tools: ToolSet;
+    maxOutputTokens: number;
   }): Promise<StepResult>;
   /** Whether a new message changes the work in progress (steer) or waits for its end (queue). */
   decide(input: {
     model: string;
     work: string;
     message: string;
+    maxOutputTokens: number;
   }): Promise<{ decision: SteerDecision; usage: StepUsage }>;
 }
 
@@ -77,12 +84,13 @@ export function aiSdkAgentModel(
   modelFor: (config: AgentModelConfig, modelId: string) => LanguageModel = languageModelFor,
 ): AgentModel {
   return {
-    async step({ model, system, messages, tools }) {
+    async step({ model, system, messages, tools, maxOutputTokens }) {
       const result = await generateText({
         model: modelFor(config, model),
         system,
         messages,
         tools,
+        maxOutputTokens,
         stopWhen: isStepCount(1),
       });
       const outputs = new Map(
@@ -106,10 +114,11 @@ export function aiSdkAgentModel(
       };
     },
 
-    async decide({ model, work, message }) {
+    async decide({ model, work, message, maxOutputTokens }) {
       const result = await generateText({
         model: modelFor(config, model),
         system: DECIDE_SYSTEM,
+        maxOutputTokens,
         prompt: `Work in progress:\n${work}\n\nNew message:\n${message}`,
       });
       return {
