@@ -13,6 +13,7 @@ import {
   sendAgentMessageAction,
 } from "@/app/(console)/project/[projectId]/agent/actions";
 import type { MessageDto, ThreadDto } from "@/lib/agents/threads/dto";
+import { AgentComposer } from "./AgentComposer";
 import { AgentMessageView } from "./AgentMessage";
 
 /** How often the chat reads the thread while the agent works. */
@@ -59,7 +60,6 @@ export function AgentTab({
   const [threads, setThreads] = useState(initialThreads);
   const [opened, setOpened] = useState<Opened | null>(initialOpened);
   const [filter, setFilter] = useState<Filter>("all");
-  const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -100,9 +100,8 @@ export function AgentTab({
     if (messageCount > 0) bottom.current?.scrollIntoView({ block: "end" });
   }, [messageCount]);
 
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || sending) return;
+  const send = async (text: string): Promise<boolean> => {
+    if (sending) return false;
     setSending(true);
     setError(null);
     const sent = await sendAgentMessageAction({
@@ -113,11 +112,11 @@ export function AgentTab({
     setSending(false);
     if (!sent.ok) {
       setError(sent.error);
-      return;
+      return false;
     }
-    setDraft("");
     await openThread(sent.threadId);
     void refreshThreads();
+    return true;
   };
 
   const newChat = () => {
@@ -203,39 +202,22 @@ export function AgentTab({
                 <Bot className="size-8 text-fg-subtle" aria-hidden />
                 <h2 className="text-lg font-semibold text-fg">Ask the project agent</h2>
                 <p className="text-ui text-fg-muted">
-                  It reads this project's traces, cost and quality. Try “Which traces failed today?”
+                  It reads this project's traces, cost and quality. Pick a prompt below or ask your
+                  own.
                 </p>
               </div>
             )}
           </div>
-          <form
-            className="border-t border-line px-6 py-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send();
-            }}
-          >
-            <div className="mx-auto flex max-w-3xl items-end gap-2">
-              <textarea
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    void send();
-                  }
-                }}
-                rows={2}
-                placeholder={working ? "Add to the work in progress…" : "Message the agent…"}
-                aria-label="Message"
-                className="min-h-10 flex-1 resize-none rounded-md border border-line bg-raised px-3 py-2 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
-              />
-              <Button type="submit" variant="primary" loading={sending} disabled={!draft.trim()}>
-                Send
-              </Button>
-            </div>
-            {error ? <p className="mx-auto mt-2 max-w-3xl text-ui text-danger">{error}</p> : null}
-          </form>
+          <div className="border-t border-line px-6 py-3">
+            <AgentComposer
+              className="mx-auto max-w-3xl"
+              onSend={send}
+              sending={sending}
+              working={working}
+              empty={(opened?.messages.length ?? 0) === 0}
+              error={error}
+            />
+          </div>
         </section>
       </div>
     </Page>
