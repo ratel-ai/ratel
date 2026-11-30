@@ -69,6 +69,7 @@ export async function sendAgentMessage(raw: unknown, deps: AgentActionDeps): Pro
   const threadId = input.threadId === undefined ? undefined : uuidOf(input.threadId);
   if (threadId === null) return INVALID;
   const { subject } = access;
+  if (threadId && !(await visibleThread(deps, threadId, subject))) return MISSING;
   try {
     const posted = await deps.store.postMessage({
       projectId: subject.projectId,
@@ -91,14 +92,51 @@ export async function sendAgentMessage(raw: unknown, deps: AgentActionDeps): Pro
   }
 }
 
-/** The project's threads, open and closed; the newest message first. */
+/**
+ * Ask the project's agent in the background (plan decision private-cards): a new thread that only
+ * the member sees, whose run ends with one card for them. The caller shows the work and may open
+ * the thread.
+ */
+export async function askAgentInBackground(
+  raw: unknown,
+  deps: AgentActionDeps,
+): Promise<SendResult> {
+  const input = record(raw);
+  const access = await authorizeAgent(input.projectId, deps, { write: true });
+  if (!access.ok) return access;
+  const text = typeof input.text === "string" ? input.text.trim() : "";
+  if (!text) return { ok: false, error: "Write a message first." };
+  if (text.length > MAX_MESSAGE_LENGTH) {
+    return { ok: false, error: `A message can have ${MAX_MESSAGE_LENGTH} characters.` };
+  }
+  const { subject } = access;
+  const posted = await deps.store.postMessage({
+    projectId: subject.projectId,
+    organizationId: subject.organizationId,
+    authorId: subject.actor,
+    authorName: subject.name,
+    text,
+    privateTo: subject.actor,
+    answerAsCard: true,
+  });
+  if (posted.runJobId) deps.scheduleRun(subject.projectId);
+  return {
+    ok: true,
+    threadId: posted.threadId,
+    messageId: posted.messageId,
+    started: posted.runJobId !== null,
+  };
+}
+
+/** The project's threads that the member sees, open and closed; the newest message first. */
 export async function listAgentThreads(raw: unknown, deps: AgentActionDeps): Promise<ListResult> {
   const input = record(raw);
   const access = await authorizeAgent(input.projectId, deps);
   if (!access.ok) return access;
   const filter: ThreadFilter =
     input.status === "open" || input.status === "closed" ? input.status : "all";
-  const threads = (await deps.store.listThreads(access.subject.projectId, THREAD_LIMIT))
+  const { subject } = access;
+  const threads = (await deps.store.listThreads(subject.projectId, THREAD_LIMIT, subject.actor))
     .map(threadSummary)
     .filter((thread) => filter === "all" || thread.open === (filter === "open"));
   return { ok: true, threads };
@@ -111,8 +149,8 @@ export async function readAgentThread(raw: unknown, deps: AgentActionDeps): Prom
   if (!access.ok) return access;
   const threadId = uuidOf(input.threadId);
   if (!threadId) return INVALID;
-  const thread = await deps.store.getThread(threadId);
-  if (!thread || thread.projectId !== access.subject.projectId) return MISSING;
+  const thread = await visibleThread(deps, threadId, access.subject);
+  if (!thread) return MISSING;
   const messages = await deps.store.listMessages(threadId);
   return { ok: true, thread: { ...threadSummary(thread), traceId: thread.traceId }, messages };
 }
@@ -140,6 +178,18 @@ export async function authorizeAgent(
     return { ok: false, error: "A support session cannot write to the agent." };
   }
   return { ok: true, subject };
+}
+
+/** The thread, when it is the project's and the member sees it; a private one is its member's. */
+async function visibleThread(
+  deps: Pick<AgentActionDeps, "store">,
+  threadId: string,
+  subject: AgentSubject,
+): Promise<AgentThread | null> {
+  const thread = await deps.store.getThread(threadId);
+  if (!thread || thread.projectId !== subject.projectId) return null;
+  if (thread.privateTo !== null && thread.privateTo !== subject.actor) return null;
+  return thread;
 }
 
 function record(raw: unknown): Record<string, unknown> {

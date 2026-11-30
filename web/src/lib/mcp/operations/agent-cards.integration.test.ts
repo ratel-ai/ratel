@@ -77,11 +77,31 @@ function operations(enabled = true) {
   return new Map(list.map((operation) => [operation.id, operation]));
 }
 
-async function run(id: string, params: Record<string, unknown>, enabled = true) {
+async function run(
+  id: string,
+  params: Record<string, unknown>,
+  enabled = true,
+  as: OperationContext = ctx,
+) {
   const operation = operations(enabled).get(id);
   assert.ok(operation, id);
-  return operation.execute(ctx, operation.params.parse({ projectId: PROJECT, ...params }));
+  return operation.execute(as, operation.params.parse({ projectId: PROJECT, ...params }));
 }
+
+const ben: OperationContext = {
+  ...ctx,
+  auth: { ...auth, externalUserId: "user_ben", userId: "u-2" },
+};
+const apiKey: OperationContext = {
+  ...ctx,
+  auth: {
+    kind: "api-key",
+    projectId: PROJECT,
+    apiKeyId: "key-1",
+    scopes: ["*"],
+    organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
+  },
+};
 
 test("list_agent_cards then resolve_agent_card accepts one, audited with the surface mcp", async () => {
   const made = await store.recordFinding(
@@ -139,4 +159,36 @@ test("with the flag off for the caller, the card operations refuse", async () =>
     run("list_agent_cards", {}, false),
     (error: unknown) => error instanceof McpOperationError && error.code === "forbidden",
   );
+});
+
+test("a private card reaches only its member through MCP: not another member, not a project key", async () => {
+  const made = await store.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "notification",
+      severity: "low",
+      title: "Your answer",
+      summary: "The checkout alert is the noisy one.",
+      evidence: [],
+      privateTo: "user_ana",
+    },
+    { dailyCap: 10, minSeverity: "low", dayStart: new Date(0) },
+  );
+  assert.ok(made.outcome === "created");
+  const titles = async (as: OperationContext) =>
+    (
+      (await run("list_agent_cards", {}, true, as)).data as { cards: Array<{ title: string }> }
+    ).cards.map((card) => card.title);
+  assert.ok((await titles(ctx)).includes("Your answer"));
+  assert.ok(!(await titles(ben)).includes("Your answer"));
+  assert.ok(!(await titles(apiKey)).includes("Your answer"));
+  for (const as of [ben, apiKey]) {
+    await assert.rejects(
+      run("get_agent_card", { cardId: made.card.id }, true, as),
+      (error: unknown) => error instanceof McpOperationError && error.code === "not_found",
+    );
+  }
 });

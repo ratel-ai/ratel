@@ -1,7 +1,6 @@
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { SessionUser } from "@/lib/contracts/session";
 import { getDb } from "@/lib/platform/db/client";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
@@ -12,12 +11,7 @@ import {
 } from "./actions";
 import { createDrizzleOverviewLayoutStore } from "./adapters/drizzle-store";
 import { findDashboardWidget } from "./dashboard-widgets";
-import {
-  DEFAULT_LAYOUT,
-  type OfferedWidgets,
-  offeredWidgetsFor,
-  WIDGET_CATALOG,
-} from "./domain/layout";
+import { DEFAULT_LAYOUT, WIDGET_CATALOG } from "./domain/layout";
 
 /** The web's side: the signed-in person, with the console's own project check. */
 export interface WebReaderDeps {
@@ -45,23 +39,10 @@ export function webLayoutReader(
 export const webLayoutDeps: LayoutDeps = {
   reader: webLayoutReader(),
   store: () => createDrizzleOverviewLayoutStore(getDb()),
-  offered: (projectId) => webOfferedWidgets(projectId),
+  offered: async () => WIDGET_CATALOG,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   source: async () => ({ kind: "web" }),
 };
-
-/** The widgets the signed-in person is offered: Needs you with the `agents` flag on for them. */
-export async function webOfferedWidgets(projectId: string): Promise<OfferedWidgets> {
-  const scope = await findProjectScope(projectId);
-  if (!scope) return WIDGET_CATALOG;
-  // The `agents` flag (`lib/agents/gate.ts`, a higher layer, reads the same switch).
-  const agents = await featureEnabled("agents", {
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor: scope.user.externalId,
-  }).catch(() => false);
-  return offeredWidgetsFor({ agents });
-}
 
 /**
  * The layout for the page: the default when it could not be read (`read: false`). Nothing may be
