@@ -15,10 +15,10 @@ const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 before(async () => {
   ({ client, db } = await eventsTestDb());
   await client.exec(`
-    insert into trace_scorers (id, project_id, name, kind, config, created_by, updated_by, updated_at) values
-      ('${A}', '${PROJECT}', 'Answers cite a source', 'check', '{}', 'u', 'u', '2026-11-01T00:00:00Z'),
-      ('${B}', '${PROJECT}', 'Refund policy', 'check', '{}', 'u', 'u', '2026-11-01T00:00:00Z'),
-      ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '${OTHER_PROJECT}', 'Other', 'check', '{}', 'u', 'u', now());
+    insert into trace_scorers (id, project_id, name, kind, config, created_by, updated_by, created_at, updated_at) values
+      ('${A}', '${PROJECT}', 'Answers cite a source', 'check', '{}', 'u', 'u', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z'),
+      ('${B}', '${PROJECT}', 'Refund policy', 'check', '{}', 'u', 'u', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z'),
+      ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '${OTHER_PROJECT}', 'Other', 'check', '{}', 'u', 'u', now(), now());
   `);
 });
 

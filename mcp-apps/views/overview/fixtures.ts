@@ -219,6 +219,7 @@ const DATA: Omit<FocusedOverviewData, "lastEventAt"> = {
       },
     ],
     settings: { showResolvedByOthers: true },
+    limit: { allowed: true },
   },
   dashboards: null,
   context: null,
@@ -479,7 +480,7 @@ const fixtures: ViewFixtures = {
   "get_overview · alerts": single("alerts"),
   "get_overview · needs_you": single("needs_you"),
   "get_overview · needs you, nothing": single("needs_you", {
-    needs_you: { cards: [], settings: { showResolvedByOthers: true } },
+    needs_you: { cards: [], settings: { showResolvedByOthers: true }, limit: { allowed: true } },
   }),
   "get_overview · alerts, none": single("alerts", {
     alerts: noAlerts({ total: 2, on: 2, noData: 0 }),

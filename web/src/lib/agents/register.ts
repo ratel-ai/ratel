@@ -1,3 +1,4 @@
+import { agentsCanRun, onlyWhenAgentsCanRun } from "@/lib/agents/drain-gate";
 import { eventsCollectStep, eventsPruneStep } from "@/lib/agents/events/collect";
 import { routinesDueStep, routinesTriggeredStep } from "@/lib/agents/routines/due";
 import { systemRoutinesInstallStep } from "@/lib/agents/routines/system/install";
@@ -19,7 +20,9 @@ export const RUN_HEARTBEAT_MS = 3 * 60_000;
  * The agents' registration (ADR-0014): the `agent_run` job, in its project's log context and as
  * one agent run (`invoke_agent agent_run`), the running threads' heartbeats for the reaper, and
  * the drain steps: install the system routines, collect the events into the outbox, start the routines that are due and those
- * whose triggers matched (all only with the `agents` flag on), and prune old events.
+ * whose triggers matched (all only with the `agents` flag on), and prune old events. While the
+ * agents cannot run anywhere (the flag off for everyone, or no model), the steps and the
+ * heartbeats return before any database read (`drain-gate.ts`).
  */
 export const agentsRegistration: Registration = {
   jobs: {
@@ -27,13 +30,15 @@ export const agentsRegistration: Registration = {
       agentRunJob(job),
     ),
   },
-  drainSteps: [
+  drainSteps: onlyWhenAgentsCanRun([
     systemRoutinesInstallStep(),
     eventsCollectStep(),
     routinesDueStep(),
     routinesTriggeredStep(),
     eventsPruneStep(),
-  ],
-  liveJobs: () =>
-    createDrizzleThreadStore(getDb()).liveRunJobIds(new Date(Date.now() - RUN_HEARTBEAT_MS)),
+  ]),
+  liveJobs: async () =>
+    agentsCanRun()
+      ? createDrizzleThreadStore(getDb()).liveRunJobIds(new Date(Date.now() - RUN_HEARTBEAT_MS))
+      : [],
 };

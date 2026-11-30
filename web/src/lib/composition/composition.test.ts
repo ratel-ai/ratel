@@ -260,6 +260,7 @@ describe("registry root", () => {
 
   it("the core modules landed so far register their jobs and steps in layer order", () => {
     assert.deepEqual(Object.keys(jobHandlers()).sort(), [
+      "agent_run",
       "assign_topics",
       "build_trace_turns",
       "categorize_queries",
@@ -296,6 +297,10 @@ describe("registry root", () => {
         "before:query_categorizations_enqueue",
         "before:intent_graph_fold_enqueue",
         "before:intent_engine_enqueue",
+        "before:agent_system_routines_install",
+        "before:agent_events_collect",
+        "before:agent_routines_due",
+        "before:agent_routines_triggered",
         "before:task_scores_enqueue",
         "before:sandbox_builds",
         "before:sandbox_runs",
@@ -317,6 +322,7 @@ describe("registry root", () => {
         "after:trace_summary_prune:retention",
         "after:quality_snapshot_refresh",
         "after:match_quality_sweep",
+        "after:agent_events_prune",
         "after:what_if_prune",
         "after:scorers_sweep",
         "after:alert_events_prune",

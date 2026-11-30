@@ -302,7 +302,12 @@ export function overviewWriteOperations(
           .describe(
             "move needs a widget, x and y. resize needs a widget, w and h. add and remove need a widget. reset restores the default layout and needs no other parameter.",
           ),
-        widget: z.enum(OVERVIEW_WIDGETS).optional().describe("The widget to change."),
+        // The JSON schema lists the widgets offered to this caller (Needs you only with `agents`).
+        widget: z
+          .enum(OVERVIEW_WIDGETS)
+          .optional()
+          .meta({ enum: deps.widgets.map(({ id }) => id) })
+          .describe("The widget to change."),
         dashboardId: DASHBOARD_ID.optional().describe(
           "With widgetId, in place of widget: a dashboard widget. The Overview shows it as its dashboard has it now. add puts it at the bottom. list_dashboards gives the IDs.",
         ),
