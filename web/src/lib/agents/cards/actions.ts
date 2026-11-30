@@ -274,11 +274,12 @@ async function cardView(
 ): Promise<CardResult> {
   const card = await deps.store.getCard(subject.projectId, cardId);
   if (!card) return MISSING;
-  const [states, links] = await Promise.all([
+  const [states, links, origins] = await Promise.all([
     deps.store.userStates(subject.actor, [cardId]),
     deps.store.listLinks([cardId]),
+    deps.store.origins([cardId]),
   ]);
-  return { ok: true, card: view(card, states.get(cardId), links) };
+  return { ok: true, card: view(card, states.get(cardId), links, origins.get(cardId)) };
 }
 
 function refusal(result: Exclude<ResolveResult, { ok: true }>): { ok: false; error: string } {

@@ -22,6 +22,7 @@ import {
   type UserCardState,
   type UserCardStatus,
 } from "./domain";
+import { type CardOrigin, pickOrigin } from "./origin";
 import type { Card, CardAction, CardEvidence, CardLinkRow, CardVisual } from "./types";
 
 /**
@@ -95,6 +96,8 @@ export interface CardStore {
     options: { statuses?: readonly CardStatus[]; limit: number },
   ): Promise<Card[]>;
   listLinks(cardIds: readonly string[]): Promise<CardLinkRow[]>;
+  /** Where each card comes from (`origin.ts`), by card id; a card with none is absent. */
+  origins(cardIds: readonly string[]): Promise<Map<string, CardOrigin>>;
 }
 
 type Db = ReturnType<typeof getDb>;
@@ -203,6 +206,55 @@ export function createDrizzleCardStore(db: Db): CardStore {
         .orderBy(desc(agentCards.updatedAt), desc(agentCards.id))
         .limit(limit);
       return rows.map(toCard);
+    },
+
+    async origins(cardIds) {
+      if (cardIds.length === 0) return new Map();
+      const ids = sql.join(
+        cardIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
+      const result = await db.execute(sql`
+        select c.id,
+          run.name as routine_name, run.trigger, run.run_key, run.created_at as routine_at,
+          msg.parts, msg.author_name, msg.created_at as message_at
+        from agent_cards c
+        left join lateral (
+          select r.name, rr.trigger, rr.run_key, rr.created_at
+          from agent_routine_runs rr join agent_routines r on r.id = rr.routine_id
+          where rr.thread_id = c.thread_id and rr.created_at <= c.created_at
+          order by rr.created_at desc limit 1
+        ) run on true
+        left join lateral (
+          select m.parts, m.author_name, m.created_at
+          from agent_messages m
+          where m.thread_id = c.thread_id and m.author = 'human' and m.created_at <= c.created_at
+          order by m.created_at desc limit 1
+        ) msg on true
+        where c.id in (${ids})
+      `);
+      const origins = new Map<string, CardOrigin>();
+      for (const row of result.rows as Record<string, unknown>[]) {
+        const origin = pickOrigin(
+          row.routine_name
+            ? {
+                name: String(row.routine_name),
+                trigger: String(row.trigger),
+                runKey: (row.run_key as string | null) ?? null,
+                at: new Date(row.routine_at as string),
+              }
+            : null,
+          row.message_at
+            ? {
+                parts: row.parts,
+                by: (row.author_name as string | null) ?? null,
+                at: new Date(row.message_at as string),
+              }
+            : null,
+        );
+        if (origin) origins.set(String(row.id), origin);
+      }
+      return origins;
     },
 
     async listLinks(cardIds) {
