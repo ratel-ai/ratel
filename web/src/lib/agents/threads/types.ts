@@ -45,11 +45,18 @@ export type AgentMessage = {
   threadId: string;
   author: MessageAuthor;
   authorId: string | null;
+  authorName: string | null;
   parts: MessagePart[];
   runJobId: string | null;
   handledAt: Date | null;
   createdAt: Date;
 };
+
+/** A thread in a list: open while a run works on it. */
+export type ThreadSummary = Pick<
+  AgentThread,
+  "id" | "title" | "status" | "lastError" | "createdBy" | "createdAt" | "lastMessageAt"
+> & { open: boolean };
 
 /** One model call, as a usage record stores it. */
 export type UsageRecord = {

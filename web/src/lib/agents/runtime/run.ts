@@ -301,16 +301,21 @@ class Run {
 }
 
 /**
- * The earlier turns of the thread, as the model reads them: the people's text and the agent's
- * answers. Tool calls of earlier turns are left out; the answers carry what they found.
+ * The earlier turns of the thread, as the model reads them: the people's text, the agent's answers,
+ * and one line per earlier tool call (its name and outcome, never its result), so the agent knows
+ * what it checked.
  */
 function historyMessages(messages: readonly AgentMessage[]): ModelMessage[] {
   return messages.flatMap((message): ModelMessage[] => {
+    if (message.parts.some((part) => part.type === "ack")) return [];
     const text = messageText(message);
-    if (!text || message.parts.some((part) => part.type === "ack")) return [];
-    if (message.author === "human") return [{ role: "user", content: text }];
-    if (message.author === "agent") return [{ role: "assistant", content: text }];
-    return [];
+    if (message.author === "human") return text ? [{ role: "user", content: text }] : [];
+    if (message.author !== "agent") return [];
+    const calls = message.parts.flatMap((part) =>
+      part.type === "tool" ? [`(Called ${part.name}: ${part.status}.)`] : [],
+    );
+    const content = [...calls, text].filter(Boolean).join("\n");
+    return content ? [{ role: "assistant", content }] : [];
   });
 }
 

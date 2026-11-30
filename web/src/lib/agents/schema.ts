@@ -70,6 +70,8 @@ export const agentMessages = pgTable(
     // "human" | "agent" | "system"
     author: text("author").notNull(),
     authorId: text("author_id"),
+    /** The author as the thread shows them, when they wrote it: a name, an email, or a key. */
+    authorName: text("author_name"),
     parts: jsonb("parts").notNull(),
     /** The `agent_run` job that wrote it, or that took it for a human message. */
     runJobId: uuid("run_job_id"),

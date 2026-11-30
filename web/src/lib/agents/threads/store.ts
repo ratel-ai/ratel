@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { agentMessages, agentThreads, agentUsage } from "@/lib/agents/schema";
 import { jobs } from "@/lib/jobs/schema";
 import type { getDb } from "@/lib/platform/db/client";
@@ -27,6 +27,8 @@ export type PostMessageInput = {
   /** Absent: a new thread, titled from the message. */
   threadId?: string;
   authorId: string;
+  /** The author as the thread shows them: a name, an email, or a key. */
+  authorName?: string | null;
   text: string;
 };
 
@@ -51,6 +53,8 @@ export type RunOutcome = { status: Exclude<ThreadStatus, "running">; error?: str
 export interface ThreadStore {
   postMessage(input: PostMessageInput): Promise<PostMessageResult>;
   getThread(threadId: string): Promise<AgentThread | null>;
+  /** The project's threads, the newest message first. */
+  listThreads(projectId: string, limit: number): Promise<AgentThread[]>;
   listMessages(threadId: string): Promise<AgentMessage[]>;
   /** Take the human messages that no run took yet, oldest first, for this run. */
   takeNewMessages(threadId: string, runJobId: string): Promise<AgentMessage[]>;
@@ -85,6 +89,17 @@ export function createDrizzleThreadStore(db: Db): ThreadStore {
         .leftJoin(jobs, eq(jobs.id, agentThreads.runJobId))
         .where(eq(agentThreads.id, threadId));
       return row ? withDeadRun(toThread(row.thread), row.jobStatus) : null;
+    },
+
+    async listThreads(projectId, limit) {
+      const rows = await db
+        .select({ thread: agentThreads, jobStatus: jobs.status })
+        .from(agentThreads)
+        .leftJoin(jobs, eq(jobs.id, agentThreads.runJobId))
+        .where(eq(agentThreads.projectId, projectId))
+        .orderBy(desc(agentThreads.lastMessageAt), desc(agentThreads.id))
+        .limit(limit);
+      return rows.map((row) => withDeadRun(toThread(row.thread), row.jobStatus));
     },
 
     async listMessages(threadId) {
@@ -208,6 +223,7 @@ async function postMessage(tx: Tx, input: PostMessageInput): Promise<PostMessage
       projectId: input.projectId,
       author: "human",
       authorId: input.authorId,
+      authorName: input.authorName ?? null,
       parts: [{ type: "text", text: input.text }],
       createdAt: now,
     })
@@ -321,6 +337,7 @@ function toMessage(row: typeof agentMessages.$inferSelect): AgentMessage {
     threadId: row.threadId,
     author: row.author as MessageAuthor,
     authorId: row.authorId,
+    authorName: row.authorName,
     parts: row.parts as MessagePart[],
     runJobId: row.runJobId,
     handledAt: row.handledAt,

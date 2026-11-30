@@ -24,6 +24,19 @@ const ISSUE_TONE_LABELS = { fix_now: "Fix now", watch: "Watch", early: "Too earl
 /** A scorer's switch, and an alert's state as the Alerts page says it. */
 export const SWITCH_TONES = { on: "success", off: "neutral" } as const;
 export const SWITCH_LABELS = { on: "On", off: "Off" };
+/** A project agent thread's state, as the Agent tab says it. */
+export const THREAD_TONES = {
+  running: "info",
+  idle: "neutral",
+  failed: "danger",
+  stopped: "warning",
+} as const;
+export const THREAD_LABELS = {
+  running: "Working",
+  idle: "Answered",
+  failed: "Failed",
+  stopped: "Stopped",
+};
 export const ALERT_TONES = {
   OK: "success",
   Alerting: "danger",
@@ -593,6 +606,34 @@ export const listBindings: ListBinding[] = [
         title: "No scorers yet",
         description:
           "Ask the agent to create one: a check of each trace, or a question to a judge.",
+      },
+    },
+  },
+  {
+    tool: "list_agent_threads",
+    config: {
+      rows: "threads",
+      rowKey: "id",
+      title: "title",
+      noun: { one: "thread", many: "threads" },
+      columns: [
+        {
+          key: "status",
+          label: "State",
+          format: "badge",
+          width: "8rem",
+          tones: THREAD_TONES,
+          labels: THREAD_LABELS,
+        },
+        { key: "title", label: "Thread" },
+        { key: "lastMessageAt", label: "Last message", format: "relative", width: "8rem" },
+      ],
+      search: ["title"],
+      filters: [{ key: "status", label: "State", kind: "values" }],
+      detail: { tool: "get_agent_thread", args: { threadId: "id" } },
+      empty: {
+        title: "No thread yet",
+        description: "Send the project agent a message: it answers with the project's data.",
       },
     },
   },
