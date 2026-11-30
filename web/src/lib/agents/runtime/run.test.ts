@@ -288,6 +288,58 @@ test("a run stops with a clear message before a call that may pass its budget", 
   assert.equal((await store.getThread(posted.threadId))?.status, "stopped");
 });
 
+test("a run reserves a call's worst case before it: a grown conversation never takes it past its budget", async () => {
+  // A model whose calls cost what they read (about four characters a token) and their whole
+  // output cap, as a real one may. Its first call reads a short question and fetches a long
+  // tool result; the second call reads that result, so it costs far more than the first.
+  const calls: number[] = [];
+  const model: AgentModel = {
+    async step(input) {
+      const inputTokens = Math.ceil(JSON.stringify([input.system, input.messages]).length / 4);
+      calls.push(inputTokens);
+      const usage = { inputTokens, outputTokens: input.maxOutputTokens, cachedTokens: 0 };
+      if (calls.length === 1) {
+        return {
+          text: "",
+          toolCalls: [],
+          responseMessages: [{ role: "assistant", content: "x".repeat(400_000) }],
+          finished: false,
+          usage,
+        };
+      }
+      return {
+        text: "done",
+        toolCalls: [],
+        responseMessages: [],
+        finished: true,
+        usage,
+      };
+    },
+    async decide(input) {
+      return {
+        decision: "queue",
+        usage: { inputTokens: 50, outputTokens: input.maxOutputTokens, cachedTokens: 0 },
+      };
+    },
+  };
+  // $1 per million tokens in, $5 per million out: the first call costs about $0.02, the second
+  // about $0.12. The dearest call so far ($0.02) would let the second start at a $0.10 budget.
+  const price = (_model: string, usage: { inputTokens: number; outputTokens: number }) =>
+    (usage.inputTokens * 1 + usage.outputTokens * 5) / 1_000_000;
+  const { store, deps, usage } = setup(model, { budgetUsd: 0.1, price });
+  const posted = await post(store, "which traces failed today?");
+  assert.ok(posted.runJobId);
+
+  const summary = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+
+  assert.equal(summary.status, "stopped");
+  assert.equal(calls.length, 1);
+  assert.equal(usage.length, 1);
+  assert.ok(summary.costUsd <= 0.1, `spent ${summary.costUsd}`);
+  const last = (await store.listMessages(posted.threadId)).at(-1);
+  assert.match(messageText(last ?? { parts: [] }), /budget of \$0\.10/);
+});
+
 test("a refusal before a model call stops the run with the gate's message", async () => {
   const { model } = scriptedModel([answer("never")]);
   const { store, deps, usage } = setup(model, {

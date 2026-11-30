@@ -55,6 +55,7 @@ test("one step over the AI SDK runs the tool the model asked for and reports its
     system: "system",
     messages: [{ role: "user", content: "which traces failed today?" }],
     tools,
+    maxOutputTokens: 4096,
   });
 
   assert.deepEqual(calls, [{ toolId: "list_traces", args: {} }]);
@@ -73,6 +74,8 @@ test("one step over the AI SDK runs the tool the model asked for and reports its
     ["assistant", "tool"],
   );
   assert.equal(mock.doGenerateCalls.length, 1, "one model call per step");
+  // The output cap reaches the provider: the run's worst-case reservation counts on it.
+  assert.equal(mock.doGenerateCalls[0]?.maxOutputTokens, 4096);
 });
 
 test("a text answer finishes the turn", async () => {
@@ -89,6 +92,7 @@ test("a text answer finishes the turn", async () => {
     system: "system",
     messages: [{ role: "user", content: "hi" }],
     tools: {},
+    maxOutputTokens: 4096,
   });
   assert.equal(step.finished, true);
   assert.equal(step.text, "One trace failed.");
@@ -104,7 +108,12 @@ test("decide reads steer or queue from the cheap model's answer", async () => {
         warnings: [],
       },
     });
-  const input = { model: "claude-haiku-5-5", work: "failed traces", message: "only checkout" };
+  const input = {
+    model: "claude-haiku-5-5",
+    work: "failed traces",
+    message: "only checkout",
+    maxOutputTokens: 16,
+  };
   assert.equal(
     (await aiSdkAgentModel(CONFIG, () => answer("steer")).decide(input)).decision,
     "steer",
