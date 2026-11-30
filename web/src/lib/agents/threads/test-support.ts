@@ -26,7 +26,10 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
   const stamp = () => new Date(now().getTime() + clock++);
 
   const waiting = (threadId: string) =>
-    messages.filter((m) => m.threadId === threadId && m.author === "human" && !m.handledAt);
+    messages.filter(
+      (m) =>
+        m.threadId === threadId && (m.author === "human" || m.author === "routine") && !m.handledAt,
+    );
 
   const store: ThreadStore = {
     async postMessage(input: PostMessageInput) {

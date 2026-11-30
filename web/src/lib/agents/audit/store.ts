@@ -6,8 +6,12 @@ import type { getDb } from "@/lib/platform/db/client";
 /**
  * The agents' audit log (spec section 11): one entry for each state change an agent made, with the
  * acting agent, the person who approved it, the surface, the consent and the state before and
- * after. An entry is written after the operation ran, success or failure.
+ * after. An entry is written after the operation ran, success or failure. A member's own change of
+ * an agent's routine (D24) is an entry too: its consent is `member`, its approver the member.
  */
+
+/** Where the consent came from: a surface, or `agent` for a command a member wrote in a thread. */
+export type AuditSurface = CardSurface | "agent";
 
 export type AuditEntryInput = {
   projectId: string;
@@ -15,8 +19,8 @@ export type AuditEntryInput = {
   agent: string;
   approverId: string;
   approverName: string | null;
-  surface: CardSurface;
-  consent: "proposal" | "command";
+  surface: AuditSurface;
+  consent: "proposal" | "command" | "member";
   cardId?: string;
   threadId?: string;
   messageId?: string;
@@ -73,7 +77,7 @@ function toEntry(row: Row): AuditEntry {
     agent: row.agent,
     approverId: row.approverId,
     approverName: row.approverName,
-    surface: row.surface as CardSurface,
+    surface: row.surface as AuditSurface,
     consent: row.consent as AuditEntry["consent"],
     ...(row.cardId ? { cardId: row.cardId } : {}),
     ...(row.threadId ? { threadId: row.threadId } : {}),

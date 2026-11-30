@@ -8,12 +8,13 @@ import { assembleOperations } from "@/lib/mcp/operations";
 import { defaultOverviewDeps } from "@/lib/mcp/operations/overview";
 import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
 import { offeredWidgetsFor } from "@/lib/views/overview-layout/domain/layout";
-import { agentsEnabled } from "./gate";
+import { agentsEnabled, agentsOrganizationIds } from "./gate";
 
 /** The `agents` flag off: no Agent tab, no agent operation (ADR-0014). */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
-const AGENT_OPERATIONS = [
+/** The thread and card tools: the agent's own toolset never holds them. */
+const THREAD_AND_CARD_OPERATIONS = [
   "send_agent_message",
   "list_agent_threads",
   "get_agent_thread",
@@ -23,6 +24,17 @@ const AGENT_OPERATIONS = [
   "resolve_agent_card",
   "change_agent_card_settings",
 ];
+/** The routine tools: the agent's own toolset holds them, to read routines and propose one. */
+const ROUTINE_OPERATIONS = [
+  "list_agent_routines",
+  "create_agent_routine",
+  "change_agent_routine",
+  "enable_agent_routine",
+  "disable_agent_routine",
+  "run_agent_routine",
+  "list_agent_routine_runs",
+];
+const AGENT_OPERATIONS = [...THREAD_AND_CARD_OPERATIONS, ...ROUTINE_OPERATIONS];
 const apiKey: McpAuthContext = {
   kind: "api-key",
   projectId: PROJECT,
@@ -68,12 +80,34 @@ test("a caller with the flag off gets no agent operation, and the project agent 
   );
 });
 
-test("the agent's own toolset never holds the agent operations", async () => {
+test("the agent's own toolset never holds the thread and card operations", async () => {
   const toolset = await buildAgentToolset(
     { auth: { kind: "project-agent", projectId: PROJECT, organization: null } },
     { evalsEnabled: async () => false },
   );
-  for (const id of AGENT_OPERATIONS) assert.equal(toolset.registry.has(id), false, id);
+  for (const id of THREAD_AND_CARD_OPERATIONS) assert.equal(toolset.registry.has(id), false, id);
+  for (const id of ROUTINE_OPERATIONS) assert.equal(toolset.registry.has(id), true, id);
+});
+
+test("off, the routines drain step enqueues nothing", async () => {
+  const { routinesDueStep } = await import("./routines/due");
+  let asked: string[] = [];
+  const step = routinesDueStep({
+    store: () => ({
+      enqueueDue: async (_now, allowed) => {
+        asked = await allowed(["org-1"]);
+        return [];
+      },
+    }),
+    allowed: (ids) =>
+      agentsOrganizationIds(
+        ids.map((id) => ({ id })),
+        { config: resolveConfig(), port: undefined },
+      ),
+    now: () => new Date(),
+  });
+  assert.deepEqual(await step.run(), { agentRoutineRunsEnqueued: 0 });
+  assert.deepEqual(asked, []);
 });
 
 test("off, the Overview offers no Needs you widget and reads no card; on, it offers it", async () => {

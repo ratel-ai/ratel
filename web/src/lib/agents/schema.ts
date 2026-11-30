@@ -57,7 +57,8 @@ export const agentThreads = pgTable(
 );
 
 /**
- * One message of a thread. `author` is `human` (with `authorId`), `agent` or `system`. `parts` are
+ * One message of a thread. `author` is `human` (with `authorId`), `agent`, `system` or `routine`
+ * (the first message of a routine's run). `parts` are
  * the message's content: text, compact tool calls and acknowledgements (`threads/types.ts`).
  * `handledAt` is set when a run takes a human message, so each one is answered once.
  */
@@ -250,9 +251,9 @@ export const agentAuditEntries = pgTable(
     agent: text("agent").notNull(),
     approverId: text("approver_id").notNull(),
     approverName: text("approver_name"),
-    // "ui" | "slack" | "mcp"
+    // "ui" | "slack" | "mcp" | "agent" (a command a member wrote in a thread)
     surface: text("surface").notNull(),
-    // "proposal" | "command"
+    // "proposal" | "command" | "member" (a member's own change of a routine)
     consent: text("consent").notNull(),
     cardId: uuid("card_id").references(() => agentCards.id, { onDelete: "set null" }),
     threadId: uuid("thread_id").references(() => agentThreads.id, { onDelete: "set null" }),
@@ -271,5 +272,92 @@ export const agentAuditEntries = pgTable(
   (t) => [
     index("agent_audit_entries_project_created_idx").on(t.projectId, t.createdAt),
     index("agent_audit_entries_card_idx").on(t.cardId),
+  ],
+);
+
+/**
+ * One routine of an agent (spec 6.1): work that runs on a schedule (`periodic`, a cron in a time
+ * zone), on events (`triggered`) or only when a member runs it (`manual`). A run is an `agent_run`
+ * job in a new thread, with the routine's instructions, its tool classes and its budget.
+ * `origin` is `system` (installed on each project), `agent` (an accepted proposal) or `user` (a
+ * member wrote it on the console, in a thread or through MCP). `scope` is `project` (the Project
+ * Agent's, shared by the team) or `user` (one member's own, `userId`). `nextRunAt` is the next
+ * due slot of a `periodic` routine; the drain step enqueues it when it is due.
+ */
+export const agentRoutines = pgTable(
+  "agent_routines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    // "project" | "user"
+    scope: text("scope").notNull().default("project"),
+    /** The member whose routine it is, for a `user` routine. */
+    userId: text("user_id"),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    instructions: text("instructions").notNull(),
+    // "periodic" | "triggered" | "manual"
+    kind: text("kind").notNull(),
+    /** A five-field cron, for a `periodic` routine. */
+    schedule: text("schedule"),
+    /** The IANA time zone of the schedule. */
+    timeZone: text("time_zone").notNull().default("UTC"),
+    /** The tool classes a run may use: `read`, `propose`. */
+    toolClasses: jsonb("tool_classes").notNull().default(sql`'["read","propose"]'::jsonb`),
+    /** Where the run's output goes: `needs_you`, later Slack. */
+    outputChannels: jsonb("output_channels").notNull().default(sql`'["needs_you"]'::jsonb`),
+    // "system" | "agent" | "user"
+    origin: text("origin").notNull(),
+    /** Who owns it: the member who wrote it or accepted it; null for a system routine. */
+    ownerId: text("owner_id"),
+    ownerName: text("owner_name"),
+    enabled: boolean("enabled").notNull().default(true),
+    budgetUsd: doublePrecision("budget_usd").notNull(),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("agent_routines_project_idx").on(t.projectId),
+    index("agent_routines_due_idx")
+      .on(t.nextRunAt)
+      .where(sql`${t.enabled} and ${t.kind} = 'periodic'`),
+  ],
+);
+
+/**
+ * One run of a routine (spec 6.5): what started it (`schedule`, `manual`, `event`), the due slot
+ * of a scheduled run (one run per routine and slot: the unique index), its `agent_run` job and
+ * thread. How it went is read from them: the status, steps and error from the job and its
+ * result, the cost from the usage records, the cards and the trace from the thread.
+ */
+export const agentRoutineRuns = pgTable(
+  "agent_routine_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    routineId: uuid("routine_id")
+      .notNull()
+      .references(() => agentRoutines.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    // "schedule" | "manual" | "event"
+    trigger: text("trigger").notNull(),
+    /** The due slot of a scheduled run; null for a manual run. */
+    slot: timestamp("slot", { withTimezone: true }),
+    /** The member who ran it by hand. */
+    requestedBy: text("requested_by"),
+    jobId: uuid("job_id").notNull(),
+    threadId: uuid("thread_id").references(() => agentThreads.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("agent_routine_runs_routine_created_idx").on(t.routineId, t.createdAt),
+    uniqueIndex("agent_routine_runs_routine_slot").on(t.routineId, t.slot),
+    uniqueIndex("agent_routine_runs_job").on(t.jobId),
   ],
 );

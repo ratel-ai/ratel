@@ -4,7 +4,8 @@
 
 export type ThreadStatus = "idle" | "running" | "failed" | "stopped";
 
-export type MessageAuthor = "human" | "agent" | "system";
+/** `routine`: the first message of a routine's run, with its instructions. */
+export type MessageAuthor = "human" | "agent" | "system" | "routine";
 
 /** A tool call in compact form: what ran, with which args (secrets redacted), and how it went. */
 export type ToolCallPart = {

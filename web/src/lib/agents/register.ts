@@ -1,3 +1,4 @@
+import { routinesDueStep } from "@/lib/agents/routines/due";
 import { agentRunJob } from "@/lib/agents/runtime/job";
 import {
   AGENT_RUN_JOB,
@@ -14,7 +15,8 @@ export const RUN_HEARTBEAT_MS = 3 * 60_000;
 
 /**
  * The agents' registration (ADR-0014): the `agent_run` job, in its project's log context and as
- * one agent run (`invoke_agent agent_run`), and the running threads' heartbeats for the reaper.
+ * one agent run (`invoke_agent agent_run`), the running threads' heartbeats for the reaper, and
+ * the drain step that starts the routines that are due (only with the `agents` flag on).
  */
 export const agentsRegistration: Registration = {
   jobs: {
@@ -22,6 +24,7 @@ export const agentsRegistration: Registration = {
       agentRunJob(job),
     ),
   },
+  drainSteps: [routinesDueStep()],
   liveJobs: () =>
     createDrizzleThreadStore(getDb()).liveRunJobIds(new Date(Date.now() - RUN_HEARTBEAT_MS)),
 };

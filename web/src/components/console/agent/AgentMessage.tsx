@@ -12,7 +12,9 @@ export function AgentMessageView({ message, viewerId }: { message: MessageDto; v
       : (message.authorName ?? "A member")
     : message.author === "agent"
       ? "Agent"
-      : "System";
+      : message.author === "routine"
+        ? `Routine: ${message.authorName ?? "a routine"}`
+        : "System";
   const ack = message.parts.some((part) => part.type === "ack");
   return (
     <li className={cn("flex flex-col gap-1", human && "items-end")}>
@@ -31,6 +33,7 @@ export function AgentMessageView({ message, viewerId }: { message: MessageDto; v
           "flex max-w-full flex-col gap-2",
           human && "rounded-lg bg-selected px-3 py-2",
           message.author === "system" && "text-warning",
+          message.author === "routine" && "rounded-lg border border-border px-3 py-2 text-fg-muted",
           ack && "text-fg-subtle italic",
         )}
       >

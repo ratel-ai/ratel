@@ -1,0 +1,376 @@
+import { randomUUID } from "node:crypto";
+import { and, desc, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+import {
+  agentCards,
+  agentMessages,
+  agentRoutineRuns,
+  agentRoutines,
+  agentThreads,
+  agentUsage,
+} from "@/lib/agents/schema";
+import { AGENT_RUN_JOB, type AgentRunPayload, threadTitle } from "@/lib/agents/threads/store";
+import { jobs } from "@/lib/jobs/schema";
+import type { getDb } from "@/lib/platform/db/client";
+import { nextSlot } from "./schedule";
+import {
+  type Routine,
+  type RoutineFields,
+  type RoutineOrigin,
+  type RoutineRun,
+  type RoutineRunTrigger,
+  runStatus,
+} from "./types";
+
+/**
+ * Where routines and their runs live (spec 6.1, 6.5). A run is an `agent_run` job in a new thread
+ * whose first message is the routine's: the run reads the routine's instructions there. A
+ * scheduled run has its due slot, and the unique index on (routine, slot) makes a slot run once,
+ * however many drains see it due.
+ */
+
+export type NewRoutine = RoutineFields & {
+  projectId: string;
+  organizationId: string;
+  origin: RoutineOrigin;
+  ownerId: string | null;
+  ownerName: string | null;
+  userId: string | null;
+  budgetUsd: number;
+};
+
+export type RoutineChange = Partial<
+  Omit<NewRoutine, "projectId" | "organizationId" | "origin" | "ownerId" | "ownerName">
+> & { enabled?: boolean };
+
+export type StartRunInput = {
+  trigger: RoutineRunTrigger;
+  /** The due slot of a scheduled run. */
+  slot?: Date;
+  requestedBy?: string | null;
+};
+
+export type StartedRun = { runId: string; jobId: string; threadId: string };
+
+export interface RoutineStore {
+  create(input: NewRoutine, now: Date): Promise<Routine>;
+  get(routineId: string): Promise<Routine | null>;
+  /** The project's routines and the viewer's own, the newest first. */
+  list(projectId: string, viewerId: string): Promise<Routine[]>;
+  update(routineId: string, change: RoutineChange, now: Date): Promise<Routine | null>;
+  /** Start a run now. Null when the slot already has its run. */
+  startRun(routine: Routine, input: StartRunInput, now: Date): Promise<StartedRun | null>;
+  /**
+   * Start one run of each enabled `periodic` routine that is due, in the organizations that
+   * `allowed` keeps, and move each one's `nextRunAt` past now.
+   */
+  enqueueDue(
+    now: Date,
+    allowed: (organizationIds: string[]) => Promise<string[]>,
+    limit?: number,
+  ): Promise<StartedRun[]>;
+  /** The routine's runs, the newest first, with how each one went. */
+  listRuns(routineId: string, limit: number): Promise<RoutineRun[]>;
+  /** The run that a job is, for the `agent_run` job of a routine. */
+  getRunByJob(jobId: string): Promise<{ routine: Routine; runId: string } | null>;
+}
+
+type Db = ReturnType<typeof getDb>;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type Row = typeof agentRoutines.$inferSelect;
+
+const DUE_BATCH = 100;
+
+export function createDrizzleRoutineStore(db: Db): RoutineStore {
+  return {
+    async create(input, now) {
+      const [row] = await db
+        .insert(agentRoutines)
+        .values({
+          ...input,
+          nextRunAt: firstSlot(input, now),
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+      return toRoutine(row);
+    },
+
+    async get(routineId) {
+      const [row] = await db.select().from(agentRoutines).where(eq(agentRoutines.id, routineId));
+      return row ? toRoutine(row) : null;
+    },
+
+    async list(projectId, viewerId) {
+      const rows = await db
+        .select()
+        .from(agentRoutines)
+        .where(
+          and(
+            eq(agentRoutines.projectId, projectId),
+            or(eq(agentRoutines.scope, "project"), eq(agentRoutines.userId, viewerId)),
+          ),
+        )
+        .orderBy(desc(agentRoutines.createdAt), desc(agentRoutines.id));
+      return rows.map(toRoutine);
+    },
+
+    update: (routineId, change, now) =>
+      db.transaction(async (tx) => {
+        const [current] = await tx
+          .select()
+          .from(agentRoutines)
+          .where(eq(agentRoutines.id, routineId))
+          .for("update");
+        if (!current) return null;
+        const merged = { ...toRoutine(current), ...change };
+        const scheduleMoved =
+          change.kind !== undefined ||
+          change.schedule !== undefined ||
+          change.timeZone !== undefined ||
+          (change.enabled !== undefined && change.enabled !== current.enabled);
+        const [row] = await tx
+          .update(agentRoutines)
+          .set({
+            ...change,
+            ...(scheduleMoved ? { nextRunAt: firstSlot(merged, now) } : {}),
+            updatedAt: now,
+          })
+          .where(eq(agentRoutines.id, routineId))
+          .returning();
+        return toRoutine(row);
+      }),
+
+    startRun: (routine, input, now) => db.transaction((tx) => startRun(tx, routine, input, now)),
+
+    async enqueueDue(now, allowed, limit = DUE_BATCH) {
+      const due = await db
+        .select({ organizationId: agentRoutines.organizationId })
+        .from(agentRoutines)
+        .where(dueAt(now))
+        .groupBy(agentRoutines.organizationId);
+      if (due.length === 0) return [];
+      const organizations = await allowed(due.map((row) => row.organizationId));
+      if (organizations.length === 0) return [];
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .select()
+          .from(agentRoutines)
+          .where(and(dueAt(now), inArray(agentRoutines.organizationId, organizations)))
+          .orderBy(agentRoutines.nextRunAt)
+          .limit(limit)
+          .for("update", { skipLocked: true });
+        const started: StartedRun[] = [];
+        for (const row of rows) {
+          const routine = toRoutine(row);
+          const run = await startRun(
+            tx,
+            routine,
+            { trigger: "schedule", slot: row.nextRunAt ?? now },
+            now,
+          );
+          if (run) started.push(run);
+          await tx
+            .update(agentRoutines)
+            .set({ nextRunAt: firstSlot(routine, now) })
+            .where(eq(agentRoutines.id, row.id));
+        }
+        return started;
+      });
+    },
+
+    async listRuns(routineId, limit) {
+      const cost = db
+        .select({ total: sql<number>`coalesce(sum(${agentUsage.costUsd}), 0)` })
+        .from(agentUsage)
+        .where(eq(agentUsage.runJobId, agentRoutineRuns.jobId));
+      const cards = db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(agentCards)
+        .where(eq(agentCards.runJobId, agentRoutineRuns.jobId));
+      const rows = await db
+        .select({
+          run: agentRoutineRuns,
+          jobStatus: jobs.status,
+          result: jobs.result,
+          error: jobs.error,
+          startedAt: jobs.startedAt,
+          finishedAt: jobs.finishedAt,
+          threadError: agentThreads.lastError,
+          traceId: agentThreads.traceId,
+          costUsd: sql<number>`(${cost})`,
+          cards: sql<number>`(${cards})`,
+        })
+        .from(agentRoutineRuns)
+        .leftJoin(jobs, eq(jobs.id, agentRoutineRuns.jobId))
+        .leftJoin(agentThreads, eq(agentThreads.id, agentRoutineRuns.threadId))
+        .where(eq(agentRoutineRuns.routineId, routineId))
+        .orderBy(desc(agentRoutineRuns.createdAt), desc(agentRoutineRuns.id))
+        .limit(limit);
+      return rows.map((row) => {
+        const summary = (row.result ?? {}) as { steps?: number; modelCalls?: number };
+        const status = runStatus(row.jobStatus ?? "error", row.result);
+        return {
+          id: row.run.id,
+          routineId: row.run.routineId,
+          trigger: row.run.trigger as RoutineRunTrigger,
+          slot: row.run.slot,
+          requestedBy: row.run.requestedBy,
+          jobId: row.run.jobId,
+          threadId: row.run.threadId,
+          status,
+          steps: summary.steps ?? 0,
+          modelCalls: summary.modelCalls ?? 0,
+          error:
+            status === "failed" || status === "stopped"
+              ? (row.threadError ?? row.error ?? null)
+              : null,
+          costUsd: Number(row.costUsd ?? 0),
+          cards: Number(row.cards ?? 0),
+          traceId: row.traceId,
+          createdAt: row.run.createdAt,
+          startedAt: row.startedAt,
+          endedAt: row.finishedAt,
+        };
+      });
+    },
+
+    async getRunByJob(jobId) {
+      const [row] = await db
+        .select({ routine: agentRoutines, runId: agentRoutineRuns.id })
+        .from(agentRoutineRuns)
+        .innerJoin(agentRoutines, eq(agentRoutines.id, agentRoutineRuns.routineId))
+        .where(eq(agentRoutineRuns.jobId, jobId));
+      return row ? { routine: toRoutine(row.routine), runId: row.runId } : null;
+    },
+  };
+}
+
+/**
+ * The run's row, then its thread, its first message (the routine's) and its `agent_run` job. The
+ * run row goes first: a slot that already has its run inserts nothing, and nothing else is written.
+ */
+async function startRun(
+  tx: Tx,
+  routine: Routine,
+  input: StartRunInput,
+  now: Date,
+): Promise<StartedRun | null> {
+  const jobId = randomUUID();
+  const threadId = randomUUID();
+  const [run] = await tx
+    .insert(agentRoutineRuns)
+    .values({
+      routineId: routine.id,
+      projectId: routine.projectId,
+      trigger: input.trigger,
+      slot: input.slot ?? null,
+      requestedBy: input.requestedBy ?? null,
+      jobId,
+      createdAt: now,
+    })
+    .onConflictDoNothing()
+    .returning({ id: agentRoutineRuns.id });
+  if (!run) return null;
+
+  await tx.insert(agentThreads).values({
+    id: threadId,
+    projectId: routine.projectId,
+    organizationId: routine.organizationId,
+    title: threadTitle(`Routine: ${routine.name}`),
+    status: "running",
+    runJobId: jobId,
+    heartbeatAt: now,
+    createdBy: null,
+    createdAt: now,
+    lastMessageAt: now,
+  });
+  await tx.insert(agentMessages).values({
+    threadId,
+    projectId: routine.projectId,
+    author: "routine",
+    authorName: routine.name,
+    parts: [{ type: "text", text: routineMessage(routine, input) }],
+    createdAt: now,
+  });
+  await tx.insert(jobs).values({
+    id: jobId,
+    projectId: routine.projectId,
+    kind: AGENT_RUN_JOB,
+    status: "queued",
+    payload: { threadId, routineRunId: run.id } satisfies AgentRunPayload,
+    createdAt: now,
+  });
+  await tx.update(agentRoutineRuns).set({ threadId }).where(eq(agentRoutineRuns.id, run.id));
+  await tx.update(agentRoutines).set({ lastRunAt: now }).where(eq(agentRoutines.id, routine.id));
+  return { runId: run.id, jobId, threadId };
+}
+
+/** The first message of a run: the routine's instructions, as the agent reads them. */
+export function routineMessage(routine: Routine, input: StartRunInput): string {
+  const when =
+    input.trigger === "schedule" && input.slot
+      ? `its schedule (${routine.schedule}, ${routine.timeZone}) for ${input.slot.toISOString()}`
+      : input.trigger === "manual"
+        ? "a member, by hand"
+        : "an event";
+  const output = routine.toolClasses.includes("propose")
+    ? "Report what the team must see or change as cards. When all is well, say so in one line and make no card."
+    : "Answer in this thread. You cannot make cards in this run.";
+  return [
+    `Run of the routine "${routine.name}", started by ${when}.`,
+    routine.description ? `Purpose: ${routine.description}` : "",
+    "",
+    "Instructions:",
+    routine.instructions,
+    "",
+    output,
+  ]
+    .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
+    .join("\n");
+}
+
+/** Enabled `periodic` routines whose slot is due. */
+function dueAt(now: Date) {
+  return and(
+    eq(agentRoutines.enabled, true),
+    eq(agentRoutines.kind, "periodic"),
+    isNotNull(agentRoutines.nextRunAt),
+    lte(agentRoutines.nextRunAt, now),
+  );
+}
+
+/** The next slot after now of an enabled `periodic` routine; null for any other. */
+function firstSlot(
+  routine: Pick<Routine, "kind" | "schedule" | "timeZone"> & { enabled?: boolean },
+  now: Date,
+): Date | null {
+  if (routine.kind !== "periodic" || !routine.schedule || routine.enabled === false) return null;
+  return nextSlot(routine.schedule, routine.timeZone, now);
+}
+
+function toRoutine(row: Row): Routine {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    organizationId: row.organizationId,
+    scope: row.scope as Routine["scope"],
+    userId: row.userId,
+    name: row.name,
+    description: row.description,
+    instructions: row.instructions,
+    kind: row.kind as Routine["kind"],
+    schedule: row.schedule,
+    timeZone: row.timeZone,
+    toolClasses: row.toolClasses as Routine["toolClasses"],
+    outputChannels: row.outputChannels as Routine["outputChannels"],
+    origin: row.origin as Routine["origin"],
+    ownerId: row.ownerId,
+    ownerName: row.ownerName,
+    enabled: row.enabled,
+    budgetUsd: row.budgetUsd,
+    nextRunAt: row.nextRunAt,
+    lastRunAt: row.lastRunAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
