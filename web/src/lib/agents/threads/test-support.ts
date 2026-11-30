@@ -1,0 +1,175 @@
+import { randomUUID } from "node:crypto";
+import {
+  type AppendMessageInput,
+  type PostMessageInput,
+  type RunOutcome,
+  ThreadNotFoundError,
+  type ThreadStore,
+  threadTitle,
+} from "./store";
+import type { AgentMessage, AgentThread, UsageRecord } from "./types";
+
+/**
+ * A `ThreadStore` in memory, with the Postgres store's rules: a message starts a run only when no
+ * run works on the thread, and an `idle` end is refused while a message waits. `jobs` holds the
+ * runs it started; a test ends one with `endJob`.
+ */
+export function createMemoryThreadStore(now: () => Date = () => new Date()) {
+  const threads = new Map<string, AgentThread & { heartbeatAt: Date | null }>();
+  const messages: AgentMessage[] = [];
+  const usage: UsageRecord[] = [];
+  const jobs = new Map<
+    string,
+    { threadId: string; status: "queued" | "running" | "done" | "error" }
+  >();
+  let clock = 0;
+  const stamp = () => new Date(now().getTime() + clock++);
+
+  const waiting = (threadId: string) =>
+    messages.filter((m) => m.threadId === threadId && m.author === "human" && !m.handledAt);
+
+  const store: ThreadStore = {
+    async postMessage(input: PostMessageInput) {
+      const at = stamp();
+      let thread = input.threadId ? threads.get(input.threadId) : undefined;
+      if (input.threadId && (!thread || thread.projectId !== input.projectId)) {
+        throw new ThreadNotFoundError();
+      }
+      if (!thread) {
+        thread = {
+          id: randomUUID(),
+          projectId: input.projectId,
+          organizationId: input.organizationId,
+          agent: "project",
+          title: threadTitle(input.text),
+          status: "idle",
+          runJobId: null,
+          lastError: null,
+          traceId: null,
+          createdBy: input.authorId,
+          createdAt: at,
+          lastMessageAt: at,
+          heartbeatAt: null,
+        };
+        threads.set(thread.id, thread);
+      }
+      const message: AgentMessage = {
+        id: randomUUID(),
+        threadId: thread.id,
+        author: "human",
+        authorId: input.authorId,
+        parts: [{ type: "text", text: input.text }],
+        runJobId: null,
+        handledAt: null,
+        createdAt: at,
+      };
+      messages.push(message);
+      thread.lastMessageAt = at;
+      const job = thread.runJobId ? jobs.get(thread.runJobId) : undefined;
+      const works =
+        thread.status === "running" && (job?.status === "queued" || job?.status === "running");
+      let runJobId: string | null = null;
+      if (!works) {
+        runJobId = randomUUID();
+        jobs.set(runJobId, { threadId: thread.id, status: "queued" });
+        Object.assign(thread, { status: "running", runJobId, lastError: null, heartbeatAt: at });
+      }
+      return { threadId: thread.id, messageId: message.id, runJobId };
+    },
+
+    async getThread(threadId) {
+      const thread = threads.get(threadId);
+      if (!thread) return null;
+      const { heartbeatAt: _heartbeat, ...rest } = thread;
+      const job = thread.runJobId ? jobs.get(thread.runJobId) : undefined;
+      if (thread.status === "running" && job && (job.status === "done" || job.status === "error")) {
+        return {
+          ...rest,
+          status: "failed",
+          lastError:
+            rest.lastError ?? "The run stopped before it finished. Send a message to try again.",
+        };
+      }
+      return { ...rest };
+    },
+
+    async listMessages(threadId) {
+      return messages.filter((m) => m.threadId === threadId).map((m) => ({ ...m }));
+    },
+
+    async takeNewMessages(threadId, runJobId) {
+      const taken = waiting(threadId);
+      const at = stamp();
+      for (const m of taken) Object.assign(m, { handledAt: at, runJobId });
+      return taken.map((m) => ({ ...m }));
+    },
+
+    async appendMessage(input: AppendMessageInput) {
+      const at = stamp();
+      const message: AgentMessage = {
+        id: randomUUID(),
+        threadId: input.threadId,
+        author: input.author,
+        authorId: input.authorId ?? null,
+        parts: input.parts,
+        runJobId: input.runJobId,
+        handledAt: null,
+        createdAt: at,
+      };
+      messages.push(message);
+      const thread = threads.get(input.threadId);
+      if (thread) thread.lastMessageAt = at;
+      return { ...message };
+    },
+
+    async heartbeat(threadId) {
+      const thread = threads.get(threadId);
+      if (thread) thread.heartbeatAt = stamp();
+    },
+
+    async setTraceId(threadId, traceId) {
+      const thread = threads.get(threadId);
+      if (thread) thread.traceId = traceId;
+    },
+
+    async finishRun(threadId, runJobId, outcome: RunOutcome) {
+      const thread = threads.get(threadId);
+      if (!thread || thread.runJobId !== runJobId) return true;
+      if (outcome.status === "idle" && waiting(threadId).length > 0) return false;
+      Object.assign(thread, {
+        status: outcome.status,
+        lastError: outcome.error ?? null,
+        heartbeatAt: null,
+      });
+      return true;
+    },
+
+    async recordUsage(record) {
+      usage.push(record);
+    },
+
+    async liveRunJobIds(since) {
+      return [...threads.values()].flatMap((t) =>
+        t.status === "running" && t.runJobId && t.heartbeatAt && t.heartbeatAt >= since
+          ? [t.runJobId]
+          : [],
+      );
+    },
+  };
+
+  return {
+    store,
+    usage,
+    messages,
+    jobs,
+    /** The job runner's half: a job that ran to its end, or died. */
+    endJob(runJobId: string, status: "done" | "error") {
+      const job = jobs.get(runJobId);
+      if (job) job.status = status;
+    },
+    startJob(runJobId: string) {
+      const job = jobs.get(runJobId);
+      if (job) job.status = "running";
+    },
+  };
+}

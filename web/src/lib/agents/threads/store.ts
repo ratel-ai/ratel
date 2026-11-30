@@ -1,0 +1,333 @@
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { agentMessages, agentThreads, agentUsage } from "@/lib/agents/schema";
+import { jobs } from "@/lib/jobs/schema";
+import type { getDb } from "@/lib/platform/db/client";
+import type {
+  AgentMessage,
+  AgentThread,
+  MessageAuthor,
+  MessagePart,
+  ThreadStatus,
+  UsageRecord,
+} from "./types";
+
+/**
+ * Where threads, messages and usage records live (ADR-0014). A posted message and the end of a run
+ * both lock the thread row, so a message is either taken by the run in progress or starts a new
+ * run: a second message during a run never starts a second one, and none is left unanswered.
+ */
+
+export const AGENT_RUN_JOB = "agent_run";
+
+export type AgentRunPayload = { threadId: string };
+
+export type PostMessageInput = {
+  projectId: string;
+  organizationId: string;
+  /** Absent: a new thread, titled from the message. */
+  threadId?: string;
+  authorId: string;
+  text: string;
+};
+
+export type PostMessageResult = {
+  threadId: string;
+  messageId: string;
+  /** The `agent_run` job this message started, or null when a run already works on the thread. */
+  runJobId: string | null;
+};
+
+export type AppendMessageInput = {
+  threadId: string;
+  projectId: string;
+  author: MessageAuthor;
+  authorId?: string | null;
+  parts: MessagePart[];
+  runJobId: string | null;
+};
+
+export type RunOutcome = { status: Exclude<ThreadStatus, "running">; error?: string };
+
+export interface ThreadStore {
+  postMessage(input: PostMessageInput): Promise<PostMessageResult>;
+  getThread(threadId: string): Promise<AgentThread | null>;
+  listMessages(threadId: string): Promise<AgentMessage[]>;
+  /** Take the human messages that no run took yet, oldest first, for this run. */
+  takeNewMessages(threadId: string, runJobId: string): Promise<AgentMessage[]>;
+  appendMessage(input: AppendMessageInput): Promise<AgentMessage>;
+  heartbeat(threadId: string): Promise<void>;
+  setTraceId(threadId: string, traceId: string): Promise<void>;
+  /**
+   * End the run. An `idle` end is refused (false) while a human message waits that no run took:
+   * the run then takes it and goes on. `failed` and `stopped` always end.
+   */
+  finishRun(threadId: string, runJobId: string, outcome: RunOutcome): Promise<boolean>;
+  recordUsage(record: UsageRecord): Promise<void>;
+  /** Running threads with a heartbeat since `since`: their jobs are alive. */
+  liveRunJobIds(since: Date): Promise<string[]>;
+}
+
+type Db = ReturnType<typeof getDb>;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+const TITLE_LENGTH = 80;
+/** Job states in which a run still works or will. */
+const PENDING_JOB = ["queued", "running"];
+
+export function createDrizzleThreadStore(db: Db): ThreadStore {
+  return {
+    postMessage: (input) => db.transaction((tx) => postMessage(tx, input)),
+
+    async getThread(threadId) {
+      const [row] = await db
+        .select({ thread: agentThreads, jobStatus: jobs.status })
+        .from(agentThreads)
+        .leftJoin(jobs, eq(jobs.id, agentThreads.runJobId))
+        .where(eq(agentThreads.id, threadId));
+      return row ? withDeadRun(toThread(row.thread), row.jobStatus) : null;
+    },
+
+    async listMessages(threadId) {
+      const rows = await db
+        .select()
+        .from(agentMessages)
+        .where(eq(agentMessages.threadId, threadId))
+        .orderBy(asc(agentMessages.createdAt), asc(agentMessages.id));
+      return rows.map(toMessage);
+    },
+
+    async takeNewMessages(threadId, runJobId) {
+      const rows = await db
+        .update(agentMessages)
+        .set({ handledAt: new Date(), runJobId })
+        .where(
+          and(
+            eq(agentMessages.threadId, threadId),
+            eq(agentMessages.author, "human"),
+            isNull(agentMessages.handledAt),
+          ),
+        )
+        .returning();
+      return rows.map(toMessage).sort(byCreated);
+    },
+
+    async appendMessage(input) {
+      const now = new Date();
+      const [row] = await db
+        .insert(agentMessages)
+        .values({
+          threadId: input.threadId,
+          projectId: input.projectId,
+          author: input.author,
+          authorId: input.authorId ?? null,
+          parts: input.parts,
+          runJobId: input.runJobId,
+          createdAt: now,
+        })
+        .returning();
+      await db
+        .update(agentThreads)
+        .set({ lastMessageAt: now })
+        .where(eq(agentThreads.id, input.threadId));
+      return toMessage(row);
+    },
+
+    async heartbeat(threadId) {
+      await db
+        .update(agentThreads)
+        .set({ heartbeatAt: new Date() })
+        .where(eq(agentThreads.id, threadId));
+    },
+
+    async setTraceId(threadId, traceId) {
+      await db.update(agentThreads).set({ traceId }).where(eq(agentThreads.id, threadId));
+    },
+
+    finishRun: (threadId, runJobId, outcome) =>
+      db.transaction(async (tx) => {
+        const [thread] = await tx
+          .select()
+          .from(agentThreads)
+          .where(eq(agentThreads.id, threadId))
+          .for("update");
+        if (!thread || thread.runJobId !== runJobId) return true;
+        if (outcome.status === "idle") {
+          const [waiting] = await tx
+            .select({ id: agentMessages.id })
+            .from(agentMessages)
+            .where(
+              and(
+                eq(agentMessages.threadId, threadId),
+                eq(agentMessages.author, "human"),
+                isNull(agentMessages.handledAt),
+              ),
+            )
+            .limit(1);
+          if (waiting) return false;
+        }
+        await tx
+          .update(agentThreads)
+          .set({
+            status: outcome.status,
+            lastError: outcome.error ?? null,
+            heartbeatAt: null,
+          })
+          .where(eq(agentThreads.id, threadId));
+        return true;
+      }),
+
+    async recordUsage(record) {
+      await db.insert(agentUsage).values(record);
+    },
+
+    async liveRunJobIds(since) {
+      const rows = await db
+        .select({ runJobId: agentThreads.runJobId })
+        .from(agentThreads)
+        .where(
+          and(eq(agentThreads.status, "running"), sql`${agentThreads.heartbeatAt} >= ${since}`),
+        );
+      return rows.flatMap((row) => (row.runJobId ? [row.runJobId] : []));
+    },
+  };
+}
+
+/**
+ * Write the message and start a run unless one works on the thread. A thread whose run died (its
+ * job ended while the thread still says `running`) counts as failed, so the message restarts it.
+ */
+async function postMessage(tx: Tx, input: PostMessageInput): Promise<PostMessageResult> {
+  const now = new Date();
+  const thread = input.threadId
+    ? await lockThread(tx, input.threadId, input.projectId)
+    : await createThread(tx, input, now);
+  const [message] = await tx
+    .insert(agentMessages)
+    .values({
+      threadId: thread.id,
+      projectId: input.projectId,
+      author: "human",
+      authorId: input.authorId,
+      parts: [{ type: "text", text: input.text }],
+      createdAt: now,
+    })
+    .returning({ id: agentMessages.id });
+
+  let runJobId: string | null = null;
+  if (!(await runWorks(tx, thread))) {
+    const [job] = await tx
+      .insert(jobs)
+      .values({
+        projectId: input.projectId,
+        kind: AGENT_RUN_JOB,
+        status: "queued",
+        payload: { threadId: thread.id } satisfies AgentRunPayload,
+      })
+      .returning({ id: jobs.id });
+    runJobId = job.id;
+  }
+  await tx
+    .update(agentThreads)
+    .set({
+      lastMessageAt: now,
+      ...(runJobId ? { status: "running", runJobId, lastError: null, heartbeatAt: now } : {}),
+    })
+    .where(eq(agentThreads.id, thread.id));
+  return { threadId: thread.id, messageId: message.id, runJobId };
+}
+
+async function lockThread(tx: Tx, threadId: string, projectId: string) {
+  const [thread] = await tx
+    .select()
+    .from(agentThreads)
+    .where(and(eq(agentThreads.id, threadId), eq(agentThreads.projectId, projectId)))
+    .for("update");
+  if (!thread) throw new ThreadNotFoundError();
+  return thread;
+}
+
+async function createThread(tx: Tx, input: PostMessageInput, now: Date) {
+  const [thread] = await tx
+    .insert(agentThreads)
+    .values({
+      projectId: input.projectId,
+      organizationId: input.organizationId,
+      title: threadTitle(input.text),
+      createdBy: input.authorId,
+      createdAt: now,
+      lastMessageAt: now,
+    })
+    .returning();
+  return thread;
+}
+
+/** Whether the thread's run is queued or running. */
+async function runWorks(
+  tx: Tx,
+  thread: { status: string; runJobId: string | null },
+): Promise<boolean> {
+  if (thread.status !== "running" || !thread.runJobId) return false;
+  const [job] = await tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.id, thread.runJobId), inArray(jobs.status, PENDING_JOB)));
+  return job !== undefined;
+}
+
+export const DIED_RUN_ERROR = "The run stopped before it finished. Send a message to try again.";
+
+/** A thread that says `running` while its job is over: the run died (the reaper failed it). */
+export function withDeadRun(thread: AgentThread, jobStatus: string | null): AgentThread {
+  if (thread.status !== "running" || (jobStatus !== null && PENDING_JOB.includes(jobStatus))) {
+    return thread;
+  }
+  return { ...thread, status: "failed", lastError: thread.lastError ?? DIED_RUN_ERROR };
+}
+
+export class ThreadNotFoundError extends Error {
+  constructor() {
+    super("No thread found.");
+    this.name = "ThreadNotFoundError";
+  }
+}
+
+/** A thread's title: the first line of its first message, shortened. */
+export function threadTitle(text: string): string {
+  const line = text.trim().split("\n")[0]?.trim() ?? "";
+  if (!line) return "New thread";
+  return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line;
+}
+
+function toThread(row: typeof agentThreads.$inferSelect): AgentThread {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    organizationId: row.organizationId,
+    agent: row.agent,
+    title: row.title,
+    status: row.status as ThreadStatus,
+    runJobId: row.runJobId,
+    lastError: row.lastError,
+    traceId: row.traceId,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    lastMessageAt: row.lastMessageAt,
+  };
+}
+
+function toMessage(row: typeof agentMessages.$inferSelect): AgentMessage {
+  return {
+    id: row.id,
+    threadId: row.threadId,
+    author: row.author as MessageAuthor,
+    authorId: row.authorId,
+    parts: row.parts as MessagePart[],
+    runJobId: row.runJobId,
+    handledAt: row.handledAt,
+    createdAt: row.createdAt,
+  };
+}
+
+function byCreated(a: AgentMessage, b: AgentMessage): number {
+  return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+}

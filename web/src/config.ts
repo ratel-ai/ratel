@@ -381,6 +381,16 @@ const CONFIG_SCHEMA = schema({
     /** The agents' model for the steps that need judgment. */
     agentStrong: optional("AGENTS_STRONG_MODEL", trimmed),
   },
+  agents: {
+    /** What one agent run may spend on model calls, in USD; the run stops with a message there. */
+    runBudgetUsd: setting("AGENTS_RUN_BUDGET_USD", nonNegative, D.agents.runBudgetUsd),
+    /** Model steps one agent run may take. */
+    runMaxSteps: setting(
+      "AGENTS_RUN_MAX_STEPS",
+      z.number().finite().min(1).transform(Math.floor),
+      D.agents.runMaxSteps,
+    ),
+  },
   evalGate: {
     /** Local environments only: stand-in models instead of Claude. */
     mockModel: setting("EVAL_GATE_MOCK_MODEL", one, D.evalGate.mockModel),
