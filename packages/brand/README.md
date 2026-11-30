@@ -20,12 +20,11 @@ this package.
 ## Light palette
 
 The console's light theme (`[data-theme="light"]` in `@ratel/design-system/styles.css`) is built
-from these colors:
+on neutral surfaces (a light gray page `#f5f5f3`, white cards, a light gray rail `#eeedea`) and
+these brand colors:
 
 | Name | Value | Role in light |
 |---|---|---|
-| Sand Dune | `#dcd5bd` | Rail |
-| Sand Dune Light | `#f1e7d5` | Page |
 | Evergreen | `#023a2e` | Text, the badger mark |
 | Ratel Orange | `#f6572c` | Selection mark; a darker step of it is the filled accent and focus |
 | Teal | `#7ba0a0` | `--color-teal`, darkened to `#3e6161` for text |

@@ -121,35 +121,35 @@ and 1000 text. Grays carry a faint forest tint.
 attribute from the reader's choice (System, Light or Dark in the account menu); without the
 attribute the page is dark. Components do not change: they use the same token names.
 
-The light values come from the brand palette: Sand Dune Light `#f1e7d5` is the page, Sand Dune
-`#dcd5bd` the rail, Evergreen `#023a2e` the text, Ratel Orange `#f6572c` the selection mark, and
-Dust Gray `#d2cfcf` the base of the lines. The shades between them are OKLCH steps, so every gray
-keeps the cream and evergreen tint. Contrast is on the page / raised / rail.
+The light surfaces are neutral: a light gray page `#f5f5f3`, white cards, and a light gray rail
+`#eeedea`. Dust Gray `#d2cfcf` is the base of the lines. The brand palette gives the rest:
+Evergreen `#023a2e` is the text and Ratel Orange `#f6572c` the selection mark. Contrast is on the
+page / raised / rail.
 
 | Token | Light value | Contrast |
 |---|---|---|
-| `bg-rail`, `bg-app`, `bg-raised` | `#dcd5bd`, `#f1e7d5`, `#f9f1e4` | |
-| `bg-hover`, `bg-selected` | `#e6ddca`, `#ddd6c1` | |
-| `border-line`, `-strong`, `-active` | `#dbcfca`, `#c7bab0`, `#a69c8a` | |
-| `text-fg` | `#023a2e` | 10.4 / 11.4 / 8.7 |
-| `text-fg-muted` | `#1e4838` | 8.4 / 9.2 / 7.0 |
-| `text-fg-subtle` | `#405f49` | 5.8 / 6.4 / 4.8 |
-| `text-fg-faint` | `#66795f` | 3.8 / 4.2 / 3.2 (never body copy) |
+| `bg-rail`, `bg-app`, `bg-raised` | `#eeedea`, `#f5f5f3`, `#ffffff` | |
+| `bg-hover`, `bg-selected` | `#e8e7e4`, `#e1dfdc` | |
+| `border-line`, `-strong`, `-active` | `#e4e2e1`, `#d2cfcf`, `#b3b0ae` | |
+| `text-fg` | `#023a2e` | 11.7 / 12.8 / 10.9 |
+| `text-fg-muted` | `#1e4838` | 9.4 / 10.3 / 8.8 |
+| `text-fg-subtle` | `#405f49` | 6.5 / 7.1 / 6.1 |
+| `text-fg-faint` | `#66795f` | 4.3 / 4.7 / 4.0 (never body copy) |
 | `bg-accent`, `bg-accent-hover` | `#d93a01`, `#cd2c00` | white text 4.6:1, 5.3:1 |
 | `bg-switch-thumb-on` | `#ffffff` | the checked switch thumb on the accent |
 | `bg-accent-mark` | `#f6572c` | selection mark only |
-| `ring-focus` | `#db3c05` | 3.7 / 4.0 / 3.1 |
-| `text-success`, `-warning`, `-danger`, `-info` | `#006a1f`, `#844f00`, `#b51237`, `#005f99` | 5.5:1 on the page |
+| `ring-focus` | `#db3c05` | 4.1 / 4.5 / 3.9 |
+| `text-success`, `-warning`, `-danger`, `-info` | `#006a1f`, `#844f00`, `#b51237`, `#005f99` | 6.2:1 on the page |
 | `bg-danger` | `#d63045` | white text 4.8:1 |
 | `text-brand-cream` | `#023a2e` | the badger mark in Evergreen |
 
 - Ratel Orange carries white text at 3.3:1 only, so the filled accent is a darker step of it.
 - Focus is a step darker than Ratel Orange, so the ring reaches 3:1 on every surface.
 - Chart and context-source colors have their own light steps, checked with the dataviz validator
-  against `#f1e7d5` (see Data visualization).
-- Shadows are Evergreen-tinted and lighter (`--ds-shadow-overlay`, `--ds-shadow-dialog`). A
-  one-off shadow mixes `--ds-shadow-ink` toward transparent instead of a raw black, so it follows
-  the theme. A label halo (the intent map) uses `--ds-halo`: black in dark, the page in light.
+  against `#f5f5f3` (see Data visualization).
+- Shadows and the scrim are neutral black at lower strength (`--ds-shadow-overlay`,
+  `--ds-shadow-dialog`; `--ds-scrim` is `rgb(0 0 0 / 0.24)`). A one-off shadow mixes
+  `--ds-shadow-ink` toward transparent instead of a raw black, so it follows the theme. A label halo (the intent map) uses `--ds-halo`: black in dark, the page in light.
 
 ### Typography
 
@@ -388,7 +388,7 @@ A headline is a stat, a trend is a line or bars, a share is a `ShareBar`. No pie
 | Value | `#3987e5` | `#199e70` | `#9085e9` | `#c98500` | `#d55181` | `#008300` |
 | Light | `#3684e2` | `#019668` | `#8377da` | `#b87500` | `#d55181` | `#008300` |
 
-In light, each slot is the same hue darkened to 3:1 on `#f1e7d5`. The context sources (skills,
+In light, each slot is the same hue darkened to 3.4:1 or more on `#f5f5f3`. The context sources (skills,
 tools, history, memory, user input) are `#ea4e23`, `#934f00`, `#886de9`, `#197cb3`, `#239452`.
 Both sets pass every check of the dataviz validator on that surface.
 

@@ -203,29 +203,28 @@
 /*
  * Values (light), on <html data-theme="light"> from the reader's choice
  * (web/src/lib/console/theme). Dark stays the default: without the attribute, no change.
- * Built from the brand palette: Sand Dune Light #f1e7d5 is the page, Sand Dune
- * #dcd5bd the rail, Evergreen #023a2e the text, Ratel Orange #f6572c the mark.
- * The in-between shades are OKLCH steps between them, so every gray keeps the
- * cream and evergreen tint. Contrast is WCAG 2 against app / raised / rail.
+ * Built from the brand palette on neutral surfaces: a near-white page with a faint warmth,
+ * white cards, a light neutral gray rail, lines from Dust Gray #d2cfcf, Evergreen #023a2e
+ * the text, Ratel Orange #f6572c the mark. Contrast is WCAG 2 against app / raised / rail.
  */
 [data-theme="light"] {
   color-scheme: light;
 
-  --ds-rail: #dcd5bd;
-  --ds-app: #f1e7d5;
-  /* Cards lift toward white: app plus 0.03 OKLCH L, same hue. */
-  --ds-raised: #f9f1e4;
-  --ds-overlay: #f9f1e4;
-  /* App toward Evergreen: 5% and 9% in OKLCH. */
-  --ds-hover: #e6ddca;
-  --ds-selected: #ddd6c1;
-  /* Dust Gray toward Sand Dune, then toward Evergreen for the stronger lines. */
-  --ds-line: #dbcfca;
-  --ds-line-strong: #c7bab0;
-  --ds-line-active: #a69c8a;
+  --ds-rail: #eeedea;
+  --ds-app: #f5f5f3;
+  /* Cards are white: they lift off the light gray page. */
+  --ds-raised: #ffffff;
+  --ds-overlay: #ffffff;
+  /* Neutral grays a few steps below the rail. */
+  --ds-hover: #e8e7e4;
+  --ds-selected: #e1dfdc;
+  /* Dust Gray, a step lighter for the hairline and a step darker for the active line. */
+  --ds-line: #e4e2e1;
+  --ds-line-strong: #d2cfcf;
+  --ds-line-active: #b3b0ae;
   /* Evergreen and its steps toward the page. AA on every surface:
-     fg 10.4 / 11.4 / 8.7, fg-muted 8.4 / 9.2 / 7.0, fg-subtle 5.8 / 6.4 / 4.8.
-     fg-faint (3.8 / 4.2 / 3.2) is for disabled and decorative text only, as in dark. */
+     fg 11.7 / 12.8 / 10.9, fg-muted 9.4 / 10.3 / 8.8, fg-subtle 6.5 / 7.1 / 6.1.
+     fg-faint (4.3 / 4.7 / 4.0) is for disabled and decorative text only, as in dark. */
   --ds-fg: #023a2e;
   --ds-fg-muted: #1e4838;
   --ds-fg-subtle: #405f49;
@@ -233,7 +232,7 @@
 
   /* Ratel Orange carries white text at 3.3:1 only: the filled accent is the same hue, darker,
      with white at 4.6:1 (5.3:1 on hover). Ratel Orange marks selection; focus is a step darker
-     so the ring reaches 3:1 on every surface (3.7 / 4.0 / 3.1). */
+     so the ring reaches 3:1 on every surface (4.1 / 4.5 / 3.9). */
   --ds-accent: #d93a01;
   --ds-accent-hover: #cd2c00;
   --ds-accent-fg: #ffffff;
@@ -242,11 +241,11 @@
   --ds-accent-mark: #f6572c;
   --ds-accent-subtle: color-mix(in oklab, #f6572c 14%, transparent);
   --ds-focus: #db3c05;
-  --ds-scrim: rgb(2 26 20 / 0.32);
+  --ds-scrim: rgb(0 0 0 / 0.24);
   /* The badger mark on a light surface: Evergreen, not cream. */
   --ds-brand-cream: #023a2e;
 
-  /* Status, same hues as dark, darkened to 4.6:1 on the rail (5.5:1 on the page). Danger stays
+  /* Status, same hues as dark, darkened to 5.8:1 on the rail (6.2:1 on the page). Danger stays
      rose red, away from the orange accent. */
   --ds-success: #006a1f;
   --ds-success-subtle: color-mix(in oklab, #006a1f 12%, transparent);
@@ -259,8 +258,8 @@
   --ds-info: #005f99;
   --ds-info-subtle: color-mix(in oklab, #005f99 12%, transparent);
 
-  /* The dark order, each darkened to 3:1 on #f1e7d5 (dataviz validator: all pass, worst CVD
-     ΔE 11.2, normal ΔE 17.6). */
+  /* The dark order, each darkened to 3.4:1 or more on the page #f5f5f3 (dataviz validator: all
+     pass, worst CVD ΔE 11.2, normal ΔE 17.6). */
   --ds-chart-1: #3684e2;
   --ds-chart-2: #019668;
   --ds-chart-3: #8377da;
@@ -268,18 +267,18 @@
   --ds-chart-5: #d55181;
   --ds-chart-6: #008300;
 
-  /* Evergreen-tinted and lighter: a black shadow reads as dirt on cream. */
-  --ds-shadow-overlay: 0 0 0 1px rgb(2 40 30 / 0.1), 0 4px 8px -2px rgb(2 40 30 / 0.08),
-    0 16px 32px -8px rgb(2 40 30 / 0.14);
-  --ds-shadow-dialog: 0 0 0 1px rgb(2 40 30 / 0.12), 0 8px 16px -4px rgb(2 40 30 / 0.1),
-    0 32px 64px -12px rgb(2 40 30 / 0.2);
-  /* Evergreen at 22%: a mix of 80 to 95% lands near the dialog shadow's strength. */
-  --ds-shadow-ink: rgb(2 40 30 / 0.22);
+  /* Neutral black, much lighter than dark: on a light gray page a strong shadow reads as dirt. */
+  --ds-shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.08), 0 4px 8px -2px rgb(0 0 0 / 0.06),
+    0 16px 32px -8px rgb(0 0 0 / 0.1);
+  --ds-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.1), 0 8px 16px -4px rgb(0 0 0 / 0.08),
+    0 32px 64px -12px rgb(0 0 0 / 0.16);
+  /* Black at 18%: a mix of 80 to 95% lands near the dialog shadow's strength. */
+  --ds-shadow-ink: rgb(0 0 0 / 0.18);
   /* The page: a light halo behind Evergreen letters. */
-  --ds-halo: #f1e7d5;
+  --ds-halo: #f5f5f3;
 
   /* Brand colors that do not alias to a token (packages/brand/src/theme.css), used as text in
-     web/src: each darkened to 4.6:1 on the rail. Ink is the text on a cream fill, and cream is
+     web/src: 5.8:1 or more on the rail. Ink is the text on a cream fill, and cream is
      Evergreen here, so ink turns to the page. */
   --color-coral: #a13800;
   --color-green: #006a2b;
@@ -287,8 +286,8 @@
   --color-teal: #3e6161;
   --color-ink: var(--ds-app);
 
-  /* Context sources (skills, tools, history, memory, user input), re-stepped for cream: the
-     dataviz validator passes every check on #f1e7d5 (worst CVD ΔE 8.1, normal ΔE 15.1). The
+  /* Context sources (skills, tools, history, memory, user input), re-stepped for light: the
+     dataviz validator passes every check on #f5f5f3 (worst CVD ΔE 8.1, normal ΔE 15.1). The
      reclaimable halves stay the same hue, paler. */
   --color-ctx-skills: #ea4e23;
   --color-ctx-tools: #934f00;
