@@ -36,7 +36,7 @@ export function agentSlackOperations(
       title: "Read the Slack channel of the cards",
       description:
         "The one Slack channel where the project agent posts each new Needs you card, with buttons to accept, reject, skip, defer or ack it. Null when the cards stay in the console.",
-      keywords: ["slack", "agent cards", "channel", "notifications"],
+      keywords: ["slack", "card channel", "channel"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped }),
@@ -60,7 +60,7 @@ export function agentSlackOperations(
       title: "Set the Slack channel of the cards",
       description:
         "Choose the one Slack channel where the project agent posts each new card, or clear it with channelId null. Organization admins only. The app must be able to post there: a private channel needs /invite first.",
-      keywords: ["slack", "agent cards", "channel", "post cards to slack"],
+      keywords: ["slack", "card channel", "channel", "post cards to slack"],
       scope: "project",
       mutates: true,
       params: z.object({
