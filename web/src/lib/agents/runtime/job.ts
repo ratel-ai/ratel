@@ -1,6 +1,5 @@
 import { getConfig } from "@/config";
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
-import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentModelConfig } from "@/lib/agents/config";
 import { recallMemory } from "@/lib/agents/memory/recall";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
@@ -8,6 +7,7 @@ import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
 import type { Routine } from "@/lib/agents/routines/types";
+import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
 import {
   type AgentRunPayload,
   createDrizzleThreadStore,
@@ -79,7 +79,8 @@ export async function agentRunJob(
       if (routine && !routine.toolClasses.includes("propose")) return base;
       return withCardTools(base, {
         thread,
-        store: createDrizzleCardStore(db),
+        // A new card goes to the project's Slack channel at once.
+        store: slackSyncedCardStore(db),
         limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
         requireVisual: proposalsNeedVisual(routine),
         memory,
