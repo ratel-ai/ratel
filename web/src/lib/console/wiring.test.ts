@@ -163,7 +163,11 @@ test("the shell hands the edition's overlays and palette actions to the frame, w
   assert.match(shell, /commandActions: ui\?\.commandActions \?\? \[\]/);
   const frame = source("components/console/shell/AppFrame.tsx");
   assert.match(frame, /edition: data\.commandActions/);
-  assert.match(frame, /<ShortcutsDialog [^\n]*\/>\s*\{data\.overlays\}\s*<Toaster \/>/);
+  // The floating agent may sit between them; the overlays still come after the shortcuts dialog.
+  assert.match(
+    frame,
+    /<ShortcutsDialog [^\n]*\/>\s*(?:\{[^\n]*<FloatingAgent \/>[^\n]*\}\s*)?\{data\.overlays\}\s*<Toaster \/>/,
+  );
 });
 
 test("the shell decides agentsPages per organization and the rail reads it (RP-28)", () => {
