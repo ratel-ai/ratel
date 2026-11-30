@@ -16,7 +16,7 @@ import type { NeedsYouCard, NeedsYouVisual } from "@/lib/views/home/needs-you";
 import { traceHref } from "@/lib/views/scorers/paths";
 
 /**
- * The cards of Needs you as a stack (plan decision card-style-sensei): the open card on top, the
+ * The cards of Needs you as a stack: the open card on top, the
  * edges of up to two more behind it, each a little smaller and lower, and a count when more wait.
  * A click on a card behind, the arrow keys or a position mark brings a card forward; resolving
  * the top card brings the next one forward. A card shows where it comes from, its title, whether

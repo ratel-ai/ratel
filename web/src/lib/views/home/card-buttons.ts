@@ -1,7 +1,7 @@
 import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
 
 /**
- * What a card shows of its state and which buttons it has (plan decision card-style-sensei). The
+ * What a card shows of its state and which buttons it has. The
  * buttons map to the card actions that exist: Accept = accept, Ok = ack, Not now = defer, Dismiss
  * = reject with feedback on an open proposal and skip otherwise. Reply opens the card's thread
  * and is always there. Only the actions the member has (`card.actions`) give a button, so a
