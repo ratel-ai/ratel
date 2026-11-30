@@ -22,8 +22,11 @@ export const AGENT_RUN_JOB = "agent_run";
 /** `routineRunId`: the run is one of a routine (`routines/store.ts`). */
 export type AgentRunPayload = { threadId: string; routineRunId?: string };
 
-/** The authors whose messages a run takes and answers: a member, and a routine's run. */
-const TAKEN_AUTHORS = ["human", "routine"];
+/**
+ * The authors whose messages a run takes and answers: a member, a routine's run, and another
+ * agent's request or answer.
+ */
+export const TAKEN_AUTHORS = ["human", "routine", "request"];
 
 export type PostMessageInput = {
   projectId: string;
@@ -34,6 +37,10 @@ export type PostMessageInput = {
   /** The author as the thread shows them: a name, an email, or a key. */
   authorName?: string | null;
   text: string;
+  /** `request`: another agent wrote it (`requests/`); a member by default. */
+  author?: "human" | "request";
+  /** Parts before the text, as a request's `RequestPart`. */
+  parts?: MessagePart[];
 };
 
 export type PostMessageResult = {
@@ -225,10 +232,10 @@ async function postMessage(tx: Tx, input: PostMessageInput): Promise<PostMessage
     .values({
       threadId: thread.id,
       projectId: input.projectId,
-      author: "human",
+      author: input.author ?? "human",
       authorId: input.authorId,
       authorName: input.authorName ?? null,
-      parts: [{ type: "text", text: input.text }],
+      parts: [...(input.parts ?? []), { type: "text", text: input.text }],
       createdAt: now,
     })
     .returning({ id: agentMessages.id });

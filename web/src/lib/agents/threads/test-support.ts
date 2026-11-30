@@ -3,6 +3,7 @@ import {
   type AppendMessageInput,
   type PostMessageInput,
   type RunOutcome,
+  TAKEN_AUTHORS,
   ThreadNotFoundError,
   type ThreadStore,
   threadTitle,
@@ -27,8 +28,7 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
 
   const waiting = (threadId: string) =>
     messages.filter(
-      (m) =>
-        m.threadId === threadId && (m.author === "human" || m.author === "routine") && !m.handledAt,
+      (m) => m.threadId === threadId && TAKEN_AUTHORS.includes(m.author) && !m.handledAt,
     );
 
   const store: ThreadStore = {
@@ -59,10 +59,10 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
       const message: AgentMessage = {
         id: randomUUID(),
         threadId: thread.id,
-        author: "human",
+        author: input.author ?? "human",
         authorId: input.authorId,
         authorName: input.authorName ?? null,
-        parts: [{ type: "text", text: input.text }],
+        parts: [...(input.parts ?? []), { type: "text", text: input.text }],
         runJobId: null,
         handledAt: null,
         createdAt: at,

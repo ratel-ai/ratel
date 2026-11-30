@@ -52,6 +52,9 @@ export const ossSession: SessionPort = {
   async memberEmail() {
     return null;
   },
+  async userMemberships(userId) {
+    return userId === LOCAL_OPERATOR.id ? localSession().memberships : [];
+  },
   async actingAs() {
     return null;
   },

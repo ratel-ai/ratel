@@ -512,3 +512,64 @@ export const agentCardSlackMessages = pgTable(
   },
   (t) => [index("agent_card_slack_messages_project_idx").on(t.projectId)],
 );
+
+/**
+ * One agent-to-agent request (spec 3.3): a User Agent asks a Project Agent (`ask`), or a Project
+ * Agent asks a user's agent to tell its user something (`notify`). It names the sender and the
+ * target agent, the person it acts for, the intent, the payload and its origin thread (the
+ * correlation id). An `ask` opens `targetThreadId` in the target agent; its answer goes back to
+ * the origin thread. `hop` counts the requests in a chain: a request sent from a thread that a
+ * request opened is one hop more, and the loop guard refuses past the limit. A refused request
+ * is not stored: the refusal is the sender's tool result in its thread.
+ */
+export const agentRequests = pgTable(
+  "agent_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // "user" | "project"
+    senderAgent: text("sender_agent").notNull(),
+    /** The sending agent's key: `user:<userId>` or `project:<projectId>`, for the rate limit. */
+    senderKey: text("sender_key").notNull(),
+    // "user" | "project"
+    targetAgent: text("target_agent").notNull(),
+    /** The target Project Agent's project, for an `ask`. */
+    targetProjectId: uuid("target_project_id").references(() => projects.id, {
+      onDelete: "cascade",
+    }),
+    /** The target User Agent's user, for a `notify`. */
+    targetUserId: text("target_user_id"),
+    /** The organization the request works in: the target project's, or the sender's. */
+    organizationId: uuid("organization_id").notNull(),
+    /** The person the request acts for; null for the agent's own work. */
+    actingUserId: text("acting_user_id"),
+    // "ask" | "notify"
+    intent: text("intent").notNull(),
+    /** `{ text }`: the question or the message, written by an agent. */
+    payload: jsonb("payload").notNull(),
+    /** The correlation id: the sender's thread, where the exchange shows. */
+    originThreadId: uuid("origin_thread_id")
+      .notNull()
+      .references(() => agentThreads.id, { onDelete: "cascade" }),
+    /** The thread the request opened in the target agent, for an `ask`. */
+    targetThreadId: uuid("target_thread_id").references(() => agentThreads.id, {
+      onDelete: "set null",
+    }),
+    hop: integer("hop").notNull(),
+    // "pending" | "answered" | "delivered" | "failed"
+    status: text("status").notNull(),
+    /** The target's answer, for an `ask`. */
+    answer: text("answer"),
+    /** Why it failed, in words for the thread. */
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("agent_requests_sender_created_idx").on(t.senderKey, t.createdAt),
+    index("agent_requests_origin_idx").on(t.originThreadId),
+    index("agent_requests_target_thread_idx").on(t.targetThreadId),
+    index("agent_requests_target_user_status_idx")
+      .on(t.targetUserId, t.status)
+      .where(sql`${t.targetUserId} is not null`),
+  ],
+);

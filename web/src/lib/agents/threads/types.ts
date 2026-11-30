@@ -4,8 +4,11 @@
 
 export type ThreadStatus = "idle" | "running" | "failed" | "stopped";
 
-/** `routine`: the first message of a routine's run, with its instructions. */
-export type MessageAuthor = "human" | "agent" | "system" | "routine";
+/**
+ * `routine`: the first message of a routine's run, with its instructions. `request`: a message
+ * from another agent (spec 3.3): a request it sends, or the answer to one this thread sent.
+ */
+export type MessageAuthor = "human" | "agent" | "system" | "routine" | "request";
 
 /** A tool call in compact form: what ran, with which args (secrets redacted), and how it went. */
 export type ToolCallPart = {
@@ -24,7 +27,20 @@ export type MessagePart =
   | { type: "text"; text: string }
   | ToolCallPart
   /** The agent saw a message that arrived while it worked, and what it does with it. */
-  | { type: "ack"; messageId: string; decision: "steer" | "queue" };
+  | { type: "ack"; messageId: string; decision: "steer" | "queue" }
+  | RequestPart;
+
+/**
+ * An agent-to-agent request in a thread (`requests/`): `sent` in its origin thread, `received` in
+ * the thread it opened, `answer` back in the origin thread. The text is in a text part beside it.
+ */
+export type RequestPart = {
+  type: "request";
+  requestId: string;
+  direction: "sent" | "received" | "answer";
+  intent: "ask" | "notify";
+  status: "pending" | "answered" | "delivered" | "failed";
+};
 
 export type AgentThread = {
   id: string;
