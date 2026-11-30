@@ -1,0 +1,27 @@
+import { agentRunJob } from "@/lib/agents/runtime/job";
+import {
+  AGENT_RUN_JOB,
+  type AgentRunPayload,
+  createDrizzleThreadStore,
+} from "@/lib/agents/threads/store";
+import type { Registration } from "@/lib/contracts/registry";
+import { JOB_ASKS, jobAskFor } from "@/lib/jobs/job-ask";
+import { inProjectLogContext } from "@/lib/jobs/project-context";
+import { getDb } from "@/lib/platform/db/client";
+
+/** A run whose heartbeat is this recent is alive, however long it has run: the reaper spares it. */
+export const RUN_HEARTBEAT_MS = 3 * 60_000;
+
+/**
+ * The agents' registration (ADR-0014): the `agent_run` job, in its project's log context and as
+ * one agent run (`invoke_agent agent_run`), and the running threads' heartbeats for the reaper.
+ */
+export const agentsRegistration: Registration = {
+  jobs: {
+    [AGENT_RUN_JOB]: inProjectLogContext(jobAskFor<AgentRunPayload>(JOB_ASKS.agent_run), (job) =>
+      agentRunJob(job),
+    ),
+  },
+  liveJobs: () =>
+    createDrizzleThreadStore(getDb()).liveRunJobIds(new Date(Date.now() - RUN_HEARTBEAT_MS)),
+};

@@ -18,6 +18,9 @@ export const CORE_FLAGS = [
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
+  // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
+  // (ADR-0014). Owner: rstagi. Remove once `agents` is on for every organization.
+  "agents",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

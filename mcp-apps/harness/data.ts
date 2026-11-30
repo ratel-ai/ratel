@@ -1230,3 +1230,51 @@ export function dashboards(count: number) {
     href: `/project/p1/dashboards/${index}`,
   }));
 }
+
+/** The project agent's threads (`list_agent_threads`) and one thread (`get_agent_thread`). */
+export function agentThreads(count: number) {
+  const states = ["idle", "running", "idle", "failed", "stopped"] as const;
+  return Array.from({ length: count }, (_, index) => {
+    const id = `7a1c2a40-8b7e-4c1d-9a51-${String(index).padStart(12, "0")}`;
+    const status = states[index % states.length] ?? "idle";
+    return {
+      id,
+      title:
+        [
+          "Which traces failed today?",
+          "What did the agent cost this week?",
+          "Why is checkout slow?",
+        ][index % 3] ?? "Thread",
+      status,
+      open: status === "running",
+      ...(status === "failed" ? { lastError: "The run failed. Send a message to try again." } : {}),
+      lastMessageAt: new Date(NOW - index * 3_600_000).toISOString(),
+      createdAt: new Date(NOW - index * 3_600_000 - 60_000).toISOString(),
+      href: `/project/p1/agent?thread=${id}`,
+    };
+  });
+}
+
+export function agentThreadDetail(thread: ReturnType<typeof agentThreads>[number], turns = 2) {
+  const messages = Array.from({ length: turns }, (_, index) => [
+    {
+      id: `${thread.id}-h${index}`,
+      author: "human",
+      authorName: "Ada",
+      createdAt: new Date(NOW - (turns - index) * 120_000).toISOString(),
+      text: index === 0 ? thread.title : "Only the checkout agent.",
+      tools: [],
+    },
+    {
+      id: `${thread.id}-a${index}`,
+      author: "agent",
+      createdAt: new Date(NOW - (turns - index) * 120_000 + 20_000).toISOString(),
+      text: "3 traces failed today, all in the checkout agent: a timeout of the payments tool.",
+      tools: [
+        { name: "search_capabilities", status: "ok", summary: "Found list_traces, get_trace" },
+        { name: "list_traces", status: "ok", risk: "read" },
+      ],
+    },
+  ]).flat();
+  return { thread, messages };
+}

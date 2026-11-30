@@ -1,0 +1,89 @@
+import { getConfig } from "@/config";
+import { agentModelConfig } from "@/lib/agents/config";
+import { createDrizzleThreadStore, type ThreadStore } from "@/lib/agents/threads/store";
+import { buildAgentToolset } from "@/lib/agents/tools/toolset";
+import { agentBudgetGate } from "@/lib/agents/usage/gate";
+import type { JobRecord } from "@/lib/contracts/registry";
+import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
+import { type McpAuthContext, toMcpOrganization } from "@/lib/mcp/auth";
+import { currentAgentRunTraceId } from "@/lib/platform/agent-run";
+import { getDb } from "@/lib/platform/db/client";
+import { trackModelCall } from "@/lib/platform/model-call";
+import { getOrganizationByProjectId } from "@/lib/platform/organizations";
+import { aiSdkAgentModel } from "./model";
+import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
+
+/**
+ * The `agent_run` job wired to the database, the configured model and the project agent's
+ * identity. `register.ts` runs it in the project's log context and as one agent run, so its model
+ * calls are children of one `invoke_agent agent_run` span in Ratel's own project.
+ */
+
+export const NO_MODEL_TEXT =
+  "The agent has no model. Set ANTHROPIC_API_KEY, or ANTHROPIC_BACKEND=bedrock, and send the message again.";
+
+export async function agentRunJob(
+  job: JobRecord,
+  store: ThreadStore = createDrizzleThreadStore(getDb()),
+): Promise<RunSummary> {
+  const config = agentModelConfig();
+  if (!config) return stopWithoutModel(job, store);
+  const settings = getConfig().agents;
+  const deps: RunDeps = {
+    store,
+    model: aiSdkAgentModel(config),
+    toolset: async (thread) =>
+      buildAgentToolset({ auth: await projectAgentAuth(thread.projectId) }),
+    models: { cheap: config.cheapModel, strong: config.strongModel },
+    budgetUsd: settings.runBudgetUsd,
+    maxSteps: settings.runMaxSteps,
+    price: (model, usage) =>
+      ratelBudgetCostFor(model, {
+        input_tokens: usage.inputTokens,
+        output_tokens: usage.outputTokens,
+        cached_tokens: usage.cachedTokens,
+      }) ?? 0,
+    track: (model, call) =>
+      trackModelCall(
+        {
+          provider: "anthropic",
+          model,
+          feature: "project_agent",
+          payer: "ratel",
+          projectId: job.projectId,
+        },
+        call,
+        (result) => result.usage,
+      ),
+    traceId: currentAgentRunTraceId,
+    // The edition's caps, before each model call; the open-source edition always allows.
+    beforeModelCall: agentBudgetGate(),
+  };
+  return runAgentTurn(job, deps);
+}
+
+/** The project's agent, as the MCP operations see it: the project's service identity. */
+export async function projectAgentAuth(projectId: string): Promise<McpAuthContext> {
+  return {
+    kind: "project-agent",
+    projectId,
+    organization: toMcpOrganization(await getOrganizationByProjectId(projectId)),
+  };
+}
+
+async function stopWithoutModel(job: JobRecord, store: ThreadStore): Promise<RunSummary> {
+  const { threadId } = job.payload as { threadId: string };
+  const thread = await store.getThread(threadId);
+  if (thread?.runJobId === job.id) {
+    await store.takeNewMessages(threadId, job.id);
+    await store.appendMessage({
+      threadId,
+      projectId: job.projectId,
+      author: "system",
+      parts: [{ type: "text", text: NO_MODEL_TEXT }],
+      runJobId: job.id,
+    });
+    await store.finishRun(threadId, job.id, { status: "stopped", error: NO_MODEL_TEXT });
+  }
+  return { status: "stopped", steps: 0, modelCalls: 0, costUsd: 0 };
+}

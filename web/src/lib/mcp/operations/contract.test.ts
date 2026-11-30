@@ -13,7 +13,7 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({ evals: true });
+const operations = assembleOperations({ evals: true, agents: true });
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -177,6 +177,10 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_mcp_server", false],
   // The Agents page (RC-775).
   ["list_agents", false],
+  ["send_agent_message", true],
+  ["list_agent_threads", false],
+  ["get_agent_thread", false],
+  ["get_agent_usage", false],
   ["get_agent", false],
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.

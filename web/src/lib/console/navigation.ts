@@ -97,6 +97,7 @@ export function consoleNav({
   entityPages = false,
   sandboxPage = false,
   evalsPage = false,
+  agentPage = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -118,6 +119,8 @@ export function consoleNav({
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
   evalsPage?: boolean;
+  /** `agents` on for the shown organization: the Agent tab first, above Monitor (ADR-0014). */
+  agentPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -378,7 +381,9 @@ export function consoleNav({
       })
     : [];
   return [
-    ...(root ? stageRailNav(root, core, setupRows, { entityPages, sandboxPage, evalsPage }) : core),
+    ...(root
+      ? stageRailNav(root, core, setupRows, { entityPages, sandboxPage, evalsPage, agentPage })
+      : core),
     ...additions.map((item) => ({
       id: `edition:${item.href}`,
       label: item.label,
@@ -405,10 +410,12 @@ function stageRailNav(
     entityPages,
     sandboxPage,
     evalsPage,
+    agentPage,
   }: {
     entityPages: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
+    agentPage: boolean;
   },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
@@ -478,7 +485,16 @@ function stageRailNav(
       }
     : classicTraces;
   const overview = pick("overview");
+  const agent: NavItem = {
+    id: "agent",
+    label: "Agent",
+    href: `${root}/agent`,
+    icon: "agent",
+    shortcut: "k",
+    keywords: ["project agent", "ask", "chat", "assistant", "threads"],
+  };
   return [
+    ...(agentPage ? [agent] : []),
     ...stage(
       "monitor",
       "Monitor",

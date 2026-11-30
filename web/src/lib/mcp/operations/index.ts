@@ -46,6 +46,7 @@ import {
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
+import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
 import { runsOperations } from "@/lib/mcp/operations/runs";
@@ -69,6 +70,8 @@ export interface AssembleOptions {
    * both). Off, they do not exist.
    */
   evals?: boolean;
+  /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
+  agents?: boolean;
 }
 
 /**
@@ -110,6 +113,7 @@ export function assembleOperations(
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
+    ...(options.agents ? projectAgentOperations() : []),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),

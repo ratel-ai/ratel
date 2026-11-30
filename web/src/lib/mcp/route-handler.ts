@@ -8,6 +8,7 @@ import {
   authDistinctId,
   authenticateMcpRequest,
   authOrganizationId,
+  isProjectBound,
   type McpAuthContext,
 } from "@/lib/mcp/auth";
 import { type McpErrorCode, McpOperationError } from "@/lib/mcp/errors";
@@ -20,6 +21,7 @@ import {
   loopEvalSetWriteOperations,
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
+import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
 import { describeCaller } from "@/lib/mcp/operations/scope";
 import { mcpOrigin, mcpResourceMetadataUrl } from "@/lib/mcp/public-origin";
 import { createRatelMcpServer } from "@/lib/mcp/server";
@@ -130,6 +132,8 @@ export interface McpRouteDeps {
   mcpApps?: (auth: McpAuthContext, options?: McpAppsFlagOptions) => Promise<boolean>;
   /** `evals`, for this caller: whether the Ratel sandbox tools and the eval tools exist. */
   evals?: (auth: McpAuthContext) => Promise<boolean>;
+  /** `agents`, for this caller: whether the project agent's tools exist. */
+  agents?: (auth: McpAuthContext) => Promise<boolean>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
   now?: () => number;
@@ -170,7 +174,7 @@ function trackTransportDenial(
   logger.warn(fields, "mcp request denied before dispatch");
   void deps.trackServerEvent(
     "mcp_operation_denied",
-    auth.kind === "api-key" ? { projectId: auth.projectId } : { distinctId: auth.externalUserId },
+    isProjectBound(auth) ? { projectId: auth.projectId } : { distinctId: auth.externalUserId },
     fields,
   );
 }
@@ -396,19 +400,18 @@ function rateLimitsFor(
   auth: McpAuthContext,
   deps: McpRouteDeps,
 ): Array<readonly [ReturnType<typeof createTokenBucketRateLimiter>, string, string]> {
-  const organizationId =
-    auth.kind === "api-key"
-      ? (auth.organization?.id ?? null)
-      : auth.memberships.length === 1
-        ? (auth.memberships[0]?.organizationId ?? null)
-        : null;
+  const organizationId = isProjectBound(auth)
+    ? (auth.organization?.id ?? null)
+    : auth.memberships.length === 1
+      ? (auth.memberships[0]?.organizationId ?? null)
+      : null;
   return [
     [
       deps.perKeyLimiter,
       auth.kind === "api-key" ? `mcp:${auth.apiKeyId}` : `mcp:${authDistinctId(auth)}`,
       "per_credential",
     ],
-    ...(auth.kind === "api-key"
+    ...(isProjectBound(auth)
       ? [[deps.projectLimiter, `mcp:project:${auth.projectId}`, "per_project"] as const]
       : []),
     ...(organizationId
@@ -487,8 +490,11 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const evals = await (deps.evals ?? evalsForCaller)(auth);
-  const registry = buildRequestRegistry({ evals });
+  const [evals, agents] = await Promise.all([
+    (deps.evals ?? evalsForCaller)(auth),
+    (deps.agents ?? agentsForCaller)(auth),
+  ]);
+  const registry = buildRequestRegistry({ evals, agents });
   const server = createRatelMcpServer({
     auth,
     registry,
@@ -520,10 +526,9 @@ async function runMessages(
       setLogContext({
         mcp_operation: called ? `${called},${outcome.operationId}` : outcome.operationId,
       });
-      const context =
-        auth.kind === "api-key"
-          ? { projectId: auth.projectId }
-          : { distinctId: auth.externalUserId };
+      const context = isProjectBound(auth)
+        ? { projectId: auth.projectId }
+        : { distinctId: auth.externalUserId };
       void deps.trackServerEvent(
         outcome.code === "ok" ? "mcp_operation_executed" : "mcp_operation_denied",
         context,
