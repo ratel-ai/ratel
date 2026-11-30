@@ -244,6 +244,7 @@ export function mcpAgentAccess(
 
 function authorName(auth: McpAuthContext): string {
   if (auth.kind === "oauth") return "A member, through MCP";
+  if (auth.kind === "project-agent") return "The project agent";
   return "A project API key";
 }
 

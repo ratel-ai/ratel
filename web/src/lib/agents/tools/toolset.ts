@@ -74,7 +74,8 @@ export type ConsentRefusal = {
 const SECRET = "[secret]";
 
 export const defaultToolsetDeps: AgentToolsetDeps = {
-  operations: ({ evals }) => assembleOperations({ evals }),
+  // The routine tools are the agent's too: it reads the routines and proposes new ones.
+  operations: ({ evals }) => assembleOperations({ evals, agentRoutines: true }),
   evalsEnabled: evalsForCaller,
   dispatch: (operationId, args, { registry, auth }) =>
     dispatchOperation(operationId, args, { registry, auth }),

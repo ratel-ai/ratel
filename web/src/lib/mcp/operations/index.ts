@@ -1,6 +1,7 @@
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
+import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
 import { agentsOperations } from "@/lib/mcp/operations/agents";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
 import { catalogOperations } from "@/lib/mcp/operations/catalog";
@@ -73,6 +74,11 @@ export interface AssembleOptions {
   evals?: boolean;
   /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
   agents?: boolean;
+  /**
+   * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
+   * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
+   */
+  agentRoutines?: boolean;
 }
 
 /**
@@ -115,6 +121,7 @@ export function assembleOperations(
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
     ...(options.agents ? [...projectAgentOperations(), ...agentCardOperations()] : []),
+    ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),

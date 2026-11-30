@@ -603,6 +603,13 @@
       "when": 1796019308469,
       "tag": "0085_agent_card_resolution",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796021582552,
+      "tag": "0086_agent_routines",
+      "breakpoints": true
     }
   ]
 }

@@ -313,7 +313,9 @@ function historyMessages(messages: readonly AgentMessage[]): ModelMessage[] {
   return messages.flatMap((message): ModelMessage[] => {
     if (message.parts.some((part) => part.type === "ack")) return [];
     const text = messageText(message);
-    if (message.author === "human") return text ? [{ role: "user", content: text }] : [];
+    if (message.author === "human" || message.author === "routine") {
+      return text ? [{ role: "user", content: text }] : [];
+    }
     if (message.author !== "agent") return [];
     const calls = message.parts.flatMap((part) =>
       part.type === "tool" ? [`(Called ${part.name}: ${part.status}.)`] : [],
