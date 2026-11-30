@@ -2,9 +2,10 @@
 
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
+import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { Activity, ArrowUp, CalendarClock, Inbox, type LucideIcon, Wrench } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 /** A prompt the composer offers on an empty thread: a short title and the question it sends. */
 export type SuggestedPrompt = { title: string; prompt: string; icon: LucideIcon };
@@ -22,15 +23,21 @@ export const AGENT_SUGGESTED_PROMPTS: readonly SuggestedPrompt[] = [
 ];
 
 /**
- * The one input to the project agent, on the Overview and on the Agent page: a text box and a send
- * button, Enter sends and Shift+Enter breaks the line. On an empty thread it offers the suggested
- * prompts below the box. There is no model or effort picker: the platform picks the model.
+ * The one input to the project agent (plan decision one-composer-no-model), on the Overview, in
+ * the floating agent and on the Agent page: a text box and a send button. Enter runs `onSend` and
+ * Shift+Enter breaks the line. With `onSendAndOpen`, Cmd+Enter (Ctrl+Enter outside macOS) runs
+ * it, and a small hint names both keys. On an empty thread it offers the suggested prompts. There
+ * is no model or effort picker: the platform picks the model. `compact` is the floating agent's.
  *
- * `onSend` returns whether the message went out; the draft clears only then, so a failed send
- * keeps what the member typed.
+ * A send returns whether the message went out; the draft clears only then, so a failed send keeps
+ * what the member typed.
  */
 export function AgentComposer({
   onSend,
+  onSendAndOpen,
+  hint,
+  size = "full",
+  autoFocus = false,
   sending = false,
   working = false,
   empty,
@@ -39,6 +46,12 @@ export function AgentComposer({
   className,
 }: {
   onSend: (text: string) => Promise<boolean>;
+  /** Cmd+Enter (Ctrl+Enter outside macOS); absent, it sends as Enter does. */
+  onSendAndOpen?: (text: string) => Promise<boolean>;
+  /** What the two keys do, shown under the box when `onSendAndOpen` is set. */
+  hint?: { send: string; open: string };
+  size?: "full" | "compact";
+  autoFocus?: boolean;
   /** A send is in flight: the button spins and a second send waits. */
   sending?: boolean;
   /** The agent works on this thread: a message steers the run in progress. */
@@ -50,17 +63,23 @@ export function AgentComposer({
   className?: string;
 }) {
   const [draft, setDraft] = useState("");
+  const mac = useIsMac();
 
-  const send = async (text: string) => {
+  const send = async (text: string, open = false) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
-    if (await onSend(trimmed)) setDraft("");
+    const run = open && onSendAndOpen ? onSendAndOpen : onSend;
+    if (await run(trimmed)) setDraft("");
   };
+  const compact = size === "compact";
 
   return (
     <div className={cn("flex flex-col gap-2", className)}>
       <form
-        className="flex flex-col gap-2 rounded-lg border border-line-strong bg-raised px-3 pt-3 pb-2 focus-within:border-line-active"
+        className={cn(
+          "flex flex-col rounded-lg border border-line-strong bg-raised focus-within:border-line-active",
+          compact ? "gap-1 px-2.5 pt-2 pb-1.5" : "gap-2 px-3 pt-3 pb-2",
+        )}
         onSubmit={(event) => {
           event.preventDefault();
           void send(draft);
@@ -72,17 +91,32 @@ export function AgentComposer({
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              void send(draft);
+              void send(draft, event.metaKey || event.ctrlKey);
             }
           }}
-          rows={2}
+          // biome-ignore lint/a11y/noAutofocus: the floating agent opens on the member's own key press.
+          autoFocus={autoFocus}
+          rows={compact ? 1 : 2}
           placeholder={
             placeholder ?? (working ? "Add to the work in progress…" : "Ask the agent anything…")
           }
           aria-label="Message the agent"
-          className="min-h-12 w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle"
+          className={cn(
+            "w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle",
+            compact ? "min-h-6" : "min-h-12",
+          )}
         />
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-end gap-3">
+          {onSendAndOpen && hint ? (
+            <p className="mr-auto flex items-center gap-3 text-xs text-fg-subtle">
+              <span>
+                <Kbd>↵</Kbd> {hint.send}
+              </span>
+              <span>
+                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.open}
+              </span>
+            </p>
+          ) : null}
           <IconButton
             type="submit"
             label="Send"
@@ -120,4 +154,11 @@ export function AgentComposer({
       {error ? <p className="text-ui text-danger">{error}</p> : null}
     </div>
   );
+}
+
+/** Whether the browser runs on macOS, read after mount so the server render matches. */
+export function useIsMac(): boolean {
+  const [mac, setMac] = useState(false);
+  useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform)), []);
+  return mac;
 }
