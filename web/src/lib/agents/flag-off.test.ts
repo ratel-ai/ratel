@@ -23,6 +23,8 @@ const THREAD_AND_CARD_OPERATIONS = [
   "get_agent_card",
   "resolve_agent_card",
   "change_agent_card_settings",
+  "get_agent_slack_channel",
+  "set_agent_slack_channel",
   "list_agent_memory",
   "save_agent_memory",
   "change_agent_memory",

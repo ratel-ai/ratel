@@ -1,7 +1,7 @@
 import { getConfig } from "@/config";
 import { composition } from "@/lib/composition/ports";
 import type { SlackAppCredentials, SlackAppPort } from "@/lib/contracts/slack-app";
-import { readSlackApp, savedClientId } from "@/lib/views/slack/store";
+import { readSlackApp, readSlackSigningSecret, savedClientId } from "@/lib/views/slack/store";
 import type { SlackAppStatus } from "@/lib/views/slack/types";
 
 /** Post, post in public channels it was not invited to, and list public and private channels. */
@@ -29,7 +29,13 @@ export function requestedScopes(directMessages: boolean): readonly string[] {
   return directMessages ? [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES] : [...SLACK_BOT_SCOPES];
 }
 
+/** Sign in with Slack: a person proves which Slack user they are, to link them to Ratel. */
+export const SLACK_USER_SCOPES = ["openid"] as const;
+
 const CALLBACK_PATH = "/api/integrations/slack/callback";
+const LINK_CALLBACK_PATH = "/api/integrations/slack/link/callback";
+const LINK_START_PATH = "/api/integrations/slack/link/start";
+const INTERACTIONS_PATH = "/api/integrations/slack/interactions";
 const CREATE_APP_URL = "https://api.slack.com/apps";
 /** Slack's limit of an app's name. */
 const MAX_APP_NAME = 35;
@@ -40,6 +46,14 @@ export async function slackAppOf(
   port: SlackAppPort | undefined = composition.slackApp,
 ): Promise<SlackAppCredentials | null> {
   return port ? port.credentials(organizationId) : readSlackApp(organizationId);
+}
+
+/** The signing secret of the same app: the edition's, else the saved one. Never log the answer. */
+export async function slackSigningSecretOf(
+  organizationId: string,
+  port: SlackAppPort | undefined = composition.slackApp,
+): Promise<string | null> {
+  return port ? port.signingSecret(organizationId) : readSlackSigningSecret(organizationId);
 }
 
 export async function slackAppStatus(
@@ -61,24 +75,46 @@ export function slackRedirectUrl(origin: string = deploymentOrigin()): string {
   return `${origin}${CALLBACK_PATH}`;
 }
 
+/** Where Sign in with Slack comes back to. */
+export function slackLinkRedirectUrl(origin: string = deploymentOrigin()): string {
+  return `${origin}${LINK_CALLBACK_PATH}`;
+}
+
+/** Where Slack sends a button press. */
+export function slackInteractionsUrl(origin: string = deploymentOrigin()): string {
+  return `${origin}${INTERACTIONS_PATH}`;
+}
+
+/** The link in the connect prompt: it names the organization, never a Slack user. */
+export function slackLinkStartUrl(organizationId: string, origin: string = deploymentOrigin()) {
+  return `${origin}${LINK_START_PATH}?${new URLSearchParams({ organizationId })}`;
+}
+
 /** Slack's create-app page, with everything filled in. */
 export function slackManifestUrl(
   appName: string,
-  redirectUrl: string,
-  { directMessages = false }: { directMessages?: boolean } = {},
+  {
+    directMessages = false,
+    origin = deploymentOrigin(),
+  }: { directMessages?: boolean; origin?: string } = {},
 ): string {
   const name = appName.slice(0, MAX_APP_NAME);
   const manifest = {
     display_information: { name },
     features: { bot_user: { display_name: name, always_online: false } },
     oauth_config: {
-      redirect_urls: [redirectUrl],
+      redirect_urls: [slackRedirectUrl(origin), slackLinkRedirectUrl(origin)],
       // Slack's optional scopes: an installer can decline the DM scopes and still install.
       scopes: directMessages
-        ? { bot: requestedScopes(true), bot_optional: [...SLACK_DM_SCOPES] }
-        : { bot: requestedScopes(false) },
+        ? {
+            bot: requestedScopes(true),
+            bot_optional: [...SLACK_DM_SCOPES],
+            user: SLACK_USER_SCOPES,
+          }
+        : { bot: requestedScopes(false), user: SLACK_USER_SCOPES },
     },
     settings: {
+      interactivity: { is_enabled: true, request_url: slackInteractionsUrl(origin) },
       org_deploy_enabled: false,
       socket_mode_enabled: false,
       token_rotation_enabled: false,
@@ -106,4 +142,21 @@ export function slackAuthorizeUrl(
     state,
   });
   return `${slackUrl.replace(/\/+$/, "")}/oauth/v2/authorize?${query}`;
+}
+
+/** Sign in with Slack, in the workspace the organization connected. */
+export function slackSignInUrl(
+  clientId: string,
+  state: string,
+  { slackUrl, redirectUrl, teamId }: { slackUrl: string; redirectUrl: string; teamId: string },
+): string {
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    scope: SLACK_USER_SCOPES.join(" "),
+    redirect_uri: redirectUrl,
+    state,
+    team: teamId,
+  });
+  return `${slackUrl.replace(/\/+$/, "")}/openid/connect/authorize?${query}`;
 }

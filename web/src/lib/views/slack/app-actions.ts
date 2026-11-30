@@ -3,7 +3,7 @@ import type { SlackAppCredentials } from "@/lib/contracts/slack-app";
 import { CANNOT_STORE } from "@/lib/views/slack/types";
 
 export type SlackAppInput = { orgSlug: string } & (
-  | { action: "save"; clientId: string; clientSecret: string }
+  | { action: "save"; clientId: string; clientSecret: string; signingSecret: string }
   | { action: "remove" }
 );
 
@@ -21,7 +21,9 @@ export interface SlackAppDeps extends SlackAppAccessDeps {
   /** An admin support session may look but not change. */
   isRestricted(): Promise<boolean>;
   canSeal(): boolean;
-  save(input: SlackAppCredentials & { organizationId: string; actor: string }): Promise<void>;
+  save(
+    input: SlackAppCredentials & { signingSecret: string; organizationId: string; actor: string },
+  ): Promise<void>;
   remove(organizationId: string): Promise<void>;
   observe(fields: {
     organization_id: string;
@@ -34,7 +36,7 @@ const CLIENT_ID = /^\d{5,20}\.\d{5,20}$/;
 const CLIENT_SECRET = /^[A-Za-z0-9]{16,100}$/;
 const INVALID = { ok: false, error: "The Slack app change is invalid." } as const;
 
-/** Save or remove an organization's Slack app: its admins only. No result ever holds the secret. */
+/** Save or remove an organization's Slack app: its admins only. No result ever holds a secret. */
 export async function changeSlackApp(raw: unknown, deps: SlackAppDeps): Promise<SlackAppResult> {
   const input = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   const { action } = input;
@@ -49,12 +51,18 @@ export async function changeSlackApp(raw: unknown, deps: SlackAppDeps): Promise<
   if (action === "save") {
     const clientId = text(input.clientId);
     const clientSecret = text(input.clientSecret);
+    const signingSecret = text(input.signingSecret);
     if (!CLIENT_ID.test(clientId))
       return { ok: false, error: "Use the app's Client ID: two numbers with a dot between." };
     if (!CLIENT_SECRET.test(clientSecret))
       return { ok: false, error: "Use the app's Client Secret, under Basic Information in Slack." };
+    if (!CLIENT_SECRET.test(signingSecret))
+      return {
+        ok: false,
+        error: "Use the app's Signing Secret, under Basic Information in Slack.",
+      };
     if (!deps.canSeal()) return { ok: false, error: CANNOT_STORE };
-    await deps.save({ organizationId, clientId, clientSecret, actor });
+    await deps.save({ organizationId, clientId, clientSecret, signingSecret, actor });
   } else {
     await deps.remove(organizationId);
   }

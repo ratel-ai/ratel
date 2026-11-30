@@ -1,0 +1,269 @@
+import type { CardResult } from "@/lib/agents/cards/actions";
+import { DEFER_PRESETS, type DeferPreset } from "@/lib/agents/cards/defer";
+import type { MemberAction } from "@/lib/agents/cards/domain";
+import type { Card } from "@/lib/agents/cards/types";
+import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
+import type { SlackActor } from "@/lib/views/slack/link";
+import type { Verified } from "@/lib/views/slack/signature";
+import {
+  CARD_ACTION_IDS,
+  type CardMessage,
+  type CardRef,
+  connectPrompt,
+  escapeMrkdwn,
+  FEEDBACK_ACTION_ID,
+  FEEDBACK_BLOCK_ID,
+  parseCardRef,
+  REJECT_CALLBACK_ID,
+  rejectModal,
+} from "./message";
+
+/**
+ * A button press or a modal submission from Slack (spec 9.3). Nothing in the request is trusted
+ * before its signature matches. The press maps to the card actions of the console with the surface
+ * `slack`: the Ratel user linked to the Slack user is the approver, and an accepted card runs as
+ * the Project Agent. An unlinked Slack user gets a prompt to connect, and nothing runs. Slack waits
+ * three seconds for an answer, so the action runs after the answer (`later`) and its result comes
+ * back to the person alone (`respond`).
+ */
+
+export interface InteractionDeps {
+  verify(body: string, headers: Headers): Promise<Verified>;
+  /** The card's project, for its organization. */
+  project(projectId: string): Promise<{ id: string; organizationId: string } | null>;
+  /** The `agents` flag. */
+  enabled: AgentAccessDeps["enabled"];
+  actor(who: { organizationId: string; teamId: string; slackUserId: string }): Promise<SlackActor>;
+  getCard(projectId: string, cardId: string): Promise<Card | null>;
+  /** `actOnAgentCard` with the card actions on the surface `slack`, for this access. */
+  act(input: Record<string, unknown>, access: AgentAccessDeps): Promise<CardResult>;
+  openModal(
+    target: { organizationId: string; teamId: string },
+    triggerId: string,
+    view: Record<string, unknown>,
+  ): Promise<{ ok: boolean }>;
+  /** A message that only the person who pressed sees, through the press's `response_url`. */
+  respond(
+    responseUrl: string,
+    message: CardMessage & { response_type: "ephemeral" },
+  ): Promise<void>;
+  /** Runs work after the answer to Slack: next/server's `after` in the route. */
+  later(work: () => Promise<void>): void;
+  log(fields: Record<string, unknown>, event: string): void;
+}
+
+export type InteractionAnswer = { status: number; body?: Record<string, unknown> };
+
+type Press = {
+  kind: "button" | "submission";
+  action: MemberAction | "reject_form" | "open";
+  ref: CardRef;
+  teamId: string;
+  slackUserId: string;
+  responseUrl: string | null;
+  triggerId: string | null;
+  feedback?: string;
+  defer?: DeferPreset;
+};
+
+const OK: InteractionAnswer = { status: 200 };
+const REFUSED: InteractionAnswer = { status: 401 };
+const FORBIDDEN: InteractionAnswer = { status: 403 };
+
+const PER_USER_WORDS: Partial<Record<MemberAction, string>> = {
+  skip: "Skipped for you. The card stays for the others.",
+  defer: "Deferred for you. It comes back in your Needs you list at that time.",
+  ack: "Acked for you.",
+};
+
+export async function handleSlackInteraction(
+  body: string,
+  headers: Headers,
+  deps: InteractionDeps,
+): Promise<InteractionAnswer> {
+  const verified = await deps.verify(body, headers);
+  if (!verified.ok) return REFUSED;
+  const press = pressOf(body, verified.teamId);
+  if (!press || press.action === "open") return OK;
+
+  const project = await deps.project(press.ref.projectId);
+  // A card of an organization that this workspace's signature did not prove is nobody's here.
+  if (!project || !verified.organizationIds.includes(project.organizationId)) return FORBIDDEN;
+  const organizationId = project.organizationId;
+  const projectSubject = { projectId: project.id, organizationId, actor: `project:${project.id}` };
+  if (!(await deps.enabled(projectSubject))) return FORBIDDEN;
+
+  const who = await deps.actor({
+    organizationId,
+    teamId: press.teamId,
+    slackUserId: press.slackUserId,
+  });
+  if (!who.linked) {
+    await reply(press, { ...connectPrompt(who.prompt) }, deps);
+    return OK;
+  }
+
+  // The trigger lasts three seconds: the modal opens before the answer.
+  if (press.action === "reject" && press.kind === "button") {
+    const card = await deps.getCard(project.id, press.ref.cardId);
+    if (!card || !press.triggerId) return OK;
+    const opened = await deps.openModal(
+      { organizationId, teamId: press.teamId },
+      press.triggerId,
+      rejectModal(card, press.responseUrl),
+    );
+    if (!opened.ok)
+      await reply(press, text("Slack could not open the feedback form. Try again."), deps);
+    return OK;
+  }
+
+  const access: AgentAccessDeps = {
+    getSession: async () => ({
+      user: { id: who.userId, externalId: who.userId, name: who.userName },
+    }),
+    findProjectScope: async (projectId) =>
+      projectId === project.id
+        ? { project: { id: project.id }, organization: { id: organizationId } }
+        : null,
+    enabled: deps.enabled,
+    isRestricted: async () => false,
+  };
+  const action = press.action === "reject_form" ? "reject" : press.action;
+  deps.later(async () => {
+    try {
+      const result = await deps.act(
+        {
+          projectId: project.id,
+          cardId: press.ref.cardId,
+          action,
+          ...(press.feedback ? { feedback: press.feedback } : {}),
+          ...(press.defer ? { defer: { preset: press.defer, timeZone: "UTC" } } : {}),
+        },
+        access,
+      );
+      if (!result.ok) await reply(press, text(result.error), deps);
+      else if (
+        PER_USER_WORDS[action] &&
+        !(action === "ack" && result.card.status === "acknowledged")
+      )
+        await reply(press, text(PER_USER_WORDS[action] ?? ""), deps);
+    } catch (error) {
+      deps.log(
+        {
+          project_id: project.id,
+          card_id: press.ref.cardId,
+          error: error instanceof Error ? error.name : "unknown",
+        },
+        "agent_card_slack_action_failed",
+      );
+      await reply(press, text("The action failed. Try again from Ratel."), deps);
+    }
+  });
+  return OK;
+}
+
+/** Slack answers a press only to `https://hooks.slack.com/…` (or GovSlack's): never anywhere else. */
+export function isSlackResponseUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return (
+      url.protocol === "https:" &&
+      (url.hostname === "hooks.slack.com" || url.hostname === "hooks.slack-gov.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function pressOf(body: string, teamId: string): Press | null {
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(new URLSearchParams(body).get("payload") ?? "") as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (typeof payload !== "object" || payload === null) return null;
+  const user = (payload.user ?? {}) as { id?: unknown };
+  if (typeof user.id !== "string" || !user.id) return null;
+  const base = {
+    teamId,
+    slackUserId: user.id,
+    responseUrl: typeof payload.response_url === "string" ? payload.response_url : null,
+    triggerId: typeof payload.trigger_id === "string" ? payload.trigger_id : null,
+  };
+
+  if (payload.type === "block_actions") {
+    const [first] = Array.isArray(payload.actions)
+      ? (payload.actions as Record<string, unknown>[])
+      : [];
+    if (!first) return null;
+    const action = actionOf(first.action_id);
+    if (!action) return null;
+    const option = (first.selected_option ?? {}) as { value?: unknown };
+    const raw = action === "defer" ? option.value : first.value;
+    const ref = parseCardRef(raw);
+    if (action === "open") return ref ? { kind: "button", action, ref, ...base } : null;
+    if (!ref) return null;
+    const defer = action === "defer" ? deferOf(raw) : undefined;
+    if (action === "defer" && !defer) return null;
+    return { kind: "button", action, ref, ...base, ...(defer ? { defer } : {}) };
+  }
+
+  if (payload.type === "view_submission") {
+    const view = (payload.view ?? {}) as {
+      callback_id?: unknown;
+      private_metadata?: unknown;
+      state?: { values?: Record<string, Record<string, { value?: unknown }>> };
+    };
+    if (view.callback_id !== REJECT_CALLBACK_ID) return null;
+    const ref = parseCardRef(view.private_metadata);
+    if (!ref) return null;
+    const value = view.state?.values?.[FEEDBACK_BLOCK_ID]?.[FEEDBACK_ACTION_ID]?.value;
+    return {
+      kind: "submission",
+      action: "reject_form",
+      ref,
+      ...base,
+      responseUrl: responseUrlOf(view.private_metadata),
+      ...(typeof value === "string" && value.trim() ? { feedback: value.trim() } : {}),
+    };
+  }
+  return null;
+}
+
+function responseUrlOf(metadata: unknown): string | null {
+  try {
+    const { r } = JSON.parse(String(metadata)) as { r?: unknown };
+    return typeof r === "string" ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+function actionOf(raw: unknown): Press["action"] | null {
+  for (const [action, id] of Object.entries(CARD_ACTION_IDS))
+    if (id === raw) return action as Press["action"];
+  return null;
+}
+
+function deferOf(raw: unknown): DeferPreset | undefined {
+  try {
+    const { d } = JSON.parse(String(raw)) as { d?: unknown };
+    return DEFER_PRESETS.find((preset) => preset === d && preset !== "custom");
+  } catch {
+    return undefined;
+  }
+}
+
+async function reply(press: Press, message: CardMessage, deps: InteractionDeps): Promise<void> {
+  if (!press.responseUrl || !isSlackResponseUrl(press.responseUrl)) return;
+  await deps.respond(press.responseUrl, { ...message, response_type: "ephemeral" });
+}
+
+/** Words of an answer may name people: they are data, as on a card. */
+function text(words: string): CardMessage {
+  return {
+    text: words,
+    blocks: [{ type: "section", text: { type: "mrkdwn", text: escapeMrkdwn(words) } }],
+  };
+}

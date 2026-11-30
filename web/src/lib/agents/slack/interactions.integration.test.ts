@@ -1,0 +1,292 @@
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { after, before, beforeEach, test } from "node:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { type AuditStore, createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import { actOnAgentCard } from "@/lib/agents/cards/actions";
+import { type CardStore, createDrizzleCardStore } from "@/lib/agents/cards/store";
+import type { getDb } from "@/lib/platform/db/client";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { slackActor } from "@/lib/views/slack/link";
+import { verifySlackRequest } from "@/lib/views/slack/signature";
+import { handleSlackInteraction, type InteractionDeps, isSlackResponseUrl } from "./interactions";
+import {
+  CARD_ACTION_IDS,
+  FEEDBACK_ACTION_ID,
+  FEEDBACK_BLOCK_ID,
+  REJECT_CALLBACK_ID,
+} from "./message";
+
+const ORG = "22222222-2222-4222-8222-222222222222";
+const OTHER_ORG = "66666666-6666-4666-8666-666666666666";
+const PROJECT = "11111111-1111-4111-8111-111111111111";
+const THREAD = "44444444-4444-4444-8444-444444444444";
+const SIGNING = "8f742231b10e8888abcd99yyyzzz85a5";
+const RESPONSE_URL = "https://hooks.slack.com/actions/T1/1/abc";
+const limits = { dailyCap: 20, minSeverity: "low" as const, dayStart: new Date(0) };
+
+let client: PGlite;
+let cards: CardStore;
+let audit: AuditStore;
+let enabled: boolean;
+let linked: Map<string, { userId: string; userName: string }>;
+let applied: string[];
+let replies: { url: string; text: string }[];
+let modals: { triggerId: string; view: Record<string, unknown> }[];
+let pending: Promise<void>[];
+
+before(async () => {
+  client = await createMigratedPGlite();
+  await client.exec(`
+    insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
+    insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'Agent', 'agent');
+    insert into agent_threads (id, project_id, organization_id, title) values ('${THREAD}', '${PROJECT}', '${ORG}', 'Scorers');
+  `);
+  const db = drizzle(client) as unknown as ReturnType<typeof getDb>;
+  cards = createDrizzleCardStore(db);
+  audit = createDrizzleAuditStore(db);
+});
+
+beforeEach(async () => {
+  await client.exec("delete from agent_cards; delete from agent_audit_entries");
+  enabled = true;
+  linked = new Map([["U-ADA", { userId: "ext-ada", userName: "Ada" }]]);
+  applied = [];
+  replies = [];
+  modals = [];
+  pending = [];
+});
+
+after(async () => {
+  await client.close();
+});
+
+test("a linked Slack user accepts: it runs as the Project Agent and the audit names them on slack", async () => {
+  const card = await proposal();
+  const answer = await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA"));
+  assert.deepEqual(answer, { status: 200 });
+  await Promise.all(pending);
+  assert.deepEqual(applied, ["change_scorer"]);
+  const stored = await cards.getCard(PROJECT, card);
+  assert.equal(stored?.status, "resolved");
+  assert.equal(stored?.resolvedBy, "ext-ada");
+  assert.equal(stored?.resolvedVia, "slack");
+  const [entry] = await audit.listForCard(card);
+  assert.equal(entry?.approverId, "ext-ada");
+  assert.equal(entry?.approverName, "Ada");
+  assert.equal(entry?.surface, "slack");
+  assert.equal(entry?.operationId, "change_scorer");
+  assert.deepEqual(replies, []);
+});
+
+test("an unlinked Slack user gets the connect prompt, and nothing runs", async () => {
+  const card = await proposal();
+  assert.deepEqual(await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-EVE")), { status: 200 });
+  await Promise.all(pending);
+  assert.deepEqual(applied, []);
+  assert.equal((await cards.getCard(PROJECT, card))?.status, "open");
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0]?.url, RESPONSE_URL);
+  assert.match(replies[0]?.text ?? "", /Connect your Slack account to Ratel/);
+  assert.equal((await audit.listForCard(card)).length, 0);
+});
+
+test("a bad signature, an old one, or a workspace of another organization is refused", async () => {
+  const card = await proposal();
+  const body = buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA");
+  const now = Math.floor(Date.now() / 1000);
+  const wrong = new Headers({
+    "x-slack-request-timestamp": String(now),
+    "x-slack-signature": sign(body, now, "0000000000000000000000000000000a"),
+  });
+  assert.deepEqual(await handleSlackInteraction(body, wrong, deps()), { status: 401 });
+  const old = new Headers({
+    "x-slack-request-timestamp": String(now - 3_600),
+    "x-slack-signature": sign(body, now - 3_600),
+  });
+  assert.deepEqual(await handleSlackInteraction(body, old, deps()), { status: 401 });
+  assert.deepEqual(await press(body, { organizations: [OTHER_ORG] }), { status: 401 });
+  await Promise.all(pending);
+  assert.deepEqual(applied, []);
+  assert.equal((await cards.getCard(PROJECT, card))?.status, "open");
+});
+
+test("with the flag off, the endpoint refuses and nothing runs", async () => {
+  const card = await proposal();
+  enabled = false;
+  assert.deepEqual(await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA")), { status: 403 });
+  await Promise.all(pending);
+  assert.deepEqual(applied, []);
+});
+
+test("Reject opens a feedback modal; its submission rejects the card with the feedback", async () => {
+  const card = await proposal();
+  assert.deepEqual(await press(buttonBody(CARD_ACTION_IDS.reject, card, "U-ADA")), { status: 200 });
+  assert.equal(modals.length, 1);
+  assert.equal(modals[0]?.triggerId, "trigger-1");
+  assert.equal(modals[0]?.view.callback_id, REJECT_CALLBACK_ID);
+  assert.equal((await cards.getCard(PROJECT, card))?.status, "open");
+
+  const submission = new URLSearchParams({
+    payload: JSON.stringify({
+      type: "view_submission",
+      team: { id: "T1" },
+      user: { id: "U-ADA" },
+      view: {
+        callback_id: REJECT_CALLBACK_ID,
+        private_metadata: modals[0]?.view.private_metadata,
+        state: {
+          values: { [FEEDBACK_BLOCK_ID]: { [FEEDBACK_ACTION_ID]: { value: " Not now " } } },
+        },
+      },
+    }),
+  }).toString();
+  assert.deepEqual(await press(submission), { status: 200 });
+  await Promise.all(pending);
+  const stored = await cards.getCard(PROJECT, card);
+  assert.equal(stored?.outcome, "rejected");
+  assert.equal(stored?.feedback, "Not now");
+  assert.equal(stored?.resolvedVia, "slack");
+});
+
+test("skip and defer are the person's own and answer them alone; a second accept says who won", async () => {
+  const card = await proposal();
+  await press(buttonBody(CARD_ACTION_IDS.skip, card, "U-ADA"));
+  const deferBody = new URLSearchParams({
+    payload: JSON.stringify({
+      type: "block_actions",
+      team: { id: "T1" },
+      user: { id: "U-ADA" },
+      response_url: RESPONSE_URL,
+      actions: [
+        {
+          action_id: CARD_ACTION_IDS.defer,
+          selected_option: { value: JSON.stringify({ p: PROJECT, c: card, d: "1h" }) },
+        },
+      ],
+    }),
+  }).toString();
+  await press(deferBody);
+  await Promise.all(pending);
+  assert.equal((await cards.getCard(PROJECT, card))?.status, "open");
+  assert.deepEqual(
+    replies.map(({ text }) => text.split(".")[0]),
+    ["Skipped for you", "Deferred for you"],
+  );
+
+  linked.set("U-GRACE", { userId: "ext-grace", userName: "Grace" });
+  replies = [];
+  pending = [];
+  await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA"));
+  await Promise.all(pending);
+  pending = [];
+  await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-GRACE"));
+  await Promise.all(pending);
+  assert.equal(replies.length, 1);
+  assert.match(replies[0]?.text ?? "", /Already resolved by Ada: accepted in Slack/);
+});
+
+test("only Slack's own hooks receive an answer", () => {
+  assert.equal(isSlackResponseUrl(RESPONSE_URL), true);
+  for (const raw of [
+    "http://hooks.slack.com/x",
+    "https://evil.test/x",
+    "https://hooks.slack.com.evil.test/",
+    "x",
+  ])
+    assert.equal(isSlackResponseUrl(raw), false);
+});
+
+async function proposal(): Promise<string> {
+  const result = await cards.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "proposal",
+      severity: "medium",
+      title: "Add a scorer for refunds",
+      summary: "Refund answers are not scored.",
+      evidence: [],
+      action: { operationId: "change_scorer", params: { name: "refunds" } },
+    },
+    limits,
+  );
+  assert.ok(result.outcome === "created");
+  return result.card.id;
+}
+
+function buttonBody(actionId: string, cardId: string, slackUserId: string): string {
+  return new URLSearchParams({
+    payload: JSON.stringify({
+      type: "block_actions",
+      team: { id: "T1" },
+      user: { id: slackUserId },
+      response_url: RESPONSE_URL,
+      trigger_id: "trigger-1",
+      actions: [{ action_id: actionId, value: JSON.stringify({ p: PROJECT, c: cardId }) }],
+    }),
+  }).toString();
+}
+
+function sign(body: string, timestamp: number, secret = SIGNING): string {
+  return `v0=${createHmac("sha256", secret).update(`v0:${timestamp}:${body}`).digest("hex")}`;
+}
+
+function press(body: string, options: { organizations?: string[] } = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const headers = new Headers({
+    "x-slack-request-timestamp": String(now),
+    "x-slack-signature": sign(body, now),
+  });
+  return handleSlackInteraction(body, headers, deps(options.organizations ?? [ORG]));
+}
+
+function deps(organizations: string[] = [ORG]): InteractionDeps {
+  return {
+    verify: (body, headers) =>
+      verifySlackRequest(body, headers, {
+        organizationsOfTeam: async () => organizations,
+        signingSecret: async (organizationId) => (organizationId === ORG ? SIGNING : null),
+        now: () => new Date(),
+      }),
+    project: async (projectId) =>
+      projectId === PROJECT ? { id: PROJECT, organizationId: ORG } : null,
+    enabled: async () => enabled,
+    actor: (who) =>
+      slackActor(who, {
+        find: async ({ slackUserId }) => {
+          const link = linked.get(slackUserId);
+          return link ? { organizationId: ORG, teamId: "T1", slackUserId, ...link } : null;
+        },
+        origin: "https://ratel.test",
+      }),
+    getCard: (projectId, cardId) => cards.getCard(projectId, cardId),
+    act: (input, access) =>
+      actOnAgentCard(input, {
+        ...access,
+        store: cards,
+        audit,
+        applyOperation: async (card) => {
+          applied.push(card.action?.operationId ?? "");
+          return { ok: true, data: { done: true } };
+        },
+        postToThread: async () => {},
+        surface: "slack",
+        now: () => new Date(),
+      }),
+    openModal: async (_target, triggerId, view) => {
+      modals.push({ triggerId, view });
+      return { ok: true };
+    },
+    respond: async (url, message) => {
+      replies.push({ url, text: message.text });
+    },
+    later: (work) => {
+      pending.push(work());
+    },
+    log: () => {},
+  };
+}

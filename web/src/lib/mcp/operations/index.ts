@@ -3,6 +3,7 @@ import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
 import { agentMemoryOperations } from "@/lib/mcp/operations/agent-memory";
 import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
+import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
 import { agentsOperations } from "@/lib/mcp/operations/agents";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
 import { catalogOperations } from "@/lib/mcp/operations/catalog";
@@ -126,7 +127,12 @@ export function assembleOperations(
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
     ...(options.agents
-      ? [...projectAgentOperations(), ...agentCardOperations(), ...agentMemoryOperations()]
+      ? [
+          ...projectAgentOperations(),
+          ...agentCardOperations(),
+          ...agentMemoryOperations(),
+          ...agentSlackOperations(),
+        ]
       : []),
     ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
     ...loopReadOperations(),
