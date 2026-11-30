@@ -2,10 +2,10 @@
 
 import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
+import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Page, PageHeader } from "@ratel/design-system/page-header";
-import { SegmentedControl, TabNav } from "@ratel/design-system/tabs";
-import { Bot, Plus } from "lucide-react";
+import { Bot, Lock, Plus } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   listAgentThreadsAction,
@@ -13,34 +13,21 @@ import {
   sendAgentMessageAction,
 } from "@/app/(console)/project/[projectId]/agent/actions";
 import type { MessageDto, ThreadDto } from "@/lib/agents/threads/dto";
+import { orderThreads } from "@/lib/views/agent-chat/turns";
 import { AgentComposer } from "./AgentComposer";
-import { AgentMessageView } from "./AgentMessage";
+import { AgentChat } from "./AgentMessage";
 
 /** How often the chat reads the thread while the agent works. */
 const POLL_MS = 1_500;
 
 type Opened = { thread: ThreadDto & { traceId: string | null }; messages: MessageDto[] };
-type Filter = "all" | "open" | "closed";
-
-const FILTERS: readonly { value: Filter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "open", label: "Open" },
-  { value: "closed", label: "Closed" },
-];
-
-const STATUS_TONE = {
-  running: "info",
-  idle: "neutral",
-  failed: "danger",
-  stopped: "warning",
-} as const;
-
-const STATUS_LABEL = { running: "Working", idle: "Answered", failed: "Failed", stopped: "Stopped" };
 
 /**
- * The Agent tab: a chat with the project's agent beside its threads, open and closed. A new chat
- * is ready at once; picking a thread is never required. While the agent works the chat reads the
- * thread every 1.5 seconds, so new parts show within about two.
+ * The Agent page as a triage chat (plan decision agent-ui-quiet): on the left the threads with
+ * New, the threads of the member's waiting cards first; on the right a header with the thread's
+ * title and the links to Routines, Memory and Usage, then one centered chat column with the
+ * composer at the bottom. A new chat is ready at once. While the agent works the chat reads the
+ * thread every 1.5 seconds and shows one Thinking row.
  */
 export function AgentTab({
   projectId,
@@ -49,6 +36,7 @@ export function AgentTab({
   sections,
   threads: initialThreads,
   opened: initialOpened,
+  cardThreadIds,
 }: {
   projectId: string;
   projectName: string;
@@ -56,10 +44,11 @@ export function AgentTab({
   sections: readonly { id: string; label: string; href: string; exact: boolean }[];
   threads: ThreadDto[];
   opened: Opened | null;
+  /** The threads of the member's waiting cards: they lead the list. */
+  cardThreadIds: readonly string[];
 }) {
   const [threads, setThreads] = useState(initialThreads);
   const [opened, setOpened] = useState<Opened | null>(initialOpened);
-  const [filter, setFilter] = useState<Filter>("all");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -125,101 +114,125 @@ export function AgentTab({
     window.history.replaceState(null, "", window.location.pathname);
   };
 
-  const shown = useMemo(
-    () => threads.filter((thread) => filter === "all" || thread.open === (filter === "open")),
-    [threads, filter],
-  );
+  const cards = useMemo(() => new Set(cardThreadIds), [cardThreadIds]);
+  const listed = useMemo(() => orderThreads(threads, cards), [threads, cards]);
+  const links = sections.filter((section) => section.id !== "chat");
 
   return (
-    <Page className="flex h-full min-h-0 flex-col">
-      <PageHeader
-        title="Agent"
-        description={`The ${projectName} project's agent answers with the project's data.`}
-        tabs={<TabNav label="Agent sections" tabs={sections} />}
-      />
-      <div className="flex min-h-0 flex-1 border-t border-line">
-        <aside className="flex w-72 shrink-0 flex-col border-r border-line" aria-label="Threads">
-          <div className="flex items-center justify-between gap-2 px-3 py-2">
-            <SegmentedControl
-              label="Thread state"
-              options={FILTERS}
-              value={filter}
-              onValueChange={setFilter}
-            />
-            <Button size="sm" variant="ghost" onClick={newChat} aria-label="New chat">
-              <Plus className="size-4" aria-hidden />
-              New
-            </Button>
-          </div>
-          <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-            {shown.length === 0 ? (
-              <li className="px-2 py-6 text-center text-ui text-fg-subtle">No thread yet.</li>
-            ) : (
-              shown.map((thread) => (
-                <li key={thread.id}>
-                  <button
-                    type="button"
-                    onClick={() => void openThread(thread.id)}
-                    aria-current={thread.id === openedId ? "true" : undefined}
-                    className={cn(
-                      "flex w-full flex-col gap-1 rounded-md px-2 py-2 text-left hover:bg-hover",
-                      thread.id === openedId && "bg-selected",
-                    )}
-                  >
+    // A full-height page (`data-page`): the thread list and the chat scroll on their own, so the
+    // composer stays at the bottom.
+    <div data-page className="flex h-[calc(100dvh-var(--support-bar,0px))] min-h-0">
+      <aside className="flex w-72 shrink-0 flex-col border-r border-line" aria-label="Threads">
+        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
+          <h1 className="text-lg font-semibold text-fg">Agent</h1>
+          <Button size="sm" onClick={newChat}>
+            <Plus className="size-4" aria-hidden />
+            New
+          </Button>
+        </div>
+        <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {listed.length === 0 ? (
+            <li className="px-2 py-6 text-center text-ui text-fg-subtle">No thread yet.</li>
+          ) : (
+            listed.map((thread) => (
+              <li key={thread.id}>
+                <button
+                  type="button"
+                  onClick={() => void openThread(thread.id)}
+                  aria-current={thread.id === openedId ? "true" : undefined}
+                  className={cn(
+                    "flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus",
+                    thread.id === openedId && "bg-selected",
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    {thread.open ? (
+                      <span
+                        className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent-mark motion-reduce:animate-none"
+                        role="img"
+                        aria-label="The agent works on it"
+                      />
+                    ) : null}
                     <span className="truncate text-ui text-fg">{thread.title}</span>
-                    <span className="flex items-center gap-2 text-xs text-fg-subtle">
-                      <Badge tone={STATUS_TONE[thread.status]}>{STATUS_LABEL[thread.status]}</Badge>
-                      <time dateTime={thread.lastMessageAt}>
-                        {new Date(thread.lastMessageAt).toLocaleString()}
-                      </time>
-                    </span>
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>
-        </aside>
-        <section className="flex min-w-0 flex-1 flex-col" aria-label="Chat">
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+                  </span>
+                  <span className="flex items-center gap-2 text-xs text-fg-subtle">
+                    <time dateTime={thread.lastMessageAt}>{shortTime(thread.lastMessageAt)}</time>
+                    {thread.private ? (
+                      <Badge>
+                        <Lock className="size-3" aria-hidden /> Only you
+                      </Badge>
+                    ) : null}
+                    {cards.has(thread.id) ? <Badge tone="warning">Card</Badge> : null}
+                    {thread.status === "failed" ? <Badge tone="danger">Failed</Badge> : null}
+                  </span>
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+      </aside>
+      <section className="flex min-w-0 flex-1 flex-col" aria-label="Chat">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-line px-6">
+          <h2 className="truncate text-ui font-medium text-fg">
+            {opened ? opened.thread.title : "New chat"}
+          </h2>
+          <nav aria-label="Agent sections" className="flex items-center gap-1">
+            {links.map((link) => (
+              <Link
+                key={link.id}
+                href={link.href}
+                className={buttonVariants({ variant: "ghost", size: "sm" })}
+              >
+                {link.label}
+              </Link>
+            ))}
+          </nav>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+          <div className="mx-auto max-w-3xl">
             {opened ? (
-              <ol className="mx-auto flex max-w-3xl flex-col gap-4">
-                {opened.messages.map((message) => (
-                  <AgentMessageView key={message.id} message={message} viewerId={viewerId} />
-                ))}
-                {working ? (
-                  <li className="flex items-center gap-2 text-ui text-fg-subtle" aria-live="polite">
-                    <Bot className="size-4 animate-pulse" aria-hidden />
-                    The agent is working…
-                  </li>
-                ) : null}
-                {opened.thread.status === "failed" || opened.thread.status === "stopped" ? (
-                  <li className="text-ui text-warning">{opened.thread.lastError}</li>
-                ) : null}
-                <div ref={bottom} />
-              </ol>
+              <AgentChat
+                messages={opened.messages}
+                viewerId={viewerId}
+                working={working}
+                failure={
+                  opened.thread.status === "failed" || opened.thread.status === "stopped"
+                    ? opened.thread.lastError
+                    : null
+                }
+              />
             ) : (
-              <div className="mx-auto flex max-w-xl flex-col items-center gap-2 py-16 text-center">
+              <div className="flex flex-col items-center gap-2 py-16 text-center">
                 <Bot className="size-8 text-fg-subtle" aria-hidden />
-                <h2 className="text-lg font-semibold text-fg">Ask the project agent</h2>
+                <h3 className="text-lg font-semibold text-fg">Ask the project agent</h3>
                 <p className="text-ui text-fg-muted">
-                  It reads this project's traces, cost and quality. Pick a prompt below or ask your
-                  own.
+                  It reads the {projectName} project's traces, cost and quality. Pick a prompt below
+                  or ask your own.
                 </p>
               </div>
             )}
+            <div ref={bottom} />
           </div>
-          <div className="border-t border-line px-6 py-3">
-            <AgentComposer
-              className="mx-auto max-w-3xl"
-              onSend={send}
-              sending={sending}
-              working={working}
-              empty={(opened?.messages.length ?? 0) === 0}
-              error={error}
-            />
-          </div>
-        </section>
-      </div>
-    </Page>
+        </div>
+        <div className="px-6 pb-4">
+          <AgentComposer
+            className="mx-auto max-w-3xl"
+            onSend={send}
+            sending={sending}
+            working={working}
+            empty={(opened?.messages.length ?? 0) === 0}
+            error={error}
+          />
+        </div>
+      </section>
+    </div>
   );
+}
+
+function shortTime(iso: string): string {
+  const date = new Date(iso);
+  const today = new Date().toDateString() === date.toDateString();
+  return today
+    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
