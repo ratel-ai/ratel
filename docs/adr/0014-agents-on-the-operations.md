@@ -68,11 +68,16 @@ dependency: it pins an exact `ai` version.
 **Each run is traced into Ratel and metered.** A run has one `invoke_agent` root span that goes to
 Ratel's own project, and the thread stores the trace link. Each model call writes one usage record:
 the organization, the user when a person started the work (none for proactive work), the agent,
-the thread, the model, the tokens and the cost.
+the thread, the model, the tokens and the cost. Before each model call the run reserves the call's
+worst case, as `SpendMeter` does for simulations: its input estimated high (three characters a
+token) and its whole output cap (each call sets `maxOutputTokens`). It stops when that may pass the
+run's budget, so no run ends above it.
 
 **Limits live in the platform edition, not in core.** Before each model call the run asks the
-`EntitlementsPort` for agent budget, with the organization and the user. The answer is allowed, or
-refused with the cap that refused (organization or user) and the reset time. The open-source
+`EntitlementsPort` for agent budget, with the organization, the user and the call's worst case
+(`reserveUsd`), so a cap refuses a call that may pass it. The answer is allowed, or refused with
+the cap that refused (organization or user) and the reset time. Needs you, the Agent tab and MCP
+show the same state. The open-source
 adapter always allows: a self-hosted deployment has no usage limit, and metering stays on. The
 Cloud edition keeps the Free tier's weekly budget behind the port.
 
@@ -86,7 +91,10 @@ other.
   `mutates`; an operation with the wrong `mutates` gets the wrong class.
 - A run never changes state without a person's consent. Prompt injection through trace content
   can at most make a proposal that a person rejects.
-- The PA's data boundary is the dispatcher's project check: it cannot read another project.
+- The PA's data boundary is the dispatcher's project check: it cannot read another project. Its
+  usage reads (and a project key's) see its own project only.
+- A run with a small budget stops earlier than its spend alone would say: the reserved worst case
+  of the next call must fit. System routine budgets have that headroom.
 - The queue has no cancel and no retry, so a run is not resumed after a crash; the failed thread
   waits for a new message.
 - One flag removal (`agents`) turns the whole feature on for everyone.
