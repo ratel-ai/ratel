@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CheckConfig } from "@/lib/contracts/check";
 import type { EvalScorer } from "../domain/eval";
+import { freezeEvalRun, freezeSuite } from "../domain/experiment";
 import {
   checkTrial,
   definitionHash,
@@ -11,7 +12,7 @@ import {
   type TrialRecord,
 } from "../domain/score";
 import { scoreRun } from "../experiments";
-import { NO_REFUND } from "./support";
+import { content, evalContent, NO_REFUND } from "./support";
 
 const trial = (over: Partial<TrialRecord> = {}): TrialRecord => ({
   output: "I cannot refund A200.",
@@ -231,4 +232,153 @@ test("an argument path reads the tool that has the argument", () => {
     checkTrial({ path: "tool_arguments.a.b.c", op: "eq", value: 1 }, record).status,
     "pass",
   );
+});
+
+const called = (...names: string[]) =>
+  trial({ toolCalls: names.map((name) => ({ name, arguments: {} })) });
+const onTools = (op: "eq" | "ne", value: string, record: TrialRecord) =>
+  checkTrial({ path: "tools", op, value }, record).status;
+
+test("a tool name is matched as its exact text: names that read as one number are different tools", () => {
+  for (const [name, other] of [
+    ["1", "01"],
+    ["1", "1.0"],
+    ["1000", "1e3"],
+    ["16", "0x10"],
+    ["0", "-0"],
+  ]) {
+    for (const [have, want] of [
+      [name, other],
+      [other, name],
+    ]) {
+      assert.equal(onTools("eq", want, called(have)), "fail", `eq ${want} on [${have}]`);
+      assert.equal(onTools("ne", want, called(have)), "pass", `ne ${want} on [${have}]`);
+      assert.equal(onTools("eq", want, called(want)), "pass", `eq ${want} on [${want}]`);
+      assert.equal(onTools("ne", want, called(want)), "fail", `ne ${want} on [${want}]`);
+    }
+  }
+});
+
+test("a tool name is matched whole and with its case, among any number of calls", () => {
+  assert.equal(onTools("eq", "get_order", called("get_order_status")), "fail");
+  assert.equal(onTools("ne", "get_order", called("get_order_status")), "pass");
+  assert.equal(onTools("eq", "get_order", called("GET_ORDER")), "fail");
+  assert.equal(onTools("ne", "get_order", called("GET_ORDER")), "pass");
+  assert.equal(onTools("eq", "get_order", called()), "fail");
+  assert.equal(onTools("ne", "get_order", called()), "pass");
+  assert.equal(onTools("eq", "get_order", called("search", "1", "get_order")), "pass");
+  assert.equal(onTools("ne", "get_order", called("search", "1", "get_order")), "fail");
+});
+
+test("the other checks keep their comparison: numbers as numbers, contains as a part of the text", () => {
+  // Numbers still compare as numbers off the tool names.
+  assert.equal(
+    checkTrial({ path: "total_tokens", op: "eq", value: "120" }, trial()).status,
+    "pass",
+  );
+  assert.equal(
+    checkTrial({ path: "output", op: "eq", value: 200 }, trial({ output: "200" })).status,
+    "pass",
+  );
+  assert.equal(
+    checkTrial(
+      { path: "tool_arguments.lookup_order.order_id", op: "eq", value: 7 },
+      trial({ toolCalls: [{ name: "lookup_order", arguments: { order_id: "07" } }] }),
+    ).status,
+    "pass",
+  );
+  // A check that a person wrote with contains still reads a part of a name, in any case.
+  assert.equal(
+    checkTrial({ path: "tools", op: "contains", value: "ORDER" }, trial()).status,
+    "pass",
+  );
+});
+
+test("a run of one eval and a suite run score tool names with the exact match", async () => {
+  const definition = {
+    id: "e1",
+    projectId: "p",
+    name: "Numbers",
+    taskId: null,
+    createdAt: new Date(0),
+    versions: [
+      {
+        ...evalContent({ trials: 1, scorers: [] }),
+        datasetId: "d1",
+        id: "v1",
+        evalId: "e1",
+        number: 1,
+        createdBy: "u",
+        createdAt: new Date(0),
+      },
+    ],
+  };
+  const version = { ...content(), id: "cv1", caseId: "c1", number: 1, sourceTurnId: null };
+  const row = {
+    id: "c1",
+    projectId: "p",
+    datasetId: "d1",
+    evalId: "e1",
+    name: "c",
+    labels: [],
+    createdAt: new Date(0),
+    versions: [version],
+  };
+  const sandboxRun = (name: string) => ({
+    status: "completed",
+    traceId: "t",
+    result: {
+      output: "done",
+      toolCalls: [{ name, arguments: {}, source: "real" }],
+      usage: { durationMs: 1 },
+      traceId: "t",
+    },
+  });
+  const scorers: EvalScorer[] = [
+    {
+      ...NO_REFUND,
+      id: "called",
+      definition: { kind: "check", config: { path: "tools", op: "eq", value: "01" } },
+    },
+    {
+      ...NO_REFUND,
+      id: "not-called",
+      definition: { kind: "check", config: { path: "tools", op: "ne", value: "01" } },
+    },
+  ];
+  definition.versions[0].scorers = scorers;
+  const frozen = {
+    suite: freezeSuite([definition as never], [row as never]),
+    "one eval": freezeEvalRun(definition as never, [row as never], scorers, {
+      params: {},
+      trials: 1,
+    }),
+  };
+  for (const [kind, experiment] of Object.entries(frozen)) {
+    const statuses = async (name: string) =>
+      (
+        await scoreRun(
+          experiment as never,
+          { caseVersionId: "cv1" } as never,
+          version as never,
+          sandboxRun(name) as never,
+          {} as never,
+        )
+      ).scorers.map(({ scorerId, status }) => `${scorerId}:${status}`);
+    assert.deepEqual(await statuses("1"), ["called:fail", "not-called:pass"], `${kind}, called 1`);
+    assert.deepEqual(
+      await statuses("01"),
+      ["called:pass", "not-called:fail"],
+      `${kind}, called 01`,
+    );
+  }
+});
+
+test("a tool check with no value matches no tool, as a check with an empty value does", () => {
+  // The schema refuses it; the check still never reads a tool named "undefined" as a match.
+  const config = { path: "tools", op: "eq" } as const;
+  assert.equal(checkTrial(config, called("undefined")).status, "fail");
+  assert.equal(checkTrial({ ...config, op: "ne" }, called("undefined")).status, "pass");
+  assert.equal(checkTrial(config, called()).status, "fail");
+  assert.equal(checkTrial({ ...config, op: "ne" }, called()).status, "pass");
 });

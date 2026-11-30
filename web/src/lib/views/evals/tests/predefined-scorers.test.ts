@@ -58,6 +58,58 @@ test("Tool was not called", () => {
   assert.equal(checkOn("tool_not_called", { tool: "lookup_order" }), "fail");
 });
 
+/** A trial that called these tools, and nothing else of `TRIAL` that a tool scorer reads. */
+function calling(...names: string[]): TrialRecord {
+  return { ...TRIAL, toolCalls: names.map((name) => ({ name, arguments: {} })) };
+}
+
+test("Tool was called matches the exact name, as the expected tool of task presets does", () => {
+  // Only a tool whose name contains the expected one: get_order was not called.
+  assert.equal(
+    checkOn("expected_tool", { tool: "get_order" }, calling("get_order_status")),
+    "fail",
+  );
+  assert.equal(
+    checkOn("expected_tool", { tool: "order" }, calling("get_order", "cancel_order")),
+    "fail",
+  );
+  // One of many calls is enough.
+  assert.equal(
+    checkOn("expected_tool", { tool: "get_order" }, calling("search", "get_order", "reply")),
+    "pass",
+  );
+  // The case of the name counts, as in the task preset.
+  assert.equal(checkOn("expected_tool", { tool: "Get_Order" }, calling("get_order")), "fail");
+  // No call at all.
+  assert.equal(checkOn("expected_tool", { tool: "get_order" }, calling()), "fail");
+});
+
+test("Tool was called and Tool was not called never agree on one trial", () => {
+  const trials = [
+    calling(),
+    calling("get_order"),
+    calling("get_order_status"),
+    calling("get_order", "get_order"),
+    calling("search", "get_order_status", "cancel_order"),
+    calling("GET_ORDER"),
+    calling("1", "1000", "16", "0"),
+    calling("01", "1e3", "0x10", "-0", "1.0"),
+  ];
+  const numbers = ["1", "01", "1.0", "1000", "1e3", "16", "0x10", "0", "-0"];
+  for (const trial of trials) {
+    for (const tool of ["get_order", "get_order_status", "order", "search", ...numbers]) {
+      const called = checkOn("expected_tool", { tool }, trial);
+      const notCalled = checkOn("tool_not_called", { tool }, trial);
+      const names = trial.toolCalls.map(({ name }) => name).join(",");
+      assert.notEqual(called, notCalled, `${tool} on [${names}]`);
+      assert.equal(
+        called === "pass",
+        trial.toolCalls.some(({ name }) => name === tool),
+      );
+    }
+  }
+});
+
 test("Cost under a limit (the max cost of task presets)", () => {
   assert.equal(checkOn("max_cost_usd", { max: 0.01 }), "pass");
   assert.equal(checkOn("max_cost_usd", { max: 0.001 }), "fail");
