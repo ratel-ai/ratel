@@ -88,14 +88,13 @@ test("the tools are listed, with the widgets, and each has the view", async () =
     "attention",
     "alerts",
   ]);
-  assert.deepEqual(
-    (
-      named("change_overview_layout")?.inputSchema.properties as {
-        widget: { enum?: string[] };
-      }
-    ).widget.enum,
-    ["metrics", "topology", "health", "attention", "alerts"],
-  );
+  assert.deepEqual(named("change_overview_layout")?.inputSchema.properties.widget.enum, [
+    "metrics",
+    "topology",
+    "health",
+    "attention",
+    "alerts",
+  ]);
   // Needs you is the agents' widget: listed only for a caller with the `agents` flag on.
   const withAgents = (await call("tools/list", true)).result.tools;
   assert.deepEqual(
