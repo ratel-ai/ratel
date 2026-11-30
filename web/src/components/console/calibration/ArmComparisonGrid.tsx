@@ -171,7 +171,7 @@ export function ArmComparisonGrid({
             paragraph restating it was wall-of-text nobody reads. Only the
             genuinely surprising case — arms silently missing — still speaks. */}
         {hiddenArmCount > 0 && (
-          <p className="border-t border-forest-300/60 bg-base-deep/25 px-4 py-2 text-[11px] text-coral">
+          <p className="border-t border-forest-300/60 bg-base-deep/25 px-4 py-2 text-[11px] text-accent-mark">
             {hiddenArmCount} further arm
             {hiddenArmCount === 1 ? " is" : "s are"} hidden; the baseline and the first{" "}
             {MAX_VISIBLE_ARMS - 1} variants are shown.
@@ -207,7 +207,7 @@ function ArmHeaderCell({ arm, baseline, role }: { arm: string; baseline: boolean
     <th scope="col" className="min-w-36 px-4 py-2.5 text-right align-bottom font-normal">
       <span className="flex items-center justify-end gap-2">
         <span
-          className={cn("size-1.5 shrink-0 rounded-full", baseline ? "bg-coral" : "bg-ctx-memory")}
+          className={cn("size-1.5 shrink-0 rounded-full", baseline ? "bg-accent-mark" : "bg-info")}
           aria-hidden
         />
         <span className="min-w-0 truncate font-mono text-xs font-medium text-cream" title={arm}>
@@ -217,7 +217,7 @@ function ArmHeaderCell({ arm, baseline, role }: { arm: string; baseline: boolean
       <span
         className={cn(
           "mt-1 block font-mono text-[9px] uppercase tracking-[0.08em]",
-          baseline ? "text-coral" : "text-warm-muted",
+          baseline ? "text-accent-mark" : "text-warm-muted",
         )}
       >
         {role}

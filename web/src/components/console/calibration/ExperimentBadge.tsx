@@ -5,15 +5,15 @@ import type { ExperimentMode } from "@/lib/synthesis/experiments/types";
 const MODE_COPY: Record<ExperimentMode, { label: string; className: string }> = {
   split: {
     label: "split",
-    className: "border-indigo-300/30 bg-indigo-300/10 text-indigo-300",
+    className: "border-chart-3/30 bg-chart-3/10 text-chart-3",
   },
   shadow: {
     label: "shadow",
-    className: "border-ctx-tools/35 bg-ctx-tools/10 text-ctx-tools",
+    className: "border-warning/35 bg-warning/10 text-warning",
   },
   mixed: {
     label: "mixed",
-    className: "border-coral/35 bg-coral/10 text-coral",
+    className: "border-accent-mark/35 bg-accent-mark/10 text-accent-mark",
   },
 };
 
@@ -50,8 +50,8 @@ export function ExperimentBadge({
     "inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1",
     "font-mono text-[10px] tracking-[0.04em]",
     mode && "uppercase",
-    modeCopy?.className ?? "border-indigo-300/25 bg-indigo-300/10 text-indigo-300",
-    href && "min-h-7 transition-colors hover:border-current/50 hover:bg-indigo-300/15",
+    modeCopy?.className ?? "border-chart-3/25 bg-chart-3/10 text-chart-3",
+    href && "min-h-7 transition-colors hover:border-current/50 hover:bg-chart-3/15",
     className,
   );
   const title = mode ? `${modeCopy!.label} experiment` : [name, arm].filter(Boolean).join(" / ");
@@ -70,7 +70,7 @@ export function ExperimentBadge({
 export function RankingExperimentBadge({ label = "ranking" }: { label?: string }) {
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-md border border-ctx-tools/35 bg-ctx-tools/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.04em] text-ctx-tools"
+      className="inline-flex items-center gap-1.5 rounded-md border border-warning/35 bg-warning/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.04em] text-warning"
       title="ranking-shadow experiment"
     >
       <span className="size-1.5 shrink-0 rounded-full bg-current opacity-80" aria-hidden />

@@ -97,7 +97,7 @@ function RankingTable({
                   <span
                     className={cn(
                       "ml-1.5",
-                      arm === baselineArm ? "text-coral" : "text-warm-muted/60",
+                      arm === baselineArm ? "text-accent-mark" : "text-warm-muted/60",
                     )}
                   >
                     · {roleFor(arm, baselineArm, visibleArms, index)}
@@ -141,7 +141,7 @@ function RankCell({
 }) {
   if (!comparison || comparison.absent) {
     return (
-      <span className="inline-flex rounded-md border border-coral/30 bg-coral/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-coral">
+      <span className="inline-flex rounded-md border border-accent-mark/30 bg-accent-mark/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-accent-mark">
         absent
       </span>
     );
@@ -158,9 +158,9 @@ function RankCell({
           className={cn(
             "rounded-md border px-1.5 py-0.5 font-mono text-[10px] tabular-nums",
             delta > 0
-              ? "border-coral/25 bg-coral/10 text-coral"
+              ? "border-accent-mark/25 bg-accent-mark/10 text-accent-mark"
               : delta < 0
-                ? "border-green/25 bg-green/10 text-green"
+                ? "border-success/25 bg-success/10 text-success"
                 : "border-forest-300 bg-forest/40 text-warm-muted",
           )}
           title="Average rank movement versus baseline"
@@ -186,7 +186,7 @@ function ReportedHitFallback({
   return (
     <div className="mt-3 overflow-hidden rounded-2xl border border-dashed border-forest-300 bg-forest-600/20">
       <div className="border-b border-forest-300/70 px-4 py-3">
-        <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-ctx-tools">
+        <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-warning">
           No comparable rankings
         </div>
         <p className="mt-1 text-xs leading-relaxed text-warm-muted">
@@ -209,7 +209,7 @@ function ReportedHitFallback({
                 <span
                   className={cn(
                     "size-1.5 shrink-0 rounded-full",
-                    baseline ? "bg-coral" : "bg-ctx-memory",
+                    baseline ? "bg-accent-mark" : "bg-info",
                   )}
                   aria-hidden
                 />
@@ -219,7 +219,7 @@ function ReportedHitFallback({
                 <span
                   className={cn(
                     "shrink-0 font-mono text-[9px] uppercase tracking-[0.08em]",
-                    baseline ? "text-coral" : "text-warm-muted",
+                    baseline ? "text-accent-mark" : "text-warm-muted",
                   )}
                 >
                   {roleFor(arm, baselineArm, visibleArms, index)}

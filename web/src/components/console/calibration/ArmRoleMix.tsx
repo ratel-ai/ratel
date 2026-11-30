@@ -2,14 +2,14 @@ import type { ArmRoleBreakdown } from "@/lib/synthesis/experiments/calibration-t
 
 const ARM_ACCENTS = [
   {
-    border: "border-coral/30",
-    dot: "bg-coral",
-    glow: "shadow-[0_0_12px_rgb(251_113_133_/_0.3)]",
+    border: "border-accent-mark/30",
+    dot: "bg-accent-mark",
+    glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-danger)_30%,transparent)]",
   },
   {
-    border: "border-indigo-300/35",
-    dot: "bg-indigo-300",
-    glow: "shadow-[0_0_12px_rgb(165_180_252_/_0.3)]",
+    border: "border-chart-3/35",
+    dot: "bg-chart-3",
+    glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-chart-3)_30%,transparent)]",
   },
 ] as const;
 
@@ -51,22 +51,22 @@ export function ArmRoleMix({ arms }: { arms: ArmRoleBreakdown[] }) {
                   label="serving"
                   rate={arm.servingRate}
                   count={arm.servingCount}
-                  tone="text-coral"
+                  tone="text-accent-mark"
                 />
                 <RoleShare
                   label="shadowing"
                   rate={arm.shadowingRate}
                   count={arm.shadowingCount}
-                  tone="text-indigo-300"
+                  tone="text-chart-3"
                 />
               </dl>
               <div className="flex h-1 bg-forest-300/35" aria-hidden>
                 <span
-                  className="bg-coral transition-[width] duration-500"
+                  className="bg-accent-mark transition-[width] duration-500"
                   style={{ width: `${arm.servingRate * 100}%` }}
                 />
                 <span
-                  className="bg-indigo-300 transition-[width] duration-500"
+                  className="bg-chart-3 transition-[width] duration-500"
                   style={{ width: `${arm.shadowingRate * 100}%` }}
                 />
               </div>

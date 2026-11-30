@@ -38,9 +38,9 @@ import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesi
 export const metadata = { title: "Selection inspector" };
 
 const TONE_CHIP: Record<OutcomeTone, string> = {
-  ok: "border-green/25 bg-green/10 text-green",
-  warn: "border-ctx-tools/30 bg-ctx-tools/10 text-ctx-tools",
-  error: "border-coral/30 bg-coral/10 text-coral",
+  ok: "border-success/25 bg-success/10 text-success",
+  warn: "border-warning/30 bg-warning/10 text-warning",
+  error: "border-accent-mark/30 bg-accent-mark/10 text-accent-mark",
   muted: "border-forest-300 bg-forest/40 text-warm-muted",
 };
 
@@ -126,7 +126,7 @@ export default async function SelectionInspectorPage({
           <Link
             href={traceHref}
             title={`Open trace ${detail.traceId}`}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-forest-300 px-3 py-1.5 text-xs font-medium text-cream-dim transition-colors hover:border-indigo-300/40 hover:bg-indigo-300/10 hover:text-indigo-300"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-forest-300 px-3 py-1.5 text-xs font-medium text-cream-dim transition-colors hover:border-chart-3/40 hover:bg-chart-3/10 hover:text-chart-3"
           >
             Trace {shortId(detail.traceId)} <span aria-hidden>→</span>
           </Link>
@@ -196,7 +196,7 @@ function QueryPanel({
           <Link
             href={href}
             title="Re-rank this query against the live catalog and try different descriptions"
-            className="ml-auto font-mono text-xs text-warm-muted transition-colors hover:text-indigo-300"
+            className="ml-auto font-mono text-xs text-warm-muted transition-colors hover:text-chart-3"
           >
             open in playground →
           </Link>
@@ -269,7 +269,7 @@ function RecordsList({ records }: { records: SelectionLogRecord[] }) {
       className="overflow-hidden rounded-2xl border border-forest-300 bg-forest-600/35"
     >
       <header className="flex items-center gap-2 border-b border-forest-300 bg-base-deep/30 px-4 py-2.5">
-        <span className="h-px w-5 bg-indigo-300/80" aria-hidden />
+        <span className="h-px w-5 bg-chart-3/80" aria-hidden />
         <h2 id="selection-records-title" className="eyebrow">
           Lifecycle records
         </h2>
