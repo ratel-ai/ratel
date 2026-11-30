@@ -9,10 +9,11 @@ import {
   type DashboardItemId,
   DEFAULT_LAYOUT,
   dashboardItemId,
+  defaultLayout,
   type OverviewLayout,
   type OverviewWidgetId,
+  ALL_WIDGETS,
   onlyWidget,
-  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import { errorResult, okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
 
@@ -163,6 +164,62 @@ const DATA: Omit<FocusedOverviewData, "lastEventAt"> = {
     newHref: `${ROOT}/alerts/new`,
     rules: null,
   },
+  needs_you: {
+    cards: [
+      {
+        id: "8b1d2f0e-1c4a-4e8b-9a77-0d3c5e6f7a81",
+        kind: "proposal",
+        status: "open",
+        outcome: null,
+        severity: "high",
+        title: "Score the refund answers",
+        summary: "38 refund runs this week have no scorer, and 9 of them failed.",
+        why: "A scorer shows whether the refund answers get better or worse.",
+        evidence: [{ label: "Refund runs without a score", value: "38" }],
+        visual: [{ type: "traces", traceIds: ["4bf92f3577b34da6a3ce929d0e0e4736"] }],
+        action: {
+          operationId: "change_scorer",
+          params: { name: "Refund answers", kind: "llm_judge", threshold: 0.7 },
+        },
+        threadId: "1f0e2d3c-4b5a-4968-8776-655443322110",
+        threadHref: `${ROOT}/agent?thread=1f0e2d3c-4b5a-4968-8776-655443322110`,
+        findings: 1,
+        resolution: null,
+        feedback: null,
+        failure: null,
+        myState: null,
+        actions: ["accept", "reject", "skip", "defer"],
+        links: [],
+        createdAt: "2026-11-24T09:00:00.000Z",
+        updatedAt: "2026-11-24T09:00:00.000Z",
+      },
+      {
+        id: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
+        kind: "notification",
+        status: "acknowledged",
+        outcome: null,
+        severity: "medium",
+        title: "The payments server fails more often",
+        summary: "14% of the calls to payments failed this week, up from 3%.",
+        why: null,
+        evidence: [],
+        visual: null,
+        action: null,
+        threadId: "1f0e2d3c-4b5a-4968-8776-655443322110",
+        threadHref: `${ROOT}/agent?thread=1f0e2d3c-4b5a-4968-8776-655443322110`,
+        findings: 2,
+        resolution: { by: "ana", name: "Ana", via: "ui", at: "2026-11-24T09:30:00.000Z" },
+        feedback: null,
+        failure: null,
+        myState: null,
+        actions: ["ack", "skip", "defer"],
+        links: [],
+        createdAt: "2026-11-23T15:00:00.000Z",
+        updatedAt: "2026-11-23T15:00:00.000Z",
+      },
+    ],
+    settings: { showResolvedByOthers: true },
+  },
   dashboards: null,
   context: null,
 };
@@ -186,7 +243,7 @@ function single(
   widget: OverviewWidgetId,
   over: Partial<Omit<FocusedOverviewData, "lastEventAt">> = {},
 ): ViewFixture {
-  const entry = WIDGET_CATALOG.find(({ id }) => id === widget);
+  const entry = ALL_WIDGETS.find(({ id }) => id === widget);
   if (!entry) throw new Error(`no widget ${widget}`);
   const overview = {
     ...DATA,
@@ -195,6 +252,7 @@ function single(
     health: null,
     attention: null,
     alerts: null,
+    needs_you: null,
     [widget]: DATA[widget],
     ...over,
     layout: onlyWidget(entry),
@@ -385,6 +443,7 @@ function history(entries: readonly ReturnType<typeof entry>[]): ViewFixture {
 
 const fixtures: ViewFixtures = {
   get_overview: fixture(),
+  "get_overview · with the agents flag": fixture({}, defaultLayout(ALL_WIDGETS)),
   "get_overview · dashboard widgets": fixture({ topology: null, dashboards: ITEMS }, WITH_ITEMS),
   "get_overview · dashboard widgets, failed read": fixture({ dashboards: "failed" }, WITH_ITEMS),
   "get_overview · a dashboard widget": aloneItem(),
@@ -418,6 +477,10 @@ const fixtures: ViewFixtures = {
     },
   }),
   "get_overview · alerts": single("alerts"),
+  "get_overview · needs_you": single("needs_you"),
+  "get_overview · needs you, nothing": single("needs_you", {
+    needs_you: { cards: [], settings: { showResolvedByOthers: true } },
+  }),
   "get_overview · alerts, none": single("alerts", {
     alerts: noAlerts({ total: 2, on: 2, noData: 0 }),
   }),

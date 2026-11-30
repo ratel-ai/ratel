@@ -16,6 +16,7 @@ import {
   type UserCardState,
   visibleTo,
 } from "./domain";
+import { type CardView, memberCards, view } from "./list";
 import type { CardStore, ResolveResult, UserCardSettings } from "./store";
 import type { Card, CardLinkRow } from "./types";
 
@@ -31,9 +32,6 @@ import type { Card, CardLinkRow } from "./types";
  */
 
 export const MAX_FEEDBACK_LENGTH = 2_000;
-const LIST_LIMIT = 100;
-/** The statuses a list reads; superseded and expired cards leave every list. */
-const LISTED: readonly CardStatus[] = ["open", "applying", "resolved", "failed", "acknowledged"];
 
 export type ApplyResult = { ok: true; data: unknown } | { ok: false; message: string };
 
@@ -47,13 +45,6 @@ export interface CardActionDeps extends AgentAccessDeps {
   surface: CardSurface;
   now(): Date;
 }
-
-/** A card as one member sees it: their own state and the actions that apply. */
-export type CardView = Card & {
-  myState: UserCardState | null;
-  actions: MemberAction[];
-  links: CardLinkRow[];
-};
 
 export type ListCardsResult =
   | { ok: true; cards: CardView[]; settings: UserCardSettings }
@@ -77,25 +68,7 @@ export async function listAgentCards(raw: unknown, deps: CardActionDeps): Promis
   const access = await authorizeAgent(input.projectId, deps);
   if (!access.ok) return access;
   const { actor, projectId } = access.subject;
-  const cards = await deps.store.listCards(projectId, { statuses: LISTED, limit: LIST_LIMIT });
-  const ids = cards.map((card) => card.id);
-  const [states, links, settings] = await Promise.all([
-    deps.store.userStates(actor, ids),
-    deps.store.listLinks(ids),
-    deps.store.userSettings(actor),
-  ]);
-  const now = deps.now();
-  const listed = cards.filter((card) => {
-    if (!visibleTo(card, states.get(card.id), now)) return false;
-    const byOther = card.resolvedBy !== null && card.resolvedBy !== actor && card.status !== "open";
-    return settings.showResolvedByOthers || !byOther;
-  });
-  const ordered = orderCards(listed, links);
-  return {
-    ok: true,
-    cards: ordered.map((card) => view(card, states.get(card.id), links)),
-    settings,
-  };
+  return { ok: true, ...(await memberCards(deps.store, projectId, actor, deps.now())) };
 }
 
 /** One card, also one the member skipped, acked or deferred. */
@@ -282,19 +255,6 @@ async function cardView(
     deps.store.listLinks([cardId]),
   ]);
   return { ok: true, card: view(card, states.get(cardId), links) };
-}
-
-function view(
-  card: Card,
-  state: UserCardState | undefined,
-  links: readonly CardLinkRow[],
-): CardView {
-  return {
-    ...card,
-    myState: state ?? null,
-    actions: memberActions(card),
-    links: links.filter((link) => link.fromCardId === card.id || link.toCardId === card.id),
-  };
 }
 
 function refusal(result: Exclude<ResolveResult, { ok: true }>): { ok: false; error: string } {

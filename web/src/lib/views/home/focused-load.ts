@@ -58,6 +58,7 @@ import {
   overviewDaily,
   overviewSdk,
 } from "@/lib/views/home/load";
+import type { NeedsYou, NeedsYouLoader } from "@/lib/views/home/needs-you";
 import {
   buildContextSplit,
   type ContextSplit,
@@ -209,6 +210,8 @@ export interface FocusedOverviewData {
   health: FocusedHealth | null;
   attention: FocusedAttention | null;
   alerts: FocusedAlerts | Failed | null;
+  /** The agent's cards for the viewer; null when removed, not offered, or nobody asked for them. */
+  needs_you: NeedsYou | Failed | null;
   /** The dashboard widgets on the Overview, by entry. Null when there is none. */
   dashboards: DashboardItems | Failed | null;
   /** Null unless the Panel is open and its read came back. */
@@ -260,6 +263,7 @@ export async function loadFocusedOverview({
   reads = FOCUSED_READS,
   limits = getAgentHealthLimits(organization),
   db,
+  needsYou,
 }: {
   project: OverviewProject;
   organization: LimitOrganization;
@@ -273,6 +277,8 @@ export async function loadFocusedOverview({
   limits?: AgentHealthPlanLimits;
   /** Another database than the pool's, in tests. */
   db?: OverviewReadScope["db"];
+  /** The viewer's cards, with the `agents` flag on for them; absent, Needs you reads nothing. */
+  needsYou?: NeedsYouLoader;
 }): Promise<FocusedOverviewData> {
   const { range } = resolveTraceListView({ range: overviewRangeParam(window) }, now);
   const rangeParam = overviewRangeParam(window);
@@ -323,6 +329,7 @@ export async function loadFocusedOverview({
     health,
     attention,
     alerts,
+    needsYouCards,
     dashboards,
     context,
   ] = await Promise.all([
@@ -333,6 +340,7 @@ export async function loadFocusedOverview({
     ifVisible("health", healthWidget),
     ifVisible("attention", attentionWidget),
     ifVisible("alerts", alertsData),
+    needsYou ? ifVisible("needs_you", () => readNeedsYou(needsYou)) : null,
     items.length === 0
       ? null
       : read("dashboards", (run) =>
@@ -360,9 +368,20 @@ export async function loadFocusedOverview({
     health,
     attention,
     alerts,
+    needs_you: needsYouCards,
     dashboards: dashboards === FAILED ? "failed" : dashboards,
     context: context === FAILED ? null : context,
   };
+
+  async function readNeedsYou(load: NeedsYouLoader): Promise<NeedsYou | Failed> {
+    const cards = await loadOrFallback<NeedsYou | typeof FAILED>({
+      operation: "overview_focused_needs_you",
+      distinctId: `project:${project.id}`,
+      fallback: FAILED,
+      load,
+    });
+    return cards === FAILED ? "failed" : cards;
+  }
 
   async function metricsWidget(): Promise<MetricsData | Failed> {
     const [traces, previous, dailyTraces, sdkDays, sdkPrevious] = await Promise.all([

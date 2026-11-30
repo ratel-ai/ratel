@@ -5,16 +5,24 @@ import {
   saveOverviewLayout,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
+import { NeedsYouWidget } from "@/components/console/agent/NeedsYouWidget";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
 import { FocusedOverviewView } from "@/components/console/home/focused/FocusedOverviewView";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
+import { cardDto } from "@/lib/agents/cards/dto";
+import { memberCards } from "@/lib/agents/cards/list";
+import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { agentsEnabled } from "@/lib/agents/gate";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { BASE_URL } from "@/lib/platform/app-config";
+import { getDb } from "@/lib/platform/db/client";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { loadFocusedOverview } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
+import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { parseOverviewWindow } from "@/lib/views/home/overview-model";
 import { pageLayout } from "@/lib/views/overview-layout/readers";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
@@ -40,6 +48,7 @@ export async function FocusedOverviewPage({
   const window = parseOverviewWindow(range);
   const now = new Date();
   const { layout, revision, undo, read } = await pageLayout(project.id);
+  const needsYou = await needsYouLoader(project.id, now);
   const [data, linked] = await Promise.all([
     loadFocusedOverview({
       project,
@@ -48,6 +57,7 @@ export async function FocusedOverviewPage({
       layout,
       now,
       contextOpen: peek === CONTEXT_PEEK,
+      ...(needsYou ? { needsYou } : {}),
     }),
     projectEntitiesEnabled(organization),
   ]);
@@ -81,6 +91,7 @@ export async function FocusedOverviewPage({
           />
         </span>
       }
+      needsYou={(cards) => <NeedsYouWidget projectId={project.id} initial={cards} />}
       setup={
         <SetupGuide
           projectId={project.id}
@@ -102,4 +113,21 @@ export async function FocusedOverviewPage({
       }
     />
   );
+}
+
+/** The signed-in member's cards, with the `agents` flag on for them; undefined otherwise. */
+async function needsYouLoader(projectId: string, now: Date): Promise<NeedsYouLoader | undefined> {
+  const scope = await findProjectScope(projectId);
+  if (!scope) return undefined;
+  const actor = scope.user.externalId;
+  const on = await agentsEnabled({
+    projectId: scope.project.id,
+    organizationId: scope.organization.id,
+    actor,
+  }).catch(() => false);
+  if (!on) return undefined;
+  return async () => {
+    const listed = await memberCards(createDrizzleCardStore(getDb()), projectId, actor, now);
+    return { cards: listed.cards.map(cardDto), settings: listed.settings };
+  };
 }
