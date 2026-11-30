@@ -21,6 +21,8 @@ export type MemoryItem = {
   content: string;
   source: MemorySource;
   sourceId: string | null;
+  /** The thread the source opens in: the thread itself, or the card's thread. */
+  sourceThreadId: string | null;
   findingKey: string | null;
   signal: MemorySignal | null;
   confidence: number;
@@ -31,7 +33,7 @@ export type MemoryItem = {
   updatedAt: Date;
 };
 
-export type NewMemoryItem = Omit<MemoryItem, "id" | "createdAt" | "updatedAt">;
+export type NewMemoryItem = Omit<MemoryItem, "id" | "sourceThreadId" | "createdAt" | "updatedAt">;
 
 export const MAX_MEMORY_LENGTH = 1_000;
 

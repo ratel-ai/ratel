@@ -1,3 +1,4 @@
+import { agentHref } from "@/lib/agents/paths";
 import type { MemoryItem } from "./types";
 
 /** A memory item as the browser and an MCP client get it, with its source. */
@@ -8,12 +9,18 @@ export type MemoryItemDto = {
   content: string;
   source: MemoryItem["source"];
   sourceId: string | null;
+  /** The thread the source opens in: the thread itself, or the card's thread. */
+  sourceHref: string | null;
   findingKey: string | null;
   signal: MemoryItem["signal"];
   confidence: number;
   authorId: string;
   authorName: string | null;
+  /** Who wrote it, as a person reads it. */
+  author: string;
   expiresAt: string | null;
+  /** The day it stops counting (YYYY-MM-DD, UTC), as a list shows it. */
+  expiresOn: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -26,12 +33,15 @@ export function memoryItemDto(item: MemoryItem): MemoryItemDto {
     content: item.content,
     source: item.source,
     sourceId: item.sourceId,
+    sourceHref: item.sourceThreadId ? agentHref(item.projectId, item.sourceThreadId) : null,
     findingKey: item.findingKey,
     signal: item.signal,
     confidence: item.confidence,
     authorId: item.authorId,
     authorName: item.authorName,
+    author: item.authorName ?? item.authorId,
     expiresAt: item.expiresAt?.toISOString() ?? null,
+    expiresOn: item.expiresAt?.toISOString().slice(0, 10) ?? null,
     createdAt: item.createdAt.toISOString(),
     updatedAt: item.updatedAt.toISOString(),
   };

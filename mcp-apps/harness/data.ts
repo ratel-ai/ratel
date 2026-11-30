@@ -1279,6 +1279,46 @@ export function agentThreadDetail(thread: ReturnType<typeof agentThreads>[number
   return { thread, messages };
 }
 
+/** What the project agent remembers (`list_agent_memory`): the team's items and the caller's own. */
+export function agentMemory(count: number) {
+  const contents = [
+    'Ana rejected the card "Add a refunds scorer" (change_scorer): the support team scores refunds by hand. Do not propose it again unless the facts change.',
+    "Errors above 2% in the checkout agent need the team the same day.",
+    "Answer me in short bullet points.",
+    'Ben accepted the card "Raise the p95 alert to 6s" (change_alert): the team wants this kind of change.',
+    "The support agent is the main agent of this project.",
+  ];
+  const sources = ["card", "user", "user", "card", "thread"] as const;
+  const authors = ["Ana", "Ben", "Ana", "Ben", "Project Agent"];
+  return Array.from({ length: count }, (_, index) => {
+    const source = sources[index % sources.length] ?? "user";
+    const scope = index % 5 === 2 ? "user" : "project";
+    return {
+      id: `7c1d2e30-4a5b-4c6d-8e7f-${String(index).padStart(12, "0")}`,
+      scope,
+      kind: source === "card" ? "feedback" : "fact",
+      content: `${contents[index % contents.length]}${index >= contents.length ? ` (${index})` : ""}`,
+      source,
+      sourceId:
+        source === "user" ? null : `9d8e7f60-1a2b-4c3d-8e4f-${String(index).padStart(12, "0")}`,
+      sourceHref: source === "user" ? null : `/project/p1/agent?thread=t${index}`,
+      findingKey: source === "card" ? `finding-${index}` : null,
+      signal: source === "card" ? (index % 2 === 0 ? "reject" : "accept") : null,
+      confidence: source === "card" ? (index % 2 === 0 ? 0.9 : 0.5) : source === "thread" ? 0.7 : 1,
+      authorId: `user_${index}`,
+      authorName: authors[index % authors.length] ?? null,
+      author: authors[index % authors.length] ?? `user_${index}`,
+      expiresAt: source === "user" ? null : new Date(NOW + (index + 30) * 86_400_000).toISOString(),
+      expiresOn:
+        source === "user"
+          ? null
+          : new Date(NOW + (index + 30) * 86_400_000).toISOString().slice(0, 10),
+      createdAt: new Date(NOW - index * 86_400_000).toISOString(),
+      updatedAt: new Date(NOW - index * 86_400_000).toISOString(),
+    };
+  });
+}
+
 /** The project agent's routines (`list_agent_routines`) and one routine's runs (`list_agent_routine_runs`). */
 export function agentRoutines(count: number) {
   const names = [
