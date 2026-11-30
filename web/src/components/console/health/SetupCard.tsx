@@ -164,13 +164,13 @@ function Chip({ pill, open, onToggle }: { pill: SetupPill; open: boolean; onTogg
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-mark/60",
         open
-          ? "border-cream bg-cream text-app"
+          ? "border-cream bg-cream text-on-cream"
           : "border-forest-300 bg-base-deep/40 text-cream-dim hover:border-warm-muted/60 hover:text-cream",
       )}
     >
       {pill.label}
       {pill.chipNote && (
-        <span className={open ? "text-app/60" : "text-warm-muted"}>{pill.chipNote}</span>
+        <span className={open ? "text-on-cream/60" : "text-warm-muted"}>{pill.chipNote}</span>
       )}
     </button>
   );

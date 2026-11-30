@@ -4,12 +4,12 @@ const ARM_ACCENTS = [
   {
     border: "border-accent-mark/30",
     dot: "bg-accent-mark",
-    glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-danger)_30%,transparent)]",
+    glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-glow-rose)_30%,transparent)]",
   },
   {
     border: "border-violet/35",
     dot: "bg-violet",
-    glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-violet)_30%,transparent)]",
+    glow: "shadow-[0_0_12px_color-mix(in_oklab,var(--color-glow-indigo)_30%,transparent)]",
   },
 ] as const;
 

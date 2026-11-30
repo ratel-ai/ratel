@@ -61,6 +61,12 @@
   --color-amber: var(--ds-amber);
   --color-violet: var(--ds-violet);
   --color-steel: var(--ds-steel);
+  --color-on-cream: var(--ds-on-cream);
+  --color-on-accent-mark: var(--ds-on-accent-mark);
+  --color-glow-rose: var(--ds-glow-rose);
+  --color-glow-indigo: var(--ds-glow-indigo);
+  --color-support-banner: var(--ds-support-banner);
+  --color-support-banner-fg: var(--ds-support-banner-fg);
 
   /* Dense UI size (rows, navigation, controls). Copy stays text-sm. */
   --text-ui: 0.8125rem;
@@ -151,15 +157,35 @@
   --ds-amber: #e0922f;
   --ds-violet: #9b8cff;
   --ds-steel: #5b9bd5;
+
+  /* One-off colors the console screens used before the tokens, kept so dark stays exactly as
+     it was: text on a cream chip (brand ink) and on a coral fill (brand paper), the glows of
+     the calibration arms (Tailwind's rose-400 and indigo-300) and the admin support banner
+     (Tailwind's amber-500 and amber-200). */
+  --ds-on-cream: #111113;
+  --ds-on-accent-mark: #fafafa;
+  --ds-glow-rose: rgb(251 113 133);
+  --ds-glow-indigo: rgb(165 180 252);
+  --ds-support-banner: oklch(76.9% 0.188 70.08);
+  --ds-support-banner-fg: oklch(92.4% 0.12 95.746);
 }
 
-/* Light values of the identity hues: each clears 3:1 for marks on white and on #f4f3ef. */
+/* Light values. The identity hues each clear 3:1 for marks on the page #f1e7d5, on raised
+   #f9f1e4 and on the rail #dcd5bd (lowest: muted-teal 3.01 on the rail). The one-off colors
+   follow the tokens they stand beside. */
 [data-theme="light"] {
   --ds-brand-green: #1f7a46;
-  --ds-muted-teal: #5e8686;
+  --ds-muted-teal: #577f7f;
   --ds-amber: #a8650a;
   --ds-violet: #6a5ad6;
   --ds-steel: #3d78b3;
+
+  --ds-on-cream: var(--ds-app);
+  --ds-on-accent-mark: var(--ds-accent-fg);
+  --ds-glow-rose: var(--ds-danger);
+  --ds-glow-indigo: var(--ds-violet);
+  --ds-support-banner: var(--ds-warning);
+  --ds-support-banner-fg: var(--ds-warning);
 }
 
 /* Tailwind v4 drops the default button pointer cursor: restore it. */

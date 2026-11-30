@@ -139,7 +139,7 @@ function RankingColumn({
                   "inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-xs",
                   CHANGE_CLASSES[entry.change],
                   activeId === entry.id &&
-                    "border-violet/70 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-violet)_22%,transparent),0_0_18px_color-mix(in_oklab,var(--color-violet)_15%,transparent)]",
+                    "border-violet/70 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-glow-indigo)_22%,transparent),0_0_18px_color-mix(in_oklab,var(--color-glow-indigo)_15%,transparent)]",
                 )}
                 title={changeTitle(entry)}
               >

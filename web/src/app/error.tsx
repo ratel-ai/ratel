@@ -40,8 +40,8 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
   if (supportBlocked) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-canvas px-6 py-12 text-center">
-        <div className="w-full max-w-md rounded-2xl border border-warning/40 bg-warning/10 px-7 py-8">
-          <p className="eyebrow text-warning">Admin support session</p>
+        <div className="w-full max-w-md rounded-2xl border border-support-banner/40 bg-support-banner/10 px-7 py-8">
+          <p className="eyebrow text-support-banner-fg">Admin support session</p>
           <p className="mt-3 text-sm leading-6 text-cream">{SUPPORT_BLOCKED_MESSAGE}</p>
           <button
             type="button"

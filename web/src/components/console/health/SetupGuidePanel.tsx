@@ -48,7 +48,7 @@ export function SetupGuidePanel({ pill, stack, onStack, received = [] }: SetupGu
                 className={cn(
                   "rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline focus-visible:outline-accent-mark",
                   option.stack === guide.stack
-                    ? "bg-cream text-app"
+                    ? "bg-cream text-on-cream"
                     : "bg-forest-600/60 text-warm-muted hover:text-cream",
                 )}
               >

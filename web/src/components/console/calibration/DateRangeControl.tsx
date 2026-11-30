@@ -330,7 +330,7 @@ function DateRangePicker({
                   className={cn(
                     "mx-auto flex h-9 w-9 items-center justify-center rounded-md transition-colors",
                     endpoint
-                      ? "bg-accent-mark font-semibold text-accent-fg"
+                      ? "bg-accent-mark font-semibold text-on-accent-mark"
                       : inRange
                         ? "bg-accent-mark/20 text-cream"
                         : "hover:bg-forest/60",
@@ -359,7 +359,7 @@ function DateRangePicker({
             className={cn(
               "mt-4 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
               canApply
-                ? "bg-accent-mark text-accent-fg hover:bg-accent-mark/90"
+                ? "bg-accent-mark text-on-accent-mark hover:bg-accent-mark/90"
                 : "cursor-not-allowed bg-forest/40 text-warm-muted",
             )}
           >
