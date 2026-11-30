@@ -17,9 +17,11 @@ const DEFAULT_CHOICE: ThemeChoice = "dark";
 
 /**
  * Runs in the head before paint. For System it sets `data-theme` from
- * prefers-color-scheme, and again each time the operating system changes it.
+ * prefers-color-scheme, again each time the operating system changes it, and again each time a
+ * re-render (a router refresh) writes the server's dark back onto <html>. It writes only on a
+ * difference, so its own write does not loop through the observer.
  */
-export const THEME_SCRIPT = `(function(){var d=document.documentElement,m=matchMedia("(prefers-color-scheme: light)");function a(){if(d.dataset.themeChoice==="system")d.dataset.theme=m.matches?"light":"dark"}a();m.addEventListener("change",a)})()`;
+export const THEME_SCRIPT = `(function(){var d=document.documentElement,m=matchMedia("(prefers-color-scheme: light)");function a(){if(d.dataset.themeChoice!=="system")return;var t=m.matches?"light":"dark";if(d.dataset.theme!==t)d.dataset.theme=t}a();m.addEventListener("change",a);new MutationObserver(a).observe(d,{attributes:true,attributeFilter:["data-theme","data-theme-choice"]})})()`;
 
 /** The html attributes for a choice. System renders dark until the script runs. */
 export function htmlThemeAttributes(choice: ThemeChoice): {

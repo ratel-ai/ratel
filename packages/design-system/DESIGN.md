@@ -99,6 +99,7 @@ and 1000 text. Grays carry a faint forest tint.
 |---|---|---|---|
 | `bg-accent` | `#c4431f` | Primary button fill | white text 5.0:1 |
 | `bg-accent-hover` | `#b83c1a` | Primary button hover | white text 5.7:1 |
+| `bg-switch-thumb-on` | `#eef1ef` (`--ds-fg`) | Thumb of a checked switch | |
 | `bg-accent-mark`, `text-accent-mark`, `ring-focus` | `#ed5126` | Focus ring, selection mark, accent icon | 5.4:1 on app |
 | `bg-accent-subtle` | coral at 12% | Selected item tint | |
 | `text-success`, `bg-success-subtle` | `#5ac576`, 12% | Healthy, passed, applied | 9.0:1 |
@@ -135,6 +136,7 @@ keeps the cream and evergreen tint. Contrast is on the page / raised / rail.
 | `text-fg-subtle` | `#405f49` | 5.8 / 6.4 / 4.8 |
 | `text-fg-faint` | `#66795f` | 3.8 / 4.2 / 3.2 (never body copy) |
 | `bg-accent`, `bg-accent-hover` | `#d93a01`, `#cd2c00` | white text 4.6:1, 5.3:1 |
+| `bg-switch-thumb-on` | `#ffffff` | the checked switch thumb on the accent |
 | `bg-accent-mark` | `#f6572c` | selection mark only |
 | `ring-focus` | `#db3c05` | 3.7 / 4.0 / 3.1 |
 | `text-success`, `-warning`, `-danger`, `-info` | `#006a1f`, `#844f00`, `#b51237`, `#005f99` | 5.5:1 on the page |

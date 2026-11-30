@@ -67,7 +67,13 @@ test("the head script follows prefers-color-scheme only while the choice is syst
     addEventListener: (_: string, listener: () => void) => listeners.push(listener),
   };
   const root = { dataset: { themeChoice: "system", theme: "dark" } as Record<string, string> };
-  new Function("document", "matchMedia", THEME_SCRIPT)({ documentElement: root }, () => media);
+  new Function("document", "matchMedia", "MutationObserver", THEME_SCRIPT)(
+    { documentElement: root },
+    () => media,
+    class {
+      observe() {}
+    },
+  );
   assert.equal(root.dataset.theme, "light");
 
   media.matches = false;
@@ -78,4 +84,34 @@ test("the head script follows prefers-color-scheme only while the choice is syst
   root.dataset.theme = "light";
   for (const listener of listeners) listener();
   assert.equal(root.dataset.theme, "light");
+});
+
+test("the head script applies the OS theme again when a re-render resets data-theme under system", () => {
+  const media = { matches: true, addEventListener: () => {} };
+  const root = { dataset: { themeChoice: "system", theme: "dark" } as Record<string, string> };
+  const observers: Array<{ callback: () => void; options: MutationObserverInit }> = [];
+  class FakeMutationObserver {
+    constructor(private readonly callback: () => void) {}
+    observe(_: unknown, options: MutationObserverInit) {
+      observers.push({ callback: this.callback, options });
+    }
+  }
+  new Function("document", "matchMedia", "MutationObserver", THEME_SCRIPT)(
+    { documentElement: root },
+    () => media,
+    FakeMutationObserver,
+  );
+  assert.equal(root.dataset.theme, "light");
+  assert.deepEqual(observers[0]?.options.attributeFilter, ["data-theme", "data-theme-choice"]);
+
+  // router.refresh(): React writes the server's dark onto <html>.
+  root.dataset.theme = "dark";
+  for (const { callback } of observers) callback();
+  assert.equal(root.dataset.theme, "light");
+
+  // A Light or Dark pick is left alone.
+  root.dataset.themeChoice = "dark";
+  root.dataset.theme = "dark";
+  for (const { callback } of observers) callback();
+  assert.equal(root.dataset.theme, "dark");
 });

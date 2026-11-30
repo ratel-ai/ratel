@@ -36,6 +36,7 @@
   --color-accent: var(--ds-accent);
   --color-accent-hover: var(--ds-accent-hover);
   --color-accent-fg: var(--ds-accent-fg);
+  --color-switch-thumb-on: var(--ds-switch-thumb-on);
   --color-accent-mark: var(--ds-accent-mark);
   --color-accent-subtle: var(--ds-accent-subtle);
   --color-focus: var(--ds-focus);
@@ -106,6 +107,8 @@
   --ds-accent: #c4431f;
   --ds-accent-hover: #b83c1a;
   --ds-accent-fg: #ffffff;
+  /* The thumb of a checked switch, on the accent fill. */
+  --ds-switch-thumb-on: var(--ds-fg);
   --ds-accent-mark: #ed5126;
   --ds-accent-subtle: color-mix(in oklab, #ed5126 12%, transparent);
   --ds-focus: #ed5126;
@@ -234,6 +237,8 @@
   --ds-accent: #d93a01;
   --ds-accent-hover: #cd2c00;
   --ds-accent-fg: #ffffff;
+  /* Evergreen on the orange fill is too dark: the checked thumb is white. */
+  --ds-switch-thumb-on: #ffffff;
   --ds-accent-mark: #f6572c;
   --ds-accent-subtle: color-mix(in oklab, #f6572c 14%, transparent);
   --ds-focus: #db3c05;
