@@ -863,6 +863,30 @@ test("MCP sits in the rail footer of every project rail, and Settings stays last
   );
 });
 
+test("with the agents flag on, Agent sits right before Settings in every project rail; off, it is absent", () => {
+  const cloud = createComposition("cloud", { eeComposition: createComposition("oss") });
+  for (const projectGroups of [[], cloud.projectNav]) {
+    const on = railParts(
+      consoleNav({ projectId: P1, additions: [], projectGroups, agentPage: true }),
+    );
+    const ids = on.list.map(({ id }) => id);
+    assert.deepEqual(ids.slice(-2), ["agent", "settings"]);
+    assert.notEqual(ids[0], "agent", "the agent no longer heads the rail");
+    const agent = on.list.at(-2);
+    assert.equal(agent?.section, "settings", "it shares Settings' section, after the gap");
+    assert.equal(agent?.href, `/project/${P1}/agent`);
+    assert.equal(
+      on.footer.some(({ id }) => id === "agent"),
+      false,
+    );
+    const off = flattenNav(consoleNav({ projectId: P1, additions: [], projectGroups }));
+    assert.equal(
+      off.some(({ id }) => id === "agent"),
+      false,
+    );
+  }
+});
+
 test("railParts splits a rail into the scrolling list and the pinned footer, in rail order", () => {
   const project = consoleNav({ projectId: P1, additions: [{ href: "/admin", label: "Admin" }] });
   const { list, footer } = railParts(project);

@@ -210,7 +210,7 @@ export interface FocusedOverviewData {
   health: FocusedHealth | null;
   attention: FocusedAttention | null;
   alerts: FocusedAlerts | Failed | null;
-  /** The agent's cards for the viewer; null when removed, not offered, or nobody asked for them. */
+  /** The agent's cards for the viewer, for the panel above the grid; null without the `agents` flag. */
   needs_you: NeedsYou | Failed | null;
   /** The dashboard widgets on the Overview, by entry. Null when there is none. */
   dashboards: DashboardItems | Failed | null;
@@ -340,7 +340,8 @@ export async function loadFocusedOverview({
     ifVisible("health", healthWidget),
     ifVisible("attention", attentionWidget),
     ifVisible("alerts", alertsData),
-    needsYou ? ifVisible("needs_you", () => readNeedsYou(needsYou)) : null,
+    // The cards are no widget: the panel above the grid shows them (plan decision overview-agent-panel).
+    needsYou ? readNeedsYou(needsYou) : null,
     items.length === 0
       ? null
       : read("dashboards", (run) =>

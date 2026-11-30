@@ -3,6 +3,7 @@
 import { agentsEnabled } from "@/lib/agents/gate";
 import {
   type AgentActionDeps,
+  askAgentInBackground,
   listAgentThreads,
   readAgentThread,
   sendAgentMessage,
@@ -46,6 +47,23 @@ export async function sendAgentMessageAction(input: {
   } catch (error) {
     logger.error({ err: error, project_id: input.projectId }, "agent_message_failed");
     return { ok: false, error: "Could not send the message. Try again." };
+  }
+}
+
+/**
+ * Ask the project's agent in the background: a private thread whose run ends with one card for
+ * the member. Returns the thread, so the caller can show the work and open it.
+ */
+export async function askAgentInBackgroundAction(input: {
+  projectId: string;
+  text: string;
+}): Promise<SendActionResult> {
+  try {
+    const asked = await askAgentInBackground(input, deps());
+    return asked.ok ? { ok: true, threadId: asked.threadId, started: asked.started } : asked;
+  } catch (error) {
+    logger.error({ err: error, project_id: input.projectId }, "agent_ask_failed");
+    return { ok: false, error: "Could not ask the agent. Try again." };
   }
 }
 

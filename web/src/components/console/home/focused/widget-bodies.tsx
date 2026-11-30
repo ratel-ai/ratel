@@ -3,7 +3,6 @@ import { StatRow } from "@ratel/design-system/stat-row";
 import { ArrowRight, CircleCheck, Hourglass, Inbox, Lock } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { NeedsYouCards } from "@/components/console/agent/NeedsYouCards";
 import { AttentionList, HealthUnlockRow } from "@/components/console/home/AttentionList";
 import { AlertsWidget } from "@/components/console/home/focused/AlertsWidget";
 import { HealthWidget } from "@/components/console/home/focused/HealthWidget";
@@ -37,7 +36,7 @@ export function widgetBodies(
   /** Where a Panel opens from somewhere other than the page (an MCP App view); absent, in place. */
   peekHref?: PeekHref,
 ): Record<OverviewWidgetId, ReactNode> {
-  const { metrics, topology, health, attention, alerts, needs_you, root, rangeParam } = data;
+  const { metrics, topology, health, attention, alerts, root, rangeParam } = data;
   const at: EmptyWindow = { root, window: data.window, tracesSeen: data.tracesSeen };
   const reload = data.window === 7 ? root : `${root}?range=${rangeParam}`;
   return {
@@ -76,13 +75,6 @@ export function widgetBodies(
         <NotLoaded title="The alerts did not load." href={reload} />
       ) : (
         alerts && <AlertsWidget alerts={alerts} />
-      ),
-    // Read-only here: the console's page puts the widget with its buttons in its place.
-    needs_you:
-      needs_you === "failed" ? (
-        <NotLoaded title="The cards did not load." href={reload} />
-      ) : (
-        needs_you && <NeedsYouCards projectId={data.project.id} cards={needs_you.cards} />
       ),
   };
 }

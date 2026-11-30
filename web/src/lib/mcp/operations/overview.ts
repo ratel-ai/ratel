@@ -47,7 +47,6 @@ import {
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
-  ALL_WIDGETS,
   dashboardItemId,
   isDashboardItem,
   type OfferedWidgets,
@@ -57,11 +56,11 @@ import {
   type OverviewPlacement,
   type OverviewWidget,
   type OverviewWidgetId,
-  offeredWidgetsFor,
   onlyWidget,
   parseDashboardItem,
   placementTitle,
   visibleWidgets,
+  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
@@ -106,7 +105,6 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   health: ({ health }) => health && healthView(health),
   attention: ({ attention, root }) => attention && attentionView(attention, root),
   alerts: ({ alerts }) => alerts && alertsView(alerts),
-  needs_you: ({ needs_you }) => needs_you && needsYouView(needs_you),
 };
 
 export const defaultOverviewDeps: OverviewOperationDeps = {
@@ -114,9 +112,8 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   getOrganization: getOrganizationByProjectId,
   loadOverview: loadFocusedOverview,
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
-  widgets: ALL_WIDGETS,
-  offeredWidgets: async (projectId, auth) =>
-    offeredWidgetsFor({ agents: await agentsForProjectCaller(projectId, auth) }),
+  widgets: WIDGET_CATALOG,
+  offeredWidgets: async () => WIDGET_CATALOG,
   needsYou: async (projectId, auth) =>
     (await agentsForProjectCaller(projectId, auth)) ? mcpNeedsYou(projectId, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
@@ -637,6 +634,8 @@ function pageData(data: FocusedOverviewData) {
     lastEventAt: data.lastEventAt?.toISOString() ?? null,
     hasTelemetry: data.hasTelemetry,
     traces: data.tracesSeen,
+    // The agent's cards sit above the widgets, not in the layout (plan decision overview-agent-panel).
+    ...(data.needs_you ? { needsYou: needsYouView(data.needs_you) } : {}),
   };
 }
 
