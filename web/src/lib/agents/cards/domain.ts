@@ -42,6 +42,8 @@ export type UserCardState = { status: UserCardStatus; deferredUntil: Date | null
 /** Who resolved a card, how and when: what the other members see (8.5). */
 export type CardResolution = {
   by: string;
+  /** How the card shows the resolver: a name, an email, or a key. */
+  name: string | null;
   via: CardSurface;
   at: Date;
   /** `accepted` or `rejected` for a proposal; `acknowledged` for a notification. */
@@ -56,10 +58,12 @@ export type CardState = {
   resolution: CardResolution | null;
 };
 
+type Actor = { by: string; name: string | null; via: CardSurface; at: Date };
+
 export type CardEvent =
-  | { type: "accept"; by: string; via: CardSurface; at: Date }
-  | { type: "reject"; by: string; via: CardSurface; at: Date }
-  | { type: "ack"; by: string; via: CardSurface; at: Date }
+  | ({ type: "accept" } & Actor)
+  | ({ type: "reject" } & Actor)
+  | ({ type: "ack" } & Actor)
   /** The accepted operation ran. */
   | { type: "applied" }
   /** The accepted operation failed; the card's thread explains why. */
@@ -92,7 +96,7 @@ export function transition(state: CardState, event: CardEvent): TransitionResult
       }
       if (state.status !== "open") return alreadyResolved(state);
       const outcome: CardOutcome = event.type === "accept" ? "accepted" : "rejected";
-      const resolution = { by: event.by, via: event.via, at: event.at, how: outcome };
+      const resolution = { ...actorOf(event), how: outcome };
       return event.type === "accept"
         ? ok({ ...state, status: "applying", outcome, resolution })
         : ok({ ...state, status: "resolved", outcome, resolution });
@@ -102,12 +106,7 @@ export function transition(state: CardState, event: CardEvent): TransitionResult
         return notApplicable("A proposal is accepted or rejected, not acked.");
       }
       if (state.status !== "open") return alreadyResolved(state);
-      const resolution = {
-        by: event.by,
-        via: event.via,
-        at: event.at,
-        how: "acknowledged" as const,
-      };
+      const resolution = { ...actorOf(event), how: "acknowledged" as const };
       return ok({ ...state, status: "acknowledged", resolution });
     }
     case "applied":
@@ -128,6 +127,26 @@ export function transition(state: CardState, event: CardEvent): TransitionResult
       return ok({ ...state, status: event.type === "supersede" ? "superseded" : "expired" });
     }
   }
+}
+
+/** What a member can do with a card. */
+export type MemberAction = "accept" | "reject" | "ack" | "skip" | "defer";
+
+/**
+ * The actions that apply to a card in its state (8.3): an open proposal is accepted or rejected,
+ * an open notification acked; a card that is resolved, failed or acknowledged is acked by the
+ * members who still see it. Skip and defer apply to any card that does not wait for its result.
+ */
+export function memberActions(card: Pick<CardState, "kind" | "status">): MemberAction[] {
+  if (card.status === "applying" || card.status === "superseded" || card.status === "expired") {
+    return [];
+  }
+  if (card.status === "open") {
+    return card.kind === "proposal"
+      ? ["accept", "reject", "skip", "defer"]
+      : ["ack", "skip", "defer"];
+  }
+  return ["ack", "skip", "defer"];
 }
 
 /** Whether a card is in one member's list now (skip, ack and defer are per member). */
@@ -254,6 +273,10 @@ function compareCards(a: OrderableCard, b: OrderableCard): number {
   const bySeverity = SEVERITIES.indexOf(b.severity) - SEVERITIES.indexOf(a.severity);
   if (bySeverity !== 0) return bySeverity;
   return b.updatedAt.getTime() - a.updatedAt.getTime();
+}
+
+function actorOf(event: Actor): Omit<CardResolution, "how"> {
+  return { by: event.by, name: event.name, via: event.via, at: event.at };
 }
 
 function ok(state: CardState): TransitionResult {

@@ -77,6 +77,7 @@ export type Card = {
   runJobId: string | null;
   findings: number;
   resolvedBy: string | null;
+  resolvedByName: string | null;
   resolvedVia: CardSurface | null;
   resolvedAt: Date | null;
   feedback: string | null;

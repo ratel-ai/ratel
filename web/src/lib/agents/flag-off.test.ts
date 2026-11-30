@@ -16,6 +16,10 @@ const AGENT_OPERATIONS = [
   "list_agent_threads",
   "get_agent_thread",
   "get_agent_usage",
+  "list_agent_cards",
+  "get_agent_card",
+  "resolve_agent_card",
+  "change_agent_card_settings",
 ];
 const apiKey: McpAuthContext = {
   kind: "api-key",

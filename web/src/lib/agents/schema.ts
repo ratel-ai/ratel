@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   doublePrecision,
   index,
   integer,
@@ -156,6 +157,8 @@ export const agentCards = pgTable(
     /** How many findings made or updated it. */
     findings: integer("findings").notNull().default(1),
     resolvedBy: text("resolved_by"),
+    /** The resolver as the card shows them, when they resolved it. */
+    resolvedByName: text("resolved_by_name"),
     // "ui" | "slack" | "mcp"
     resolvedVia: text("resolved_via"),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
@@ -218,5 +221,55 @@ export const agentCardUserStates = pgTable(
   (t) => [
     primaryKey({ columns: [t.cardId, t.userId] }),
     index("agent_card_user_states_user_idx").on(t.userId),
+  ],
+);
+
+/** One member's card settings, across projects. No row reads as the defaults. */
+export const agentUserSettings = pgTable("agent_user_settings", {
+  userId: text("user_id").primaryKey(),
+  /** Show the cards that other members resolved, to ack them (8.5); on by default. */
+  showResolvedByOthers: boolean("show_resolved_by_others").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One state change an agent made (spec section 11): the acting agent, the person who approved it
+ * and on which surface, the consent (an accepted card or a command in a thread), the operation
+ * call, and the state before and after. `approverId` is stored now, so per-person approval rights
+ * need no migration later.
+ */
+export const agentAuditEntries = pgTable(
+  "agent_audit_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    /** `project`: the Project Agent, which acts as the project's service identity. */
+    agent: text("agent").notNull(),
+    approverId: text("approver_id").notNull(),
+    approverName: text("approver_name"),
+    // "ui" | "slack" | "mcp"
+    surface: text("surface").notNull(),
+    // "proposal" | "command"
+    consent: text("consent").notNull(),
+    cardId: uuid("card_id").references(() => agentCards.id, { onDelete: "set null" }),
+    threadId: uuid("thread_id").references(() => agentThreads.id, { onDelete: "set null" }),
+    /** The command's message, for a `command` consent. */
+    messageId: uuid("message_id"),
+    operationId: text("operation_id").notNull(),
+    /** The call's params, secrets never stored. */
+    params: jsonb("params").notNull(),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    // "ok" | "failed"
+    outcome: text("outcome").notNull(),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("agent_audit_entries_project_created_idx").on(t.projectId, t.createdAt),
+    index("agent_audit_entries_card_idx").on(t.cardId),
   ],
 );

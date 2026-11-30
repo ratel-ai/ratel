@@ -79,19 +79,16 @@ const runEval = defineOperation({
 
 function fakeStore(result?: (input: FindingInput) => FindingResult) {
   const calls: Array<{ input: FindingInput; limits: FindingLimits }> = [];
-  const store: CardStore = {
+  const store: Pick<CardStore, "recordFinding"> = {
     async recordFinding(input, limits) {
       calls.push({ input, limits });
       return result?.(input) ?? { outcome: "created", card: cardOf(input) };
     },
-    getCard: async () => null,
-    listCards: async () => [],
-    listLinks: async () => [],
   };
   return { store, calls };
 }
 
-async function tools(store: CardStore) {
+async function tools(store: Pick<CardStore, "recordFinding">) {
   // The evals flag is off for this caller, so `run_eval` is not in the toolset.
   const toolset = await buildAgentToolset(
     { auth },
@@ -246,6 +243,7 @@ function cardOf(input: FindingInput): Card {
     runJobId: input.runJobId,
     findings: 1,
     resolvedBy: null,
+    resolvedByName: null,
     resolvedVia: null,
     resolvedAt: null,
     feedback: null,

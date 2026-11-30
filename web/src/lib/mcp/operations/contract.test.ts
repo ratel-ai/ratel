@@ -181,6 +181,10 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_agent_threads", false],
   ["get_agent_thread", false],
   ["get_agent_usage", false],
+  ["list_agent_cards", false],
+  ["get_agent_card", false],
+  ["resolve_agent_card", true],
+  ["change_agent_card_settings", true],
   ["get_agent", false],
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.
