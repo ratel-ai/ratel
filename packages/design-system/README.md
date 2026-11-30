@@ -32,8 +32,8 @@ The rules for using them, and for any UI in the platform, are in [`DESIGN.md`](D
 
 | Path | Contents |
 |---|---|
-| `src/styles.css` | tokens, utilities, focus styles; `surface-glass` and `surface-glass-inner`, the soft glass of the agent's cards (solid with reduced transparency or without backdrop blur) |
-| `src/ratel.css` | the brand's palette and type names (`canvas`, `cream`, `forest`, ...) on the semantic tokens, and the global classes `.eyebrow`, `.card-enter`, `.card-stack-enter` (the top card of a stack comes forward), `.tabular` (also on `.font-mono`), `.pixel-header`, `.pixel-grid` and `.pixel-grid-fade`, `.dot-field`, the dialog entry (`.dialog-enter`, `.dialog-scrim-enter`), the onboarding exit (`.onboarding-settle`, `.onboarding-dissolve`) and the Health score's early-reading motion (`.score-beat`, `.score-wave`, `.live-dot`) |
+| `src/styles.css` | tokens, utilities, focus styles; `surface-glass` and `surface-glass-inner`, the soft glass of the agent's cards (solid with reduced transparency or without backdrop blur), and `surface-soft`, the tinted backdrop the glass shows through |
+| `src/ratel.css` | the brand's palette and type names (`canvas`, `cream`, `forest`, ...) on the semantic tokens, and the global classes `.eyebrow`, `.card-enter`, `.card-stack-enter` (the top card of a stack comes forward), `.scroll-away` (a scroll-driven move up and shrink as an element leaves the screen), `.tabular` (also on `.font-mono`), `.pixel-header`, `.pixel-grid` and `.pixel-grid-fade`, `.dot-field`, the dialog entry (`.dialog-enter`, `.dialog-scrim-enter`), the onboarding exit (`.onboarding-settle`, `.onboarding-dissolve`) and the Health score's early-reading motion (`.score-beat`, `.score-wave`, `.live-dot`) |
 | `src/cn.ts` | `clsx` plus a `tailwind-merge` that knows the custom scale |
 | `src/components/*.tsx` | primitives |
 | `src/components/*.ts` | pure logic: keyboard, sorting, tree, peek URL state, the task colors (`task-colors.ts`), the reduced-motion hook |

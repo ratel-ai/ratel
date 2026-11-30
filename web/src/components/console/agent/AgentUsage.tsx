@@ -84,7 +84,7 @@ export function AgentUsageView({
   );
 }
 
-function LimitState({ limit }: { limit: AgentBudgetAnswer }) {
+export function LimitState({ limit }: { limit: AgentBudgetAnswer }) {
   if (!limit.allowed) {
     return (
       <p className="flex items-center gap-2 text-ui text-fg">

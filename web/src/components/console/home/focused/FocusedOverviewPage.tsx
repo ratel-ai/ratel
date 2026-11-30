@@ -5,7 +5,8 @@ import {
   saveOverviewLayout,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
-import { NeedsYouWidget } from "@/components/console/agent/NeedsYouWidget";
+import { LimitState } from "@/components/console/agent/AgentUsage";
+import { OverviewAgentPanel } from "@/components/console/agent/OverviewAgentPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
 import { FocusedOverviewView } from "@/components/console/home/focused/FocusedOverviewView";
@@ -17,8 +18,10 @@ import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
+import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
+import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { loadFocusedOverview } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
@@ -48,7 +51,8 @@ export async function FocusedOverviewPage({
   const window = parseOverviewWindow(range);
   const now = new Date();
   const { layout, revision, undo, read } = await pageLayout(project.id);
-  const needsYou = await needsYouLoader(project.id, now);
+  const agent = await agentOnOverview(project.id, now);
+  const needsYou = agent?.load;
   const [data, linked] = await Promise.all([
     loadFocusedOverview({
       project,
@@ -91,7 +95,18 @@ export async function FocusedOverviewPage({
           />
         </span>
       }
-      needsYou={(cards) => <NeedsYouWidget projectId={project.id} initial={cards} />}
+      agentPanel={
+        agent ? (
+          <OverviewAgentPanel
+            initial={data.needs_you && data.needs_you !== "failed" ? data.needs_you.cards : []}
+            notice={
+              agent.limit.allowed && !agent.limit.warning ? null : (
+                <LimitState limit={agent.limit} />
+              )
+            }
+          />
+        ) : null
+      }
       setup={
         <SetupGuide
           projectId={project.id}
@@ -115,8 +130,14 @@ export async function FocusedOverviewPage({
   );
 }
 
-/** The signed-in member's cards, with the `agents` flag on for them; undefined otherwise. */
-async function needsYouLoader(projectId: string, now: Date): Promise<NeedsYouLoader | undefined> {
+/**
+ * The project agent on the Overview, with the `agents` flag on for the signed-in member: their
+ * cards and their limit state (the Free budget). Undefined otherwise.
+ */
+async function agentOnOverview(
+  projectId: string,
+  now: Date,
+): Promise<{ load: NeedsYouLoader; limit: AgentBudgetAnswer } | undefined> {
   const scope = await findProjectScope(projectId);
   if (!scope) return undefined;
   const actor = scope.user.externalId;
@@ -126,8 +147,12 @@ async function needsYouLoader(projectId: string, now: Date): Promise<NeedsYouLoa
     actor,
   }).catch(() => false);
   if (!on) return undefined;
-  return async () => {
-    const listed = await memberCards(createDrizzleCardStore(getDb()), projectId, actor, now);
-    return { cards: listed.cards.map(cardDto), settings: listed.settings };
+  const limit = await checkAgentBudget({ organizationId: scope.organization.id, userId: actor });
+  return {
+    limit,
+    load: async () => {
+      const listed = await memberCards(createDrizzleCardStore(getDb()), projectId, actor, now);
+      return { cards: listed.cards.map(cardDto), settings: listed.settings };
+    },
   };
 }
