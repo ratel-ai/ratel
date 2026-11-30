@@ -20,7 +20,7 @@ All are keyed on the organization id, with no foreign key: the core has no organ
 | `link.ts` | the connect flow (`/api/integrations/slack/link/start` and `/callback`) and `slackActor`: the Ratel user who pressed, or the prompt to connect |
 | `forget.ts` | `forgetOrganization`: ends the token and deletes both rows, when an edition deletes the organization (`CoreServices.forgetOrganization`) |
 | `connection-actions.ts` | the channel list, and disconnect (admins) |
-| `channels.ts` | the channel list, the access check, the post to a channel, the DM target of an email (`directMessageTarget`) and the post to a person (`postToUser`), and the end of a token, with the bot token |
+| `channels.ts` | the channel list, the access check, the post to a channel (text, or text and blocks, with its `ts`), the update in place, a modal, the DM target of an email (`directMessageTarget`) and the post to a person (`postToUser`), and the end of a token, with the bot token |
 | `api.ts` | one Web API call with a deadline and no redirect, on `node:https` |
 | `store.ts`, `workspace.ts` | the rows; only `readSlackApp` and `botTokenOf` open a secret |
 

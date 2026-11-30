@@ -185,6 +185,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_agent_card", false],
   ["resolve_agent_card", true],
   ["change_agent_card_settings", true],
+  ["get_agent_slack_channel", false],
+  ["set_agent_slack_channel", true],
   ["get_agent", false],
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.

@@ -729,6 +729,13 @@
       "when": 1796115177306,
       "tag": "0103_slack_user_links",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796115178306,
+      "tag": "0104_agent_card_slack",
+      "breakpoints": true
     }
   ]
 }

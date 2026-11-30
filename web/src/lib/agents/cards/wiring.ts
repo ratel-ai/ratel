@@ -2,6 +2,7 @@ import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { learnFromCard } from "@/lib/agents/memory/feedback";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { projectAgentAuth } from "@/lib/agents/runtime/job";
+import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
@@ -10,7 +11,6 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import type { ApplyResult, CardActionDeps } from "./actions";
 import type { CardSurface } from "./domain";
-import { createDrizzleCardStore } from "./store";
 import type { Card } from "./types";
 
 const logger = getLogger("agents/cards");
@@ -26,7 +26,8 @@ export function cardActionDeps(access: AgentAccessDeps, surface: CardSurface): C
   const memory = createDrizzleMemoryStore(db);
   return {
     ...access,
-    store: createDrizzleCardStore(db),
+    // Each change reaches the card's Slack message (spec 9.3).
+    store: slackSyncedCardStore(db),
     audit,
     applyOperation: applyAsProjectAgent,
     postToThread: async (card, text) => {
