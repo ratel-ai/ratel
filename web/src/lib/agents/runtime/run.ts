@@ -255,12 +255,16 @@ class Run {
         summary: searchSummary(call.output),
       };
     }
+    const risk = this.toolset?.riskOf(call.toolName);
+    const output = isRecord(call.output) ? call.output : {};
     return {
       type: "tool",
       toolCallId: call.toolCallId,
       name: call.toolName,
       args: {},
-      status: call.error ? "error" : "ok",
+      ...(risk ? { risk } : {}),
+      status: call.error ? "error" : output.isError === true ? "refused" : "ok",
+      ...(typeof output.summary === "string" ? { summary: output.summary } : {}),
     };
   }
 

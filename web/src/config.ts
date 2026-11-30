@@ -390,6 +390,14 @@ const CONFIG_SCHEMA = schema({
       z.number().finite().min(1).transform(Math.floor),
       D.agents.runMaxSteps,
     ),
+    /** New cards one project's agent may open per day; a finding that updates a card is free. */
+    cardDailyCap: setting("AGENTS_CARD_DAILY_CAP", nonNegativeInt, D.agents.cardDailyCap),
+    /** The lowest severity of a new card; a finding below it opens none. */
+    cardMinSeverity: setting(
+      "AGENTS_CARD_MIN_SEVERITY",
+      z.enum(["info", "low", "medium", "high", "critical"]),
+      D.agents.cardMinSeverity,
+    ),
   },
   evalGate: {
     /** Local environments only: stand-in models instead of Claude. */
