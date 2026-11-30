@@ -212,7 +212,7 @@ button:not(:disabled),
 }
 
 /*
- * The soft glass of the agent's cards (plan decision card-style-sensei): a translucent surface
+ * The soft glass of the agent's cards: a translucent surface
  * with a light blur, a thin light border, large corners and a soft shadow. The colors mix the
  * theme's own tokens, so text keeps the contrast it has on `raised`. With reduced transparency,
  * or where backdrop blur is not supported, it is the solid `raised` surface.
