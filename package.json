@@ -13,7 +13,7 @@
     "check:layers": "node scripts/check-layers.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8"
+    "@biomejs/biome": "^2.6.9"
   },
   "version": "0.9.0"
 }

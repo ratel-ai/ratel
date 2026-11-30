@@ -23,7 +23,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@ratel/design-system": "workspace:*",
     "geist": "^1.9.2",
-    "lucide-react": "^1.77.0",
+    "lucide-react": "^1.82.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
