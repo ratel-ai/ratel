@@ -436,5 +436,6 @@ test("the run asks the gate before each model call, with the organization and th
   assert.ok(posted.runJobId);
   await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
   assert.equal(asked.length, usage.length);
-  assert.deepEqual(asked[0], { organizationId: ORG, userId: "user_1" });
+  // The call's worst case goes with the question, so a cap refuses a call that would pass it.
+  assert.deepEqual(asked[0], { organizationId: ORG, userId: "user_1", reserveUsd: 0.01 });
 });

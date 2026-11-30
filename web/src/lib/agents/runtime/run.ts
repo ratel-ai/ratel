@@ -41,6 +41,8 @@ export type RunJob = { id: string; projectId: string; payload: unknown };
 export type ModelCallGate = (call: {
   organizationId: string;
   userId: string | null;
+  /** The call's worst-case cost in USD: a cap refuses a call that may pass it. */
+  reserveUsd: number;
 }) => Promise<{ allowed: true } | { allowed: false; message: string }>;
 
 /**
@@ -334,6 +336,7 @@ class Run {
     const gate = await this.deps.beforeModelCall?.({
       organizationId: this.billedTo().organizationId,
       userId: this.userId,
+      reserveUsd: worstUsd,
     });
     return gate && !gate.allowed ? gate.message : null;
   }

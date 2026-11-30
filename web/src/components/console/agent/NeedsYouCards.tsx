@@ -61,17 +61,21 @@ export function NeedsYouCards({
   projectId,
   cards,
   onAct,
+  notice,
   footer,
 }: {
   projectId: string;
   cards: readonly NeedsYouCard[];
   /** Absent: the cards are read-only. */
   onAct?: (cardId: string, input: CardActInput) => Promise<CardActResult>;
+  /** Above the cards: the agent's limit state. */
+  notice?: React.ReactNode;
   footer?: React.ReactNode;
 }) {
   if (cards.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col" data-widget-empty="needs_you">
+        {notice}
         <EmptyState
           icon={Inbox}
           title="Nothing needs you"
@@ -84,6 +88,7 @@ export function NeedsYouCards({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {notice}
       <ul className="min-h-0 flex-1 divide-y divide-line overflow-auto" aria-label="Needs you">
         {cards.map((card) => (
           <li key={card.id}>

@@ -1,3 +1,5 @@
+import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
+
 /**
  * The Overview's Needs you widget: the agent's cards for one member, in the order of spec 8.6.
  * The cards are the agents' (`lib/agents/cards`, a higher layer); the page and MCP read them and
@@ -54,6 +56,11 @@ export type NeedsYouCard = {
 export type NeedsYou = {
   cards: NeedsYouCard[];
   settings: { showResolvedByOthers: boolean };
+  /**
+   * The member's agent limit (spec 9.1, 12.2): refused when a Free cap is full (the agent stopped,
+   * the cards stay actionable), or allowed with a warning near a cap.
+   */
+  limit: AgentBudgetAnswer;
 };
 
 /** Reads the member's cards; the Overview's load calls it only when the widget is visible. */

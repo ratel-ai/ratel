@@ -93,7 +93,11 @@ async function setup(over: Partial<OverviewOperationDeps> = {}) {
     loadOverview: (input) => loadFocusedOverview({ ...input, db }),
     layoutStore: store,
     offeredWidgets: async () => WIDGET_CATALOG,
-    needsYou: async () => async () => ({ cards: [], settings: { showResolvedByOthers: true } }),
+    needsYou: async () => async () => ({
+      cards: [],
+      settings: { showResolvedByOthers: true },
+      limit: { allowed: true },
+    }),
     dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref, db as never),
     restricted: async () => false,
     clientName: async () => "claude-code",
