@@ -700,7 +700,6 @@ export const listBindings: ListBinding[] = [
         { key: "state", label: "State", kind: "values", badgeLabels: ROUTINE_LABELS },
         { key: "origin", label: "Origin", kind: "values" },
       ],
-      detail: { tool: "list_agent_routine_runs", args: { routineId: "id" } },
       empty: {
         title: "No routine yet",
         description:
