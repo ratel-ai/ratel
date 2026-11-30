@@ -30,12 +30,15 @@ import {
 } from "@/lib/views/home/focused-load";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import {
+  ALL_WIDGETS,
   changeLayout,
   DEFAULT_LAYOUT,
   dashboardItemId,
+  defaultLayout,
   OVERVIEW_WIDGETS,
   type OverviewLayout,
   type OverviewWidgetId,
+  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import { topologyModel } from "@/lib/views/project-entities/topology";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
@@ -239,10 +242,60 @@ test("the page is the person's layout: their order, and no removed widget", asyn
     "health",
     "alerts",
   ]);
-  for (const id of OVERVIEW_WIDGETS) {
+  for (const { id } of WIDGET_CATALOG) {
     const others = OVERVIEW_WIDGETS.filter((other) => other !== id);
     assert.deepEqual(order(page(await load({}, { layout: removed(...others) }))), [id], "alone");
   }
+});
+
+test("Needs you: offered with the agents flag, its empty state, and who resolved a card", async () => {
+  const onlyNeedsYou = defaultLayout(ALL_WIDGETS).map((placed) => ({
+    ...placed,
+    removed: placed.id !== "needs_you",
+  }));
+  const none = { cards: [], settings: { showResolvedByOthers: true } };
+  const empty = page(await load({}, { layout: onlyNeedsYou, needsYou: async () => none }));
+  assert.deepEqual(order(empty), ["needs_you"]);
+  assert.match(visibleText(empty), /Nothing needs you/);
+
+  const card = {
+    id: "c1",
+    kind: "proposal" as const,
+    status: "resolved" as const,
+    outcome: "rejected" as const,
+    severity: "high" as const,
+    title: "Add a refunds scorer",
+    summary: "Refund answers are not scored.",
+    why: null,
+    evidence: [],
+    visual: null,
+    action: { operationId: "change_scorer", params: { name: "refunds" } },
+    threadId: "t1",
+    threadHref: "/project/p/agent?thread=t1",
+    findings: 1,
+    resolution: { by: "ana", name: "Ana", via: "ui" as const, at: NOW.toISOString() },
+    feedback: "We score refunds by hand.",
+    failure: null,
+    myState: null,
+    actions: ["ack" as const, "skip" as const, "defer" as const],
+    links: [],
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+  };
+  const listed = visibleText(
+    page(
+      await load({}, { layout: onlyNeedsYou, needsYou: async () => ({ ...none, cards: [card] }) }),
+    ),
+  );
+  assert.match(listed, /Add a refunds scorer/);
+  assert.match(listed, /\+ name: refunds/);
+  assert.match(listed, /Rejected by Ana in the console/);
+  assert.match(listed, /Feedback: We score refunds by hand\./);
+  assert.match(listed, /Talk to the agent/);
+
+  // Without the flag the page has no loader: nothing is read and nothing is drawn.
+  const off = await load({}, { layout: onlyNeedsYou });
+  assert.equal(off.needs_you, null);
 });
 
 test("no widgets is one line, with Edit, or with Add widget in edit mode", async () => {
@@ -383,6 +436,10 @@ test("each widget leads somewhere", async () => {
 test("the Add widget dialog lists what the server offers", () => {
   assert.deepEqual(
     offeredTo(DEFAULT_LAYOUT).map(({ id }) => id),
+    WIDGET_CATALOG.map(({ id }) => id),
+  );
+  assert.deepEqual(
+    offeredTo(defaultLayout(ALL_WIDGETS)).map(({ id }) => id),
     OVERVIEW_WIDGETS,
   );
   assert.deepEqual(

@@ -4,13 +4,13 @@ Where each person put the Overview's widgets, and which ones they removed, per p
 
 | File | Holds |
 |---|---|
-| `domain/layout.ts` | pure: the widgets with their minimum sizes and default places (`WIDGET_CATALOG`), the default layout of the widgets that are offered, and every change (`changeLayout`: move, resize, add, remove, arrange, reset). The grid arithmetic is `lib/console/grid` |
+| `domain/layout.ts` | pure: the widgets with their minimum sizes and default places (`WIDGET_CATALOG`; `ALL_WIDGETS` adds Needs you, which is behind the `agents` flag), the default layout of the widgets that are offered, and every change (`changeLayout`: move, resize, add, remove, arrange, reset). The grid arithmetic is `lib/console/grid` |
 | `domain/stored.ts` | pure: the stored row (`readArrangement`, `changeArrangement`, `storeArrangement`) and the schema of a change from outside |
 | `domain/history.ts` | pure: the entry of a change and its words (`nextChange`, `describeChange`), what Undo takes back (`undoTarget`) and the name of a state (`revisionOf`) |
 | `ports/store.ts`, `adapters/drizzle-store.ts`, `schema.ts` | `overview_layouts`: one versioned `jsonb` layout per project and person. No row is the default layout. `overview_layout_changes`: its last 25 changes. Both are deleted with the project. An update runs under a per-person lock, and stores the layout, its entry and the drop of the oldest in one transaction |
 | `dashboard-widgets.ts` | the widgets of the project's dashboards, for the picker and for an add |
 | `actions.ts` | `readOverviewLayout`, `changeOverviewLayout`, `undoOverviewChange`, `restoreOverviewLayout` and `readOverviewHistory`, which the web and MCP both call. Somebody without access gets `not_found`; an API key and a support session read the default with no read of the store, cannot write, and cannot read a history |
-| `readers.ts` | who asks on the web: the console's project scope, and `pageLayout`, which offers no save when the read failed. MCP's reader is in `lib/mcp/operations/overview.ts` |
+| `readers.ts` | who asks on the web: the console's project scope, `webOfferedWidgets` (Needs you only with the `agents` flag on for the person: `offeredWidgetsFor`), and `pageLayout`, which offers no save when the read failed. MCP's reader is in `lib/mcp/operations/overview.ts` |
 
 A person is the session port's `externalId`, the same id as an OAuth MCP caller's `externalUserId`,
 so both surfaces show one layout. The open-source edition has one operator. The module has no

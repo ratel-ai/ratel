@@ -1,0 +1,218 @@
+import { type ToolSet, tool } from "ai";
+import { z } from "zod";
+import type { CardSeverity } from "@/lib/agents/cards/domain";
+import type { CardStore, FindingInput, FindingResult } from "@/lib/agents/cards/store";
+import { evidenceSchema, severitySchema, visualSchema } from "@/lib/agents/cards/types";
+import type { AgentThread } from "@/lib/agents/threads/types";
+import type { McpOperation } from "@/lib/mcp/registry";
+import type { AgentToolset } from "./toolset";
+
+/**
+ * The agent's two `propose`-class tools (ADR-0014, spec section 8): `propose_action` makes a
+ * proposal card that holds one operation call, and `notify_team` makes a notification card. They
+ * change nothing else: the operation runs only when a member accepts the card.
+ *
+ * A proposal names an operation of the run's own toolset, so an operation that the flags or the
+ * identity leave out is unknown here too. Its params are checked against the operation's schema
+ * now, so an accepted card does not fail on its params; secret params are never stored.
+ */
+
+export const PROPOSE_TOOL_ID = "propose_action";
+export const NOTIFY_TOOL_ID = "notify_team";
+export const CARD_TOOL_IDS: readonly string[] = [PROPOSE_TOOL_ID, NOTIFY_TOOL_ID];
+
+export type CardToolsContext = {
+  thread: AgentThread;
+  store: Pick<CardStore, "recordFinding">;
+  limits: { dailyCap: number; minSeverity: CardSeverity };
+  now?: () => Date;
+};
+
+export type CardToolRefusal = {
+  isError: true;
+  error:
+    | "unknown_operation"
+    | "not_an_action"
+    | "invalid_params"
+    | "below_min_severity"
+    | "daily_cap";
+  message: string;
+  issues?: string[];
+};
+
+export type CardToolResult =
+  | {
+      cardId: string;
+      outcome: "created" | "updated" | "unchanged";
+      status: string;
+      summary: string;
+      message?: string;
+    }
+  | CardToolRefusal;
+
+const cardFields = {
+  title: z.string().trim().min(1).max(120).describe("What needs the team, in a few words."),
+  summary: z.string().trim().min(1).max(600).describe("Two or three sentences: what you found."),
+  why: z.string().trim().max(600).optional().describe("Why it matters to the team."),
+  severity: severitySchema.describe("info, low, medium, high or critical."),
+  evidence: evidenceSchema.default([]).describe("The facts the card stands on, from your tools."),
+  visual: visualSchema
+    .optional()
+    .describe("What the console shows on the card: a widget definition, trace ids, an eval."),
+  dedupeKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      "A stable key for this finding. A card that is still open with the same key is updated, not repeated.",
+    ),
+  contextFor: z
+    .array(z.string().uuid())
+    .max(5)
+    .optional()
+    .describe("Ids of open cards that this card holds context for."),
+  supersedes: z
+    .array(z.string().uuid())
+    .max(5)
+    .optional()
+    .describe("Ids of cards this card replaces."),
+};
+
+const proposeInput = z.object({
+  operationId: z
+    .string()
+    .min(1)
+    .describe("The id of the tool that makes the change, from search_capabilities."),
+  params: z.record(z.string(), z.unknown()).describe("Its args, as invoke_tool would take them."),
+  ...cardFields,
+});
+
+const notifyInput = z.object(cardFields);
+
+/** The toolset with the two card tools beside the capability tools. */
+export function withCardTools(toolset: AgentToolset, context: CardToolsContext): AgentToolset {
+  const cardTools = buildCardTools(toolset, context);
+  return {
+    ...toolset,
+    tools: { ...toolset.tools, ...cardTools },
+    riskOf: (id) => (CARD_TOOL_IDS.includes(id) ? "propose" : toolset.riskOf(id)),
+  };
+}
+
+export function buildCardTools(
+  toolset: Pick<AgentToolset, "registry">,
+  context: CardToolsContext,
+): ToolSet {
+  return {
+    [PROPOSE_TOOL_ID]: tool({
+      description:
+        "Propose one change to the team as a card: one tool that changes state (an act tool) and its args. Nothing runs now; it runs when a member accepts the card. Use it for a change you recommend, or when a tool answered needs_proposal.",
+      inputSchema: proposeInput,
+      execute: async (input) => propose(toolset, context, input),
+    }),
+    [NOTIFY_TOOL_ID]: tool({
+      description:
+        "Tell the team something that needs no change, as a card that members ack: a finding, a risk, a result. Use it only for what the team must see.",
+      inputSchema: notifyInput,
+      execute: async (input) => record(context, { ...findingFields(input), kind: "notification" }),
+    }),
+  };
+}
+
+async function propose(
+  toolset: Pick<AgentToolset, "registry">,
+  context: CardToolsContext,
+  input: z.infer<typeof proposeInput>,
+): Promise<CardToolResult> {
+  const operation = toolset.registry.get(input.operationId);
+  if (!operation) {
+    return refusal(
+      "unknown_operation",
+      `No tool ${input.operationId} is available in this project. Find one with search_capabilities.`,
+    );
+  }
+  if (!operation.mutates) {
+    return refusal(
+      "not_an_action",
+      `${operation.id} changes nothing, so it needs no proposal. Call it with invoke_tool.`,
+    );
+  }
+  const params = withoutSecrets(operation, input.params);
+  const parsed = operation.params.safeParse(params);
+  if (!parsed.success) {
+    return {
+      ...refusal("invalid_params", `The args do not fit ${operation.id}. No card was made.`),
+      issues: parsed.error.issues.map(
+        (issue) => `${issue.path.join(".") || "(args)"}: ${issue.message}`,
+      ),
+    };
+  }
+  return record(context, {
+    ...findingFields(input),
+    kind: "proposal",
+    action: { operationId: operation.id, params },
+  });
+}
+
+async function record(
+  context: CardToolsContext,
+  finding: Omit<FindingInput, "projectId" | "organizationId" | "threadId" | "runJobId">,
+): Promise<CardToolResult> {
+  const now = context.now?.() ?? new Date();
+  const { thread } = context;
+  const result = await context.store.recordFinding(
+    {
+      ...finding,
+      projectId: thread.projectId,
+      organizationId: thread.organizationId,
+      threadId: thread.id,
+      runJobId: thread.runJobId,
+    },
+    { ...context.limits, dayStart: utcDayStart(now) },
+  );
+  return toolResult(result);
+}
+
+function toolResult(result: FindingResult): CardToolResult {
+  if (result.outcome === "refused") return refusal(result.reason, result.message);
+  const verb = { created: "Made", updated: "Updated", unchanged: "Kept" }[result.outcome];
+  return {
+    cardId: result.card.id,
+    outcome: result.outcome,
+    status: result.card.status,
+    summary: `${verb} card: ${result.card.title}`,
+    ...(result.outcome === "unchanged" ? { message: result.message } : {}),
+  };
+}
+
+function findingFields(input: z.infer<typeof notifyInput>) {
+  return {
+    severity: input.severity,
+    title: input.title,
+    summary: input.summary,
+    why: input.why,
+    evidence: input.evidence,
+    visual: input.visual,
+    dedupeKey: input.dedupeKey,
+    contextFor: input.contextFor,
+    supersedes: input.supersedes,
+  };
+}
+
+function refusal(error: CardToolRefusal["error"], message: string): CardToolRefusal {
+  return { isError: true, error, message };
+}
+
+function withoutSecrets(
+  operation: McpOperation,
+  params: Record<string, unknown>,
+): Record<string, unknown> {
+  const secrets = operation.secretParams ?? [];
+  return Object.fromEntries(Object.entries(params).filter(([key]) => !secrets.includes(key)));
+}
+
+function utcDayStart(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}

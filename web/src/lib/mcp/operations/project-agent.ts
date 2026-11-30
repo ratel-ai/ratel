@@ -2,6 +2,7 @@ import { z } from "zod";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { agentHref } from "@/lib/agents/paths";
 import {
+  type AgentAccessDeps,
   type AgentActionDeps,
   listAgentThreads,
   readAgentThread,
@@ -217,6 +218,18 @@ export async function agentsForCaller(auth: McpAuthContext): Promise<boolean> {
 
 /** The actions' access check, answered for the MCP caller. */
 function actionDeps(ctx: OperationContext, deps: ProjectAgentOperationDeps): AgentActionDeps {
+  return {
+    ...mcpAgentAccess(ctx, deps.enabled),
+    store: deps.store(),
+    scheduleRun: deps.scheduleRun,
+  };
+}
+
+/** The agent actions' access check for an MCP caller: its identity, membership and the flag. */
+export function mcpAgentAccess(
+  ctx: OperationContext,
+  enabled: AgentAccessDeps["enabled"],
+): AgentAccessDeps {
   const actor = mcpActor(ctx.auth, ctx.projectId);
   const session = mcpSessionDeps(ctx, actor);
   return {
@@ -224,10 +237,8 @@ function actionDeps(ctx: OperationContext, deps: ProjectAgentOperationDeps): Age
     getSession: async () => ({
       user: { id: actor, externalId: actor, name: authorName(ctx.auth) },
     }),
-    enabled: deps.enabled,
+    enabled,
     isRestricted: async () => false,
-    store: deps.store(),
-    scheduleRun: deps.scheduleRun,
   };
 }
 
@@ -286,7 +297,7 @@ function round4(value: number): number {
 }
 
 /** An action's refusal as the tool's error. */
-function agentRefusal(message: string): McpOperationError {
+export function agentRefusal(message: string): McpOperationError {
   if (/does not exist/.test(message)) return new McpOperationError("not_found", message);
   if (/^(You cannot|Sign in|The agent is not on|A support session)/.test(message)) {
     return forbidden(message);
