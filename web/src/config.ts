@@ -81,6 +81,7 @@ const FLAG_ENV = {
   agentsPages: "FF_AGENTS_PAGES",
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   evals: "FF_EVALS",
+  agents: "FF_AGENTS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -351,6 +352,10 @@ const CONFIG_SCHEMA = schema({
     traceWorkflowLabel: optional("TRACE_WORKFLOW_LABEL_MODEL", trimmed),
     topicsLabel: optional("TOPICS_LABEL_MODEL", trimmed),
     intentEngineName: optional("INTENT_ENGINE_NAME_MODEL", trimmed),
+    /** The agents' model for routine steps (`lib/agents/config.ts`). */
+    agentCheap: optional("AGENTS_CHEAP_MODEL", trimmed),
+    /** The agents' model for the steps that need judgment. */
+    agentStrong: optional("AGENTS_STRONG_MODEL", trimmed),
   },
   evalGate: {
     /** Local environments only: stand-in models instead of Claude. */
