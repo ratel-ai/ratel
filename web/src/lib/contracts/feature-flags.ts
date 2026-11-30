@@ -18,6 +18,9 @@ export const CORE_FLAGS = [
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
+  // The console's light theme and the Appearance item of the account menu. Owner: rstagi. Remove
+  // once `lightTheme` is on for every organization.
+  "lightTheme",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

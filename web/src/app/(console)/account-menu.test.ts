@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MenuContent, MenuItem, MenuSeparator } from "@ratel/design-system/menu";
 import { Children, createElement, type ReactElement, type ReactNode } from "react";
-import { AccountMenu } from "@/components/console/shell/AccountMenu";
+import { AccountMenu, Appearance } from "@/components/console/shell/AccountMenu";
 
 const account = { name: "Ada Lovelace", email: "ada@example.com", imageUrl: null };
 const Start = () => null;
 const End = () => null;
 
-type Props = { children?: ReactNode };
+type Props = { children?: ReactNode; initial?: string };
 
 /** The menu's items in order, each named by its label, its component or "separator". */
 function menuItems(props: Partial<Parameters<typeof AccountMenu>[0]>): string[] {
@@ -23,6 +23,7 @@ function menuItems(props: Partial<Parameters<typeof AccountMenu>[0]>): string[] 
     if (element.type === MenuItem) return [String(element.props.children)];
     if (element.type === Start) return ["start"];
     if (element.type === End) return ["end"];
+    if (element.type === Appearance) return [`appearance:${element.props.initial}`];
     return [String(element.type)];
   });
 }
@@ -45,6 +46,25 @@ test("the edition's end items follow the shortcuts", () => {
     menuItems({ editionItems: createElement(Start), editionEndItems: createElement(End) }),
     ["separator", "start", "Documentation", "Keyboard shortcuts", "end"],
   );
+});
+
+test("lightTheme off: no Appearance item, the menu as before", () => {
+  assert.deepEqual(menuItems({ theme: null }), [
+    "separator",
+    "Documentation",
+    "Keyboard shortcuts",
+  ]);
+});
+
+test("lightTheme on: Appearance with the stored choice follows the shortcuts, before the edition's end items", () => {
+  assert.deepEqual(menuItems({ theme: { choice: "light" }, editionEndItems: createElement(End) }), [
+    "separator",
+    "Documentation",
+    "Keyboard shortcuts",
+    "separator",
+    "appearance:light",
+    "end",
+  ]);
 });
 
 /** The lines at the top of the menu, above the first separator. */

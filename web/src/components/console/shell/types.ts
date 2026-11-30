@@ -5,6 +5,7 @@ import type {
   ProjectNavGroup,
 } from "@/lib/composition/ports";
 import type { ConsoleAccount, ConsoleOrganization, ConsoleProject } from "@/lib/console/shell-data";
+import type { ThemeChoice } from "@/lib/console/theme/theme";
 import type { EditionCommandAction } from "@/lib/contracts/composition";
 
 /** Everything the client frame needs, resolved once per request on the server. */
@@ -38,6 +39,8 @@ export type ShellData = {
   accountMenuItems: ReactNode;
   /** Menu items the edition adds after the shortcuts, rendered on the server; none otherwise. */
   accountMenuEndItems?: ReactNode;
+  /** The reader's theme choice with `lightTheme` on; null (no Appearance item) otherwise. */
+  theme?: { choice: ThemeChoice } | null;
   /** The edition's overlays, rendered on the server and mounted once after the shell's dialogs; null otherwise. */
   overlays?: ReactNode;
   /** Command palette entries the edition adds; none otherwise. */
