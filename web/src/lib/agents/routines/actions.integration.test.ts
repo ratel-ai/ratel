@@ -272,6 +272,45 @@ test("the agent creates a routine a member asked for in the thread, audited as t
   assert.equal(entry.message_id, posted.messageId);
 });
 
+test("a routine a member asks the project agent for is the project's, even when the model says `user`", async () => {
+  const threads = createDrizzleThreadStore(db);
+  const posted = await threads.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    authorId: "user_1",
+    authorName: "Ada",
+    text: "create a routine for me: every hour, check the get_rfi error rate",
+  });
+  const thread = await threads.getThread(posted.threadId);
+  assert.ok(thread?.runJobId);
+  await threads.takeNewMessages(thread.id, thread.runJobId);
+  const tools = buildRoutineTools({ thread, threads, routines: deps() });
+  const execute = tools[CREATE_ROUTINE_TOOL_ID].execute as (
+    args: unknown,
+    options: unknown,
+  ) => Promise<Record<string, unknown>>;
+
+  const created = await execute(
+    {
+      name: "get_rfi check",
+      instructions: "Check the get_rfi error rate of the last hour.",
+      kind: "periodic",
+      schedule: "0 * * * *",
+      timeZone: "UTC",
+      scope: "user",
+    },
+    {},
+  );
+
+  assert.equal(created.summary, "Created routine: get_rfi check");
+  // Another member sees it: a project agent's routine is the team's (spec 6.2, D24).
+  const listed = await listAgentRoutines({ projectId: PROJECT }, deps({ id: "user_2" }));
+  assert.ok(listed.ok);
+  const routine = listed.routines.find((r) => r.name === "get_rfi check");
+  assert.equal(routine?.scope, "project");
+  assert.equal(routine?.ownerId, "user_1");
+});
+
 test("a triggered routine needs a trigger; its triggers are changed like any field", async () => {
   const none = await createAgentRoutine({ ...weekly, kind: "triggered" }, deps());
   assert.deepEqual(none, { ok: false, error: "A triggered routine needs at least one trigger." });

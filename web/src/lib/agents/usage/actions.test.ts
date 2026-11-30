@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type AgentUsageDeps, readAgentUsage } from "./actions";
+import { type AgentUsageDeps, readAgentUsage, type UsageView } from "./actions";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const ORG = "22222222-2222-4222-8222-222222222222";
 const NOW = new Date("2026-11-29T12:00:00Z");
 
-function deps(admin: boolean, overrides: Partial<AgentUsageDeps> = {}) {
+function deps(view: UsageView, overrides: Partial<AgentUsageDeps> = {}) {
   const since: Date[] = [];
   const value: AgentUsageDeps = {
     getSession: async () => ({ user: { id: "u1", externalId: "user_1" } }),
@@ -14,7 +14,7 @@ function deps(admin: boolean, overrides: Partial<AgentUsageDeps> = {}) {
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
     enabled: async () => true,
     isRestricted: async () => false,
-    isAdmin: async () => admin,
+    usageView: async () => view,
     usageByAgent: async (_org, from) => {
       since.push(from);
       return [
@@ -48,7 +48,7 @@ function deps(admin: boolean, overrides: Partial<AgentUsageDeps> = {}) {
 }
 
 test("an admin sees tokens and cost per agent, with totals, over the window", async () => {
-  const { value, since } = deps(true);
+  const { value, since } = deps("organization");
   const result = await readAgentUsage({ projectId: PROJECT, windowDays: 30 }, value);
   assert.ok(result.ok);
   assert.equal(result.windowDays, 30);
@@ -63,8 +63,25 @@ test("an admin sees tokens and cost per agent, with totals, over the window", as
   assert.equal(since[0]?.toISOString(), "2026-10-30T12:00:00.000Z");
 });
 
+test("a project's own credential sees its project's agents only: never another project's", async () => {
+  const { value } = deps("project");
+  const result = await readAgentUsage({ projectId: PROJECT }, value);
+  assert.ok(result.ok);
+  assert.deepEqual(
+    result.usage?.agents.map((row) => row.projectId),
+    [PROJECT],
+  );
+  assert.deepEqual(result.usage?.totals, {
+    calls: 4,
+    inputTokens: 1000,
+    outputTokens: 100,
+    cachedTokens: 0,
+    costUsd: 0.02,
+  });
+});
+
 test("a member sees the limit state only", async () => {
-  const { value } = deps(false, {
+  const { value } = deps("none", {
     checkBudget: async () => ({
       allowed: false,
       cap: "organization",
@@ -85,6 +102,6 @@ test("a member sees the limit state only", async () => {
 });
 
 test("with the flag off the usage is refused", async () => {
-  const { value } = deps(true, { enabled: async () => false });
+  const { value } = deps("organization", { enabled: async () => false });
   assert.equal((await readAgentUsage({ projectId: PROJECT }, value)).ok, false);
 });

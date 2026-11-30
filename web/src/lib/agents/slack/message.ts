@@ -64,7 +64,10 @@ export function cardMessage(card: Card, origin: string): CardMessage {
     blocks.push(
       section(
         card.evidence
-          .map((item) => `• ${escapeMrkdwn(item.label)}${item.value ? `: ${escapeMrkdwn(item.value)}` : ""}`)
+          .map(
+            (item) =>
+              `• ${escapeMrkdwn(item.label)}${item.value ? `: ${escapeMrkdwn(item.value)}` : ""}`,
+          )
           .join("\n"),
       ),
     );
