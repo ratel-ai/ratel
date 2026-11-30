@@ -1,0 +1,35 @@
+# RTL-470: spec section 17 checks, hand run 2026-11-30
+
+Stacks: OSS edition (`next dev`, port 39470, `FF_AGENTS=1`, own `ANTHROPIC_API_KEY`), Cloud edition (ee/src at `beluga/rtl-457-cloud-turns-agents`, dev on 39471 then `next build && next start` on 39472, `DEV_AUTH_BYPASS=1`, `AGENT_FREE_WEEKLY_BUDGET_USD` 0.10 then 0.40). Coding agent: Claude Code (`claude -p`) on the MCP endpoint.
+
+| # | Check | State | Proof |
+|---|---|---|---|
+| 1 | PA runs the trace sweep on a schedule, makes a real proposal card with a visual | met | `05-needs-you.png` (card with 5 failing-trace samples, `change_alert` diff). The sweep ran by its schedule (`0 */6 * * *`; next slot moved to now in the DB), cost $0.394 of $0.50. `11-routine-runs.png` |
+| 2 | Member accepts in the Overview widget; action runs as the PA; audit names the member; others see who resolved | met (team view with a second actor, not a second person) | `06-accept.gif`, `06-accepted.png`; audit row: agent `project`, approver `Local operator`, surface `ui`, consent `proposal`. `32-resolved-by-other.png`: a project key accepted over MCP, and the person sees "Accepted by A project API key through MCP on ..." with Ack. A second Clerk person needs real Clerk keys |
+| 3 | User asks their UA (MCP or Slack DM) about a project; UA asks the right PA and answers | met (MCP) | `30-mcp-user-agent.md`: UA picked Site Copilot in Second Org, `ask_project_agent` request `e9c3223d...` answered, the UA relayed it. Slack DM: not done, with check 5 |
+| 4 | Self-hosted install runs the agent with its own model key | met | `03-oss-chat.png` (OSS edition, own key, no limit: the gate always allows) |
+| 5 | Same card arrives in Slack as one message; buttons work and stay in sync | not done | Staging runs platform `main` (the Agent page is a 404 there). The owner declined a staging deploy of the agents branches on 2026-11-30 (RTL-491): no Slack recording yet |
+| 6 | Member writes in the card's thread while the agent works; ack at once, steer or queue | met | `07-steer.gif`, `07-steer.png`: ack 1.6 s after the message, decision `steer` |
+| 7 | User writes a manual routine in chat; it runs on schedule | met | `08-routine-chat.gif`, `08-routine-created.png`, `11-routine-runs.png` (run "By Schedule" at 10:15 UTC) |
+| 8 | Free org hits the org cap; user with only free orgs hits the user cap in all orgs; reset 7 days after first usage | met | `22-org-cap.png`, `23-cloud-usage.png`, `24-cloud-needs-you-limit.png` (org cap, upsell). User cap: earlier spend of $0.20 (org A) and $0.15 (org B) written to `agent_usage`, then real chats stopped in both orgs naming the user cap. `27-user-cap-then-reset.png`: stop, then after moving the window back 7 days a new window opens at the next usage and the agent answers |
+| 9 | A coding agent does all of the above through MCP | met except Slack | `09-mcp-run1.md`, `10-mcp-run2.md` (cards list/read/reject+feedback/defer, routines list/run/history, memory read/save, usage, talk to PA), `30-mcp-user-agent.md` (UA), `31-mcp-second-actor.md` (propose + accept) |
+
+## Gaps found and fixed (test-first)
+
+- Run budget overrun (scorer_watch $0.3492 of $0.30): the run now reserves each call's worst case (`runtime/run.ts`, `maxOutputTokens` on the model seam).
+- Free caps overrun ($0.1216 of $0.10): the gate sends `reserveUsd`; Cloud refuses a call that may pass a cap (ee `billing/agent-budget.ts`).
+- Needs you had no Free-limit state (spec 9.1): stop or warning, reset and the edition's upsell, on the console and in `get_overview`.
+- A routine made in a PA thread could get `scope: user` from the model and vanish from the team and MCP: now always `project`.
+- `get_agent_usage` with a project key showed other projects' usage: a project key or the PA reads its own project only.
+- Cloud: the User Agent saw no organizations (no `userMemberships` on the Cloud session port): added.
+- Cloud did not compile against the plan's core (`SlackAppPort.signingSecret` missing): added (`SLACK_SIGNING_SECRET`).
+- Cloud: `local-dev` MCP token under `DEV_AUTH_BYPASS`, so the OAuth MCP path can be checked locally.
+- Scorer watch budget $0.30 -> $0.50: with the reservation, $0.30 stopped it before its findings.
+
+## Not fixed (findings for later)
+
+- Chat answers render Markdown tables as raw text (`07-steer.png`).
+- The Overview alerts widget does not refresh after an accepted `change_alert` card (`06-accepted.png`).
+- Routine runs show no trace link in OSS (`Trace: none`): self-observability needs the internal project configured.
+- The agent wrote a widget's SQL by hand when `draft_widgets` was refused as `act`; `draft_widgets` may be misclassified.
+- Cloud `next dev` falls into a reload loop (each GET is followed by a compile); `next start` is fine.
