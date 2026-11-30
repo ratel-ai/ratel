@@ -310,3 +310,23 @@ test("a project agent cannot ask, and a user agent cannot notify", async () => {
   const notify = await notifyUser({ sender: user, origin, userId: "user_1", text: "!" }, deps());
   assert.ok("isError" in notify && notify.error === "not_allowed");
 });
+
+test("a notify that reaches the user's channels is delivered at once", async () => {
+  const origin = await originThread();
+  const delivered: string[] = [];
+  const sent = await notifyUser(
+    { sender: projectAgent, origin, userId: "user_1", text: "Checkout is down." },
+    {
+      ...deps(),
+      deliverNotify: async (request, senderName) => {
+        delivered.push(`${senderName}: ${request.text}`);
+        return true;
+      },
+    },
+  );
+  assert.ok(!("isError" in sent));
+  assert.equal(sent.status, "delivered");
+  assert.deepEqual(delivered, ["The agent of Agent: Checkout is down."]);
+  const [stored] = await requests.listByOrigin(origin.id);
+  assert.equal(stored?.status, "delivered");
+});

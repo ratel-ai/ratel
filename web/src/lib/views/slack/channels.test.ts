@@ -69,10 +69,9 @@ test("blocks go as JSON; a message is updated in place and a modal opens", async
     ok: true,
     ts: null,
   });
-  assert.deepEqual(
-    await updateMessage({ ...TARGET, ts: "1.2" }, { text: "bye", blocks }, deps()),
-    { ok: true },
-  );
+  assert.deepEqual(await updateMessage({ ...TARGET, ts: "1.2" }, { text: "bye", blocks }, deps()), {
+    ok: true,
+  });
   assert.deepEqual(await openView(TARGET, "trigger-1", { type: "modal" }, deps()), { ok: true });
   assert.deepEqual(
     slack.received.map(({ path, params }) => [path, params]),
@@ -81,7 +80,10 @@ test("blocks go as JSON; a message is updated in place and a modal opens", async
         "/api/chat.postMessage",
         { channel: "C0000001", unfurl_links: "false", text: "hi", blocks: JSON.stringify(blocks) },
       ],
-      ["/api/chat.update", { channel: "C0000001", ts: "1.2", text: "bye", blocks: JSON.stringify(blocks) }],
+      [
+        "/api/chat.update",
+        { channel: "C0000001", ts: "1.2", text: "bye", blocks: JSON.stringify(blocks) },
+      ],
       ["/api/views.open", { trigger_id: "trigger-1", view: '{"type":"modal"}' }],
     ],
   );

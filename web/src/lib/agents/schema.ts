@@ -589,3 +589,21 @@ export const agentRequests = pgTable(
       .where(sql`${t.targetUserId} is not null`),
   ],
 );
+
+/**
+ * Where a user talks to their own agent in Slack (D17): the DM with the Ratel bot, one per user.
+ * The bot answers the DM there, and posts the results of the user's routines and the project
+ * agents' notes there. `threadId` is the User Agent thread that the DM continues.
+ */
+export const agentUserSlackDms = pgTable("agent_user_slack_dms", {
+  /** The person's external id, as the agents key people. */
+  userId: text("user_id").primaryKey(),
+  /** The organization whose Slack connection the DM came through: its bot token posts. */
+  organizationId: uuid("organization_id").notNull(),
+  teamId: text("team_id").notNull(),
+  slackUserId: text("slack_user_id").notNull(),
+  /** The DM's channel id (`D…`). */
+  channelId: text("channel_id").notNull(),
+  threadId: uuid("thread_id").references(() => agentThreads.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

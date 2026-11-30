@@ -4,6 +4,8 @@ import { requestDeps } from "@/lib/agents/requests/wiring";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import type { SharedRunDeps } from "@/lib/agents/runtime/job";
 import type { RunDeps } from "@/lib/agents/runtime/run";
+import { postToUserDm } from "@/lib/agents/slack/dm";
+import { slackDmDelivery } from "@/lib/agents/slack/dm-wiring";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import type { AgentThread } from "@/lib/agents/threads/types";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
@@ -39,6 +41,7 @@ export async function userAgentRunDeps(
   thread: AgentThread,
   shared: SharedRunDeps,
   defaultBudgetUsd: number,
+  options: { routineRun: boolean },
 ): Promise<RunDeps> {
   const identity = await userAgentIdentity(thread, shared);
   const worked = new WorkedOrganization({ organizationId: thread.organizationId });
@@ -47,6 +50,10 @@ export async function userAgentRunDeps(
     ...shared,
     systemPrompt: userAgentSystemPrompt,
     billing: () => worked.billing(),
+    onFinish: async (runThread, outcome) => {
+      await shared.onFinish?.(runThread, outcome);
+      await deliverToSlack(runThread, outcome, options.routineRun);
+    },
     toolset: (runThread) =>
       buildUserAgentToolset({
         thread: runThread,
@@ -68,17 +75,39 @@ export async function userAgentRunDeps(
   };
 }
 
-async function userAgentIdentity(
-  thread: AgentThread,
-  shared: SharedRunDeps,
-): Promise<UserAgentIdentity> {
-  const userId = thread.userId ?? "";
+/** The user's memberships with the agents on, as their agent reaches them. */
+export async function userAgentMemberships(userId: string): Promise<UserAgentMembership[]> {
   const memberships = (await getUserMemberships(userId)).flatMap((membership) => {
     const organization = toMcpOrganization(membership.organization);
     return organization
       ? [{ organizationId: organization.id, role: membership.role, organization }]
       : [];
   });
+  return withAgentsOn(memberships, userId);
+}
+
+/**
+ * A run's answer in the user's Slack DM (D17): the answer of a thread the DM continues, and the
+ * result of the user's routine. A thread from MCP stays there.
+ */
+async function deliverToSlack(
+  thread: AgentThread,
+  outcome: { answer: string | null; error?: string },
+  routineRun: boolean,
+): Promise<void> {
+  if (!thread.userId) return;
+  const delivery = slackDmDelivery();
+  const dm = await delivery.dms.get(thread.userId);
+  if (!dm || !(routineRun || dm.threadId === thread.id)) return;
+  const text = outcome.answer ?? `I could not finish: ${outcome.error ?? "the run stopped."}`;
+  await postToUserDm(thread.userId, routineRun ? `${thread.title}\n${text}` : text, delivery);
+}
+
+async function userAgentIdentity(
+  thread: AgentThread,
+  shared: SharedRunDeps,
+): Promise<UserAgentIdentity> {
+  const userId = thread.userId ?? "";
   const person = (await shared.store.listMessages(thread.id)).findLast(
     (message) => message.author === "human" && message.authorName,
   )?.authorName;
@@ -86,7 +115,7 @@ async function userAgentIdentity(
     userId,
     externalUserId: userId,
     name: userAgentName(person ?? "A member"),
-    memberships: await withAgentsOn(memberships, userId),
+    memberships: await userAgentMemberships(userId),
   };
 }
 

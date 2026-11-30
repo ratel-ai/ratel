@@ -389,7 +389,7 @@ test("a consent without the DM option asks only the four scopes: no email access
   assert.deepEqual(consent.searchParams.get("scope")?.split(","), [...SLACK_BOT_SCOPES]);
 });
 
-test("the create-app link has the scopes, the two optional DM scopes, this instance's callbacks and its interactions", () => {
+test("the create-app link has the scopes, the two optional DM scopes, this instance's callbacks, its interactions and its DM events", () => {
   const url = new URL(
     slackManifestUrl("Ratel", { origin: "https://ratel.test", directMessages: true }),
   );
@@ -403,6 +403,7 @@ test("the create-app link has the scopes, the two optional DM scopes, this insta
         "chat:write.public",
         "channels:read",
         "groups:read",
+        "im:history",
         "users:read",
         "users:read.email",
       ],
@@ -414,6 +415,11 @@ test("the create-app link has the scopes, the two optional DM scopes, this insta
     is_enabled: true,
     request_url: "https://ratel.test/api/integrations/slack/interactions",
   });
+  assert.deepEqual(manifest.settings.event_subscriptions, {
+    request_url: "https://ratel.test/api/integrations/slack/events",
+    bot_events: ["message.im"],
+  });
+  assert.equal(manifest.features.app_home.messages_tab_enabled, true);
   assert.equal(manifest.display_information.name, "Ratel");
 });
 

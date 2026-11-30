@@ -61,7 +61,10 @@ export async function agentRunJob(
   const runThread = await store.getThread(threadId);
   // A User Agent's thread runs as its user (spec 3.2).
   if (runThread?.agent === "user") {
-    return runAgentTurn(job, await userAgentRunDeps(runThread, shared, settings.runBudgetUsd));
+    return runAgentTurn(
+      job,
+      await userAgentRunDeps(runThread, shared, settings.runBudgetUsd, { routineRun: !!routine }),
+    );
   }
   const deps: RunDeps = {
     ...shared,
