@@ -99,7 +99,7 @@ export function CreateProjectForm({
       <header className="flex flex-col items-center gap-4 text-center">
         {emblem ?? <OnboardingEmblem />}
         <div className="eyebrow flex items-center gap-1.5">
-          <span className="inline-block size-1.5 rounded-full bg-coral" aria-hidden />
+          <span className="inline-block size-1.5 rounded-full bg-accent-mark" aria-hidden />
           {organization ? organization.name : `${APP_NAME}`}
         </div>
         <div className="space-y-2">
@@ -133,10 +133,10 @@ export function CreateProjectForm({
           autoFocus
           placeholder="support-copilot"
           maxLength={60}
-          className="rounded-lg border border-forest-300 bg-base-deep/60 px-4 py-2.5 font-mono text-cream placeholder:text-warm-muted/60 focus:border-coral focus:outline-none"
+          className="rounded-lg border border-forest-300 bg-base-deep/60 px-4 py-2.5 font-mono text-cream placeholder:text-warm-muted/60 focus:border-accent-mark focus:outline-none"
         />
         {state && !state.ok && (
-          <p className="text-left font-mono text-sm text-coral">{state.error}</p>
+          <p className="text-left font-mono text-sm text-accent-mark">{state.error}</p>
         )}
         <button
           type="submit"
@@ -213,14 +213,14 @@ function KeyReveal({
           <header className="flex flex-col items-center gap-4 text-center sm:flex-row sm:gap-6 sm:text-left">
             <div className="relative flex h-24 w-36 shrink-0 items-center justify-center">
               <div
-                className="absolute inset-x-5 bottom-1 h-8 rounded-[50%] bg-coral/[0.08] blur-2xl"
+                className="absolute inset-x-5 bottom-1 h-8 rounded-[50%] bg-accent-mark/[0.08] blur-2xl"
                 aria-hidden
               />
               {cameo ?? <OnboardingEmblem tone="mint" />}
             </div>
             <div className="min-w-0 space-y-2">
               <h2 className="font-display text-2xl font-bold tracking-tight text-cream">
-                <span className="text-coral">{name}</span> is ready
+                <span className="text-accent-mark">{name}</span> is ready
               </h2>
               <p className="text-pretty text-sm text-warm-muted">
                 {onboardingKeyNote(keyRevealable)}
@@ -248,7 +248,7 @@ function KeyReveal({
               <div className="font-mono text-xs uppercase tracking-wide text-warm-muted">
                 Secret API key
               </div>
-              <div className="flex items-center gap-2 rounded-lg border border-coral/40 bg-coral/10 p-3">
+              <div className="flex items-center gap-2 rounded-lg border border-accent-mark/40 bg-accent-mark/10 p-3">
                 <code className="flex-1 overflow-x-auto whitespace-nowrap font-mono text-sm text-cream">
                   {apiKey}
                 </code>

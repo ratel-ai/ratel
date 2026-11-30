@@ -226,8 +226,8 @@ function FilterSwitch({ options }: { options: readonly FilterOption[] }) {
           data-flow-filter={option.id}
           title={option.disabled ? NEEDS_FIRST_EMPTY : undefined}
           onClick={option.pick}
-          className={`rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-coral disabled:cursor-not-allowed disabled:opacity-40 ${
-            option.on ? "bg-cream text-ink" : "text-warm-muted enabled:hover:text-cream"
+          className={`rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-accent-mark disabled:cursor-not-allowed disabled:opacity-40 ${
+            option.on ? "bg-cream text-app" : "text-warm-muted enabled:hover:text-cream"
           }`}
         >
           {option.label}

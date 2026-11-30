@@ -26,8 +26,8 @@ import { signalTone } from "@/lib/views/health/card-model";
 
 /** A figure's colour, kept quiet: the chip is a filter, not an alarm. */
 const TONE_TEXT = {
-  coral: "text-coral/80",
-  amber: "text-ctx-tools/80",
+  coral: "text-accent-mark/80",
+  amber: "text-warning/80",
   muted: "text-warm-muted",
 } as const;
 
@@ -216,7 +216,7 @@ function MoreTools({
                   aria-controls={listId}
                   autoComplete="off"
                   spellCheck={false}
-                  className="h-8 w-full rounded-lg border border-forest-300 bg-base-deep/70 px-2.5 font-mono text-xs text-cream placeholder:font-sans placeholder:text-warm-muted/60 focus:border-coral focus:outline-none"
+                  className="h-8 w-full rounded-lg border border-forest-300 bg-base-deep/70 px-2.5 font-mono text-xs text-cream placeholder:font-sans placeholder:text-warm-muted/60 focus:border-accent-mark focus:outline-none"
                 />
               </div>
             )}

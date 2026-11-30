@@ -23,18 +23,18 @@ export interface HealthBandProps {
  * is only good or bad through its delta chip, never through its identity.
  */
 const ACCENT: Record<HealthTileKey, string> = {
-  top_5: "var(--color-ctx-memory)",
-  first_try: "var(--color-ctx-memory)",
-  detours: "var(--color-indigo-300)",
-  junk: "var(--color-teal)",
+  top_5: "var(--color-info)",
+  first_try: "var(--color-info)",
+  detours: "var(--color-chart-3)",
+  junk: "var(--color-fg-subtle)",
   wasted_calls: "var(--color-cream-dim)",
   // The OpenTelemetry band reuses the same quiet hues, slot for slot.
-  completed: "var(--color-ctx-memory)",
-  failed_calls: "var(--color-indigo-300)",
-  round_trips: "var(--color-teal)",
+  completed: "var(--color-info)",
+  failed_calls: "var(--color-chart-3)",
+  round_trips: "var(--color-fg-subtle)",
   // SDK runs linked to OpenTelemetry model calls take the two freed slots' hues.
-  cost_per_run: "var(--color-indigo-300)",
-  model_calls: "var(--color-teal)",
+  cost_per_run: "var(--color-chart-3)",
+  model_calls: "var(--color-fg-subtle)",
 };
 
 /** Tiles rise in left to right, as the vitals band does. */
@@ -197,8 +197,8 @@ function TileDeltaChip({ tile }: { tile: HealthTile }) {
 }
 
 const TIER_GLYPH: Partial<Record<SignalTier, { Icon: LucideIcon; tone: string }>> = {
-  classifier: { Icon: Zap, tone: "text-ctx-memory" },
-  judge: { Icon: Bot, tone: "text-indigo-300" },
+  classifier: { Icon: Zap, tone: "text-info" },
+  judge: { Icon: Bot, tone: "text-chart-3" },
 };
 
 /**

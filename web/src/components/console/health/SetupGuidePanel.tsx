@@ -46,9 +46,9 @@ export function SetupGuidePanel({ pill, stack, onStack, received = [] }: SetupGu
                 aria-checked={option.stack === guide.stack}
                 onClick={() => onStack(option.stack)}
                 className={cn(
-                  "rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline focus-visible:outline-coral",
+                  "rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline focus-visible:outline-accent-mark",
                   option.stack === guide.stack
-                    ? "bg-cream text-ink"
+                    ? "bg-cream text-app"
                     : "bg-forest-600/60 text-warm-muted hover:text-cream",
                 )}
               >
@@ -95,10 +95,10 @@ function CodeBlock({ code, stack }: { code: string; stack: string }) {
         <button
           type="button"
           onClick={copy}
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-warm-muted transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-warm-muted transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
         >
           {state === "copied" ? (
-            <Check aria-hidden className="size-3 text-green" />
+            <Check aria-hidden className="size-3 text-success" />
           ) : (
             <Copy aria-hidden className="size-3" />
           )}

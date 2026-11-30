@@ -57,9 +57,9 @@ export function WorkflowDetails({ projectId, row, onShowOnMap }: WorkflowDetails
               data="problem"
               icon={
                 view.problem.kind === "failing" ? (
-                  <CircleX aria-hidden className="size-3.5 text-coral" />
+                  <CircleX aria-hidden className="size-3.5 text-accent-mark" />
                 ) : (
-                  <Clock3 aria-hidden className="size-3.5 text-ctx-tools" />
+                  <Clock3 aria-hidden className="size-3.5 text-warning" />
                 )
               }
             >
@@ -67,7 +67,7 @@ export function WorkflowDetails({ projectId, row, onShowOnMap }: WorkflowDetails
             </Fact>
           )}
           {view.build && (
-            <Fact data="build" icon={<Hammer aria-hidden className="size-3.5 text-ctx-memory" />}>
+            <Fact data="build" icon={<Hammer aria-hidden className="size-3.5 text-info" />}>
               <span className="text-cream">Build this: </span>
               {view.build}
             </Fact>

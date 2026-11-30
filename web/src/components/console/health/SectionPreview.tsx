@@ -72,7 +72,7 @@ export function SectionPreview({
               type="button"
               onClick={() => openSetupGuide(copy.setupKey)}
               data-preview-action={copy.setupKey}
-              className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-cream/30 px-2.5 py-1 text-[12px] font-medium text-cream outline-none transition-colors hover:border-cream hover:bg-cream hover:text-ink focus-visible:ring-2 focus-visible:ring-coral/60"
+              className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-cream/30 px-2.5 py-1 text-[12px] font-medium text-cream outline-none transition-colors hover:border-cream hover:bg-cream hover:text-app focus-visible:ring-2 focus-visible:ring-accent-mark/60"
             >
               {copy.action}
               <ArrowRight aria-hidden className="size-3.5" />
@@ -129,8 +129,8 @@ const SAMPLE_ROWS: readonly SampleRow[] = [
 ];
 
 const TONE: Readonly<Record<SampleRow["tone"], string>> = {
-  coral: "border-coral/40 bg-coral/10 text-coral",
-  blue: "border-ctx-memory/40 bg-ctx-memory/10 text-ctx-memory",
+  coral: "border-accent-mark/40 bg-accent-mark/10 text-accent-mark",
+  blue: "border-info/40 bg-info/10 text-info",
   grey: "border-forest-300 bg-forest-600/60 text-warm-muted",
 };
 

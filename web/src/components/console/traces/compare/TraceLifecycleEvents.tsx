@@ -95,7 +95,7 @@ export function TraceLifecycleComparison({
       className="overflow-hidden rounded-2xl border border-forest-300 bg-forest-600/35"
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-forest-300 bg-base-deep/30 px-4 py-2.5">
-        <span className="h-px w-5 bg-coral/80" aria-hidden />
+        <span className="h-px w-5 bg-accent-mark/80" aria-hidden />
         <h2 id="trace-lifecycle-comparison-title" className="eyebrow">
           Experiment lifecycle
         </h2>
@@ -171,7 +171,7 @@ function LifecycleEventRow({
                 <span className="truncate font-mono text-xs text-cream">{event.experimentArm}</span>
               )}
               {event.experimentRole && (
-                <span className="rounded-md border border-indigo-300/20 bg-indigo-300/[0.055] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-indigo-300">
+                <span className="rounded-md border border-chart-3/20 bg-chart-3/[0.055] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-chart-3">
                   {event.experimentRole}
                 </span>
               )}
@@ -239,11 +239,11 @@ function ComparisonCount({ value, changed }: { value: number; changed: boolean }
     <div
       className={cn(
         "border-l border-t border-forest-300/45 px-4 py-2.5 font-mono tabular-nums text-cream-dim",
-        changed && "bg-indigo-300/[0.065] text-cream",
+        changed && "bg-chart-3/[0.065] text-cream",
       )}
     >
       <span className="flex items-center gap-2">
-        {changed && <span className="size-1.5 shrink-0 rounded-full bg-indigo-300" aria-hidden />}
+        {changed && <span className="size-1.5 shrink-0 rounded-full bg-chart-3" aria-hidden />}
         {value.toLocaleString("en-US")}
       </span>
     </div>

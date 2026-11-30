@@ -174,12 +174,12 @@ function NoTelemetry({
       />
       <div className="relative mx-auto flex h-28 w-44 items-center justify-center">
         <div
-          className="absolute inset-x-6 bottom-2 h-8 rounded-[50%] bg-coral/[0.06] blur-2xl"
+          className="absolute inset-x-6 bottom-2 h-8 rounded-[50%] bg-accent-mark/[0.06] blur-2xl"
           aria-hidden
         />
         <SearchingBadger className="relative h-full w-full object-contain text-cream-dim drop-shadow-[0_14px_28px_rgba(0,0,0,0.65)]" />
       </div>
-      <div className="mt-4 font-mono text-[10px] uppercase tracking-[0.12em] text-coral">
+      <div className="mt-4 font-mono text-[10px] uppercase tracking-[0.12em] text-accent-mark">
         No turns yet
       </div>
       <h2
@@ -238,7 +238,7 @@ function Collecting({
         </div>
         <div className="relative mt-3.5 h-1 w-full overflow-hidden rounded-full bg-forest-300/60">
           <div
-            className="meter-grow h-full rounded-full bg-coral"
+            className="meter-grow h-full rounded-full bg-accent-mark"
             style={{ width: `${percent}%` }}
           />
           {Array.from({ length: METER_TICKS - 1 }, (_, index) => (
@@ -267,8 +267,8 @@ function Collecting({
 function PulseDot() {
   return (
     <span className="relative flex size-2" aria-hidden>
-      <span className="absolute inline-flex size-full rounded-full bg-coral/60 motion-safe:animate-ping" />
-      <span className="relative inline-flex size-2 rounded-full bg-coral" />
+      <span className="absolute inline-flex size-full rounded-full bg-accent-mark/60 motion-safe:animate-ping" />
+      <span className="relative inline-flex size-2 rounded-full bg-accent-mark" />
     </span>
   );
 }

@@ -30,19 +30,19 @@ import {
  */
 const FLAG_STYLE: Record<FlagTone, { ring: string; glyph: string; label: string }> = {
   fault: {
-    ring: "bg-[color-mix(in_srgb,var(--color-coral)_16%,var(--color-base-deep))] shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-coral)_12%,transparent)] ring-1 ring-coral/70",
-    glyph: "text-coral",
-    label: "text-coral",
+    ring: "bg-base-deep bg-linear-to-r from-accent-mark/16 to-accent-mark/16 shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-accent-mark)_12%,transparent)] ring-1 ring-accent-mark/70",
+    glyph: "text-accent-mark",
+    label: "text-accent-mark",
   },
   clutter: {
-    ring: "border border-dashed border-ctx-tools/80 bg-[color-mix(in_srgb,var(--color-ctx-tools)_10%,var(--color-base-deep))]",
-    glyph: "text-ctx-tools",
-    label: "text-ctx-tools",
+    ring: "border border-dashed border-warning/80 bg-base-deep bg-linear-to-r from-warning/10 to-warning/10",
+    glyph: "text-warning",
+    label: "text-warning",
   },
   note: {
-    ring: "bg-[color-mix(in_srgb,var(--color-ctx-tools)_12%,var(--color-base-deep))] ring-1 ring-ctx-tools/70",
-    glyph: "text-ctx-tools",
-    label: "text-ctx-tools",
+    ring: "bg-base-deep bg-linear-to-r from-warning/12 to-warning/12 ring-1 ring-warning/70",
+    glyph: "text-warning",
+    label: "text-warning",
   },
   neutral: {
     ring: "bg-forest ring-1 ring-warm-muted/60",
@@ -317,7 +317,7 @@ function FoldedSteps({
         <button
           type="button"
           onClick={onShowAll}
-          className="cursor-pointer rounded underline decoration-forest-300 underline-offset-4 outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+          className="cursor-pointer rounded underline decoration-forest-300 underline-offset-4 outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
         >
           {text}
         </button>
@@ -399,7 +399,7 @@ function StoryStep({
         )}
         {rightPick && (
           <span
-            className="inline-flex items-center gap-1 self-center text-[11px] text-green"
+            className="inline-flex items-center gap-1 self-center text-[11px] text-success"
             data-right-pick-mark="true"
           >
             <Check className="size-3" strokeWidth={2.25} aria-hidden />
@@ -473,7 +473,7 @@ function InvokeStep({
         </Chip>
       )}
       {step.outcome === "error" && (
-        <Chip className={hot ? "text-coral" : "text-cream-dim"}>
+        <Chip className={hot ? "text-accent-mark" : "text-cream-dim"}>
           <StepGlyph glyph="error" flagged={hot} />
           error
         </Chip>

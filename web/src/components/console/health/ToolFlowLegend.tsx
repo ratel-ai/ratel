@@ -9,10 +9,10 @@ const PLATES: readonly {
   ring: number;
   dashed?: boolean;
 }[] = [
-  { tint: "magnet", name: "Magnet", color: "var(--color-coral)", ring: 0.95 },
-  { tint: "buried", name: "Buried", color: "var(--color-ctx-tools)", ring: 0.95 },
+  { tint: "magnet", name: "Magnet", color: "var(--color-accent-mark)", ring: 0.95 },
+  { tint: "buried", name: "Buried", color: "var(--color-warning)", ring: 0.95 },
   { tint: "dead", name: "Dead", color: "var(--color-warm-muted)", ring: 0.35, dashed: true },
-  { tint: "healthy", name: "Healthy", color: "var(--color-green)", ring: 0.85 },
+  { tint: "healthy", name: "Healthy", color: "var(--color-success)", ring: 0.85 },
 ];
 
 function Swatch({ color, ring, dashed }: { color: string; ring: number; dashed?: boolean }) {

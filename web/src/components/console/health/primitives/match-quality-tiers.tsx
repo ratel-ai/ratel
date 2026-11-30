@@ -31,8 +31,8 @@ export interface TierStyle {
 export const TIERS = {
   invoked: {
     Icon: Eye,
-    tone: "text-green",
-    fill: "bg-green",
+    tone: "text-success",
+    fill: "bg-success",
     label: "seen it run",
     note: "We know this is the right tool: the agent went on to run it after searching. This is the strongest evidence there is.",
   },
@@ -43,8 +43,8 @@ export const TIERS = {
     // request and picked the tool. The colour was always doing more work than the
     // glyph, so only the glyph changes.
     Icon: Bot,
-    tone: "text-indigo-300",
-    fill: "bg-indigo-300",
+    tone: "text-chart-3",
+    fill: "bg-chart-3",
     label: "model decided",
     note: "Nobody recorded what the agent ran, so a model read this request against your whole catalog and named the tool it was asking for.",
   },

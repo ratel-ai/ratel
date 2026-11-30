@@ -75,7 +75,7 @@ export function ToolFlowCard({
             type="button"
             aria-label="Clear focus"
             onClick={onClose}
-            className="-mr-1 rounded p-0.5 text-warm-muted hover:text-cream focus-visible:outline focus-visible:outline-coral"
+            className="-mr-1 rounded p-0.5 text-warm-muted hover:text-cream focus-visible:outline focus-visible:outline-accent-mark"
           >
             <X aria-hidden className="size-3" />
           </button>
@@ -92,7 +92,7 @@ export function ToolFlowCard({
           href={`#${anchor}`}
           onClick={onOpen}
           data-flow-open={anchor}
-          className="mt-1 inline-flex items-center gap-1 text-coral hover:underline focus-visible:outline focus-visible:outline-coral"
+          className="mt-1 inline-flex items-center gap-1 text-accent-mark hover:underline focus-visible:outline focus-visible:outline-accent-mark"
         >
           Open problem
           <ArrowDownRight aria-hidden className="size-3" />

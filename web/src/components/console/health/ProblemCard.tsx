@@ -284,8 +284,8 @@ export function ProblemCard({
 }
 
 const TONE_TEXT = {
-  coral: "text-coral",
-  amber: "text-ctx-tools",
+  coral: "text-accent-mark",
+  amber: "text-warning",
   muted: "text-warm-muted",
 } as const;
 
@@ -351,7 +351,7 @@ function GroupNumbers({
             <button
               type="button"
               onClick={() => onSelect(member.id)}
-              className="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-3 py-2.5 text-left outline-none transition-colors hover:bg-forest/55 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-coral/60"
+              className="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 px-3 py-2.5 text-left outline-none transition-colors hover:bg-forest/55 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-mark/60"
             >
               <span className="min-w-0">
                 <span className="block font-mono text-[12px] text-cream">

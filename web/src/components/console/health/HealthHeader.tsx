@@ -153,7 +153,7 @@ export function HealthWindowControl({ projectId, windowDays, options }: HealthWi
             href={agentHealthHref(projectId, option.days)}
             scroll={false}
             aria-current={active ? "true" : undefined}
-            className={cn(base, active ? "bg-cream text-ink" : "text-warm-muted hover:text-cream")}
+            className={cn(base, active ? "bg-cream text-app" : "text-warm-muted hover:text-cream")}
           >
             {option.label}
           </Link>

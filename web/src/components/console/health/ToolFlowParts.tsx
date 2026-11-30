@@ -16,10 +16,10 @@ import {
  */
 
 export const TINT_COLOR: Record<FlowTint, string> = {
-  magnet: "var(--color-coral)",
-  buried: "var(--color-ctx-tools)",
+  magnet: "var(--color-accent-mark)",
+  buried: "var(--color-warning)",
   dead: "var(--color-warm-muted)",
-  healthy: "var(--color-green)",
+  healthy: "var(--color-success)",
   none: "var(--color-cream-dim)",
 };
 
@@ -328,7 +328,7 @@ function FocusRing({ r }: { r: number }) {
       aria-hidden
       r={r + 4}
       fill="none"
-      stroke="var(--color-coral)"
+      stroke="var(--color-accent-mark)"
       strokeWidth={2}
       className="opacity-0 [g:focus-visible>&]:opacity-100"
     />
@@ -436,7 +436,7 @@ export function SearchBar(props: RowProps) {
         height={node.h + 8}
         rx={node.r + 4}
         fill="none"
-        stroke="var(--color-coral)"
+        stroke="var(--color-accent-mark)"
         strokeWidth={2}
         className="opacity-0 [g:focus-visible>&]:opacity-100"
       />

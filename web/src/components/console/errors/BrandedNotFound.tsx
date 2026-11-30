@@ -31,7 +31,7 @@ export function BrandedNotFound({
       />
       <div
         aria-hidden
-        className="absolute left-[12%] top-1/2 h-px w-[76%] -rotate-3 bg-gradient-to-r from-transparent via-coral/55 to-transparent shadow-[0_0_24px_var(--color-coral)]"
+        className="absolute left-[12%] top-1/2 h-px w-[76%] -rotate-3 bg-gradient-to-r from-transparent via-accent-mark/55 to-transparent shadow-[0_0_24px_var(--color-accent-mark)]"
       />
 
       <div className="card-enter relative grid w-full max-w-4xl overflow-hidden rounded-2xl border border-forest-300 bg-base-deep/90 shadow-[0_32px_100px_-40px_rgba(0,0,0,0.95)] backdrop-blur-sm md:grid-cols-[1.05fr_0.95fr]">
@@ -44,13 +44,13 @@ export function BrandedNotFound({
           </span>
           <div
             aria-hidden
-            className="absolute bottom-10 left-1/2 h-24 w-64 -translate-x-1/2 rounded-[50%] bg-coral/[0.07] blur-3xl"
+            className="absolute bottom-10 left-1/2 h-24 w-64 -translate-x-1/2 rounded-[50%] bg-accent-mark/[0.07] blur-3xl"
           />
           <SearchingBadger className="relative z-10 h-auto w-full max-w-[21rem] text-cream-dim drop-shadow-[0_16px_38px_rgba(0,0,0,0.75)]" />
         </div>
 
         <div className="flex flex-col justify-center px-7 py-10 sm:px-10 md:py-12">
-          <p className="eyebrow text-coral">404 // search exhausted</p>
+          <p className="eyebrow text-accent-mark">404 // search exhausted</p>
           <h1 className="mt-3 max-w-md font-display text-3xl font-bold tracking-tight text-cream sm:text-4xl">
             Nothing surfaced here.
           </h1>

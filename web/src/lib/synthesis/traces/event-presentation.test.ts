@@ -16,14 +16,14 @@ test("presentationFor returns the branded presentation for known event names", (
       {
         label: "Results",
         description: "Arm results recorded",
-        markerClass: "bg-green",
-        badgeClass: "border-green/25 bg-green/8 text-green",
+        markerClass: "bg-success",
+        badgeClass: "border-success/25 bg-success/8 text-success",
       },
       {
         label: "Comparison",
         description: "Serving and shadow results compared",
-        markerClass: "bg-indigo-300",
-        badgeClass: "border-indigo-300/25 bg-indigo-300/8 text-indigo-300",
+        markerClass: "bg-chart-3",
+        badgeClass: "border-chart-3/25 bg-chart-3/8 text-chart-3",
       },
       {
         label: "Skip",
@@ -34,20 +34,20 @@ test("presentationFor returns the branded presentation for known event names", (
       {
         label: "Fallback",
         description: "Serving moved to another arm",
-        markerClass: "bg-ctx-tools",
-        badgeClass: "border-ctx-tools/25 bg-ctx-tools/8 text-ctx-tools",
+        markerClass: "bg-warning",
+        badgeClass: "border-warning/25 bg-warning/8 text-warning",
       },
       {
         label: "Drop",
         description: "Arm result excluded",
-        markerClass: "bg-coral",
-        badgeClass: "border-coral/25 bg-coral/8 text-coral",
+        markerClass: "bg-accent-mark",
+        badgeClass: "border-accent-mark/25 bg-accent-mark/8 text-accent-mark",
       },
       {
         label: "Outcome",
         description: "Delayed outcome recorded",
-        markerClass: "bg-ctx-memory",
-        badgeClass: "border-ctx-memory/25 bg-ctx-memory/8 text-ctx-memory",
+        markerClass: "bg-info",
+        badgeClass: "border-info/25 bg-info/8 text-info",
       },
     ],
   );

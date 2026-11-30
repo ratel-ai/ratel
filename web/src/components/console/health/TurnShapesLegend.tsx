@@ -10,7 +10,7 @@ export type ShapeVocabulary = "sdk" | "otel";
 
 const CREAM = "var(--color-cream)";
 const DIM = "var(--color-cream-dim)";
-const CORAL = "var(--color-coral)";
+const CORAL = "var(--color-accent-mark)";
 const MUTED = "var(--color-warm-muted)";
 
 /** A mark is 5 by 5 lattice cells. */

@@ -40,8 +40,8 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
   if (supportBlocked) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-canvas px-6 py-12 text-center">
-        <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-amber-500/10 px-7 py-8">
-          <p className="eyebrow text-amber-200">Admin support session</p>
+        <div className="w-full max-w-md rounded-2xl border border-warning/40 bg-warning/10 px-7 py-8">
+          <p className="eyebrow text-warning">Admin support session</p>
           <p className="mt-3 text-sm leading-6 text-cream">{SUPPORT_BLOCKED_MESSAGE}</p>
           <button
             type="button"
@@ -62,7 +62,7 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
         className="absolute inset-0 opacity-35"
         style={{
           backgroundImage:
-            "radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--color-coral) 12%, transparent), transparent 28%), linear-gradient(to right, color-mix(in srgb, var(--color-forest-300) 30%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--color-forest-300) 30%, transparent) 1px, transparent 1px)",
+            "radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--color-accent-mark) 12%, transparent), transparent 28%), linear-gradient(to right, color-mix(in srgb, var(--color-forest-300) 30%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--color-forest-300) 30%, transparent) 1px, transparent 1px)",
           backgroundSize: "auto, 28px 28px, 28px 28px",
         }}
       />
@@ -70,7 +70,7 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
         <div className="relative flex h-24 w-64 items-end justify-center text-cream-dim">
           <div
             aria-hidden
-            className="absolute bottom-0 h-14 w-44 rounded-[50%] bg-coral/[0.08] blur-2xl"
+            className="absolute bottom-0 h-14 w-44 rounded-[50%] bg-accent-mark/[0.08] blur-2xl"
           />
           <HoneybadgerImage
             src="/badgers/tangled.png"
@@ -86,7 +86,7 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
             }
           />
         </div>
-        <p className="mt-6 eyebrow text-coral">
+        <p className="mt-6 eyebrow text-accent-mark">
           {retryable ? "Retry available" : "Route unavailable"}
         </p>
         <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-cream">

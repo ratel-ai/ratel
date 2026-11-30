@@ -80,7 +80,7 @@ export function SetupCard({ projectId, model, captureLevel }: SetupCardProps) {
       style={{ animationDelay: "60ms" }}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-ctx-tools" />
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
         <h2 id="setup-card-title" className="text-[13px] font-semibold text-cream">
           {model.title}
         </h2>
@@ -113,14 +113,14 @@ export function SetupCard({ projectId, model, captureLevel }: SetupCardProps) {
           type="button"
           onClick={() => dispatch({ type: "dismiss" })}
           data-setup-dismiss="true"
-          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-warm-muted outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-warm-muted outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
         >
           <X className="size-3.5" aria-hidden />
           Dismiss
         </button>
       </div>
       {model.alert && (
-        <p data-setup-alert="true" className="mt-2 text-[12px] leading-5 text-coral">
+        <p data-setup-alert="true" className="mt-2 text-[12px] leading-5 text-accent-mark">
           {model.alert}
         </p>
       )}
@@ -162,15 +162,15 @@ function Chip({ pill, open, onToggle }: { pill: SetupPill; open: boolean; onTogg
       data-setup-pill={pill.key}
       data-setup-tone={pill.tone}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-coral/60",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-mark/60",
         open
-          ? "border-cream bg-cream text-ink"
+          ? "border-cream bg-cream text-app"
           : "border-forest-300 bg-base-deep/40 text-cream-dim hover:border-warm-muted/60 hover:text-cream",
       )}
     >
       {pill.label}
       {pill.chipNote && (
-        <span className={open ? "text-ink/60" : "text-warm-muted"}>{pill.chipNote}</span>
+        <span className={open ? "text-app/60" : "text-warm-muted"}>{pill.chipNote}</span>
       )}
     </button>
   );

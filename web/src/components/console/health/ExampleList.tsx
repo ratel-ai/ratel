@@ -51,9 +51,9 @@ import {
  * an eye for something merely worth a look.
  */
 const VERDICT_ICON: Record<ExampleVerdict, { Icon: LucideIcon; className: string }> = {
-  agent_right: { Icon: CircleCheck, className: "text-green" },
-  agent_struggled: { Icon: TriangleAlert, className: "text-ctx-tools" },
-  tool_problem: { Icon: OctagonAlert, className: "text-coral" },
+  agent_right: { Icon: CircleCheck, className: "text-success" },
+  agent_struggled: { Icon: TriangleAlert, className: "text-warning" },
+  tool_problem: { Icon: OctagonAlert, className: "text-accent-mark" },
   catalog_gap: { Icon: SearchX, className: "text-cream-dim" },
   unclear: { Icon: Eye, className: "text-cream-dim" },
 };
@@ -206,7 +206,7 @@ function PageSizeControl({
             aria-pressed={option === value}
             onClick={() => onChange(option)}
             className={cn(
-              "min-w-8 cursor-pointer rounded px-2 py-0.5 font-medium tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-coral/60",
+              "min-w-8 cursor-pointer rounded px-2 py-0.5 font-medium tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-mark/60",
               option === value ? "bg-forest text-cream" : "text-warm-muted hover:text-cream",
             )}
           >
@@ -282,7 +282,7 @@ function ExampleRow({
         onClick={toggle}
         className={cn(
           "group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-3 py-2.5 text-left outline-none transition-colors duration-150",
-          "hover:bg-forest/55 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-coral/60",
+          "hover:bg-forest/55 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-mark/60",
           open && "bg-forest/40",
         )}
       >
@@ -388,7 +388,7 @@ function VerdictIcon({
         data-example-verdict={verdict}
         onClick={onClick}
         className={cn(
-          "inline-flex size-[15px] cursor-help items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-coral/60",
+          "inline-flex size-[15px] cursor-help items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent-mark/60",
           tone,
           className,
         )}
@@ -430,9 +430,9 @@ function LockedExamples({ total }: { total: number }) {
         <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-base-deep/20 to-base-deep/70 p-3">
           <Link
             href={UPGRADE_HREF}
-            className="inline-flex items-center gap-2 rounded-md bg-forest px-3 py-1.5 text-[13px] font-medium text-cream ring-1 ring-coral/40 outline-none transition-colors hover:bg-forest-600 hover:ring-coral/70 focus-visible:ring-2 focus-visible:ring-coral/70"
+            className="inline-flex items-center gap-2 rounded-md bg-forest px-3 py-1.5 text-[13px] font-medium text-cream ring-1 ring-accent-mark/40 outline-none transition-colors hover:bg-forest-600 hover:ring-accent-mark/70 focus-visible:ring-2 focus-visible:ring-accent-mark/70"
           >
-            <LockKeyhole className="size-3.5 text-coral" aria-hidden />
+            <LockKeyhole className="size-3.5 text-accent-mark" aria-hidden />
             See example turns on Plus
           </Link>
         </div>
@@ -473,7 +473,7 @@ function PagerButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="inline-flex size-7 items-center justify-center rounded-md text-warm-muted outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60 disabled:pointer-events-none disabled:opacity-30"
+      className="inline-flex size-7 items-center justify-center rounded-md text-warm-muted outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60 disabled:pointer-events-none disabled:opacity-30"
     >
       {children}
     </button>
