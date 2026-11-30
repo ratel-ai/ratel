@@ -722,6 +722,13 @@
       "when": 1796115176306,
       "tag": "0102_agent_memory",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796115177306,
+      "tag": "0103_slack_user_links",
+      "breakpoints": true
     }
   ]
 }
