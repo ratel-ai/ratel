@@ -25,8 +25,8 @@ export type SidebarProps = {
   account: ConsoleAccount | null;
   accountMenuItems?: ReactNode;
   accountMenuEndItems?: ReactNode;
-  /** The reader's theme choice with `lightTheme` on; null hides Appearance. */
-  theme?: { choice: ThemeChoice } | null;
+  /** The reader's stored theme choice. */
+  theme: ThemeChoice;
   /** The edition's switcher, one rendering per rail width; the project switcher otherwise. */
   scopeSwitcher?: { expanded: ReactNode; collapsed: ReactNode } | null;
   collapsed: boolean;

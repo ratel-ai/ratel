@@ -39,8 +39,8 @@ export type ShellData = {
   accountMenuItems: ReactNode;
   /** Menu items the edition adds after the shortcuts, rendered on the server; none otherwise. */
   accountMenuEndItems?: ReactNode;
-  /** The reader's theme choice with `lightTheme` on; null (no Appearance item) otherwise. */
-  theme?: { choice: ThemeChoice } | null;
+  /** The reader's stored theme choice. */
+  theme: ThemeChoice;
   /** The edition's overlays, rendered on the server and mounted once after the shell's dialogs; null otherwise. */
   overlays?: ReactNode;
   /** Command palette entries the edition adds; none otherwise. */

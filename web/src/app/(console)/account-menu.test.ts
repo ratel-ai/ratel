@@ -12,7 +12,13 @@ type Props = { children?: ReactNode; initial?: string };
 
 /** The menu's items in order, each named by its label, its component or "separator". */
 function menuItems(props: Partial<Parameters<typeof AccountMenu>[0]>): string[] {
-  const menu = AccountMenu({ account, collapsed: false, onShortcuts: () => {}, ...props });
+  const menu = AccountMenu({
+    account,
+    collapsed: false,
+    onShortcuts: () => {},
+    theme: "dark",
+    ...props,
+  });
   const content = Children.toArray((menu as ReactElement<Props>).props.children).find(
     (child) => (child as ReactElement).type === MenuContent,
   ) as ReactElement<Props>;
@@ -28,36 +34,44 @@ function menuItems(props: Partial<Parameters<typeof AccountMenu>[0]>): string[] 
   });
 }
 
-test("OSS: the menu is the docs and the shortcuts", () => {
-  assert.deepEqual(menuItems({}), ["separator", "Documentation", "Keyboard shortcuts"]);
+test("OSS: the menu is the docs, the shortcuts and Appearance", () => {
+  assert.deepEqual(menuItems({}), [
+    "separator",
+    "Documentation",
+    "Keyboard shortcuts",
+    "separator",
+    "appearance:dark",
+  ]);
 });
 
-test("the edition's items come before the docs, and nothing follows the shortcuts without end items", () => {
+test("the edition's items come before the docs, and only Appearance follows the shortcuts without end items", () => {
   assert.deepEqual(menuItems({ editionItems: createElement(Start) }), [
     "separator",
     "start",
     "Documentation",
     "Keyboard shortcuts",
+    "separator",
+    "appearance:dark",
   ]);
 });
 
-test("the edition's end items follow the shortcuts", () => {
+test("the edition's end items follow Appearance", () => {
   assert.deepEqual(
     menuItems({ editionItems: createElement(Start), editionEndItems: createElement(End) }),
-    ["separator", "start", "Documentation", "Keyboard shortcuts", "end"],
+    [
+      "separator",
+      "start",
+      "Documentation",
+      "Keyboard shortcuts",
+      "separator",
+      "appearance:dark",
+      "end",
+    ],
   );
 });
 
-test("lightTheme off: no Appearance item, the menu as before", () => {
-  assert.deepEqual(menuItems({ theme: null }), [
-    "separator",
-    "Documentation",
-    "Keyboard shortcuts",
-  ]);
-});
-
-test("lightTheme on: Appearance with the stored choice follows the shortcuts, before the edition's end items", () => {
-  assert.deepEqual(menuItems({ theme: { choice: "light" }, editionEndItems: createElement(End) }), [
+test("Appearance starts at the stored choice", () => {
+  assert.deepEqual(menuItems({ theme: "light", editionEndItems: createElement(End) }), [
     "separator",
     "Documentation",
     "Keyboard shortcuts",
@@ -69,7 +83,13 @@ test("lightTheme on: Appearance with the stored choice follows the shortcuts, be
 
 /** The lines at the top of the menu, above the first separator. */
 function headerLines(props: Partial<Parameters<typeof AccountMenu>[0]>): string[] {
-  const menu = AccountMenu({ account, collapsed: false, onShortcuts: () => {}, ...props });
+  const menu = AccountMenu({
+    account,
+    collapsed: false,
+    onShortcuts: () => {},
+    theme: "dark",
+    ...props,
+  });
   const content = Children.toArray((menu as ReactElement<Props>).props.children).find(
     (child) => (child as ReactElement).type === MenuContent,
   ) as ReactElement<Props>;

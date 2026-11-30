@@ -40,8 +40,8 @@ export function AccountMenu({
   editionItems?: ReactNode;
   /** What the edition adds after the shortcuts, such as its tools and sign-out. */
   editionEndItems?: ReactNode;
-  /** The reader's theme choice with `lightTheme` on; no Appearance item without it. */
-  theme?: { choice: ThemeChoice } | null;
+  /** The reader's stored theme choice, the start value of Appearance. */
+  theme: ThemeChoice;
   onShortcuts: () => void;
 }) {
   return (
@@ -77,8 +77,8 @@ export function AccountMenu({
         <MenuItem icon={<Keyboard />} shortcut="?" onClick={onShortcuts}>
           Keyboard shortcuts
         </MenuItem>
-        {theme ? <MenuSeparator /> : null}
-        {theme ? <Appearance initial={theme.choice} /> : null}
+        <MenuSeparator />
+        <Appearance initial={theme} />
         {editionEndItems}
       </MenuContent>
     </Menu>

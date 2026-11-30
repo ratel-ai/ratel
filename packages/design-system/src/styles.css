@@ -129,8 +129,8 @@
 }
 
 /*
- * Values (light), on <html data-theme="light"> while the lightTheme flag is on
- * (web/src/lib/console/theme). Dark stays the default: no attribute, no change.
+ * Values (light), on <html data-theme="light"> from the reader's choice
+ * (web/src/lib/console/theme). Dark stays the default: without the attribute, no change.
  * Built from the brand palette: Sand Dune Light #f1e7d5 is the page, Sand Dune
  * #dcd5bd the rail, Evergreen #023a2e the text, Ratel Orange #f6572c the mark.
  * The in-between shades are OKLCH steps between them, so every gray keeps the
