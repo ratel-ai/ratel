@@ -9,6 +9,7 @@ import {
   listAgentRoutines,
   type RoutineActionDeps,
   runAgentRoutine,
+  SYSTEM_ROUTINE_ADMIN_ONLY,
 } from "@/lib/agents/routines/actions";
 import {
   routineDto,
@@ -20,6 +21,7 @@ import { routineFieldsSchema, routinePatchSchema } from "@/lib/agents/routines/t
 import { routineActionDeps } from "@/lib/agents/routines/wiring";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
+import { forbidden } from "@/lib/mcp/errors";
 import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import {
@@ -55,11 +57,18 @@ const routineIdParam = z
 export function agentRoutineOperations(
   deps: AgentRoutineOperationDeps = defaultAgentRoutineDeps,
 ): McpOperation[] {
+  const isAdmin = (ctx: OperationContext) =>
+    ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin";
   const actionDeps = (ctx: OperationContext) =>
-    deps.routineDeps(
-      mcpAgentAccess(ctx, deps.enabled),
-      async () => ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin",
-    );
+    deps.routineDeps(mcpAgentAccess(ctx, deps.enabled), async () => isAdmin(ctx));
+  /** Only an admin changes or disables a system routine: also checked for a card's approver. */
+  const adminForSystem = async (ctx: OperationContext, params: { routineId: string }) => {
+    if (isAdmin(ctx)) return;
+    const routine = await actionDeps(ctx).store.get(params.routineId);
+    if (routine?.projectId === ctx.projectId && routine.origin === "system") {
+      throw forbidden(SYSTEM_ROUTINE_ADMIN_ONLY);
+    }
+  };
   return [
     defineOperation({
       id: "list_agent_routines",
@@ -121,6 +130,7 @@ export function agentRoutineOperations(
         routineId: routineIdParam,
         ...routinePatchSchema.omit({ scope: true }).shape,
       }),
+      authorize: adminForSystem,
       async execute(ctx, params) {
         const changed = await changeAgentRoutine(
           { ...params, projectId: ctx.projectId },
@@ -158,6 +168,7 @@ export function agentRoutineOperations(
       scope: "project",
       mutates: true,
       params: z.object({ ...projectScoped, routineId: routineIdParam }),
+      authorize: adminForSystem,
       async execute(ctx, params) {
         const set = await disableAgentRoutine(
           { projectId: ctx.projectId, routineId: params.routineId },

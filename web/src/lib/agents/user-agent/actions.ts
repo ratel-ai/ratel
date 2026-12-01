@@ -17,6 +17,11 @@ export type UserAgentCaller = {
   /** How the thread shows the user. */
   name: string;
   memberships: readonly UserAgentMembership[];
+  /**
+   * The one organization this caller's agent reaches: a Slack DM's workspace. Its new threads keep
+   * it, and it continues only threads that keep it. Absent (MCP): every organization above.
+   */
+  reachOrganizationId?: string;
 };
 
 export interface UserAgentActionDeps {
@@ -65,6 +70,10 @@ export async function sendUserAgentMessage(
   if (input.threadId) {
     const thread = await deps.store.getThread(input.threadId);
     if (!thread || thread.agent !== "user" || thread.userId !== caller.userId) return MISSING;
+    // A thread that reaches more than the caller does is not continued here.
+    if (caller.reachOrganizationId && thread.reachOrganizationId !== caller.reachOrganizationId) {
+      return MISSING;
+    }
     place = { projectId: thread.projectId, organizationId: thread.organizationId };
   } else {
     place = await deps.homeProject(memberships.map((membership) => membership.organizationId));
@@ -74,7 +83,11 @@ export async function sendUserAgentMessage(
     const posted = await deps.store.postMessage({
       ...place,
       ...(input.threadId ? { threadId: input.threadId } : {}),
-      owner: { agent: "user", userId: caller.userId },
+      owner: {
+        agent: "user",
+        userId: caller.userId,
+        ...(caller.reachOrganizationId ? { reachOrganizationId: caller.reachOrganizationId } : {}),
+      },
       authorId: caller.userId,
       authorName: caller.name,
       text,

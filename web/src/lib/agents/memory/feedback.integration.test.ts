@@ -94,6 +94,7 @@ function cardDeps(user: "ana" | "ben"): CardActionDeps {
     isRestricted: async () => false,
     store: cards,
     audit,
+    checkApprover: async () => null,
     applyOperation: async () => ({ ok: true, data: {} }),
     postToThread: async () => {},
     learn: async (signal) => {

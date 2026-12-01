@@ -61,6 +61,7 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
           traceId: null,
           createdBy: input.authorId,
           privateTo: input.privateTo ?? null,
+          reachOrganizationId: input.owner?.reachOrganizationId ?? null,
           createdAt: at,
           lastMessageAt: at,
           heartbeatAt: null,

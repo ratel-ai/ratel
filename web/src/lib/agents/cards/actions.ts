@@ -26,7 +26,8 @@ import type { Card, CardLinkRow } from "./types";
  * list them in the order of 8.6, read one, act on one (accept, reject with feedback, ack, skip,
  * defer), and choose whether cards that others resolved stay in the list.
  *
- * Accept moves the card to `applying` in one transaction (the first resolution wins), runs the
+ * Accept first checks that the approver could make the card's call directly (`rights.ts`), then
+ * moves the card to `applying` in one transaction (the first resolution wins), runs the
  * card's operation as the Project Agent, ends in `resolved` or `failed`, writes an audit entry with
  * the approver and the surface, and says how it went in the card's thread. Ack, skip and defer
  * change only the member's own list. A reject, an accept and a skip become memory (`learn`).
@@ -39,6 +40,11 @@ export type ApplyResult = { ok: true; data: unknown } | { ok: false; message: st
 export interface CardActionDeps extends AgentAccessDeps {
   store: CardStore;
   audit: Pick<AuditStore, "record">;
+  /**
+   * Why this approver may not run the card's call, or null when they may (`rights.ts`). Asked
+   * before the card leaves `open`, so a refusal leaves it for someone with the right.
+   */
+  checkApprover(card: Card, subject: AgentSubject): Promise<string | null>;
   /** Run an accepted card's operation as the Project Agent. */
   applyOperation(card: Card): Promise<ApplyResult>;
   /** Write a line in the card's thread. */
@@ -212,6 +218,10 @@ async function accept(
 ): Promise<CardResult> {
   if (card.kind === "proposal" && !card.action) {
     return { ok: false, error: "This proposal has no action to run." };
+  }
+  if (card.status === "open") {
+    const refused = await deps.checkApprover(card, subject);
+    if (refused) return { ok: false, error: refused };
   }
   const accepted = await deps.store.resolve(subject.projectId, card.id, {
     type: "accept",

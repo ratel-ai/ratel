@@ -62,10 +62,9 @@ export type RoutineAuthor = {
 
 const INVALID = { ok: false, error: "The routine request is invalid." } as const;
 const MISSING = { ok: false, error: "This routine does not exist." } as const;
-const SYSTEM_ADMIN_ONLY = {
-  ok: false,
-  error: "Only an organization admin can change or disable a system routine.",
-} as const;
+export const SYSTEM_ROUTINE_ADMIN_ONLY =
+  "Only an organization admin can change or disable a system routine.";
+const SYSTEM_ADMIN_ONLY = { ok: false, error: SYSTEM_ROUTINE_ADMIN_ONLY } as const;
 
 /** The project's routines and the member's own. */
 export async function listAgentRoutines(

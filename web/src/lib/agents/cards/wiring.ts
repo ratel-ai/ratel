@@ -3,7 +3,7 @@ import { learnFromCard } from "@/lib/agents/memory/feedback";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { projectAgentAuth } from "@/lib/agents/runtime/job";
 import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
-import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
+import type { AgentAccessDeps, AgentSubject } from "@/lib/agents/threads/actions";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
@@ -11,15 +11,27 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import type { ApplyResult, CardActionDeps } from "./actions";
 import type { CardSurface } from "./domain";
+import { type ApproverRights, approverRefusal } from "./rights";
 import type { Card } from "./types";
 
 const logger = getLogger("agents/cards");
 
 /**
- * The card actions wired to the database and to the Project Agent's identity: the console's
- * server actions and the MCP operations pass their own access check and surface.
+ * The approver's rights in the card's organization, as their surface knows them: null when they
+ * have none (not a member, or a credential that never approves).
  */
-export function cardActionDeps(access: AgentAccessDeps, surface: CardSurface): CardActionDeps {
+export type ApproverLookup = (subject: AgentSubject) => Promise<ApproverRights | null>;
+
+/**
+ * The card actions wired to the database and to the Project Agent's identity: the console's
+ * server actions, the MCP operations and the Slack buttons pass their own access check, surface
+ * and approver rights.
+ */
+export function cardActionDeps(
+  access: AgentAccessDeps,
+  surface: CardSurface,
+  approver: ApproverLookup,
+): CardActionDeps {
   const db = getDb();
   const threads = createDrizzleThreadStore(db);
   const audit = createDrizzleAuditStore(db);
@@ -29,6 +41,14 @@ export function cardActionDeps(access: AgentAccessDeps, surface: CardSurface): C
     // Each change reaches the card's Slack message (spec 9.3).
     store: slackSyncedCardStore(db),
     audit,
+    checkApprover: async (card, subject) => {
+      const auth = await projectAgentAuth(card.projectId);
+      const { registry } = await buildAgentToolset({ auth });
+      return approverRefusal(card, await approver(subject), {
+        registry,
+        organization: auth.kind === "project-agent" ? auth.organization : null,
+      });
+    },
     applyOperation: applyAsProjectAgent,
     postToThread: async (card, text) => {
       await threads.appendMessage({

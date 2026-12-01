@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { z } from "zod";
 import { type AuditStore, createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import { approverRefusal } from "@/lib/agents/cards/rights";
 import { type CardStore, createDrizzleCardStore } from "@/lib/agents/cards/store";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
-import type { OperationContext } from "@/lib/mcp/registry";
+import { buildRegistry, defineOperation, type OperationContext } from "@/lib/mcp/registry";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { getLogger } from "@/lib/platform/logger";
@@ -58,13 +60,38 @@ after(async () => {
   await client.close();
 });
 
+/** The Project Agent's operations as the cards here hold them: one needs `evals:write`. */
+const agentRegistry = buildRegistry(
+  [
+    { id: "change_scorer", apiKeyScope: undefined },
+    { id: "run_eval", apiKeyScope: "evals:write" as const },
+  ].map(({ id, apiKeyScope }) =>
+    defineOperation({
+      id,
+      domain: "writes",
+      title: id,
+      description: id,
+      scope: "project",
+      mutates: true,
+      ...(apiKeyScope ? { apiKeyScope } : {}),
+      params: z.object({ projectId: z.string().optional(), name: z.string() }),
+      execute: async () => ({ data: {} }),
+    }),
+  ),
+);
+
 function operations(enabled = true) {
   const list = agentCardOperations({
     enabled: async () => enabled,
-    cardDeps: (access) => ({
+    cardDeps: (access, approver) => ({
       ...access,
       store,
       audit,
+      checkApprover: async (card, subject) =>
+        approverRefusal(card, await approver(subject), {
+          registry: agentRegistry,
+          organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
+        }),
       applyOperation: async (card) => {
         ran.push(card.action?.operationId ?? "");
         return { ok: true, data: { id: "scorer-1" } };
@@ -191,4 +218,47 @@ test("a private card reaches only its member through MCP: not another member, no
       (error: unknown) => error instanceof McpOperationError && error.code === "not_found",
     );
   }
+});
+
+test("resolve_agent_card: a project key without the scope of the card's operation cannot accept it", async () => {
+  ran.length = 0;
+  const made = await store.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "proposal",
+      severity: "high",
+      title: "Run the refunds eval",
+      summary: "Refund answers drifted.",
+      evidence: [],
+      action: { operationId: "run_eval", params: { name: "refunds" } },
+    },
+    { dailyCap: 10, minSeverity: "low", dayStart: new Date(0) },
+  );
+  assert.ok(made.outcome === "created");
+  const narrowKey: OperationContext = {
+    ...apiKey,
+    auth: {
+      ...(apiKey.auth as Extract<McpAuthContext, { kind: "api-key" }>),
+      scopes: ["mcp:read", "mcp:write"],
+    },
+  };
+
+  await assert.rejects(
+    run("resolve_agent_card", { cardId: made.card.id, action: "accept" }, true, narrowKey),
+    (error: unknown) =>
+      error instanceof McpOperationError &&
+      error.code === "forbidden" &&
+      /^You cannot accept this card: .*"evals:write"/.test(error.message),
+  );
+  assert.deepEqual(ran, []);
+  assert.equal((await store.getCard(PROJECT, made.card.id))?.status, "open");
+
+  const accepted = (
+    await run("resolve_agent_card", { cardId: made.card.id, action: "accept" }, true, apiKey)
+  ).data as { status: string };
+  assert.equal(accepted.status, "resolved", "a key with the scope accepts it");
+  assert.deepEqual(ran, ["run_eval"]);
 });
