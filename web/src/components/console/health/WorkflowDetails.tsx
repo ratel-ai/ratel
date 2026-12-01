@@ -57,7 +57,7 @@ export function WorkflowDetails({ projectId, row, onShowOnMap }: WorkflowDetails
               data="problem"
               icon={
                 view.problem.kind === "failing" ? (
-                  <CircleX aria-hidden className="size-3.5 text-accent-mark" />
+                  <CircleX aria-hidden className="size-3.5 text-(--ds-accent-mark)" />
                 ) : (
                   <Clock3 aria-hidden className="size-3.5 text-amber" />
                 )

@@ -53,7 +53,7 @@ import {
 const VERDICT_ICON: Record<ExampleVerdict, { Icon: LucideIcon; className: string }> = {
   agent_right: { Icon: CircleCheck, className: "text-brand-green" },
   agent_struggled: { Icon: TriangleAlert, className: "text-amber" },
-  tool_problem: { Icon: OctagonAlert, className: "text-accent-mark" },
+  tool_problem: { Icon: OctagonAlert, className: "text-(--ds-accent-mark)" },
   catalog_gap: { Icon: SearchX, className: "text-cream-dim" },
   unclear: { Icon: Eye, className: "text-cream-dim" },
 };
@@ -432,7 +432,7 @@ function LockedExamples({ total }: { total: number }) {
             href={UPGRADE_HREF}
             className="inline-flex items-center gap-2 rounded-md bg-forest px-3 py-1.5 text-[13px] font-medium text-cream ring-1 ring-accent-mark/40 outline-none transition-colors hover:bg-forest-600 hover:ring-accent-mark/70 focus-visible:ring-2 focus-visible:ring-accent-mark/70"
           >
-            <LockKeyhole className="size-3.5 text-accent-mark" aria-hidden />
+            <LockKeyhole className="size-3.5 text-(--ds-accent-mark)" aria-hidden />
             See example turns on Plus
           </Link>
         </div>

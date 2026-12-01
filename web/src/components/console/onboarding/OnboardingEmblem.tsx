@@ -8,7 +8,7 @@ import { BadgerMark } from "@ratel/design-system/badger-mark";
  */
 export function OnboardingEmblem({ tone = "coral" }: { tone?: "coral" | "mint" }) {
   return (
-    <div className={tone === "mint" ? "text-brand-green" : "text-accent-mark"}>
+    <div className={tone === "mint" ? "text-brand-green" : "text-(--ds-accent-mark)"}>
       <BadgerMark className="h-12 w-auto" />
     </div>
   );

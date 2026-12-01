@@ -31,7 +31,7 @@ import {
 const FLAG_STYLE: Record<FlagTone, { ring: string; glyph: string; label: string }> = {
   fault: {
     ring: "bg-base-deep bg-linear-to-r from-accent-mark/16 to-accent-mark/16 shadow-[0_0_0_4px_color-mix(in_srgb,var(--color-accent-mark)_12%,transparent)] ring-1 ring-accent-mark/70",
-    glyph: "text-accent-mark",
+    glyph: "text-(--ds-accent-mark)",
     label: "text-accent-mark",
   },
   clutter: {

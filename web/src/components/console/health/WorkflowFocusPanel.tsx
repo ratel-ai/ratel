@@ -52,7 +52,7 @@ export function WorkflowFocusPanel({ projectId, row, onClear }: WorkflowFocusPan
         <ul className="mt-3 flex flex-col gap-1.5 text-[12px] leading-5 text-warm-muted">
           {failing && (
             <Fact
-              icon={<CircleX className="size-3.5 text-accent-mark" aria-hidden />}
+              icon={<CircleX className="size-3.5 text-(--ds-accent-mark)" aria-hidden />}
               text={failing}
             />
           )}

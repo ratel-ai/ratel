@@ -96,7 +96,7 @@ export const SIGNAL_KIND_ICONS: { readonly [K in SignalKind]: LucideIcon } = {
  * worth a look, and a problem still too early to call stays a faint outline.
  */
 const TONE_ICON_CLASS: Record<SignalTone, string> = {
-  coral: "text-accent-mark",
+  coral: "text-(--ds-accent-mark)",
   amber: "text-amber",
   muted: "text-warm-muted/60",
 };
@@ -179,7 +179,7 @@ export function StepGlyph({
       data-step-glyph={glyph}
       className={cn(
         "size-3 shrink-0",
-        flagged ? (tone ?? "text-accent-mark") : "text-warm-muted",
+        flagged ? (tone ?? "text-(--ds-accent-mark)") : "text-warm-muted",
         className,
       )}
     />

@@ -12,7 +12,10 @@ import type { JourneyChain } from "@/lib/readings/trace-signals/flow-journey-ins
 export type ToolChipTone = "failing" | "slow";
 
 const CHIP_TONE: Readonly<Record<ToolChipTone, { box: string; icon: string }>> = {
-  failing: { box: "border-accent-mark/60 bg-accent-mark/10 text-cream", icon: "text-accent-mark" },
+  failing: {
+    box: "border-accent-mark/60 bg-accent-mark/10 text-cream",
+    icon: "text-(--ds-accent-mark)",
+  },
   slow: { box: "border-amber/60 bg-amber/10 text-cream", icon: "text-amber" },
 };
 
