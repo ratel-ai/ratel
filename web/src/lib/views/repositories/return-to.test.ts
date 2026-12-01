@@ -12,10 +12,10 @@ test("returnTo accepts the repositories settings page and the sandbox wizard of 
   for (const path of [
     `/project/${PROJECT}/settings/repositories`,
     `/project/${PROJECT}/settings/repositories?tab=builds`,
-    `/project/${PROJECT}/sandboxes/new`,
-    `/project/${PROJECT}/sandboxes/new/repository`,
-    `/project/${PROJECT}/sandboxes/new/connect`,
-    `/project/${PROJECT}/sandboxes/new/repository?step=2`,
+    `/project/${PROJECT}/sandbox-builds/new`,
+    `/project/${PROJECT}/sandbox-builds/new/repository`,
+    `/project/${PROJECT}/sandbox-builds/new/connect`,
+    `/project/${PROJECT}/sandbox-builds/new/repository?step=2`,
   ]) {
     assert.equal(safeReturnTo(PROJECT, path), path, path);
   }
@@ -24,20 +24,20 @@ test("returnTo accepts the repositories settings page and the sandbox wizard of 
 test("returnTo refuses an absolute URL, another project, a path with // or a backslash, and other pages", () => {
   for (const path of [
     "https://evil.example/project/x",
-    `//evil.example/project/${PROJECT}/sandboxes/new`,
-    `/project/${PROJECT}//sandboxes/new`,
-    `/project/${PROJECT}/sandboxes/new//evil.example`,
-    `/project/${PROJECT}/sandboxes/new\\evil`,
+    `//evil.example/project/${PROJECT}/sandbox-builds/new`,
+    `/project/${PROJECT}//sandbox-builds/new`,
+    `/project/${PROJECT}/sandbox-builds/new//evil.example`,
+    `/project/${PROJECT}/sandbox-builds/new\\evil`,
     `/\\evil.example`,
-    `/project/${OTHER}/sandboxes/new`,
+    `/project/${OTHER}/sandbox-builds/new`,
     `/project/${OTHER}/settings/repositories`,
-    `/project/${PROJECT}/sandboxes/new/../../settings/api-keys`,
-    `/project/${PROJECT}/sandboxes/new/%2e%2e/x`,
-    `/project/${PROJECT}/sandboxes/newer`,
+    `/project/${PROJECT}/sandbox-builds/new/../../settings/api-keys`,
+    `/project/${PROJECT}/sandbox-builds/new/%2e%2e/x`,
+    `/project/${PROJECT}/sandbox-builds/newer`,
     `/project/${PROJECT}/settings/repositories/x`,
     `/project/${PROJECT}/settings`,
-    `/project/${PROJECT}/sandboxes/new#x`,
-    `/project/${PROJECT}/sandboxes/new?next=https://evil.example`,
+    `/project/${PROJECT}/sandbox-builds/new#x`,
+    `/project/${PROJECT}/sandbox-builds/new?next=https://evil.example`,
     "javascript:alert(1)",
     "",
     "relative/path",
@@ -50,8 +50,8 @@ test("returnTo refuses an absolute URL, another project, a path with // or a bac
 
 test("the landing after the setup is the returnTo with the installation, else the settings page", () => {
   assert.equal(
-    setupLanding(PROJECT, 77, `/project/${PROJECT}/sandboxes/new/repository`),
-    `/project/${PROJECT}/sandboxes/new/repository?installed=77`,
+    setupLanding(PROJECT, 77, `/project/${PROJECT}/sandbox-builds/new/repository`),
+    `/project/${PROJECT}/sandbox-builds/new/repository?installed=77`,
   );
   assert.equal(
     setupLanding(PROJECT, 77, `/project/${PROJECT}/settings/repositories?tab=a`),
@@ -90,7 +90,7 @@ test("the signed state carries returnTo to the setup, and a returnTo of another 
       },
       deps,
     );
-  const wizard = `/project/${PROJECT}/sandboxes/new/repository`;
+  const wizard = `/project/${PROJECT}/sandbox-builds/new/repository`;
   assert.deepEqual(await run(wizard), {
     ok: true,
     projectId: PROJECT,
@@ -98,7 +98,7 @@ test("the signed state carries returnTo to the setup, and a returnTo of another 
     account: "acme",
     returnTo: wizard,
   });
-  const other = await run(`/project/${OTHER}/sandboxes/new`);
+  const other = await run(`/project/${OTHER}/sandbox-builds/new`);
   assert.ok(other.ok && other.returnTo === null);
   const none = await run();
   assert.ok(none.ok && none.returnTo === null);

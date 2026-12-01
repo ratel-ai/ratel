@@ -89,7 +89,7 @@ async function messageOf(build: SandboxBuild, deps: NotifyDeps): Promise<string>
     (await deps.agentName(build.projectId, build.codeAgentId)) ?? "your agent",
   );
   const origin = deps.origin().replace(/\/+$/, "");
-  const buildPage = `${origin}/project/${build.projectId}/sandboxes/builds/${build.id}`;
+  const buildPage = `${origin}/project/${build.projectId}/sandbox-builds/${build.id}`;
   if (build.state === "ready") {
     const sandbox = build.sandboxVersionId
       ? await deps.sandboxName(build.projectId, build.sandboxVersionId)

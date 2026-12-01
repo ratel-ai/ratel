@@ -8,16 +8,17 @@ import {
   reachableStep,
   sandboxOptions,
   wizardHref,
+  wizardRoot,
   wizardTrail,
 } from "./create-wizard";
 
 const AGENT = "0b6f4c2e-9a51-4d1e-8f3a-2c7d5e9b1a00";
 
 test("each step is a URL and the choices ride in the query", () => {
-  assert.equal(wizardHref("p1", "repository"), "/project/p1/sandboxes/new/repository");
+  assert.equal(wizardHref("p1", "repository"), "/project/p1/sandbox-builds/new/repository");
   assert.equal(
     wizardHref("p1", "sandbox", { repo: 7, agent: AGENT }),
-    `/project/p1/sandboxes/new/sandbox?repo=7&agent=${AGENT}`,
+    `/project/p1/sandbox-builds/new/sandbox?repo=7&agent=${AGENT}`,
   );
   assert.equal(parseStep("agent"), "agent");
   assert.equal(parseStep("world"), null);
@@ -64,17 +65,23 @@ test("the trail marks the steps and links back to the done ones", () => {
       ["Build", "todo"],
     ],
   );
-  assert.equal(trail[1]?.href, "/project/p1/sandboxes/new/agent?repo=7");
+  assert.equal(trail[1]?.href, "/project/p1/sandbox-builds/new/agent?repo=7");
   assert.equal(trail[2]?.href, null);
 });
 
 test("the build page has its own address", () => {
-  assert.equal(buildPageHref("p1", "b 1"), "/project/p1/sandboxes/builds/b%201");
+  assert.equal(buildPageHref("p1", "b 1"), "/project/p1/sandbox-builds/b%201");
+});
+
+test("the wizard and the build page never take the address of a sandbox named new or builds (A7-1)", () => {
+  for (const href of [wizardRoot("p1"), wizardHref("p1", "repository"), buildPageHref("p1", "b")]) {
+    assert.equal(href.startsWith("/project/p1/sandboxes/"), false, href);
+  }
 });
 
 test("after the GitHub setup callback, Connect GitHub first lands on the Repository step", () => {
   const landing = setupLanding("p1", 42, wizardHref("p1", "repository"));
-  assert.equal(landing, "/project/p1/sandboxes/new/repository?installed=42");
+  assert.equal(landing, "/project/p1/sandbox-builds/new/repository?installed=42");
 });
 
 test("with a builder the Sandbox step offers both paths and keeps the proposed one", () => {

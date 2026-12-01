@@ -16,7 +16,7 @@ import { sandboxBuilds } from "./schema";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct" | "insert" | "update">;
 
-/** What the build page (`/project/<id>/sandboxes/builds/<buildId>`) shows of one build. */
+/** What the build page (`/project/<id>/sandbox-builds/<buildId>`) shows of one build. */
 export type SandboxBuildPage = {
   id: string;
   codeAgentId: string;

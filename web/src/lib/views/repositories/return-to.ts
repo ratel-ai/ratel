@@ -1,7 +1,7 @@
 /**
  * Where the GitHub setup callback may send the person back (`returnTo` of the install link). Only a
  * path of the same project on one of two pages passes: the repositories settings page (with an
- * optional query) and the sandbox wizard (`/sandboxes/new` and its sub-paths). Anything else, an
+ * optional query) and the sandbox wizard (`/sandbox-builds/new` and its sub-paths). Anything else, an
  * absolute URL, `//`, a backslash, a dot segment, an encoded character or a fragment, is refused:
  * no open redirect.
  */
@@ -18,7 +18,7 @@ export function safeReturnTo(projectId: string, raw: unknown): string | null {
   const root = `/project/${projectId}`;
   const allowed = [
     new RegExp(`^${root}/settings/repositories${QUERY}$`),
-    new RegExp(`^${root}/sandboxes/new(/${SEGMENT})*${QUERY}$`),
+    new RegExp(`^${root}/sandbox-builds/new(/${SEGMENT})*${QUERY}$`),
   ];
   return allowed.some((pattern) => pattern.test(raw)) ? raw : null;
 }

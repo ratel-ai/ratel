@@ -208,7 +208,7 @@ The before/after (`repository_before_after`, `before-after/check.ts`):
 ## 6. Where the customer does it
 
 - **Settings > Repositories** only connects GitHub: the connect card, then two panes (the linked repositories with their code agents, which a person corrects there, and `GitHub connection`). The URL holds the open pane (`?repo=<id>`, `?view=connection`). Before the first build it offers `Build your first simulated agent`.
-- **Sandboxes > Create simulated agent** is the wizard at `/project/<id>/sandboxes/new/<step>`: `repository`, `agent`, `sandbox`, `build`. The choices are in the query, so a reload and Back keep them. Without a GitHub connection the list shows `Connect GitHub first`, and the setup callback comes back to the wizard. `Build the sandbox` opens the build page `/project/<id>/sandboxes/builds/<buildId>`.
+- **Sandboxes > Create simulated agent** is the wizard at `/project/<id>/sandbox-builds/new/<step>`: `repository`, `agent`, `sandbox`, `build`. The choices are in the query, so a reload and Back keep them. Without a GitHub connection the list shows `Connect GitHub first`, and the setup callback comes back to the wizard. `Build the sandbox` opens the build page `/project/<id>/sandbox-builds/<buildId>`.
 - **A sandbox** has the `Pull requests` tab (its checks) and, for a simulated agent, the `Build` section on Versions. The old address `settings/repositories/setup` redirects to the wizard. The MCP tool `repository_setup_status` still gives the steps `connect`, `agents`, `paths`, `ci_key`, `workflow`, `done`.
 
 - `paths`: each code agent gets `image` or `simulated` (`repository_set_sandbox_path`). `simulated` also queues a build.

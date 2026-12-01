@@ -1,7 +1,7 @@
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { projectRoot } from "@/lib/console/navigation";
 import { offerFirstBuild, selectedPane } from "@/lib/console/repositories/page-model";
+import { wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { SearchParamsRecord } from "@/lib/console/settings/tabs";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
@@ -65,7 +65,7 @@ export default async function RepositoriesSettingsPage({
       installed={installed !== null && Number.isSafeInteger(installed) ? installed : null}
       restricted={restricted}
       firstBuildHref={
-        firstBuild ? `${projectRoot(scope.project.id)}/sandboxes/new/repository` : null
+        firstBuild ? wizardHref(scope.project.id, "repository") : null
       }
     />
   );

@@ -28,7 +28,7 @@ export type BuildStagesInput = {
 };
 
 /**
- * The stages of the build page (`/project/<id>/sandboxes/builds/<buildId>`): `queued` is
+ * The stages of the build page (`/project/<id>/sandbox-builds/<buildId>`): `queued` is
  * "Setting up", `building` is "Building", `ready` is "Ready". A build that waits for traces has
  * every stage to do; a failed build fails "Setting up" when it never started, else "Building".
  */

@@ -27,9 +27,12 @@ export type WizardChoices = {
 
 type Search = Record<string, string | readonly string[] | undefined>;
 
-/** The wizard's root: `/project/<id>/sandboxes/new`. */
+/**
+ * The wizard's root: `/project/<id>/sandbox-builds/new`. Not under `/sandboxes/`: there a segment
+ * is a sandbox's name, and `new` is a valid one.
+ */
 export function wizardRoot(projectId: string): string {
-  return `/project/${projectId}/sandboxes/new`;
+  return `/project/${projectId}/sandbox-builds/new`;
 }
 
 /** The paths the Sandbox step offers, the one it selects first, and a line under them. */
@@ -70,7 +73,7 @@ export function wizardHref(
 
 /** The page of one build: its stages, its status and the notify card. */
 export function buildPageHref(projectId: string, buildId: string): string {
-  return `/project/${projectId}/sandboxes/builds/${encodeURIComponent(buildId)}`;
+  return `/project/${projectId}/sandbox-builds/${encodeURIComponent(buildId)}`;
 }
 
 /** The step of a path segment, or null for an unknown one. */

@@ -176,7 +176,7 @@ test("a failed build sends a DM with a link to its build page", async () => {
   assert.equal(posts()[0]?.params.channel, "U0000042");
   assert.match(text, /support/);
   assert.match(text, /failed/);
-  assert.ok(text.includes(`${ORIGIN}/project/${PROJECT_ID}/sandboxes/builds/${id}`));
+  assert.ok(text.includes(`${ORIGIN}/project/${PROJECT_ID}/sandbox-builds/${id}`));
 });
 
 test("a channel choice posts to that channel, and no choice sends nothing", async () => {
