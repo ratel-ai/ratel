@@ -83,6 +83,9 @@ test("a DM does not continue a thread that reaches more than its workspace", asy
 });
 
 test("the prompt of a DM run says its limit, and names the organization", () => {
-  assert.match(userAgentSystemPrompt("", { slug: "acme" }), /organization acme\. Here you reach that organization only/);
+  assert.match(
+    userAgentSystemPrompt("", { slug: "acme" }),
+    /organization acme\. Here you reach that organization only/,
+  );
   assert.doesNotMatch(userAgentSystemPrompt(""), /Slack DM in the workspace/);
 });
