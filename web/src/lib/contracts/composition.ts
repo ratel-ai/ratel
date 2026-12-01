@@ -15,6 +15,7 @@ import type {
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import type { OnboardingPort } from "@/lib/contracts/onboarding";
 import type { RegistryPort } from "@/lib/contracts/registry";
+import type { RemoteVmProvider } from "@/lib/contracts/remote-vms";
 import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
 import type { Organization, SessionPort } from "@/lib/contracts/session";
 import type { SimulatorModelPort } from "@/lib/contracts/simulator-model";
@@ -263,6 +264,12 @@ export type CoreServices = {
    * always lends it.
    */
   forgetOrganization?: (organizationId: string) => Promise<void>;
+  /**
+   * The VM service for the remote VMs of the edition (ADR-0015), with its own deployment id; null
+   * when no VM service is set up. Optional so an edition built against an older core still
+   * type-checks.
+   */
+  remoteVms?: () => RemoteVmProvider | null;
 };
 
 export type CompositionPorts = {
