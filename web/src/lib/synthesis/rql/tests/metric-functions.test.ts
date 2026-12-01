@@ -24,7 +24,7 @@ test("rate(condition) is the share of rows where it is true, a null counting as 
   );
   assert.equal(
     result.sql,
-    `select avg(case when coalesce("root_error", "has_error") then 1.0 else 0.0 end) as "c1" from "rql"."traces" where "started_at" >= $1::timestamptz and "started_at" < $2::timestamptz limit $3::bigint`,
+    `select avg(case when coalesce("root_error", "has_error") then 1.0 else 0.0 end)::double precision as "c1" from "rql"."traces" where "started_at" >= $1::timestamptz and "started_at" < $2::timestamptz limit $3::bigint`,
   );
   assert.deepEqual(result.params, [FROM, TO, 100]);
   assert.deepEqual(result.columns, [{ name: "failed", type: "number" }]);
