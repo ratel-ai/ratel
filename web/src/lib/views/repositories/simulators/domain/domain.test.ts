@@ -63,3 +63,14 @@ test("the redactor removes credentials it does not know: by key, by shape and in
   assert.ok(out.url.includes("page=2"));
   assert.equal(out.count, 3);
 });
+
+test("the redactor removes real Ratel keys: secret and publishable, whatever their random part", () => {
+  const redactor = createRecordingRedactor();
+  for (const key of [
+    "rtl_-a_B9cDeFgHiJkLmNoPqRsTuVwXyZ01234",
+    "rtl_Ab9cDeFgHiJkLmNoPqRsTuVwXyZ0123-",
+    "rtl_pub_Ab9cDeFgHiJkLmNoPqRsTuVwXyZ0123-",
+  ]) {
+    assert.equal(redactor.text(`key ${key} end`), `key ${REDACTED} end`, key);
+  }
+});
