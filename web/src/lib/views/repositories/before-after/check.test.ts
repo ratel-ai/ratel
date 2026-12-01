@@ -233,16 +233,12 @@ test("a check that already runs is not started twice", async () => {
   assert.equal(deps.runs.started.length, 2);
 });
 
-test("the flag off or an unlinked repository starts nothing", async () => {
-  const off = fakeDeps(world(), { enabled: async () => false });
-  assert.deepEqual(await runBeforeAfter(PROJECT, payload(), off), {
-    skipped: "githubRepositories is off",
-  });
+test("an unlinked repository starts nothing", async () => {
   const unlinked = fakeDeps(world(), { link: async () => null });
   assert.deepEqual(await runBeforeAfter(PROJECT, payload(), unlinked), {
     skipped: "repository not linked",
   });
-  assert.equal(off.checks.all.length + unlinked.checks.all.length, 0);
+  assert.equal(unlinked.checks.all.length, 0);
 });
 
 function drainDeps(deps: ReturnType<typeof fakeDeps>, w: FakeWorld, at: Date) {
@@ -257,7 +253,6 @@ function drainDeps(deps: ReturnType<typeof fakeDeps>, w: FakeWorld, at: Date) {
         return id ? (w.versions.get(id) ?? null) : null;
       },
       queue: async (check: { headSha: string }) => queued.push(check.headSha),
-      enabled: async () => true,
       now: () => at,
     },
   };
@@ -335,26 +330,6 @@ test("a check that another job already claimed starts no runs", async () => {
   const result = await runBeforeAfter(PROJECT, payload(), deps);
   assert.deepEqual(result, { skipped: "another job started the check" });
   assert.deepEqual(deps.runs.started, []);
-});
-
-test("the drain step moves a check it passes over to the back of the line", async () => {
-  const w = world();
-  w.commits.delete(HEAD);
-  const deps = fakeDeps(w);
-  await runBeforeAfter(PROJECT, payload(), deps);
-  const touched: string[] = [];
-  const step = drainDeps(deps, w, deps.now());
-  await advanceChecks({
-    ...step.drain,
-    enabled: async () => false,
-    checks: {
-      ...deps.checks,
-      update: async (id, patch) => {
-        touched.push(`${id}:${JSON.stringify(patch)}`);
-      },
-    },
-  });
-  assert.deepEqual(touched, ["check-1:{}"]);
 });
 
 test("runs that throw while they start fail the check with a reason and post its comment (A5-1)", async () => {

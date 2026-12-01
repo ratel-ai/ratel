@@ -20,14 +20,8 @@ export const SLACK_BOT_SCOPES = [
  */
 export const SLACK_DM_SCOPES = ["users:read", "users:read.email"] as const;
 
-/**
- * What the consent and the manifest ask for: the required scopes, then the optional DM ones only
- * when direct messages are on (`githubRepositories` for the organization). An organization that
- * connects Slack only for alerts gives no access to its workspace's emails.
- */
-export function requestedScopes(directMessages: boolean): readonly string[] {
-  return directMessages ? [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES] : [...SLACK_BOT_SCOPES];
-}
+/** What the consent and the manifest ask for: the required scopes, then the optional DM ones. */
+const REQUESTED_SCOPES: readonly string[] = [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES];
 
 const CALLBACK_PATH = "/api/integrations/slack/callback";
 const CREATE_APP_URL = "https://api.slack.com/apps";
@@ -62,11 +56,7 @@ export function slackRedirectUrl(origin: string = deploymentOrigin()): string {
 }
 
 /** Slack's create-app page, with everything filled in. */
-export function slackManifestUrl(
-  appName: string,
-  redirectUrl: string,
-  { directMessages = false }: { directMessages?: boolean } = {},
-): string {
+export function slackManifestUrl(appName: string, redirectUrl: string): string {
   const name = appName.slice(0, MAX_APP_NAME);
   const manifest = {
     display_information: { name },
@@ -74,9 +64,7 @@ export function slackManifestUrl(
     oauth_config: {
       redirect_urls: [redirectUrl],
       // Slack's optional scopes: an installer can decline the DM scopes and still install.
-      scopes: directMessages
-        ? { bot: requestedScopes(true), bot_optional: [...SLACK_DM_SCOPES] }
-        : { bot: requestedScopes(false) },
+      scopes: { bot: REQUESTED_SCOPES, bot_optional: [...SLACK_DM_SCOPES] },
     },
     settings: {
       org_deploy_enabled: false,
@@ -93,15 +81,11 @@ export function slackManifestUrl(
 export function slackAuthorizeUrl(
   clientId: string,
   state: string,
-  {
-    slackUrl,
-    redirectUrl,
-    directMessages = false,
-  }: { slackUrl: string; redirectUrl: string; directMessages?: boolean },
+  { slackUrl, redirectUrl }: { slackUrl: string; redirectUrl: string },
 ): string {
   const query = new URLSearchParams({
     client_id: clientId,
-    scope: requestedScopes(directMessages).join(","),
+    scope: REQUESTED_SCOPES.join(","),
     redirect_uri: redirectUrl,
     state,
   });

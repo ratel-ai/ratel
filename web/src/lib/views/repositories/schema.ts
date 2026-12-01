@@ -15,8 +15,8 @@ import { apiKeys, projects } from "@/lib/platform/projects/schema";
 import { sandboxVersions } from "@/lib/views/sandboxes/schema";
 
 /**
- * A project's GitHub repository and the commits that make its versions (RTL-408, behind
- * `githubRepositories`). See `docs/github-repositories.md`.
+ * A project's GitHub repository and the commits that make its versions (RTL-408). See
+ * `docs/github-repositories.md`.
  */
 
 /**

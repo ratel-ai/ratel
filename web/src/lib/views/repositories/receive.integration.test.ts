@@ -12,8 +12,7 @@ import * as store from "./store";
 // The whole delivery on a migrated database: signed GitHub payloads in, commit rows out.
 const SECRET = "test-webhook-secret";
 const ORG = "22222222-2222-4222-8222-222222222222";
-const ON = "11111111-1111-4111-8111-111111111111";
-const OFF = "33333333-3333-4333-8333-333333333333";
+const PROJECT = "11111111-1111-4111-8111-111111111111";
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 
@@ -27,22 +26,19 @@ before(async () => {
   >;
   await client.exec(`
     insert into projects (id, organization_id, name, slug) values
-      ('${ON}', '${ORG}', 'Support', 'support'),
-      ('${OFF}', '${ORG}', 'Flag off', 'flag-off');
+      ('${PROJECT}', '${ORG}', 'Support', 'support');
   `);
-  for (const projectId of [ON, OFF]) {
-    await store.linkRepository(
-      {
-        projectId,
-        repositoryId: 4242,
-        fullName: "acme/support-agent",
-        installationId: 77,
-        defaultBranch: "main",
-        linkedBy: "user_1",
-      },
-      db,
-    );
-  }
+  await store.linkRepository(
+    {
+      projectId: PROJECT,
+      repositoryId: 4242,
+      fullName: "acme/support-agent",
+      installationId: 77,
+      defaultBranch: "main",
+      linkedBy: "user_1",
+    },
+    db,
+  );
 });
 after(async () => {
   await client.close();
@@ -50,9 +46,7 @@ after(async () => {
 
 const deps = () => ({
   secret: SECRET,
-  offForAll: () => false,
   linksForRepository: (id: number) => store.linksForRepository(id, db),
-  enabled: async (subject: { projectId?: string }) => subject.projectId === ON,
   recordCommit: (input: store.CommitInput) => store.recordCommit(input, db),
 });
 
@@ -91,12 +85,11 @@ test("a push, then the pull request of the same commit, make one version row", a
   assert.ok("recorded" in pr.body);
   assert.equal(pr.body.recorded[0].created, false);
 
-  const rows = await store.listCommits(ON, 10, db);
+  const rows = await store.listCommits(PROJECT, 10, db);
   assert.deepEqual(
     rows.map((r) => [r.sha, r.baseSha, r.branch, r.pullRequest, r.status, r.title]),
     [[HEAD, BASE, "main", 12, "queued", "Never refund an order twice"]],
   );
-  assert.deepEqual(await store.listCommits(OFF, 10, db), []);
 });
 
 test("a fork's pull request and a tag push record nothing", async () => {
@@ -123,7 +116,7 @@ test("a fork's pull request and a tag push record nothing", async () => {
   // A tag push makes no version; it is only a GitHub event (`handlers/store-event.ts`).
   assert.deepEqual(tag.body, { recorded: [], skipped: [] });
 
-  const rows = await store.listCommits(ON, 10, db);
+  const rows = await store.listCommits(PROJECT, 10, db);
   assert.equal(
     rows.find((r) => r.sha === fork),
     undefined,

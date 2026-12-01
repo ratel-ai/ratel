@@ -7,8 +7,7 @@ import type { CommitEvent } from "../webhook";
 /**
  * A handler of GitHub webhook events. The receiver (`../receive.ts`) checks the signature, parses
  * the JSON, drops a delivery it already handled, and gives each handler of the event the links
- * of its repositories that have `githubRepositories` on. A new handler is one file here and one
- * line in `index.ts`.
+ * of its repositories. A new handler is one file here and one line in `index.ts`.
  */
 export type WebhookHandler = {
   /** The `X-GitHub-Event` names it takes. */
@@ -23,7 +22,7 @@ export type ParsedDelivery =
       /** GitHub's ids of the repositories the delivery is about. */
       repositoryIds: readonly number[];
       /**
-       * Run even when no flag-on project links those repositories (`links` is then empty). For
+       * Run even when no project links those repositories (`links` is then empty). For
        * clean-up that GitHub asks for, such as a removed installation.
        */
       always?: boolean;
@@ -33,7 +32,7 @@ export type ParsedDelivery =
 export type HandlerContext = {
   /** GitHub's `X-GitHub-Delivery` id, when the request carried one. */
   delivery: string | null;
-  /** The links of those repositories with `githubRepositories` on. Empty only for `always`. */
+  /** The links of those repositories. Empty only for `always`. */
   links: readonly RepositoryLink[];
   deps: HandlerDeps;
 };

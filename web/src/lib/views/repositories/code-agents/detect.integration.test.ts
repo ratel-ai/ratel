@@ -117,7 +117,6 @@ function recordingApp(): GitHubApp {
 function deps(overrides: Partial<DetectJobDeps> = {}): DetectJobDeps {
   return {
     app: recordingApp(),
-    enabled: async () => true,
     link: async (projectId, repositoryId) =>
       projectId === PROJECT && repositoryId === REPOSITORY_ID ? LINK : null,
     model: fakeModel(),
@@ -371,15 +370,7 @@ describe("repository_detect", () => {
     assert.equal(support?.detectedAtSha, SECOND);
   });
 
-  test("does nothing with the flag off or for a repository the project does not link", async () => {
-    assert.deepEqual(
-      await runDetectJob(
-        PROJECT,
-        { repositoryId: REPOSITORY_ID },
-        deps({ enabled: async () => false }),
-      ),
-      { skipped: "githubRepositories is off" },
-    );
+  test("does nothing for a repository the project does not link", async () => {
     assert.deepEqual(await runDetectJob(PROJECT, { repositoryId: 1 }, deps()), {
       skipped: "repository not linked",
     });

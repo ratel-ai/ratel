@@ -9,7 +9,7 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { firstParam, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath } from "@/lib/synthesis/traces/v2/run-noun";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
-import { repositoriesEnabledForProject, traceCommitOf } from "@/lib/views/repositories";
+import { traceCommitOf } from "@/lib/views/repositories";
 import { scoresOfTrace } from "@/lib/views/scorers/store";
 import { loadTraceSession } from "@/lib/views/session-chat/trace-session";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
@@ -73,8 +73,7 @@ export async function TracePageV2({
     operation: "trace_commit",
     distinctId: `project:${project.id}`,
     fallback: null,
-    load: async () =>
-      (await repositoriesEnabledForProject(project.id)) ? traceCommitOf(project.id, id) : null,
+    load: () => traceCommitOf(project.id, id),
   });
   return (
     <TraceView

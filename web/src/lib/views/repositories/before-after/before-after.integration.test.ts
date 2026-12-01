@@ -107,7 +107,6 @@ const runs = () =>
 
 function deps(): BeforeAfterDeps {
   return {
-    enabled: async () => true,
     link: async (projectId, repositoryId) =>
       (await store.listRepositoryLinks(projectId, db)).find(
         (one) => one.repositoryId === repositoryId,
@@ -139,7 +138,6 @@ function drain(now = new Date()) {
     },
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post,
-    enabled: async () => true,
     now: () => now,
   });
 }
@@ -207,9 +205,7 @@ function deliver(payload: unknown) {
     },
     {
       secret: SECRET,
-      offForAll: () => false,
       linksForRepository: (id) => store.linksForRepository(id, db),
-      enabled: async () => true,
       recordCommit: (input) => store.recordCommit(input, db),
       queueBeforeAfter: (input) => queueBeforeAfter(input, db),
     },
@@ -257,7 +253,6 @@ test("a pull request goes from the webhook to done with a run before and after",
   // CI pushes the head commit: the waiting check is queued again.
   await recordPush(
     {
-      organizationId: ORGANIZATION_ID,
       projectId: PROJECT_ID,
       versionId: V_HEAD,
       git: {
@@ -271,7 +266,6 @@ test("a pull request goes from the webhook to done with a run before and after",
       },
     },
     {
-      enabled: async () => true,
       recordPushedCommit: (row) => store.recordPushedCommit(row, db),
       resumeChecks: (input) => resumeWaitingChecks(input, db),
     },

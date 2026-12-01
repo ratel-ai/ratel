@@ -54,11 +54,6 @@ export {
   listGithubEvents,
   MAX_EVENT_LIMIT,
 } from "./events/store";
-export {
-  repositoriesEnabledForProject,
-  repositoriesOffForAll,
-  repositoryOrganizationIds,
-} from "./gate";
 export { configuredGitHubApp } from "./github/app";
 export type {
   ChangedFile,

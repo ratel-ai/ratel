@@ -70,8 +70,6 @@ export interface AssembleOptions {
    * both). Off, they do not exist.
    */
   evals?: boolean;
-  /** List the linked repository tools (`githubRepositories` of the caller). Off, they do not exist. */
-  repositories?: boolean;
 }
 
 /**
@@ -110,7 +108,7 @@ export function assembleOperations(
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
-    ...(options.repositories ? repositoryOperations() : []),
+    ...repositoryOperations(),
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),

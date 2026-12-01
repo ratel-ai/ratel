@@ -104,9 +104,18 @@ const html = (
   section: SandboxSection = "playground",
   canSaveCases = true,
 ) =>
-  render(createElement(SandboxView, { model: detail(over), section, canSaveCases, now: NOW }), {
-    pathname: `/project/${PROJECT_ID}/sandboxes/support-demo`,
-  });
+  render(
+    createElement(SandboxView, {
+      model: detail(over),
+      section,
+      canSaveCases,
+      github: { repositories: [], checks: [], build: null, restricted: false },
+      now: NOW,
+    }),
+    {
+      pathname: `/project/${PROJECT_ID}/sandboxes/support-demo`,
+    },
+  );
 const list = (over: Partial<SandboxListModel> = {}): SandboxListModel => ({
   ...SERVER,
   sandboxes: [

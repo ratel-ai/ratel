@@ -3,7 +3,6 @@ import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavaila
 import { SlackAppSettings } from "@/components/console/slack/SlackAppSettings";
 import { APP_NAME } from "@/lib/platform/app-config";
 import { isDbConfigured } from "@/lib/platform/db/client";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { slackManifestUrl, slackRedirectUrl } from "@/lib/views/slack/app";
 import { slackAppAdmin } from "@/lib/views/slack/app-actions";
@@ -34,11 +33,7 @@ export default async function OrganizationSlackPage({
       orgSlug={orgSlug}
       clientId={await savedClientId(admin.organizationId)}
       redirectUrl={redirectUrl}
-      manifestUrl={slackManifestUrl(APP_NAME, redirectUrl, {
-        directMessages: await featureEnabled("githubRepositories", {
-          organizationId: admin.organizationId,
-        }),
-      })}
+      manifestUrl={slackManifestUrl(APP_NAME, redirectUrl)}
       canStore={secretBoxConfigured()}
     />
   );

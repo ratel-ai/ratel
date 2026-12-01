@@ -51,7 +51,6 @@ test("a trace sent with vcs.ref.head.revision gets its commit, source attribute,
   const { client, db } = await setup();
   const result = await recordTraceCommits({
     ...traceCommitStore(db),
-    enabled: async () => true,
     now: () => NOW,
   });
   assert.deepEqual(result, { projects: 1, recorded: 1, inferred: 0 });
@@ -72,22 +71,9 @@ test("a trace sent with vcs.ref.head.revision gets its commit, source attribute,
   // A second run records nothing new.
   const again = await recordTraceCommits({
     ...traceCommitStore(db),
-    enabled: async () => true,
     now: () => NOW,
   });
   assert.equal(again.recorded, 0);
-});
-
-test("a project with the flag off gets no row", async () => {
-  const { client, db } = await setup();
-  const result = await recordTraceCommits({
-    ...traceCommitStore(db),
-    enabled: async () => false,
-    now: () => NOW,
-  });
-  assert.deepEqual(result, { projects: 0, recorded: 0, inferred: 0 });
-  const { rows } = await client.query("select * from trace_commits");
-  assert.deepEqual(rows, []);
 });
 
 test("a manual commit is never replaced", async () => {
@@ -96,7 +82,7 @@ test("a manual commit is never replaced", async () => {
     `insert into trace_commits (project_id, trace_id, sha, source, confidence) values ($1, $2, 'fedcba9', 'manual', 1)`,
     [PROJECT_ID, TRACE],
   );
-  await recordTraceCommits({ ...traceCommitStore(db), enabled: async () => true, now: () => NOW });
+  await recordTraceCommits({ ...traceCommitStore(db), now: () => NOW });
   assert.equal((await traceCommitOf(PROJECT_ID, TRACE, db))?.sha, "fedcba9");
 });
 
@@ -144,7 +130,7 @@ async function linkAgentWithEvents(
 }
 
 const run = (db: Awaited<ReturnType<typeof setup>>["db"]) =>
-  recordTraceCommits({ ...traceCommitStore(db), enabled: async () => true, now: () => NOW });
+  recordTraceCommits({ ...traceCommitStore(db), now: () => NOW });
 
 test("a trace without the attribute, after a successful deployment, gets it inferred under 1", async () => {
   const { client, db } = await setup();

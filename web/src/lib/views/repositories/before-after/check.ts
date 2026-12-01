@@ -165,7 +165,6 @@ export type CheckLink = {
 };
 
 export type BeforeAfterDeps = {
-  enabled(projectId: string): Promise<boolean>;
   link(projectId: string, repositoryId: number): Promise<CheckLink | null>;
   app: GitHubApp | null;
   checks: CheckStore;
@@ -220,7 +219,6 @@ async function advance(
   const parsed = beforeAfterPayloadSchema.safeParse(payload);
   if (!parsed.success) throw new Error("repository_before_after: unreadable payload");
   const key: CheckKey = { projectId, ...parsed.data };
-  if (!(await deps.enabled(projectId))) return { skipped: "githubRepositories is off" };
   const link = await deps.link(projectId, key.repositoryId);
   if (!link) return { skipped: "repository not linked" };
 

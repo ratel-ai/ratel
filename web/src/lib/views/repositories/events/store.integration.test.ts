@@ -71,9 +71,7 @@ function body(name: string): string {
 function deps(claimed = new Set<string>()): ReceiveDeps {
   return {
     secret: SECRET,
-    offForAll: () => false,
     linksForRepository: (id) => linksForRepository(id, db),
-    enabled: async () => true,
     recordCommit: async () => ({ id: "commit-1", created: true }),
     storeEvents: (rows) => insertGithubEvents(rows, db),
     codeAgentFolders: (projectId, repositoryId) => codeAgentFolders(projectId, repositoryId, db),

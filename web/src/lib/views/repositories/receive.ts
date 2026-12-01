@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { readBodyWithCap } from "@/lib/platform/http/read-body-with-cap";
 import {
   type HandlerBody,
@@ -13,19 +12,15 @@ import type { RepositoryLink } from "./store";
 import { verifySignature } from "./webhook";
 
 /**
- * One GitHub webhook delivery: `POST /api/v1/github/webhook`. Without a webhook secret, or with
- * `githubRepositories` off for every organization, the route does not exist (404). A delivery
- * GitHub did not sign is refused before its body is read. The receiver is a dispatcher: it gives
- * each handler of the event (`handlers/index.ts`) the links that have `githubRepositories` on. A
- * repository that only flag-off projects link answers as one nobody links. A delivery id, or a
- * signed body (its event and SHA-256), that was already handled is acknowledged and does nothing.
+ * One GitHub webhook delivery: `POST /api/v1/github/webhook`. Without a webhook secret the route
+ * does not exist (404). A delivery GitHub did not sign is refused before its body is read. The
+ * receiver is a dispatcher: it gives each handler of the event (`handlers/index.ts`) the links of
+ * the delivery's repositories. A delivery id, or a signed body (its event and SHA-256), that was
+ * already handled is acknowledged and does nothing.
  */
 export type ReceiveDeps = HandlerDeps & {
   secret: string | undefined;
-  /** The flag is off for every organization: known with no organization, so 404 comes first. */
-  offForAll(): boolean;
   linksForRepository(repositoryId: number): Promise<RepositoryLink[]>;
-  enabled(subject: FlagSubject): Promise<boolean>;
   /** Without it, deliveries are not deduplicated. */
   deliveries?: DeliveryLog;
 };
@@ -69,7 +64,7 @@ export type HandleDeps = ReceiveDeps & {
 
 /** The route: the 404 gates, the size cap, then `receiveWebhook` on the body. */
 export async function handleWebhook(request: Request, deps: HandleDeps): Promise<Response> {
-  if (!deps.secret || deps.offForAll()) return new Response(null, { status: 404 });
+  if (!deps.secret) return new Response(null, { status: 404 });
   // A chunked body has no content-length: the read stops at the cap.
   const read = await readBodyWithCap(request, deps.maxBytes ?? MAX_WEBHOOK_BYTES);
   if (!read.ok) return new Response(null, { status: 413 });
@@ -94,7 +89,7 @@ export async function receiveWebhook(
   deps: ReceiveDeps,
   handlers: readonly WebhookHandler[] = webhookHandlers,
 ): Promise<ReceiveResult> {
-  if (!deps.secret || deps.offForAll()) return { status: 404, body: null };
+  if (!deps.secret) return { status: 404, body: null };
   if (!verifySignature(deps.secret, input.body, input.signature)) {
     return { status: 401, body: null };
   }
@@ -129,14 +124,14 @@ export async function receiveWebhook(
     }
   }
   try {
-    const linksOn = await enabledLinks(
+    const linked = await linksOf(
       work.flatMap((item) => item.repositoryIds),
       deps,
     );
     const runs = work
       .map((item) => ({
         item,
-        links: linksOn.filter((l) => item.repositoryIds.includes(l.repositoryId)),
+        links: linked.filter((l) => item.repositoryIds.includes(l.repositoryId)),
       }))
       .filter((run) => run.links.length > 0 || run.item.always);
     if (runs.length === 0) {
@@ -157,19 +152,16 @@ export async function receiveWebhook(
   }
 }
 
-/** The links of these repositories whose project has the flag on. A failed flag read is off. */
-async function enabledLinks(
+/** The links of these repositories, each repository read once. */
+async function linksOf(
   repositoryIds: readonly number[],
   deps: ReceiveDeps,
 ): Promise<RepositoryLink[]> {
-  const on: RepositoryLink[] = [];
+  const links: RepositoryLink[] = [];
   for (const repositoryId of new Set(repositoryIds)) {
-    for (const link of await deps.linksForRepository(repositoryId)) {
-      const subject = { organizationId: link.organizationId, projectId: link.projectId };
-      if (await deps.enabled(subject).catch(() => false)) on.push(link);
-    }
+    links.push(...(await deps.linksForRepository(repositoryId)));
   }
-  return on;
+  return links;
 }
 
 /** The delivery log key of a signed body: its event and the SHA-256 of its bytes. */

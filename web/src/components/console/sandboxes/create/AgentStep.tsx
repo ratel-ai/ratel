@@ -6,7 +6,7 @@ import { toast } from "@ratel/design-system/toast";
 import { Bot } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { redetectCodeAgentsAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import { redetectCodeAgentsAction } from "@/app/(console)/project/[projectId]/settings/repositories/actions";
 import {
   type WizardChoices,
   wizardHref,

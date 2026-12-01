@@ -3,7 +3,7 @@ import { sandboxSectionPage } from "../../sandbox-pages";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Pull requests · Sandboxes" };
 
-/** The pull request checks that ran on this sandbox (`githubRepositories` on, else 404). */
+/** The pull request checks that ran on this sandbox. */
 export default async function SandboxPullRequestsPage({
   params,
 }: {

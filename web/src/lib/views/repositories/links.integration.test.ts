@@ -199,27 +199,25 @@ test("a deleted installation with no links and no repository list still loses it
   assert.deepEqual(await store.projectInstallations(BILLING, db), []);
 });
 
-test("a suspended installation loses its links even in a project with the flag off", async () => {
+test("a suspended installation loses its links", async () => {
   await link(SUPPORT, 4242);
-  const result = await deliver(
-    "installation",
-    { action: "suspend", installation: { id: 77 }, repositories: [{ id: 4242 }] },
-    false,
-  );
+  const result = await deliver("installation", {
+    action: "suspend",
+    installation: { id: 77 },
+    repositories: [{ id: 4242 }],
+  });
   assert.equal(result.status, 202);
   assert.deepEqual(await store.listRepositoryLinks(SUPPORT, db), []);
 });
 
-function deliver(event: string, payload: unknown, flagOn = true) {
+function deliver(event: string, payload: unknown) {
   const body = JSON.stringify(payload);
   const signature = `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
   return receiveWebhook(
     { event, signature, body },
     {
       secret: SECRET,
-      offForAll: () => false,
       linksForRepository: (id) => store.linksForRepository(id, db),
-      enabled: async () => flagOn,
       recordCommit: (input) => store.recordCommit(input, db),
     },
     // The registered handlers, on the test database.

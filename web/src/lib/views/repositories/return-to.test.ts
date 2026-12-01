@@ -75,7 +75,6 @@ test("the signed state carries returnTo to the setup, and a returnTo of another 
   const deps = {
     secret: SECRET,
     app,
-    enabled: async () => true,
     isMember: async () => true,
     grantInstallation: async () => {},
     now: () => NOW,

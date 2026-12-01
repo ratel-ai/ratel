@@ -16,8 +16,8 @@ import { ProjectSecrets } from "./SandboxSecrets";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
 
 /**
- * How the list starts an agent from GitHub (`githubRepositories` on): the wizard, or the GitHub
- * connection first. Null without the flag or without a GitHub App.
+ * How the list starts an agent from GitHub: the wizard, or the GitHub connection first. Null
+ * without a GitHub App.
  */
 export type SandboxCreateEntry =
   | { kind: "wizard"; href: string }
@@ -60,7 +60,7 @@ export function SandboxesList({
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
   create?: SandboxCreateEntry;
-  /** The simulated agents in creation (`githubRepositories` on, with a builder), first in the list. */
+  /** The simulated agents in creation (with a builder), first in the list. */
   pending?: readonly PendingRow[];
   /** The words of the way into the wizard, which depend on the edition's builder. */
   words: SandboxEntryWords;

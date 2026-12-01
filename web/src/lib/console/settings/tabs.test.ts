@@ -17,6 +17,7 @@ test("project settings tabs are URLs, with General matching its path exactly", (
       ["API keys", "/project/p%201/settings/api-keys", false],
       ["Notifications", "/project/p%201/settings/notifications", false],
       ["Developer", "/project/p%201/settings/developer", false],
+      ["Repositories", "/project/p%201/settings/repositories", false],
       ["Danger zone", "/project/p%201/settings/danger", false],
     ],
   );
@@ -49,25 +50,13 @@ test("a moved page keeps every query value, repeated keys included", () => {
   assert.equal(withQuery("/x", { event: "evt/1 2" }), "/x?event=evt%2F1+2");
 });
 
-test("the Repositories tab shows only with githubRepositories on, before Danger zone", () => {
-  const labels = (repositories: boolean) =>
-    projectSettingsTabs("p1", { repositories }).map((tab) => tab.label);
-  assert.ok(!labels(false).includes("Repositories"));
-  assert.deepEqual(labels(true).slice(-2), ["Repositories", "Danger zone"]);
-  assert.equal(
-    projectSettingsTabs("p1", { repositories: true }).find((tab) => tab.label === "Repositories")
-      ?.href,
-    "/project/p1/settings/repositories",
-  );
-});
-
 test("each settings section has its icon and one short line for the shell", () => {
   const sections = [
-    ...projectSettingsTabs("p1", { repositories: true }),
+    ...projectSettingsTabs("p1"),
     ...organizationSettingsTabs("acme", { danger: true }),
   ];
   assert.deepEqual(
-    projectSettingsTabs("p1", { repositories: true }).map((tab) => [tab.label, tab.icon]),
+    projectSettingsTabs("p1").map((tab) => [tab.label, tab.icon]),
     [
       ["General", "general"],
       ["API keys", "api-keys"],

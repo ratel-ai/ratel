@@ -1,7 +1,6 @@
 # Connect a GitHub repository (design note, RTL-408)
 
-**Status:** built behind the flag, as a draft (RP-491 to RP-532). Nothing is merged or deployed. The design was agreed with Marcello on 2026-11-27 and changed to app-first on 2026-11-29. This note describes the code as it is. The module README, [`web/src/lib/views/repositories/README.md`](../web/src/lib/views/repositories/README.md), has the file-by-file detail.
-**Flag:** `githubRepositories` (`FF_GITHUB_REPOSITORIES`). It is off by default and gates every surface below.
+**Status:** built as a draft (RP-491 to RP-532). Nothing is merged or deployed. The design was agreed with Marcello on 2026-11-27 and changed to app-first on 2026-11-29. This note describes the code as it is. The module README, [`web/src/lib/views/repositories/README.md`](../web/src/lib/views/repositories/README.md), has the file-by-file detail.
 **Builds on:** the eval core (RP-308: sandboxes, `ratel push`, datasets, evals, runs, baseline).
 
 ## Goal
@@ -16,7 +15,7 @@ Settings > Repositories or MCP repository_link ──▶ project_repositories �
                                                                                                     │
                                      code_agent_links (agent key by name, tools, model, prompt) ◀───┘
 
-GitHub ──webhook──▶ POST /api/v1/github/webhook (signature, dedupe by delivery id, flag per project)
+GitHub ──webhook──▶ POST /api/v1/github/webhook (signature, dedupe by delivery id)
    │  push, pull_request ─────────▶ repository_commits (queued)
    │  push to default branch ─────▶ repository_detect (again)
    │  push, pull_request ─────────▶ rebuild of `simulated` code agents ──▶ sandbox_builds
@@ -47,7 +46,6 @@ repository_before_after: the change (pushed diff, else GitHub's comparison) → 
 
 | Variable | Use |
 |---|---|
-| `FF_GITHUB_REPOSITORIES` | The flag. |
 | `GITHUB_WEBHOOK_SECRET` | Checks each delivery. Unset, the webhook route answers 404. |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | Mint installation tokens. Unset, nothing calls GitHub. |
 | `GITHUB_APP_SLUG` | The install link, `https://github.com/apps/<slug>/installations/new`. |
@@ -83,8 +81,8 @@ Without a write permission, each setup write answers "GitHub refused the change"
 | `pull_request` (`opened`, `synchronize`, `reopened`, `ready_for_review`) | Records the head commit. Queues the before/after. Starts a rebuild when the rule asks for it. Stored in `github_events`, with every action. |
 | `pull_request_review`, `release`, `deployment`, `deployment_status` | Stored in `github_events`. |
 | `workflow_run`, `check_suite` | Stored in `github_events`, only when `completed`. |
-| `installation` (`deleted`, `suspend`) | Removes the installation's grants and links in every project, and revokes their CI keys. Runs whatever the flag. |
-| `installation_repositories` (`removed`) | Removes the links to the removed repositories and revokes their CI keys. Runs whatever the flag. |
+| `installation` (`deleted`, `suspend`) | Removes the installation's grants and links in every project, and revokes their CI keys. |
+| `installation_repositories` (`removed`) | Removes the links to the removed repositories and revokes their CI keys. |
 | `ping` and every other event | Ignored (202). |
 
 **Which commits make versions:**
@@ -219,7 +217,7 @@ The writes of the setup (`repository_set_sandbox_path`, `repository_provision_ci
 
 ## 7. Security
 
-- **Webhooks:** each delivery's `X-Hub-Signature-256` is checked in constant time before its body is parsed. A body over 25 MB (GitHub's cap) answers 413. Without `GITHUB_WEBHOOK_SECRET`, or with the flag off for every organization, the route answers 404. A repository that only flag-off projects link answers like one nobody links. A flag read that fails counts as off. A delivery id that Ratel already handled does nothing. A delivery whose handling failed is released, so GitHub's redelivery runs again.
+- **Webhooks:** each delivery's `X-Hub-Signature-256` is checked in constant time before its body is parsed. A body over 25 MB (GitHub's cap) answers 413. Without `GITHUB_WEBHOOK_SECRET`, the route answers 404. A delivery id that Ratel already handled does nothing. A delivery whose handling failed is released, so GitHub's redelivery runs again.
 - **Linking:** a project links only a repository of an installation that GitHub reported for the person who installed it, and only the repositories that this person can push to (or administers). A repository the person can only read is not in the grant. So nobody can claim another organization's repository id. Before each write of the setup (the secret, the branch `ratel/setup`), Ratel checks again that the grant still holds the repository and was made with push access. Ratel keeps no token of the person, so this check reads the stored grant, not GitHub. A CI push does not link: its rows stay in the key's project.
 - **Tokens:** installation tokens are minted when needed and kept in memory only, until 5 minutes before they expire. They are never stored in the database, logged or passed to a VM. A failed call becomes a `GitHubAppError` with GitHub's status only.
 - **The builder's VMs:** the core lends a build only VMs closed to inbound access, with the outbound hosts the builder names and Ratel, a time to live of the build's limit plus 30 minutes, and no snapshot. A builder cannot use a VM of another build. The core deletes each VM the build left and revokes the build's push key at the end, in every case. The push key never reaches the stored log. Sandbox secrets still reach only the run VMs.

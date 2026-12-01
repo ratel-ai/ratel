@@ -33,7 +33,7 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
-    "app/(repositories)/project/[projectId]/settings/repositories/actions.ts",
+    "app/(console)/project/[projectId]/settings/repositories/actions.ts",
   ],
 } as const;
 
@@ -46,25 +46,25 @@ const CONSENT: Covered = {
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
     "repository_unlink",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
     "code_agent_update",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
     "code_agent_redetect",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
     "sandbox_build_start",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
     "sandbox_build_set_notify",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
     "repository_set_sandbox_path",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
     "repository_set_sandbox_path",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
     "repository_provision_ci_key",
-  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
     "repository_open_setup_pr",
   "lib/views/evals/console-api.ts#handleCreateDatasetByMember": "evals_create_dataset",
   "lib/views/evals/console-api.ts#handleAddDatasetRowsByMember": "evals_add_dataset_row",

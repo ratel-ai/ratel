@@ -27,8 +27,8 @@ export type TraceCommit = {
   repository: string | null;
 };
 
-/** The Postgres side of {@link TraceCommitDeps}, without the flag and the clock. */
-export function traceCommitStore(db: Db = getDb()): Omit<TraceCommitDeps, "enabled" | "now"> {
+/** The Postgres side of {@link TraceCommitDeps}, without the clock. */
+export function traceCommitStore(db: Db = getDb()): Omit<TraceCommitDeps, "now"> {
   return {
     async projectsWithLinks() {
       const rows = await db

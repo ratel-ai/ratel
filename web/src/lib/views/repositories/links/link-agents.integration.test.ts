@@ -54,7 +54,6 @@ const link = (projectId: string) => linkCodeAgents(projectId, { ...store(), now:
 const drain = () =>
   linkUnlinkedAgents({
     projectsWithUnlinked: () => store().projectsWithUnlinked(),
-    enabled: async () => true,
     link,
   });
 

@@ -1,13 +1,11 @@
 import type { ReactNode } from "react";
-import { SettingsChrome } from "@/components/console/settings/SettingsChrome";
+import { SettingsShell } from "@/components/console/settings/SettingsShell";
 import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 import { isDbConfigured } from "@/lib/platform/db/client";
-import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 
 /**
- * Project settings share one frame, so a section switch keeps it and loads only the section: with
- * `githubRepositories` on, the shell (a section list and a panel), else the header and its URL tabs. Without a database each tab says so on
- * its own page.
+ * Project settings share one frame, so a section switch keeps it and loads only the section: the
+ * shell (a section list and a panel). Without a database each tab says so on its own page.
  */
 export default async function ProjectSettingsLayout({
   children,
@@ -18,14 +16,9 @@ export default async function ProjectSettingsLayout({
 }) {
   if (!isDbConfigured()) return children;
   const { projectId } = await params;
-  const repositories = await repositoriesEnabledForProject(projectId).catch(() => false);
   return (
-    <SettingsChrome
-      shell={repositories}
-      label="Project settings"
-      sections={projectSettingsTabs(projectId, { repositories })}
-    >
+    <SettingsShell label="Project settings" sections={projectSettingsTabs(projectId)}>
       {children}
-    </SettingsChrome>
+    </SettingsShell>
   );
 }
