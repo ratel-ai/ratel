@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import type { wizardTrail } from "@/lib/console/sandboxes/create-wizard";
 
 /**
- * One step of the `Create simulated agent` wizard: the trail of the four steps, one title, at most
+ * One step of the Sandboxes wizard: the trail of the four steps, one title, at most
  * one line of text, the step's body, and a footer with the one main button on the right.
  */
 export function WizardFrame({

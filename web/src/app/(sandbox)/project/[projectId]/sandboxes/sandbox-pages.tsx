@@ -9,6 +9,7 @@ import { type SandboxGitHub, SandboxView } from "@/components/console/sandboxes/
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { getConfig } from "@/config";
 import { buildPageHref, wizardHref } from "@/lib/console/sandboxes/create-wizard";
+import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
@@ -26,6 +27,7 @@ import {
   listSandboxBuilds,
   repositoriesEnabledForProject,
   repositoryLinkDeps,
+  sandboxBuilderAvailable,
 } from "@/lib/views/repositories";
 import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "@/lib/views/sandboxes/adapters/drizzle-sandbox-index";
@@ -53,9 +55,10 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project, canEdit, db, server } = context;
+  const builderAvailable = sandboxBuilderAvailable();
   const [create, pending] = await Promise.all([
     createEntry(project.id, context.userId),
-    pendingRows(project.id),
+    builderAvailable ? pendingRows(project.id) : [],
   ]);
   const model = await withFeatureSpan(
     "sandboxes",
@@ -76,6 +79,7 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
       now={new Date().toISOString()}
       create={create}
       pending={pending}
+      words={sandboxEntryWords(builderAvailable)}
     />
   );
 }
@@ -174,7 +178,7 @@ async function sandboxGitHub(
   };
 }
 
-/** The simulated agents in creation, as rows that open their build page. */
+/** The simulated agents in creation, as rows that open their build page. With a builder only. */
 async function pendingRows(projectId: string): Promise<PendingRow[]> {
   if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return [];
   const builds = await listPendingSandboxBuilds(projectId);
@@ -189,7 +193,7 @@ async function pendingRows(projectId: string): Promise<PendingRow[]> {
 }
 
 /**
- * The list's way into the `Create simulated agent` wizard (`githubRepositories` on): the wizard
+ * The list's way into the wizard that adds an agent from GitHub (`githubRepositories` on): the wizard
  * once GitHub is connected, else the GitHub connection, which comes back to the wizard.
  */
 async function createEntry(projectId: string, userId: string): Promise<SandboxCreateEntry> {

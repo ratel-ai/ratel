@@ -15,6 +15,7 @@ import {
   wizardHref,
   wizardTrail,
 } from "@/lib/console/sandboxes/create-wizard";
+import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -30,11 +31,14 @@ import {
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Create simulated agent · Sandboxes" };
+/** The title follows the edition's builder: without one no page offers a simulated agent. */
+export function generateMetadata() {
+  return { title: `${sandboxEntryWords(sandboxBuilderAvailable()).wizardTitle} · Sandboxes` };
+}
 
 /**
- * The `Create simulated agent` wizard (`githubRepositories` on): Repository, Agent, Sandbox,
- * Build. The step is in the path and the choices in the query; a step whose earlier choice is
+ * The wizard that adds an agent from GitHub (`githubRepositories` on): Repository, Agent, Sandbox,
+ * Build. Its words follow the edition's builder (`sandboxEntryWords`). The step is in the path and the choices in the query; a step whose earlier choice is
  * missing redirects to that step.
  */
 export default async function CreateSimulatedAgentPage({
@@ -70,6 +74,7 @@ export default async function CreateSimulatedAgentPage({
     redirect(sandboxesHref(id));
   }
   const canWrite = scope.role === "admin" && !restricted;
+  const builderAvailable = sandboxBuilderAvailable();
   const trail = wizardTrail(id, step, choices);
   const repository = status.repositories.find((r) => r.repositoryId === choices.repo);
   const agent = repository?.agents.find((a) => a.id === choices.agent);
@@ -111,7 +116,7 @@ export default async function CreateSimulatedAgentPage({
         agent={agent}
         repository={repository}
         canWrite={canWrite}
-        builderAvailable={sandboxBuilderAvailable()}
+        builderAvailable={builderAvailable}
       />
     );
   } else {
@@ -123,7 +128,9 @@ export default async function CreateSimulatedAgentPage({
         choices={choices}
         agentName={agent.name}
         sandboxesHref={sandboxesHref(id)}
+        builderAvailable={builderAvailable}
         defaultNotify={
+          builderAvailable &&
           choices.path === "simulated" &&
           (await slackNotifyOptions(id, scope.user.externalId)).dm === "available"
             ? { kind: "dm" }
@@ -136,7 +143,7 @@ export default async function CreateSimulatedAgentPage({
   return (
     <Page>
       <PageHeader
-        title="Create simulated agent"
+        title={sandboxEntryWords(builderAvailable).wizardTitle}
         crumbs={[{ label: "Sandboxes", href: sandboxesHref(id) }]}
       />
       {body}

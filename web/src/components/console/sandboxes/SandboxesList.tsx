@@ -8,6 +8,7 @@ import { EmptyState } from "@ratel/design-system/states";
 import { Box, GitFork, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { SandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { SandboxListModel, SandboxListRow } from "@/lib/views/sandboxes/page-model";
 import { NewSandboxDialog } from "./NewSandboxDialog";
@@ -15,7 +16,7 @@ import { ProjectSecrets } from "./SandboxSecrets";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
 
 /**
- * How the list starts a simulated agent (`githubRepositories` on): the wizard, or the GitHub
+ * How the list starts an agent from GitHub (`githubRepositories` on): the wizard, or the GitHub
  * connection first. Null without the flag or without a GitHub App.
  */
 export type SandboxCreateEntry =
@@ -23,7 +24,7 @@ export type SandboxCreateEntry =
   | { kind: "connect"; url: string }
   | null;
 
-/** A simulated agent whose sandbox is still in creation: it opens its build page. */
+/** A code agent whose simulated sandbox is still in creation: it opens its build page. */
 export type PendingRow = {
   buildId: string;
   name: string;
@@ -50,6 +51,7 @@ export function SandboxesList({
   now,
   create = null,
   pending = [],
+  words,
 }: {
   model: SandboxListModel;
   projectName: string;
@@ -58,8 +60,10 @@ export function SandboxesList({
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
   create?: SandboxCreateEntry;
-  /** The simulated agents in creation (`githubRepositories` on), first in the list. */
+  /** The simulated agents in creation (`githubRepositories` on, with a builder), first in the list. */
   pending?: readonly PendingRow[];
+  /** The words of the way into the wizard, which depend on the edition's builder. */
+  words: SandboxEntryWords;
 }) {
   const router = useRouter();
   const columns: Column<Row>[] = [
@@ -143,7 +147,7 @@ export function SandboxesList({
               projectName={projectName}
               ratelUrl={ratelUrl}
             />
-            <CreateButton create={create} />
+            <CreateButton create={create} label={words.create} />
           </>
         }
       />
@@ -164,10 +168,10 @@ export function SandboxesList({
               title="No sandbox yet"
               description={
                 create
-                  ? "Create a simulated agent from your GitHub code, or push your agent with ratel push."
+                  ? words.emptyState
                   : "Push your agent with ratel push. New sandbox shows the three steps."
               }
-              action={create ? <CreateButton create={create} /> : undefined}
+              action={create ? <CreateButton create={create} label={words.create} /> : undefined}
             />
           }
         />
@@ -182,8 +186,8 @@ export function SandboxesList({
   );
 }
 
-/** `Create simulated agent`, or `Connect GitHub first` when no GitHub account is connected. */
-function CreateButton({ create }: { create: SandboxCreateEntry }) {
+/** The wizard's button (`label`), or `Connect GitHub first` when no GitHub account is connected. */
+function CreateButton({ create, label }: { create: SandboxCreateEntry; label: string }) {
   if (!create) return null;
   if (create.kind === "connect") {
     return (
@@ -196,7 +200,7 @@ function CreateButton({ create }: { create: SandboxCreateEntry }) {
   return (
     <Link href={create.href} className={buttonVariants({ variant: "primary" })}>
       <Plus aria-hidden />
-      Create simulated agent
+      {label}
     </Link>
   );
 }

@@ -13,8 +13,9 @@ import type { NotifyChoice } from "@/lib/views/repositories";
 import { WizardFrame } from "./WizardFrame";
 
 /**
- * Step 4. Simulated: `Build the sandbox` starts the build and opens its page. Your image: the
- * sandbox appears after the first push of the workflow.
+ * Step 4. Simulated (with a builder only): `Build the sandbox` starts the build and opens its
+ * page. Your image, and every path without a builder: the sandbox appears after the first push of
+ * the workflow.
  */
 export function BuildStep({
   projectId,
@@ -24,6 +25,7 @@ export function BuildStep({
   sandboxesHref,
   defaultNotify,
   canWrite,
+  builderAvailable,
 }: {
   projectId: string;
   trail: ReturnType<typeof wizardTrail>;
@@ -33,6 +35,8 @@ export function BuildStep({
   /** The Slack message the build starts with: a private DM when one is possible. */
   defaultNotify: NotifyChoice;
   canWrite: boolean;
+  /** Whether the edition builds simulated sandboxes (`sandboxBuilderAvailable`). */
+  builderAvailable: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -52,7 +56,7 @@ export function BuildStep({
     }
   }
 
-  if (choices.path === "image") {
+  if (choices.path === "image" || !builderAvailable) {
     return (
       <WizardFrame
         trail={trail}

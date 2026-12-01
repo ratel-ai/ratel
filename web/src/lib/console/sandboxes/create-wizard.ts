@@ -1,5 +1,5 @@
 /**
- * The `Create simulated agent` wizard of Sandboxes: its steps, their addresses and the choices
+ * The wizard of Sandboxes that adds an agent from GitHub: its steps, their addresses and the choices
  * that the query carries, so a reload and the Back button keep them. Pure, for the tests.
  */
 

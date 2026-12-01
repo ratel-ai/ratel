@@ -2,6 +2,7 @@ import { RepositoriesSettings } from "@/components/console/repositories/Reposito
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { offerFirstBuild, selectedPane } from "@/lib/console/repositories/page-model";
 import { wizardHref } from "@/lib/console/sandboxes/create-wizard";
+import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { SearchParamsRecord } from "@/lib/console/settings/tabs";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
@@ -13,6 +14,7 @@ import {
   listProjectRepositories,
   listSandboxBuilds,
   repositoryLinkDeps,
+  sandboxBuilderAvailable,
 } from "@/lib/views/repositories";
 
 export const metadata = { title: "Repositories" };
@@ -64,7 +66,14 @@ export default async function RepositoriesSettingsPage({
       installUrl={installLink({ projectId: scope.project.id, userId: scope.user.id })}
       installed={installed !== null && Number.isSafeInteger(installed) ? installed : null}
       restricted={restricted}
-      firstBuildHref={firstBuild ? wizardHref(scope.project.id, "repository") : null}
+      firstBuild={
+        firstBuild
+          ? {
+              href: wizardHref(scope.project.id, "repository"),
+              label: sandboxEntryWords(sandboxBuilderAvailable()).firstAgent,
+            }
+          : null
+      }
     />
   );
 }

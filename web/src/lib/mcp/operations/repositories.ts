@@ -421,7 +421,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "List simulated sandbox builds",
       description:
-        "Use this tool to see the simulated sandbox builds of the code agents on the simulated path: per agent its newest build (state, why, spend in USD, faithfulness, log end), its active sandbox version, and its simulated tools with their source (recorded, code, generated).",
+        "Use this tool to see the simulated sandbox builds of the code agents on the simulated path, where the edition has a builder (Ratel Cloud); elsewhere the list is empty: per agent its newest build (state, why, spend in USD, faithfulness, log end), its active sandbox version, and its simulated tools with their source (recorded, code, generated).",
       keywords: ["sandbox build", "simulated sandbox", "builder", "faithfulness", "tool simulator"],
       scope: "project",
       mutates: false,
@@ -443,7 +443,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "Build a simulated sandbox again",
       description:
-        "Use this tool to start a new build of the simulated sandbox of one code agent, at the commit it was detected at. With fewer than 20 traces of its agent, the build waits for traces. Optional notify: a Slack message when it ends. Ratel pays the builder within the organization's daily budget. Changes data.",
+        "Use this tool to start a new build of the simulated sandbox of one code agent, at the commit it was detected at, where the edition has a builder (Ratel Cloud); elsewhere it is refused. With fewer than 20 traces of its agent, the build waits for traces. Optional notify: a Slack message when it ends. Ratel pays the builder within the organization's daily budget. Changes data.",
       keywords: ["build again", "rebuild sandbox", "simulated sandbox"],
       scope: "project",
       mutates: true,
@@ -532,7 +532,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "Set the sandbox path of a code agent",
       description:
-        "Use this tool to set how the sandbox of one code agent runs: image (the agent's own Dockerfile, pushed by its CI with ratel push --ci) or simulated (an environment that Ratel builds from the code and the traces). simulated also queues the build. Needs a project admin. Changes data.",
+        "Use this tool to set how the sandbox of one code agent runs: image (the agent's own Dockerfile, pushed by its CI with ratel push --ci) or simulated (an environment that Ratel builds from the code and the traces), where the edition has a builder (Ratel Cloud); elsewhere simulated is refused. simulated also queues the build. Needs a project admin. Changes data.",
       keywords: ["sandbox path", "image", "simulated"],
       scope: "project",
       mutates: true,

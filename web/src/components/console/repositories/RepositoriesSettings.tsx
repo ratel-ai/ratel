@@ -30,6 +30,9 @@ import type {
 } from "@/lib/views/repositories/links";
 import { CodeAgents } from "./CodeAgents";
 
+/** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
+export type FirstBuild = { href: string; label: string } | null;
+
 const LEFT_ITEM =
   "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-4 [&_svg]:shrink-0";
 
@@ -49,7 +52,7 @@ export function RepositoriesSettings({
   installUrl,
   installed,
   restricted,
-  firstBuildHref,
+  firstBuild,
 }: {
   projectId: string;
   /** This page's path, which the pane links extend with their query. */
@@ -63,8 +66,11 @@ export function RepositoriesSettings({
   installed: number | null;
   /** Inside an admin support session: nothing is linked or unlinked. */
   restricted: boolean;
-  /** The Sandboxes wizard, while no agent of these repositories has a build or a sandbox. */
-  firstBuildHref: string | null;
+  /**
+   * The Sandboxes wizard and its button's words, while no agent of these repositories has a build
+   * or a sandbox.
+   */
+  firstBuild: FirstBuild;
 }) {
   const connected = repositories.installations.length > 0 || repositories.linked.length > 0;
   return (
@@ -79,7 +85,7 @@ export function RepositoriesSettings({
           pane={pane}
           installUrl={installUrl}
           restricted={restricted}
-          firstBuildHref={firstBuildHref}
+          firstBuild={firstBuild}
         />
       ) : (
         <>
@@ -134,7 +140,7 @@ function TwoPanes({
   pane,
   installUrl,
   restricted,
-  firstBuildHref,
+  firstBuild,
 }: {
   projectId: string;
   root: string;
@@ -143,7 +149,7 @@ function TwoPanes({
   pane: RepositoriesPane;
   installUrl: string | null;
   restricted: boolean;
-  firstBuildHref: string | null;
+  firstBuild: FirstBuild;
 }) {
   const [linking, setLinking] = useState<number | null>(null);
 
@@ -227,7 +233,7 @@ function TwoPanes({
             repository={selected}
             agents={agents}
             restricted={restricted}
-            firstBuildHref={firstBuildHref}
+            firstBuild={firstBuild}
           />
         ) : (
           <ConnectionDetail
@@ -246,13 +252,13 @@ function RepositoryDetail({
   repository,
   agents,
   restricted,
-  firstBuildHref,
+  firstBuild,
 }: {
   projectId: string;
   repository: LinkedRepository;
   agents: CodeAgentList;
   restricted: boolean;
-  firstBuildHref: string | null;
+  firstBuild: FirstBuild;
 }) {
   const [finding, setFinding] = useState(false);
   const [unlinkOpen, setUnlinkOpen] = useState(false);
@@ -315,13 +321,13 @@ function RepositoryDetail({
         agentKeys={agents.agentKeys}
         restricted={restricted}
       />
-      {firstBuildHref ? (
+      {firstBuild ? (
         <Link
-          href={firstBuildHref}
+          href={firstBuild.href}
           className={cn(buttonVariants({ variant: "primary" }), "self-start")}
         >
           <Plus aria-hidden />
-          Build your first simulated agent
+          {firstBuild.label}
         </Link>
       ) : null}
       <ConfirmDialog
