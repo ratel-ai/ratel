@@ -38,6 +38,11 @@
   --color-accent-fg: var(--ds-accent-fg);
   --color-switch-thumb-on: var(--ds-switch-thumb-on);
   --color-accent-mark: var(--ds-accent-mark);
+  /* Tailwind reads text colors from --text-color-* before --color-*: `text-accent-mark` is the
+     orange for letters, darker than the marks in light. `text-accent-glyph` is the mark's own
+     orange for an icon or a dot drawn in currentColor. Opacity modifiers work on both. */
+  --text-color-accent-mark: var(--ds-accent-text);
+  --text-color-accent-glyph: var(--ds-accent-mark);
   --color-accent-subtle: var(--ds-accent-subtle);
   --color-focus: var(--ds-focus);
   --color-scrim: var(--ds-scrim);
@@ -110,6 +115,8 @@
   /* The thumb of a checked switch, on the accent fill. */
   --ds-switch-thumb-on: var(--ds-fg);
   --ds-accent-mark: #ed5126;
+  /* Orange text. In dark it is the mark. */
+  --ds-accent-text: var(--ds-accent-mark);
   --ds-accent-subtle: color-mix(in oklab, #ed5126 12%, transparent);
   --ds-focus: #ed5126;
   /* Behind dialogs. */
@@ -238,9 +245,11 @@
   --ds-accent-fg: #ffffff;
   /* Evergreen on the orange fill is too dark: the checked thumb is white. */
   --ds-switch-thumb-on: #ffffff;
-  /* Ratel Orange's hue, darkened so mark text clears 4.5:1 on app / raised / rail / hover /
-     selected (5.5 / 6.0 / 5.1 / 4.9 / 4.5). The tint below keeps the bright orange. */
-  --ds-accent-mark: #bc2c00;
+  /* Marks (fills, borders, rings, strokes, icons) are Ratel Orange itself: 3.0 / 3.3 on app /
+     raised, 2.8 / 2.7 / 2.5 on rail / hover / selected. Text is Ratel Orange's hue, darkened to
+     clear 4.5:1 on app / raised / rail / hover / selected (5.5 / 6.0 / 5.1 / 4.9 / 4.5). */
+  --ds-accent-mark: #f6572c;
+  --ds-accent-text: #bc2c00;
   --ds-accent-subtle: color-mix(in oklab, #f6572c 14%, transparent);
   --ds-focus: #db3c05;
   --ds-scrim: rgb(0 0 0 / 0.24);

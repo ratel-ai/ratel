@@ -100,7 +100,8 @@ and 1000 text. Grays carry a faint forest tint.
 | `bg-accent` | `#c4431f` | Primary button fill | white text 5.0:1 |
 | `bg-accent-hover` | `#b83c1a` | Primary button hover | white text 5.7:1 |
 | `bg-switch-thumb-on` | `#eef1ef` (`--ds-fg`) | Thumb of a checked switch | |
-| `bg-accent-mark`, `text-accent-mark`, `ring-focus` | `#ed5126` | Focus ring, selection mark, accent icon | 5.4:1 on app |
+| `bg-accent-mark`, `text-accent-glyph`, `ring-focus` | `#ed5126` | Focus ring, selection mark, accent icon or dot | 5.4:1 on app |
+| `text-accent-mark` | `#ed5126` (`--ds-accent-text`) | Orange text: a link, a required asterisk | 5.4:1 on app |
 | `bg-accent-subtle` | coral at 12% | Selected item tint | |
 | `text-success`, `bg-success-subtle` | `#5ac576`, 12% | Healthy, passed, applied | 9.0:1 |
 | `text-warning`, `bg-warning-subtle` | `#edb345`, 12% | Worth a look, degraded | 10.3:1 |
@@ -123,8 +124,8 @@ attribute the page is dark. Components do not change: they use the same token na
 
 The light surfaces are neutral: a light gray page `#f5f5f3`, white cards, and a light gray rail
 `#eeedea`. Dust Gray `#d2cfcf` is the base of the lines. The brand palette gives the rest:
-Evergreen `#023a2e` is the text. Ratel Orange `#f6572c` stays in the accent tint, and its darker
-step `#bc2c00` is the mark, so orange text is readable. Contrast is on the page / raised / rail.
+Evergreen `#023a2e` is the text. Ratel Orange `#f6572c` is the mark and the accent tint. Orange
+text uses its darker step `#bc2c00`, so it is readable. Contrast is on the page / raised / rail.
 
 | Token | Light value | Contrast |
 |---|---|---|
@@ -137,7 +138,8 @@ step `#bc2c00` is the mark, so orange text is readable. Contrast is on the page 
 | `text-fg-faint` | `#66795f` | 4.3 / 4.7 / 4.0 (never body copy) |
 | `bg-accent`, `bg-accent-hover` | `#d93a01`, `#cd2c00` | white text 4.6:1, 5.3:1 |
 | `bg-switch-thumb-on` | `#ffffff` | the checked switch thumb on the accent |
-| `bg-accent-mark`, `text-accent-mark` | `#bc2c00` | 5.5 / 6.0 / 5.1, 4.5:1 or more on hover and selected |
+| `bg-accent-mark`, `text-accent-glyph` | `#f6572c` | 3.0 / 3.3 / 2.8, 2.7 / 2.5 on hover / selected (marks only) |
+| `text-accent-mark` | `#bc2c00` (`--ds-accent-text`) | 5.5 / 6.0 / 5.1, 4.9 / 4.5 on hover / selected |
 | `ring-focus` | `#db3c05` | 4.1 / 4.5 / 3.9 |
 | `text-success`, `-warning`, `-danger`, `-info` | `#006a1f`, `#844f00`, `#b51237`, `#005f99` | 6.2:1 on the page |
 | `bg-danger` | `#d63045` | white text 4.8:1 |
@@ -145,6 +147,9 @@ step `#bc2c00` is the mark, so orange text is readable. Contrast is on the page 
 
 - Ratel Orange carries white text at 3.3:1 only, so the filled accent is a darker step of it.
 - Focus is a step darker than Ratel Orange, so the ring reaches 3:1 on every surface.
+- Orange text is `text-accent-mark`: it reads `--ds-accent-text` (Tailwind's `--text-color-*`
+  namespace), so in light the letters are darker than the marks. An icon or a dot drawn in
+  `currentColor` uses `text-accent-glyph`, the mark's own orange.
 - Chart and context-source colors have their own light steps, checked with the dataviz validator
   against `#f5f5f3` (see Data visualization).
 - Shadows and the scrim are neutral black at lower strength (`--ds-shadow-overlay`,

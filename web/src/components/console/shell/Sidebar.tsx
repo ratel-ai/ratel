@@ -249,7 +249,7 @@ function RailLink({
         strokeWidth={1.5}
         className={cn(
           "size-4 shrink-0 transition-colors duration-120",
-          active ? "text-accent-mark" : "text-fg-subtle group-hover:text-fg-muted",
+          active ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
         )}
       />
       {collapsed ? null : <span className="truncate">{item.label}</span>}
@@ -308,7 +308,7 @@ function RailGroup({
             strokeWidth={1.5}
             className={cn(
               "size-4 shrink-0 transition-colors duration-120",
-              inside ? "text-accent-mark" : "text-fg-subtle group-hover:text-fg-muted",
+              inside ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
             )}
           />
           <span className="truncate">{item.label}</span>
