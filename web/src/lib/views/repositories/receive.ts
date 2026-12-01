@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { readBodyWithCap } from "@/lib/platform/http/read-body-with-cap";
 import {
@@ -16,8 +17,8 @@ import { verifySignature } from "./webhook";
  * `githubRepositories` off for every organization, the route does not exist (404). A delivery
  * GitHub did not sign is refused before its body is read. The receiver is a dispatcher: it gives
  * each handler of the event (`handlers/index.ts`) the links that have `githubRepositories` on. A
- * repository that only flag-off projects link answers as one nobody links. A delivery id that was
- * already handled is acknowledged and does nothing.
+ * repository that only flag-off projects link answers as one nobody links. A delivery id, or a
+ * signed body (its event and SHA-256), that was already handled is acknowledged and does nothing.
  */
 export type ReceiveDeps = HandlerDeps & {
   secret: string | undefined;
@@ -29,7 +30,10 @@ export type ReceiveDeps = HandlerDeps & {
   deliveries?: DeliveryLog;
 };
 
-/** The GitHub deliveries Ratel handled, by their `X-GitHub-Delivery` id. */
+/**
+ * The GitHub deliveries Ratel handled, by their `X-GitHub-Delivery` id and by `body:<sha256>` of
+ * their event and signed body.
+ */
 export type DeliveryLog = {
   /** Marks a delivery as handled. False when it already was. */
   claim(delivery: string, event: string): Promise<boolean>;
@@ -113,8 +117,16 @@ export async function receiveWebhook(
   }
 
   const delivery = input.delivery ?? null;
-  if (delivery && deps.deliveries && !(await deps.deliveries.claim(delivery, name))) {
-    return { status: 202, body: { ignored: "delivery already handled" } };
+  // The delivery id is not signed: a captured body sent again under a new id is the same
+  // delivery, so the signed body is claimed too.
+  const claimed = [delivery, bodyKey(name, input.body)].filter((key) => key !== null);
+  const log = deps.deliveries;
+  if (log) {
+    for (const key of claimed) {
+      if (!(await log.claim(key, name))) {
+        return { status: 202, body: { ignored: "delivery already handled" } };
+      }
+    }
   }
   try {
     const linksOn = await enabledLinks(
@@ -140,7 +152,7 @@ export async function receiveWebhook(
     return { status: 202, body };
   } catch (error) {
     // A release that fails must not hide why the handler failed.
-    if (delivery && deps.deliveries) await deps.deliveries.release(delivery).catch(() => {});
+    if (log) for (const key of claimed) await log.release(key).catch(() => {});
     throw error;
   }
 }
@@ -158,6 +170,11 @@ async function enabledLinks(
     }
   }
   return on;
+}
+
+/** The delivery log key of a signed body: its event and the SHA-256 of its bytes. */
+function bodyKey(event: string, body: string): string {
+  return `body:${createHash("sha256").update(`${event}\n${body}`).digest("hex")}`;
 }
 
 /** Why an event no handler takes is ignored. GitHub sends `ping` when a webhook is set up. */

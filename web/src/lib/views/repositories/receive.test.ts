@@ -250,12 +250,27 @@ test("a second delivery with the same id does nothing", async () => {
 
   const first = await handleWebhook(request(pushBody(), headers), withLog);
   const second = await handleWebhook(request(pushBody(), headers), withLog);
-  const other = await handleWebhook(request(pushBody(), { "x-github-delivery": "2" }), withLog);
+  const otherBody = pushBody().replace("Refund once", "Refund twice");
+  const other = await handleWebhook(request(otherBody, { "x-github-delivery": "2" }), withLog);
 
   assert.equal(first.status, 202);
   assert.deepEqual(await second.json(), { ignored: "delivery already handled" });
   assert.equal(other.status, 202);
   assert.equal(recorded.length, 2);
+});
+
+test("the same signed body sent again with a new delivery id does nothing (A1-3)", async () => {
+  const { deps, recorded } = fakes([link(ON)]);
+  const withLog = { ...deps, deliveries: deliveryLog() };
+
+  const first = await handleWebhook(request(pushBody(), { "x-github-delivery": "a" }), withLog);
+  const replay = await handleWebhook(request(pushBody(), { "x-github-delivery": "b" }), withLog);
+  const noId = await handleWebhook(request(pushBody()), withLog);
+
+  assert.equal(first.status, 202);
+  assert.deepEqual(await replay.json(), { ignored: "delivery already handled" });
+  assert.deepEqual(await noId.json(), { ignored: "delivery already handled" });
+  assert.equal(recorded.length, 1);
 });
 
 test("a delivery whose handling fails is released, so GitHub's redelivery runs", async () => {

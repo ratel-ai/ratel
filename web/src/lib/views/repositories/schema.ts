@@ -136,8 +136,10 @@ export const projectGithubInstallations = pgTable(
 );
 
 /**
- * The GitHub webhook deliveries Ratel handled, by GitHub's `X-GitHub-Delivery` id. A redelivery
- * of the same id does nothing. Not tied to a project: one delivery can touch several.
+ * The GitHub webhook deliveries Ratel handled, by GitHub's `X-GitHub-Delivery` id, and by
+ * `body:<sha256>` of the event and the signed body (the id is not signed). A redelivery of the
+ * same id, or the same body under a new id, does nothing. Not tied to a project: one delivery can
+ * touch several.
  */
 export const githubDeliveries = pgTable("github_deliveries", {
   deliveryId: text("delivery_id").primaryKey(),
