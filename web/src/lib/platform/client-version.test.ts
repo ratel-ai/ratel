@@ -50,6 +50,13 @@ test("a version longer than 32 characters names no client", () => {
   });
 });
 
+test("a long hostile header is rejected fast, without regex backtracking", () => {
+  const hostile = `ratel-cli/1.1.1${"1".repeat(15_000)}!`;
+  const startedAt = performance.now();
+  assert.equal(parseClient(hostile), null);
+  assert.ok(performance.now() - startedAt < 20, "parseClient took too long");
+});
+
 test("a header with a line break names no client", () => {
   assert.equal(parseClient("ratel-cli/1.0.0\nlevel=error msg=forged"), null);
   assert.equal(parseClient("ratel-cli/1.0.0\r\n"), null);

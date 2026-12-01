@@ -47,7 +47,7 @@ the TypeScript SDK, the Python SDK and a sandbox at run time. They can be older 
 Each request sends `User-Agent: ratel-<client>/<version>`, where `<client>` is `cli`, `sdk-ts`,
 `sdk-python` or `console`, and `<version>` is the package version. The runtime can follow
 (`ratel-sdk-ts/1.4.0 node/24`). The server (`web/src/lib/platform/client-version.ts`, called by
-`withRequestLog` for each `/api/v1` route) tags the request span with `ratel.client.name` and
+`withRequestLog`, which wraps each `/api/v1` route and the other API routes) tags the request span with `ratel.client.name` and
 `ratel.client.version`, and adds `client_name` and `client_version` to the `api_request` log line.
 It accepts only that pattern at the start of the header, with a version of at most 32 characters
 and no line break. It never refuses or changes a response on the header, and it stores nothing in
