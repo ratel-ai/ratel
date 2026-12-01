@@ -9,7 +9,7 @@ const COMPILER_WORDS = new Set(
   (
     "select distinct as from where and or not group by having order asc desc nulls first last limit " +
     "is null true false between in like ilike count sum avg min max percentile_cont within date_bin " +
-    "timestamptz array filter double precision"
+    "timestamptz array filter double precision case when then else end coalesce cross join lateral unnest any"
   ).split(" "),
 );
 
@@ -20,10 +20,11 @@ const COMPILER_WORDS = new Set(
  */
 function residue(sql: string): string {
   return sql
-    .replace("timestamptz '2000-01-01 00:00:00+00'", " ")
+    .replace("timestamptz '2000-01-03 00:00:00+00'", " ")
     .replace(/"[a-z_][a-z0-9_]*"/g, " ")
     .replace(/\$\d+::(?:text|bigint|double precision|boolean|timestamptz|interval)/g, " ")
     .replace(/\b0\.(?:5|9|95|99)\b/g, " ")
+    .replace(/\b[01]\.0\b/g, " ")
     .replace(/[a-z_]+/g, (word) => (COMPILER_WORDS.has(word) ? " " : word))
     .replace(/[(),.*=<>+\-/@[\]:]/g, " ")
     .trim();
@@ -32,9 +33,10 @@ function residue(sql: string): string {
 /**
  * The library lexer reads `--`, `'`, a backslash, a nested `/*` and a non-ASCII character in a
  * block comment unlike Postgres. Postgres never reads the query text, so that changes no safety.
- * The test keeps them out of the block comment, and keeps them in the literals.
+ * The guard refuses a `$` there. The test keeps them out of the block comment, and keeps them in
+ * the literals.
  */
-const blockComment = (value: string) => value.replace(/\/\*|\*\/|--|'|\\|[^\x20-\x7e]/g, "");
+const blockComment = (value: string) => value.replace(/\/\*|\*\/|--|'|\\|\$|[^\x20-\x7e]/g, "");
 
 const HOSTILE = [
   "x'; drop table otel_spans; --",
@@ -47,13 +49,13 @@ const HOSTILE = [
   "x' || (select current_setting('rql.project_id')) || '",
 ];
 
-test("hostile literals are parameters, and no text of the query reaches the SQL", () => {
+test("hostile literals are parameters, and no text of the query reaches the SQL", async () => {
   for (const value of HOSTILE) {
     const literal = `'${value.replaceAll("'", "''")}'`;
     const text = `select name, attributes[${literal}] as a /* ${blockComment(value)} */ from events -- ${value.replaceAll("\n", "")}
       where name = ${literal} or model like ${literal} or model in (${literal}, 'b') or attributes[${literal}] = ${literal}
       order by a desc limit 10`;
-    const result = compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW });
     if (!result.ok) assert.fail(`${value}: ${result.error.code} ${result.error.message}`);
     assert.equal(residue(result.sql), "", `${value}\n${result.sql}`);
     assert.ok(result.params.includes(value), value);
@@ -64,30 +66,48 @@ test("hostile literals are parameters, and no text of the query reaches the SQL"
   }
 });
 
-test("each query the docs give compiles to SQL with no residue", () => {
+test("hostile literals in rate, coalesce and each are parameters too", async () => {
+  for (const value of HOSTILE) {
+    const literal = `'${value.replaceAll("'", "''")}'`;
+    const text = `select each(models) as model, rate(service_name = ${literal}), coalesce(environment, ${literal}) as env, coalesce(sum(cost_usd), 0)
+      from traces where each(models) in (${literal}, 'b') and coalesce(service_name, ${literal}) != ${literal}
+      group by model, env having rate(contains(tools, ${literal})) >= 0`;
+    const result = await compileRql(text, { now: NOW, filter: { models: [value] } });
+    if (!result.ok) assert.fail(`${value}: ${result.error.code} ${result.error.message}`);
+    assert.equal(residue(result.sql), "", `${value}\n${result.sql}`);
+    assert.ok(result.params.includes(value), value);
+    assert.ok(!result.sql.includes(value));
+  }
+});
+
+test("each query the docs give compiles to SQL with no residue", async () => {
   const queries = [
     "select time_bucket('1 hour', started_at) as hour, p95(duration_ms), count(*) from traces where contains(models, 'gpt-4o') group by hour order by hour",
     "select scorer, avg(value), count_distinct(trace_id) from scores where passed is false group by scorer having count(*) > 3",
     "select session_id, cost_usd from sessions where trace_count between 2 and 50 order by cost_usd desc nulls last limit 20",
     "select user_id, percentile(total_duration_ms, 0.5) from users group by user_id",
     "select -input_tokens, not has_error, started_at from traces where started_at >= '2026-11-25T00:00:00Z'",
+    "select each(models) as model, rate(coalesce(root_error, has_error)) from traces group by model",
+    "select time_bucket('1 day', occurred_at) as day, coalesce(sum(context_tokens), 0) from prompts group by day",
   ];
   for (const text of queries) {
-    const result = compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW });
     if (!result.ok) assert.fail(`${text}: ${result.error.message}`);
     assert.equal(residue(result.sql), "", result.sql);
   }
 });
 
-test("a quoted identifier is a name to check, never text for the SQL", () => {
-  const result = compileRql('select "name; drop table x" from events', { now: NOW });
+test("a quoted identifier is a name to check, never text for the SQL", async () => {
+  const result = await compileRql('select "name; drop table x" from events', { now: NOW });
   assert.ok(!result.ok && result.error.code === "unknown_column");
-  const unknownTable = compileRql('select name from "events; drop table x"', { now: NOW });
+  const unknownTable = await compileRql('select name from "events; drop table x"', { now: NOW });
   assert.ok(!unknownTable.ok && unknownTable.error.code === "unknown_table");
 });
 
-test("an alias is a name of the result, never text for the SQL", () => {
-  const result = compileRql('select name as "x"" from pg_shadow --" from events', { now: NOW });
+test("an alias is a name of the result, never text for the SQL", async () => {
+  const result = await compileRql('select name as "x"" from pg_shadow --" from events', {
+    now: NOW,
+  });
   assert.ok(result.ok);
   assert.equal(residue(result.sql), "");
   assert.equal(result.columns.length, 1);

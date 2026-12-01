@@ -66,7 +66,7 @@ One prompt per view, in a new chat with the server on:
 | detail | "Show the Ratel project overview." |
 | series | "Show my Ratel cost by day for the last 30 days." |
 | health | "Show my agent's health in Ratel." Open an issue, then "Ask the agent to fix it". |
-| overview | "Show the Overview of my Ratel project.", "Show only the Health score.", or "List the changes of my Overview layout." Needs `focusedConsole`. |
+| overview | "Show the Overview of my Ratel project.", "Show only the Health score.", or "List the changes of my Overview layout." |
 | replay | "Replay my latest Ratel session." Press Play, then fullscreen. |
 
 ## Rules
@@ -113,7 +113,9 @@ for a host:
 `views/dashboard` draws `get_dashboard` and `query_monitoring` with the console's own `WidgetBody`,
 from the widgets and results in the tool's `view`, on the stored 12-column grid, read-only. A host
 that passes the text only gets a table of one line per widget. `query_monitoring` with `queries`
-shows two to four results side by side, and Open in Ratel opens the same in Explore. Clusters are a table with a link to
+shows two to four results side by side, and Open in Ratel opens the same in Explore. A widget with a
+group-by (RTL-398) is a list of its values, each with its traces and its numbers in one line
+(`groups-table.tsx`): one small chart per value does not fit a cell of a view. Clusters are a table with a link to
 the console: the Intents map's drawings bring about 150 KB. The view is 733 KB:
 the map's shapes are about 210 KB of it.
 
@@ -177,7 +179,7 @@ A view shows what its console page shows. Three rules keep it so:
 
 - `table`: `run_rql` as a table of the RQL query's own columns, each with its RQL type, from the
   tool's `columns` and `rows`. The columns change with each query, so the list view's fixed columns
-  do not fit. A cut table and an empty one say so. It is published only when the tool exists (`customMonitoring`).
+  do not fit. A cut table and an empty one say so.
 
 - `trace`: `get_trace` as the console's own TraceView (embedded, as the
   session replay's Trace view shows it), from the trace page's props in the
@@ -185,12 +187,11 @@ A view shows what its console page shows. Three rules keep it so:
   access they come without messages, payloads or queries. With no `view` it
   reads as the generic detail. The list view's Panel still opens a trace row
   with the detail binding.
-- `overview`: `get_overview` as the recap Overview (`focusedConsole`): the console's own widget
+- `overview`: `get_overview` as the Overview: the console's own widget
   bodies (`components/console/home/focused/widget-bodies`) from the page's own data in the result's
   `view`, in the person's places, with the hidden widgets absent, or one widget alone (`widget`).
   `change_overview_layout`, `undo_overview_change` and `restore_overview_layout` draw the Overview that
   they made, and `list_overview_changes` the console's own History list. Nothing is arranged in the view.
-  It is published only when the tool exists.
 - `replay`: the console's own session replay (`components/session-chat`:
   SessionChatView, SessionTrack with playback, StepInspector), from the same
   SessionChat as `/sessions/[sessionId]`. `get_session`, `get_run_summary`

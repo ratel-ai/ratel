@@ -19,6 +19,7 @@ import { ConfigError, field, type InferSchema, resolve, schema } from "zfig";
 import { z } from "zod";
 import { CONFIG_DEFAULTS as D } from "@/config-defaults";
 import type { CoreFlag } from "@/lib/contracts/feature-flags";
+import { SANDBOX_HARD_LIMITS as HARD } from "@/lib/contracts/usage-limits";
 
 type Env = Readonly<Record<string, string | undefined>>;
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -67,6 +68,8 @@ const flagValue = z.preprocess(
   },
   z.boolean({ error: FLAG_VALUES }),
 );
+/** A whole number of 0 or more, lowered to `max`. */
+const atMost = (max: number) => nonNegativeInt.transform((value) => Math.min(value, max));
 const trimmed = z.string().trim();
 const configured = trimmed.transform((value) => (value === SECRET_PLACEHOLDER ? undefined : value));
 
@@ -77,8 +80,7 @@ const FLAG_ENV = {
   mcpApps: "FF_MCP_APPS",
   agentsPages: "FF_AGENTS_PAGES",
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
-  focusedConsole: "FF_FOCUSED_CONSOLE",
-  customMonitoring: "FF_CUSTOM_MONITORING",
+  evals: "FF_EVALS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -167,7 +169,9 @@ const CONFIG_SCHEMA = schema({
     migrationsDir: optional("MIGRATIONS_DIR", trimmed),
     /**
      * The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL
-     * always has a small pool of its own, so it never takes a connection of the primary pool.
+     * always has a small pool of its own, so it never takes a connection of the primary pool. A
+     * login of its own, a member of `ratel_rql` only, makes the database a second wall around the
+     * RQL views (the RQL README, "The login of RQL").
      */
     rqlUrl: optional("RQL_DATABASE_URL", trimmed, { sensitive: true }),
   },
@@ -237,7 +241,42 @@ const CONFIG_SCHEMA = schema({
     /** The project those calls write to, whose own analysis is not exported. */
     projectId: optional("RATEL_SELF_TELEMETRY_PROJECT_ID", configured),
   },
+  /** Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404. */
+  internal: {
+    secret: optional("RATEL_INTERNAL_SECRET", configured, { sensitive: true }),
+  },
   ingest: {
+    /**
+     * What the worker stores besides this deployment's own ingest (ADR-0010). `direct`: nothing.
+     * `kafka`: the topics that a gateway writes. The routes and their queue (`experimentalQueue`) do
+     * not depend on it.
+     */
+    queue: setting(
+      "INGEST_QUEUE",
+      z.preprocess(lower, z.enum(["direct", "kafka"])),
+      D.ingest.queue,
+    ),
+    /** Read only with `queue` = `kafka`. */
+    kafka: {
+      /** Comma-separated `host:port`. */
+      brokers: optional("INGEST_KAFKA_BROKERS", trimmed),
+      /** `iam`: Amazon MSK's IAM login over TLS, with the AWS credential chain. */
+      security: setting(
+        "INGEST_KAFKA_SECURITY",
+        z.preprocess(lower, z.enum(["plaintext", "tls", "iam"])),
+        D.ingest.kafka.security,
+      ),
+      region: optional("INGEST_KAFKA_REGION", trimmed),
+      /** The topics that the worker consumes, comma-separated: a list, never a pattern. */
+      topics: optional("INGEST_KAFKA_TOPICS", trimmed),
+      /** With `{topic}` here and in `deadLetterTopic`, each topic has a group of its own. */
+      groupId: setting("INGEST_KAFKA_GROUP_ID", trimmed, D.ingest.kafka.groupId),
+      deadLetterTopic: setting(
+        "INGEST_KAFKA_DEAD_LETTER_TOPIC",
+        trimmed,
+        D.ingest.kafka.deadLetterTopic,
+      ),
+    },
     publishableKeyLimitPerMinute: setting(
       "RATEL_PUBLISHABLE_KEY_LIMIT_PER_MINUTE",
       positiveInt,
@@ -484,6 +523,104 @@ const CONFIG_SCHEMA = schema({
       positiveCount,
       D.toolExplorer.maxCallsPerSession,
     ),
+  },
+  sandboxes: {
+    /** Seals sandbox secrets: 32 random bytes in base64 (`lib/platform/sealed-secrets.ts`). */
+    secretsKey: optional("SANDBOX_SECRETS_KEY", configured, { sensitive: true }),
+    /**
+     * The VM service: `boat`, or `local-docker` (the local Docker daemon, for development and proof
+     * only: refused in production and in the Cloud composition). Unset: `boat` when its key is set.
+     */
+    provider: optional("SANDBOX_PROVIDER", z.preprocess(lower, z.enum(["boat", "local-docker"]))),
+    /** The API key of the VM service. With none, Sandboxes shows "not configured". */
+    boatApiKey: optional("BOAT_API_KEY", configured, { sensitive: true }),
+    /** The base URL of the API of the VM service. */
+    boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),
+    /** The machine size of each VM. */
+    boatVmType: setting(
+      "BOAT_VM_TYPE",
+      z.enum(["small", "default", "large", "xlarge"]),
+      D.sandboxes.boatVmType,
+    ),
+    /**
+     * The label of each VM this deployment starts. The sweep deletes only VMs with this label, so
+     * deployments that share one VM service account do not delete the VMs of each other. Unset: a
+     * hash of the public URL, else of the base URL (`sandboxDeploymentId`).
+     */
+    deploymentId: optional(
+      "SANDBOX_DEPLOYMENT_ID",
+      z
+        .string()
+        .trim()
+        .regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+    ),
+    /** The address at which an instance reaches this deployment; the public URL when unset. */
+    callbackUrl: optional("SANDBOX_CALLBACK_URL", trimmed),
+    /** The folder of the pushed bundles; a folder of the system's temporary folder when unset. */
+    bundleDir: optional("SANDBOX_BUNDLE_DIR", trimmed),
+    /**
+     * Each project's limits, and the VM start budgets of an organization and of the provider account.
+     * A value above the hard limit counts as the hard limit.
+     */
+    limits: {
+      sandbox_concurrent_instances: setting(
+        "SANDBOX_CONCURRENT_INSTANCES",
+        atMost(HARD.sandbox_concurrent_instances),
+        D.sandboxes.limits.sandbox_concurrent_instances,
+      ),
+      sandbox_run_seconds: setting(
+        "SANDBOX_RUN_SECONDS",
+        atMost(HARD.sandbox_run_seconds),
+        D.sandboxes.limits.sandbox_run_seconds,
+      ),
+      sandbox_runs_per_day: setting(
+        "SANDBOX_RUNS_PER_DAY",
+        atMost(HARD.sandbox_runs_per_day),
+        D.sandboxes.limits.sandbox_runs_per_day,
+      ),
+      sandbox_versions_per_day: setting(
+        "SANDBOX_VERSIONS_PER_DAY",
+        atMost(HARD.sandbox_versions_per_day),
+        D.sandboxes.limits.sandbox_versions_per_day,
+      ),
+      sandbox_bundle_bytes: setting(
+        "SANDBOX_BUNDLE_BYTES",
+        atMost(HARD.sandbox_bundle_bytes),
+        D.sandboxes.limits.sandbox_bundle_bytes,
+      ),
+      sandbox_vm_starts_per_day: setting(
+        "SANDBOX_VM_STARTS_PER_DAY",
+        atMost(HARD.sandbox_vm_starts_per_day),
+        D.sandboxes.limits.sandbox_vm_starts_per_day,
+      ),
+      sandbox_org_vm_starts_per_day: setting(
+        "SANDBOX_ORG_VM_STARTS_PER_DAY",
+        atMost(HARD.sandbox_org_vm_starts_per_day),
+        D.sandboxes.limits.sandbox_org_vm_starts_per_day,
+      ),
+      sandbox_account_vm_starts_per_minute: setting(
+        "SANDBOX_ACCOUNT_VM_STARTS_PER_MINUTE",
+        atMost(HARD.sandbox_account_vm_starts_per_minute),
+        D.sandboxes.limits.sandbox_account_vm_starts_per_minute,
+      ),
+      sandbox_account_vm_starts_per_hour: setting(
+        "SANDBOX_ACCOUNT_VM_STARTS_PER_HOUR",
+        atMost(HARD.sandbox_account_vm_starts_per_hour),
+        D.sandboxes.limits.sandbox_account_vm_starts_per_hour,
+      ),
+      sandbox_account_vm_starts_per_day: setting(
+        "SANDBOX_ACCOUNT_VM_STARTS_PER_DAY",
+        atMost(HARD.sandbox_account_vm_starts_per_day),
+        D.sandboxes.limits.sandbox_account_vm_starts_per_day,
+      ),
+    },
+    /** A run VM with no run for this time is deleted. */
+    vmIdleSeconds: setting("SANDBOX_VM_IDLE_SECONDS", positiveCount, D.sandboxes.vmIdleSeconds),
+    /**
+     * The ready versions of each sandbox that keep their snapshots. The sweep retires each older
+     * version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`).
+     */
+    keepVersions: setting("SANDBOX_KEEP_VERSIONS", positiveCount, D.sandboxes.keepVersions),
   },
   topics: {
     maxTurns: setting("TOPICS_MAX_TURNS", positiveCount, D.topics.maxTurns),

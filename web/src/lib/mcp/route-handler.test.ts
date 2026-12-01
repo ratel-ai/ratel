@@ -35,11 +35,12 @@ function deps(overrides: Partial<McpRouteDeps> = {}): McpRouteDeps {
     authenticate: async () => ({ ok: true, auth }),
     credentialLimiter: createTokenBucketRateLimiter({ limitPerMinute: 20, burst: 40 }),
     perKeyLimiter: createTokenBucketRateLimiter({ limitPerMinute: 60, burst: 120 }),
+    projectLimiter: createTokenBucketRateLimiter({ limitPerMinute: 180, burst: 300 }),
+    organizationLimiter: createTokenBucketRateLimiter({ limitPerMinute: 300, burst: 450 }),
     globalLimiter: createTokenBucketRateLimiter({ limitPerMinute: 600, burst: 900 }),
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
     // The pinned surface is without the RQL tools: route-handler.rql.test.ts has them.
-    customMonitoring: async () => false,
     ...overrides,
   };
 }
@@ -265,6 +266,22 @@ test("calling a tool runs its operation and reports failures in-band", async () 
   assert.ok(body.result.structuredContent.error);
 });
 
+test("the key __proto__ in a request, at any depth, is refused before the tool runs", async () => {
+  const handler = createMcpRouteHandler(deps());
+  for (const args of ['{"__proto__":{}}', '{"filters":{"properties":{"__proto__":["x"]}}}']) {
+    const response = await handler(
+      new Request("https://cloud.ratel.sh/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer rtl_test" },
+        body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_flag_status","arguments":${args}}}`,
+      }),
+    );
+    assert.equal(response.status, 400, args);
+    const body = await response.json();
+    assert.match(JSON.stringify(body), /__proto__/, args);
+  }
+});
+
 test("an unregistered tool name is refused by the transport", async () => {
   const { body } = await call("tools/call", { name: "no_such_tool", arguments: {} });
 
@@ -339,9 +356,7 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
   // Owned: the deployment's configured switches, not upstream's flag service.
   assert.deepEqual(keys, [
     "agentsPages",
-    "customMonitoring",
     "evalGate",
-    "focusedConsole",
     "mcpApps",
     "rankingCatalogDrift",
     "toolRunInsights",
@@ -357,6 +372,131 @@ test("an exhausted rate limit returns 429 with Retry-After", async () => {
 
   assert.equal(response.status, 429);
   assert.ok(response.headers.get("retry-after"));
+});
+
+/**
+ * The limits of one caller's project and organization sit before the process-wide ceiling: a
+ * request they refuse takes nothing from it. The clock stands still, so no bucket refills.
+ */
+function tenantHandler(overrides: Partial<McpRouteDeps> = {}) {
+  const still = { now: () => 0 };
+  const handler = createMcpRouteHandler(
+    deps({
+      authenticate: async (request) => {
+        const [organization, project, key] = (request.headers.get("x-test-caller") ?? "").split(
+          "/",
+        );
+        return {
+          ok: true,
+          auth: {
+            kind: "api-key",
+            projectId: `project-${organization}-${project}`,
+            apiKeyId: `key-${organization}-${project}-${key}`,
+            scopes: ["*"],
+            organization: {
+              id: `org-${organization}`,
+              slug: `${organization}`,
+              effectivePlan: "pro",
+            },
+          },
+        };
+      },
+      perKeyLimiter: createTokenBucketRateLimiter({ limitPerMinute: 60, burst: 120, ...still }),
+      projectLimiter: createTokenBucketRateLimiter({ limitPerMinute: 180, burst: 300, ...still }),
+      organizationLimiter: createTokenBucketRateLimiter({
+        limitPerMinute: 300,
+        burst: 450,
+        ...still,
+      }),
+      globalLimiter: createTokenBucketRateLimiter({ limitPerMinute: 600, burst: 900, ...still }),
+      ...overrides,
+    }),
+  );
+  /** One notification of this caller (`organization/project/key`): the status of its answer. */
+  return async (caller: string): Promise<number> => {
+    const request = rpc("notifications/initialized", {}, null);
+    request.headers.set("x-test-caller", caller);
+    return (await handler(request)).status;
+  };
+}
+
+test("the keys of one project reach the project's limit, and a caller of another organization still gets through", async () => {
+  const send = tenantHandler();
+  const statuses: number[] = [];
+  // 20 keys, each under its own limit of 120.
+  for (let key = 0; key < 20; key += 1)
+    for (let n = 0; n < 60; n += 1) statuses.push(await send(`acme/agent/${key}`));
+
+  assert.equal(statuses.filter((status) => status === 202).length, 300, "the project's burst");
+  assert.equal(statuses.filter((status) => status === 429).length, 900);
+  assert.equal(await send("globex/agent/0"), 202);
+});
+
+test("the projects of one organization reach the organization's limit, and another organization still gets through", async () => {
+  const send = tenantHandler();
+  const statuses: number[] = [];
+  // 5 projects of 3 keys each: every key and every project stays under its own limit.
+  for (let project = 0; project < 5; project += 1)
+    for (let key = 0; key < 3; key += 1)
+      for (let n = 0; n < 100; n += 1) statuses.push(await send(`acme/${project}/${key}`));
+
+  assert.equal(statuses.filter((status) => status === 202).length, 450, "the organization's burst");
+  // The refused requests took nothing from the process-wide limit: a second organization has
+  // its own whole burst.
+  let passed = 0;
+  for (let project = 0; project < 5; project += 1)
+    for (let key = 0; key < 3; key += 1)
+      for (let n = 0; n < 30; n += 1)
+        if ((await send(`globex/${project}/${key}`)) === 202) passed += 1;
+  assert.equal(passed, 450);
+});
+
+test("a request over the project's limit is counted with its scope", async () => {
+  const events: Array<Record<string, unknown>> = [];
+  const send = tenantHandler({
+    projectLimiter: createTokenBucketRateLimiter({ limitPerMinute: 1, burst: 1, now: () => 0 }),
+    trackServerEvent: (async (
+      _name: string,
+      _context: unknown,
+      properties: Record<string, unknown>,
+    ) => {
+      events.push(properties);
+    }) as never,
+  });
+
+  assert.equal(await send("acme/agent/0"), 202);
+  assert.equal(await send("acme/agent/1"), 429);
+  assert.equal(events.at(-1)?.scope, "per_project");
+});
+
+test("a browser sign-in of one organization shares the organization's limit", async () => {
+  const member = (user: string): McpAuthContext => ({
+    kind: "oauth",
+    externalUserId: user,
+    userId: user,
+    memberships: [
+      {
+        organizationId: "org-1",
+        role: "member",
+        organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
+      },
+    ],
+  });
+  let caller = member("user_1");
+  const handler = createMcpRouteHandler(
+    deps({
+      authenticate: async () => ({ ok: true, auth: caller }),
+      organizationLimiter: createTokenBucketRateLimiter({ limitPerMinute: 1, burst: 1 }),
+    }),
+  );
+  const send = async () => (await handler(rpc("notifications/initialized", {}, null))).status;
+
+  assert.equal(await send(), 202);
+  caller = member("user_2");
+  assert.equal(await send(), 429);
+  // The key of the same organization shares it too.
+  caller = auth;
+  assert.equal(await send(), 429);
 });
 
 test("malformed JSON gets the reserved parse-error code", async () => {

@@ -73,12 +73,13 @@ function deps(overrides: Partial<McpRouteDeps> = {}): McpRouteDeps {
     authenticate: async () => ({ ok: true, auth }),
     credentialLimiter: createTokenBucketRateLimiter({ limitPerMinute: 20, burst: 40 }),
     perKeyLimiter: createTokenBucketRateLimiter({ limitPerMinute: 60, burst: 120 }),
+    projectLimiter: createTokenBucketRateLimiter({ limitPerMinute: 180, burst: 300 }),
+    organizationLimiter: createTokenBucketRateLimiter({ limitPerMinute: 300, burst: 450 }),
     globalLimiter: createTokenBucketRateLimiter({ limitPerMinute: 600, burst: 900 }),
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
     appCatalog: () => catalog,
     // The pinned surface is without the RQL tools: route-handler.rql.test.ts has them.
-    customMonitoring: async () => false,
     ...overrides,
   };
 }

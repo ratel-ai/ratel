@@ -4,9 +4,12 @@ import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
 import { sealSecret } from "@/lib/platform/secret-box";
+import { formOf } from "@/lib/views/dashboards/widget";
 import { changeDestination, type DestinationActionDeps } from "./destination-actions";
 import type { AlertNotice } from "./notifier";
+import { alertFormQuery } from "./parse-rule";
 import { type SlackDeps, slackNotifier } from "./slack";
+import { slackMessage, slackTestMessage } from "./slack-message";
 import { parseSlackWebhook } from "./slack-url";
 import { type PostWebhook, postWebhook } from "./webhook-post";
 
@@ -30,7 +33,7 @@ const NOTICE: AlertNotice = {
   ruleName: "Errors <!channel> & more",
   projectId: PROJECT,
   projectName: "Agent",
-  query: metricQuery("error_rate", "rate"),
+  query: alertFormQuery(formOf(metricQuery("error_rate", "rate"))),
   operator: "above",
   threshold: 0.5,
   windowMinutes: 5,
@@ -95,6 +98,40 @@ test("a fire and a recovery post the rule, the numbers and the link", async () =
       `<https://ratel.test/project/${PROJECT}/alerts/rule-1|Open the alert>`,
   );
   assert.match(recovery, /^:white_check_mark: Recovered: .*\nValue 10%\./);
+});
+
+test("a name is one line of plain text in a message: no line of its own and no formatting", () => {
+  const message = slackMessage(
+    {
+      ...NOTICE,
+      ruleName: "Errors\n*Recovered* _now_ ~not~ `x`\u0000\u202E",
+      projectName: "A\r\n*B*",
+    },
+    "https://ratel.test/a",
+  ).text;
+  const lines = message.split("\n");
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0], ":rotating_light: Alert: *Errors ∗Recovered∗ ˍnowˍ ∼not∼ ˋxˋ* (A ∗B∗)");
+  assert.doesNotMatch(
+    lines[0].slice(lines[0].indexOf("*") + 1, lines[0].lastIndexOf("*")),
+    /[*_~`]/,
+  );
+  assert.equal(
+    slackTestMessage("Ops\n*Alert*", "Agent").text,
+    "Test message from Ratel: *Ops ∗Alert∗* (Agent) receives alerts here.",
+  );
+});
+
+test("a destination name is one line of text", async () => {
+  const deps = actionDeps([], () => {});
+  for (const name of ["Ops\n*Alert*", "Ops\u0000", "Ops\u202E"]) {
+    const result = await changeDestination(
+      { projectId: PROJECT, action: "add", name, url: URL_TEXT },
+      deps,
+    );
+    assert.ok(!result.ok, JSON.stringify(name));
+    assert.match(result.error, /one line of plain text/);
+  }
 });
 
 test("a non-2xx answer, a redirect, a timeout and a dead host are failures", async () => {
@@ -170,7 +207,6 @@ test("add, test and remove never repeat the URL, whoever asks", async () => {
     await run({ action: "add", name: "Ops", url: "http://hooks.slack.com/services/s3cretABCD" }),
     await run({ action: "add", name: "Ops", url: "https://u:p@hooks.slack.com/s3cretABCD" }),
     await run({ action: "add", name: "Ops", url: URL_TEXT }, { canSeal: () => false }),
-    await run({ action: "add", name: "Ops", url: URL_TEXT }, { enabled: async () => false }),
     await run({ action: "add", name: "Ops", url: URL_TEXT }, { isRestricted: async () => true }),
     await run(
       { action: "add", name: "Ops", url: URL_TEXT },
@@ -185,10 +221,10 @@ test("add, test and remove never repeat the URL, whoever asks", async () => {
   ];
   assert.deepEqual(
     results.map((result) => result.ok),
-    [true, ...Array(9).fill(false)],
+    [true, ...Array(8).fill(false)],
   );
   assert.equal(created.length, 1);
-  assert.deepEqual(results[7], { ok: false, error: "Slack answered 404." });
+  assert.deepEqual(results[6], { ok: false, error: "Slack answered 404." });
   assert.ok((await run({ action: "test", destinationId: ID })).ok);
   assert.ok((await run({ action: "remove", destinationId: ID })).ok);
   assert.doesNotMatch(JSON.stringify([results, seen]), /s3cret|\/services/);
@@ -338,7 +374,6 @@ function actionDeps(
   return {
     getSession: async () => ({ user: { id: "u", externalId: "ext" } }),
     findProjectScope: async (id) => ({ project: { id }, organization: { id: "org" } }),
-    enabled: async () => true,
     isRestricted: async () => false,
     canSeal: () => true,
     create: async (input) => {

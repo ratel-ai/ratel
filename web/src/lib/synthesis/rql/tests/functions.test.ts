@@ -7,8 +7,8 @@ const FROM = "2026-11-24T12:00:00.000Z";
 const TO = "2026-11-25T12:00:00.000Z";
 
 /** The select list of the compiled SQL, and the parameters after the window. */
-function selected(text: string): { items: string; params: unknown[] } {
-  const result = compileRql(text, { now: NOW });
+async function selected(text: string): Promise<{ items: string; params: unknown[] }> {
+  const result = await compileRql(text, { now: NOW });
   if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
   const match = /^select (.*) from "rql"\."(?:events|traces)" where /.exec(result.sql);
   assert.ok(match, result.sql);
@@ -16,9 +16,9 @@ function selected(text: string): { items: string; params: unknown[] } {
   return { items: match[1], params: result.params.slice(2, -1) };
 }
 
-test("count(*), count(x), count(distinct x) and count_distinct(x)", () => {
+test("count(*), count(x), count(distinct x) and count_distinct(x)", async () => {
   assert.deepEqual(
-    selected(
+    await selected(
       "select count(*), count(model), count(distinct model), count_distinct(trace_id) from events",
     ),
     {
@@ -28,8 +28,8 @@ test("count(*), count(x), count(distinct x) and count_distinct(x)", () => {
   );
 });
 
-test("sum, avg, min and max", () => {
-  const result = compileRql(
+test("sum, avg, min and max", async () => {
+  const result = await compileRql(
     "select sum(input_tokens), sum(cost_usd), avg(duration_ms), min(started_at), max(service_name) from traces",
     { now: NOW },
   );
@@ -44,9 +44,9 @@ test("sum, avg, min and max", () => {
   );
 });
 
-test("p50, p90, p95 and p99 are interpolated percentiles", () => {
+test("p50, p90, p95 and p99 are interpolated percentiles", async () => {
   assert.deepEqual(
-    selected(
+    await selected(
       "select p50(duration_ms), p90(duration_ms), p95(cost_usd), p99(input_tokens) from traces",
     ),
     {
@@ -56,9 +56,9 @@ test("p50, p90, p95 and p99 are interpolated percentiles", () => {
   );
 });
 
-test("percentile(x, fraction) binds the fraction", () => {
+test("percentile(x, fraction) binds the fraction", async () => {
   assert.deepEqual(
-    selected("select percentile(duration_ms, 0.75), percentile(duration_ms, 1) from traces"),
+    await selected("select percentile(duration_ms, 0.75), percentile(duration_ms, 1) from traces"),
     {
       items: `percentile_cont($3::double precision) within group (order by "duration_ms") as "c1", percentile_cont($4::double precision) within group (order by "duration_ms") as "c2"`,
       params: [0.75, 1],
@@ -66,28 +66,29 @@ test("percentile(x, fraction) binds the fraction", () => {
   );
 });
 
-test("time_bucket is date_bin with a canonical interval parameter", () => {
-  const result = compileRql(
+test("time_bucket is date_bin with a canonical interval parameter", async () => {
+  const result = await compileRql(
     "select time_bucket('15 Minutes', started_at) as at, count(*) from traces group by at order by at",
     { now: NOW },
   );
   assert.ok(result.ok);
   assert.equal(
     result.sql,
-    `select date_bin($3::interval, "started_at", timestamptz '2000-01-01 00:00:00+00') as "c1", count(*) as "c2" from "rql"."traces" where "started_at" >= $1::timestamptz and "started_at" < $2::timestamptz group by "c1" order by "c1" limit $4::bigint`,
+    `select date_bin($3::interval, "started_at", timestamptz '2000-01-03 00:00:00+00') as "c1", count(*) as "c2" from "rql"."traces" where "started_at" >= $1::timestamptz and "started_at" < $2::timestamptz group by "c1" order by "c1" limit $4::bigint`,
   );
   assert.deepEqual(result.params, [FROM, TO, "15 minutes", 100]);
   assert.deepEqual(result.columns[0], { name: "at", type: "timestamp" });
   for (const bucket of ["1 minute", "1 hour", "2 hours", "1 day", "1 week"]) {
     assert.ok(
-      compileRql(`select time_bucket('${bucket}', started_at) from traces`, { now: NOW }).ok,
+      (await compileRql(`select time_bucket('${bucket}', started_at) from traces`, { now: NOW }))
+        .ok,
     );
   }
 });
 
-test("contains tests models, tools, agents and mcp_servers", () => {
+test("contains tests models, tools, agents and mcp_servers", async () => {
   assert.deepEqual(
-    selected(
+    await selected(
       "select contains(models, 'gpt-4o'), contains(tools, 'search'), contains(agents, 'planner'), contains(mcp_servers, 'github') from traces",
     ),
     {
@@ -95,15 +96,18 @@ test("contains tests models, tools, agents and mcp_servers", () => {
       params: ["gpt-4o", "search", "planner", "github"],
     },
   );
-  const filtered = compileRql("select trace_id from traces where contains(models, 'gpt-4o')", {
-    now: NOW,
-  });
+  const filtered = await compileRql(
+    "select trace_id from traces where contains(models, 'gpt-4o')",
+    {
+      now: NOW,
+    },
+  );
   assert.ok(filtered.ok && filtered.sql.includes(`and ("models" @> array[$3::text])`));
 });
 
-test("attributes['key'] reads one attribute as text", () => {
+test("attributes['key'] reads one attribute as text", async () => {
   assert.deepEqual(
-    selected(
+    await selected(
       "select attributes['gen_ai.tool.name'] from events where attributes['http.status'] = '500'",
     ),
     {
@@ -111,12 +115,14 @@ test("attributes['key'] reads one attribute as text", () => {
       params: ["gen_ai.tool.name", "http.status", "500"],
     },
   );
-  const result = compileRql("select attributes['gen_ai.tool.name'] from events", { now: NOW });
+  const result = await compileRql("select attributes['gen_ai.tool.name'] from events", {
+    now: NOW,
+  });
   assert.ok(result.ok);
   assert.deepEqual(result.columns, [{ name: "gen_ai.tool.name", type: "text" }]);
 });
 
-test("a function that is not RQL, or wrong arguments, are refused with a fix", () => {
+test("a function that is not RQL, or wrong arguments, are refused with a fix", async () => {
   const cases: [string, string, RegExp][] = [
     ["select date_trunc('hour', started_at) from traces", "unknown_function", /time_bucket/],
     [
@@ -146,9 +152,24 @@ test("a function that is not RQL, or wrong arguments, are refused with a fix", (
     ["select count(sum(cost_usd)) from traces", "aggregate_misuse", /aggregate/],
   ];
   for (const [text, code, fix] of cases) {
-    const result = compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW });
     assert.ok(!result.ok, text);
     assert.equal(result.error.code, code, text);
     assert.match(result.error.fix, fix, text);
   }
+});
+
+test("tasks is a list of the trace and of the score: contains filters it, each groups it (RTL-397)", async () => {
+  for (const table of ["traces", "scores"]) {
+    const filtered = await compileRql(
+      `select each(tasks) as task, count(*) from ${table} where contains(tasks, 'checkout') group by task`,
+      { now: NOW },
+    );
+    assert.ok(filtered.ok, table);
+    assert.ok(filtered.sql.includes(`("tasks" @> array[`), table);
+    assert.ok(filtered.params.includes("checkout"), table);
+  }
+  const typed = await compileRql("select tasks from traces", { now: NOW });
+  assert.ok(typed.ok);
+  assert.deepEqual(typed.columns, [{ name: "tasks", type: "text_list" }]);
 });

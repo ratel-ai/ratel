@@ -1,19 +1,29 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { z } from "zod";
-import { querySchema } from "@/lib/contracts/query";
+import { type MetricQuery, querySchema } from "@/lib/contracts/query";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { MetricResult } from "@/lib/synthesis/metrics/query";
 import { changeDashboard } from "@/lib/views/dashboards/actions";
 import { shownFilters } from "@/lib/views/dashboards/filters";
+import { metricAsRql } from "@/lib/views/dashboards/metric-rql";
 import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import * as store from "@/lib/views/dashboards/store";
+import { browseTemplates } from "@/lib/views/dashboards/templates/browse";
+import { NO_FACTS, templateCards } from "@/lib/views/dashboards/templates/data";
+import type { MetricChartKind } from "@/lib/views/dashboards/types";
+import { formOf, formWidget, metricOfForm } from "@/lib/views/dashboards/widget";
 import { decodePanels, PANELS_PARAM } from "@/lib/views/explore/state";
 import { loadScorerPicker } from "@/lib/views/scorers/picker";
 import { createScorer } from "@/lib/views/scorers/store";
 import { checkDraft } from "@/lib/views/scorers/test-support";
-import { dashboardReadOperations, dashboardWriteOperations, EXAMPLES } from "./dashboards";
+import {
+  dashboardReadOperations,
+  dashboardTemplateOperations,
+  dashboardWriteOperations,
+  EXAMPLES,
+} from "./dashboards";
 import { POINT_CAP } from "./results";
 import {
   insertTrace,
@@ -113,12 +123,15 @@ const CALLS: readonly [string, object][] = [
   ["get_dashboard", { dashboardId: MISSING }],
   ["change_dashboard", { action: "create", name: "Board" }],
   ["import_dashboard", { document: DOCUMENT }],
+  ["list_dashboard_templates", {}],
+  ["import_dashboard", { template: "cost" }],
 ];
 
 let m: Monitoring;
 before(async () => {
   m = await monitoring((deps) => [
     ...dashboardReadOperations(deps),
+    ...dashboardTemplateOperations(deps),
     ...dashboardWriteOperations(deps),
   ]);
 });
@@ -126,12 +139,11 @@ beforeEach(async () => {
   await m.client.exec(
     "delete from dashboards; delete from trace_scorers; delete from otel_trace_summaries",
   );
-  m.set.on = true;
   m.events.length = 0;
 });
 after(() => m.client.close());
 
-test("each operation with the flag on and off, with and without access", async () => {
+test("each operation with and without access", async () => {
   for (const [id, params] of CALLS) {
     const expected = id === "get_dashboard" ? "not_found" : true;
     const keyed = await m.call(id, params);
@@ -146,11 +158,6 @@ test("each operation with the flag on and off, with and without access", async (
       personAuth("admin", MISSING),
     );
     assert.equal(!stranger.ok && stranger.error, "not_found", id);
-  }
-  m.set.on = false;
-  for (const [id, params] of CALLS) {
-    const off = await m.call(id, params);
-    assert.equal(!off.ok && off.reason, "custom_monitoring_off", id);
   }
 });
 
@@ -171,13 +178,14 @@ test("an agent reads the schema, imports a dashboard of every kind and reads it 
     "get_dashboard",
     { dashboardId },
   );
-  assert.deepEqual(read.document, DOCUMENT);
+  // A metric widget comes back as RQL with its form: the shape a widget is kept in.
+  assert.deepEqual(read.document, asRql(DOCUMENT));
   assert.deepEqual([...new Set(read.widgets.map(({ kind }) => kind))].sort(), [
     "clusters",
     "flow",
     "funnel",
     "geography",
-    "metric",
+    "sql",
     "step_flow",
   ]);
   assert.ok(read.widgets.every(({ summary }) => summary.length > 0));
@@ -202,9 +210,8 @@ test("an import through MCP equals the web app's", async () => {
         user: { id: "u", externalId: "u", name: "Ann", username: null, email: "a@b.c" },
       }),
       findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: ORG } }),
-      enabled: async () => true,
       isRestricted: async () => false,
-      features: async () => ({ customMonitoring: true }),
+      templates: { indexedProperties: async () => [], recordPick: async () => {} },
       scorers: async (projectId) => (await loadScorerPicker(projectId, new Date(), m.db)).scorers,
       store: {
         ...store,
@@ -511,6 +518,8 @@ test("a sql widget: change_dashboard, get_dashboard and import_dashboard carry i
   assert.equal(read.widgets[0].summary, "1 row of 1 column: traces.");
   assert.match(read.widgets[1].summary, /RQL refused the query: .*spans/);
   assert.deepEqual(read.document.widgets[0], { ...read.document.widgets[0], query: sql });
+  // An old chart "sql" is kept as the chart its rows draw: one number with no time is a table.
+  assert.equal(read.document.widgets[0].chart, "table");
 
   const imported = await m.data<{ dashboardId: string }>("import_dashboard", {
     document: read.document,
@@ -524,7 +533,47 @@ test("a sql widget: change_dashboard, get_dashboard and import_dashboard carry i
     "describe_monitoring_schema",
     { part: "catalog" },
   );
-  assert.deepEqual(catalog.kinds.find(({ kind }) => kind === "sql")?.charts, ["sql"]);
+  assert.deepEqual(catalog.kinds.find(({ kind }) => kind === "sql")?.charts, [
+    "line",
+    "bar",
+    "number",
+    "table",
+  ]);
+});
+
+test("a sql widget on a 3 month range: get_dashboard reads the whole range, and as sql gives the text", async () => {
+  const sql = {
+    version: 1,
+    kind: "sql",
+    text: "select count(*) as traces from traces",
+    rqlVersion: 1,
+  };
+  const { dashboardId } = await m.data<{ dashboardId: string }>("change_dashboard", {
+    action: "create",
+    name: "Long range",
+  });
+  await m.data("change_dashboard", {
+    action: "add_widget",
+    dashboardId,
+    widget: { query: sql, chart: "sql" },
+  });
+  const read = await m.data<{ widgets: { summary: string; result?: { rows: unknown[][] } }[] }>(
+    "get_dashboard",
+    { dashboardId, since: new Date(NOW.getTime() - 90 * 86_400_000).toISOString() },
+  );
+  assert.doesNotMatch(read.widgets[0].summary, /last 30 days/);
+  // A metric over a long range has its RQL text, as the console makes it.
+  const long = await m.data<{ text: string }>("query_monitoring", {
+    query: {
+      version: 1,
+      kind: "metric",
+      measures: [{ measure: "trace_count", aggregation: "count" }],
+    },
+    chart: "number",
+    as: "sql",
+    since: new Date(NOW.getTime() - 60 * 86_400_000).toISOString(),
+  });
+  assert.match(long.text, /select count\(\*\) as value\nfrom traces/);
 });
 
 test("query_monitoring as sql gives the RQL text of a metric (Edit as SQL)", async () => {
@@ -552,16 +601,25 @@ test("query_monitoring as sql gives the RQL text of a metric (Edit as SQL)", asy
   });
   const rows = await m.data<{ result: { rows: unknown[][] } }>("query_monitoring", { query });
   assert.deepEqual(rows.result.rows, [[form.result.series[0].total]]);
-  const rate = await m.call("query_monitoring", {
+  // A rate has its RQL text too, and gives the form's number.
+  const rateQuery = {
+    version: 1,
+    kind: "metric",
+    measures: [{ measure: "error_rate", aggregation: "rate" }],
+  };
+  const rate = await m.data<{ query: unknown; text: string }>("query_monitoring", {
     ...params,
-    query: {
-      version: 1,
-      kind: "metric",
-      measures: [{ measure: "error_rate", aggregation: "rate" }],
-    },
+    query: rateQuery,
   });
-  assert.ok(!rate.ok);
-  assert.match(rate.message, /cannot compute a rate/);
+  assert.match(rate.text, /rate\(coalesce\(root_error, has_error\)\)/);
+  const rateForm = await m.data<{ result: { series: { total: number }[] } }>("query_monitoring", {
+    query: rateQuery,
+    chart: "number",
+  });
+  const rateRows = await m.data<{ result: { rows: unknown[][] } }>("query_monitoring", {
+    query: rate.query,
+  });
+  assert.deepEqual(rateRows.result.rows, [[rateForm.result.series[0].total]]);
 });
 
 test("query_monitoring runs each kind", async () => {
@@ -617,13 +675,13 @@ test("a result has the Explore link of the same queries, filters and range", asy
       filters,
       ...days,
     });
+    const parsed = querySchema.parse(query);
     assert.deepEqual(opened(href), {
+      // A metric opens in Explore as RQL with its form, as a widget keeps it.
       panels: [
-        {
-          title: "",
-          query: querySchema.parse(query),
-          chart: kind === "metric" ? "line" : kind,
-        },
+        parsed.kind === "metric"
+          ? formWidget(formOf(parsed), "line")
+          : { title: "", query: parsed, chart: kind },
       ],
       filters,
       range: ["exact", "2026-11-20T00:00:00.000Z", "2026-11-24T00:00:00.000Z"],
@@ -677,7 +735,7 @@ test("the clauses of a query all match, and its Explore link has them", async ()
   const decoded = decodePanels(new URL(href, "https://x.test").searchParams.get(PANELS_PARAM));
   assert.ok(decoded.ok);
   const { query } = decoded.panels[0];
-  assert.deepEqual("filters" in query && query.filters, filters);
+  assert.deepEqual(query.kind === "sql" && query.form?.filters, filters);
 });
 
 test("the Explore link reads exactly the window of the MCP result", async () => {
@@ -715,11 +773,17 @@ test("the Explore link reads exactly the window of the MCP result", async () => 
     const later = new Date(NOW.getTime() + 86_400_000);
     const { since, until } = resolveWidgetRange(Object.fromEntries(searchParams), later);
     assert.deepEqual(mcp.window, { since: since.toISOString(), until: until.toISOString() });
-    const web = await m.deps.runQuery(PROJECT, decoded.panels[0].query, {
-      since,
-      until,
-      filter: {},
-    });
+    // The panel is RQL with its form: the form's metric gives the numbers the view drew.
+    const panel = decoded.panels[0].query;
+    const web = await m.deps.runQuery(
+      PROJECT,
+      panel.kind === "sql" && panel.form ? metricOfForm(panel.form) : panel,
+      {
+        since,
+        until,
+        filter: {},
+      },
+    );
     assert.deepEqual(web, result);
   }
 });
@@ -778,8 +842,8 @@ test("an invalid query is refused with the path of each error", async () => {
   });
   assert.ok(!filters.ok && filters.issues?.[0].path === "filters.environments");
   const chart = await m.call("query_monitoring", {
-    query: metric("cost", "sum"),
-    chart: "table",
+    query: metric("cost", "sum", ["model"]),
+    chart: "number",
   });
   assert.ok(!chart.ok && chart.issues?.[0].path === "chart");
 });
@@ -794,6 +858,98 @@ function metric(measure: string, aggregation: string, dimensions: string[] = [])
   };
 }
 
+/** A document with each metric widget as RQL with its form, as get_dashboard exports it. */
+function asRql(document: typeof DOCUMENT) {
+  return {
+    ...document,
+    widgets: document.widgets.map((item) => {
+      const query = item.query as MetricQuery;
+      if (query.kind !== "metric") return item;
+      const form = formOf(query);
+      const scorer = (query.filters as { scorer?: { name: string } }).scorer;
+      const text = metricAsRql(form, item.chart as MetricChartKind, "hour", {
+        ...(scorer ? { scorerName: scorer.name } : {}),
+      });
+      return { ...item, query: { ...VERSION, kind: "sql", text, rqlVersion: 1, form } };
+    }),
+  };
+}
+
 function widget(title: string, chart: string, query: object, x: number, y: number) {
   return { title, query, chart, layout: { x, y, w: 6, h: 6 } };
 }
+
+test("list_dashboards gives the defaults one time; a template makes a dashboard", async () => {
+  await m.client.exec("delete from dashboard_template_uses; delete from trace_property_keys");
+
+  const listed = await m.call("list_dashboards", {});
+  assert.ok(listed.ok);
+  const names = (result: Awaited<ReturnType<typeof m.call>>) =>
+    result.ok
+      ? (result.data as { dashboards: { name: string }[] }).dashboards.map(({ name }) => name)
+      : [];
+  assert.deepEqual(names(listed), ["Tools", "Cost", "Reliability"]);
+  assert.deepEqual(names(await m.call("list_dashboards", {})), ["Tools", "Cost", "Reliability"]);
+
+  const templates = await m.call("list_dashboard_templates", {});
+  assert.ok(templates.ok);
+  const listedTemplates = (
+    templates.data as {
+      templates: { id: string; description: string; hasData: boolean; missing: string[] }[];
+    }
+  ).templates;
+  assert.equal(listedTemplates.length, 10);
+  const quality = listedTemplates.find(({ id }) => id === "quality");
+  assert.deepEqual(quality, {
+    id: "quality",
+    name: "Quality",
+    category: "Quality",
+    description: quality?.description,
+    widgets: templateCards(NO_FACTS)
+      .find(({ id }) => id === "quality")
+      ?.widgets.map(({ title }) => title),
+    needs: ["scores"],
+    hasData: false,
+    missing: ["No scorer yet"],
+  });
+  // The order of the templates page: the three defaults, then by name.
+  const page = browseTemplates(templateCards(NO_FACTS), { pageSize: 0 }).items;
+  assert.deepEqual(
+    listedTemplates.map(({ id }) => id),
+    page.map(({ id }) => id),
+  );
+  assert.deepEqual(
+    listedTemplates.slice(0, 3).map(({ id }) => id),
+    ["cost", "reliability", "tools"],
+  );
+
+  const searched = await m.call("list_dashboard_templates", { search: "P95" });
+  assert.ok(searched.ok);
+  const ids = (result: Awaited<ReturnType<typeof m.call>>) =>
+    result.ok ? (result.data as { templates: { id: string }[] }).templates.map(({ id }) => id) : [];
+  assert.deepEqual(
+    ids(searched),
+    browseTemplates(templateCards(NO_FACTS), { search: "P95", pageSize: 0 }).items.map(
+      ({ id }) => id,
+    ),
+  );
+  assert.ok(ids(searched).length > 0);
+  assert.deepEqual(ids(await m.call("list_dashboard_templates", { category: "People" })), [
+    "by-customer",
+    "users-sessions",
+  ]);
+  const none = await m.call("list_dashboard_templates", { search: "no such template" });
+  assert.ok(none.ok);
+  assert.match((none.data as { summary: string }).summary, /^No template matches/);
+  const wrong = await m.call("list_dashboard_templates", { category: "Nope" });
+  assert.equal(!wrong.ok && wrong.error, "invalid_params");
+
+  const made = await m.call("import_dashboard", { template: "agents" });
+  assert.ok(made.ok);
+  assert.equal((made.data as { dashboard: { name: string } }).dashboard.name, "Agents");
+  const both = await m.call("import_dashboard", { template: "agents", document: DOCUMENT });
+  assert.equal(!both.ok && both.error, "invalid_params");
+  const property = await m.call("import_dashboard", { template: "by-customer", property: "plan" });
+  assert.equal(!property.ok && property.error, "invalid_params");
+  assert.match(!property.ok ? property.message : "", /The property plan is not indexed/);
+});

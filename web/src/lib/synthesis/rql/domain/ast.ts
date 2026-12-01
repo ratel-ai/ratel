@@ -129,4 +129,6 @@ export type ParsedStatement =
 
 export type ParseResult =
   | { ok: true; statements: ParsedStatement[] }
-  | { ok: false; message: string; at?: Span };
+  | { ok: false; message: string; at?: Span; timedOut?: true; unavailable?: true }
+  /** No parse: the project used its parse time (`parseBudgetMsPerMinute`), or no worker came free. */
+  | { ok: false; busy: true; retryAfterMs: number; message: string };

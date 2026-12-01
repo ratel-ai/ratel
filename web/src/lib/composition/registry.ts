@@ -12,6 +12,7 @@ import {
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
+import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import type { IngestPersistDeps } from "@/lib/ingest/queue/persist";
 import {
@@ -48,7 +49,10 @@ import { toolCrafterRegistration } from "@/lib/synthesis/tool-crafter/register";
 import { tracesRegistration } from "@/lib/synthesis/traces/register";
 import { alertsRegistration } from "@/lib/views/alerts/register";
 import { evalGateRegistration } from "@/lib/views/eval-gate/register";
+import { evalsRegistration } from "@/lib/views/evals/register";
+import { evalSandboxVersionHolds } from "@/lib/views/evals/version-holds";
 import { fixDraftsRegistration } from "@/lib/views/fix-drafts/register";
+import { createSandboxesRegistration } from "@/lib/views/sandboxes/register";
 import { scorersRegistration } from "@/lib/views/scorers/register";
 import { sessionReplayRegistration } from "@/lib/views/session-replay/register";
 import { taskEvalsRegistration } from "@/lib/views/task-evals/register";
@@ -107,6 +111,7 @@ export function ingestPersistDeps(): IngestPersistDeps {
       genAiLogs,
       otlpRawCapture,
       locate: geoIngest.locate,
+      properties: propertyIngest.capture,
       modelPricing,
       trackServerEvent,
     },
@@ -163,8 +168,13 @@ const CORE: Registration[] = [
   sessionReplayRegistration,
   taskScorersRegistration,
   taskEvalsRegistration,
+  // Evals depend on sandboxes, never the other way round: the versions that evals need reach the
+  // snapshot sweep of sandboxes here.
+  createSandboxesRegistration({ versionHolds: evalSandboxVersionHolds }),
   scorersRegistration,
   alertsRegistration,
+  // After the sandboxes: their sweep ends the runs that a trial waits for.
+  evalsRegistration,
 ];
 
 export function collectRegistrations(

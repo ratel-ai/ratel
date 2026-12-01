@@ -139,7 +139,7 @@ function NeedsAttention({
   if (items.length === 0) return <NothingListed attention={attention} at={at} />;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <AttentionList items={items} bare />
+      <AttentionList items={items} />
       {partial ? (
         <p className="border-t border-line px-4 py-2.5 text-xs text-fg-subtle">
           Some checks did not load.

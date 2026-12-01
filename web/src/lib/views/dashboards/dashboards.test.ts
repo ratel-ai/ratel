@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MetricResult } from "@/lib/synthesis/metrics/query";
+import { RQL_LIMITS } from "@/lib/synthesis/rql/compile";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 import { traceFilterFromSearch } from "@/lib/synthesis/traces/v2/filters";
 import {
@@ -14,9 +15,8 @@ import {
 import { loadWidgets } from "@/lib/views/dashboards/data";
 import { searchFromTraceFilter, widgetTracesHref } from "@/lib/views/dashboards/links";
 import { parseWidget } from "@/lib/views/dashboards/parse-widget";
-import { STARTER_WIDGETS } from "@/lib/views/dashboards/starter";
+import { TRACES_OVERVIEW_WIDGETS } from "@/lib/views/dashboards/templates/traces-overview";
 import type { MetricWidget } from "@/lib/views/dashboards/types";
-import { SQL_CHART_PROBLEM, scorerWidget } from "@/lib/views/dashboards/widget";
 
 const FILTER: TraceFilter = {
   models: ["gpt-4o", "a&b"],
@@ -57,6 +57,22 @@ test("View traces carries the widget's filter and the time range", () => {
     custom,
     "/project/p1/traces/turns?facetModel=b&range=custom&from=2026-11-01&to=2026-11-02",
   );
+});
+
+test("View traces keeps a property filter, and a group of a property, user or session (RTL-397)", () => {
+  const filter: TraceFilter = { properties: { plan: ["pro"] }, withoutProperties: ["release"] };
+  const href = new URL(
+    widgetTracesHref("p1", filter, { preset: "7d", from: "", to: "" }, [
+      { by: { property: "org" }, value: "acme" },
+      { by: "user", value: "u1" },
+    ]),
+    "https://x",
+  );
+  assert.deepEqual(traceFilterFromSearch(href.search, { entities: true }), {
+    users: ["u1"],
+    properties: { plan: ["pro"], org: ["acme"] },
+    withoutProperties: ["release"],
+  });
 });
 
 test("stacked bars scale to their total; lines scale to their peak", () => {
@@ -135,14 +151,13 @@ test("widgets load in order, a few at a time, and a failed one leaves the rest",
   let running = 0;
   let most = 0;
   const widgets = Array.from({ length: 10 }, (_, index) => ({
-    ...STARTER_WIDGETS[0],
+    ...TRACES_OVERVIEW_WIDGETS[0],
     title: String(index),
   }));
   const results = await loadWidgets(
     "p1",
     widgets,
     { since: new Date(0), until: new Date(1) },
-    { customMonitoring: false },
     async (_, widget) => {
       running += 1;
       most = Math.max(most, running);
@@ -151,34 +166,12 @@ test("widgets load in order, a few at a time, and a failed one leaves the rest",
       return widget.title === "3" ? null : grouped([[widget.title, [1]]]);
     },
   );
-  assert.equal(most, 4);
+  // A metric widget is RQL: it reads as many at once as the console's RQL gate gives.
+  assert.equal(most, RQL_LIMITS.parallelConsoleQueriesPerProject);
   assert.deepEqual(
     results.map((result) => (result as MetricResult | null)?.series[0].groups[0].value ?? null),
     ["0", "1", "2", null, "4", "5", "6", "7", "8", "9"],
   );
-});
-
-test("a scorer widget reads nothing while customMonitoring is off", async () => {
-  const widgets = [
-    scorerWidget({ id: "44444444-4444-4444-8444-444444444444", verdict: true }),
-    STARTER_WIDGETS[0],
-  ];
-  const read = async (customMonitoring: boolean) => {
-    const asked: string[] = [];
-    await loadWidgets(
-      "p1",
-      widgets,
-      { since: new Date(0), until: new Date(1) },
-      { customMonitoring },
-      async (_, widget) => {
-        asked.push((widget as MetricWidget).query.measures[0].measure);
-        return null;
-      },
-    );
-    return asked;
-  };
-  assert.deepEqual(await read(false), ["trace_count"]);
-  assert.deepEqual(await read(true), ["scorer_pass_rate", "trace_count"]);
 });
 
 test("a scorer average is drawn on its 1 to 5 scale, named after the scorer", () => {
@@ -204,13 +197,28 @@ function grouped(series: [string, number[]][]): MetricResult {
   };
 }
 
-test("a query of kind sql is a widget of chart sql", () => {
+test("a query of kind sql is drawn as a line, a bar, a number or a table", () => {
   const query = { version: 1, kind: "sql", text: "select count(*) from traces", rqlVersion: 1 };
-  const features = { customMonitoring: true };
-  assert.ok(parseWidget({ title: "", query, chart: "sql" }, features).ok);
-  for (const chart of ["table", "number", "line"])
-    assert.deepEqual(parseWidget({ title: "", query, chart }, features), {
-      ok: false,
-      error: SQL_CHART_PROBLEM,
+  for (const chart of ["line", "bar", "number", "table"])
+    assert.deepEqual(parseWidget({ title: "", query, chart }), {
+      ok: true,
+      widget: { title: "", query, chart },
     });
+  for (const chart of ["flow", "funnel"])
+    assert.deepEqual(parseWidget({ title: "", query, chart }), {
+      ok: false,
+      error: `A metric cannot be drawn as a ${chart}.`,
+    });
+});
+
+test("an older widget of chart sql is read as the chart its rows draw", () => {
+  const query = { version: 1, kind: "sql", text: "select count(*) from traces", rqlVersion: 1 };
+  assert.deepEqual(parseWidget({ title: "", query, chart: "sql" }), {
+    ok: true,
+    widget: { title: "", query, chart: "table" },
+  });
+  assert.deepEqual(parseWidget({ title: "", query, chart: "sql" }, { sqlChart: () => "line" }), {
+    ok: true,
+    widget: { title: "", query, chart: "line" },
+  });
 });

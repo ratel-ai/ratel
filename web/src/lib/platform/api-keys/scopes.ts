@@ -31,6 +31,11 @@ export const API_KEY_SCOPES = [
   "mcp:read",
   "mcp:write",
   "content:read",
+  "sandboxes:read",
+  "sandboxes:write",
+  "sandboxes:run",
+  "evals:read",
+  "evals:write",
 ] as const;
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
@@ -41,7 +46,7 @@ export const ALL_SCOPES = "*";
 export type StoredApiKeyScope = ApiKeyScope | typeof ALL_SCOPES;
 
 type ScopeInfo = { label: string; description: string; group: ScopeGroup };
-export type ScopeGroup = "Ingest" | "Catalog" | "Runtime" | "Usage" | "MCP";
+export type ScopeGroup = "Ingest" | "Catalog" | "Runtime" | "Usage" | "MCP" | "Sandboxes" | "Evals";
 
 /** Labels for the advanced picker and the 403 reason. Plain words, no engine names. */
 export const API_KEY_SCOPE_INFO: Readonly<Record<ApiKeyScope, ScopeInfo>> = {
@@ -112,6 +117,33 @@ export const API_KEY_SCOPE_INFO: Readonly<Record<ApiKeyScope, ScopeInfo>> = {
     group: "MCP",
     label: "Read captured content",
     description: "Asks, answers and tool payloads over MCP, once content reading is on",
+  },
+  "sandboxes:read": {
+    group: "Sandboxes",
+    label: "Read sandboxes",
+    description: "GET /api/v1/sandboxes and /api/v1/sandbox-runs/:id",
+  },
+  "sandboxes:write": {
+    group: "Sandboxes",
+    label: "Push sandboxes",
+    description:
+      "POST /api/v1/sandboxes/versions (ratel sandbox push). A pushed agent gets each secret that its ratel.yaml declares, so this key can use the project's secrets",
+  },
+  "sandboxes:run": {
+    group: "Sandboxes",
+    label: "Run sandboxes",
+    description: "POST /api/v1/sandbox-runs (ratel run), spends sandbox time",
+  },
+  "evals:read": {
+    group: "Evals",
+    label: "Read evals, runs and datasets",
+    description: "GET /api/v1/evals, /api/v1/evals/experiments and /api/v1/evals/datasets",
+  },
+  "evals:write": {
+    group: "Evals",
+    label: "Start eval runs, create evals and datasets",
+    description:
+      "POST /api/v1/evals/runs (ratel eval run), /api/v1/evals and /api/v1/evals/datasets",
   },
 };
 

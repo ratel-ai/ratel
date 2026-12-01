@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -27,8 +26,8 @@ import {
   detachScorer,
   getScorer,
   setScorerEnabled,
-  updateScorer,
 } from "@/lib/views/scorers/store";
+import { updateScorerWithTask } from "@/lib/views/scorers/task-presets";
 import type { ScorerDraft } from "@/lib/views/scorers/types";
 import { loadTaskOptions, type TaskOption } from "./tasks";
 
@@ -38,7 +37,6 @@ const WEEK_MS = 7 * 86_400_000;
 const access: ScorerAccessDeps = {
   getSession: getSessionContext,
   findProjectScope: (projectId) => findProjectScope(projectId),
-  enabled: (subject) => featureEnabled("customMonitoring", subject),
   isRestricted: isRestrictedBySupportSession,
 };
 
@@ -50,8 +48,9 @@ export async function changeScorerAction(input: unknown): Promise<ScorerActionRe
       get: (projectId, scorerId) => getScorer(projectId, scorerId),
       count: (projectId) => countScorers(projectId),
       create: (projectId, draft, actor) => createScorer(projectId, draft, actor),
+      // A scorer the system made for one task writes back to that task's scorer (the eval gate).
       update: (projectId, scorerId, draft, actor) =>
-        updateScorer(projectId, scorerId, draft, actor),
+        updateScorerWithTask(projectId, scorerId, draft, actor),
       setEnabled: (projectId, scorerId, enabled, actor) =>
         setScorerEnabled(projectId, scorerId, enabled, actor),
       attach: (projectId, scorerId, taskId, actor) =>

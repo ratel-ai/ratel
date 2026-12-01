@@ -21,7 +21,9 @@ export type FeatureName =
   | "scorers"
   | "alerts"
   | "explore"
-  | "rql";
+  | "rql"
+  | "sandboxes"
+  | "evals";
 
 export type FeatureSpanOptions = {
   attributes?: Attributes;

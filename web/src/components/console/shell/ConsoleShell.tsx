@@ -2,8 +2,6 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
 import { composition } from "@/lib/composition";
-import { focusedConsoleOrganizationIds } from "@/lib/console/focused-console";
-import { customMonitoringOrganizationIds } from "@/lib/console/monitoring-nav";
 import { getConsoleScope } from "@/lib/console/shell-data";
 import {
   parseSidebarCollapsedCookie,
@@ -11,7 +9,9 @@ import {
 } from "@/lib/console/sidebar-cookie";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
+import { evalsOrganizationIds } from "@/lib/views/evals/gate";
 import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
+import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
 /** The console's rail and page, with its data resolved on the server. */
 export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children: ReactNode }) {
@@ -28,12 +28,11 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
   // Every organization the reader belongs to and their projects: the frame picks the one shown.
   const projects = scope?.memberProjects ?? [];
   const organizations = scope?.organizations ?? [];
-  const [entityPagesOrganizations, focusedConsoleOrganizations, customMonitoringOrganizations] =
-    await Promise.all([
-      entityPagesOrganizationIds(organizations),
-      focusedConsoleOrganizationIds(organizations),
-      customMonitoringOrganizationIds(organizations),
-    ]);
+  const [entityPagesOrganizations, sandboxOrganizations, evalsOrganizations] = await Promise.all([
+    entityPagesOrganizationIds(organizations),
+    sandboxOrganizationIds(organizations),
+    evalsOrganizationIds(organizations),
+  ]);
   const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
   const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
     ? Object.fromEntries(
@@ -62,8 +61,8 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
           hiddenOrganizationNav: hidden,
           projectNav: composition.projectNav,
           entityPagesOrganizations,
-          focusedConsoleOrganizations,
-          customMonitoringOrganizations,
+          sandboxOrganizations,
+          evalsOrganizations,
           productName: productName(),
           scopeSwitcher: ScopeSwitcher
             ? {

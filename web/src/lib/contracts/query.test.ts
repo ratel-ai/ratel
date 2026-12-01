@@ -5,11 +5,14 @@ import { MAX_FILTER_BYTES } from "./filter-budget";
 import {
   AGGREGATIONS,
   DIMENSIONS,
+  flowQuery,
+  geographyQuery,
   MAX_SQL_TEXT,
   MEASURE_IDS,
   MEASURES,
   parseQuery,
   portableQuerySchema,
+  queryProperties,
   stepFlowQuery,
 } from "./query";
 
@@ -254,7 +257,7 @@ test("a SQL query carries its RQL text and the language version it was written i
   const refused: [object, RegExp][] = [
     [{ text: undefined }, /Write the RQL text of the query/],
     [{ text: "  " }, /Write the RQL text of the query/],
-    [{ text: "x".repeat(MAX_SQL_TEXT + 1) }, /at most 20,000 characters/],
+    [{ text: "x".repeat(MAX_SQL_TEXT + 1) }, /at most 4,000 characters/],
     [{ text: "select\0" }, /invalid at "text"|NUL/],
     [{ rqlVersion: undefined }, /Give the RQL version the query was written in/],
     [{ rqlVersion: 0 }, /Give the RQL version the query was written in/],
@@ -266,4 +269,197 @@ test("a SQL query carries its RQL text and the language version it was written i
     assert.ok(!parsed.ok, JSON.stringify(change));
     assert.match(parsed.error, says, JSON.stringify(change));
   }
+});
+
+test("a metric groups by a property: an object of its name, once, on a measure of traces", () => {
+  const grouped = (measure: string, aggregation: string, dimensions: unknown[]) =>
+    parseQuery({ ...BASE, measures: [{ measure, aggregation }], dimensions });
+  const ok = grouped("latency", "p95", [{ property: "organization" }, "model"]);
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.query.kind === "metric" && ok.query.dimensions, [
+    { property: "organization" },
+    "model",
+  ]);
+  assert.ok(grouped("scorer_count", "count", [{ property: "plan" }]).ok);
+  // The context measures have no trace.
+  assert.match(
+    (grouped("context_tokens", "sum", [{ property: "plan" }]) as { error: string }).error,
+    /cannot be grouped by the property "plan"/,
+  );
+  assert.match(
+    (grouped("latency", "p95", [{ property: "plan" }, { property: "plan" }]) as { error: string })
+      .error,
+    /twice/,
+  );
+  // A column property is its dimension, never a property.
+  assert.match(
+    (grouped("latency", "p95", [{ property: "user" }]) as { error: string }).error,
+    /"user" is a column of every trace/,
+  );
+  for (const property of ["", " ", "k".repeat(101), "a\u0000b"])
+    assert.ok(!grouped("latency", "p95", [{ property }]).ok, JSON.stringify(property));
+  // The form's selection of a SQL query takes the same dimension.
+  assert.ok(
+    parseQuery({
+      version: 1,
+      kind: "sql",
+      text: "select 1 from traces",
+      rqlVersion: 1,
+      form: {
+        measures: [{ measure: "trace_count", aggregation: "count" }],
+        dimensions: [{ property: "organization" }],
+      },
+    }).ok,
+  );
+});
+
+test("user and session are dimensions of the measures of traces and of scores", () => {
+  for (const dimension of ["user", "session"]) {
+    assert.ok(DIMENSIONS.includes(dimension as never));
+    assert.ok(parseQuery({ ...BASE, dimensions: [dimension] }).ok, dimension);
+    assert.ok(
+      parseQuery({
+        ...BASE,
+        measures: [{ measure: "scorer_count", aggregation: "count" }],
+        dimensions: [dimension],
+      }).ok,
+    );
+  }
+});
+
+test("a filter holds properties: of one name any value, names combine, in every clause", () => {
+  const filtered = (filters: unknown) => parseQuery({ ...BASE, filters });
+  const ok = filtered({
+    properties: { organization: ["acme", "globex"], plan: ["pro"] },
+    and: [{ properties: { release: ["1.2.0"] } }],
+  });
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.query.kind === "metric" && ok.query.filters.properties, {
+    organization: ["acme", "globex"],
+    plan: ["pro"],
+  });
+  // Every kind with a trace filter takes it.
+  assert.ok(
+    parseQuery({ ...stepFlowQuery("tool"), filters: { properties: { plan: ["pro"] } } }).ok,
+  );
+  assert.match(
+    (filtered({ properties: { environment: ["prod"] } }) as { error: string }).error,
+    /"environment" is a column of every trace/,
+  );
+  for (const properties of [
+    { plan: [] },
+    { plan: [""] },
+    { plan: "pro" },
+    { ["k".repeat(101)]: ["v"] },
+    Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`p${i}`, ["v"]])),
+  ])
+    assert.ok(!filtered({ properties }).ok, JSON.stringify(properties).slice(0, 60));
+});
+
+test("a reserved object key is no property name: a filter that names one is refused, not dropped", () => {
+  const filtered = (filters: unknown) => parseQuery({ ...BASE, filters });
+  // As JSON gives it: `__proto__` is a key of the object itself.
+  const named = (name: string) => JSON.parse(`{"${name}":["v"]}`) as object;
+  for (const name of ["__proto__", "constructor", "prototype"]) {
+    for (const filters of [
+      { properties: named(name) },
+      { properties: { plan: ["pro"], ...named(name) } },
+      { and: [{ properties: named(name) }] },
+      { withoutProperties: [name] },
+    ]) {
+      const result = filtered(filters);
+      assert.ok(!result.ok, `${name}: ${JSON.stringify(Object.keys(filters))}`);
+      assert.match(result.error, /reserved name/);
+    }
+    assert.ok(!parseQuery({ ...BASE, dimensions: [{ property: name }] }).ok, name);
+  }
+});
+
+test("a filter names users, sessions, tasks and the properties a trace has no value of", () => {
+  const filters = {
+    users: ["u1"],
+    sessions: ["s1"],
+    tasks: ["checkout"],
+    withoutProperties: ["plan"],
+    and: [{ withoutProperties: ["release"] }],
+  };
+  for (const query of [
+    flowQuery("tool"),
+    stepFlowQuery("tool"),
+    geographyQuery("trace_count", "count"),
+  ])
+    assert.ok(parseQuery({ ...query, filters }).ok, query.kind);
+  assert.deepEqual(queryProperties({ filters }), ["plan", "release"]);
+  for (const withoutProperties of [["user"], [""], Array.from({ length: 21 }, (_, i) => `p${i}`)])
+    assert.ok(
+      !parseQuery({ ...flowQuery("tool"), filters: { withoutProperties } }).ok,
+      JSON.stringify(withoutProperties).slice(0, 40),
+    );
+});
+
+test("a metric takes users, sessions and tasks, and groups by task (RTL-397)", () => {
+  assert.ok(parseQuery({ ...BASE, filters: { users: ["u1"], sessions: ["s1"] } }).ok);
+  for (const filters of [{ tasks: ["checkout"] }, { and: [{ tasks: ["checkout"] }] }])
+    assert.ok(parseQuery({ ...BASE, filters }).ok, JSON.stringify(filters));
+  assert.ok(parseQuery({ ...BASE, dimensions: ["task"] }).ok);
+  assert.ok(
+    parseQuery({
+      ...BASE,
+      measures: [{ measure: "scorer_count", aggregation: "count" }],
+      dimensions: ["task"],
+    }).ok,
+  );
+  assert.ok(
+    !parseQuery({
+      ...BASE,
+      measures: [{ measure: "context_tokens", aggregation: "sum" }],
+      dimensions: ["task"],
+    }).ok,
+  );
+});
+
+test("flow, step flow, funnel and map group by one property, task, user or session (RTL-398)", () => {
+  const funnel = {
+    version: 1,
+    kind: "funnel",
+    steps: [
+      { name: "a", condition: { type: "no_error" } },
+      { name: "b", condition: { type: "no_error" } },
+    ],
+  };
+  const kinds = [
+    flowQuery("tool"),
+    stepFlowQuery("tool"),
+    funnel,
+    geographyQuery("trace_count", "count"),
+  ];
+  for (const query of kinds) {
+    for (const groupBy of ["task", "user", "session", { property: "plan" }])
+      assert.ok(parseQuery({ ...query, groupBy }).ok, `${query.kind} ${JSON.stringify(groupBy)}`);
+    assert.ok(parseQuery({ ...query, groupBy: "user", groupLimit: 12 }).ok, query.kind);
+    for (const wrong of [
+      { groupBy: "model" },
+      { groupBy: { property: "" } },
+      { groupBy: "user", groupLimit: 13 },
+      { groupBy: "user", groupLimit: 0 },
+      { groupLimit: 6 },
+    ])
+      assert.ok(!parseQuery({ ...query, ...wrong }).ok, `${query.kind} ${JSON.stringify(wrong)}`);
+  }
+  assert.ok(!parseQuery({ ...BASE, groupBy: "user" }).ok, "a metric groups by its dimensions");
+  assert.ok(!parseQuery({ version: 1, kind: "clusters", view: "asks", groupBy: "user" }).ok);
+  assert.deepEqual(queryProperties({ ...flowQuery("tool"), groupBy: { property: "plan" } }), [
+    "plan",
+  ]);
+  assert.ok(
+    portableQuerySchema.safeParse({ ...flowQuery("tool"), groupBy: { property: "plan" } }).success,
+  );
+});
+
+test("a filter of the kinds names a user, a session or a task the trace has none of (RTL-398)", () => {
+  const filters = { without: ["user", "session", "task"], and: [{ without: ["task"] }] };
+  for (const query of [flowQuery("tool"), stepFlowQuery("tool")])
+    assert.ok(parseQuery({ ...query, filters }).ok, query.kind);
+  assert.ok(!parseQuery({ ...flowQuery("tool"), filters: { without: ["model"] } }).ok);
+  assert.ok(!parseQuery({ ...BASE, filters: { without: ["user"] } }).ok, "a metric has no without");
 });

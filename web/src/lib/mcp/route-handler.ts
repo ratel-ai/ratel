@@ -1,9 +1,9 @@
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import { reservedKeyProblem } from "@/lib/contracts/json-text";
 import type { McpAppCatalog } from "@/lib/mcp/apps/catalog";
 import { clientViews, viewSessionId } from "@/lib/mcp/apps/client-views";
 import { type McpAppsFlagOptions, mcpAppsEnabled } from "@/lib/mcp/apps/flag";
 import { mcpAppCatalog } from "@/lib/mcp/apps/load";
-import { viewsFor } from "@/lib/mcp/apps/views-for";
 import {
   authDistinctId,
   authenticateMcpRequest,
@@ -13,14 +13,13 @@ import {
 import { type McpErrorCode, McpOperationError } from "@/lib/mcp/errors";
 import { mcpLaunchAccess } from "@/lib/mcp/launch-access";
 import { buildRequestRegistry } from "@/lib/mcp/operations";
+import { evalsForCaller } from "@/lib/mcp/operations/evals";
 import { loopReadOperations, loopWriteOperations } from "@/lib/mcp/operations/loop";
 import {
   loopEvalSetReadOperations,
   loopEvalSetWriteOperations,
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
-import { customMonitoringForCaller } from "@/lib/mcp/operations/monitoring/rql";
-import { focusedConsoleForCaller } from "@/lib/mcp/operations/overview";
 import { describeCaller } from "@/lib/mcp/operations/scope";
 import { mcpOrigin, mcpResourceMetadataUrl } from "@/lib/mcp/public-origin";
 import { createRatelMcpServer } from "@/lib/mcp/server";
@@ -52,6 +51,19 @@ const logger = getLogger("mcp");
  */
 const PER_KEY_LIMIT = { limitPerMinute: 60, burst: 120 };
 const GLOBAL_LIMIT = { limitPerMinute: 600, burst: 900 };
+
+/**
+ * The share of one tenant. A project may hold many keys and an organization many projects, so
+ * a limit for each key alone does not bound what one tenant takes of the process-wide limit.
+ * All the keys of one project share the project's limit, and all the projects of one
+ * organization share the organization's: at most half of the process-wide limit, so one
+ * organization at its limit leaves the other half to the other callers.
+ *
+ * A browser sign-in is one person, held by the limit of the credential, and it shares the
+ * limit of its organization when it belongs to exactly one.
+ */
+const PER_PROJECT_LIMIT = { limitPerMinute: 180, burst: 300 };
+const PER_ORGANIZATION_LIMIT = { limitPerMinute: 300, burst: 450 };
 
 /**
  * Failed credentials, budgeted per client address.
@@ -100,6 +112,10 @@ export interface McpRouteDeps {
   /** Charged only when a credential is rejected. See CREDENTIAL_FAILURE_LIMIT. */
   credentialLimiter: ReturnType<typeof createTokenBucketRateLimiter>;
   perKeyLimiter: ReturnType<typeof createTokenBucketRateLimiter>;
+  /** All the keys of one project together. See PER_PROJECT_LIMIT. */
+  projectLimiter: ReturnType<typeof createTokenBucketRateLimiter>;
+  /** All the callers of one organization together. */
+  organizationLimiter: ReturnType<typeof createTokenBucketRateLimiter>;
   globalLimiter: ReturnType<typeof createTokenBucketRateLimiter>;
   trackServerEvent: typeof trackServerEvent;
   /**
@@ -112,10 +128,8 @@ export interface McpRouteDeps {
    * `options.initialize` on the initialize of a client that shows views (upstream waits longer there; the switch has no wait).
    */
   mcpApps?: (auth: McpAuthContext, options?: McpAppsFlagOptions) => Promise<boolean>;
-  /** `focusedConsole`, for this caller: whether the recap Overview's tools exist. */
-  focusedConsole?: (auth: McpAuthContext) => Promise<boolean>;
-  /** `customMonitoring`, for this caller: whether the RQL tools exist. */
-  customMonitoring?: (auth: McpAuthContext) => Promise<boolean>;
+  /** `evals`, for this caller: whether the Ratel sandbox tools and the eval tools exist. */
+  evals?: (auth: McpAuthContext) => Promise<boolean>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
   now?: () => number;
@@ -125,6 +139,8 @@ export const defaultRouteDeps: McpRouteDeps = {
   authenticate: authenticateMcpRequest,
   credentialLimiter: createTokenBucketRateLimiter(CREDENTIAL_FAILURE_LIMIT),
   perKeyLimiter: createTokenBucketRateLimiter(PER_KEY_LIMIT),
+  projectLimiter: createTokenBucketRateLimiter(PER_PROJECT_LIMIT),
+  organizationLimiter: createTokenBucketRateLimiter(PER_ORGANIZATION_LIMIT),
   globalLimiter: createTokenBucketRateLimiter(GLOBAL_LIMIT),
   trackServerEvent,
   launchAccess: mcpLaunchAccess,
@@ -265,12 +281,9 @@ export function createMcpRouteHandler(deps: McpRouteDeps = defaultRouteDeps) {
       distinct_id: distinctId,
     });
 
-    const rateKey =
-      auth.auth.kind === "api-key" ? `mcp:${auth.auth.apiKeyId}` : `mcp:${distinctId}`;
-    for (const [limiter, key, scope] of [
-      [deps.perKeyLimiter, rateKey, "per_credential"],
-      [deps.globalLimiter, "mcp:global", "process_wide"],
-    ] as const) {
+    // From the narrowest limit to the widest: a request that a narrower limit refuses takes
+    // nothing from a wider one, so a tenant at its limit does not use up the others' share.
+    for (const [limiter, key, scope] of rateLimitsFor(auth.auth, deps)) {
       const decision = limiter.consume(key);
       if (!decision.allowed) {
         trackTransportDenial(deps, auth.auth, "rate_limited", {
@@ -341,6 +354,14 @@ export function createMcpRouteHandler(deps: McpRouteDeps = defaultRouteDeps) {
       );
     }
 
+    // The SDK parses the arguments with the tool's schema, which leaves the key `__proto__` out:
+    // a filter under it would not apply. The raw request is checked before that parse.
+    const reserved = reservedKeyProblem(messages);
+    if (reserved) {
+      trackTransportDenial(deps, auth.auth, "invalid_params", { reason: "reserved_key" });
+      return errorResponse(new McpOperationError("invalid_params", reserved), 400, request);
+    }
+
     // Views only with `mcpApps` on; whether this client shows them, only then.
     // What the client says of itself is read first: the initialize of one that shows
     // views is where its session id is issued.
@@ -368,6 +389,33 @@ export function createMcpRouteHandler(deps: McpRouteDeps = defaultRouteDeps) {
       },
     });
   };
+}
+
+/** The limits one request is charged to, the narrowest first, each with its key and its name. */
+function rateLimitsFor(
+  auth: McpAuthContext,
+  deps: McpRouteDeps,
+): Array<readonly [ReturnType<typeof createTokenBucketRateLimiter>, string, string]> {
+  const organizationId =
+    auth.kind === "api-key"
+      ? (auth.organization?.id ?? null)
+      : auth.memberships.length === 1
+        ? (auth.memberships[0]?.organizationId ?? null)
+        : null;
+  return [
+    [
+      deps.perKeyLimiter,
+      auth.kind === "api-key" ? `mcp:${auth.apiKeyId}` : `mcp:${authDistinctId(auth)}`,
+      "per_credential",
+    ],
+    ...(auth.kind === "api-key"
+      ? [[deps.projectLimiter, `mcp:project:${auth.projectId}`, "per_project"] as const]
+      : []),
+    ...(organizationId
+      ? [[deps.organizationLimiter, `mcp:org:${organizationId}`, "per_organization"] as const]
+      : []),
+    [deps.globalLimiter, "mcp:global", "process_wide"],
+  ];
 }
 
 /**
@@ -435,16 +483,12 @@ async function runMessages(
   /** This app's own origin: a view's "Open in Ratel" links go there. */
   consoleOrigin: string | undefined,
   /** The views to publish (`mcpApps`), or undefined. */
-  built: McpAppCatalog | undefined,
+  apps: McpAppCatalog | undefined,
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [focusedConsole, customMonitoring] = await Promise.all([
-    (deps.focusedConsole ?? focusedConsoleForCaller)(auth),
-    (deps.customMonitoring ?? customMonitoringForCaller)(auth),
-  ]);
-  const registry = buildRequestRegistry({ focusedConsole, customMonitoring });
-  const apps = built && viewsFor(built, (tool) => tool === "whoami" || registry.has(tool));
+  const evals = await (deps.evals ?? evalsForCaller)(auth);
+  const registry = buildRequestRegistry({ evals });
   const server = createRatelMcpServer({
     auth,
     registry,

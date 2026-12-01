@@ -27,24 +27,29 @@ Every UI change in the platform, in both editions, follows this document and is 
 
 ## Information architecture
 
-At most 10 project items in the rail's list, and 14 with `customMonitoring` (the edition's own come
-on top), under stage headings; the list scrolls when they do not fit. MCP is not in the list: it sits in
+At most 14 project items in the rail's list (the edition's own come
+on top), under stage headings; the list scrolls when they do not fit. With `evals` on, three more
+come before Catalog: Evals, Datasets and Sandboxes, so at most 17. MCP is not in the list: it sits in
 the rail's footer and does not count. Nothing "Soon"; one home per concept and per
 editable field; items the edition lacks are not rendered; moved pages redirect.
 
 | Item | Answers | Contains |
 |---|---|---|
-| Overview | How is this project doing? | Numbers, "Needs attention", recent runs |
-| Agent health | What does my agent get wrong? | Summary, Tasks, Self-corrections |
+| Overview | How is this project doing? | Widgets: Metrics, Agents and MCP servers, Health score, Needs attention. View mode to read, Edit to arrange |
+| Agent health | What does my agent get wrong? | The Health score, Failing turns, Detours and corrections, Wasted calls and time, Tidying |
+| Self-corrections | Where does my agent go back on itself? | How often, where, what it said, what to change |
 | Traces | What happened in a run? | Runs, Spans, Logs |
 | Catalog | What can my agent use? | Tools, Skills, Test |
 | Intents | What do people want, and what next? | All intents, Flows, Map |
 | Improvements | What should I change? | Fixes, Quality, Adaptive ranking |
 | MCP (rail footer) | How do I connect an agent to Ratel? | The organization's MCP connection guide, the key choice on this project |
-| Settings | Project configuration | General, API keys, Developer, Danger zone |
+| Evals (`evals`) | How are my evals doing? | A chart of the score of each eval over its runs, then the evals; one eval has its runs |
+| Datasets (`evals`) | What inputs do my evals run? | The datasets; one dataset has its rows, or its query |
+| Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
+| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone |
 
-With `customMonitoring` on, Monitor has three more items, in this order: Overview, Dashboards, Explore, Agent health,
-Traces, Alerts. `/dashboards` is then its own item, not Overview's. Scorers has no item and no list
+Monitor has these items, in this order: Overview, Dashboards, Explore, Agent health, Traces,
+Alerts. `/dashboards` is its own item, not Overview's. Scorers has no item and no list
 page: a scorer is picked, created and edited in place, with the scorer picker and its Panel, where it is used.
 
 | Item | Answers | Contains |
@@ -52,15 +57,6 @@ page: a scorer is picked, created and edited in place, with the scorer picker an
 | Dashboards | What do I check every day? | The project's dashboards |
 | Explore | What does this number say? | One query and its chart |
 | Alerts | Tell me when it is not | Rules, their state and history |
-
-With `focusedConsole` on, Overview is a recap of widgets that each person arranges, Agent health is
-one page (the Health score, then the issues under the four categories it counts by) and Self-corrections is an item of its own in Insights:
-
-| Item | Answers | Contains |
-|---|---|---|
-| Overview | How is this project doing? | Widgets: Metrics, Agents and MCP servers, Health score, Needs attention. View mode to read, Edit to arrange |
-| Agent health | What does my agent get wrong? | The Health score, Failing turns, Detours and corrections, Wasted calls and time, Tidying |
-| Self-corrections | Where does my agent go back on itself? | How often, where, what it said, what to change |
 
 ## Layout
 
@@ -232,7 +228,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 **Page anatomy.** PageHeader, at most one Callout, the answer (StatRow or the primary list),
 then drill-downs.
 
-**Arrangeable pages.** Only Overview with `focusedConsole`. A page that a person arranges has two modes, and a reload is
+**Arrangeable pages.** Only Overview. A page that a person arranges has two modes, and a reload is
 view mode. View mode is content only: a widget has no title bar, border or control, also on hover. A
 heading for screen readers names it, its content links to the page behind it, and the gap between
 widgets is clear. `Edit` in the header starts edit mode, which is state of the page and not in its
@@ -299,10 +295,14 @@ Intents, then Tasks, then Issues and Self-corrections, then Fixes: one word per 
 | **Steps** | A task's tools in order | `Footprints` | A task's page, an intent's panel |
 | **Tool**, **Skill** | What the agent can call | `Wrench`, `BookOpen` | Catalog |
 | **Issue** | Something going wrong, with numbers and a fix | `CircleAlert` | Agent health |
-| **Self-correction** | The agent retried, switched tools, gave up or apologized | `RotateCcw` | Agent health › Self-corrections |
+| **Self-correction** | The agent retried, switched tools, gave up or apologized | `RotateCcw` | Self-corrections |
 | **Fix** | A concrete change that resolves an issue | `Hammer` | Improvements › Fixes |
 | **Alert** | A metric with a threshold that sends a message when it fires and when it recovers | `Bell` | Alerts |
-| **Scorer** | A check, or a question a model answers, that gives each matching trace one score | | Picked where it is used (dashboards, alerts, a task's scoring) |
+| **Scorer** | A check, or a question a model answers, that gives each matching trace one score | | Picked where it is used (dashboards, alerts, a task's scoring, an eval) |
+| **Dataset** | The inputs that an eval runs: rows that you keep, or a query of your traces | `Table2` | Datasets |
+| **Eval** | A dataset run on a runtime (a sandbox) and scored by scorers | `FlaskConical` | Evals |
+| **Run** | One run of an eval: the rows it froze, its variants and trials, its score | | An eval's page |
+| **Baseline** | The run of an eval that the other runs compare with | | An eval's page |
 
 An intent opens onto **What they ask for**, then **Ways people ask it**. Nouns appear as pins
 with their icon, and every page links to its neighbours.
@@ -315,6 +315,9 @@ with their icon, and every page links to its neighbours.
 | Invoked, seen in traces | "Seen it run" |
 | BM25 / embeddings ranking | "Keyword match" / "Semantic match" |
 | Arm (served / shadow) | "Variant" (current / comparison) |
+| Eval experiment, suite run | "Run" (of an eval) |
+| Eval case | "Row" of a dataset ("Save as eval case" keeps its name) |
+| Matrix combination | "Variant" of a run |
 | Shadow ranking, calibration | "Experiment", "comparison" |
 | Jaccard@k, overlap / top-1 agreement | "Agreement" / "Same first pick" |
 | Recall@k, nDCG, MRR | Behind "Details" only |

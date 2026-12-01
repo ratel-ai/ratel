@@ -1,5 +1,81 @@
 # Changelog
 
+## [0.9.0](https://github.com/ratel-ai/ratel/compare/v0.8.0...v0.9.0) (2026-11-29)
+
+
+### Features
+
+* **web:** templates page with search, categories and pages ([#539](https://github.com/ratel-ai/ratel/issues/539)) ([d2dccd6](https://github.com/ratel-ai/ratel/commit/d2dccd62900baea3d2cfc7992fe9d2c51d514b89))
+
+
+### Bug Fixes
+
+* **web:** bound the parse time of RQL text ([#540](https://github.com/ratel-ai/ratel/issues/540)) ([edced7e](https://github.com/ratel-ai/ratel/commit/edced7e180257dcfc551622906825dbfddf4e455))
+* **web:** compile RQL without holding the server thread ([#544](https://github.com/ratel-ai/ratel/issues/544)) ([8539d17](https://github.com/ratel-ai/ratel/commit/8539d17e7fcb4cc56df2ab7d5a71ed9d03ebff12))
+* **web:** fairer RQL limits per organization and stricter input checks ([#541](https://github.com/ratel-ai/ratel/issues/541)) ([68f7509](https://github.com/ratel-ai/ratel/commit/68f75091b888b716c693d485c7830ec21c3ec366))
+
+## [0.8.0](https://github.com/ratel-ai/ratel/compare/v0.7.0...v0.8.0) (2026-11-29)
+
+
+### Features
+
+* **evals:** Datasets and Evals pages with score charts, runs inside each eval ([#521](https://github.com/ratel-ai/ratel/issues/521)) ([23e15a2](https://github.com/ratel-ai/ratel/commit/23e15a281ce65870454ae208e6b581e5188e2da5))
+* **evals:** datasets first-class, runs per eval, score history (RP-448, RP-449, RP-450) ([#519](https://github.com/ratel-ai/ratel/issues/519)) ([b4162ff](https://github.com/ratel-ai/ratel/commit/b4162ff88f9271ccd3a44c86977a3e682db007f9))
+* **evals:** eval definitions with datasets, suite runs and one suite table ([#509](https://github.com/ratel-ai/ratel/issues/509)) ([6ce2287](https://github.com/ratel-ai/ratel/commit/6ce228742a9193e5f0f7f4686ea6bb62c7670871))
+* **mcp:** sandbox and eval tools for Claude Code ([#491](https://github.com/ratel-ai/ratel/issues/491)) ([658a875](https://github.com/ratel-ai/ratel/commit/658a87522918582cbb6325f2c39b6eed96ce2359))
+* **sandboxes:** run pushed agent images on Ratel sandbox VMs ([#487](https://github.com/ratel-ai/ratel/issues/487)) ([61b561b](https://github.com/ratel-ai/ratel/commit/61b561b2bce2b44a95e0aad0016ecaead8f61444))
+* **web:** compare evals with a pinned baseline ([#464](https://github.com/ratel-ai/ratel/issues/464)) ([1f631e6](https://github.com/ratel-ai/ratel/commit/1f631e6c09d5572eb9ec2f605ca47e4c419c18fd))
+* **web:** run agents on Ratel sandboxes ([#462](https://github.com/ratel-ai/ratel/issues/462)) ([da135ea](https://github.com/ratel-ai/ratel/commit/da135ea1bebe664c09cf9b7636070a14e2fe067a))
+* **web:** run evals on Ratel sandboxes ([#463](https://github.com/ratel-ai/ratel/issues/463)) ([828021d](https://github.com/ratel-ai/ratel/commit/828021d6eade09a29d75999f9cef778b2beab289))
+* **web:** show inputs and outputs first on the sandbox and evals pages ([#492](https://github.com/ratel-ai/ratel/issues/492)) ([0cdbfff](https://github.com/ratel-ai/ratel/commit/0cdbfff8112ba47bb66e286da40ea1147813f9e3))
+
+
+### Bug Fixes
+
+* **evals:** adversarial review findings of the eval core stack ([#524](https://github.com/ratel-ai/ratel/issues/524)) ([5bffaaa](https://github.com/ratel-ai/ratel/commit/5bffaaafd5bf55ad2298bf66e720184ff002079c))
+* **web:** fix adversarial review findings of sandboxes and evals ([#465](https://github.com/ratel-ai/ratel/issues/465)) ([2bd1a27](https://github.com/ratel-ai/ratel/commit/2bd1a276764c005d6d34dd5582415f309fcf7074))
+
+## [0.7.0](https://github.com/ratel-ai/ratel/compare/v0.6.0...v0.7.0) (2026-11-28)
+
+
+### Features
+
+* **ingest:** Kafka queue path on top of the Postgres ingest queue ([#523](https://github.com/ratel-ai/ratel/issues/523)) ([450192a](https://github.com/ratel-ai/ratel/commit/450192a51b78f085dcd6b874bf1ff6c86d61795c))
+* **web:** API-key CTAs view the existing key instead of asking for a new one ([#489](https://github.com/ratel-ai/ratel/issues/489)) ([0dff57c](https://github.com/ratel-ai/ratel/commit/0dff57ce4a8fe6ad9fdef2df4bac6dd1acfbff18))
+* **web:** build a dashboard from words in Create dashboard ([#532](https://github.com/ratel-ai/ratel/issues/532)) ([7dd59bf](https://github.com/ratel-ai/ratel/commit/7dd59bf1fe43e6c89e04399d84fcf9435ffa6ea6))
+* **web:** dashboard templates and default dashboards per project ([#534](https://github.com/ratel-ai/ratel/issues/534)) ([01b544f](https://github.com/ratel-ai/ratel/commit/01b544fee3f5b9f99469ffa45665e4edd603042d))
+* **web:** detect and index custom trace properties ([#511](https://github.com/ratel-ai/ratel/issues/511)) ([6dd993f](https://github.com/ratel-ai/ratel/commit/6dd993f42f4d3da9f3780df066c4fa93f9f1e6d6))
+* **web:** draft RQL widgets from words, checked by the compiler ([#529](https://github.com/ratel-ai/ratel/issues/529)) ([04aab06](https://github.com/ratel-ai/ratel/commit/04aab0696d9f8195f911c1d637bc121e92948506))
+* **web:** expand a dashboard widget in place and edit it there ([#507](https://github.com/ratel-ai/ratel/issues/507)) ([5a52618](https://github.com/ratel-ai/ratel/commit/5a526184d334807b7d1d5223be39aa52e1ad7f08))
+* **web:** filter and group metrics by trace properties, group by task ([#512](https://github.com/ratel-ai/ratel/issues/512)) ([ea476d9](https://github.com/ratel-ai/ratel/commit/ea476d97d09e90a45ef5f439df4212ad973ab825))
+* **web:** group flow, step flow, funnel and map by property, task, user or session as small multiples ([#514](https://github.com/ratel-ai/ratel/issues/514)) ([34e04c3](https://github.com/ratel-ai/ratel/commit/34e04c37092f3585060ad33975f7e1bf1881a903))
+* **web:** make a new widget in a dialog with an ask field ([#531](https://github.com/ratel-ai/ratel/issues/531)) ([6acdd07](https://github.com/ratel-ai/ratel/commit/6acdd07aa3a05036dda513a004b5a8f246c289f8))
+* **web:** one alert rule kind that runs RQL ([#506](https://github.com/ratel-ai/ratel/issues/506)) ([00272c0](https://github.com/ratel-ai/ratel/commit/00272c09d6ecd90a060799e26bb10c0d1936783d))
+* **web:** one metric widget that runs RQL ([#505](https://github.com/ratel-ai/ratel/issues/505)) ([cb82bca](https://github.com/ratel-ai/ratel/commit/cb82bca4df6e318eb9965af53ae45910e89429a0))
+* **web:** one unlock rule for Agent health and the Overview's Needs attention ([#494](https://github.com/ratel-ai/ratel/issues/494)) ([d611c7b](https://github.com/ratel-ai/ratel/commit/d611c7b7124c065e0ad87d80410d59e62f40b9bb))
+* **web:** open RQL completion by itself and rank it by project usage ([#528](https://github.com/ratel-ai/ratel/issues/528)) ([7de1313](https://github.com/ratel-ai/ratel/commit/7de13132e6228497fe49d485c313bf85558857be))
+* **web:** property, user, session and task filters on flow, step flow, funnel and map ([#513](https://github.com/ratel-ai/ratel/issues/513)) ([ce3d1d0](https://github.com/ratel-ai/ratel/commit/ce3d1d08ff3379e82ca71481b83c7c03e7b74c94))
+* **web:** RQL expresses every metric of the form ([#504](https://github.com/ratel-ai/ratel/issues/504)) ([c2bc04c](https://github.com/ratel-ai/ratel/commit/c2bc04cd1e92472697781c5531418f13d34d5d50))
+* **web:** RQL field with highlighting and completion from the catalog ([#508](https://github.com/ratel-ai/ratel/issues/508)) ([b9f4ba1](https://github.com/ratel-ai/ratel/commit/b9f4ba11248f32b8307c352f1bbe21a94c7ae91b))
+* **web:** suggest ask prompts from the project's context ([#530](https://github.com/ratel-ai/ratel/issues/530)) ([6e42f41](https://github.com/ratel-ai/ratel/commit/6e42f41a2db77ef014ac9c5a825e7aa7041f31e8))
+* **web:** template gallery in Create dashboard ([#535](https://github.com/ratel-ai/ratel/issues/535)) ([6d9a7de](https://github.com/ratel-ai/ratel/commit/6d9a7de6a54c932e179a90ad71cf32c914c5fdb6))
+
+
+### Bug Fixes
+
+* **tasks:** self-corrections per 100 turns everywhere; tile shows the page's number ([#497](https://github.com/ratel-ai/ratel/issues/497)) ([e9cf3de](https://github.com/ratel-ai/ratel/commit/e9cf3de9fefe29aab4d25de129a410a75f0b3b3d))
+* **web:** ask in words: keep the range of the words, one measure per chart, true truncated mark, scrolling preview, ask usage ([#533](https://github.com/ratel-ai/ratel/issues/533)) ([caf9871](https://github.com/ratel-ai/ratel/commit/caf9871ea6156fad09b8b71d966530f398b3911c))
+* **web:** bound the cost of one RQL query ([#499](https://github.com/ratel-ai/ratel/issues/499)) ([8427061](https://github.com/ratel-ai/ratel/commit/842706131c98a2ee1fa787d9e53afd3e426e8975))
+* **web:** complete RQL by cursor position: fields after select and where ([#527](https://github.com/ratel-ai/ratel/issues/527)) ([830f4d0](https://github.com/ratel-ai/ratel/commit/830f4d00dfe265843c85e811e28cd5cf8116cd73))
+* **web:** keep the session replay responsive while scrubbing fast ([#496](https://github.com/ratel-ai/ratel/issues/496)) ([e1a0f5c](https://github.com/ratel-ai/ratel/commit/e1a0f5c66a470087350f7cb49742ddc616d12056))
+* **web:** RQL in the console: alert starvation, refused widgets, long ranges, silent truncation ([#501](https://github.com/ratel-ai/ratel/issues/501)) ([96b6ca5](https://github.com/ratel-ai/ratel/commit/96b6ca525c9e655fe778b0bb35e2b57abfd3dbdc))
+* **web:** scorer model review findings: shared presets, judge spend, open runs, picker count ([#500](https://github.com/ratel-ai/ratel/issues/500)) ([415846b](https://github.com/ratel-ai/ratel/commit/415846b6eb971cfca29639c36e2bd6fc969f23d9))
+
+
+### Performance Improvements
+
+* **web:** load 4 metric widgets at a time per project ([#516](https://github.com/ratel-ai/ratel/issues/516)) ([221f8f4](https://github.com/ratel-ai/ratel/commit/221f8f49ee8d7fdd90b5c86e63a1074f92781619))
+
 ## [0.6.0](https://github.com/ratel-ai/ratel/compare/v0.5.0...v0.6.0) (2026-11-27)
 
 

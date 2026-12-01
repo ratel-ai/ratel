@@ -1,8 +1,11 @@
 import type { ComponentType, ReactNode } from "react";
 import type { AnalysisFilterPort } from "@/lib/contracts/analysis-filter";
+import type { ApiKeyCreationPort } from "@/lib/contracts/api-key-creation";
 import type { ApiKeySecretsPort } from "@/lib/contracts/api-key-secrets";
+import type { BundleStore } from "@/lib/contracts/bundle-store";
 import type { EmbeddingProviderPort } from "@/lib/contracts/embedding-provider";
 import type { EntitlementsPort } from "@/lib/contracts/entitlements";
+import type { EvalJudgePort } from "@/lib/contracts/eval-judge";
 import type { CoreFlag, FeatureFlagsPort } from "@/lib/contracts/feature-flags";
 import type {
   ImportedRunsPort,
@@ -17,6 +20,7 @@ import type { SlackAppPort } from "@/lib/contracts/slack-app";
 import type { TelemetryPort } from "@/lib/contracts/telemetry";
 import type { ToolCorpusPort } from "@/lib/contracts/tool-corpus";
 import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
+import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
 
 /**
  * The port set a composition supplies (ADR-0004). It lives among the contracts because both
@@ -101,6 +105,11 @@ export type LinkPreview = {
   siteName: string;
   title: string;
   description: string;
+  /**
+   * The social card a shared link shows: an absolute URL, or a path on `origin` such as `/og.png`.
+   * Without it the card has no picture.
+   */
+  image?: string;
 };
 
 /**
@@ -168,6 +177,8 @@ export type EditionUi = {
   ProjectPageSkeleton?: ComponentType;
   /** Project settings > General, under the core's own sections (Cloud: analysis sampling). */
   ProjectGeneralSettings?: ComponentType<{ projectId: string }>;
+  /** A section at the foot of the Evals page: who judges, and the project's own key. Absent otherwise. */
+  EvalJudgeSettings?: ComponentType<{ projectId: string }>;
   /** Organization settings > General, read-only otherwise. */
   OrganizationGeneralSettings?: ComponentType<{ slug: string }>;
   /** Organization settings > Danger zone, absent otherwise. */
@@ -290,6 +301,11 @@ export type CompositionPorts = {
    */
   apiKeySecrets?: ApiKeySecretsPort;
   /**
+   * Absent in the open-source edition, where a new API key is never refused. With it, the edition
+   * may refuse an organization new keys until a date; existing keys keep working.
+   */
+  apiKeyCreation?: ApiKeyCreationPort;
+  /**
    * How the edition names the product in copy. `full` opens the MCP server's instructions and,
    * as a slug, names the server and its 401 realm ("Ratel", `ratel`); `short` is the
    * service doing the work in a sentence ("Ratel builds one once searches arrive", "Ratel
@@ -310,10 +326,32 @@ export type CompositionPorts = {
    */
   traceMetering?: TraceMeteringPort;
   /**
+   * Kafka topics the worker consumes besides the configured ones (`INGEST_KAFKA_TOPICS`), read
+   * again every few seconds while it runs, so that a topic can come or go without a restart. A
+   * list, never a pattern. Absent in the open-source edition.
+   */
+  ingestTopics?: () => Promise<readonly string[]>;
+  /**
    * What keeps analysis off a trace that was stored but not analyzed. Absent, the composition uses
    * the open-source default: no filter.
    */
   analysisFilter?: AnalysisFilterPort;
+  /**
+   * The limits of each project and the record of what it used. Absent, the core's own adapter
+   * (`lib/adapters/oss/usage-limits.ts`) enforces the hard limits and keeps no usage records.
+   * Read through `usageLimits` (`lib/platform/usage-limits.ts`).
+   */
+  usageLimits?: UsageLimitsPort;
+  /**
+   * Where pushed sandbox bundles are. Absent, the core keeps them in a folder of the machine
+   * (`sandboxes.bundleDir`), which the web and the worker process must share.
+   */
+  sandboxBundles?: BundleStore;
+  /**
+   * The judge of evals. Absent, the core asks its configured decision engine
+   * (`lib/views/evals/adapters/decision-judge.ts`).
+   */
+  evalJudge?: EvalJudgePort;
   /**
    * Absent in the open-source edition, where an organization saves its own Slack app in its
    * settings. With it, the edition supplies the app and the settings show no app fields.

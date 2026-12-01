@@ -72,9 +72,9 @@ Next reads, `next.config.ts`'s build-time variables and the variables a third-pa
 stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `focusedConsole`, `customMonitoring`): in the file `flags.<key>`, in the environment
-`FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`, `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`,
-`FF_FOCUSED_CONSOLE` and `FF_CUSTOM_MONITORING` (it also turns on RQL). A flag
+`toolRunInsights`, `evals`): in the file `flags.<key>`, in the environment `FF_EVAL_GATE`,
+`FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`, `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS` and
+`FF_EVALS`. `evals` gates Ratel sandboxes and the evals on them together. A flag
 takes `true`, `1`, `false` or `0`; unset, it is not forced (the edition decides, else off).
 
 One process does everything by default. `APP_ROLE=api` makes it only queue jobs and
@@ -92,7 +92,7 @@ explicitly rather than leaning on the SDK's hosted default
 `RATEL_EXPERIMENTAL_FEATURES=1` (`experimentalFeatures`) turns on the experimental features left in the open-source
 edition: the eval gate, adaptive ranking's catalog drift (the gone-tool warning only for tools a
 published catalog dropped, closable warnings, gone tools pruned on rebuild), MCP Apps, the MCP
-server's interactive `ui://` views ([`lib/mcp/apps`](src/lib/mcp/apps/README.md)), Scorers, custom Dashboards, Alerts, and tool-run
+server's interactive `ui://` views ([`lib/mcp/apps`](src/lib/mcp/apps/README.md)), and tool-run
 insights (tasks from small projects, a derived ask for a tool-only run, an OTel `invoke_agent` root
 as an agent run with its own turn and task, and an Agent health reading from 10 turns marked low
 confidence). Cloud ignores it and reads each flag (`evalGate`, `rankingCatalogDrift`, `mcpApps`,
@@ -128,4 +128,6 @@ or record; `RATEL_PUBLISHABLE_KEY_LIMIT_PER_MINUTE`, `RATEL_PUBLISHABLE_SOURCE_L
 `rate_limit_per_minute`), and is append-only: it never replaces a stored row, opens a facts era,
 rewrites the runtime catalog or restates a stored model call. `apiKeyPolicy` (`policy.ts`) is the one
 place that reads a key's scopes, and `routes.test.ts` fails a bearer route that does not declare and
-pass its scope (`BEARER_ROUTE_SCOPES`). The quickstart snippets embed the newest Full key.
+pass its scope (`BEARER_ROUTE_SCOPES`). `POST /api/internal/keys/resolve` is the one other key lookup: it
+takes `RATEL_INTERNAL_SECRET` instead of a key and answers 404 while that is unset
+([`docs/internal-api.md`](../docs/internal-api.md)). The quickstart snippets embed the newest Full key.

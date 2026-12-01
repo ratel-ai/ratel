@@ -107,6 +107,15 @@ export const SERVER_EVENT_NAMES = [
   "fix_experiment_created",
   "fix_shipped",
   "agent_override_updated",
+  "sandbox_version_pushed",
+  "sandbox_run_started",
+  "eval_case_created",
+  "eval_dataset_created",
+  "eval_created",
+  "eval_experiment_started",
+  "eval_experiment_finished",
+  "eval_baseline_pinned",
+  "eval_baseline_unpinned",
   "mcp_servers_viewed",
   "agents_viewed",
   "feature.scorers.changed",
@@ -205,7 +214,11 @@ export type ProductEventProperties = {
   organization_settings_updated: { name_changed: boolean; slug_changed: boolean };
   organization_deleted: { organization_slug: string };
   project_created: { project_slug: string };
-  project_settings_updated: { field: "name" | "geo_attributes" | "project_profile" };
+  project_settings_updated: {
+    field: "name" | "geo_attributes" | "trace_properties" | "project_profile";
+    // trace_properties: index, stop or erase (RTL-395).
+    action?: "index" | "stop" | "erase";
+  };
   project_deleted: { project_slug: string };
   api_key_created: { key_prefix: string; named: boolean; expires_in: string; access?: string };
   api_key_revoked: { key_prefix: string };

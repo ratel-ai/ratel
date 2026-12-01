@@ -9,6 +9,8 @@ import {
   editionRegistrations,
   placeEditionOperations,
 } from "@/lib/mcp/operations/edition";
+import { evalDatasetsOperations } from "@/lib/mcp/operations/eval-datasets";
+import { evalsOperations } from "@/lib/mcp/operations/evals";
 import { experimentOperations } from "@/lib/mcp/operations/experiments";
 import { healthOperations } from "@/lib/mcp/operations/health";
 import { improvementOperations } from "@/lib/mcp/operations/improvement";
@@ -22,14 +24,20 @@ import {
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
+import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
   dashboardReadOperations,
+  dashboardTemplateOperations,
   dashboardWriteOperations,
 } from "@/lib/mcp/operations/monitoring/dashboards";
 import {
   locationReadOperations,
   locationWriteOperations,
 } from "@/lib/mcp/operations/monitoring/locations";
+import {
+  propertyReadOperations,
+  propertyWriteOperations,
+} from "@/lib/mcp/operations/monitoring/properties";
 import { rqlOperations } from "@/lib/mcp/operations/monitoring/rql";
 import {
   scorerReadOperations,
@@ -45,6 +53,7 @@ import {
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
 import { runsOperations } from "@/lib/mcp/operations/runs";
+import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
 import {
@@ -59,10 +68,11 @@ import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/regis
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
   includeWrites?: boolean;
-  /** List the recap Overview's tools too (`focusedConsole`). Off, they do not exist. */
-  focusedConsole?: boolean;
-  /** List the RQL tools too (`customMonitoring`). Off, they do not exist. */
-  customMonitoring?: boolean;
+  /**
+   * List the Ratel sandbox tools and the eval tools (`evals` flag of the caller, one flag for
+   * both). Off, they do not exist.
+   */
+  evals?: boolean;
 }
 
 /**
@@ -81,7 +91,7 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
-    ...(options.focusedConsole ? overviewOperations() : []),
+    ...overviewOperations(),
     ...catalogOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
@@ -101,17 +111,23 @@ export function assembleOperations(
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
+    ...(options.evals
+      ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
+      : []),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),
     ...scorerReadOperations(),
     ...alertReadOperations(),
     ...dashboardReadOperations(),
-    ...(options.customMonitoring ? rqlOperations() : []),
+    ...rqlOperations(),
+    ...askOperations(),
+    ...dashboardTemplateOperations(),
     ...locationReadOperations(),
+    ...propertyReadOperations(),
     ...projectProfileReadOperations(),
     ...writeOperations(),
-    ...(options.focusedConsole ? overviewWriteOperations() : []),
+    ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
@@ -121,6 +137,7 @@ export function assembleOperations(
     ...alertWriteOperations(),
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
+    ...propertyWriteOperations(),
     ...projectProfileWriteOperations(),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
@@ -133,8 +150,8 @@ export function assembleOperations(
  * `whoami`. The Integrations page states it; flag-off.test.ts pins it to the
  * server's own tools/list.
  */
-export function agentToolCount(options: AssembleOptions = {}): number {
-  return assembleOperations(options).filter((operation) => !operation.appOnly).length + 1;
+export function agentToolCount(): number {
+  return assembleOperations().filter((operation) => !operation.appOnly).length + 1;
 }
 
 /** Build a registry for one request. */

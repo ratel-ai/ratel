@@ -3,9 +3,12 @@ import { MAX_FILTER_BYTES } from "@/lib/contracts/filter-budget";
 import {
   BUCKETS,
   DIMENSIONS,
+  GROUP_LIMITS,
   MEASURES,
+  QUERY_KINDS,
   QUERY_VERSION,
   type Query,
+  type QueryKind,
   querySchema,
   type SqlQuery,
 } from "@/lib/contracts/query";
@@ -15,13 +18,20 @@ import {
   defaultMonitoringDeps,
   type MonitoringCaller,
   type MonitoringDeps,
+  monitoringCaller,
   observeChange,
   queryRefusal,
   refusal,
   required,
-  requireMonitoring,
 } from "@/lib/mcp/operations/monitoring/deps";
-import { cappedResult, countOf, headline } from "@/lib/mcp/operations/monitoring/results";
+import {
+  cappedResult,
+  countOf,
+  groupSummaries,
+  headline,
+  viewResult,
+} from "@/lib/mcp/operations/monitoring/results";
+import { RQL_WINDOW } from "@/lib/mcp/operations/monitoring/rql";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
@@ -29,15 +39,17 @@ import { resolveWindow, windowParams } from "@/lib/mcp/windows";
 import {
   getMetric,
   MAX_METRIC_WINDOW_DAYS,
+  METRICS,
   metricBucket,
-  offeredMetrics,
+  nothingIsZero,
+  type QueryWindow,
 } from "@/lib/synthesis/metrics/catalog";
-import { RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import { resolveTraceRange } from "@/lib/synthesis/traces/view";
+import { followDashboardChange } from "@/lib/views/ask/store";
 import { changeDashboard } from "@/lib/views/dashboards/actions";
 import { loadWidgets } from "@/lib/views/dashboards/data";
 import { dashboardDocumentSchema, exportDashboard } from "@/lib/views/dashboards/document";
-import { metricAsRql } from "@/lib/views/dashboards/edit-as-sql";
 import {
   dashboardFiltersSchema,
   defaultsSchema,
@@ -45,37 +57,53 @@ import {
 } from "@/lib/views/dashboards/filters";
 import { gridPositionSchema, inReadingOrder } from "@/lib/views/dashboards/layout";
 import { type DashboardRange, dashboardHref, dashboardsHref } from "@/lib/views/dashboards/links";
+import { formQuery } from "@/lib/views/dashboards/metric-rql";
 import { exactly } from "@/lib/views/dashboards/range";
+import { formAsMetric, sqlResultNotes } from "@/lib/views/dashboards/sql-chart";
 import * as store from "@/lib/views/dashboards/store";
 import { isBroken } from "@/lib/views/dashboards/stored-widget";
+import { getTemplate } from "@/lib/views/dashboards/templates";
+import { browseTemplates, MAX_BROWSE_SEARCH } from "@/lib/views/dashboards/templates/browse";
+import { loadTemplateFacts, templateCards } from "@/lib/views/dashboards/templates/data";
+import {
+  ensureDefaultDashboards,
+  templateActionDeps,
+} from "@/lib/views/dashboards/templates/store";
+import { TEMPLATE_CATEGORIES } from "@/lib/views/dashboards/templates/types";
 import {
   type Dashboard,
   type DashboardSummary,
   type DashboardWidget,
   METRIC_CHARTS,
-  type MetricWidget,
-  WIDGET_CHARTS,
-  WIDGET_KINDS,
+  type MetricChartKind,
+  STORED_CHARTS,
+  type WidgetChart,
   type WidgetInput,
-  type WidgetKind,
+  type WidgetResult,
 } from "@/lib/views/dashboards/types";
-import { chartProblem, widgetName } from "@/lib/views/dashboards/widget";
+import {
+  chartProblem,
+  formOf,
+  formWidget,
+  isMetricChart,
+  metricOfForm,
+  queryName,
+  widgetName,
+} from "@/lib/views/dashboards/widget";
 import { explorePanelsHref } from "@/lib/views/explore/links";
 import { MAX_PANELS } from "@/lib/views/explore/types";
 import { scorerNames } from "@/lib/views/scorers/picker";
 
-const FEATURES = { customMonitoring: true } as const;
 const QUERY_WINDOW = { defaultDays: 7, maxDays: MAX_METRIC_WINDOW_DAYS } as const;
-/** Kind sql reads at most the longest window of RQL. */
-const SQL_WINDOW = { defaultDays: 7, maxDays: RQL_LIMITS.maxWindowDays } as const;
-const SQL_CHART_PROBLEM = "A query of kind sql has no chart: it gives a table.";
+/** Kind sql reads the window of RQL: its default and its longest window, as `run_rql`. */
+const SQL_WINDOW = RQL_WINDOW;
 /** How a change made through MCP is signed: the core has no table of people. */
 const EDITOR_NAME = "An agent (MCP)";
 
 const EXAMPLE_QUERY =
   'Example: {"version":1,"kind":"metric","measures":[{"measure":"latency","aggregation":"p95"}],"dimensions":["model"]}.';
 const EXAMPLE_STEP_FLOW =
-  'A step flow: {"version":1,"kind":"step_flow","node":"tool","start":"intent"}.';
+  'A step flow: {"version":1,"kind":"step_flow","node":"tool","start":"intent"}; one small chart per task: add "groupBy":"task".';
 const EXAMPLE_WIDGET =
   'Example: {"title":"Speed","chart":"line","query":{"version":1,"kind":"metric","measures":[{"measure":"latency","aggregation":"p95"}]}}.';
 const EXAMPLE_DOCUMENT =
@@ -87,8 +115,10 @@ const widgetParam = z.strictObject({
   title: z.string().max(80).optional().describe("Empty: the query's own name."),
   query: queryParam,
   chart: z
-    .enum(WIDGET_CHARTS)
-    .describe("line, bar, number or table for a metric; else the query's kind."),
+    .enum(STORED_CHARTS)
+    .describe(
+      "line, bar, number or table for a metric or RQL (kind sql: its rows decide which ones draw); else the query's kind. A metric widget is kept as RQL: kind sql with its form.",
+    ),
 });
 
 /** A panel of the Explore page: a widget whose chart may be left out. */
@@ -119,7 +149,7 @@ export const EXAMPLES = {
     kind: "geography",
     measures: [{ measure: "trace_count", aggregation: "count" }],
   },
-} as const satisfies Record<Exclude<WidgetKind, "sql">, z.input<typeof querySchema>>;
+} as const satisfies Record<Exclude<QueryKind, "sql">, z.input<typeof querySchema>>;
 
 const SQL_PANEL_PROBLEM =
   "A query of kind sql cannot be a panel: ask it alone, or keep it as a widget with change_dashboard.";
@@ -133,8 +163,8 @@ const SQL_KIND = {
     text: "select model, count(*) as calls from events where type = 'llm_call' group by model",
     rqlVersion: RQL_VERSION,
   },
-  charts: ["sql"],
-  note: "RQL text. query_monitoring runs it and gives a table. A widget of chart sql holds it: a table, or a chart when its rows have one time column. The dashboard's filter keeps the rows whose trace matches. A panel cannot hold it. describe_rql_schema gives the language. run_rql runs it with a table view.",
+  charts: METRIC_CHARTS,
+  note: "RQL text: what every metric widget is. query_monitoring runs it and gives a table. A widget draws its rows as a line or a bar (one time column, or a text column for bars, and numbers), a number (one row, one number) or a table (any rows). form is the metric form's selection that wrote the text; without it the text is Custom. A widget given as kind metric is kept as kind sql with its form. The dashboard's filter keeps the rows whose trace matches. A panel cannot hold it. describe_rql_schema gives the language. run_rql runs it with a table view.",
 } as const;
 
 export function dashboardReadOperations(
@@ -158,7 +188,6 @@ export function dashboardReadOperations(
           .describe("catalog: without the two schemas. query or dashboard: one schema alone."),
       }),
       async execute(ctx, { part }) {
-        await requireMonitoring(deps, ctx);
         const has = (wanted: string) => part === "all" || part === wanted;
         return {
           data: {
@@ -196,7 +225,9 @@ export function dashboardReadOperations(
         filters: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe("On top of the query's own: environments, services, models, agents (lists)."),
+          .describe(
+            "On top of the query's own: environments, services, models, agents (lists), and properties (indexed trace properties, by name: a list of values each).",
+          ),
         chart: z
           .enum(METRIC_CHARTS)
           .optional()
@@ -206,11 +237,11 @@ export function dashboardReadOperations(
           .enum(["sql"])
           .optional()
           .describe(
-            "sql: for a lone metric query, give the RQL text of its numbers (the web app's Edit as SQL) instead of running it. A rate, a context metric and a group-by model, tool or agent have none yet: the refusal says why.",
+            "sql: for a lone metric query, give the RQL text of its numbers instead of running it: the query of kind sql, with the form, that a metric widget keeps.",
           ),
       }),
       async execute(ctx, params) {
-        const caller = await requireMonitoring(deps, ctx);
+        const caller = monitoringCaller(ctx);
         const { projectId } = caller;
         if (params.as === "sql") return editAsSql(deps, params);
         const sql = loneSql(params);
@@ -231,7 +262,10 @@ export function dashboardReadOperations(
         const tracker = new TruncationTracker();
         tracker.mark(window.clamped);
         const range = rangeOf(exactly(window.since, window.until));
-        const href = explorePanelsHref(projectId, panels, { filters: filter ?? {}, range });
+        const href = explorePanelsHref(projectId, panels.map(asWidget), {
+          filters: filter ?? {},
+          range,
+        });
         const shown = panels.map((widget, index) => ({
           name: widgetName(widget),
           summary: headline(widget.query, results[index]),
@@ -269,7 +303,7 @@ export function dashboardReadOperations(
                     name: shown[index].name,
                     layout: alone ? WHOLE : panelCell(index, panels.length),
                     widget,
-                    result: results[index],
+                    result: viewResult(widget.query, results[index]),
                   })),
                 },
               }
@@ -288,7 +322,9 @@ export function dashboardReadOperations(
       mutates: false,
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
-        const { projectId } = await requireMonitoring(deps, ctx);
+        const { projectId } = ctx;
+        // A project gets Tools, Cost and Reliability one time, where its list is read.
+        await ensureDefaultDashboards(projectId, deps.db());
         const all = await store.listDashboards(projectId, deps.db());
         const tracker = new TruncationTracker();
         return {
@@ -308,7 +344,7 @@ export function dashboardReadOperations(
           truncated: tracker.value,
           hint:
             all.length === 0
-              ? "No dashboard yet. import_dashboard makes one; change_dashboard (create_starter) makes the traces overview."
+              ? "No dashboard yet. import_dashboard makes one from a document or a template (list_dashboard_templates)."
               : "get_dashboard shows one dashboard's widgets and numbers.",
         };
       },
@@ -332,7 +368,7 @@ export function dashboardReadOperations(
           .describe("false: the document and the widgets alone, without a read of the numbers."),
       }),
       async execute(ctx, params) {
-        const caller = await requireMonitoring(deps, ctx);
+        const caller = monitoringCaller(ctx);
         const { projectId } = caller;
         const dashboard = await store.getDashboard(projectId, params.dashboardId, deps.db());
         if (!dashboard) throw notFound("dashboard");
@@ -344,7 +380,6 @@ export function dashboardReadOperations(
                 projectId,
                 dashboard.widgets,
                 { ...window, filter: dashboard.filters },
-                FEATURES,
                 deps.loadWidget,
               )
             : dashboard.widgets.map(() => null),
@@ -362,7 +397,7 @@ export function dashboardReadOperations(
                   ? [`${widget.title} needs attention: ${widget.problem}`]
                   : params.numbers
                     ? [
-                        `${widgetName(widget)}: ${headline(widget.query, result).replace(/\.$/, "")}.`,
+                        `${widgetName(widget)}: ${widgetHeadline(widget, result, window).replace(/\.$/, "")}.`,
                       ]
                     : [],
               ),
@@ -371,7 +406,16 @@ export function dashboardReadOperations(
             widgets: widgets.map(({ widget, result }) => ({
               ...shownWidget(widget),
               ...(params.numbers && !isBroken(widget)
-                ? { summary: headline(widget.query, result) }
+                ? {
+                    summary: widgetHeadline(widget, result, window),
+                    // A group-by: each value with its traces and its numbers in one line.
+                    ...(result?.kind === "grouped"
+                      ? {
+                          groups: groupSummaries(widget.query, result),
+                          leftOutValues: result.leftOut,
+                        }
+                      : {}),
+                  }
                 : {}),
             })),
             document: exportDashboard(dashboard, scorers),
@@ -404,11 +448,85 @@ export function dashboardReadOperations(
                           },
                           missingScorer: widget.missingScorer,
                         }),
-                    result,
+                    result: isBroken(widget) ? result : viewResult(widget.query, result),
                   })),
                 },
               }
             : {}),
+        };
+      },
+    }),
+  ];
+}
+
+/**
+ * The dashboard templates (decision `dashboard-templates`). import_dashboard makes a dashboard from
+ * one.
+ */
+export function dashboardTemplateOperations(
+  deps: MonitoringDeps = defaultMonitoringDeps,
+): McpOperation[] {
+  return [
+    defineOperation({
+      id: "list_dashboard_templates",
+      domain: "observability",
+      title: "List dashboard templates",
+      description:
+        "The dashboard templates in the order of the console's templates page (defaults first, then by name): id, name, category, widgets, the data each needs and whether this project has it. search finds words in a name, description, tag or widget title; category keeps one category. import_dashboard with template makes a dashboard from one.",
+      keywords: ["dashboard templates", "browse templates", "default dashboards", "templates page"],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        search: z
+          .string()
+          .max(MAX_BROWSE_SEARCH)
+          .optional()
+          .describe(
+            "Words to find in the name, description, tags or widget titles, with no case. At most 100 characters.",
+          ),
+        category: z
+          .enum(TEMPLATE_CATEGORIES)
+          .optional()
+          .describe("Only the templates of this category."),
+      }),
+      async execute(ctx, params) {
+        const { projectId } = ctx;
+        const facts = await loadTemplateFacts(projectId, deps.db());
+        const browsed = browseTemplates(templateCards(facts), {
+          search: params.search ?? "",
+          category: params.category ?? null,
+          pageSize: 0,
+        });
+        const templates = browsed.items.map((card) => ({
+          id: card.id,
+          name: card.name,
+          category: card.category,
+          description: card.description,
+          widgets: card.widgets.map(({ title }) => title),
+          needs: getTemplate(card.id)?.needs ?? [],
+          ...(card.isDefault ? { addedByDefault: true } : {}),
+          ...(card.property ? { takes: "property" } : {}),
+          hasData: card.has,
+          missing: card.missing,
+        }));
+        return {
+          data: {
+            summary:
+              templates.length === 0
+                ? "No template matches. Call it with no search and no category for all of them."
+                : countOf(
+                    templates.length,
+                    "template",
+                    templates.map(
+                      ({ name, hasData }) => `${name}${hasData ? "" : " (no data yet)"}`,
+                    ),
+                  ),
+            templates,
+            categories: browsed.categories,
+            indexedProperties: facts.properties,
+          },
+          hint: 'import_dashboard with {"template":"<id>"} makes one. by-customer also takes "property": the name of an indexed trace property (indexedProperties).',
         };
       },
     }),
@@ -445,7 +563,9 @@ export function dashboardWriteOperations(
         name: z.string().max(200).optional().describe("For create and rename."),
         filters: dashboardFiltersSchema
           .optional()
-          .describe("For set_filters: replaces them. {} removes them."),
+          .describe(
+            "For set_filters: replaces them. {} removes them. properties narrows every widget by indexed trace properties, by name.",
+          ),
         range: defaultsSchema.shape.range
           .optional()
           .describe("For set_filters. Null: the console's default."),
@@ -474,7 +594,7 @@ export function dashboardWriteOperations(
       domain: "writes",
       title: "Import a dashboard",
       description:
-        "Make a dashboard, with all of its widgets, from one document: the JSON that get_dashboard returns, or one you write. A scorer is given by its name. A refusal names the widget that is wrong. describe_monitoring_schema has the document's schema.",
+        "Make a dashboard, with all of its widgets, from one document (the JSON that get_dashboard returns, or one you write) or from a template of list_dashboard_templates. A scorer is given by its name. A refusal names the widget that is wrong. describe_monitoring_schema has the document's schema.",
       keywords: ["import dashboard", "dashboard from json", "build a dashboard"],
       scope: "project",
       mutates: true,
@@ -482,14 +602,29 @@ export function dashboardWriteOperations(
         ...projectScoped,
         document: z
           .record(z.string(), z.unknown())
-          .describe(`A dashboard document. ${EXAMPLE_DOCUMENT}`),
+          .optional()
+          .describe(`A dashboard document. ${EXAMPLE_DOCUMENT} Pass document or template.`),
+        template: z
+          .string()
+          .max(80)
+          .optional()
+          .describe("A template id from list_dashboard_templates, instead of a document."),
+        property: z
+          .string()
+          .max(200)
+          .optional()
+          .describe("For the template by-customer: the name of an indexed trace property."),
       }),
       async execute(ctx, params) {
-        const { dashboardId, missingScorers } = await run(deps, ctx, async () => ({
-          action: "import",
-          document: params.document,
-        }));
-        const result = await saved(deps, ctx, "import", dashboardId);
+        if ((params.document === undefined) === (params.template === undefined))
+          throw invalidParams("Pass a document or a template, not both.");
+        const action = params.template === undefined ? "import" : "create-template";
+        const { dashboardId, missingScorers } = await run(deps, ctx, async () =>
+          params.template === undefined
+            ? { action, document: params.document }
+            : { action, template: params.template, property: params.property },
+        );
+        const result = await saved(deps, ctx, action, dashboardId);
         return {
           ...result,
           data: { ...result.data, missingScorers: missingScorers ?? [] },
@@ -525,8 +660,9 @@ interface QueryParams {
 }
 
 /**
- * Edit as SQL: the RQL text that gives the numbers of a lone metric query, as the web app's widget
- * editor makes it (`metricAsRql`), with the bucket the query reads over the window. Not run.
+ * The RQL text that gives the numbers of a lone metric query, as the web app's metric form writes
+ * it, with the bucket the query reads over the window: the query of kind sql, with its form, that
+ * a metric widget keeps. Not run.
  */
 async function editAsSql(deps: MonitoringDeps, params: QueryParams) {
   if (params.queries !== undefined)
@@ -534,30 +670,23 @@ async function editAsSql(deps: MonitoringDeps, params: QueryParams) {
   const query = parsedQuery(params.query, ["query"]);
   if (query.kind !== "metric")
     throw invalidParams(AS_SQL_PROBLEM, [{ path: "query.kind", message: AS_SQL_PROBLEM }]);
-  const chart = (params.chart ?? "line") as MetricWidget["chart"];
-  const widget: MetricWidget = { title: "", query, chart };
-  const problem = chartProblem(widget);
+  const chart = (params.chart ?? "line") as MetricChartKind;
+  const problem = panelChartProblem({ query, chart });
   if (problem) throw invalidParams(problem, [{ path: "chart", message: problem }]);
   const window = resolveWindow(params, QUERY_WINDOW, deps.now());
   const metric = getMetric(query.measures[0].measure);
   const bucket = query.bucket ?? (metric ? metricBucket(metric, window) : "day");
-  const rql = metricAsRql(widget, bucket);
-  if (!rql.ok) throw invalidParams(rql.reason, [{ path: "query", message: rql.reason }]);
-  const sqlQuery: SqlQuery = {
-    version: QUERY_VERSION,
-    kind: "sql",
-    text: rql.text,
-    rqlVersion: RQL_VERSION,
-  };
+  const sqlQuery = formQuery(formOf(query), chart, bucket);
+  const name = queryName(query);
   return {
     data: {
-      name: widgetName(widget),
-      summary: `The RQL text of ${widgetName(widget)}, by ${bucket}.`,
-      text: rql.text,
+      name,
+      summary: `The RQL text of ${name}, by ${bucket}.`,
+      text: sqlQuery.text,
       query: sqlQuery,
     },
     window: window.toJSON(),
-    hint: "query_monitoring runs this query; change_dashboard (add_widget, chart sql) keeps it as a widget. The page filter of a dashboard applies to it as it runs.",
+    hint: "query_monitoring runs this query; change_dashboard (add_widget, with a chart) keeps it as a widget. The page filter of a dashboard applies to it as it runs.",
   };
 }
 
@@ -578,8 +707,6 @@ async function sqlAnswer(
   query: SqlQuery,
   params: QueryParams,
 ) {
-  if (params.chart)
-    throw invalidParams(SQL_CHART_PROBLEM, [{ path: "chart", message: SQL_CHART_PROBLEM }]);
   const window = resolveWindow(params, SQL_WINDOW, deps.now());
   const filter = parsedFilters(params.filters);
   const result = await deps
@@ -597,16 +724,23 @@ async function sqlAnswer(
     },
     truncated: tracker.value,
     window: window.toJSON(),
-    hint: "run_rql runs RQL too, and shows the table as a view. change_dashboard (add_widget, chart sql) keeps it as a widget.",
+    hint: "run_rql runs RQL too, and shows the table as a view. change_dashboard (add_widget, chart line, bar, number or table) keeps it as a widget.",
   };
+}
+
+/** A panel of query_monitoring: a query as an agent asks it, with the chart it is drawn as. */
+interface Panel {
+  title: string;
+  query: Query;
+  chart: WidgetChart;
 }
 
 /** The panels a call asks for, each with the chart it is drawn as. */
 function askedPanels(params: {
   query?: unknown;
   queries?: readonly z.infer<typeof panelParam>[];
-  chart?: WidgetInput["chart"];
-}): WidgetInput[] {
+  chart?: string;
+}): Panel[] {
   if ((params.query === undefined) === (params.queries === undefined))
     throw invalidParams("Pass query, or queries for two to four panels: one of them.", [
       { path: "query", message: "Pass query or queries." },
@@ -625,9 +759,10 @@ function askedPanels(params: {
         { path: [...path, "query", "kind"].join("."), message: SQL_PANEL_PROBLEM },
       ]);
     // The chart of a lone query is for a metric; the other kinds have one each.
-    const chart =
-      query.kind === "metric" ? (given ?? "line") : path.length > 0 && given ? given : query.kind;
-    const problem = chartProblem({ chart, query });
+    const chart = (
+      query.kind === "metric" ? (given ?? "line") : path.length > 0 && given ? given : query.kind
+    ) as WidgetChart;
+    const problem = panelChartProblem({ chart, query });
     if (problem)
       throw invalidParams(problem, [{ path: [...path, "chart"].join("."), message: problem }]);
     return { title: title.trim(), query, chart };
@@ -706,7 +841,7 @@ async function run(
   ctx: OperationContext,
   change: (projectId: string) => Promise<object>,
 ) {
-  const caller = await requireMonitoring(deps, ctx);
+  const caller = monitoringCaller(ctx);
   const db = deps.db();
   const result = await changeDashboard(
     { ...(await change(caller.projectId)), projectId: caller.projectId },
@@ -721,8 +856,8 @@ async function run(
           email: EDITOR_NAME,
         },
       }),
-      features: async () => FEATURES,
       scorers: (projectId) => scorerNames(projectId, db),
+      templates: templateActionDeps(db),
       store: {
         createDashboard: (input) => store.createDashboard(input, db),
         updateDashboard: (input) => store.updateDashboard(input, db),
@@ -730,6 +865,8 @@ async function run(
         changeWidgets: (input) => store.changeWidgets(input, db),
       },
       observe: observeChange(deps, ctx, "dashboard_changed"),
+      // Ask in words: a change to a dashboard that an ask made sets the ask's outcome.
+      afterChange: (change) => followDashboardChange(change, deps.now(), db),
     },
   );
   if (!result.ok) throw refusal(result.error);
@@ -851,17 +988,65 @@ function parsedFilters(raw: unknown): Dashboard["filters"] | undefined {
   throw invalidParams(`The filters are invalid at "${at}": ${message}`, [{ path: at, message }]);
 }
 
+/** A widget's numbers in one line: a metric widget of the form says them as its metric does. */
+function widgetHeadline(
+  widget: WidgetInput,
+  result: WidgetResult | null,
+  window: QueryWindow,
+): string {
+  const { query, chart } = widget;
+  if (!(query.kind === "sql" && query.form && result?.kind === "sql" && isMetricChart(chart)))
+    return headline(query, result);
+  const metric = metricOfForm(query.form);
+  const drawn = formAsMetric(result, query.form, chart, window);
+  const timed = chart === "line" || chart === "bar";
+  // A text cut at the row cap says so, as the console does under the chart.
+  const notes = sqlResultNotes(result)
+    .map((note) => ` ${note}`)
+    .join("");
+  // A text by bucket gives no total for a rate, an average or a percentile: say its latest bucket.
+  if (!timed || nothingIsZero(metric.measures[0].aggregation))
+    return `${headline(metric, drawn)}${notes}`;
+  const latest = {
+    ...drawn,
+    series: drawn.series.map((series) => ({
+      ...series,
+      total: series.values.findLast((value) => value !== null) ?? null,
+    })),
+  };
+  return `${headline(metric, latest)} (the latest ${drawn.bucket} with a value)${notes}`;
+}
+
+/** Why a panel's chart does not fit its query: a metric as the form draws it, else its widget's rule. */
+function panelChartProblem({ chart, query }: { chart: WidgetChart; query: Query }): string | null {
+  if (query.kind !== "metric") return chartProblem({ chart, query });
+  if (!isMetricChart(chart)) return `A metric cannot be drawn as a ${chart}.`;
+  if (chart === "number" && query.dimensions.length > 0) return "A number cannot be grouped.";
+  return null;
+}
+
+/** A panel as the console's widget: a metric becomes RQL with its form, as a widget keeps it. */
+function asWidget({ title, query, chart }: Panel): WidgetInput {
+  if (query.kind !== "metric") return { title, query, chart };
+  return { ...formWidget(formOf(query), chart as MetricChartKind), title };
+}
+
 function catalog() {
   return {
     kinds: [
-      ...WIDGET_KINDS.filter((kind) => kind !== "sql").map((kind) => ({
+      ...QUERY_KINDS.filter((kind) => kind !== "sql").map((kind) => ({
         kind,
         charts: kind === "metric" ? METRIC_CHARTS : [kind],
         example: EXAMPLES[kind],
+        ...(kind === "metric"
+          ? {
+              note: "A widget keeps a metric as RQL: kind sql, with this query as its form (query_monitoring as sql gives it).",
+            }
+          : {}),
       })),
       SQL_KIND,
     ],
-    measures: offeredMetrics(FEATURES).map(
+    measures: METRICS.map(
       ({ id, label, description, unit, aggregations, dimensions, buckets, filterable }) => ({
         id,
         label,
@@ -879,7 +1064,10 @@ function catalog() {
     rules: [
       "A filter is a list of clauses that must all match: its own properties, then each one of and. Two clauses on one property both hold, so {models:[a],and:[{models:[b]}]} keeps the traces that used a and b.",
       `All clauses of a filter, together with the filters of the dashboard or of query_monitoring, are ${MAX_FILTER_BYTES.toLocaleString("en-US")} bytes of JSON at most, so that View traces can always carry them.`,
-      "A table needs a dimension. A number has none.",
+      'A trace property that the project indexes filters any query: filters.properties, such as {"properties":{"organization":["acme"]}} (any value of a name; names combine). A metric of traces or of scores groups by one: {"property":"organization"} in dimensions. list_trace_properties gives the names; one that is not indexed is refused with property_not_indexed. user, session, environment, model and service are built-in fields, not properties.',
+      'A flow, step_flow, funnel and geography query takes the same filter: filters.properties, filters.withoutProperties (indexed properties the trace has no value of, such as {"withoutProperties":["organization"]}), users, sessions and tasks (task ids from list_tasks: the traces that ran in the task). A metric takes them too, and groups by "task" (RQL: contains(tasks, <task id>) and each(tasks)). The filters of a dashboard (set_filters) and of query_monitoring take properties too, and narrow every widget.',
+      `A flow, step_flow, funnel and geography query groups by one value per small chart: groupBy "task", "user", "session" or {"property":"plan"} (indexed), and groupLimit, the values drawn (${GROUP_LIMITS.min} to ${GROUP_LIMITS.max}, ${GROUP_LIMITS.default} by default). Each value is the same query with the value as one more filter (filters.without ["user"], ["session"] or ["task"] keeps the traces without one), the values of the most traces first; the traces without a value are one group. The result is kind grouped: groups (value, traces, result) and leftOut, the values not drawn.`,
+      "A number has no dimension. A metric widget is RQL: a table draws any rows, a number one row with one number, a line one time column and numbers, a bar a time or text column and numbers.",
       "An alert takes a metric query without dimensions. It reads what became known in its window: a trace when it ends, a scorer result when it is stored, so a trace longer than the window counts. A count or a sum of nothing is 0, so trace_count below 10 alerts on silence; a rate, an average or a percentile of nothing is no_data.",
       "A geography query reads where each trace came from. get_location_attributes has the span attributes it is read from; change_location_attributes changes them (organization admins).",
       "A layout is x, y, w and h on 12 columns. Overlaps and gaps are closed.",

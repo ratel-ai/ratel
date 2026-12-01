@@ -95,8 +95,8 @@ export function consoleNav({
   organizationAdditions = [],
   projectGroups = [],
   entityPages = false,
-  focusedConsole = false,
-  customMonitoring = false,
+  sandboxPage = false,
+  evalsPage = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -114,10 +114,10 @@ export function consoleNav({
    * whenever the flag is on, and each page has its own empty state.
    */
   entityPages?: boolean;
-  /** `focusedConsole` on for the shown organization (`lib/console/focused-console`). */
-  focusedConsole?: boolean;
-  /** `customMonitoring` on for the shown organization: Dashboards, Explore and Alerts in Monitor. */
-  customMonitoring?: boolean;
+  /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
+  sandboxPage?: boolean;
+  /** `evals` on for the shown organization: Evals before Sandboxes. */
+  evalsPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -174,7 +174,7 @@ export function consoleNav({
           href: root,
           icon: "overview",
           exact: true,
-          also: [`${root}/dashboards`, `${root}/insights`],
+          also: [`${root}/insights`],
           shortcut: "o",
           keywords: ["home", "summary", "dashboard", "needs attention"],
         },
@@ -187,38 +187,6 @@ export function consoleNav({
           also: [`${root}/improvement/health`],
           shortcut: "h",
           keywords: ["signals", "issues", "problems", "first try", "detours"],
-          children: [
-            {
-              id: "health-summary",
-              label: "Summary",
-              href: `${root}/health`,
-              icon: "health",
-              exact: true,
-              keywords: ["readings", "issues", "turn shapes", "flow map"],
-            },
-            {
-              id: "health-tasks",
-              label: "Tasks",
-              href: `${root}/health/tasks`,
-              icon: "health",
-              also: [`${root}/improvement/tool-explorer`],
-              keywords: [
-                "task pipelines",
-                "steps",
-                "tools run together",
-                "workflows",
-                "tool craft",
-                "finish rate",
-              ],
-            },
-            {
-              id: "health-self-corrections",
-              label: "Self-corrections",
-              href: `${root}/health/self-corrections`,
-              icon: "health",
-              keywords: ["retries", "apologies", "sorry", "tried again", "gave up", "backtracks"],
-            },
-          ],
         },
         {
           id: "traces",
@@ -410,9 +378,7 @@ export function consoleNav({
       })
     : [];
   return [
-    ...(root
-      ? stageRailNav(root, core, setupRows, { entityPages, focusedConsole, customMonitoring })
-      : core),
+    ...(root ? stageRailNav(root, core, setupRows, { entityPages, sandboxPage, evalsPage }) : core),
     ...additions.map((item) => ({
       id: `edition:${item.href}`,
       label: item.label,
@@ -426,10 +392,10 @@ export function consoleNav({
 
 /**
  * Group the project rail by stage (upstream's `stageRailNav`, in this flat model: a stage is a
- * labelled section). Monitor contains Agent health, without its Tasks child and lit as one item;
- * Insights contains Tasks, a top-level page (`/tasks`) that absorbs the Agent health Tasks pages.
- * Ship is new. With `customMonitoring`, Monitor also has Dashboards, Explore and Alerts. With `focusedConsole`, Agent health has no sub-page and Self-corrections is an
- * Insights page (`/self-corrections`) that absorbs its Agent health path. Catalog, the edition's setup rows and Settings close the list, unlabelled; MCP sits in the footer.
+ * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
+ * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
+ * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
+ * Catalog, the edition's setup rows and Settings close the list, unlabelled; MCP sits in the footer.
  */
 function stageRailNav(
   root: string,
@@ -437,9 +403,13 @@ function stageRailNav(
   setupRows: readonly NavItem[],
   {
     entityPages,
-    focusedConsole,
-    customMonitoring,
-  }: { entityPages: boolean; focusedConsole: boolean; customMonitoring: boolean },
+    sandboxPage,
+    evalsPage,
+  }: {
+    entityPages: boolean;
+    sandboxPage: boolean;
+    evalsPage: boolean;
+  },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
     const item = classic.find((candidate) => candidate.id === id);
@@ -452,25 +422,14 @@ function stageRailNav(
       section: `group:${id}` as const,
       ...(index === 0 ? { sectionLabel: label } : {}),
     }));
-  const classicHealth = pick("health");
-  const healthPages = (classicHealth.children ?? []).filter((item) => item.id !== "health-tasks");
-  const health: NavItem = {
-    ...classicHealth,
-    children: focusedConsole
-      ? undefined
-      : healthPages.map((item) => ({ ...item, activeId: classicHealth.id })),
+  const selfCorrections: NavItem = {
+    id: "self-corrections",
+    label: "Self-corrections",
+    href: `${root}/self-corrections`,
+    icon: "self-corrections",
+    also: [`${root}/health/self-corrections`],
+    keywords: ["retries", "apologies", "sorry", "tried again", "gave up", "backtracks"],
   };
-  const selfCorrections: NavItem[] = focusedConsole
-    ? healthPages
-        .filter((item) => item.id === "health-self-corrections")
-        .map((item) => ({
-          ...item,
-          id: "self-corrections",
-          href: `${root}/self-corrections`,
-          icon: "self-corrections",
-          also: [item.href],
-        }))
-    : [];
   const tasks: NavItem = {
     id: "tasks",
     label: "Tasks",
@@ -523,14 +482,44 @@ function stageRailNav(
     ...stage(
       "monitor",
       "Monitor",
-      customMonitoring
-        ? withMonitoringPages(root, { overview, health, traces })
-        : [overview, health, traces],
+      withMonitoringPages(root, { overview, health: pick("health"), traces }),
     ),
-    ...stage("insights", "Insights", [tasks, pick("intents"), ...selfCorrections]),
+    ...stage("insights", "Insights", [tasks, pick("intents"), selfCorrections]),
     ...stage("improve", "Improve", [pick("improvements")]),
     ...stage("ship", "Ship", [ship]),
     ...classic.filter((item) => item.section?.startsWith("group:")),
+    ...(evalsPage
+      ? [
+          {
+            id: "evals",
+            label: "Evals",
+            href: `${root}/evals`,
+            icon: "evals" as const,
+            keywords: ["evals", "runs", "scores", "baseline", "trials", "matrix"],
+            section: "settings" as const,
+          },
+          {
+            id: "datasets",
+            label: "Datasets",
+            href: `${root}/datasets`,
+            icon: "datasets" as const,
+            keywords: ["datasets", "cases", "rows", "eval cases", "rql"],
+            section: "settings" as const,
+          },
+        ]
+      : []),
+    ...(sandboxPage
+      ? [
+          {
+            id: "sandboxes",
+            label: "Sandboxes",
+            href: `${root}/sandboxes`,
+            icon: "apis" as const,
+            keywords: ["sandbox", "push", "versions", "secrets", "playground", "run"],
+            section: "settings" as const,
+          },
+        ]
+      : []),
     { ...pick("catalog"), section: "settings" },
     ...setupRows.map((item) => ({ ...item, section: "settings" as const })),
     pick("mcp-setup"),
@@ -539,8 +528,8 @@ function stageRailNav(
 }
 
 /**
- * Monitor with the `customMonitoring` pages, each an item of its own: they are destinations as much as
- * the pages beside them. Overview gives up `/dashboards`, which is then a page and not an old address.
+ * Monitor with Dashboards, Explore and Alerts, each an item of its own: they are destinations as much
+ * as the pages beside them.
  */
 function withMonitoringPages(
   root: string,
@@ -556,7 +545,7 @@ function withMonitoringPages(
     keywords: ["dashboards", "widgets", "charts", "metrics", "scorers", "scores", "judge"],
   };
   return [
-    { ...overview, also: overview.also?.filter((path) => path !== dashboards.href) },
+    overview,
     dashboards,
     {
       id: "explore",
@@ -626,7 +615,6 @@ export function commandEntries({
     const below = (path: string, label: string, group: string, keywords: string[]) =>
       pages.push({ id: `${root}/${path}`, label, group, href: `${root}/${path}`, keywords });
     add("Project", items);
-    below("dashboards", "Usage and spend", "Overview", ["dashboards", "cost", "tokens", "context"]);
     below("settings/api-keys", "API keys", "Settings", ["sdk", "token", "credentials", "connect"]);
     below("settings/danger", "Danger zone", "Settings", ["delete project"]);
     below("calibration", "Experiments", "Quality", ["calibration", "comparison", "shadow"]);

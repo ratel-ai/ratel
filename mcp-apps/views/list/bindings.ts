@@ -238,7 +238,7 @@ export const listBindings: ListBinding[] = [
     },
   },
   {
-    // Agent health's issues (components/health/v2/IssuesSection.tsx), worst first as the tool orders them.
+    // Agent health's issues (components/console/health/v2/issue-list-parts.tsx), worst first as the tool orders them.
     // No detail: an insight's own tool is get_fix, which fails for one with no fix yet.
     tool: "list_insights",
     config: {
@@ -272,7 +272,7 @@ export const listBindings: ListBinding[] = [
       ],
       empty: { title: "No issues", description: "Nothing stands out in the latest reading." },
       // The tool returns every issue; Agent health lists one row per kind of issue, most points first
-      // (components/health/v2/IssuesSection.tsx: issue, status, if fixed, measure). The server sends
+      // (components/console/health/v2/issue-list-parts.tsx: issue, status, if fixed, measure). The server sends
       // those rows for the view, so the list is the page's.
       fromView: {
         kind: "health_issue_rows",
@@ -697,6 +697,54 @@ export const listBindings: ListBinding[] = [
         },
       ],
       empty: { title: "No location attributes" },
+    },
+  },
+  {
+    tool: "list_trace_properties",
+    config: {
+      rows: "rows",
+      rowKey: "name",
+      title: "name",
+      noun: { one: "trace property", many: "trace properties" },
+      columns: [
+        { key: "name", label: "Property" },
+        {
+          key: "source",
+          label: "Source",
+          format: "badge",
+          width: "7rem",
+          labels: { standard: "Standard", user: "Your own" },
+          tones: { standard: "info", user: "neutral" },
+        },
+        {
+          key: "state",
+          label: "State",
+          format: "badge",
+          width: "7rem",
+          labels: { indexed: "Indexed", detected: "Detected" },
+          tones: { indexed: "success", detected: "neutral" },
+        },
+        {
+          key: "lastSeenAt",
+          label: "Last seen",
+          format: "relative",
+          width: "7rem",
+          hiddenBelow: "sm",
+        },
+      ],
+      search: ["name"],
+      filters: [
+        {
+          key: "state",
+          label: "State",
+          kind: "values",
+          badgeLabels: { indexed: "Indexed", detected: "Detected" },
+        },
+      ],
+      empty: {
+        title: "No trace properties yet",
+        description: "Keys show up here once the project's traces arrive.",
+      },
     },
   },
   {

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { MetricFeatures } from "@/lib/synthesis/metrics/catalog";
+import { isOneLine, ONE_LINE_PROBLEM } from "@/lib/contracts/json-text";
+import { type MetricForm, parseQuery } from "@/lib/contracts/query";
 import { compileRql } from "@/lib/synthesis/rql/compile";
 import {
   ALERT_OPERATORS,
@@ -8,7 +9,8 @@ import {
   type AlertQuery,
   MAX_ALERT_NAME,
 } from "@/lib/views/alerts/types";
-import { parseOfferedQuery } from "@/lib/views/dashboards/parse-widget";
+import { formQuery, isFormText } from "@/lib/views/dashboards/metric-rql";
+import { formOf } from "@/lib/views/dashboards/widget";
 
 const draftShape = z
   .object({
@@ -27,13 +29,13 @@ const NUMERIC_TYPES: readonly string[] = ["number", "integer"];
 
 /**
  * A rule from outside: its shape, then the query under the same rules as a widget's. RQL text is
- * compiled here too: it must give one row with one number. `now` is when the text is compiled.
+ * compiled here too: it must give one row with one number. `now` is when the text is compiled, and
+ * the parse time counts against `project`.
  */
-export function parseRule(
+export async function parseRule(
   raw: unknown,
-  features: MetricFeatures,
-  now: Date = new Date(),
-): ParsedRule {
+  { now = new Date(), project }: { now?: Date; project?: string } = {},
+): Promise<ParsedRule> {
   const parsed = draftShape.safeParse(raw);
   if (!parsed.success) {
     const field = parsed.error.issues[0]?.path[0];
@@ -45,37 +47,49 @@ export function parseRule(
   if (!name) return { ok: false, error: "Give the alert a name." };
   if (name.length > MAX_ALERT_NAME)
     return { ok: false, error: `An alert name can have ${MAX_ALERT_NAME} characters.` };
-  const parsedQuery = parseAlertQuery(rawQuery, features);
+  if (!isOneLine(name)) return { ok: false, error: ONE_LINE_PROBLEM };
+  const parsedQuery = parseAlertQuery(rawQuery);
   if (!parsedQuery.ok) return parsedQuery;
-  if (parsedQuery.query.kind === "sql") {
-    const problem = sqlAlertProblem(parsedQuery.query.text, now);
-    if (problem) return { ok: false, error: problem };
-  }
+  const problem = await sqlAlertProblem(parsedQuery.query.text, now, project);
+  if (problem) return { ok: false, error: problem };
   return { ok: true, draft: { ...condition, name, query: parsedQuery.query } };
 }
 
-/** The query alone: a rule's, or the one a new alert starts from. */
+/**
+ * The query alone: a rule's, or the one a new alert starts from. An ungrouped metric (what an older
+ * rule stored, or what a caller gives) is RQL with the form's selection. A selection whose text is
+ * not its own any more is dropped: the text is Custom.
+ */
 export function parseAlertQuery(
   raw: unknown,
-  features: MetricFeatures,
 ): { ok: true; query: AlertQuery } | { ok: false; error: string } {
-  const parsed = parseOfferedQuery(raw, features);
+  const parsed = parseQuery(raw);
   if (!parsed.ok) return parsed;
   const { query } = parsed;
-  if (query.kind === "sql") return { ok: true, query };
-  if (query.kind !== "metric")
+  if (query.kind !== "sql" && query.kind !== "metric")
     return { ok: false, error: `An alert compares one number: a ${query.kind} has none.` };
-  if (query.dimensions.length > 0)
+  const form = query.kind === "metric" ? formOf(query) : query.form;
+  if (form && form.dimensions.length > 0)
     return { ok: false, error: "An alert cannot be grouped: it compares one number." };
-  return { ok: true, query };
+  if (query.kind === "metric") return { ok: true, query: alertFormQuery(formOf(query)) };
+  if (!query.form || isFormText(query, ALERT_CHART)) return { ok: true, query };
+  const { form: _, ...text } = query;
+  return { ok: true, query: text };
+}
+
+/** An alert's text is written for one number. */
+export const ALERT_CHART = "number" as const;
+
+/** The query of kind sql of an alert's selection: its text gives one row with one number. */
+export function alertFormQuery(form: MetricForm): AlertQuery {
+  return formQuery(form, ALERT_CHART, form.bucket ?? "hour");
 }
 
 /** A rule's query as it is stored, under the same contract; null with the reason when it fails. */
 export function storedQuery(
   raw: unknown,
 ): { query: AlertQuery; problem: null } | { query: null; problem: string } {
-  // Every switch on: a rule whose switch is off is not broken.
-  const parsed = parseAlertQuery(raw, { customMonitoring: true });
+  const parsed = parseAlertQuery(raw);
   return parsed.ok
     ? { query: parsed.query, problem: null }
     : { query: null, problem: parsed.error };
@@ -85,8 +99,17 @@ export function storedQuery(
  * Why RQL text cannot be an alert, or null: it does not compile, or it can give another shape than
  * one row with one number. The same check runs on the result at each evaluation.
  */
-export function sqlAlertProblem(text: string, now: Date): string | null {
-  const compiled = compileRql(text, { now });
+export async function sqlAlertProblem(
+  text: string,
+  now: Date,
+  project?: string,
+): Promise<string | null> {
+  // The shape alone: each run checks the project's indexed properties again.
+  const compiled = await compileRql(text, {
+    now,
+    properties: "any",
+    ...(project ? { project } : {}),
+  });
   if (!compiled.ok) return `${compiled.error.message} Fix: ${compiled.error.fix}`;
   const { columns, oneRow } = compiled;
   if (columns.length !== 1)

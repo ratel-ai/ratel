@@ -1,3 +1,4 @@
+import { asOneLine } from "@/lib/contracts/json-text";
 import { conditionText, measuredText, unitOf } from "@/lib/views/alerts/format";
 import type { AlertNotice } from "@/lib/views/alerts/notifier";
 
@@ -21,7 +22,23 @@ export function slackTestMessage(destinationName: string, projectName: string): 
   };
 }
 
-/** Slack's three control characters, so a name is never a link or a mention. */
+/** Slack has no escape for its formatting marks: each one is shown as a character that looks like it. */
+const FORMATTING_MARKS: Readonly<Record<string, string>> = {
+  "*": "\u2217",
+  _: "\u02CD",
+  "~": "\u223C",
+  "`": "\u02CB",
+};
+
+/**
+ * A name or a sentence as plain text on one line: Slack's three control characters, so it is never
+ * a link or a mention; its formatting marks, so it is never bold, italic, struck or code; and no
+ * line break, so it never starts a line of its own.
+ */
 function escaped(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return asOneLine(text)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replace(/[*_~`]/g, (mark) => FORMATTING_MARKS[mark]);
 }
