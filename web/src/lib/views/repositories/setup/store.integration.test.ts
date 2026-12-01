@@ -74,7 +74,13 @@ test("a link is granted only while a push grant of its installation holds the re
   assert.equal((await setupLink(PROJECT, 5151, db))?.granted, false);
 
   await grantInstallation(
-    { projectId: PROJECT, installationId: 88, account: "acme", repositoryIds: [5151], grantedBy: "u" },
+    {
+      projectId: PROJECT,
+      installationId: 88,
+      account: "acme",
+      repositoryIds: [5151],
+      grantedBy: "u",
+    },
     db,
   );
   assert.equal((await setupLink(PROJECT, 5151, db))?.granted, true);

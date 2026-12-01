@@ -56,7 +56,7 @@ test("a customer's own commit key stays a user property, and vcs.ref.head.revisi
   });
   const values = propertyValues(
     [span("2222222222222222", { commit: "abc1234", "vcs.ref.head.revision": "deadbeefcafe" })],
-    ["commit"],
+    new Set(["commit"]),
   );
   assert.deepEqual(Object.fromEntries(values), { "2222222222222222": { commit: "abc1234" } });
 });

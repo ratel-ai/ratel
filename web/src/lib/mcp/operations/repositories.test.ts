@@ -193,6 +193,7 @@ function fakes(enabled = true) {
           installationId: 77,
           account: "acme",
           repositoryIds: [4242, 5151],
+          pushAccess: true,
           grantedBy: "u",
           grantedAt: new Date(),
         },

@@ -64,9 +64,7 @@ export default async function RepositoriesSettingsPage({
       installUrl={installLink({ projectId: scope.project.id, userId: scope.user.id })}
       installed={installed !== null && Number.isSafeInteger(installed) ? installed : null}
       restricted={restricted}
-      firstBuildHref={
-        firstBuild ? wizardHref(scope.project.id, "repository") : null
-      }
+      firstBuildHref={firstBuild ? wizardHref(scope.project.id, "repository") : null}
     />
   );
 }
