@@ -1,0 +1,117 @@
+/** The path rules of the detection: what it never reads, what it never sends, what is a source. */
+
+import type { Language } from "./frameworks";
+
+/** Folders of dependencies, builds and caches: never the customer's agent code. */
+const IGNORED_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".venv",
+  "venv",
+  "env",
+  "__pycache__",
+  "site-packages",
+  "dist",
+  "build",
+  "out",
+  ".next",
+  ".turbo",
+  ".mastra",
+  "vendor",
+  "coverage",
+  ".tox",
+  ".mypy_cache",
+  ".pytest_cache",
+]);
+
+/**
+ * Files that can hold a secret. They are never read and never sent to the model: `.env` and its
+ * variants, private keys and certificates, and the usual credential files.
+ */
+const SECRET_NAMES = [
+  /^\.env(\..*)?$/i,
+  /\.env$/i,
+  /\.(pem|key|p12|pfx|jks|keystore|crt|cer|der|asc|gpg|kdbx)$/i,
+  /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i,
+  /^(credentials|secrets?)(\.[\w-]+)?$/i,
+  /^service[-_]?account.*\.json$/i,
+  /^\.(npmrc|pypirc|netrc|pgpass|htpasswd)$/i,
+  /\.tfvars$/i,
+];
+
+export function basename(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** The folder of a path: `""` for a file at the root. */
+export function dirname(path: string): string {
+  const slash = path.lastIndexOf("/");
+  return slash < 0 ? "" : path.slice(0, slash);
+}
+
+/** Whether `path` is inside `folder` (`""` is the root and holds everything). */
+export function isInside(path: string, folder: string): boolean {
+  return folder === "" || path.startsWith(`${folder}/`);
+}
+
+/** Whether a path is under a folder of dependencies or build output. */
+export function isIgnored(path: string): boolean {
+  return path.split("/").some((part) => IGNORED_DIRS.has(part));
+}
+
+/** Whether a file can hold a secret: such a file is never read nor sent. */
+export function isSecretPath(path: string): boolean {
+  const name = basename(path);
+  if (SECRET_NAMES.some((pattern) => pattern.test(name))) return true;
+  return CONFIG_FILE.test(name) && SECRET_WORD.test(name);
+}
+
+/** A file that a secret would be written in when not a source: JSON, YAML, TOML, INI, text. */
+const CONFIG_FILE = /\.(json|ya?ml|toml|ini|cfg|conf|txt|properties)$/i;
+/** A word that names a secret in a config file's name: `gcp-credentials.json`, `token.json`. */
+const SECRET_WORD =
+  /(credential|secret|token|adminsdk|private[-_]?key|api[-_]?key|password|passwd)/i;
+
+/** Text that holds a private key, whatever the file is called. */
+const SECRET_CONTENT = /-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"\s*:/;
+
+/** Whether a file's text holds a private key: such a file is never sent. */
+export function holdsSecret(content: string): boolean {
+  return SECRET_CONTENT.test(content);
+}
+
+/** The manifests that say a folder is a Python or a TypeScript project. */
+export const MANIFESTS: Readonly<Record<string, Language>> = {
+  "pyproject.toml": "python",
+  "requirements.txt": "python",
+  "package.json": "typescript",
+};
+
+const SOURCE_EXTENSIONS: Readonly<Record<Language, RegExp>> = {
+  python: /\.py$/,
+  typescript: /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/,
+};
+
+const TEST_FILE = /(^test_.*\.py$|_test\.py$|\.(test|spec)\.[cm]?[jt]sx?$|\.d\.ts$)/;
+const TEST_DIR = /(^|\/)(tests?|__tests__|e2e|fixtures|examples?)\//;
+
+/** Whether a path is a source file of the language that can define an agent (not a test). */
+export function isSource(path: string, language: Language): boolean {
+  if (!SOURCE_EXTENSIONS[language].test(path)) return false;
+  return !TEST_FILE.test(basename(path)) && !TEST_DIR.test(path);
+}
+
+/** Lock files: long, and they say nothing the manifest does not. */
+export function isLockFile(path: string): boolean {
+  return /^(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|poetry\.lock|uv\.lock|Pipfile\.lock)$/.test(
+    basename(path),
+  );
+}
+
+export function isDockerfile(path: string): boolean {
+  return /^(Dockerfile|Containerfile)(\.[\w-]+)?$|\.Dockerfile$/i.test(basename(path));
+}
+
+export function isRatelConfig(path: string): boolean {
+  return /^ratel\.ya?ml$/.test(basename(path));
+}

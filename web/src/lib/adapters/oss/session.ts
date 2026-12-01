@@ -48,6 +48,11 @@ export const ossSession: SessionPort = {
   async countMembers() {
     return 1;
   },
+  async memberEmail(organizationId, externalId) {
+    const member =
+      organizationId === LOCAL_ORGANIZATION_ID && externalId === LOCAL_OPERATOR.externalId;
+    return member ? LOCAL_OPERATOR.email : null;
+  },
   async actingAs() {
     return null;
   },

@@ -23,5 +23,7 @@ export const slackConnections = pgTable("slack_connections", {
   // Slack refused the token: someone must connect again.
   lostAt: timestamp("lost_at", { withTimezone: true }),
   connectedBy: text("connected_by").notNull(),
+  /** The scopes Slack granted at the install. Null for a connection made before they were kept. */
+  scopes: text("scopes").array(),
   connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
 });

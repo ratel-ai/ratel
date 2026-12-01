@@ -1,0 +1,181 @@
+import {
+  FRAMEWORKS,
+  type FrameworkId,
+  importedFrameworks,
+  LANGUAGES,
+  type Language,
+} from "./frameworks";
+import {
+  basename,
+  dirname,
+  isDockerfile,
+  isIgnored,
+  isInside,
+  isRatelConfig,
+  isSecretPath,
+  isSource,
+  MANIFESTS,
+} from "./paths";
+
+/**
+ * The static rules of the detection (no I/O): from a repository's tree and the files it read,
+ * the folders that hold an agent. A folder with a manifest (`pyproject.toml`, `requirements.txt`,
+ * `package.json`) is a project; a project whose sources import an agent framework holds one agent.
+ */
+
+/** A file of the tree; `size` is in bytes when the tree gave it. */
+export type TreeFile = { path: string; size?: number };
+
+/** A folder that holds an agent, as the static rules see it. */
+export type Candidate = {
+  /** The project's folder; `""` is the repository's root. */
+  folder: string;
+  language: Language;
+  framework: FrameworkId;
+  /** The source file that defines the agent. */
+  entryPoint: string;
+  manifestPath: string;
+  /** The nearest Dockerfile in the folder or above it. */
+  dockerfilePath: string | null;
+  /** The nearest `ratel.yaml` in the folder or above it. */
+  configPath: string | null;
+};
+
+/** What the static rules read at most: the files, and the size of one file. */
+export const SCAN_LIMITS = { files: 400, fileBytes: 256 * 1024 } as const;
+
+type Project = { folder: string; language: Language; manifestPath: string };
+
+/** Names that usually hold an agent's definition: they win a tie for the entry point. */
+const ENTRY_NAMES = new Set([
+  "main",
+  "__main__",
+  "agent",
+  "agents",
+  "app",
+  "index",
+  "server",
+  "graph",
+  "crew",
+  "run",
+  "bot",
+  "assistant",
+]);
+
+/**
+ * The files the static rules read: every manifest, then the sources of each project, the likely
+ * entry points first, at most {@link SCAN_LIMITS}. A secret file is never in the list.
+ */
+export function filesToScan(files: readonly TreeFile[]): string[] {
+  const projects = projectsOf(files);
+  const manifests = projects.map((project) => project.manifestPath);
+  const sources = files
+    .filter((file) => (file.size ?? 0) <= SCAN_LIMITS.fileBytes && !isSecretPath(file.path))
+    .filter((file) => LANGUAGES.some((language) => ownerOf(file.path, language, projects)))
+    .map((file) => file.path)
+    .sort(byEntryPreference);
+  return [...new Set([...manifests, ...sources])].slice(0, SCAN_LIMITS.files);
+}
+
+/**
+ * The agents of a repository: one per project whose sources import an agent framework. The
+ * framework is the first of {@link FRAMEWORKS} that a source imports; the entry point is the
+ * source that imports it with the most agent-like name, then the shallowest, then by path.
+ * `contents` holds the files {@link filesToScan} named; a missing one counts as empty.
+ */
+export function findCandidates(
+  files: readonly TreeFile[],
+  contents: ReadonlyMap<string, string>,
+): Candidate[] {
+  const projects = projectsOf(files);
+  const candidates: Candidate[] = [];
+  for (const project of projects) {
+    const imports = files
+      .map((file) => file.path)
+      .filter((path) => ownerOf(path, project.language, projects) === project)
+      .flatMap((path) => {
+        const source = contents.get(path);
+        if (source === undefined) return [];
+        const frameworks = importedFrameworks(project.language, source);
+        return frameworks.length > 0 ? [{ path, framework: frameworks[0] }] : [];
+      });
+    if (imports.length === 0) continue;
+    const framework = FRAMEWORKS.find((rule) => imports.some((i) => i.framework === rule.id))
+      ?.id as FrameworkId;
+    const entryPoint = imports
+      .filter((i) => i.framework === framework)
+      .map((i) => i.path)
+      .sort(byEntryPreference)[0];
+    candidates.push({
+      folder: project.folder,
+      language: project.language,
+      framework,
+      entryPoint,
+      manifestPath: project.manifestPath,
+      dockerfilePath: nearest(files, project.folder, isDockerfile),
+      configPath: nearest(files, project.folder, isRatelConfig),
+    });
+  }
+  return candidates;
+}
+
+/** The projects of the tree: one per folder and language, with its manifest. */
+function projectsOf(files: readonly TreeFile[]): Project[] {
+  const byKey = new Map<string, Project>();
+  for (const { path } of files) {
+    const language = MANIFESTS[basename(path)];
+    if (!language || isIgnored(path)) continue;
+    const folder = dirname(path);
+    const key = `${language}:${folder}`;
+    const known = byKey.get(key);
+    // `pyproject.toml` says more than `requirements.txt`.
+    if (!known || basename(path) === "pyproject.toml") {
+      byKey.set(key, { folder, language, manifestPath: path });
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.folder.localeCompare(b.folder));
+}
+
+/** The deepest project of the language that holds a source file, or null. */
+function ownerOf(path: string, language: Language, projects: readonly Project[]): Project | null {
+  if (isIgnored(path) || isSecretPath(path) || !isSource(path, language)) return null;
+  let owner: Project | null = null;
+  for (const project of projects) {
+    if (project.language !== language || !isInside(path, project.folder)) continue;
+    if (!owner || project.folder.length > owner.folder.length) owner = project;
+  }
+  return owner;
+}
+
+/** The file in `folder` or the nearest folder above it that matches, preferring the plain name. */
+function nearest(
+  files: readonly TreeFile[],
+  folder: string,
+  matches: (path: string) => boolean,
+): string | null {
+  for (let level: string | null = folder; level !== null; level = parentOf(level)) {
+    const here = files
+      .map((file) => file.path)
+      .filter((path) => dirname(path) === level && matches(path) && !isIgnored(path))
+      .sort((a, b) => basename(a).length - basename(b).length || a.localeCompare(b));
+    if (here.length > 0) return here[0];
+  }
+  return null;
+}
+
+function parentOf(folder: string): string | null {
+  return folder === "" ? null : dirname(folder);
+}
+
+function byEntryPreference(a: string, b: string): number {
+  return entryRank(a) - entryRank(b) || depth(a) - depth(b) || a.localeCompare(b);
+}
+
+function entryRank(path: string): number {
+  const stem = basename(path).replace(/\.[^.]+$/, "");
+  return ENTRY_NAMES.has(stem) ? 0 : 1;
+}
+
+function depth(path: string): number {
+  return path.split("/").length;
+}

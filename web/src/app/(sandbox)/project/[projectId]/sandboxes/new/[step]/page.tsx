@@ -1,0 +1,145 @@
+import { Page, PageHeader } from "@ratel/design-system/page-header";
+import { notFound, redirect } from "next/navigation";
+import type { ReactNode } from "react";
+import { AgentStep } from "@/components/console/sandboxes/create/AgentStep";
+import { BuildStep } from "@/components/console/sandboxes/create/BuildStep";
+import { RepositoryStep } from "@/components/console/sandboxes/create/RepositoryStep";
+import { SandboxStep } from "@/components/console/sandboxes/create/SandboxStep";
+import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import {
+  parseChoices,
+  parseStep,
+  reachableStep,
+  type WizardChoices,
+  type WizardStep,
+  wizardHref,
+  wizardTrail,
+} from "@/lib/console/sandboxes/create-wizard";
+import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { isDbConfigured } from "@/lib/platform/db/client";
+import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import {
+  installLink,
+  listProjectRepositories,
+  loadSetupStatus,
+  repositoriesEnabledForProject,
+  repositoryLinkDeps,
+  sandboxBuilderAvailable,
+  slackNotifyOptions,
+} from "@/lib/views/repositories";
+import { sandboxesHref } from "@/lib/views/sandboxes/paths";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Create simulated agent · Sandboxes" };
+
+/**
+ * The `Create simulated agent` wizard (`githubRepositories` on): Repository, Agent, Sandbox,
+ * Build. The step is in the path and the choices in the query; a step whose earlier choice is
+ * missing redirects to that step.
+ */
+export default async function CreateSimulatedAgentPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ projectId: string; step: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ projectId, step: segment }, search] = await Promise.all([params, searchParams]);
+  const step = parseStep(segment);
+  if (!step || !(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
+  if (!isDbConfigured()) {
+    return (
+      <DatabaseUnavailable title="Sandboxes">
+        Sandboxes become available once setup finishes.
+      </DatabaseUnavailable>
+    );
+  }
+  const choices = parseChoices(search);
+  const reachable = reachableStep(step, choices);
+  if (reachable !== step) redirect(wizardHref(projectId, reachable, choices));
+
+  const scope = await requireProjectScope(projectId);
+  const id = scope.project.id;
+  const [repositories, status, restricted] = await Promise.all([
+    listProjectRepositories(id, repositoryLinkDeps()),
+    loadSetupStatus(id),
+    isRestrictedBySupportSession(),
+  ]);
+  // Without a GitHub connection the list offers `Connect GitHub first`.
+  if (repositories.installations.length === 0 && repositories.linked.length === 0) {
+    redirect(sandboxesHref(id));
+  }
+  const canWrite = scope.role === "admin" && !restricted;
+  const trail = wizardTrail(id, step, choices);
+  const repository = status.repositories.find((r) => r.repositoryId === choices.repo);
+  const agent = repository?.agents.find((a) => a.id === choices.agent);
+  const back = (to: WizardStep, kept: Partial<WizardChoices>) => redirect(wizardHref(id, to, kept));
+
+  let body: ReactNode;
+  if (step === "repository") {
+    body = (
+      <RepositoryStep
+        projectId={id}
+        trail={trail}
+        selected={choices.repo}
+        manageUrl={installLink({ projectId: id, userId: scope.user.id })}
+        canWrite={canWrite}
+        repositories={[
+          ...repositories.linked.map((r) => ({ ...r, linked: true })),
+          ...repositories.available.map((r) => ({ ...r, linked: false })),
+        ]}
+      />
+    );
+  } else if (step === "agent") {
+    if (!repository) return back("repository", {});
+    body = (
+      <AgentStep
+        projectId={id}
+        trail={trail}
+        choices={choices}
+        agents={repository.agents}
+        canWrite={canWrite}
+      />
+    );
+  } else if (step === "sandbox") {
+    if (!repository || !agent) return back("agent", { repo: choices.repo });
+    body = (
+      <SandboxStep
+        projectId={id}
+        trail={trail}
+        choices={choices}
+        agent={agent}
+        repository={repository}
+        canWrite={canWrite}
+        builderAvailable={sandboxBuilderAvailable()}
+      />
+    );
+  } else {
+    if (!repository || !agent) return back("agent", { repo: choices.repo });
+    body = (
+      <BuildStep
+        projectId={id}
+        trail={trail}
+        choices={choices}
+        agentName={agent.name}
+        sandboxesHref={sandboxesHref(id)}
+        defaultNotify={
+          choices.path === "simulated" &&
+          (await slackNotifyOptions(id, scope.user.externalId)).dm === "available"
+            ? { kind: "dm" }
+            : null
+        }
+        canWrite={canWrite}
+      />
+    );
+  }
+  return (
+    <Page>
+      <PageHeader
+        title="Create simulated agent"
+        crumbs={[{ label: "Sandboxes", href: sandboxesHref(id) }]}
+      />
+      {body}
+    </Page>
+  );
+}

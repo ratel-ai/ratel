@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { sealSecret } from "@/lib/platform/secret-box";
 import { slackCaller } from "./api";
-import { channelAccess, listChannels, postToChannel, type SlackWorkspaceDeps } from "./channels";
+import { SLACK_BOT_SCOPES, SLACK_DM_SCOPES } from "./app";
+import {
+  channelAccess,
+  directMessageTarget,
+  listChannels,
+  postToChannel,
+  postToUser,
+  type SlackWorkspaceDeps,
+} from "./channels";
 import { disconnectSlack } from "./connection-actions";
 import { isChannelError, isLostConnection, slackErrorText } from "./errors";
 import { installNotice } from "./notice";
@@ -19,7 +27,9 @@ const CONNECTION: SealedSlackConnection = {
   teamName: "Acme",
   lost: false,
   sealedToken: sealSecret(TOKEN, `slack_connections:${ORG}`, KEY),
+  scopes: [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES],
 };
+const EMAIL = "ana@acme.example";
 const TARGET = { organizationId: ORG, teamId: "T1", channelId: "C0000001" };
 const INVITE = "This app is not in the channel: invite it with /invite.";
 
@@ -161,6 +171,83 @@ test("access: a public channel is open, a private, shared or archived one may no
     code: "channel_not_found",
     teamId: "T1",
   });
+});
+
+test("a direct message target is the Slack user of the email", async () => {
+  slack.json({ ok: true, user: { id: "U0000042", profile: { email: EMAIL } } });
+  const target = await directMessageTarget(ORG, EMAIL, deps());
+  assert.deepEqual(target, { ok: true, userId: "U0000042" });
+  assert.deepEqual(slack.received, [
+    {
+      path: "/api/users.lookupByEmail",
+      authorization: `Bearer ${TOKEN}`,
+      params: { email: EMAIL },
+    },
+  ]);
+});
+
+test("a direct message target: no_scope for an old connection, not_found outside the workspace, no_connection without one", async () => {
+  const old = { ...deps(), connection: async () => ({ ...CONNECTION, scopes: null }) };
+  assert.deepEqual(await directMessageTarget(ORG, EMAIL, old), { ok: false, reason: "no_scope" });
+  const fewer = {
+    ...deps(),
+    connection: async () => ({ ...CONNECTION, scopes: [...SLACK_BOT_SCOPES] }),
+  };
+  assert.deepEqual(await directMessageTarget(ORG, EMAIL, fewer), {
+    ok: false,
+    reason: "no_scope",
+  });
+  assert.deepEqual(slack.received, []);
+
+  slack.json({ ok: false, error: "users_not_found" });
+  const missing = await directMessageTarget(ORG, "nobody@acme.example", deps());
+  assert.deepEqual(missing, { ok: false, reason: "not_found" });
+  slack.json({ ok: false, error: "missing_scope" });
+  assert.deepEqual(await directMessageTarget(ORG, EMAIL, deps()), {
+    ok: false,
+    reason: "no_scope",
+  });
+  slack.json({ ok: false, error: "token_revoked" });
+  assert.deepEqual(await directMessageTarget(ORG, EMAIL, deps()), {
+    ok: false,
+    reason: "no_connection",
+  });
+  assert.equal(lost, 1);
+  const none = { ...deps(), connection: async () => null };
+  assert.deepEqual(await directMessageTarget(ORG, EMAIL, none), {
+    ok: false,
+    reason: "no_connection",
+  });
+  const gone = { ...deps(), connection: async () => ({ ...CONNECTION, lost: true }) };
+  assert.deepEqual(await directMessageTarget(ORG, EMAIL, gone), {
+    ok: false,
+    reason: "no_connection",
+  });
+  slack.json({ ok: false, error: "ratelimited" });
+  assert.deepEqual(await directMessageTarget(ORG, EMAIL, deps()), {
+    ok: false,
+    reason: "slack_error",
+    code: "ratelimited",
+  });
+});
+
+test("a direct message is posted to the user id with the bot token", async () => {
+  slack.json({ ok: true });
+  const target = { organizationId: ORG, teamId: "T1", userId: "U0000042" };
+  assert.deepEqual(await postToUser(target, { text: "Built" }, deps()), { ok: true });
+  assert.deepEqual(slack.received, [
+    {
+      path: "/api/chat.postMessage",
+      authorization: `Bearer ${TOKEN}`,
+      params: { channel: "U0000042", text: "Built", unfurl_links: "false" },
+    },
+  ]);
+  slack.received = [];
+  assert.deepEqual(await postToUser({ ...target, userId: "C0000001" }, { text: "x" }, deps()), {
+    ok: false,
+    code: "bad_user",
+  });
+  assert.deepEqual(slack.received, []);
 });
 
 test("only an admin disconnects", async () => {

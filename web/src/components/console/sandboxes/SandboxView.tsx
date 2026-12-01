@@ -5,16 +5,29 @@ import { Select } from "@ratel/design-system/select";
 import { TabNav } from "@ratel/design-system/tabs";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { PullRequestChecks } from "@/components/console/repositories/PullRequestChecks";
+import { SandboxBuilds } from "@/components/console/repositories/SandboxBuilds";
+import type { PullRequestCheckView, SimulatedAgentView } from "@/lib/views/repositories";
 import type { SandboxDetailModel } from "@/lib/views/sandboxes/page-model";
 import { type SandboxSection, sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
+import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
 import { SandboxRunOnce } from "./SandboxRunOnce";
 import { SandboxSecrets } from "./SandboxSecrets";
 import { SandboxVersions, VersionConfiguration } from "./SandboxVersions";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
 
 const REFRESH_MS = 3_000;
+
+export type SandboxGitHub = {
+  repositories: ReadonlyArray<{ repositoryId: number; fullName: string }>;
+  checks: readonly PullRequestCheckView[];
+  /** The simulated code agent whose builds make this sandbox, if any. */
+  build: SimulatedAgentView | null;
+  restricted: boolean;
+};
 const SECTIONS: ReadonlyArray<{ section: SandboxSection; label: string }> = [
   { section: "playground", label: "Playground" },
+  { section: "pull-requests", label: "Pull requests" },
   { section: "versions", label: "Versions" },
   { section: "secrets", label: "Secrets" },
   { section: "configuration", label: "Configuration" },
@@ -25,15 +38,24 @@ export function SandboxView({
   model,
   section,
   configurationVersionId = null,
+  preset = null,
   canSaveCases = false,
+  github = null,
   now,
 }: {
   model: SandboxDetailModel;
   section: SandboxSection;
   /** The version that Configuration shows. Null: the newest. */
   configurationVersionId?: string | null;
+  /** The version and the params that the Playground starts with. Null: the newest, its defaults. */
+  preset?: PlaygroundPreset | null;
   /** Whether a run can be saved as an eval case: evals on and a write allowed. */
   canSaveCases?: boolean;
+  /**
+   * With `githubRepositories` on: the pull request checks of this sandbox's versions and, for a
+   * simulated agent, its build. Null hides the `Pull requests` tab.
+   */
+  github?: SandboxGitHub | null;
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
 }) {
@@ -56,11 +78,13 @@ export function SandboxView({
         tabs={
           <TabNav
             label="Sandbox sections"
-            tabs={SECTIONS.map(({ section: tab, label }) => ({
-              href: sandboxHref(model.projectId, model.name, tab),
-              label,
-              exact: tab === "playground",
-            }))}
+            tabs={SECTIONS.filter(({ section: tab }) => github || tab !== "pull-requests").map(
+              ({ section: tab, label }) => ({
+                href: sandboxHref(model.projectId, model.name, tab),
+                label,
+                exact: tab === "playground",
+              }),
+            )}
           />
         }
       />
@@ -71,9 +95,20 @@ export function SandboxView({
             projectId={model.projectId}
             versions={model.versions}
             runs={model.runs}
+            preset={preset}
             canSaveCases={canSaveCases}
             configured={model.configured}
             now={now}
+          />
+        ) : null}
+        {section === "pull-requests" && github ? (
+          <PullRequestChecks repositories={github.repositories} checks={github.checks} />
+        ) : null}
+        {section === "versions" && github?.build ? (
+          <SandboxBuilds
+            projectId={model.projectId}
+            agents={[github.build]}
+            restricted={github.restricted}
           />
         ) : null}
         {section === "versions" ? (

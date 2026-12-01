@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import pino from "pino";
 import { resolveConfig } from "@/config";
+import { memberEmailContract } from "@/lib/contracts/session-member-email-contract";
 import {
   createOpenAiEmbeddingProvider,
   embeddingProviderFromConfig,
@@ -212,3 +213,10 @@ describe("oss embedding provider", () => {
     assert.equal(provider.model, "m");
   });
 });
+
+memberEmailContract("oss", () => ({
+  port: ossSession,
+  organizationId: LOCAL_ORGANIZATION_ID,
+  member: { externalId: LOCAL_OPERATOR.externalId, email: "operator@ratel.invalid" },
+  otherOrganizationId: "00000000-0000-4000-8000-000000000999",
+}));

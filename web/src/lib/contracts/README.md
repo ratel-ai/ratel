@@ -65,6 +65,26 @@ keeps their snapshots. Evals depend on sandboxes, so the composition root
 fixed list. The port supplies the model and says who pays. `eval-judge.contract.ts` is the test every
 adapter passes. The composition port is optional.
 
+`sandbox-builder.ts` is `SandboxBuilderPort`, the builder of a code agent's simulated sandbox, a
+Ratel Cloud feature. `build(request, tools)` gets plain data (the agent's facts, the commit, up to
+20 redacted traces, the limits in USD and minutes, the tool names, Ratel's API address) and what the
+core lends one build: the repository tarball, VMs of the core's sandbox provider (start, write a
+file, run a command, delete) and a push key that the core makes and revokes. It answers a status
+(`succeeded`, `failed`, `over_budget`, `timed_out`), a log, the spend and a note per tool. The
+edition owns its model and its model key. The core keeps the build's states, limits, daily budget,
+replay and Slack message. `sandbox-builder.contract.ts` is the test every adapter passes, with the
+in-memory tools it lends (`fakeBuildTools`), and `sandbox-builder.fake.ts` is the in-memory adapter.
+The composition port is optional: without it simulated sandboxes are off and a simulated build is
+refused with `builder_unavailable`.
+
+`simulator-model.ts` is `SimulatorModelPort`, the model of a simulated tool call with no recorded
+match, a Ratel Cloud feature. `answer({tool, args, schema, description, notes, examples})` gives a
+result and its usage; `maxUsd` is the most an answer can cost. The core keeps the exact recorded
+match, the daily budget and the model-call line. `simulator-model.contract.ts` is the test every
+adapter passes, and `simulator-model.fake.ts` is the in-memory adapter. The composition port is
+optional: without it the simulate route answers an exact recorded match only, and any other call
+with 501 `no_simulator_model`.
+
 `CoreServices` (`composition.ts`) is the other direction: what only the core implements, lent to the
 edition once at startup through the optional `connect`. It holds `toolCorpus`
 (`tool-corpus.ts`), a project's tools with their searchable text resolved, which Cloud's Tool

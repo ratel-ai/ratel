@@ -575,6 +575,83 @@
       "when": 1795898500895,
       "tag": "0081_eval_dataset_row_removal",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796020682380,
+      "tag": "0082_github_repositories",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796024118866,
+      "tag": "0083_github_deliveries",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796025811231,
+      "tag": "0084_github_installations",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796026453018,
+      "tag": "0085_code_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796026830732,
+      "tag": "0086_trace_commits",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796027391360,
+      "tag": "0087_code_agent_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796029078041,
+      "tag": "0088_pull_request_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796032913256,
+      "tag": "0089_simulated_sandboxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796037148191,
+      "tag": "0090_repository_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796038150554,
+      "tag": "0091_github_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796069719823,
+      "tag": "0092_sandbox_build_notify",
+      "breakpoints": true
     }
   ]
 }
