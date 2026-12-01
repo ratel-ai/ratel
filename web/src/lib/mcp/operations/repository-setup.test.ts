@@ -54,6 +54,7 @@ beforeEach(() => {
     configPath: "ratel.yaml",
     ciApiKeyId: null,
     setupWorkflows: [],
+    granted: true,
   };
   agents = [
     {
