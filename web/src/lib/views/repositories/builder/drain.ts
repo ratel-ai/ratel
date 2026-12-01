@@ -12,6 +12,8 @@ import {
 
 /** The builds one drain run reads. */
 const MAX_OPEN = 50;
+/** The builder phase belongs to the job; past its time and this slack, its job is gone. */
+export const BUILDER_PHASE_BACKSTOP_MS = BUILD_LIMITS.builderMs + 10 * 60_000;
 /** A queued build with no job runs again after this time. */
 const REQUEUE_AFTER_MS = 5 * 60_000;
 
@@ -52,8 +54,7 @@ async function advance(
   const elapsed = deps.now().getTime() - since;
   if (build.phase === "image") return image(build, elapsed, deps);
   if (build.phase === "replay") return replay(build, elapsed, deps);
-  // The builder phase belongs to the job; past its time and some slack, its job is gone.
-  if (build.phase === "builder" && elapsed > BUILD_LIMITS.builderMs + 10 * 60_000) {
+  if (build.phase === "builder" && elapsed > BUILDER_PHASE_BACKSTOP_MS) {
     return fail(build, "error", deps);
   }
   return null;

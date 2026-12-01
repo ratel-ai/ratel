@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { SandboxBuildCase, SandboxToolNote } from "@/lib/contracts/sandbox-builder";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { REPOSITORY_SANDBOX_BUILD_JOB } from "@/lib/jobs/kinds";
+import { jobs } from "@/lib/jobs/schema";
 import { generateApiKey } from "@/lib/platform/api-keys";
 import type { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
@@ -206,6 +208,27 @@ export function createDrizzleBuildStore(db: Db): BuildStore {
       return changed.length > 0;
     },
   };
+}
+
+/**
+ * The running `repository_sandbox_build` jobs whose build is still in its builder phase and
+ * started it after `since`: the job reaper spares them (`Registration.liveJobs`).
+ */
+export async function liveBuildJobIds(db: Db, since: Date): Promise<string[]> {
+  const rows = await db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .innerJoin(sandboxBuilds, sql`${sandboxBuilds.id}::text = ${jobs.payload}->>'buildId'`)
+    .where(
+      and(
+        eq(jobs.status, "running"),
+        eq(jobs.kind, REPOSITORY_SANDBOX_BUILD_JOB),
+        eq(sandboxBuilds.state, "building"),
+        eq(sandboxBuilds.phase, "builder"),
+        gte(sql`coalesce(${sandboxBuilds.phaseAt}, ${sandboxBuilds.startedAt})`, since),
+      ),
+    );
+  return rows.map((row) => row.id);
 }
 
 /** The code agent of a build, with its linked agent key. */

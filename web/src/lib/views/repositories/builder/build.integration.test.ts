@@ -56,6 +56,7 @@ import {
 import { runSandboxBuild } from "./build";
 import type { BuildDrainDeps, BuildJobDeps, ReplayRunner } from "./build-ports";
 import { advanceBuilds } from "./drain";
+import { liveBuildJobIds } from "./adapters/drizzle";
 import { requestBuild } from "./service";
 import { listSandboxBuilds, startSandboxBuild } from "./view";
 
@@ -887,4 +888,28 @@ test("Build again without a builder is refused with builder_unavailable and make
 test("Build again with a code agent id that is not a UUID finds no agent, and does not throw", async () => {
   const started = await startSandboxBuild(PROJECT_ID, "not-a-uuid", { available: () => true }, t.db);
   assert.deepEqual(started, { ok: false, reason: "not_simulated" });
+});
+
+test("a running build job is live while its builder phase is within its time, so the reaper spares it", async () => {
+  const insertBuild = async (state: string, phase: string | null, minutesAgo: number) => {
+    const { rows } = await t.client.query(
+      `insert into sandbox_builds (project_id, code_agent_id, commit_sha, trigger, state, phase, started_at, phase_at)
+       values ($1, $2, $3, 'manual', $4, $5, now() - make_interval(mins => $6), now() - make_interval(mins => $6))
+       returning id`,
+      [PROJECT_ID, t.codeAgentId, SHA, state, phase, minutesAgo],
+    );
+    const { rows: jobs } = await t.client.query(
+      `insert into jobs (project_id, kind, status, payload, started_at)
+       values ($1, 'repository_sandbox_build', 'running', $2, now() - make_interval(mins => $3))
+       returning id`,
+      [PROJECT_ID, JSON.stringify({ buildId: rows[0].id }), minutesAgo],
+    );
+    return jobs[0].id as string;
+  };
+  const live = await insertBuild("building", "builder", 20);
+  await insertBuild("building", "builder", 40);
+  await insertBuild("failed", null, 20);
+
+  const since = new Date(Date.now() - 35 * 60_000);
+  assert.deepEqual(await liveBuildJobIds(t.db, since), [live]);
 });
