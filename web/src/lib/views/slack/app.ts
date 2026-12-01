@@ -10,8 +10,6 @@ export const SLACK_BOT_SCOPES = [
   "chat:write.public",
   "channels:read",
   "groups:read",
-  // The DMs to the bot, which the User Agent answers (D17).
-  "im:history",
 ] as const;
 
 /**
@@ -22,13 +20,29 @@ export const SLACK_BOT_SCOPES = [
  */
 export const SLACK_DM_SCOPES = ["users:read", "users:read.email"] as const;
 
+/** With the agents on: also the DMs to the bot, which the User Agent answers (D17). */
+export const SLACK_AGENT_BOT_SCOPES = [...SLACK_BOT_SCOPES, "im:history"] as const;
+
+/** The bot scopes an install needs: the alerts' alone while the agents are off. */
+export function slackBotScopes(agents: boolean): readonly string[] {
+  return agents ? SLACK_AGENT_BOT_SCOPES : SLACK_BOT_SCOPES;
+}
+
 /**
- * What the consent and the manifest ask for: the required scopes, then the optional DM ones only
- * when direct messages are on (`githubRepositories` for the organization). An organization that
- * connects Slack only for alerts gives no access to its workspace's emails.
+ * What the consent and the manifest ask for: the required scopes (`slackBotScopes`), then the
+ * optional DM ones only when direct messages are on (`githubRepositories` for the organization).
+ * An organization that connects Slack only for alerts gives no access to its workspace's emails.
  */
-export function requestedScopes(directMessages: boolean): readonly string[] {
-  return directMessages ? [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES] : [...SLACK_BOT_SCOPES];
+export function requestedScopes({
+  agents,
+  directMessages,
+}: {
+  agents: boolean;
+  directMessages: boolean;
+}): readonly string[] {
+  return directMessages
+    ? [...slackBotScopes(agents), ...SLACK_DM_SCOPES]
+    : [...slackBotScopes(agents)];
 }
 
 /** Sign in with Slack: a person proves which Slack user they are, to link them to Ratel. */
@@ -98,41 +112,52 @@ export function slackLinkStartUrl(organizationId: string, origin: string = deplo
   return `${origin}${LINK_START_PATH}?${new URLSearchParams({ organizationId })}`;
 }
 
-/** Slack's create-app page, with everything filled in. */
+/**
+ * Slack's create-app page, with everything filled in. With the agents off it is the alert app:
+ * the four bot scopes and the install callback. With them on, also the bot's DM, Sign in with
+ * Slack, the card buttons and the DM events. With direct messages on, also the optional DM scopes.
+ */
 export function slackManifestUrl(
   appName: string,
   {
+    agents,
     directMessages = false,
     origin = deploymentOrigin(),
-  }: { directMessages?: boolean; origin?: string } = {},
+  }: { agents: boolean; directMessages?: boolean; origin?: string },
 ): string {
   const name = appName.slice(0, MAX_APP_NAME);
-  const manifest = {
-    display_information: { name },
-    features: {
-      bot_user: { display_name: name, always_online: false },
-      // People write to their own agent in the bot's DM.
-      app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false },
-    },
-    oauth_config: {
-      redirect_urls: [slackRedirectUrl(origin), slackLinkRedirectUrl(origin)],
-      // Slack's optional scopes: an installer can decline the DM scopes and still install.
-      scopes: directMessages
-        ? {
-            bot: requestedScopes(true),
-            bot_optional: [...SLACK_DM_SCOPES],
-            user: SLACK_USER_SCOPES,
-          }
-        : { bot: requestedScopes(false), user: SLACK_USER_SCOPES },
-    },
-    settings: {
-      interactivity: { is_enabled: true, request_url: slackInteractionsUrl(origin) },
-      event_subscriptions: { request_url: slackEventsUrl(origin), bot_events: ["message.im"] },
-      org_deploy_enabled: false,
-      socket_mode_enabled: false,
-      token_rotation_enabled: false,
-    },
+  const bot = requestedScopes({ agents, directMessages });
+  // Slack's optional scopes: an installer can decline the DM scopes and still install.
+  const botScopes = directMessages ? { bot, bot_optional: [...SLACK_DM_SCOPES] } : { bot };
+  const settings = {
+    org_deploy_enabled: false,
+    socket_mode_enabled: false,
+    token_rotation_enabled: false,
   };
+  const manifest = agents
+    ? {
+        display_information: { name },
+        features: {
+          bot_user: { display_name: name, always_online: false },
+          // People write to their own agent in the bot's DM.
+          app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false },
+        },
+        oauth_config: {
+          redirect_urls: [slackRedirectUrl(origin), slackLinkRedirectUrl(origin)],
+          scopes: { ...botScopes, user: SLACK_USER_SCOPES },
+        },
+        settings: {
+          interactivity: { is_enabled: true, request_url: slackInteractionsUrl(origin) },
+          event_subscriptions: { request_url: slackEventsUrl(origin), bot_events: ["message.im"] },
+          ...settings,
+        },
+      }
+    : {
+        display_information: { name },
+        features: { bot_user: { display_name: name, always_online: false } },
+        oauth_config: { redirect_urls: [slackRedirectUrl(origin)], scopes: botScopes },
+        settings,
+      };
   const query = new URLSearchParams({ new_app: "1", manifest_json: JSON.stringify(manifest) });
   // Slack reads the manifest with `+` kept as a plus.
   return `${CREATE_APP_URL}?${query.toString().replaceAll("+", "%20")}`;
@@ -145,12 +170,12 @@ export function slackAuthorizeUrl(
   {
     slackUrl,
     redirectUrl,
-    directMessages = false,
-  }: { slackUrl: string; redirectUrl: string; directMessages?: boolean },
+    scopes,
+  }: { slackUrl: string; redirectUrl: string; scopes: readonly string[] },
 ): string {
   const query = new URLSearchParams({
     client_id: clientId,
-    scope: requestedScopes(directMessages).join(","),
+    scope: scopes.join(","),
     redirect_uri: redirectUrl,
     state,
   });

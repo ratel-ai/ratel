@@ -37,6 +37,7 @@ let audit: AuditStore;
 let enabled: boolean;
 let linked: Map<string, { userId: string; userName: string }>;
 let roles: Map<string, string>;
+let held: boolean;
 let applied: string[];
 let replies: { url: string; text: string }[];
 let modals: { triggerId: string; view: Record<string, unknown> }[];
@@ -59,6 +60,7 @@ beforeEach(async () => {
   enabled = true;
   linked = new Map([["U-ADA", { userId: "ext-ada", userName: "Ada" }]]);
   roles = new Map([["ext-ada", "admin"]]);
+  held = false;
   applied = [];
   replies = [];
   modals = [];
@@ -98,14 +100,32 @@ test("Accept from Slack checks the approver's rights: a member without the admin
   assert.equal((await audit.listForCard(card)).length, 0);
 });
 
-test("Accept from Slack is refused for a linked user who is no longer a member", async () => {
+test("a linked Slack user who is no longer a member of the organization gets nothing from any button", async () => {
   roles.delete("ext-ada");
   const card = await proposal();
+  for (const action of [CARD_ACTION_IDS.accept, CARD_ACTION_IDS.skip, CARD_ACTION_IDS.reject]) {
+    assert.deepEqual(await press(buttonBody(action, card, "U-ADA")), { status: 200 });
+  }
+  await Promise.all(pending);
+  assert.deepEqual(applied, []);
+  assert.deepEqual(modals, [], "the reject form does not open");
+  assert.equal((await cards.getCard(PROJECT, card))?.status, "open");
+  assert.equal((await cards.userStates("ext-ada", [card])).size, 0, "nothing was skipped");
+  assert.equal(replies.length, 3);
+  for (const reply of replies) assert.match(reply.text, /not a member of this organization/);
+  assert.equal((await audit.listForCard(card)).length, 0);
+});
+
+test("a button press while the workspace is on hold does nothing, as the console", async () => {
+  held = true;
+  const card = await proposal();
   await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA"));
+  await press(buttonBody(CARD_ACTION_IDS.skip, card, "U-ADA"));
   await Promise.all(pending);
   assert.deepEqual(applied, []);
   assert.equal((await cards.getCard(PROJECT, card))?.status, "open");
-  assert.match(replies[0]?.text ?? "", /^You cannot accept this card: you are not a member/);
+  assert.equal((await cards.userStates("ext-ada", [card])).size, 0);
+  for (const reply of replies) assert.match(reply.text, /not open yet/);
 });
 
 test("an unlinked Slack user gets the connect prompt, and nothing runs", async () => {
@@ -204,6 +224,7 @@ test("skip and defer are the person's own and answer them alone; a second accept
   );
 
   linked.set("U-GRACE", { userId: "ext-grace", userName: "Grace" });
+  roles.set("ext-grace", "member");
   replies = [];
   pending = [];
   await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA"));
@@ -309,10 +330,9 @@ function deps(organizations: string[] = [ORG]): InteractionDeps {
         origin: "https://ratel.test",
       }),
     getCard: (projectId, cardId) => cards.getCard(projectId, cardId),
-    approver: async ({ actor }) => {
-      const role = roles.get(actor);
-      return role ? { kind: "member", role } : null;
-    },
+    memberRole: async (organizationId, userId) =>
+      organizationId === ORG ? (roles.get(userId) ?? null) : null,
+    onHold: async () => held,
     act: (input, access, approver) =>
       actOnAgentCard(input, {
         ...access,
