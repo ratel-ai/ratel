@@ -1,0 +1,385 @@
+import { createAppAuth } from "@octokit/auth-app";
+import { Octokit } from "@octokit/rest";
+import { withFeatureSpan } from "@/lib/contracts/feature-spans";
+import {
+  assertRatelBranch,
+  type ChangedFile,
+  commentMarker,
+  type GitHubApp,
+  GitHubAppError,
+  InstallationToken,
+  type RepositoryRef,
+  splitFullName,
+  type TreeEntry,
+  type TreeEntryType,
+} from "./port";
+import { sealSecret } from "./seal";
+
+export type OctokitGitHubAppOptions = {
+  appId: string;
+  /** PEM. Escaped `\n` are read as new lines. */
+  privateKey: string;
+  /** The App's OAuth client, for `userInstallation`. Without it that call refuses. */
+  clientId?: string;
+  clientSecret?: string;
+  /** GitHub Enterprise: `https://<host>/api/v3`. */
+  baseUrl?: string;
+  /** For tests: the fetch every request goes through. */
+  fetch?: typeof fetch;
+  now?: () => Date;
+};
+
+/** A cached token is used until this long before it expires. */
+export const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
+
+/** Octokit's own logging is off: its debug lines can carry request details. */
+const SILENT = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+
+/** `@octokit/auth-app` caches tokens too. This adapter keeps its own cache, so that one is off. */
+const NO_CACHE = {
+  get: async (_key: string) => undefined as unknown as string,
+  set: async (_key: string, _value: string) => {},
+};
+
+/**
+ * The {@link GitHubApp} that talks to GitHub as the Ratel GitHub App. It signs a JWT with the
+ * private key, trades it for an installation token, and keeps each token in memory until 5
+ * minutes before it expires. Each call to GitHub runs in the feature span
+ * `feature.repositories.github.<operation>`. A failure becomes a {@link GitHubAppError}, which
+ * holds no request, so no token and no key reach a log.
+ */
+export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHubApp {
+  const now = options.now ?? (() => new Date());
+  const clientOptions = {
+    baseUrl: options.baseUrl,
+    request: options.fetch ? { fetch: options.fetch } : undefined,
+    log: SILENT,
+  };
+  const appAuth = createAppAuth({
+    appId: options.appId,
+    privateKey: options.privateKey,
+    ...(options.clientId && options.clientSecret
+      ? { clientId: options.clientId, clientSecret: options.clientSecret }
+      : {}),
+    request: new Octokit(clientOptions).request,
+    cache: NO_CACHE,
+    log: SILENT,
+  });
+  const tokens = new Map<number, InstallationToken>();
+
+  async function installationToken(installationId: number): Promise<InstallationToken> {
+    const cached = tokens.get(installationId);
+    if (cached?.freshAt(now(), TOKEN_REFRESH_MARGIN_MS)) return cached;
+    const token = await call("installation_token", installationId, async () => {
+      const auth = await appAuth({ type: "installation", installationId });
+      return new InstallationToken(auth.token, new Date(auth.expiresAt));
+    });
+    tokens.set(installationId, token);
+    return token;
+  }
+
+  async function client(installationId: number): Promise<Octokit> {
+    const token = await installationToken(installationId);
+    return new Octokit({ ...clientOptions, auth: token.reveal() });
+  }
+
+  /** Runs one GitHub call as `repository`'s installation, in its span. */
+  function onRepository<T>(
+    operation: string,
+    repository: RepositoryRef,
+    work: (octokit: Octokit, owner: string, repo: string) => Promise<T>,
+  ): Promise<T> {
+    const { owner, repo } = splitFullName(repository.fullName);
+    return call(operation, repository.installationId, async () =>
+      work(await client(repository.installationId), owner, repo),
+    );
+  }
+
+  return {
+    installationToken,
+
+    userInstallation: (code, installationId) =>
+      call("user_installation", installationId, async () => {
+        if (!options.clientId || !options.clientSecret) {
+          throw new GitHubAppError("user_installation", null);
+        }
+        // The person's token lives only for this call: it is never stored.
+        const user = await appAuth({ type: "oauth-user", code });
+        const octokit = new Octokit({ ...clientOptions, auth: user.token });
+        const installations = await octokit.paginate(
+          octokit.rest.apps.listInstallationsForAuthenticatedUser,
+          { per_page: 100 },
+        );
+        const installation = installations.find((candidate) => candidate.id === installationId);
+        if (!installation) return null;
+        const repositories = await octokit.paginate(
+          octokit.rest.apps.listInstallationReposForAuthenticatedUser,
+          { installation_id: installationId, per_page: 100 },
+        );
+        // GitHub also lists the repositories the person can only read: the App writes to a
+        // repository of the grant (its secret, the setup branch), so only push or admin counts.
+        const writable = repositories.filter(
+          (repository) => repository.permissions?.push || repository.permissions?.admin,
+        );
+        return {
+          id: installation.id,
+          account: accountLogin(installation.account),
+          repositoryIds: writable.map((repository) => repository.id),
+        };
+      }),
+
+    listInstallationRepositories: (installationId) =>
+      call("list_installation_repositories", installationId, async () => {
+        const octokit = await client(installationId);
+        const repositories = await octokit.paginate(
+          octokit.rest.apps.listReposAccessibleToInstallation,
+          { per_page: 100 },
+        );
+        return repositories.map((repository) => ({
+          id: repository.id,
+          fullName: repository.full_name,
+          defaultBranch: repository.default_branch,
+          private: repository.private,
+        }));
+      }),
+
+    branchHead: (repository, branch) =>
+      onRepository("branch_head", repository, async (octokit, owner, repo) => {
+        const { data } = await octokit.rest.repos.getBranch({ owner, repo, branch });
+        return data.commit.sha;
+      }),
+
+    readTree: (repository, sha) =>
+      onRepository("read_tree", repository, async (octokit, owner, repo) => {
+        const { data } = await octokit.rest.git.getTree({
+          owner,
+          repo,
+          tree_sha: sha,
+          recursive: "true",
+        });
+        const entries: TreeEntry[] = data.tree.flatMap((entry) =>
+          entry.path ? [toTreeEntry(entry.path, entry.type, entry.mode, entry.size)] : [],
+        );
+        return { sha, entries, truncated: data.truncated };
+      }),
+
+    readFile: (repository, sha, path) =>
+      onRepository("read_file", repository, async (octokit, owner, repo) => {
+        try {
+          const { data } = await octokit.rest.repos.getContent({
+            owner,
+            repo,
+            path,
+            ref: sha,
+            mediaType: { format: "raw" },
+          });
+          // Octokit reads a raw body as text or as bytes by its content type. A folder answers
+          // with its listing, an object: it is not a file.
+          const raw: unknown = data;
+          if (typeof raw === "string") return raw;
+          if (raw instanceof ArrayBuffer) return new TextDecoder().decode(raw);
+          return null;
+        } catch (error) {
+          if (statusOf(error) === 404) return null;
+          throw error;
+        }
+      }),
+
+    downloadTarball: (repository, sha) =>
+      onRepository("download_tarball", repository, async (octokit, owner, repo) => {
+        const { data } = await octokit.rest.repos.downloadTarballArchive({ owner, repo, ref: sha });
+        return new Uint8Array(data as ArrayBuffer);
+      }),
+
+    compareCommits: (repository, base, head) =>
+      onRepository("compare_commits", repository, async (octokit, owner, repo) => {
+        const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+          owner,
+          repo,
+          basehead: `${base}...${head}`,
+        });
+        const files: ChangedFile[] = (data.files ?? []).map((file) => ({
+          path: file.filename,
+          status: file.status,
+          ...(file.previous_filename ? { previousPath: file.previous_filename } : {}),
+          ...(file.patch ? { patch: file.patch } : {}),
+        }));
+        return { base, head, files };
+      }),
+
+    upsertIssueComment: (repository, issueNumber, marker, body) =>
+      onRepository("upsert_issue_comment", repository, async (octokit, owner, repo) => {
+        const tag = commentMarker(marker);
+        const tagged = `${tag}\n${body}`;
+        const comments = await octokit.paginate(octokit.rest.issues.listComments, {
+          owner,
+          repo,
+          issue_number: issueNumber,
+          per_page: 100,
+        });
+        // Only a comment the App wrote: anyone can paste the marker into their own.
+        const existing = comments.find(
+          (comment) =>
+            comment.performed_via_github_app?.id === Number(options.appId) &&
+            comment.body?.includes(tag),
+        );
+        const { data } = existing
+          ? await octokit.rest.issues.updateComment({
+              owner,
+              repo,
+              comment_id: existing.id,
+              body: tagged,
+            })
+          : await octokit.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: issueNumber,
+              body: tagged,
+            });
+        return { id: data.id, url: data.html_url };
+      }),
+
+    putRepositorySecret: (repository, name, value) =>
+      onRepository("put_repository_secret", repository, async (octokit, owner, repo) => {
+        const { data: key } = await octokit.rest.actions.getRepoPublicKey({ owner, repo });
+        await octokit.rest.actions.createOrUpdateRepoSecret({
+          owner,
+          repo,
+          secret_name: name,
+          encrypted_value: await sealSecret(value, key.key),
+          key_id: key.key_id,
+        });
+      }),
+
+    createPullRequest: (repository, input) =>
+      onRepository("create_pull_request", repository, async (octokit, owner, repo) => {
+        const { data } = await octokit.rest.pulls.create({ owner, repo, ...input });
+        return { number: data.number, url: data.html_url };
+      }),
+
+    findOpenPullRequest: (repository, branch) =>
+      onRepository("find_open_pull_request", repository, async (octokit, owner, repo) => {
+        const { data } = await octokit.rest.pulls.list({
+          owner,
+          repo,
+          state: "open",
+          head: `${owner}:${branch}`,
+          per_page: 1,
+        });
+        const [found] = data;
+        return found ? { number: found.number, url: found.html_url } : null;
+      }),
+
+    writeBranch: async (repository, input) => {
+      assertRatelBranch(input.branch);
+      return onRepository("write_branch", repository, async (octokit, owner, repo) => {
+        const { data: base } = await octokit.rest.git.getCommit({
+          owner,
+          repo,
+          commit_sha: input.baseSha,
+        });
+        const { data: tree } = await octokit.rest.git.createTree({
+          owner,
+          repo,
+          base_tree: base.tree.sha,
+          tree: Object.entries(input.files).map(([path, content]) =>
+            content === null
+              ? { path, mode: "100644" as const, type: "blob" as const, sha: null }
+              : { path, mode: "100644" as const, type: "blob" as const, content },
+          ),
+        });
+        const { data: commit } = await octokit.rest.git.createCommit({
+          owner,
+          repo,
+          message: input.message,
+          tree: tree.sha,
+          parents: [input.baseSha],
+        });
+        try {
+          await octokit.rest.git.updateRef({
+            owner,
+            repo,
+            ref: `heads/${input.branch}`,
+            sha: commit.sha,
+            force: input.force,
+          });
+        } catch (error) {
+          // No such branch yet: GitHub answers 422 to an update of a missing ref, and also to an
+          // update that is not a fast-forward. Only a missing ref is created.
+          if (![404, 422].includes(statusOf(error) ?? 0)) throw error;
+          const exists = await octokit.rest.git
+            .getRef({ owner, repo, ref: `heads/${input.branch}` })
+            .then(
+              () => true,
+              (lookup: unknown) => {
+                if (statusOf(lookup) === 404) return false;
+                throw lookup;
+              },
+            );
+          if (exists) throw error;
+          await octokit.rest.git.createRef({
+            owner,
+            repo,
+            ref: `refs/heads/${input.branch}`,
+            sha: commit.sha,
+          });
+        }
+        return { sha: commit.sha };
+      });
+    },
+  };
+}
+
+/**
+ * Runs `work` in the span `feature.repositories.github.<operation>`. Any failure is replaced by a
+ * {@link GitHubAppError} with GitHub's status only: Octokit's errors hold the request.
+ */
+async function call<T>(
+  operation: string,
+  installationId: number,
+  work: () => Promise<T>,
+): Promise<T> {
+  return withFeatureSpan(
+    "repositories",
+    `github.${operation}`,
+    async () => {
+      try {
+        return await work();
+      } catch (error) {
+        throw error instanceof GitHubAppError
+          ? error
+          : new GitHubAppError(operation, statusOf(error));
+      }
+    },
+    { attributes: { "github.installation_id": installationId } },
+  );
+}
+
+function toTreeEntry(
+  path: string,
+  type: string | undefined,
+  mode: string | undefined,
+  size: number | undefined,
+): TreeEntry {
+  const kind: TreeEntryType =
+    type === "tree"
+      ? "dir"
+      : type === "commit"
+        ? "submodule"
+        : mode === "120000"
+          ? "symlink"
+          : "file";
+  return kind === "file" && size !== undefined ? { path, type: kind, size } : { path, type: kind };
+}
+
+/** The login of a user account, or the slug of an enterprise one. */
+function accountLogin(account: unknown): string {
+  const named = account as { login?: unknown; slug?: unknown } | null;
+  if (typeof named?.login === "string") return named.login;
+  return typeof named?.slug === "string" ? named.slug : "";
+}
+
+function statusOf(error: unknown): number | null {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status : null;
+}

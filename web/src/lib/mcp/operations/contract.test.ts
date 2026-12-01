@@ -13,7 +13,7 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({ evals: true });
+const operations = assembleOperations({ evals: true, repositories: true });
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -63,7 +63,7 @@ test("every params schema converts to JSON Schema for discovery", () => {
 });
 
 /** A feature domain keeps its reads and writes together; each write still declares `mutates`. */
-const FEATURE_DOMAINS = new Set(["sandboxes", "evals"]);
+const FEATURE_DOMAINS = new Set(["sandboxes", "evals", "repositories"]);
 
 test("write operations are exactly those declaring mutates", () => {
   const mutating = operations
@@ -235,10 +235,26 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // budget and it stores the ask, so it mutates.
   ["draft_widgets", true],
   ["suggest_prompts", false],
+  // Linked GitHub repositories, behind `githubRepositories`. Linking and unlinking change links.
+  ["repository_list", false],
+  ["repository_link", true],
+  ["repository_unlink", true],
+  ["repository_setup_status", false],
+  ["repository_set_sandbox_path", true],
+  ["repository_provision_ci_key", true],
+  ["repository_open_setup_pr", true],
+  ["code_agent_list", false],
+  ["pull_request_check_list", false],
+  ["github_event_list", false],
+  ["code_agent_update", true],
+  ["code_agent_redetect", true],
   // Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. sandbox_run starts a VM run.
   ["sandbox_list", false],
   ["sandbox_get_version", false],
   ["sandbox_run", true],
+  ["sandbox_build_list", false],
+  ["sandbox_build_start", true],
+  ["sandbox_build_set_notify", true],
   ["sandbox_get_run", false],
   // Evals on Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. Evals own their
   // scorers and a dataset (decision `eval-definitions`).

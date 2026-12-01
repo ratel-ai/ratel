@@ -46,7 +46,7 @@ editable field; items the edition lacks are not rendered; moved pages redirect.
 | Evals (`evals`) | How are my evals doing? | A chart of the score of each eval over its runs, then the evals; one eval has its runs |
 | Datasets (`evals`) | What inputs do my evals run? | The datasets; one dataset has its rows, or its query |
 | Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
-| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone |
+| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone; with `githubRepositories`, a `SideNav` of the sections and one panel |
 
 Monitor has these items, in this order: Overview, Dashboards, Explore, Agent health, Traces,
 Alerts. `/dashboards` is its own item, not Overview's. Scorers has no item and no list
@@ -187,6 +187,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 | `Button`, `IconButton` | Actions; one primary per view |
 | `Input`, `Textarea`, `Select`, `Autocomplete`, `Checkbox`, `Switch`, `Field` | Forms |
 | `Tabs`, `TabNav` | Sections of one page, each a URL |
+| `SideNav` | Many sections of one area as a vertical list, each a URL (Settings) |
 | `SegmentedControl` | Switching views of the same data |
 | `Badge`, `StatusDot` | Short metadata and status with a word |
 | `Kbd` | Shortcut hints |

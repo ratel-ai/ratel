@@ -66,6 +66,12 @@ export type SessionPort = {
   getOrganization(id: string): Promise<Organization | null>;
   /** For the `maxMembers` quota. */
   countMembers(organizationId: string): Promise<number>;
+  /**
+   * The email of a member of an organization, by their `externalId`, for a send with no session
+   * (the Slack DM at the end of a sandbox build). Null when they are no member or have no email.
+   * Absent, no email is known and such a DM is not sent (`no_email`).
+   */
+  memberEmail?(organizationId: string, externalId: string): Promise<string | null>;
   actingAs(): Promise<ActingAs>;
   /**
    * Whether the request carries a support-session marker at all, valid or not. Upstream refuses

@@ -28,6 +28,22 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_analysis_freshness: null,
   list_api_keys: null,
   get_sdk_setup: null,
+  // Linked GitHub repositories (`githubRepositories`): setup, outside the loop.
+  repository_list: null,
+  repository_link: null,
+  repository_unlink: null,
+  repository_setup_status: null,
+  repository_set_sandbox_path: null,
+  repository_provision_ci_key: null,
+  repository_open_setup_pr: null,
+  sandbox_build_list: null,
+  sandbox_build_start: null,
+  sandbox_build_set_notify: null,
+  code_agent_list: null,
+  pull_request_check_list: null,
+  github_event_list: null,
+  code_agent_update: null,
+  code_agent_redetect: null,
 
   // Monitor: what the agent did, and whether data is arriving.
   list_tasks: "monitor",

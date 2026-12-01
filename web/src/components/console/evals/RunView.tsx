@@ -9,8 +9,10 @@ import Link from "next/link";
 import { Fragment } from "react";
 import type { Trial } from "@/lib/views/evals/domain/experiment";
 import { evalHref, evalsHref } from "@/lib/views/evals/paths";
+import type { RunComparisonModel } from "@/lib/views/evals/run-comparison";
 import type { RunGridRow, RunPageModel, RunVariantCell } from "@/lib/views/evals/run-page";
 import { percent } from "@/lib/views/evals/score-chart";
+import { RunComparison } from "./RunComparison";
 
 const RESULT: Record<
   NonNullable<Trial["result"]>,
@@ -25,9 +27,22 @@ const RESULT: Record<
  * One run of an eval: a row for each frozen row of its dataset, with the input and the expected
  * output, then for each variant the output, a column for each scorer and its trials. A matrix run
  * shows its variants side by side, the param values in the header. A trial opens next to the
- * baseline trial, with its trace and session replay.
+ * baseline trial, with its trace and session replay. With `?against=<run>`, a section above the
+ * grid compares the run with that run.
  */
-export function RunView({ model, evalName }: { model: RunPageModel; evalName: string }) {
+export function RunView({
+  model,
+  evalName,
+  comparison = null,
+  playgroundHref = null,
+}: {
+  model: RunPageModel;
+  evalName: string;
+  /** This run against the run of `?against=`. Null: no comparison asked or none possible. */
+  comparison?: RunComparisonModel | null;
+  /** The playground at the version and the params of this run. Null: no button. */
+  playgroundHref?: string | null;
+}) {
   const matrix = model.variants.length > 1;
   const title = model.name ?? `Run of ${model.at.slice(0, 16).replace("T", " ")}`;
   return (
@@ -63,6 +78,9 @@ export function RunView({ model, evalName }: { model: RunPageModel; evalName: st
           <Callout tone="info">
             The project does not let Ratel read captured text: a row from a trace shows no input.
           </Callout>
+        ) : null}
+        {comparison ? (
+          <RunComparison comparison={comparison} playgroundHref={playgroundHref} />
         ) : null}
         {model.rows.length === 0 ? (
           <EmptyState

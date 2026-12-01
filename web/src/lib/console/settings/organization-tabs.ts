@@ -1,5 +1,8 @@
-import type { TabLink } from "@ratel/design-system/tabs";
-import { organizationSettingsRoot, organizationSettingsTabs } from "@/lib/console/settings/tabs";
+import {
+  organizationSettingsRoot,
+  organizationSettingsTabs,
+  type SettingsSection,
+} from "@/lib/console/settings/tabs";
 import type { OrgRole } from "@/lib/contracts/session";
 
 /**
@@ -10,10 +13,16 @@ import type { OrgRole } from "@/lib/contracts/session";
 export function organizationSettingsTabsFor(
   slug: string,
   reader: { role: OrgRole; hasDangerPage: boolean; slackApp: boolean },
-): TabLink[] {
+): SettingsSection[] {
   const [general, ...rest] = organizationSettingsTabs(slug, {
     danger: reader.hasDangerPage && reader.role === "admin",
   });
   if (!reader.slackApp) return [general, ...rest];
-  return [general, { href: `${organizationSettingsRoot(slug)}/slack`, label: "Slack" }, ...rest];
+  const slack: SettingsSection = {
+    href: `${organizationSettingsRoot(slug)}/slack`,
+    label: "Slack",
+    icon: "slack",
+    description: "The Slack app that sends your organization's alerts.",
+  };
+  return [general, slack, ...rest];
 }

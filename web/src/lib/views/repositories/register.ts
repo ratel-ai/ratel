@@ -1,0 +1,140 @@
+import type { Registration } from "@/lib/contracts/registry";
+import {
+  REPOSITORY_BEFORE_AFTER_JOB,
+  REPOSITORY_DETECT_JOB,
+  REPOSITORY_SANDBOX_BUILD_JOB,
+} from "@/lib/jobs/kinds";
+import { drainProjectJobs } from "@/lib/jobs/store";
+import { getDb } from "@/lib/platform/db/client";
+import { runBeforeAfter } from "./before-after/check";
+import { advanceChecks } from "./before-after/drain";
+import { beforeAfterDeps, checkDrainDeps } from "./before-after/wiring";
+import { liveBuildJobIds } from "./builder/adapters/drizzle";
+import { type BuildJobPayload, runSandboxBuild } from "./builder/build";
+import { advanceBuilds, BUILDER_PHASE_BACKSTOP_MS } from "./builder/drain";
+import { notifyEndedBuilds } from "./builder/notify";
+import { buildDrainDeps, buildJobDeps, buildNotifyDeps } from "./builder/wiring";
+import { claudeFactsModel } from "./code-agents/adapters/claude-facts-model";
+import { createDrizzleCodeAgentStore } from "./code-agents/adapters/drizzle-store";
+import { runDetectJob } from "./code-agents/job";
+import { sweepGithubEvents } from "./events/store";
+import { repositoriesEnabledForProject } from "./gate";
+import { configuredGitHubApp } from "./github/app";
+import { linkCodeAgents, linkUnlinkedAgents, oncePer } from "./links/link-agents";
+import { codeAgentLinkStore, traceCommitStore } from "./links/store";
+import { recordTraceCommits } from "./links/trace-commits";
+import { recordToolCalls } from "./simulators/record";
+import { recordDeps } from "./simulators/wiring";
+import { listRepositoryLinks } from "./store";
+
+/** The linking of code agents with no link runs at most once an hour per process. */
+const linkingDue = oncePer(60 * 60_000);
+/** The recording of tool calls for the simulated tools runs at most every 10 minutes per process. */
+const recordingDue = oncePer(10 * 60_000);
+/** The sweep of GitHub events older than 90 days runs at most once an hour per process. */
+const sweepDue = oncePer(60 * 60_000);
+
+/** Links a project's code agents to their agent keys, on the database. */
+function linkAgents(projectId: string) {
+  return linkCodeAgents(projectId, { ...codeAgentLinkStore(getDb()), now: () => new Date() });
+}
+
+/**
+ * What linked repositories contribute to the background machinery: `repository_detect`, the
+ * detection of a repository's code agents at a commit (queued on link and on a push to the
+ * default branch, then links its agents to their agent keys), the hourly drain step that links the
+ * code agents still without a link, the drain step that records the commit of each new trace,
+ * `repository_before_after`, the eval runs before and after a pull request's head commit, and the
+ * drain step `pull_request_checks` that times out, queues again and closes those checks, and the
+ * drain step `tool_recordings` that records the tool calls of linked agent keys for the simulators,
+ * and `repository_sandbox_build` (on its own lane) with the drain step `simulated_sandbox_builds`: the build
+ * of a code agent's simulated sandbox, and the hourly drain step `github_events_sweep` that deletes the
+ * GitHub events older than 90 days.
+ */
+export const repositoriesRegistration: Registration = {
+  jobs: {
+    [REPOSITORY_DETECT_JOB]: (job) =>
+      runDetectJob(job.projectId, job.payload, {
+        app: configuredGitHubApp(),
+        enabled: (projectId) => repositoriesEnabledForProject(projectId),
+        link: async (projectId, repositoryId) =>
+          (await listRepositoryLinks(projectId)).find((l) => l.repositoryId === repositoryId) ??
+          null,
+        linkAgents,
+        model: claudeFactsModel(),
+        store: createDrizzleCodeAgentStore(getDb()),
+        now: () => new Date(),
+      }),
+    [REPOSITORY_BEFORE_AFTER_JOB]: (job) =>
+      runBeforeAfter(job.projectId, job.payload, beforeAfterDeps()),
+    [REPOSITORY_SANDBOX_BUILD_JOB]: (job) =>
+      runSandboxBuild(job.projectId, job.payload as BuildJobPayload, buildJobDeps()),
+  },
+  // A build job runs for up to 25 minutes: the reaper spares it while its builder phase is in time.
+  liveJobs: () => liveBuildJobIds(getDb(), new Date(Date.now() - BUILDER_PHASE_BACKSTOP_MS)),
+  // A build runs `ratel push`, which waits for the image build on the builds lane: a lane of its own,
+  // so the two never wait for each other.
+  workerLanes: () => [
+    {
+      name: "repository_builds",
+      concurrency: 1,
+      step: () =>
+        drainProjectJobs(undefined, undefined, { kinds: { only: [REPOSITORY_SANDBOX_BUILD_JOB] } }),
+    },
+  ],
+  drainSteps: [
+    {
+      name: "code_agent_links",
+      phase: "after",
+      run: async () => {
+        if (!linkingDue()) return { skipped: true };
+        return linkUnlinkedAgents({
+          projectsWithUnlinked: () => codeAgentLinkStore(getDb()).projectsWithUnlinked(),
+          enabled: (projectId) => repositoriesEnabledForProject(projectId),
+          link: linkAgents,
+        });
+      },
+    },
+    {
+      name: "trace_commits",
+      phase: "after",
+      run: () =>
+        recordTraceCommits({
+          ...traceCommitStore(getDb()),
+          enabled: (projectId) => repositoriesEnabledForProject(projectId),
+          now: () => new Date(),
+        }),
+    },
+    {
+      name: "pull_request_checks",
+      phase: "after",
+      run: () => advanceChecks(checkDrainDeps()),
+    },
+    {
+      name: "simulated_sandbox_builds",
+      phase: "after",
+      run: async () => {
+        const moved = await advanceBuilds(buildDrainDeps());
+        // After the moves: a build that just ended gets its Slack message in the same run.
+        const notified = await notifyEndedBuilds(buildNotifyDeps());
+        return { ...moved, notified: notified.sent, notifyFailed: notified.failed };
+      },
+    },
+    {
+      name: "tool_recordings",
+      phase: "after",
+      run: async () => {
+        if (!recordingDue()) return { skipped: true };
+        return recordToolCalls(recordDeps());
+      },
+    },
+    {
+      name: "github_events_sweep",
+      phase: "after",
+      run: async () => {
+        if (!sweepDue()) return { skipped: true };
+        return sweepGithubEvents(new Date());
+      },
+    },
+  ],
+};
