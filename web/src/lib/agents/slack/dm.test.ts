@@ -11,10 +11,16 @@ import {
 } from "./dm";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
+const OTHER_ORG = "66666666-6666-4666-8666-666666666666";
 const MEMBERSHIP = {
   organizationId: ORG,
   role: "member",
   organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
+};
+const OTHER_MEMBERSHIP = {
+  organizationId: OTHER_ORG,
+  role: "admin",
+  organization: { id: OTHER_ORG, slug: "globex", effectivePlan: "pro" },
 };
 
 function dmEvent(over: Record<string, unknown> = {}) {
@@ -32,7 +38,16 @@ function dmEvent(over: Record<string, unknown> = {}) {
   });
 }
 
-function setup(options: { signed?: boolean; on?: boolean; linked?: boolean } = {}) {
+function setup(
+  options: {
+    signed?: boolean;
+    on?: boolean;
+    linked?: boolean;
+    memberships?: (typeof MEMBERSHIP)[];
+    /** The stored links: team and Slack user of each linked Ratel user. */
+    links?: Array<{ organizationId: string; teamId: string; slackUserId: string }>;
+  } = {},
+) {
   const { signed = true, on = true, linked = true } = options;
   const posted: Array<{ target: SlackTarget; message: SlackMessage }> = [];
   const sent: Array<{ input: { text: string; threadId?: string }; caller: UserAgentCaller }> = [];
@@ -43,8 +58,14 @@ function setup(options: { signed?: boolean; on?: boolean; linked?: boolean } = {
     verify: async () =>
       signed ? { ok: true, teamId: "T1", organizationIds: [ORG] } : { ok: false, status: 401 },
     enabled: async () => on,
-    actor: async () =>
-      linked
+    actor: async (who) =>
+      linked &&
+      (options.links ?? [{ organizationId: ORG, teamId: "T1", slackUserId: "U1" }]).some(
+        (link) =>
+          link.organizationId === who.organizationId &&
+          link.teamId === who.teamId &&
+          link.slackUserId === who.slackUserId,
+      )
         ? { linked: true, userId: "ext_ada", userName: "Ada" }
         : { linked: false, prompt: { text: "Connect first.", url: "https://ratel.test/link" } },
     dms: {
@@ -53,7 +74,7 @@ function setup(options: { signed?: boolean; on?: boolean; linked?: boolean } = {
         dms.set(dm.userId, dm);
       },
     },
-    memberships: async () => [MEMBERSHIP],
+    memberships: async () => options.memberships ?? [MEMBERSHIP],
     send: async (input, caller) => {
       sent.push({ input, caller });
       return {
@@ -163,4 +184,42 @@ test("a result is posted in the user's DM as data, and a user without a DM gets 
   assert.equal(posted[0]?.target.channelId, "D123");
   assert.equal(posted[0]?.message.text, "Errors &lt;!channel&gt; &amp; more");
   assert.equal(await postToUserDm("ext_bob", "hi", deps), false);
+});
+
+test("a DM's run reaches only the organization of the workspace it came from", async () => {
+  const { deps, sent, drain } = setup({ memberships: [OTHER_MEMBERSHIP, MEMBERSHIP] });
+  await handleSlackEvent(dmEvent(), new Headers(), deps);
+  await drain();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0]?.caller.memberships, [MEMBERSHIP], "not the other organization");
+  assert.equal(sent[0]?.caller.reachOrganizationId, ORG);
+});
+
+test("a DM from a user no longer in the workspace's organization runs nothing", async () => {
+  const { deps, sent, posted, drain } = setup({ memberships: [OTHER_MEMBERSHIP] });
+  await handleSlackEvent(dmEvent(), new Headers(), deps);
+  await drain();
+  assert.equal(sent.length, 0);
+  assert.match(posted[0]?.message.text ?? "", /not on in this workspace/);
+});
+
+test("an event whose team or user does not match the stored link runs nothing", async () => {
+  for (const event of [
+    dmEvent({ user: "U-SOMEONE-ELSE" }),
+    JSON.stringify({ ...JSON.parse(dmEvent()), team_id: "T-OTHER" }),
+  ]) {
+    const { deps, sent, drain } = setup({
+      links: [{ organizationId: ORG, teamId: "T1", slackUserId: "U1" }],
+    });
+    // The signature proves the team: a body that names another team is checked as that team's.
+    deps.verify = async (_body, _headers) =>
+      event.includes("T-OTHER")
+        ? { ok: true, teamId: "T-OTHER", organizationIds: [ORG] }
+        : { ok: true, teamId: "T1", organizationIds: [ORG] };
+    assert.equal((await handleSlackEvent(event, new Headers(), deps)).status, 200);
+    await drain();
+    assert.equal(sent.length, 0, event);
+  }
+  const unsigned = setup({ signed: false });
+  assert.equal((await handleSlackEvent(dmEvent(), new Headers(), unsigned.deps)).status, 401);
 });

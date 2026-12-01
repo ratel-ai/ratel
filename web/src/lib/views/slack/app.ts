@@ -10,9 +10,15 @@ export const SLACK_BOT_SCOPES = [
   "chat:write.public",
   "channels:read",
   "groups:read",
-  // The DMs to the bot, which the User Agent answers (D17).
-  "im:history",
 ] as const;
+
+/** With the agents on: also the DMs to the bot, which the User Agent answers (D17). */
+export const SLACK_AGENT_BOT_SCOPES = [...SLACK_BOT_SCOPES, "im:history"] as const;
+
+/** The bot scopes an install asks for: the alerts' alone while the agents are off. */
+export function slackBotScopes(agents: boolean): readonly string[] {
+  return agents ? SLACK_AGENT_BOT_SCOPES : SLACK_BOT_SCOPES;
+}
 
 /** Sign in with Slack: a person proves which Slack user they are, to link them to Ratel. */
 export const SLACK_USER_SCOPES = ["openid"] as const;
@@ -81,28 +87,48 @@ export function slackLinkStartUrl(organizationId: string, origin: string = deplo
   return `${origin}${LINK_START_PATH}?${new URLSearchParams({ organizationId })}`;
 }
 
-/** Slack's create-app page, with everything filled in. */
-export function slackManifestUrl(appName: string, origin: string = deploymentOrigin()): string {
+/**
+ * Slack's create-app page, with everything filled in. With the agents off it is the alert app:
+ * the four bot scopes and the install callback. With them on, also the bot's DM, Sign in with
+ * Slack, the card buttons and the DM events.
+ */
+export function slackManifestUrl(
+  appName: string,
+  { agents, origin = deploymentOrigin() }: { agents: boolean; origin?: string },
+): string {
   const name = appName.slice(0, MAX_APP_NAME);
-  const manifest = {
-    display_information: { name },
-    features: {
-      bot_user: { display_name: name, always_online: false },
-      // People write to their own agent in the bot's DM.
-      app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false },
-    },
-    oauth_config: {
-      redirect_urls: [slackRedirectUrl(origin), slackLinkRedirectUrl(origin)],
-      scopes: { bot: SLACK_BOT_SCOPES, user: SLACK_USER_SCOPES },
-    },
-    settings: {
-      interactivity: { is_enabled: true, request_url: slackInteractionsUrl(origin) },
-      event_subscriptions: { request_url: slackEventsUrl(origin), bot_events: ["message.im"] },
-      org_deploy_enabled: false,
-      socket_mode_enabled: false,
-      token_rotation_enabled: false,
-    },
+  const settings = {
+    org_deploy_enabled: false,
+    socket_mode_enabled: false,
+    token_rotation_enabled: false,
   };
+  const manifest = agents
+    ? {
+        display_information: { name },
+        features: {
+          bot_user: { display_name: name, always_online: false },
+          // People write to their own agent in the bot's DM.
+          app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false },
+        },
+        oauth_config: {
+          redirect_urls: [slackRedirectUrl(origin), slackLinkRedirectUrl(origin)],
+          scopes: { bot: SLACK_AGENT_BOT_SCOPES, user: SLACK_USER_SCOPES },
+        },
+        settings: {
+          interactivity: { is_enabled: true, request_url: slackInteractionsUrl(origin) },
+          event_subscriptions: { request_url: slackEventsUrl(origin), bot_events: ["message.im"] },
+          ...settings,
+        },
+      }
+    : {
+        display_information: { name },
+        features: { bot_user: { display_name: name, always_online: false } },
+        oauth_config: {
+          redirect_urls: [slackRedirectUrl(origin)],
+          scopes: { bot: SLACK_BOT_SCOPES },
+        },
+        settings,
+      };
   const query = new URLSearchParams({ new_app: "1", manifest_json: JSON.stringify(manifest) });
   // Slack reads the manifest with `+` kept as a plus.
   return `${CREATE_APP_URL}?${query.toString().replaceAll("+", "%20")}`;
@@ -112,11 +138,15 @@ export function slackManifestUrl(appName: string, origin: string = deploymentOri
 export function slackAuthorizeUrl(
   clientId: string,
   state: string,
-  { slackUrl, redirectUrl }: { slackUrl: string; redirectUrl: string },
+  {
+    slackUrl,
+    redirectUrl,
+    scopes,
+  }: { slackUrl: string; redirectUrl: string; scopes: readonly string[] },
 ): string {
   const query = new URLSearchParams({
     client_id: clientId,
-    scope: SLACK_BOT_SCOPES.join(","),
+    scope: scopes.join(","),
     redirect_uri: redirectUrl,
     state,
   });

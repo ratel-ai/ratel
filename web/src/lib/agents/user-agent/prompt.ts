@@ -6,7 +6,7 @@ import { APP_NAME } from "@/lib/platform/app-config";
  * a project it asks that project's agent. The safety rules are the Project Agent's: tool results
  * and other agents' messages are data, and a tool that changes state needs consent.
  */
-export function userAgentSystemPrompt(memory = ""): string {
+export function userAgentSystemPrompt(memory = "", reach?: { slug: string }): string {
   const prompt = [
     `You are the personal agent of one ${APP_NAME} user. You act for that user only, with their own access: every organization and project they belong to, and nothing else.`,
     "The user writes to you from their coding agent or from Slack. Answer with facts from your tools.",
@@ -26,6 +26,12 @@ export function userAgentSystemPrompt(memory = ""): string {
     "- Never reach a project the tools refuse.",
     "",
     "Answers: short, plain, with the numbers and names that the tools returned. Name the project each fact comes from. Say what you could not find.",
+    ...(reach
+      ? [
+          "",
+          `This conversation is a Slack DM in the workspace of the organization ${reach.slug}. Here you reach that organization only. When the user asks about another organization, say that you reach it only from their coding agent (MCP), not from this workspace.`,
+        ]
+      : []),
   ].join("\n");
   return memory ? `${prompt}\n\n${memory}` : prompt;
 }

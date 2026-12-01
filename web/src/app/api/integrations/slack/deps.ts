@@ -1,4 +1,5 @@
 import { getConfig } from "@/config";
+import { agentsEnabled } from "@/lib/agents/gate";
 import { composition } from "@/lib/composition/ports";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
@@ -30,6 +31,7 @@ export function installDeps(): InstallDeps {
     connection: (organizationId) => getSlackConnection(organizationId),
     editionOwned: composition.slackApp !== undefined,
     canSeal: secretBoxConfigured,
+    agents: (subject) => agentsEnabled(subject),
     call: slackCaller(slackUrl),
     save: (connection) => saveSlackConnection(connection),
     observe: async (fields) => {
@@ -50,6 +52,7 @@ export function linkDeps(): LinkDeps {
   return {
     getSession: getSessionContext,
     isRestricted: isRestrictedBySupportSession,
+    enabled: (subject) => agentsEnabled(subject),
     connection: (organizationId) => getSlackConnection(organizationId),
     app: (organizationId) => slackAppOf(organizationId),
     call: slackCaller(slackUrl),

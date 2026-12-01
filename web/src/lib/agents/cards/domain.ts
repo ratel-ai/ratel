@@ -231,6 +231,7 @@ export function meetsSeverity(severity: CardSeverity, minimum: CardSeverity): bo
 
 export type FindingDecision =
   | { action: "update"; cardId: string }
+  | { action: "supersede"; cardId: string }
   | { action: "unchanged"; cardId: string; reason: "applying" }
   | { action: "create" }
   | { action: "refuse"; reason: "below_min_severity" | "daily_cap"; message: string };
@@ -238,19 +239,24 @@ export type FindingDecision =
 /**
  * What a new finding does (8.7): it updates the live card with its dedupe key, leaves one that is
  * applying as it is, and otherwise opens a card only at the minimum severity and under the
- * project's daily cap.
+ * project's daily cap. An update never changes what a member would accept: a finding with another
+ * call (kind, operation or params) supersedes the open card with a new one.
  */
 export function decideFinding(input: {
   severity: CardSeverity;
-  live: { id: string; status: CardStatus } | undefined;
+  /** The live card with the same dedupe key; `sameCall` when the finding keeps its call. */
+  live: { id: string; status: CardStatus; sameCall: boolean } | undefined;
   createdToday: number;
   dailyCap: number;
   minSeverity: CardSeverity;
 }): FindingDecision {
   if (input.live) {
-    return input.live.status === "applying"
-      ? { action: "unchanged", cardId: input.live.id, reason: "applying" }
-      : { action: "update", cardId: input.live.id };
+    if (input.live.status === "applying") {
+      return { action: "unchanged", cardId: input.live.id, reason: "applying" };
+    }
+    return input.live.sameCall
+      ? { action: "update", cardId: input.live.id }
+      : { action: "supersede", cardId: input.live.id };
   }
   if (!meetsSeverity(input.severity, input.minSeverity)) {
     return {
