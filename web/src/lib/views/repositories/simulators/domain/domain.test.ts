@@ -74,3 +74,13 @@ test("the redactor removes real Ratel keys: secret and publishable, whatever the
     assert.equal(redactor.text(`key ${key} end`), `key ${REDACTED} end`, key);
   }
 });
+
+test("the redactor redacts credential keys inside JSON text, as in MCP content[].text", () => {
+  const redactor = createRecordingRedactor();
+  const out = redactor.json({
+    content: [{ type: "text", text: JSON.stringify({ user: "ada", api_key: "plain-value-9" }) }],
+    plain: '{"kept":  "as written"}',
+  });
+  assert.deepEqual(JSON.parse(out.content[0].text), { user: "ada", api_key: REDACTED });
+  assert.equal(out.plain, '{"kept":  "as written"}');
+});

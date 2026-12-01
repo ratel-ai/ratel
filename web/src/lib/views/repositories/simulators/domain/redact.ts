@@ -47,7 +47,7 @@ export function createRecordingRedactor(secrets: readonly string[] = []): Record
     return redactText(shaped);
   };
   const json = (value: unknown): unknown => {
-    if (typeof value === "string") return text(value);
+    if (typeof value === "string") return nestedJson(value) ?? text(value);
     if (typeof value === "number" && values.includes(String(value))) return REDACTED;
     if (Array.isArray(value)) return value.map(json);
     if (value === null || typeof value !== "object") return value;
@@ -58,7 +58,25 @@ export function createRecordingRedactor(secrets: readonly string[] = []): Record
       ]),
     );
   };
+  /** JSON text of an object or an array, redacted as JSON. Null when it is not JSON or nothing changes. */
+  const nestedJson = (value: string): string | null => {
+    const parsed = jsonContainer(value);
+    if (parsed === null) return null;
+    const redacted = JSON.stringify(json(parsed));
+    return redacted === JSON.stringify(parsed) ? null : redacted;
+  };
   return { text, json: json as RecordingRedactor["json"] };
+}
+
+/** The value of JSON text that holds an object or an array, else null. */
+function jsonContainer(value: string): object | null {
+  if (!/^\s*[[{]/.test(value)) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return parsed !== null && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A secret as it is, trimmed, inside JSON text, in a URL, in base64, and each of its lines. */
