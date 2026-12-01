@@ -360,7 +360,7 @@ test("an edition that supplies the app decides alone", async () => {
 test("the create-app link asks only the four scopes without the DM option (githubRepositories off)", () => {
   const url = new URL(slackManifestUrl("Ratel", REDIRECT));
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
-  assert.deepEqual(manifest.oauth_config.scopes.bot, [...SLACK_BOT_SCOPES]);
+  assert.deepEqual(manifest.oauth_config.scopes, { bot: [...SLACK_BOT_SCOPES] });
 });
 
 test("a consent without the DM option asks only the four scopes: no email access for alerts only", async () => {
@@ -386,6 +386,7 @@ test("the create-app link has the four scopes and the two optional DM scopes and
         "users:read",
         "users:read.email",
       ],
+      bot_optional: ["users:read", "users:read.email"],
     },
   });
   assert.equal(manifest.display_information.name, "Ratel");

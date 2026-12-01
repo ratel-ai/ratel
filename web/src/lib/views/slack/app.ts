@@ -73,7 +73,10 @@ export function slackManifestUrl(
     features: { bot_user: { display_name: name, always_online: false } },
     oauth_config: {
       redirect_urls: [redirectUrl],
-      scopes: { bot: requestedScopes(directMessages) },
+      // Slack's optional scopes: an installer can decline the DM scopes and still install.
+      scopes: directMessages
+        ? { bot: requestedScopes(true), bot_optional: [...SLACK_DM_SCOPES] }
+        : { bot: requestedScopes(false) },
     },
     settings: {
       org_deploy_enabled: false,
