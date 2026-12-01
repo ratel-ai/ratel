@@ -132,7 +132,9 @@ export async function handleSlackInteraction(
   // The trigger lasts three seconds: the modal opens before the answer.
   if (press.action === "reject" && press.kind === "button") {
     const card = await deps.getCard(project.id, press.ref.cardId);
-    if (!card || !press.triggerId) return OK;
+    // A private card is its member's alone, as `actOnAgentCard` sees it.
+    const seen = card && (card.privateTo === null || card.privateTo === who.userId);
+    if (!seen || !press.triggerId) return OK;
     const opened = await deps.openModal(
       { organizationId, teamId: press.teamId },
       press.triggerId,

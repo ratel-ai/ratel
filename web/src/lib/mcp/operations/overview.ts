@@ -85,7 +85,10 @@ export interface OverviewOperationDeps {
   widgets: OfferedWidgets;
   offeredWidgets: (projectId: string, auth: McpAuthContext) => Promise<OfferedWidgets>;
   /** The caller's cards for Needs you, with the `agents` flag on for them; undefined otherwise. */
-  needsYou: (projectId: string, auth: McpAuthContext) => Promise<NeedsYouLoader | undefined>;
+  needsYou: (
+    project: { id: string; organizationId: string },
+    auth: McpAuthContext,
+  ) => Promise<NeedsYouLoader | undefined>;
   dashboardWidget: LayoutDeps["dashboardWidget"];
   /** What an agent reads of each widget. */
   widgetData: Readonly<Record<OverviewWidgetId, WidgetData>>;
@@ -115,8 +118,8 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
   widgets: WIDGET_CATALOG,
   offeredWidgets: async () => WIDGET_CATALOG,
-  needsYou: async (projectId, auth) =>
-    (await agentsForProjectCaller(projectId, auth)) ? mcpNeedsYou(projectId, auth) : undefined,
+  needsYou: async (project, auth) =>
+    (await agentsForProjectCaller(project, auth)) ? mcpNeedsYou(project.id, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   widgetData: WIDGET_DATA,
   restricted: isRestrictedBySupportSession,
@@ -398,16 +401,20 @@ export function mcpLayoutReader(
 
 // — Helpers ——————————————————————————————————————————————————————————————————
 
-/** The `agents` flag for this caller in this project; a failed decision hides Needs you. */
-async function agentsForProjectCaller(projectId: string, auth: McpAuthContext): Promise<boolean> {
+/**
+ * The `agents` flag for this caller in this project, decided for the project's own organization;
+ * a failed decision hides Needs you.
+ */
+export async function agentsForProjectCaller(
+  project: { id: string; organizationId: string },
+  auth: McpAuthContext,
+  enabled: typeof agentsEnabled = agentsEnabled,
+): Promise<boolean> {
   if (auth.kind === "project-agent") return false;
-  const organizationId = isProjectBound(auth)
-    ? auth.organization?.id
-    : auth.memberships.find(({ organization }) => organization)?.organizationId;
-  return agentsEnabled({
-    projectId,
-    ...(organizationId ? { organizationId } : {}),
-    actor: mcpActor(auth, projectId),
+  return enabled({
+    projectId: project.id,
+    organizationId: project.organizationId,
+    actor: mcpActor(auth, project.id),
   }).catch(() => false);
 }
 
@@ -479,7 +486,7 @@ async function load(
   range: "7d" | "30d",
   auth: McpAuthContext,
 ): Promise<FocusedOverviewData> {
-  const needsYou = await deps.needsYou(project.id, auth);
+  const needsYou = await deps.needsYou(project, auth);
   return deps.loadOverview({
     ...(needsYou ? { needsYou } : {}),
     project: { id: project.id, name: project.name, slug: project.slug, isDemo: project.isDemo },
