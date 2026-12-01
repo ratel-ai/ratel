@@ -190,20 +190,25 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
  * Text a customer named (an eval, a case, a reason) as plain text on one line: no Markdown, no
- * HTML, no mention that would notify someone.
+ * HTML, no mention that would notify someone, no autolink. The cut comes before the escape, so
+ * no escape is cut in half.
  */
 function text(value: string): string {
   return (
     value
-      .replace(/&/g, "&amp;")
       .replace(/[\r\n]+/g, " ")
+      .slice(0, 200)
+      .replace(/&/g, "&amp;")
       .replace(/[\\`*_[\]|#~]/g, (char) => `\\${char}`)
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/@/g, "@\u200b")
       // `owner/repo#1` and `#1` would link an issue: the space keeps it text.
       .replace(/#/g, "#\u200b")
-      .slice(0, 200)
+      // A bare URL, a `www.` address and `GH-1` would be links: the space keeps them text.
+      .replace(/:\/\//g, ":\u200b//")
+      .replace(/\bwww\./gi, (www) => `${www.slice(0, 3)}\u200b.`)
+      .replace(/\bGH-(?=\d)/gi, (gh) => `${gh.slice(0, 2)}\u200b-`)
   );
 }
 

@@ -212,7 +212,7 @@ test("names from the customer cannot add Markdown, HTML or a mention", () => {
     cases: [compared("<img src=x> @octo | [x](https://evil)\nnext", "pass", "fail")],
   };
   const body = renderComment(check({ state: "done" }), { e1: sneaky }, LINKS);
-  assert.ok(body.includes("&lt;img src=x&gt; @\u200bocto \\| \\[x\\](https://evil) next"));
+  assert.ok(body.includes("&lt;img src=x&gt; @\u200bocto \\| \\[x\\](https:\u200b//evil) next"));
   assert.ok(!body.includes("<img"));
   assert.ok(!body.includes("@octo"));
 });
@@ -233,4 +233,30 @@ test("entities, cross-references and newlines in names stay plain text", () => {
   assert.ok(body.includes("&amp;commat;octo"));
   assert.ok(body.includes("acme/repo\\#​1"));
   assert.ok(body.includes("`x @​octo **bold**`"));
+});
+
+test("a name cut at 200 characters keeps no lone backslash, so the eval link stays a link", () => {
+  const name = `${"a".repeat(199)}]tail`;
+  const body = renderComment(
+    check({
+      runs: [{ evalId: "e1", eval: name, before: "x-b", after: "x-a", reused: false, error: null }],
+    }),
+    {},
+    LINKS,
+  );
+  assert.ok(body.includes(`[${"a".repeat(199)}\\]](${LINK})`), body);
+});
+
+test("bare URLs, www addresses and GH-<n> references in names stay plain text", () => {
+  const body = renderComment(
+    check({ state: "failed", reason: "see https://evil.example and www.evil.example or GH-12" }),
+    {},
+    LINKS,
+  );
+  assert.ok(!body.includes("https://evil.example"), body);
+  assert.ok(!body.includes("www.evil.example"), body);
+  assert.ok(!body.includes("GH-12"), body);
+  assert.ok(body.includes("https:​//evil.example"), body);
+  assert.ok(body.includes("www​.evil.example"), body);
+  assert.ok(body.includes("GH​-12"), body);
 });
