@@ -231,7 +231,19 @@ function fakes(enabled = true) {
         auth: caller,
       },
     );
-  return { call, deps, callers, rows, events, agents, queued, checkCalls, started, eventCalls, notified };
+  return {
+    call,
+    deps,
+    callers,
+    rows,
+    events,
+    agents,
+    queued,
+    checkCalls,
+    started,
+    eventCalls,
+    notified,
+  };
 }
 
 test("repository_link links 2 repositories, and repository_list shows them with installation and branch", async () => {

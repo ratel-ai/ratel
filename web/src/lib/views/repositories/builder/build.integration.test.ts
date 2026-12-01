@@ -50,13 +50,13 @@ import {
   buildVersions,
   commitVersionWriter,
   createDrizzleBuildStore,
+  liveBuildJobIds,
   spanTraceSource,
   toolNotesWriter,
 } from "./adapters/drizzle";
 import { runSandboxBuild } from "./build";
 import type { BuildDrainDeps, BuildJobDeps, ReplayRunner } from "./build-ports";
 import { advanceBuilds } from "./drain";
-import { liveBuildJobIds } from "./adapters/drizzle";
 import { requestBuild } from "./service";
 import { listSandboxBuilds, startSandboxBuild } from "./view";
 
@@ -900,7 +900,12 @@ test("Build again without a builder is refused with builder_unavailable and make
 });
 
 test("Build again with a code agent id that is not a UUID finds no agent, and does not throw", async () => {
-  const started = await startSandboxBuild(PROJECT_ID, "not-a-uuid", { available: () => true }, t.db);
+  const started = await startSandboxBuild(
+    PROJECT_ID,
+    "not-a-uuid",
+    { available: () => true },
+    t.db,
+  );
   assert.deepEqual(started, { ok: false, reason: "not_simulated" });
 });
 

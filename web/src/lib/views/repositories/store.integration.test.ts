@@ -8,6 +8,8 @@ import * as repositories from "./schema";
 import { setCiKeyId } from "./setup/store";
 import * as store from "./store";
 
+type AnyFunction = (...args: unknown[]) => unknown;
+
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -237,14 +239,14 @@ test("a CI key setup that lands inside an unlink leaves no live key that no link
   const interleave = <T extends object>(target: T, connection: object = target): T =>
     new Proxy(target, {
       get(object, property, receiver) {
-        const value = Reflect.get(object, property, receiver);
+        const value = Reflect.get(object, property, receiver) as AnyFunction;
         if (property === "transaction")
           return (run: (tx: unknown) => Promise<unknown>) =>
             value.call(object, (tx: object) => run(interleave(tx, tx)));
         if (property !== "update" && property !== "delete") return value;
         return (...args: unknown[]) => {
           writes += 1;
-          const builder = value.apply(object, args);
+          const builder = value.apply(object, args) as object;
           if (writes !== 2) return builder;
           return afterSetup(builder, async () => {
             moved = await setCiKeyId(
@@ -273,7 +275,7 @@ test("a CI key setup that lands inside an unlink leaves no live key that no link
 function afterSetup<T extends object>(builder: T, first: () => Promise<void>): T {
   return new Proxy(builder, {
     get(object, property, receiver) {
-      const value = Reflect.get(object, property, receiver);
+      const value = Reflect.get(object, property, receiver) as AnyFunction;
       if (property === "then")
         return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
           first()
@@ -281,7 +283,7 @@ function afterSetup<T extends object>(builder: T, first: () => Promise<void>): T
             .catch(reject);
       if (typeof value !== "function") return value;
       return (...args: unknown[]) => {
-        const next = value.apply(object, args);
+        const next = value.apply(object, args) as object;
         return next === object ? receiver : afterSetup(next, first);
       };
     },

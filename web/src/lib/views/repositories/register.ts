@@ -9,8 +9,8 @@ import { getDb } from "@/lib/platform/db/client";
 import { runBeforeAfter } from "./before-after/check";
 import { advanceChecks } from "./before-after/drain";
 import { beforeAfterDeps, checkDrainDeps } from "./before-after/wiring";
-import { type BuildJobPayload, runSandboxBuild } from "./builder/build";
 import { liveBuildJobIds } from "./builder/adapters/drizzle";
+import { type BuildJobPayload, runSandboxBuild } from "./builder/build";
 import { advanceBuilds, BUILDER_PHASE_BACKSTOP_MS } from "./builder/drain";
 import { notifyEndedBuilds } from "./builder/notify";
 import { buildDrainDeps, buildJobDeps, buildNotifyDeps } from "./builder/wiring";
@@ -71,8 +71,7 @@ export const repositoriesRegistration: Registration = {
       runSandboxBuild(job.projectId, job.payload as BuildJobPayload, buildJobDeps()),
   },
   // A build job runs for up to 25 minutes: the reaper spares it while its builder phase is in time.
-  liveJobs: () =>
-    liveBuildJobIds(getDb(), new Date(Date.now() - BUILDER_PHASE_BACKSTOP_MS)),
+  liveJobs: () => liveBuildJobIds(getDb(), new Date(Date.now() - BUILDER_PHASE_BACKSTOP_MS)),
   // A build runs `ratel push`, which waits for the image build on the builds lane: a lane of its own,
   // so the two never wait for each other.
   workerLanes: () => [
