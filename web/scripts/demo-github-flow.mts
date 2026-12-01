@@ -127,6 +127,7 @@ import {
   setSetupPullRequestUrl,
   setupCodeAgent,
   setupCodeAgents,
+  setupHeldElsewhere,
   setupLink,
   storeSandboxPath,
 } from "@/lib/views/repositories/setup/store";
@@ -419,6 +420,7 @@ function setupDeps(): RepositorySetupDeps {
     role: async (_projectId, userId) => (userId === USER ? "admin" : null),
     restricted: async () => false,
     link: (projectId, repositoryId) => setupLink(projectId, repositoryId, db),
+    setupHeldElsewhere: (projectId, repositoryId) => setupHeldElsewhere(projectId, repositoryId, db),
     setCiKey: (projectId, repositoryId, keyId, expected) =>
       setCiKeyId(projectId, repositoryId, keyId, expected, db),
     setSetupPullRequest: (projectId, repositoryId, url, workflows) =>
