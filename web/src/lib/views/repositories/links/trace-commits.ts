@@ -3,8 +3,8 @@ import type { TraceCommitRow } from "./schema";
 
 /**
  * Records the commit of each new trace, for the projects with `githubRepositories` on that link a
- * repository. The drain runs it each minute. First, the traces that carry the standard property
- * `commit` (the span or resource attribute `vcs.ref.head.revision`): source `attribute`. Then the
+ * repository. The drain runs it each minute. First, the traces with a span that carries the
+ * attribute `vcs.ref.head.revision` (on the span or its resource): source `attribute`. Then the
  * traces of an agent key linked to a code agent that still have no commit: source `inferred`, from
  * the GitHub events of the code agent's repository (`infer-commit.ts`). An attribute replaces an
  * inferred commit; nothing replaces an `attribute` or a `manual` one.

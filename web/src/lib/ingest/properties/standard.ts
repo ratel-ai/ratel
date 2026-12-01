@@ -70,9 +70,6 @@ export const STANDARD_PROPERTIES: readonly StandardProperty[] = [
     ),
     column: null,
   },
-  // The commit that produced the trace (OpenTelemetry's VCS convention); the SDKs set it from
-  // the host's commit variable. The repositories module records it per trace.
-  { name: "commit", keys: ["vcs.ref.head.revision"], column: null },
 ];
 
 const BY_KEY: ReadonlyMap<string, StandardProperty> = new Map(

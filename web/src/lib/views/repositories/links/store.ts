@@ -15,6 +15,8 @@ type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "selectDistinct" 
 const MAX_AGENT_KEYS = 200;
 /** The most deployments, and the most pushes, one inference reads per repository. */
 const MAX_COMMIT_EVENTS = 200;
+/** OpenTelemetry's VCS key, which the SDKs set on each span or on the resource. */
+const COMMIT_ATTRIBUTE = "vcs.ref.head.revision";
 
 /** The commit of one trace, with the repository it belongs to when Ratel knows it. */
 export type TraceCommit = {
@@ -36,7 +38,16 @@ export function traceCommitStore(db: Db = getDb()): Omit<TraceCommitDeps, "enabl
     },
 
     async pendingTraces(projectId, since, limit): Promise<PendingTrace[]> {
-      const commit = sql<string>`${otelTraceSummaries.properties}->>'commit'`;
+      // The span attribute itself, not a trace property: `commit` stays the customer's own key.
+      // The root span first, on the index that orders a trace's spans root first.
+      const commit = sql<string>`(
+        select ${otelSpans.attributes}->>${COMMIT_ATTRIBUTE} from ${otelSpans}
+        where ${otelSpans.projectId} = ${otelTraceSummaries.projectId}
+          and ${otelSpans.traceId} = ${otelTraceSummaries.traceId}
+          and ${otelSpans.attributes} ? ${COMMIT_ATTRIBUTE}
+        order by (${otelSpans.parentSpanId} is null) desc, ${otelSpans.startedAt}
+        limit 1
+      )`;
       return db
         .select({ traceId: otelTraceSummaries.traceId, commit })
         .from(otelTraceSummaries)
