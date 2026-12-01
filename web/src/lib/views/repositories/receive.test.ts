@@ -100,6 +100,31 @@ test("a delivery over the size cap is refused with 413, by its content-length or
   assert.equal(recorded.length, 0);
 });
 
+test("a chunked delivery with no content-length stops being read at the cap (A1-2)", async () => {
+  const { deps, recorded } = fakes([link(ON)]);
+  const chunk = new Uint8Array(64 * 1024);
+  let pulled = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled += chunk.byteLength;
+      if (pulled > 4 * 1024 * 1024) controller.close();
+      else controller.enqueue(chunk);
+    },
+  });
+  const req = new Request("http://ratel.test/api/v1/github/webhook", {
+    method: "POST",
+    headers: { "x-github-event": "push", "x-hub-signature-256": "sha256=00" },
+    body: stream,
+    duplex: "half",
+  } as RequestInit);
+
+  const response = await handleWebhook(req, { ...deps, maxBytes: 256 * 1024 });
+
+  assert.equal(response.status, 413);
+  assert.ok(pulled <= 512 * 1024, `pulled ${pulled} bytes`);
+  assert.equal(recorded.length, 0);
+});
+
 test("a signed delivery through the route is recorded", async () => {
   const { deps, recorded } = fakes([link(ON)]);
   const response = await handleWebhook(request(pushBody()), deps);

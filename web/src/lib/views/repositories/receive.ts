@@ -1,4 +1,5 @@
 import type { FlagSubject } from "@/lib/contracts/feature-flags";
+import { readBodyWithCap } from "@/lib/platform/http/read-body-with-cap";
 import {
   type HandlerBody,
   type HandlerDeps,
@@ -65,12 +66,10 @@ export type HandleDeps = ReceiveDeps & {
 /** The route: the 404 gates, the size cap, then `receiveWebhook` on the body. */
 export async function handleWebhook(request: Request, deps: HandleDeps): Promise<Response> {
   if (!deps.secret || deps.offForAll()) return new Response(null, { status: 404 });
-  const max = deps.maxBytes ?? MAX_WEBHOOK_BYTES;
-  if (Number(request.headers.get("content-length") ?? 0) > max) {
-    return new Response(null, { status: 413 });
-  }
-  const body = await request.text();
-  if (Buffer.byteLength(body) > max) return new Response(null, { status: 413 });
+  // A chunked body has no content-length: the read stops at the cap.
+  const read = await readBodyWithCap(request, deps.maxBytes ?? MAX_WEBHOOK_BYTES);
+  if (!read.ok) return new Response(null, { status: 413 });
+  const body = new TextDecoder().decode(read.bytes);
   const result = await receiveWebhook(
     {
       event: request.headers.get("x-github-event"),
