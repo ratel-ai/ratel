@@ -11,6 +11,8 @@ export type RequestBuildInput = {
   pullRequest?: number | null;
   /** Who hears of the end of the build in Slack. */
   notify?: BuildNotify | null;
+  /** The Ratel user who asks (null or absent: an API key or Ratel itself). */
+  by?: string | null;
 };
 
 export type RequestBuildDeps = {
@@ -33,8 +35,11 @@ export async function requestBuild(
 ): Promise<SandboxBuild> {
   const pending = await deps.builds.pendingFor(input.codeAgentId, input.pullRequest ?? null);
   if (pending && (await deps.builds.retarget(pending.id, input.commitSha, input.trigger))) {
-    const notify = input.notify ?? pending.notify;
-    if (input.notify) await deps.builds.setNotify(input.projectId, pending.id, input.notify);
+    // A teammate's DM choice on the waiting build stays: only they change it.
+    const set =
+      !!input.notify &&
+      (await deps.builds.setNotify(input.projectId, pending.id, input.notify, input.by ?? null));
+    const notify = set ? (input.notify ?? null) : pending.notify;
     return { ...pending, commitSha: input.commitSha, trigger: input.trigger, notify };
   }
   const key = await deps.agentKeyOf(input.projectId, input.codeAgentId);

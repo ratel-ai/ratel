@@ -153,7 +153,7 @@ export type StartSandboxBuildResult =
 export async function startSandboxBuild(
   projectId: string,
   codeAgentId: string,
-  options: { notify?: BuildNotify | null; available?: () => boolean } = {},
+  options: { notify?: BuildNotify | null; by?: string | null; available?: () => boolean } = {},
   db: Db = getDb(),
 ): Promise<StartSandboxBuildResult> {
   if (!(options.available ?? sandboxBuilderAvailable)()) {
@@ -166,7 +166,14 @@ export async function startSandboxBuild(
     .where(and(eq(codeAgents.id, codeAgentId), eq(codeAgents.projectId, projectId)));
   if (agent?.sandboxPath !== "simulated") return { ok: false, reason: "not_simulated" };
   const build = await requestBuild(
-    { projectId, codeAgentId, commitSha: agent.sha, trigger: "manual", notify: options.notify },
+    {
+      projectId,
+      codeAgentId,
+      commitSha: agent.sha,
+      trigger: "manual",
+      notify: options.notify,
+      by: options.by,
+    },
     requestBuildDeps(),
   );
   return { ok: true, build: viewOf(build, null) };
@@ -180,9 +187,10 @@ export function setSandboxBuildNotify(
   projectId: string,
   buildId: string,
   notify: BuildNotify | null,
+  by: string | null,
   db: Db = getDb(),
 ): Promise<boolean> {
-  return createDrizzleBuildStore(db).setNotify(projectId, buildId, notify);
+  return createDrizzleBuildStore(db).setNotify(projectId, buildId, notify, by);
 }
 
 function viewOf(build: SandboxBuild, waiting: string | null): SandboxBuildView {

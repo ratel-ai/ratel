@@ -61,6 +61,7 @@ function fakes(enabled = true) {
   const checkCalls: unknown[] = [];
   const started: string[] = [];
   const notified: unknown[] = [];
+  const callers: Array<string | null> = [];
   const eventCalls: unknown[] = [];
   const deps: RepositoryOperationDeps = {
     enabled: async () => enabled,
@@ -141,12 +142,14 @@ function fakes(enabled = true) {
         },
       ],
       channels: async () => [{ id: "C0000007" }],
-      setNotify: async (_projectId, buildId, notify) => {
+      setNotify: async (_projectId, buildId, notify, by) => {
+        callers.push(by);
         if (buildId !== BUILD) return false;
         notified.push(notify);
         return true;
       },
-      start: async (_projectId, codeAgentId, notify) => {
+      start: async (_projectId, codeAgentId, notify, by) => {
+        callers.push(by);
         if (codeAgentId === NO_BUILDER) return { ok: false, reason: "builder_unavailable" };
         if (codeAgentId !== AGENT) return { ok: false, reason: "not_simulated" };
         started.push(codeAgentId);
@@ -228,7 +231,7 @@ function fakes(enabled = true) {
         auth: caller,
       },
     );
-  return { call, deps, rows, events, agents, queued, checkCalls, started, eventCalls, notified };
+  return { call, deps, callers, rows, events, agents, queued, checkCalls, started, eventCalls, notified };
 }
 
 test("repository_link links 2 repositories, and repository_list shows them with installation and branch", async () => {
@@ -491,4 +494,13 @@ test("sandbox_build_set_notify changes the choice of a build whose message is no
     "feature.repositories.sandbox_build_notify_set",
     "feature.repositories.sandbox_build_notify_set",
   ]);
+});
+
+test("sandbox_build_set_notify and sandbox_build_start pass the person who asks, null for a key", async () => {
+  const { call, callers } = fakes();
+  await call("sandbox_build_set_notify", { buildId: BUILD, notify: null }, PERSON);
+  await call("sandbox_build_set_notify", { buildId: BUILD, notify: null });
+  await call("sandbox_build_start", { codeAgentId: AGENT }, PERSON);
+  await call("sandbox_build_start", { codeAgentId: AGENT });
+  assert.deepEqual(callers, ["user_ana", null, "user_ana", null]);
 });

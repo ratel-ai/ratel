@@ -304,3 +304,49 @@ test("requestBuild keeps the choice on the build", async () => {
     userId: "user_ana",
   });
 });
+
+test("a member changes or clears only their own DM choice; a teammate's DM choice stays", async () => {
+  const store = createDrizzleBuildStore(t.db);
+  const deps = {
+    builds: store,
+    agentKeyOf: async () => null,
+    traces: { count: async () => 0 },
+    queue: async () => {},
+  };
+  const ana = { kind: "dm" as const, userId: "user_ana" };
+  const build = await requestBuild(
+    {
+      projectId: PROJECT_ID,
+      codeAgentId: t.codeAgentId,
+      commitSha: SHA,
+      trigger: "manual",
+      notify: ana,
+      by: "user_ana",
+    },
+    deps,
+  );
+
+  assert.equal(await store.setNotify(PROJECT_ID, build.id, null, "user_bob"), false);
+  const channel = { kind: "channel" as const, channelId: "C0000007" };
+  assert.equal(await store.setNotify(PROJECT_ID, build.id, channel, "user_bob"), false);
+  assert.equal(await store.setNotify(PROJECT_ID, build.id, channel, null), false);
+  const bob = { kind: "dm" as const, userId: "user_bob" };
+  const again = await requestBuild(
+    {
+      projectId: PROJECT_ID,
+      codeAgentId: t.codeAgentId,
+      commitSha: "a".repeat(40),
+      trigger: "manual",
+      notify: bob,
+      by: "user_bob",
+    },
+    deps,
+  );
+  assert.equal(again.id, build.id);
+  assert.deepEqual(again.notify, ana);
+  assert.deepEqual((await store.get(build.id))?.notify, ana);
+
+  assert.equal(await store.setNotify(PROJECT_ID, build.id, null, "user_ana"), true);
+  assert.equal((await store.get(build.id))?.notify, null);
+  assert.equal(await store.setNotify(PROJECT_ID, build.id, channel, "user_bob"), true);
+});

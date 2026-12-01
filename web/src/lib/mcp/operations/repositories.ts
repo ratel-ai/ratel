@@ -81,12 +81,20 @@ export interface RepositoryOperationDeps {
   };
   builds: {
     list(projectId: string): Promise<SimulatedAgentView[]>;
+    /** `by`: the Ratel user who asks, null for an API key. */
     start(
       projectId: string,
       codeAgentId: string,
       notify: BuildNotify | null,
+      by: string | null,
     ): Promise<StartSandboxBuildResult>;
-    setNotify(projectId: string, buildId: string, notify: BuildNotify | null): Promise<boolean>;
+    /** False also when the build holds another person's DM choice: only they change it. */
+    setNotify(
+      projectId: string,
+      buildId: string,
+      notify: BuildNotify | null,
+      by: string | null,
+    ): Promise<boolean>;
     /** The Slack channels that the app lists for the project's organization. */
     channels(projectId: string, userId: string): Promise<ReadonlyArray<{ id: string }>>;
   };
@@ -109,9 +117,10 @@ const defaultDeps: RepositoryOperationDeps = {
   events: { list: (projectId, filter) => listGithubEvents(projectId, filter) },
   builds: {
     list: (projectId) => listSandboxBuilds(projectId),
-    start: (projectId, codeAgentId, notify) =>
-      startSandboxBuild(projectId, codeAgentId, { notify }),
-    setNotify: (projectId, buildId, notify) => setSandboxBuildNotify(projectId, buildId, notify),
+    start: (projectId, codeAgentId, notify, by) =>
+      startSandboxBuild(projectId, codeAgentId, { notify, by }),
+    setNotify: (projectId, buildId, notify, by) =>
+      setSandboxBuildNotify(projectId, buildId, notify, by),
     channels: async (projectId, userId) => (await slackNotifyOptions(projectId, userId)).channels,
   },
   setup: { status: (projectId) => loadSetupStatus(projectId), deps: repositorySetupDeps },
@@ -449,7 +458,12 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       async execute(ctx, params) {
         await requireRepositories(deps, ctx.projectId);
         const notify = await notifyOf(params.notify ?? null, ctx, deps);
-        const started = await deps.builds.start(ctx.projectId, params.codeAgentId, notify);
+        const started = await deps.builds.start(
+          ctx.projectId,
+          params.codeAgentId,
+          notify,
+          personOf(ctx),
+        );
         if (!started.ok && started.reason === "builder_unavailable") {
           throw new McpOperationError("unavailable", BUILDER_UNAVAILABLE_MESSAGE, {
             reason: "builder_unavailable",
@@ -472,7 +486,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "Choose the Slack message of a sandbox build",
       description:
-        "Use this tool to choose who gets a Slack message when one simulated sandbox build is ready or failed: a direct message to you, a channel, or nobody. Refused once the message was sent. Changes data.",
+        "Use this tool to choose who gets a Slack message when one simulated sandbox build is ready or failed: a direct message to you, a channel, or nobody. Refused once the message was sent, and for a build where a teammate chose a direct message to them. Changes data.",
       keywords: ["build notification", "slack message", "sandbox build"],
       scope: "project",
       mutates: true,
@@ -484,7 +498,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       async execute(ctx, params) {
         await requireRepositories(deps, ctx.projectId);
         const notify = await notifyOf(params.notify, ctx, deps);
-        if (!(await deps.builds.setNotify(ctx.projectId, params.buildId, notify))) {
+        if (!(await deps.builds.setNotify(ctx.projectId, params.buildId, notify, personOf(ctx)))) {
           throw notFound("build whose Slack message is not sent yet");
         }
         await observe(deps, ctx, "feature.repositories.sandbox_build_notify_set", {
@@ -756,7 +770,7 @@ async function notifyOf(
   ctx: OperationContext,
   deps: RepositoryOperationDeps,
 ): Promise<BuildNotify | null> {
-  const person = ctx.auth.kind === "oauth" ? ctx.auth.externalUserId : null;
+  const person = personOf(ctx);
   const resolved = buildNotifyOf(choice, person);
   if (resolved.ok && choice?.kind === "channel") {
     const channels = await deps.builds.channels(ctx.projectId, person ?? "");
@@ -776,6 +790,11 @@ async function notifyOf(
       : "That is not a Slack channel id.",
     { reason: resolved.error },
   );
+}
+
+/** The Ratel user behind the call (their `externalId`), or null for an API key. */
+function personOf(ctx: OperationContext): string | null {
+  return ctx.auth.kind === "oauth" ? ctx.auth.externalUserId : null;
 }
 
 function actor(auth: McpAuthContext): string {

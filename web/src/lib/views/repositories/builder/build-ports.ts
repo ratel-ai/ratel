@@ -95,10 +95,16 @@ export interface BuildStore {
   /** Keeps why the end message of a build was not sent. */
   notifyFailed(buildId: string, reason: NotifyError): Promise<void>;
   /**
-   * Sets who hears of the end of a build of this project. False when there is no such build, or
-   * its end message is already sent.
+   * Sets who hears of the end of a build of this project, for the Ratel user `by` (null: an API
+   * key). False when there is no such build, its end message is already sent, or it holds the DM
+   * choice of another person: only that person changes or clears it.
    */
-  setNotify(projectId: string, buildId: string, notify: BuildNotify | null): Promise<boolean>;
+  setNotify(
+    projectId: string,
+    buildId: string,
+    notify: BuildNotify | null,
+    by: string | null,
+  ): Promise<boolean>;
 }
 
 /** What the build reads about its code agent. */

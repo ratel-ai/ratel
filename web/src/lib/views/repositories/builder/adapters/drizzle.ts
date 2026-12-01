@@ -193,7 +193,7 @@ export function createDrizzleBuildStore(db: Db): BuildStore {
         .where(eq(sandboxBuilds.id, buildId));
     },
 
-    async setNotify(projectId, buildId, notify) {
+    async setNotify(projectId, buildId, notify, by) {
       const changed = await db
         .update(sandboxBuilds)
         .set({ notify, notifyError: null })
@@ -202,6 +202,7 @@ export function createDrizzleBuildStore(db: Db): BuildStore {
             eq(sandboxBuilds.id, buildId),
             eq(sandboxBuilds.projectId, projectId),
             isNull(sandboxBuilds.notifiedAt),
+            sql`(${sandboxBuilds.notify} is null or ${sandboxBuilds.notify}->>'kind' <> 'dm' or ${sandboxBuilds.notify}->>'userId' is not distinct from ${by})`,
           ),
         )
         .returning({ id: sandboxBuilds.id });

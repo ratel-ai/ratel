@@ -163,7 +163,10 @@ export async function buildAgainAction(
   if ("error" in scope) return scope;
   const chosen = await checkedNotify(scope, notify);
   if (!chosen.ok) return chosen;
-  const started = await startSandboxBuild(scope.project.id, codeAgentId, { notify: chosen.notify });
+  const started = await startSandboxBuild(scope.project.id, codeAgentId, {
+    notify: chosen.notify,
+    by: scope.user.externalId,
+  });
   if (!started.ok && started.reason === "builder_unavailable") {
     return { ok: false, error: BUILDER_UNAVAILABLE_MESSAGE, code: "builder_unavailable" };
   }
@@ -196,8 +199,14 @@ export async function setBuildNotifyAction(
   const chosen = await checkedNotify(scope, notify);
   if (!chosen.ok) return chosen;
   const set =
-    UUID.test(buildId) && (await setSandboxBuildNotify(scope.project.id, buildId, chosen.notify));
-  if (!set) return { ok: false, error: "This build was not found, or its message was sent." };
+    UUID.test(buildId) &&
+    (await setSandboxBuildNotify(scope.project.id, buildId, chosen.notify, scope.user.externalId));
+  if (!set) {
+    return {
+      ok: false,
+      error: "This build was not found, its message was sent, or a teammate chose a DM for it.",
+    };
+  }
   await trackServerEvent(
     "feature.repositories.sandbox_build_notify_set",
     {
