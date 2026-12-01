@@ -238,7 +238,9 @@
   --ds-accent-fg: #ffffff;
   /* Evergreen on the orange fill is too dark: the checked thumb is white. */
   --ds-switch-thumb-on: #ffffff;
-  --ds-accent-mark: #f6572c;
+  /* Ratel Orange's hue, darkened so mark text clears 4.5:1 on app / raised / rail / hover /
+     selected (5.5 / 6.0 / 5.1 / 4.9 / 4.5). The tint below keeps the bright orange. */
+  --ds-accent-mark: #bc2c00;
   --ds-accent-subtle: color-mix(in oklab, #f6572c 14%, transparent);
   --ds-focus: #db3c05;
   --ds-scrim: rgb(0 0 0 / 0.24);

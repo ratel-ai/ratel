@@ -123,8 +123,8 @@ attribute the page is dark. Components do not change: they use the same token na
 
 The light surfaces are neutral: a light gray page `#f5f5f3`, white cards, and a light gray rail
 `#eeedea`. Dust Gray `#d2cfcf` is the base of the lines. The brand palette gives the rest:
-Evergreen `#023a2e` is the text and Ratel Orange `#f6572c` the selection mark. Contrast is on the
-page / raised / rail.
+Evergreen `#023a2e` is the text. Ratel Orange `#f6572c` stays in the accent tint, and its darker
+step `#bc2c00` is the mark, so orange text is readable. Contrast is on the page / raised / rail.
 
 | Token | Light value | Contrast |
 |---|---|---|
@@ -137,7 +137,7 @@ page / raised / rail.
 | `text-fg-faint` | `#66795f` | 4.3 / 4.7 / 4.0 (never body copy) |
 | `bg-accent`, `bg-accent-hover` | `#d93a01`, `#cd2c00` | white text 4.6:1, 5.3:1 |
 | `bg-switch-thumb-on` | `#ffffff` | the checked switch thumb on the accent |
-| `bg-accent-mark` | `#f6572c` | selection mark only |
+| `bg-accent-mark`, `text-accent-mark` | `#bc2c00` | 5.5 / 6.0 / 5.1, 4.5:1 or more on hover and selected |
 | `ring-focus` | `#db3c05` | 4.1 / 4.5 / 3.9 |
 | `text-success`, `-warning`, `-danger`, `-info` | `#006a1f`, `#844f00`, `#b51237`, `#005f99` | 6.2:1 on the page |
 | `bg-danger` | `#d63045` | white text 4.8:1 |

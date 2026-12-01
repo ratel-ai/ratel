@@ -26,7 +26,7 @@ these brand colors:
 | Name | Value | Role in light |
 |---|---|---|
 | Evergreen | `#023a2e` | Text, the badger mark |
-| Ratel Orange | `#f6572c` | Selection mark; a darker step of it is the filled accent and focus |
+| Ratel Orange | `#f6572c` | Accent tint; darker steps of it are the mark and orange text (`#bc2c00`), the filled accent and focus |
 | Teal | `#7ba0a0` | `--color-teal`, darkened to `#3e6161` for text |
 | Dust Gray | `#d2cfcf` | Base of the lines |
 
