@@ -170,9 +170,10 @@
   --ds-support-banner-fg: oklch(92.4% 0.12 95.746);
 }
 
-/* Light values. The identity hues each clear 3:1 for marks on the page #f1e7d5, on raised
-   #f9f1e4 and on the rail #dcd5bd (lowest: muted-teal 3.01 on the rail). The one-off colors
-   follow the tokens they stand beside. */
+/* Light values. The identity hues each clear 3:1 for marks on the page #f5f5f3 / raised
+   #ffffff / rail #eeedea: brand-green 4.9 / 5.3 / 4.6, muted-teal 4.1 / 4.4 / 3.8, amber
+   4.2 / 4.6 / 4.0, violet 4.8 / 5.2 / 4.4, steel 4.2 / 4.6 / 4.0. The one-off colors follow
+   the tokens they stand beside. */
 [data-theme="light"] {
   --ds-brand-green: #1f7a46;
   --ds-muted-teal: #577f7f;
