@@ -40,7 +40,7 @@ export function SandboxView({
   configurationVersionId = null,
   preset = null,
   canSaveCases = false,
-  github = null,
+  github,
   now,
 }: {
   model: SandboxDetailModel;
@@ -52,10 +52,9 @@ export function SandboxView({
   /** Whether a run can be saved as an eval case: evals on and a write allowed. */
   canSaveCases?: boolean;
   /**
-   * With `githubRepositories` on: the pull request checks of this sandbox's versions and, for a
-   * simulated agent, its build. Null hides the `Pull requests` tab.
+   * The pull request checks of this sandbox's versions and, for a simulated agent, its build.
    */
-  github?: SandboxGitHub | null;
+  github: SandboxGitHub;
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
 }) {
@@ -78,13 +77,11 @@ export function SandboxView({
         tabs={
           <TabNav
             label="Sandbox sections"
-            tabs={SECTIONS.filter(({ section: tab }) => github || tab !== "pull-requests").map(
-              ({ section: tab, label }) => ({
-                href: sandboxHref(model.projectId, model.name, tab),
-                label,
-                exact: tab === "playground",
-              }),
-            )}
+            tabs={SECTIONS.map(({ section: tab, label }) => ({
+              href: sandboxHref(model.projectId, model.name, tab),
+              label,
+              exact: tab === "playground",
+            }))}
           />
         }
       />
@@ -101,10 +98,10 @@ export function SandboxView({
             now={now}
           />
         ) : null}
-        {section === "pull-requests" && github ? (
+        {section === "pull-requests" ? (
           <PullRequestChecks repositories={github.repositories} checks={github.checks} />
         ) : null}
-        {section === "versions" && github?.build ? (
+        {section === "versions" && github.build ? (
           <SandboxBuilds
             projectId={model.projectId}
             agents={[github.build]}

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
-import { assembleOperations } from "@/lib/mcp/operations";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { FakeGitHubApp } from "@/lib/views/repositories/github/fake";
 import type { ProjectRepositoryRow } from "@/lib/views/repositories/schema";
@@ -11,7 +10,7 @@ import { type RepositoryOperationDeps, repositoryOperations } from "./repositori
 
 /**
  * The linked repository tools through dispatch, with an in-memory store and the fake App: the
- * same list, link and unlink as Settings > Repositories, behind the same flag.
+ * same list, link and unlink as Settings > Repositories.
  */
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const AGENT = "99999999-9999-4999-8999-999999999999";
@@ -38,7 +37,7 @@ const auth: McpAuthContext = {
   organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
 };
 
-function fakes(enabled = true) {
+function fakes() {
   const app = new FakeGitHubApp()
     .addRepository(77, {
       id: 4242,
@@ -64,7 +63,6 @@ function fakes(enabled = true) {
   const callers: Array<string | null> = [];
   const eventCalls: unknown[] = [];
   const deps: RepositoryOperationDeps = {
-    enabled: async () => enabled,
     codeAgents: {
       list: async (_projectId, repositoryId) => ({
         agents: agents.filter(
@@ -285,29 +283,6 @@ test("a repository outside the project's installations is not found", async () =
   assert.equal(rows.length, 0);
 });
 
-test("with the flag off for the project, every repository tool is forbidden", async () => {
-  const { call } = fakes(false);
-  const params: Record<string, Record<string, unknown>> = {
-    repository_list: {},
-    repository_link: { repositoryId: 4242 },
-    repository_unlink: { repositoryId: 4242 },
-    code_agent_list: {},
-    code_agent_update: { codeAgentId: AGENT, changes: { model: "x" } },
-    code_agent_redetect: { repositoryId: 4242 },
-  };
-  for (const [id, args] of Object.entries(params)) {
-    const result = await call(id, args);
-    assert.deepEqual([result.ok, (result as { error?: string }).error], [false, "forbidden"], id);
-  }
-});
-
-test("without the flag for the caller, the tools do not exist", () => {
-  const ids = (repositories: boolean) =>
-    assembleOperations({ repositories }).map((operation) => operation.id);
-  assert.ok(!ids(false).some((id) => id.startsWith("repository_")));
-  assert.ok(ids(true).includes("repository_link"));
-});
-
 test("code_agent_list, code_agent_update and code_agent_redetect read, correct and detect again", async () => {
   const { call, agents, events, queued } = fakes();
   const listed = await call("code_agent_list", { repositoryId: 4242 });
@@ -399,17 +374,6 @@ test("github_event_list passes its filters to the read port and returns the even
   ]) {
     assert.equal((await call("github_event_list", bad)).ok, false, JSON.stringify(bad));
   }
-});
-
-test("github_event_list is forbidden with the flag off for the project", async () => {
-  const { call } = fakes(false);
-  assert.equal((await call("github_event_list")).ok, false);
-});
-
-test("pull_request_check_list is forbidden with the flag off for the project", async () => {
-  const { call } = fakes(false);
-  const listed = await call("pull_request_check_list");
-  assert.equal(listed.ok, false);
 });
 
 test("sandbox_build_list shows the simulated agents and sandbox_build_start builds one again", async () => {

@@ -43,8 +43,6 @@ export interface InstallDeps extends AlertAccessDeps {
   }): Promise<void>;
   redirectUrl: string;
   slackUrl: string;
-  /** Whether the consent also asks the optional DM scopes: `githubRepositories` for the organization. */
-  directMessages(organizationId: string): Promise<boolean>;
   now?: () => Date;
   /** The secret key; the configuration's by default. */
   key?: string;
@@ -73,11 +71,7 @@ export async function startInstall(rawProjectId: unknown, deps: InstallDeps): Pr
   if (await live(subject.organizationId, deps))
     return refused(409, INSTALL_NOTICES.already_connected);
   const state = makeState(subject, deps.now?.(), deps.key);
-  const directMessages = await deps.directMessages(subject.organizationId).catch(() => false);
-  return {
-    ok: true,
-    location: slackAuthorizeUrl(app.clientId, state, { ...deps, directMessages }),
-  };
+  return { ok: true, location: slackAuthorizeUrl(app.clientId, state, deps) };
 }
 
 /**

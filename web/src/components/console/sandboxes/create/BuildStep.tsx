@@ -6,7 +6,7 @@ import { toast } from "@ratel/design-system/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { createSimulatedAgentAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import { createSimulatedAgentAction } from "@/app/(console)/project/[projectId]/settings/repositories/actions";
 import type { WizardChoices, wizardTrail } from "@/lib/console/sandboxes/create-wizard";
 import { buildPageHref } from "@/lib/console/sandboxes/create-wizard";
 import type { NotifyChoice } from "@/lib/views/repositories";

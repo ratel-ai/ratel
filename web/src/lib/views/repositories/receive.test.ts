@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { type WebhookHandler, webhookHandlers } from "./handlers";
 import { handleWebhook, type ReceiveDeps, receiveWebhook } from "./receive";
 import type { CommitInput, RepositoryLink } from "./store";
@@ -9,7 +8,7 @@ import type { CommitInput, RepositoryLink } from "./store";
 const SECRET = "test-webhook-secret";
 const SHA = "a".repeat(40);
 const ON = "11111111-1111-4111-8111-111111111111";
-const OFF = "33333333-3333-4333-8333-333333333333";
+const OTHER = "33333333-3333-4333-8333-333333333333";
 const ORG = "22222222-2222-4222-8222-222222222222";
 
 const link = (projectId: string, over: Partial<RepositoryLink> = {}): RepositoryLink => ({
@@ -43,16 +42,15 @@ const pushBody = (branch = "main") =>
 
 const sign = (body: string) => `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
 
-function fakes(links: RepositoryLink[], on: string[] = [ON]) {
+function fakes(links: RepositoryLink[]) {
   const recorded: CommitInput[] = [];
-  const asked: FlagSubject[] = [];
+  /** The repositories whose links were read. */
+  const asked: number[] = [];
   const deps: ReceiveDeps = {
     secret: SECRET,
-    offForAll: () => false,
-    linksForRepository: async (id) => links.filter((l) => l.repositoryId === id),
-    enabled: async (subject) => {
-      asked.push(subject);
-      return on.includes(subject.projectId ?? "");
+    linksForRepository: async (id) => {
+      asked.push(id);
+      return links.filter((l) => l.repositoryId === id);
     },
     recordCommit: async (input) => {
       recorded.push(input);
@@ -79,10 +77,10 @@ const request = (body: string, headers: Record<string, string> = {}) =>
     body,
   });
 
-test("with the flag off for every organization the route does not exist, the body unread", async () => {
+test("without a webhook secret the route does not read the body", async () => {
   const { deps, recorded } = fakes([link(ON)]);
   const req = request(pushBody());
-  const response = await handleWebhook(req, { ...deps, offForAll: () => true });
+  const response = await handleWebhook(req, { ...deps, secret: undefined });
   assert.equal(response.status, 404);
   assert.equal(req.bodyUsed, false);
   assert.equal(recorded.length, 0);
@@ -145,32 +143,25 @@ test("a signed body that is not JSON is a bad request", async () => {
   assert.equal((await deliver(deps, "{not json")).status, 400);
 });
 
-test("a push to the default branch is queued for each project with the flag on", async () => {
-  const { deps, recorded, asked } = fakes([link(ON), link(OFF)]);
+test("a push to the default branch is queued for each project that links the repository", async () => {
+  const { deps, recorded, asked } = fakes([link(ON), link(OTHER)]);
   const result = await deliver(deps, pushBody());
   assert.equal(result.status, 202);
   assert.deepEqual(result.body, {
-    recorded: [{ projectId: ON, commitId: "commit-1", status: "queued", created: true }],
+    recorded: [
+      { projectId: ON, commitId: "commit-1", status: "queued", created: true },
+      { projectId: OTHER, commitId: "commit-2", status: "queued", created: true },
+    ],
     skipped: [],
   });
   assert.deepEqual(
     recorded.map((c) => [c.projectId, c.sha, c.baseSha, c.branch, c.status, c.title]),
-    [[ON, SHA, "b".repeat(40), "main", "queued", "Refund once"]],
+    [
+      [ON, SHA, "b".repeat(40), "main", "queued", "Refund once"],
+      [OTHER, SHA, "b".repeat(40), "main", "queued", "Refund once"],
+    ],
   );
-  assert.deepEqual(asked, [
-    { organizationId: ORG, projectId: ON },
-    { organizationId: ORG, projectId: OFF },
-  ]);
-});
-
-test("with the flag off everywhere, a linked repository reads as an unlinked one", async () => {
-  const off = fakes([link(OFF)]);
-  const unlinked = fakes([]);
-  const a = await deliver(off.deps, pushBody());
-  const b = await deliver(unlinked.deps, pushBody());
-  assert.deepEqual(a, b);
-  assert.deepEqual(a, { status: 202, body: { ignored: "no project takes this repository" } });
-  assert.equal(off.recorded.length, 0);
+  assert.deepEqual(asked, [4242]);
 });
 
 test("a branch that makes no versions is skipped, with why, and not recorded", async () => {
@@ -212,18 +203,10 @@ test("events that name no commit are acknowledged and ignored", async () => {
   assert.equal(recorded.length, 0);
 });
 
-test("a flag read that fails counts as off", async () => {
-  const { deps, recorded } = fakes([link(ON)]);
-  const result = await deliver(
-    {
-      ...deps,
-      enabled: async () => {
-        throw new Error("flag service down");
-      },
-    },
-    pushBody(),
-  );
-  assert.deepEqual(result.body, { ignored: "no project takes this repository" });
+test("a repository that no project links is acknowledged and ignored", async () => {
+  const { deps, recorded } = fakes([]);
+  const result = await deliver(deps, pushBody());
+  assert.deepEqual(result, { status: 202, body: { ignored: "no project takes this repository" } });
   assert.equal(recorded.length, 0);
 });
 
@@ -293,8 +276,8 @@ test("a delivery whose handling fails is released, so GitHub's redelivery runs",
   assert.ok("recorded" in retried.body);
 });
 
-test("a registered handler gets the flag-on links of its event and adds its own keys", async () => {
-  const { deps, recorded } = fakes([link(ON), link(OFF)]);
+test("a registered handler gets the links of its event and adds its own keys", async () => {
+  const { deps, recorded } = fakes([link(ON), link(OTHER)]);
   const seen: string[] = [];
   const handler: WebhookHandler = {
     events: ["installation_repositories"],
@@ -311,8 +294,8 @@ test("a registered handler gets the flag-on links of its event and adds its own 
 
   const result = await receiveWebhook(input, deps, [...webhookHandlers, handler]);
 
-  assert.deepEqual(result, { status: 202, body: { recorded: [], skipped: [], unlinked: 1 } });
-  assert.deepEqual(seen, [ON]);
+  assert.deepEqual(result, { status: 202, body: { recorded: [], skipped: [], unlinked: 2 } });
+  assert.deepEqual(seen, [ON, OTHER]);
   assert.equal(recorded.length, 0);
 });
 

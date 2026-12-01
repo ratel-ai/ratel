@@ -199,6 +199,5 @@ export type BuildDrainDeps = {
   ): Promise<void>;
   /** Sends the product event of a ready build. */
   observeReady(build: SandboxBuild): Promise<void>;
-  enabled(projectId: string): Promise<boolean>;
   now(): Date;
 };

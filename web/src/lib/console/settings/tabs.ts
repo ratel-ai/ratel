@@ -26,26 +26,17 @@ export type SettingsIcon =
   | "slack";
 
 /**
- * A settings section: its URL tab, plus the icon and the one line that the shell shows (the
- * tabbed frame shows only the label). Plain data, so a server layout can pass it to the shell.
+ * A settings section: its URL tab, plus the icon and the one line that the shell shows.
+ * Plain data, so a server layout can pass it to the shell.
  */
 export type SettingsSection = TabLink & { label: string; icon: SettingsIcon; description: string };
 
 /**
  * General, API keys, Notifications (the alert destinations), Developer (SDK events), Repositories
- * (the linked GitHub repositories, with `githubRepositories` on) and Danger zone.
+ * (the linked GitHub repositories) and Danger zone.
  */
-export function projectSettingsTabs(
-  projectId: string,
-  options: { repositories?: boolean } = {},
-): SettingsSection[] {
+export function projectSettingsTabs(projectId: string): SettingsSection[] {
   const root = projectSettingsRoot(projectId);
-  const repositories: SettingsSection = {
-    href: `${root}/repositories`,
-    label: "Repositories",
-    icon: "repositories",
-    description: "Connect GitHub and find the agents in your repositories.",
-  };
   return [
     // `exact`: every other tab lives under this path.
     {
@@ -73,7 +64,12 @@ export function projectSettingsTabs(
       icon: "developer",
       description: "The SDK events that this project receives.",
     },
-    ...(options.repositories ? [repositories] : []),
+    {
+      href: `${root}/repositories`,
+      label: "Repositories",
+      icon: "repositories",
+      description: "Connect GitHub and find the agents in your repositories.",
+    },
     {
       href: `${root}/danger`,
       label: "Danger zone",

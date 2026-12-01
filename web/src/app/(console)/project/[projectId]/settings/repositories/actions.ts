@@ -22,7 +22,6 @@ import {
   provisionCiKey,
   type RepositorySetupDeps,
   redetectRepository,
-  repositoriesEnabledForProject,
   repositoryLinkDeps,
   repositorySetupDeps,
   type SandboxPath,
@@ -264,7 +263,7 @@ async function writableScope(
   projectId: string,
 ): Promise<ProjectScope | { ok: false; error: string }> {
   const scope = await findProjectScope(projectId);
-  if (!scope || !(await repositoriesEnabledForProject(scope.project.id))) return NOT_FOUND;
+  if (!scope) return NOT_FOUND;
   if (await isRestrictedBySupportSession()) {
     return { ok: false, error: SUPPORT_SESSION_RESTRICTED_MESSAGE };
   }

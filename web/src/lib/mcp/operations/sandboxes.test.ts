@@ -164,8 +164,11 @@ test("sandboxes: the tools are listed only when the one flag evals is on for the
     on.some((id) => id.startsWith("evals_")),
     "the eval tools come with the same flag",
   );
+  // `sandbox_build_*` are the repository tools of simulated sandboxes: `evals` does not gate them.
+  const gated = (id: string) =>
+    (id.startsWith("sandbox_") && !id.startsWith("sandbox_build_")) || id.startsWith("evals_");
   for (const ids of [off, assembleOperations().map((operation) => operation.id)]) {
-    assert.ok(!ids.some((id) => id.startsWith("sandbox_") || id.startsWith("evals_")));
+    assert.ok(!ids.some(gated));
   }
 });
 

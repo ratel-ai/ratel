@@ -324,6 +324,11 @@ export const MCP_CAPABILITY_GROUPS: ReadonlyArray<{
     examples: ["get_flag_status", "get_quota_status", "get_job_status"],
   },
   {
+    title: "Repositories",
+    blurb: "Linked GitHub repositories, their code agents and builds",
+    examples: ["repository_list", "code_agent_list", "sandbox_build_list"],
+  },
+  {
     title: "Changes",
     blurb: "Edit the catalog, publish, import in bulk",
     examples: ["update_skill", "publish_skill", "import_skills"],

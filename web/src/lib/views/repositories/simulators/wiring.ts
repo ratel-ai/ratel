@@ -5,18 +5,15 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { usageLimits } from "@/lib/platform/usage-limits";
 import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-run-store";
 import { createDrizzleDailySpend } from "../budget/daily-spend";
-import { repositoriesEnabledForProject, repositoriesOffForAll } from "../gate";
 import { createDrizzleSimulatorStore, recordingStore } from "./adapters/drizzle-store";
 import type { SimulateApiDeps } from "./api";
 import { createRecordingRedactor } from "./domain/redact";
 import type { RecordDeps } from "./record";
 
-/** The simulate route over the real database, flag, usage limits and the edition's simulator model. */
+/** The simulate route over the real database, usage limits and the edition's simulator model. */
 export function simulateApiDeps(): SimulateApiDeps {
   const db = getDb();
   return {
-    offForAll: () => repositoriesOffForAll(),
-    enabled: (projectId) => repositoriesEnabledForProject(projectId),
     runOfToken: (hash) => createDrizzleRunStore(db).findByTokenHash(hash),
     organizationOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
     simulate: {
@@ -31,11 +28,10 @@ export function simulateApiDeps(): SimulateApiDeps {
   };
 }
 
-/** The drain step `tool_recordings` over the real database and flag. */
+/** The drain step `tool_recordings` over the real database. */
 export function recordDeps(): RecordDeps {
   return {
     ...recordingStore(getDb()),
-    enabled: (projectId) => repositoriesEnabledForProject(projectId),
     redactor: createRecordingRedactor(),
     now: () => new Date(),
   };

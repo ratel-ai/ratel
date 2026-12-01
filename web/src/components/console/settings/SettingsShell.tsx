@@ -30,7 +30,7 @@ const ICONS: Record<SettingsIcon, LucideIcon> = {
 };
 
 /**
- * The Settings pages' shell with `githubRepositories` on: the sections as a vertical list on the
+ * The Settings pages' shell: the sections as a vertical list on the
  * left, and one bordered panel on the right whose header names the current section (its icon,
  * title and one line) over the page. Rendered by the settings layouts, so a switch keeps the list.
  */

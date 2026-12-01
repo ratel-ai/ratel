@@ -24,7 +24,6 @@ import {
   loadTrialPair,
 } from "@/lib/views/evals/pages-load";
 import { loadTrialViews } from "@/lib/views/evals/trial-views";
-import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 import { playgroundHref } from "@/lib/views/sandboxes/paths";
 
 /**
@@ -109,12 +108,8 @@ export async function runPage(
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project } = context;
-  // The comparison and the playground button belong to the pull request checks.
-  const checksOn = against !== null && (await repositoriesEnabledForProject(project.id));
   const loaded = await span("load_experiment", project.id, () =>
-    loadRunPage(project.id, evalId, runId, {
-      against: checksOn ? (against ?? undefined) : undefined,
-    }),
+    loadRunPage(project.id, evalId, runId, { against: against ?? undefined }),
   );
   if (!loaded) notFound();
   const playground = loaded.comparison

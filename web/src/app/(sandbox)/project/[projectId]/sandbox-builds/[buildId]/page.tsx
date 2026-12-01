@@ -6,25 +6,19 @@ import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import {
-  buildStages,
-  getSandboxBuild,
-  repositoriesEnabledForProject,
-  slackNotifyOptions,
-} from "@/lib/views/repositories";
+import { buildStages, getSandboxBuild, slackNotifyOptions } from "@/lib/views/repositories";
 import { sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Build · Sandboxes" };
 
-/** The build page of a simulated agent (`githubRepositories` on): its stages and the notify card. */
+/** The build page of a simulated agent: its stages and the notify card. */
 export default async function SandboxBuildPage({
   params,
 }: {
   params: Promise<{ projectId: string; buildId: string }>;
 }) {
   const { projectId, buildId } = await params;
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
   if (!isDbConfigured()) {
     return (
       <DatabaseUnavailable title="Sandboxes">

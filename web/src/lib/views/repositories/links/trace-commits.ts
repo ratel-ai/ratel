@@ -2,9 +2,9 @@ import { type DeploymentCandidate, inferCommit, type PushCandidate } from "./inf
 import type { TraceCommitRow } from "./schema";
 
 /**
- * Records the commit of each new trace, for the projects with `githubRepositories` on that link a
- * repository. The drain runs it each minute. First, the traces with a span that carries the
- * attribute `vcs.ref.head.revision` (on the span or its resource): source `attribute`. Then the
+ * Records the commit of each new trace, for the projects that link a repository. The drain runs it
+ * each minute. First, the traces with a span that carries the attribute `vcs.ref.head.revision`
+ * (on the span or its resource): source `attribute`. Then the
  * traces of an agent key linked to a code agent that still have no commit: source `inferred`, from
  * the GitHub events of the code agent's repository (`infer-commit.ts`). An attribute replaces an
  * inferred commit; nothing replaces an `attribute` or a `manual` one.
@@ -36,7 +36,6 @@ export type CommitEvents = { deployments: DeploymentCandidate[]; pushes: PushCan
 export type TraceCommitDeps = {
   /** The projects that link at least one repository. */
   projectsWithLinks(): Promise<string[]>;
-  enabled(projectId: string): Promise<boolean>;
   /**
    * The traces written since `since` with a `commit` property and no recorded commit (or an
    * inferred one), at most `limit`.
@@ -74,7 +73,6 @@ export async function recordTraceCommits(
   let recorded = 0;
   let inferred = 0;
   for (const projectId of await deps.projectsWithLinks()) {
-    if (!(await deps.enabled(projectId))) continue;
     projects++;
     const pending = await deps.pendingTraces(projectId, since, TRACE_COMMIT_BATCH);
     const repositories = new Map<string, number | null>();

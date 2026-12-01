@@ -3,7 +3,7 @@ import type { WebhookHandler } from "./types";
 
 /**
  * `pull_request` (opened, synchronize, reopened, ready_for_review): queues the before/after of
- * the head commit (`queueBeforeAfter`) for each flag-on project whose link takes pull requests. A
+ * the head commit (`queueBeforeAfter`) for each project whose link takes pull requests. A
  * pull request from a fork gets no run and no comment: its code would run with the project's
  * sandbox secrets (decision before-after). Its answer adds `beforeAfter`.
  */

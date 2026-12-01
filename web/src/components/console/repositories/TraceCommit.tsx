@@ -9,7 +9,7 @@ const SOURCE_LABEL: Record<string, string> = {
 
 /**
  * The commit that produced a trace, with a link to it on GitHub when its repository is linked.
- * Nothing when no commit is recorded (and the page passes none with `githubRepositories` off).
+ * Nothing when no commit is recorded.
  */
 export function TraceCommit({ commit }: { commit: TraceCommitData | null }) {
   if (!commit) return null;

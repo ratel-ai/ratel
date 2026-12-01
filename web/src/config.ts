@@ -81,7 +81,6 @@ const FLAG_ENV = {
   agentsPages: "FF_AGENTS_PAGES",
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   evals: "FF_EVALS",
-  githubRepositories: "FF_GITHUB_REPOSITORIES",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -197,7 +196,7 @@ const CONFIG_SCHEMA = schema({
   },
   github: {
     /**
-     * The secret GitHub signs each webhook delivery with (`githubRepositories`). Unset, the
+     * The secret GitHub signs each webhook delivery with (linked repositories). Unset, the
      * webhook route answers 404: nothing from GitHub is read.
      */
     webhookSecret: optional("GITHUB_WEBHOOK_SECRET", configured, { sensitive: true }),

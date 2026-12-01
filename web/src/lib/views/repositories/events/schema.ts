@@ -14,7 +14,7 @@ import type { GithubEventSummary, GithubEventType } from "./normalize";
 
 /**
  * The GitHub events of a project's linked repositories, one row per delivery and project (decision
- * events-store, behind `githubRepositories`). A row holds the normalized fields and a small
+ * events-store). A row holds the normalized fields and a small
  * `summary`, never the full payload. `code_agent_ids` are the code agents whose folders the
  * event's changed paths touch (a push only). The drain step `github_events_sweep` deletes the
  * rows older than 90 days.

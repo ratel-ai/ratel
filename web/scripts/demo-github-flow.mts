@@ -266,9 +266,7 @@ async function deliver(event: string, payload: unknown) {
 function receiveDeps(): ReceiveDeps {
   return {
     secret: WEBHOOK_SECRET,
-    offForAll: () => false,
     linksForRepository: (id) => store.linksForRepository(id, db),
-    enabled: async () => true,
     deliveries: {
       claim: (delivery, event) => store.claimDelivery(delivery, event, db),
       release: (delivery) => store.releaseDelivery(delivery, db),
@@ -632,7 +630,6 @@ function buildDrainDeps(): BuildDrainDeps {
     saveToolNotes: toolNotesWriter(db),
     recordVersion: commitVersionWriter(db),
     observeReady: async () => {},
-    enabled: async () => true,
     now: () => new Date(),
   };
 }
@@ -751,7 +748,6 @@ const post = (checkId: string) =>
 
 function checkDeps(): BeforeAfterDeps {
   return {
-    enabled: async () => true,
     link: async (projectId, repositoryId) =>
       (await store.listRepositoryLinks(projectId, db)).find(
         (one) => one.repositoryId === repositoryId,
@@ -787,7 +783,6 @@ function drainChecks(now = new Date()) {
     },
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post,
-    enabled: async () => true,
     now: () => now,
   });
 }
@@ -985,7 +980,6 @@ async function connect() {
     {
       secret: OAUTH_SECRET,
       app: github,
-      enabled: async () => true,
       isMember: async (userId) => userId === USER,
       grantInstallation: (input) => store.grantInstallation(input, db),
     },
@@ -1037,7 +1031,6 @@ async function detect() {
   for (const job of await takeJobs(REPOSITORY_DETECT_JOB)) {
     const result = await runDetectJob(PROJECT_ID, job.payload, {
       app: github,
-      enabled: async () => true,
       link: async (projectId, repositoryId) =>
         (await store.listRepositoryLinks(projectId, db)).find(
           (one) => one.repositoryId === repositoryId,
@@ -1471,7 +1464,6 @@ async function inferredCommit() {
   section(10, "Inferred commit of a trace (deployments and pushes)");
   const result = await recordTraceCommits({
     ...traceCommitStore(db),
-    enabled: async () => true,
     now: () => new Date(),
   });
   fact("drain step trace_commits", result);

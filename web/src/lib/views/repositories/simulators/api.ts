@@ -20,9 +20,6 @@ const bodySchema = z.object({
 });
 
 export type SimulateApiDeps = {
-  /** The `githubRepositories` switch is off for every project. */
-  offForAll(): boolean;
-  enabled(projectId: string): Promise<boolean>;
   /** The run of a token hash, while the run is `queued` or `running`. */
   runOfToken(tokenHash: string): Promise<{ id: string; projectId: string } | null>;
   organizationOf(projectId: string): Promise<string | null>;
@@ -32,8 +29,8 @@ export type SimulateApiDeps = {
 /**
  * `POST /api/v1/sandbox-runs/[id]/simulate`: the answer of one simulated tool call of a running
  * sandbox run. The caller is the agent in the run's container, with the run token as its bearer
- * token: the token must be the token of this run, and the run must still be active. 404 with the
- * `githubRepositories` switch off; 401 for a bad token; 429 `simulator_budget` when today's budget
+ * token: the token must be the token of this run, and the run must still be active. 401 for a bad
+ * token; 404 when the run's project has no organization; 429 `simulator_budget` when today's budget
  * is used; 501 `no_simulator_model` when no recorded call matches and the edition supplies no
  * simulator model (the open-source edition). The body is `{tool, args, schema?,
  * description?}`; the answer is `{result, source, simulator}`.
@@ -43,13 +40,11 @@ export async function handleSimulate(
   runId: string,
   deps: SimulateApiDeps,
 ): Promise<Response> {
-  if (deps.offForAll()) return error(404, "not_found", "Not found.");
   const token = bearer(req);
   const run = token ? await deps.runOfToken(hashApiKey(token)) : null;
   if (!run || run.id !== runId) {
     return error(401, "unauthorized", "The run token is missing, wrong or no longer valid.");
   }
-  if (!(await deps.enabled(run.projectId))) return error(404, "not_found", "Not found.");
   const organizationId = await deps.organizationOf(run.projectId);
   if (!organizationId) return error(404, "not_found", "Not found.");
 

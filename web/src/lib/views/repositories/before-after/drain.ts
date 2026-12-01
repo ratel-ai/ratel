@@ -17,8 +17,6 @@ export type DrainDeps = {
   queue(check: Check): Promise<unknown>;
   /** Writes the PR comment of a check that changed. A failure never fails the step. */
   post?(checkId: string): Promise<unknown>;
-  /** Only flag-on projects move. */
-  enabled(projectId: string): Promise<boolean>;
   now(): Date;
 };
 
@@ -31,10 +29,6 @@ export async function advanceChecks(deps: DrainDeps): Promise<DrainTotals> {
   const totals: DrainTotals = { timedOut: 0, requeued: 0, done: 0, failed: 0 };
   const now = deps.now();
   for (const check of await deps.checks.active(LIMIT)) {
-    if (!(await deps.enabled(check.projectId).catch(() => false))) {
-      await deps.checks.update(check.id, {});
-      continue;
-    }
     if (check.state === "waiting_image") {
       if (check.waitUntil && check.waitUntil <= now) {
         await deps.checks.update(check.id, {

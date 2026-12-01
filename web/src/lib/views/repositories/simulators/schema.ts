@@ -12,7 +12,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import { codeAgents } from "../code-agents/schema";
 
 /**
- * One simulated tool of a code agent (behind `githubRepositories`). The drain step
+ * One simulated tool of a code agent. The drain step
  * `tool_recordings` writes a row for each tool the code agent declares or its linked agent key
  * calls. `source` says what answers it in a sandbox: `recorded` (it has recorded calls),
  * `generated` (only the model) or `code` (the builder wrote a simulator in code; the drain step

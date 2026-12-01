@@ -28,7 +28,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_analysis_freshness: null,
   list_api_keys: null,
   get_sdk_setup: null,
-  // Linked GitHub repositories (`githubRepositories`): setup, outside the loop.
+  // Linked GitHub repositories: setup, outside the loop.
   repository_list: null,
   repository_link: null,
   repository_unlink: null,

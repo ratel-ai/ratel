@@ -23,7 +23,6 @@ import {
   installLink,
   listProjectRepositories,
   loadSetupStatus,
-  repositoriesEnabledForProject,
   repositoryLinkDeps,
   sandboxBuilderAvailable,
   slackNotifyOptions,
@@ -37,9 +36,9 @@ export function generateMetadata() {
 }
 
 /**
- * The wizard that adds an agent from GitHub (`githubRepositories` on): Repository, Agent, Sandbox,
- * Build. Its words follow the edition's builder (`sandboxEntryWords`). The step is in the path and the choices in the query; a step whose earlier choice is
- * missing redirects to that step.
+ * The wizard that adds an agent from GitHub: Repository, Agent, Sandbox, Build. Its words follow
+ * the edition's builder (`sandboxEntryWords`). The step is in the path and the choices in the
+ * query; a step whose earlier choice is missing redirects to that step.
  */
 export default async function CreateSimulatedAgentPage({
   params,
@@ -50,7 +49,7 @@ export default async function CreateSimulatedAgentPage({
 }) {
   const [{ projectId, step: segment }, search] = await Promise.all([params, searchParams]);
   const step = parseStep(segment);
-  if (!step || !(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
+  if (!step) notFound();
   if (!isDbConfigured()) {
     return (
       <DatabaseUnavailable title="Sandboxes">
