@@ -1,0 +1,81 @@
+# 15. A self-hosted install can use Ratel Cloud as a remote service
+
+## Status
+
+Accepted
+
+## Context
+
+A self-hosted install needs VMs for its sandboxes. Today it needs its own Boat account
+(`BOAT_API_KEY`) or a local Docker host. The simulated sandbox builder and the tool simulator
+are Cloud-only: their instructions, their prompt and their model key live in the private
+checkout ([ADR-0003](0003-two-editions-one-application.md)).
+[ADR-0014](0014-editions-ports-and-client-versions.md) states how the two editions depend on each
+other through ports, and how the server records the client version.
+
+## Decision
+
+**Ratel Cloud serves its VM runtime, its builder and its simulator to a self-hosted install, over
+HTTP, with a Ratel Cloud API key.** A self-hoster sets `RATEL_CLOUD_API_KEY` and needs no Boat
+account. The VMs run in Cloud, under the quotas and the metering of the key's organization.
+
+**Three adapters behind the existing ports.** The open-source core gets one adapter per port, and
+no new port:
+
+| Port | Adapter | Endpoints |
+|---|---|---|
+| `SandboxProvider` (`views/sandboxes/ports`) | `ratel` provider | `/vms`, `/snapshots` |
+| `SandboxBuilderPort` (`contracts/sandbox-builder.ts`) | remote builder | `/builds` |
+| `SimulatorModelPort` (`contracts/simulator-model.ts`) | remote simulator | `/simulate` |
+
+`GET /account` gives the organization, the services that are on and the quotas, so the console
+shows the state of the connection. The Cloud composition refuses the `ratel` provider: Cloud never
+calls itself.
+
+**The wire contract lives in the core**, in `web/src/lib/contracts/cloud-remote/`: a zod schema and
+a type for each message, the endpoint table (`CLOUD_REMOTE_ENDPOINTS`: method, path, scope,
+idempotency, size limits), and valid and invalid vectors. The client and the Cloud routes run the
+same vectors. The rules:
+
+- All paths are under `/api/cloud/v1`, with `Authorization: Bearer <key>`. The VM endpoints need the
+  scope `cloud:vms`.
+- An error is `{ "error": { "code", "message" } }`. The codes are a closed list: `unauthorized`,
+  `forbidden_scope`, `not_found`, `quota_exceeded`, `budget_exceeded`, `service_off`, `too_large`,
+  `invalid`. A 5xx or a network failure has no code: the client tries again or fails.
+- Each id is opaque and Cloud mints it. No field carries the name or an id of the service that runs
+  the VMs.
+- Each POST needs an `Idempotency-Key` header: it creates something or it spends.
+- Each endpoint names its size limits (`CLOUD_REMOTE_LIMITS`). A large file goes through an upload
+  target: a plain HTTPS URL that gets no Ratel key.
+- The console sends `User-Agent: ratel-console/<version> (oss)`, and Cloud records it.
+
+**No callback for builds.** Cloud never calls a self-hosted install, which is often not reachable.
+The console uploads the repository and the cases, starts the build, polls it, downloads the bundle
+and pushes the version to itself.
+
+**What leaves a self-hosted install, and only when the operator sets the key:**
+
+- Runtime: the image bundles, the files and the commands that it sends to its VMs, the VM labels and
+  its `deploymentId`. Secret values reach a VM as files; Cloud never logs file contents.
+- Builder: the repository at one commit, up to 20 redacted trace cases with their tool calls, and
+  the facts of the agent (prompts, tool definitions).
+- Simulator: the tool definition, the redacted arguments of one call and up to 8 redacted examples.
+
+Nothing else leaves: no traces, no other projects, no user data. With no key, the console sends no
+request to Cloud.
+
+**What stays in Cloud:** the builder instructions, the simulator prompt, the model keys, and the
+service that runs the VMs.
+
+**The version rule.** Inside `v1` a change is additive: a new optional field, a new endpoint. Both
+sides ignore a field that they do not know. A breaking change (a removed or renamed field, a new
+required field, a new value of a response enum, a new error code) is `v2`. Cloud serves `v1` for
+at least 6 months after `v2` ships, and the `User-Agent` tells it which consoles still call `v1`.
+
+## Consequences
+
+- A self-hoster runs sandboxes and the simulated builder with one key, and no Boat account.
+- Cloud carries the cost and the abuse risk of foreign workloads. Quotas, scopes, metering and the
+  egress rules of the organization guard them, behind the flag `cloud-remote-services`.
+- A change of the contract starts in `contracts/cloud-remote/` with its vectors, and both sides
+  follow. A new provider of `SandboxProvider` still needs no change of the contract.

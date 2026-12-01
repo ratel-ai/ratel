@@ -1,0 +1,34 @@
+{
+  "build": {
+    "id": "bld_4kP9xQ2w",
+    "state": "succeeded",
+    "logTail": "cloning\nanalysing tools\n",
+    "spendUsd": 1.37,
+    "toolNotes": [
+      {
+        "name": "lookup_order",
+        "source": "recorded",
+        "notes": "Answers from 12 recorded calls."
+      }
+    ],
+    "createdAt": "2026-12-01T10:00:00Z",
+    "bundle": {
+      "download": {
+        "url": "https://uploads.example.com/o/abc?sig=xyz",
+        "method": "GET",
+        "headers": {
+          "content-type": "application/octet-stream"
+        },
+        "expiresAt": "2026-12-01T22:00:00Z"
+      },
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "bytes": 52428800,
+      "config": {
+        "name": "support-agent",
+        "input": {
+          "example": "hi"
+        }
+      }
+    }
+  }
+}
