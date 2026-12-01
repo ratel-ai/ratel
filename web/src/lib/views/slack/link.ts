@@ -20,6 +20,8 @@ export interface LinkDeps {
   getSession(): Promise<Session | null>;
   /** An admin support session may look but not change. */
   isRestricted(): Promise<boolean>;
+  /** The `agents` flag for this organization and person: off, the link does not exist. */
+  enabled(subject: { organizationId: string; actor: string }): Promise<boolean>;
   connection(organizationId: string): Promise<SlackConnection | null>;
   app(organizationId: string): Promise<SlackAppCredentials | null>;
   call: CallSlack;
@@ -51,6 +53,7 @@ export const LINK_NOTICES: Record<LinkNotice, string> = {
     "You signed in to another Slack workspace. Open the link from Slack again and pick the workspace that Ratel posts to.",
 };
 
+const NOT_FOUND = "Not found.";
 const SIGN_IN_FIRST = "Sign in to Ratel in this browser, then open the link from Slack again.";
 const NOT_MEMBER = "Only a member of this organization can connect a Slack account to it.";
 const RESTRICTED = "A support session cannot connect a Slack account.";
@@ -69,6 +72,7 @@ export async function startLink(
   if (!organizationId) return refused(400, BAD_STATE);
   const member = await memberOf(organizationId, deps);
   if (!member.ok) return member;
+  if (!(await linkOn(organizationId, member.session, deps))) return refused(404, NOT_FOUND);
   const connection = await deps.connection(organizationId);
   const app = await usableApp(organizationId, deps);
   if (!connection || connection.lost || !app) return refused(409, NO_WORKSPACE);
@@ -97,6 +101,7 @@ export async function finishLink(
   if (!member.ok) return member;
   const { user } = member.session;
   if (user.externalId !== state.actor) return refused(400, BAD_STATE);
+  if (!(await linkOn(state.organizationId, member.session, deps))) return refused(404, NOT_FOUND);
 
   const notice = await link(query, state, member.session, deps);
   await deps.observe({
@@ -215,4 +220,9 @@ async function usableApp(
 
 function refused(status: number, error: string): Refused {
   return { ok: false, status, error };
+}
+
+/** The link belongs to the agents: with their flag off it does not exist, and nothing is written. */
+function linkOn(organizationId: string, session: Session, deps: LinkDeps): Promise<boolean> {
+  return deps.enabled({ organizationId, actor: session.user.externalId }).catch(() => false);
 }

@@ -36,9 +36,14 @@ export interface InteractionDeps {
   enabled: AgentAccessDeps["enabled"];
   actor(who: { organizationId: string; teamId: string; slackUserId: string }): Promise<SlackActor>;
   getCard(projectId: string, cardId: string): Promise<Card | null>;
+  /**
+   * The linked user's current role in the organization, or null when they are not a member any
+   * more: the link made at connect time is not trusted alone.
+   */
+  memberRole(organizationId: string, userId: string): Promise<string | null>;
+  /** Whether the project or its organization is on hold: the console is closed then too. */
+  onHold(project: { id: string; organizationId: string }): Promise<boolean>;
   /** `actOnAgentCard` with the card actions on the surface `slack`, for this access. */
-  /** The linked user's current rights in the card's organization, as a card's approver. */
-  approver: ApproverLookup;
   act(
     input: Record<string, unknown>,
     access: AgentAccessDeps,
@@ -74,6 +79,9 @@ type Press = {
 };
 
 const OK: InteractionAnswer = { status: 200 };
+const NOT_A_MEMBER =
+  "Your Slack account is linked to a Ratel user who is not a member of this organization any more. Nothing was done.";
+const ON_HOLD = "This workspace is not open yet. Nothing was done.";
 const REFUSED: InteractionAnswer = { status: 401 };
 const FORBIDDEN: InteractionAnswer = { status: 403 };
 
@@ -109,6 +117,17 @@ export async function handleSlackInteraction(
     await reply(press, { ...connectPrompt(who.prompt) }, deps);
     return OK;
   }
+  // The checks of a console action, at each press: current membership, then the hold.
+  const role = await deps.memberRole(organizationId, who.userId);
+  if (!role) {
+    await reply(press, text(NOT_A_MEMBER), deps);
+    return OK;
+  }
+  if (await deps.onHold(project)) {
+    await reply(press, text(ON_HOLD), deps);
+    return OK;
+  }
+  const approver: ApproverLookup = async () => ({ kind: "member", role });
 
   // The trigger lasts three seconds: the modal opens before the answer.
   if (press.action === "reject" && press.kind === "button") {
@@ -147,7 +166,7 @@ export async function handleSlackInteraction(
           ...(press.defer ? { defer: { preset: press.defer, timeZone: "UTC" } } : {}),
         },
         access,
-        deps.approver,
+        approver,
       );
       if (!result.ok) await reply(press, text(result.error), deps);
       else if (
