@@ -135,4 +135,3 @@ function reachOf(thread: AgentThread, identity: UserAgentIdentity): { slug: stri
   const [membership] = identity.memberships;
   return { slug: membership?.organization.slug ?? "of this workspace" };
 }
-
