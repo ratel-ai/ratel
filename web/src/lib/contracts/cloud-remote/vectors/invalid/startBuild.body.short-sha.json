@@ -1,0 +1,37 @@
+{
+  "agent": {
+    "name": "support-agent",
+    "folder": "agents/support",
+    "language": "python",
+    "entryPoint": "main.py",
+    "framework": "langgraph",
+    "model": "claude-haiku-5-5",
+    "prompts": [
+      {
+        "name": "system",
+        "text": "You help customers."
+      }
+    ],
+    "tools": [
+      {
+        "name": "lookup_order",
+        "description": "Find an order",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        "kind": "function"
+      }
+    ]
+  },
+  "commitSha": "abc123",
+  "toolNames": [],
+  "limits": {
+    "usd": 2,
+    "minutes": 30
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": "quota_exceeded",
+    "message": "The organization used its VM seconds of this month.",
+    "retryAfterS": 3600,
+    "quota": {
+      "name": "vm_seconds_per_month",
+      "max": 360000,
+      "used": 360000,
+      "resetsAt": "2027-01-01T00:00:00Z"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "result": {
+    "status": "pending"
+  },
+  "usage": {
+    "usd": 0.0012,
+    "inputTokens": 840,
+    "outputTokens": 40
+  }
+}

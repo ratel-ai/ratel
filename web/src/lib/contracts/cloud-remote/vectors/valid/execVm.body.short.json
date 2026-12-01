@@ -1,0 +1,4 @@
+{
+  "command": "docker ps",
+  "timeoutS": 30
+}
