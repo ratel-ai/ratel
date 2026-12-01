@@ -10,6 +10,8 @@ export type Choice = {
   /** Right side: a badge or a link. */
   aside?: ReactNode;
   icon?: ReactNode;
+  /** A row that the person sees but cannot pick: muted, with no action. */
+  disabled?: boolean;
 };
 
 /** A radio group of rows in one frame: the wizard's way to pick a repository, an agent or a path. */
@@ -36,15 +38,24 @@ export function ChoiceList({
       <legend className="sr-only">{label}</legend>
       {choices.map((choice) => {
         const checked = choice.value === value;
+        const off = disabled || choice.disabled === true;
         return (
-          <div key={choice.value} className="flex items-center gap-3 px-4 py-3">
-            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+          <div
+            key={choice.value}
+            className={cn("flex items-center gap-3 px-4 py-3", choice.disabled && "opacity-60")}
+          >
+            <label
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-3",
+                choice.disabled ? "cursor-not-allowed" : "cursor-pointer",
+              )}
+            >
               <input
                 type="radio"
                 name={name}
                 value={choice.value}
                 checked={checked}
-                disabled={disabled}
+                disabled={off}
                 onChange={() => onChange(choice.value)}
                 className="peer sr-only"
               />

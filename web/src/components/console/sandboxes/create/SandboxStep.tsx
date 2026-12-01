@@ -19,6 +19,10 @@ import {
   wizardHref,
   type wizardTrail,
 } from "@/lib/console/sandboxes/create-wizard";
+import {
+  simulatedOptionLine,
+  SANDBOX_STEP_WORDS as WORDS,
+} from "@/lib/console/sandboxes/entry-words";
 import { ChoiceList } from "./ChoiceList";
 import { WizardFrame } from "./WizardFrame";
 
@@ -40,8 +44,10 @@ export type WizardSandboxRepository = {
 
 /**
  * Step 3: how the agent's sandbox runs. `Simulated`: Ratel builds it from the code and the traces.
- * `Your image`: the agent's CI pushes its Dockerfile, after the API key secret and the workflow.
- * Without a builder (`builderAvailable` false) only `Your image` is offered, with one line.
+ * `Your image`: the agent's CI pushes its Dockerfile. Only under it, the `Set up your CI` block:
+ * the `RATEL_API_KEY` secret of GitHub Actions and the workflow pull request.
+ * Without a builder (`builderAvailable` false) only `Your image` can be picked: `Simulated` is a
+ * disabled row that says it is part of Ratel Cloud, with no action of its own.
  */
 export function SandboxStep({
   projectId,
@@ -83,6 +89,11 @@ export function SandboxStep({
     }
   }
 
+  async function provisionKey() {
+    const result = await run("key", () => provisionCiKeyAction(projectId, repository.repositoryId));
+    if (result.ok) setKeySet(true);
+  }
+
   async function next() {
     if (path === "image") {
       const result = await run("path", () => setSandboxPathAction(projectId, agent.id, "image"));
@@ -112,8 +123,9 @@ export function SandboxStep({
             value: "simulated" as const,
             icon: <Box aria-hidden strokeWidth={1.5} />,
             title: "Simulated",
-            meta: "Ratel builds it from the code and the traces.",
+            meta: simulatedOptionLine(builderAvailable),
             aside: options.proposed === "simulated" ? proposed : null,
+            disabled: options.disabled.includes("simulated"),
           },
           {
             value: "image" as const,
@@ -124,26 +136,45 @@ export function SandboxStep({
               : "Your CI pushes an image that you add.",
             aside: options.proposed === "image" && options.paths.length > 1 ? proposed : null,
           },
-        ].filter((choice) => options.paths.includes(choice.value))}
+        ].filter(
+          (choice) =>
+            options.paths.includes(choice.value) || options.disabled.includes(choice.value),
+        )}
       />
-      {options.note ? <p className="text-ui text-fg-muted">{options.note}</p> : null}
       {path === "image" ? (
-        <div className="flex flex-col gap-3">
+        <section aria-labelledby="sandbox-ci" className="flex flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <h3 id="sandbox-ci" className="text-ui font-medium text-fg">
+              {WORDS.ciHeading}
+            </h3>
+            <p className="text-ui text-fg-muted">{WORDS.ciLine}</p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              disabled={!canWrite || !repository.installed}
-              loading={pending === "key"}
-              onClick={async () => {
-                const result = await run("key", () =>
-                  provisionCiKeyAction(projectId, repository.repositoryId),
-                );
-                if (result.ok) setKeySet(true);
-              }}
-            >
-              <KeyRound aria-hidden />
-              {keySet ? "Rotate the API key secret" : "Set the API key secret"}
-            </Button>
+            {keySet ? (
+              <span className="flex items-center gap-2 text-ui text-fg">
+                <KeyRound aria-hidden className="size-4 text-fg-subtle" />
+                {WORDS.keySet}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!canWrite || !repository.installed}
+                  loading={pending === "key"}
+                  onClick={provisionKey}
+                >
+                  {WORDS.rotateKey}
+                </Button>
+              </span>
+            ) : (
+              <Button
+                size="sm"
+                disabled={!canWrite || !repository.installed}
+                loading={pending === "key"}
+                onClick={provisionKey}
+              >
+                <KeyRound aria-hidden />
+                {WORDS.addKey}
+              </Button>
+            )}
             <Button
               size="sm"
               disabled={!canWrite || !repository.installed || !keySet}
@@ -158,7 +189,7 @@ export function SandboxStep({
               }}
             >
               <GitPullRequest aria-hidden />
-              {pullRequest ? "Update the pull request" : "Open a pull request with the workflow"}
+              {pullRequest ? WORDS.updateWorkflow : WORDS.openWorkflow}
             </Button>
             {pullRequest ? (
               <a
@@ -179,7 +210,7 @@ export function SandboxStep({
               className="max-h-64 overflow-y-auto"
             />
           ) : null}
-        </div>
+        </section>
       ) : null}
     </WizardFrame>
   );

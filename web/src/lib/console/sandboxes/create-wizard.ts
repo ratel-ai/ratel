@@ -3,8 +3,6 @@
  * that the query carries, so a reload and the Back button keep them. Pure, for the tests.
  */
 
-import { BUILDER_UNAVAILABLE_MESSAGE } from "@/lib/views/repositories/builder/domain/state";
-
 export const WIZARD_STEPS = ["repository", "agent", "sandbox", "build"] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
 
@@ -35,25 +33,24 @@ export function wizardRoot(projectId: string): string {
   return `/project/${projectId}/sandbox-builds/new`;
 }
 
-/** The paths the Sandbox step offers, the one it selects first, and a line under them. */
+/**
+ * The paths the Sandbox step offers, the one it selects first, and the paths it shows as disabled
+ * rows (the edition does not have them).
+ */
 export type SandboxOptions = {
   paths: SandboxChoice[];
   proposed: SandboxChoice;
-  note: string | null;
+  disabled: SandboxChoice[];
 };
 
 /**
  * What the Sandbox step offers. With a builder (`sandboxBuilderAvailable`) both paths and the
- * proposed one; without one (the open-source edition) only `Your image`, and one line that says
- * where simulated sandboxes are.
+ * proposed one; without one (the open-source edition) only `Your image`, and `Simulated` as a
+ * disabled row that says it is part of Ratel Cloud.
  */
 export function sandboxOptions(proposed: SandboxChoice, builderAvailable: boolean): SandboxOptions {
-  if (builderAvailable) return { paths: ["simulated", "image"], proposed, note: null };
-  return {
-    paths: ["image"],
-    proposed: "image",
-    note: BUILDER_UNAVAILABLE_MESSAGE,
-  };
+  if (builderAvailable) return { paths: ["simulated", "image"], proposed, disabled: [] };
+  return { paths: ["image"], proposed: "image", disabled: ["simulated"] };
 }
 
 /** The address of one step with the choices made, in step order. */

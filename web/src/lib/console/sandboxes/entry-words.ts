@@ -29,6 +29,28 @@ const WITHOUT_BUILDER: SandboxEntryWords = {
   firstAgent: "Add your first agent",
 };
 
+/**
+ * The words of the wizard's Sandbox step. The CI block belongs to `Your image` only: the key and the
+ * workflow set up the customer's GitHub Actions, which build the image and push it to this Ratel.
+ * Neither has a relation to a simulated sandbox or to Ratel Cloud.
+ */
+export const SANDBOX_STEP_WORDS = {
+  ciHeading: "Set up your CI",
+  ciLine: "Your GitHub Actions build the image and push it to Ratel.",
+  addKey: "Add RATEL_API_KEY to GitHub Actions",
+  keySet: "RATEL_API_KEY is set",
+  rotateKey: "Rotate",
+  openWorkflow: "Open a pull request with the workflow",
+  updateWorkflow: "Update the pull request",
+} as const;
+
 export function sandboxEntryWords(builderAvailable: boolean): SandboxEntryWords {
   return builderAvailable ? WITH_BUILDER : WITHOUT_BUILDER;
+}
+
+/** The line under `Simulated`: with a builder what it is, without one where it is. */
+export function simulatedOptionLine(builderAvailable: boolean): string {
+  return builderAvailable
+    ? "Ratel builds it from the code and the traces."
+    : "Ratel builds it from your code and traces. Part of Ratel Cloud.";
 }

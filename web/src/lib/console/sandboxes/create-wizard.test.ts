@@ -88,16 +88,16 @@ test("with a builder the Sandbox step offers both paths and keeps the proposed o
   assert.deepEqual(sandboxOptions("simulated", true), {
     paths: ["simulated", "image"],
     proposed: "simulated",
-    note: null,
+    disabled: [],
   });
 });
 
-test("without a builder the Sandbox step offers only Your image, with one line on Ratel Cloud", () => {
+test("without a builder the Sandbox step offers only Your image, and shows Simulated disabled", () => {
   for (const proposed of ["simulated", "image"] as const) {
     assert.deepEqual(sandboxOptions(proposed, false), {
       paths: ["image"],
       proposed: "image",
-      note: "Simulated sandboxes are part of Ratel Cloud.",
+      disabled: ["simulated"],
     });
   }
 });
