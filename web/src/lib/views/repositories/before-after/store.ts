@@ -52,10 +52,10 @@ export function checkStore(db: Db = getDb()): CheckStore {
         .set({ ...patch, updatedAt: new Date() })
         .where(eq(pullRequestChecks.id, id));
     },
-    async claim(id) {
+    async claim(id, startBy) {
       const rows = await db
         .update(pullRequestChecks)
-        .set({ state: "running", waitUntil: null, updatedAt: new Date() })
+        .set({ state: "running", waitUntil: startBy, updatedAt: new Date() })
         .where(and(eq(pullRequestChecks.id, id), eq(pullRequestChecks.state, "waiting_image")))
         .returning({ id: pullRequestChecks.id });
       return rows.length > 0;

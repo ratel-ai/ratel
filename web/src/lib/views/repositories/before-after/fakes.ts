@@ -46,10 +46,10 @@ export function fakeCheckStore(clock: () => Date): CheckStore & { all: Check[] }
       const found = all.find((one) => one.id === id);
       return found ? { ...found } : null;
     },
-    async claim(id) {
+    async claim(id, startBy) {
       const found = all.find((one) => one.id === id);
       if (found?.state !== "waiting_image") return false;
-      Object.assign(found, { state: "running", waitUntil: null });
+      Object.assign(found, { state: "running", waitUntil: startBy });
       return true;
     },
     async update(id, patch) {

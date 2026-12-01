@@ -4,7 +4,8 @@ import { type Check, type CheckStore, type EvalRuns, short, type VersionFacts } 
  * The drain step `pull_request_checks`: moves the checks that wait or run. A check that waits
  * past `wait_until` is `timed_out`; one whose head commit has a ready version now is queued again
  * (a push queues it at once, but its image is built after). A running check is `done` when every
- * run of it ended, and `failed` when a run of it is gone.
+ * run of it ended, and `failed` when a run of it is gone, or when it still has no runs once its
+ * `wait_until` (the claim's grace time, `RUN_START_GRACE_MS`) passed.
  */
 
 export type DrainDeps = {
@@ -51,6 +52,21 @@ export async function advanceChecks(deps: DrainDeps): Promise<DrainTotals> {
         totals.requeued += 1;
       }
       await deps.checks.update(check.id, {});
+      continue;
+    }
+    if (check.runs.length === 0) {
+      // Claimed, but its runs never started: never `done` with no evals.
+      if (check.waitUntil && check.waitUntil > now) {
+        await deps.checks.update(check.id, {});
+        continue;
+      }
+      await deps.checks.update(check.id, {
+        state: "failed",
+        reason: "no run started in time",
+        waitUntil: null,
+      });
+      totals.failed += 1;
+      await deps.post?.(check.id).catch(() => undefined);
       continue;
     }
     const ended = await runsEnded(check, deps.runs);

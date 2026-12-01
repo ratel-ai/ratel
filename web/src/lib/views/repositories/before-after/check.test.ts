@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FakeGitHubApp } from "../github/fake";
-import { IMAGE_WAIT_MS, runBeforeAfter } from "./check";
+import { IMAGE_WAIT_MS, RUN_START_GRACE_MS, runBeforeAfter } from "./check";
 import { advanceChecks } from "./drain";
 import { diffOf, type FakeWorld, fakeDeps } from "./fakes";
 
@@ -355,4 +355,63 @@ test("the drain step moves a check it passes over to the back of the line", asyn
     },
   });
   assert.deepEqual(touched, ["check-1:{}"]);
+});
+
+test("runs that throw while they start fail the check with a reason and post its comment (A5-1)", async () => {
+  const posted: string[] = [];
+  const deps = fakeDeps(world(), {
+    post: async (checkId) => {
+      posted.push(checkId);
+    },
+  });
+  deps.runs.start = async () => {
+    throw new Error("connection reset");
+  };
+
+  const result = await runBeforeAfter(PROJECT, payload(), deps);
+
+  assert.deepEqual(result, {
+    checkId: "check-1",
+    state: "failed",
+    reason: "the runs did not start (Error)",
+  });
+  assert.equal(deps.checks.all[0].state, "failed");
+  assert.deepEqual(posted, ["check-1"]);
+});
+
+test("the drain step fails a running check with no runs after the grace time, never done (A5-1)", async () => {
+  const w = world();
+  const deps = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), deps);
+  // A worker died between the claim and the runs: the check runs with no runs.
+  Object.assign(deps.checks.all[0], { state: "running", runs: [], waitUntil: null });
+  deps.checks.all[0].waitUntil = new Date(deps.now().getTime() + RUN_START_GRACE_MS);
+
+  const early = drainDeps(deps, w, new Date(deps.now().getTime() + RUN_START_GRACE_MS - 1));
+  await advanceChecks(early.drain);
+  assert.equal(deps.checks.all[0].state, "running");
+
+  const late = drainDeps(deps, w, new Date(deps.now().getTime() + RUN_START_GRACE_MS));
+  assert.deepEqual(await advanceChecks(late.drain), {
+    timedOut: 0,
+    requeued: 0,
+    done: 0,
+    failed: 1,
+  });
+  assert.equal(deps.checks.all[0].state, "failed");
+  assert.match(deps.checks.all[0].reason ?? "", /no run started/);
+});
+
+test("a claim gives the runs the grace time to start (A5-1)", async () => {
+  const deps = fakeDeps(world());
+  let claimedUntil: Date | null = null;
+  const claim = deps.checks.claim;
+  deps.checks.claim = async (id, startBy) => {
+    claimedUntil = startBy;
+    return claim(id, startBy);
+  };
+  await runBeforeAfter(PROJECT, payload(), deps);
+  assert.deepEqual(claimedUntil, new Date(deps.now().getTime() + RUN_START_GRACE_MS));
+  // Once the runs started, the check has no deadline.
+  assert.equal(deps.checks.all[0].waitUntil, null);
 });

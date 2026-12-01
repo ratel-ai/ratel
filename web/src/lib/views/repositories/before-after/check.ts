@@ -43,6 +43,11 @@ export const FINAL_STATES: readonly CheckState[] = ["done", "skipped", "timed_ou
 
 /** How long a check waits for the image of its head commit (decision image-wait). */
 export const IMAGE_WAIT_MS = 30 * 60_000;
+/**
+ * How long a claimed check may run with no runs: the job starts them right after the claim. Past
+ * it, the drain step fails the check (a worker died, or the start threw before the update).
+ */
+export const RUN_START_GRACE_MS = 5 * 60_000;
 
 /** One selected eval: its run on each version, or why it has none. */
 export type CheckRun = {
@@ -105,8 +110,11 @@ export type CheckStore = {
   /** The check of this head commit, made `waiting_image` until `waitUntil` when it is new. */
   open(key: CheckKey, waitUntil: Date): Promise<Check>;
   get(id: string): Promise<Check | null>;
-  /** Moves a waiting check to `running`. False when it no longer waits: another job took it. */
-  claim(id: string): Promise<boolean>;
+  /**
+   * Moves a waiting check to `running`, with `startBy` as its `waitUntil`: the time its runs
+   * must have started by. False when it no longer waits: another job took it.
+   */
+  claim(id: string, startBy: Date): Promise<boolean>;
   update(id: string, patch: CheckPatch): Promise<void>;
   /**
    * Skips the unfinished checks of the same pull request that are older than this one. `stale`
@@ -254,21 +262,31 @@ async function advance(
     return end(deps, check, "failed", reason, selection);
   }
 
-  if (!(await deps.checks.claim(check.id))) return { skipped: "another job started the check" };
-  const runs = await startRuns(key, selection, before, after.id, deps);
-  const started = runs.some((run) => run.before && run.after);
-  const state: CheckState = started ? "running" : "failed";
-  const reason = started ? null : (runs.find((run) => run.error)?.error ?? "no run started");
-  await deps.checks.update(check.id, {
-    state,
-    reason,
-    selection,
-    beforeVersionId: before,
-    afterVersionId: after.id,
-    runs,
-    waitUntil: null,
-  });
-  return { checkId: check.id, state, reason };
+  const startBy = new Date(now.getTime() + RUN_START_GRACE_MS);
+  if (!(await deps.checks.claim(check.id, startBy))) {
+    return { skipped: "another job started the check" };
+  }
+  try {
+    const runs = await startRuns(key, selection, before, after.id, deps);
+    const started = runs.some((run) => run.before && run.after);
+    const state: CheckState = started ? "running" : "failed";
+    const reason = started ? null : (runs.find((run) => run.error)?.error ?? "no run started");
+    await deps.checks.update(check.id, {
+      state,
+      reason,
+      selection,
+      beforeVersionId: before,
+      afterVersionId: after.id,
+      runs,
+      waitUntil: null,
+    });
+    return { checkId: check.id, state, reason };
+  } catch (error) {
+    // A check left `running` with no runs would end `done` with "unchanged". The kind only: a
+    // message can echo a request.
+    const reason = `the runs did not start (${error instanceof Error ? error.name : "unknown"})`;
+    return end(deps, check, "failed", reason, selection);
+  }
 }
 
 async function end(
