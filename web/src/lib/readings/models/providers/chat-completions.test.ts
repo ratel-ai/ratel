@@ -506,6 +506,100 @@ test("a stream dropped before it said why it stopped is an error, not half an an
   );
 });
 
+test("an error inside a 200 answer is the call's error, with the status it names", async () => {
+  // A gateway answers 200 and puts the upstream's failure in the body.
+  const { seen, fetchImpl } = server(
+    json({ error: { code: 402, message: "Insufficient credits" }, user_id: "u1" }),
+  );
+  await assert.rejects(
+    textModel(fetchImpl).complete({ system: "s", user: "u", maxTokens: 10 }),
+    (error: unknown) =>
+      error instanceof ModelHttpError && error.status === 402 && /Insufficient/.test(error.message),
+  );
+  assert.equal(seen.length, 1);
+});
+
+test("an error inside a 200 answer is retried when its status is one that is", async () => {
+  const { seen, fetchImpl } = server(
+    json({ error: { code: 502, message: "Upstream is down" } }),
+    completion({ content: "ok" }),
+  );
+  const reply = await textModel(fetchImpl).complete({ system: "s", user: "u", maxTokens: 10 });
+  assert.equal(reply.text, "ok");
+  assert.equal(seen.length, 2);
+});
+
+test("an error with no status of its own counts as the upstream's failure", async () => {
+  const { fetchImpl } = server(json({ error: { code: "server_error", message: "boom" } }));
+  await assert.rejects(
+    textModel(fetchImpl).complete({ system: "s", user: "u", maxTokens: 10, maxRetries: 0 }),
+    (error: unknown) => error instanceof ModelHttpError && error.status === 502,
+  );
+});
+
+test("an error in the middle of a stream is the call's error, not half an answer", async () => {
+  const chunk = (delta: unknown, finish: string | null = null) => ({
+    model: "served-model",
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  });
+  const failed = () =>
+    sse(chunk({ role: "assistant", content: "Half" }), {
+      error: { code: 429, message: "Rate limited upstream" },
+      choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }],
+    });
+  const { fetchImpl } = server(failed());
+  await assert.rejects(
+    textModel(fetchImpl).complete({
+      system: "s",
+      user: "u",
+      maxTokens: 64_000,
+      longOutput: true,
+      maxRetries: 0,
+    }),
+    (error: unknown) => error instanceof ModelHttpError && error.status === 429,
+  );
+  // A stream that only says it ended in an error is one too.
+  const bare = server(sse(chunk({ content: "Half" }), chunk({}, "error")));
+  await assert.rejects(
+    textModel(bare.fetchImpl).complete({
+      system: "s",
+      user: "u",
+      maxTokens: 64_000,
+      longOutput: true,
+      maxRetries: 0,
+    }),
+    (error: unknown) => error instanceof ModelHttpError && error.status === 502,
+  );
+});
+
+test("an answer that has both choices and an error field is still an answer", async () => {
+  const { fetchImpl } = server(
+    json({
+      model: "served-model",
+      error: null,
+      choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 1, completion_tokens: 1 },
+    }),
+  );
+  assert.equal(
+    (await textModel(fetchImpl).complete({ system: "s", user: "u", maxTokens: 10 })).text,
+    "ok",
+  );
+});
+
+test("a dialect that takes xhigh is sent it; the cap is the field the dialect names", async () => {
+  resetJsonModes();
+  const { seen, fetchImpl } = server(completion({ content: "ok" }));
+  const model = chatCompletions({
+    fetch: fetchImpl,
+    sleep: noSleep,
+    dialect: { reasons: () => true, reasoningCap: "max_tokens", xhigh: true },
+  }).text(context({ model: "anthropic/claude-opus-5.5" }));
+  await model?.complete({ system: "s", user: "u", maxTokens: 10, effort: "xhigh" });
+  assert.equal(seen[0].body.reasoning_effort, "xhigh");
+  assert.equal(seen[0].body.max_tokens, 4096);
+});
+
 test("effort is dropped unless the model is named as a reasoning model", async () => {
   const plain = server(completion({ content: "ok" }));
   await textModel(plain.fetchImpl).complete({
@@ -669,6 +763,43 @@ test("the turn it wrote goes back unchanged, with the tool's result after it", a
   ]);
   assert.equal(reply.text, "Acme is a customer.");
   assert.deepEqual(reply.calls, []);
+});
+
+test("the reasoning a gateway returns with a tool call goes back with the turn", async () => {
+  const details = [{ type: "reasoning.encrypted", data: "signed", id: "r1", index: 0 }];
+  const { seen, fetchImpl } = server(
+    completion(
+      {
+        content: null,
+        reasoning: "Look Acme up.",
+        reasoning_details: details,
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "crm_lookup_customer", arguments: "{}" },
+          },
+        ],
+      },
+      { finish: "tool_calls" },
+    ),
+    completion({ content: "Acme is a customer." }),
+  );
+  const chat = chatModel(fetchImpl);
+  const messages = [{ role: "user" as const, text: "Who is Acme?" }];
+  const first = await chat.next({ tools: TOOLS, messages, maxTokens: 100 });
+  await chat.next({
+    tools: TOOLS,
+    messages: [
+      ...messages,
+      { role: "assistant", text: first.text, calls: first.calls, raw: first.raw },
+      { role: "tool", callId: "call_1", content: "Acme Inc.", isError: false },
+    ],
+    maxTokens: 100,
+  });
+  const sent = seen[1].body.messages as Array<Record<string, unknown>>;
+  assert.deepEqual(sent[1].reasoning_details, details);
+  assert.equal(sent[1].reasoning, "Look Acme up.");
 });
 
 test("a turn another provider wrote is rebuilt from its text and calls", async () => {

@@ -59,8 +59,18 @@ function retryable(error: unknown): boolean {
   return true;
 }
 
-/** POSTs a JSON body, with the caller's time limit and retries; hands back the answer's text. */
-export function poster(url: string, label: string, authorize: Authorize, options: HttpOptions) {
+/**
+ * POSTs a JSON body, with the caller's time limit and retries; hands back the answer's text.
+ * `failed` reads an answer the server sent as a success and says whether it is an error after
+ * all (a gateway puts its upstream's failure in a 200 body); such an error is retried by its status.
+ */
+export function poster(
+  url: string,
+  label: string,
+  authorize: Authorize,
+  options: HttpOptions,
+  failed?: (text: string, payload: string) => ModelHttpError | null,
+) {
   const doFetch = options.fetch ?? fetch;
   const sleep =
     options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
@@ -82,6 +92,8 @@ export function poster(url: string, label: string, authorize: Authorize, options
         response.status,
         `${label} answered ${response.status}: ${text.slice(0, 500)}`,
       );
+    const error = failed?.(text, payload);
+    if (error) throw error;
     return text;
   }
 

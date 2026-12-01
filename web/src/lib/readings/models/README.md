@@ -66,6 +66,8 @@ The contracts (`TextModel`, `ChatModel`, `DecisionClient`) are in `lib/contracts
 | `openai` | `OPENAI_API_KEY` | `gpt-6.2-astra` · `gpt-6.2-sol` · `gpt-6-luna` | all three |
 | `gcp` | `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, the Google login | as Claude, or a Gemini model by name | in `eu`: `gemini-4-hydrogen`, `gemini-4-carbon`, `gemini-3.5-flash-lite` and all three Claude models |
 | `bedrock` | `AWS_REGION`, the AWS login or `AWS_BEARER_TOKEN_BEDROCK` | as Claude, or another Bedrock model by name | `openai.gpt-oss-120b-1:0`, `qwen.qwen3-32b-v1:0`; all three Claude models in `eu-central-1`, with an AWS login on an account that has Claude access |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-opus-5.5` · `anthropic/claude-sonnet-5.5` · `anthropic/claude-haiku-5.5`, or any `vendor/model` by name | not yet |
+| `vercel` | `AI_GATEWAY_API_KEY` | the same ids | not yet |
 | `ollama` | `MODEL_BASE_URL` | name one | `llama3.2:1b`, `qwen2.5:0.5b` |
 | `llama.cpp` | `MODEL_BASE_URL`; start it with `--jinja` for tools | name one | `qwen2.5:0.5b` |
 | `litellm` | `MODEL_BASE_URL`, usually `MODEL_API_KEY` | name one | v1.110.2, over `llama3.2:1b` and `qwen2.5:0.5b` |
@@ -93,7 +95,9 @@ remembers what a server took. A feature gets the JSON alone, and an answer witho
 servers write in front of it. A model that thinks (the
 vendor's, or one named in `MODEL_REASONING_MODELS`) gets its effort and at least 4,096 tokens, since
 its thinking comes out of the same cap. The Responses API is asked to store nothing. Usage a server
-does not report is estimated. One call, with its retries, is one spend line.
+does not report is estimated. One call, with its retries, is one spend line. An error a server
+puts in a 200 answer, or in the middle of a stream (a gateway relaying its upstream's failure), is
+the call's error, with the status it names.
 
 `pnpm --filter @ratel/platform models:smoke` runs a plain answer, a schema-bound answer, a streamed
 answer, a tool call, a decision and, with `EMBEDDING_*` set, embeddings, against whatever the

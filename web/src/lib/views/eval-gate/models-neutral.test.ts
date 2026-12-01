@@ -203,6 +203,21 @@ test("a run recorded on another vendor's model is replayed on this one's", () =>
     assert.equal(resolve().agent?.({ recordedModel, recorded: [] })?.model, "big");
 });
 
+test("on a gateway the agent is Claude under the gateway's name, and a run recorded on a gateway id is replayed on it", () => {
+  const openrouter = {
+    MODEL_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "or-key",
+    ANTHROPIC_API_KEY: "sk-ant",
+  };
+  const models = resolve(openrouter);
+  const agent = (recordedModel: string | null) => models.agent?.({ recordedModel, recorded: [] });
+  assert.equal(agent(null)?.model, "anthropic/claude-opus-5.5");
+  assert.equal(agent("openai/gpt-6.2-sol")?.model, "openai/gpt-6.2-sol");
+  // A run recorded on Claude's own API names the model another way: the default answers it.
+  assert.equal(agent("claude-opus-5-5")?.model, "anthropic/claude-opus-5.5");
+  assert.equal(models.judge?.model, "anthropic/claude-haiku-5.5");
+});
+
 test("a refused key stops the simulation, as on Claude", async () => {
   answers.push(completion({ message: "bad key" }, 401));
   await assert.rejects(

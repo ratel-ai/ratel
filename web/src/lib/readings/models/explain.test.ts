@@ -32,6 +32,13 @@ const TEXT_CASES: Array<[Record<string, string>, RegExp | null]> = [
   [{ MODEL_PROVIDER: "claude" }, /ANTHROPIC_API_KEY/],
   [{ MODEL_PROVIDER: "openai" }, /OPENAI_API_KEY/],
   [{ MODEL_PROVIDER: "openai", OPENAI_API_KEY: KEY }, null],
+  [{ MODEL_PROVIDER: "openrouter" }, /openrouter needs OPENROUTER_API_KEY/],
+  [{ MODEL_PROVIDER: "openrouter", OPENAI_API_KEY: KEY }, /OPENROUTER_API_KEY/],
+  [{ MODEL_PROVIDER: "openrouter", OPENROUTER_API_KEY: KEY }, null],
+  [{ MODEL_PROVIDER: "vercel" }, /vercel needs AI_GATEWAY_API_KEY/],
+  [{ MODEL_PROVIDER: "ai-gateway", AI_GATEWAY_API_KEY: KEY }, null],
+  [{ MODEL_PROVIDER: "open-router" }, /is not a vendor\. Did you mean openrouter\?/],
+  [{ MODEL_PROVIDER: "vercel-ai" }, /is not a vendor\. Did you mean vercel\?/],
   [
     { MODEL_PROVIDER: "openai", OPENAI_API_KEY: KEY, MODEL_BASE_URL: "https://gw.test/v1" },
     /MODEL_API_KEY/,
@@ -389,5 +396,53 @@ test("Bedrock with no AWS login says so, not that it cannot be reached", () => {
       at(BEDROCK),
     ),
     /^The AWS login is missing or expired/,
+  );
+});
+
+test("a gateway's errors name its own key, its credit and how its models are written", () => {
+  const openrouter = { MODEL_PROVIDER: "openrouter", OPENROUTER_API_KEY: KEY };
+  const vercel = { MODEL_PROVIDER: "vercel", AI_GATEWAY_API_KEY: KEY };
+  const failed = (
+    status: number,
+    env: Record<string, string>,
+    model = "anthropic/claude-sonnet-5.5",
+  ) =>
+    explainModelError(
+      call("workflow_label", model, new ModelHttpError(status, `x ${KEY}`)),
+      at(env),
+    );
+  assert.match(
+    failed(401, openrouter),
+    /^OpenRouter refused the key in OPENROUTER_API_KEY \(401\)/,
+  );
+  assert.match(
+    failed(401, vercel),
+    /^Vercel AI Gateway refused the key in AI_GATEWAY_API_KEY \(401\)/,
+  );
+  assert.match(
+    failed(402, openrouter),
+    /^OpenRouter has no credit left, or a spending limit was reached \(402\)/,
+  );
+  assert.match(failed(402, vercel), /^Vercel AI Gateway has no credit left/);
+  const missing = failed(404, openrouter, "claude-sonnet-5-5");
+  assert.match(missing, /OpenRouter has no model claude-sonnet-5-5/);
+  assert.match(missing, /vendor\/model, as in anthropic\/claude-sonnet-5\.5/);
+  assert.ok(
+    !failed(404, { MODEL_PROVIDER: "openai", OPENAI_API_KEY: KEY }).includes("vendor/model"),
+  );
+  for (const sentence of [failed(401, openrouter), failed(402, vercel), missing])
+    assert.ok(!sentence.includes(KEY));
+});
+
+test("the setup of a gateway names it and where its calls go", () => {
+  const setup = explainTextSetup(
+    cfg({ MODEL_PROVIDER: "vercel", AI_GATEWAY_API_KEY: KEY }),
+    "production",
+  );
+  assert.equal(setup.vendor, "Vercel AI Gateway");
+  assert.equal(setup.where, "https://ai-gateway.vercel.sh/v1");
+  assert.equal(
+    setup.features.find((row) => row.feature === "eval_gate_replay")?.model,
+    "anthropic/claude-opus-5.5",
   );
 });

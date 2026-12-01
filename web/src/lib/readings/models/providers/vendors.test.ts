@@ -483,6 +483,100 @@ test("bedrock: a Bedrock API key signs in place of the AWS login", async () => {
 
 /* - Servers the customer runs ----------------------------------------------- */
 
+/* - Gateways ---------------------------------------------------------------- */
+
+const OPENROUTER = { MODEL_PROVIDER: "openrouter", OPENROUTER_API_KEY: "or-key" };
+const VERCEL = { MODEL_PROVIDER: "vercel", AI_GATEWAY_API_KEY: "vc-key" };
+
+test("a gateway: one key, its own address, Claude under the gateway's name, and nothing that names the deployment", async () => {
+  for (const [env, url, key] of [
+    [OPENROUTER, "https://openrouter.ai/api/v1/chat/completions", "or-key"],
+    [VERCEL, "https://ai-gateway.vercel.sh/v1/chat/completions", "vc-key"],
+  ] as const) {
+    const seen = await on([completion({ content: "Hello" })], async () => {
+      const model = models.text("workflow_label", at({ ...env, OPENAI_API_KEY: "sk-openai" }));
+      assert.equal(model?.provider, env.MODEL_PROVIDER);
+      assert.equal(model?.model, "anthropic/claude-sonnet-5.5");
+      assert.equal((await model?.complete(ASK))?.text, "Hello");
+    });
+    assert.equal(seen[0].url, url);
+    assert.equal(seen[0].headers.authorization, `Bearer ${key}`);
+    assert.equal(seen[0].body.model, "anthropic/claude-sonnet-5.5");
+    for (const header of ["http-referer", "x-title", "x-openrouter-title"])
+      assert.equal(seen[0].headers[header], undefined, header);
+  }
+});
+
+test("a gateway: its models think, so a small cap is raised and an effort is sent as asked", async () => {
+  const seen = await on(
+    [completion({ content: "ok" }), completion({ content: "ok" }), completion({ content: "ok" })],
+    async () => {
+      const analyst = models.text("match_quality_analyst", at(OPENROUTER));
+      await analyst?.complete({ ...ASK, effort: "xhigh" });
+      await models
+        .text("workflow_label", at({ ...VERCEL, MODEL: "google/gemini-4-hydrogen" }))
+        ?.complete({ ...ASK, maxTokens: 100 });
+      // A model the dialect does not know to think is asked plainly.
+      await models
+        .text("workflow_label", at({ ...OPENROUTER, MODEL: "meta-llama/llama-3.3-70b-instruct" }))
+        ?.complete({ ...ASK, effort: "high" });
+    },
+  );
+  assert.equal(seen[0].body.model, "anthropic/claude-opus-5.5");
+  assert.equal(seen[0].body.reasoning_effort, "xhigh");
+  assert.equal(seen[0].body.max_tokens, 4096);
+  assert.equal(seen[0].body.max_completion_tokens, undefined);
+  assert.equal(seen[1].body.max_tokens, 4096);
+  assert.equal(seen[1].body.reasoning_effort, "low");
+  assert.deepEqual([seen[2].body.max_tokens, seen[2].body.reasoning_effort], [400, undefined]);
+});
+
+test("a gateway: a schema, and a tool call whose reasoning goes back with it", async () => {
+  const details = [{ type: "reasoning.encrypted", data: "signed" }];
+  const written = {
+    content: null,
+    reasoning_details: details,
+    tool_calls: [
+      { id: "call_1", type: "function", function: { name: "crm_lookup", arguments: "{}" } },
+    ],
+  };
+  const seen = await on(
+    [completion({ content: '{"name":"x"}' }), completion(written), completion({ content: "done" })],
+    async () => {
+      const text = models.text("workflow_label", at(VERCEL));
+      assert.equal((await text?.complete({ ...ASK, schema: SCHEMA }))?.text, '{"name":"x"}');
+      const chat = models.chat("eval_gate_replay", at(OPENROUTER));
+      const messages = [{ role: "user" as const, text: "go" }];
+      const first = await chat?.next({ tools: TOOLS, messages, maxTokens: 100 });
+      assert.equal(first?.calls[0]?.name, "crm.lookup");
+      await chat?.next({
+        tools: TOOLS,
+        messages: [
+          ...messages,
+          { role: "assistant", text: "", calls: first?.calls ?? [], raw: first?.raw },
+          { role: "tool", callId: "call_1", content: "Acme", isError: false },
+        ],
+        maxTokens: 100,
+      });
+    },
+  );
+  assert.deepEqual(seen[0].body.response_format, {
+    type: "json_schema",
+    json_schema: { name: "answer", schema: SCHEMA, strict: false },
+  });
+  const sent = seen[2].body.messages as Array<Record<string, unknown>>;
+  assert.deepEqual(sent[1].reasoning_details, details);
+});
+
+test("a gateway: an error in a 200 answer is the call's error", async () => {
+  await on([json({ error: { code: 402, message: "Insufficient credits" } })], async () => {
+    await assert.rejects(
+      async () => models.text("workflow_label", at(OPENROUTER))?.complete(ASK),
+      (error: unknown) => (error as { status?: number }).status === 402,
+    );
+  });
+});
+
 test("each self-hosted server is asked at its own address, with a key only when one is set", async () => {
   for (const name of ["ollama", "llama.cpp", "litellm", "custom"]) {
     const seen = await on(
