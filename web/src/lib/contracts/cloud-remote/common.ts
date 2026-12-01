@@ -101,12 +101,18 @@ export const timestampSchema = z.iso.datetime({ offset: true });
 /** A hex SHA-256 digest. */
 export const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 
+/** The hosts where a transfer target may be plain `http:`: a Cloud on the same machine (dev). */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 /**
  * Where the client sends or gets the bytes of a large file, with no Ratel key: a plain HTTPS
- * request with these headers. The URL is opaque and its host is not the Cloud host.
+ * request with these headers. The URL is opaque and its host is not the Cloud host. Only a
+ * loopback host may be `http:` (a Cloud in development).
  */
 export const transferTargetSchema = z.object({
-  url: z.url({ protocol: /^https$/ }),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .refine(isHttpsOrLoopback, "A transfer target is https, or http on a loopback host."),
   method: z.enum(["PUT", "GET"]),
   headers: z.record(z.string(), z.string()).default({}),
   expiresAt: timestampSchema,
@@ -151,6 +157,11 @@ export function textAtMost(maxBytes: number) {
   return z.string().refine((value) => utf8Bytes(value) <= maxBytes, {
     message: `The text is more than ${maxBytes} bytes.`,
   });
+}
+
+function isHttpsOrLoopback(text: string): boolean {
+  const url = new URL(text);
+  return url.protocol === "https:" || LOOPBACK_HOSTS.has(url.hostname);
 }
 
 function jsonBytes(value: unknown): number {
