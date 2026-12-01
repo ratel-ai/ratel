@@ -152,3 +152,36 @@ test("a failed resume never fails the push", async () => {
   });
   assert.deepEqual(result, { recorded: true, commitId: "commit-1" });
 });
+
+test("a CI push whose details are refused is logged with the reason and the fields, never their values", async () => {
+  const { deps } = fakes();
+  const logs: Array<{ fields: Record<string, unknown>; message: string }> = [];
+  deps.log = (fields, message) => logs.push({ fields, message });
+  const secretTitle = "rtl_secretvalue ".repeat(1_000);
+  await recordPush(push({ ...GIT, title: secretTitle }), deps);
+  await recordPush(push({ ...GIT, dirty: true }), deps);
+  await recordPush(push({ commit: SHA, dirty: false }), deps);
+
+  assert.deepEqual(logs, [
+    {
+      fields: {
+        project_id: PROJECT,
+        version_id: VERSION,
+        repository_id: 4242,
+        reason: "invalid git details",
+        fields: ["title"],
+      },
+      message: "pushed commit not recorded",
+    },
+    {
+      fields: {
+        project_id: PROJECT,
+        version_id: VERSION,
+        repository_id: 4242,
+        reason: "uncommitted changes",
+      },
+      message: "pushed commit not recorded",
+    },
+  ]);
+  assert.doesNotMatch(JSON.stringify(logs), /secretvalue|diff --git/);
+});

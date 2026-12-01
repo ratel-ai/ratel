@@ -48,6 +48,8 @@ export type PushDeps = {
    * Without it, the drain step finds them.
    */
   resumeChecks?(input: { projectId: string; repositoryId: number; sha: string }): Promise<unknown>;
+  /** Logs why the git details of a CI push are refused: ids, the reason and field names only. */
+  log?(fields: Record<string, unknown>, message: string): void;
 };
 
 export type PushInput = {
@@ -65,13 +67,31 @@ export async function recordPush(input: PushInput, deps: PushDeps): Promise<Push
   if (!(await deps.enabled(subject).catch(() => false))) {
     return { recorded: false, reason: "flag off" };
   }
-  if (!input.git || typeof input.git !== "object" || !("repository" in input.git)) {
+  const sent = input.git;
+  if (!sent || typeof sent !== "object" || !("repository" in sent)) {
     return { recorded: false, reason: "no repository" };
   }
-  const parsed = pushedGitSchema.safeParse(input.git);
-  if (!parsed.success) return { recorded: false, reason: "invalid git details" };
+  // From here the push is a CI push: a refusal is logged, so a lost PR check has a cause.
+  const refuse = (reason: string, extra: Record<string, unknown> = {}): PushResult => {
+    deps.log?.(
+      {
+        project_id: input.projectId,
+        version_id: input.versionId,
+        ...repositoryIdOf(sent.repository),
+        reason,
+        ...extra,
+      },
+      "pushed commit not recorded",
+    );
+    return { recorded: false, reason };
+  };
+  const parsed = pushedGitSchema.safeParse(sent);
+  if (!parsed.success) {
+    const fields = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".")))];
+    return refuse("invalid git details", { fields });
+  }
   const git = parsed.data;
-  if (git.dirty) return { recorded: false, reason: "uncommitted changes" };
+  if (git.dirty) return refuse("uncommitted changes");
 
   const diff = git.diff ?? null;
   const tooLarge = diff !== null && Buffer.byteLength(diff) > MAX_DIFF_BYTES;
@@ -97,4 +117,11 @@ export async function recordPush(input: PushInput, deps: PushDeps): Promise<Push
     })
     .catch(() => undefined);
   return { recorded: true, commitId: id };
+}
+
+/** The repository id a push claims, when it is one: never another value of the push. */
+function repositoryIdOf(repository: unknown): { repository_id?: number } {
+  const id =
+    repository && typeof repository === "object" && "id" in repository ? repository.id : null;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? { repository_id: id } : {};
 }

@@ -6,6 +6,7 @@ import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import type { ApiKeyScope } from "@/lib/platform/api-keys/scopes";
 import { getDb } from "@/lib/platform/db/client";
 import { featureEnabled } from "@/lib/platform/experimental-features";
+import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { usageLimits } from "@/lib/platform/usage-limits";
@@ -17,6 +18,8 @@ import { createDrizzleVersionStore } from "./adapters/drizzle-version-store";
 import { sandboxProviderConfigured } from "./adapters/provider-from-env";
 import { sandboxesEnabledForProject, sandboxesOffForAll } from "./gate";
 import type { PushApiDeps } from "./push-api";
+
+const logger = getLogger("repositories/push");
 
 /** The push API over the real database, tarball store and limits. */
 export function pushApiDeps(req: Request, scope: ApiKeyScope): PushApiDeps {
@@ -49,6 +52,7 @@ export function pushApiDeps(req: Request, scope: ApiKeyScope): PushApiDeps {
         enabled: (subject) => featureEnabled("githubRepositories", subject),
         recordPushedCommit: (row) => recordPushedCommit(row),
         resumeChecks: (commit) => resumeWaitingChecks(commit),
+        log: (fields, message) => logger.warn(fields, message),
       });
     },
   };
