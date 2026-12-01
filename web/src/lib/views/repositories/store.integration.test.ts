@@ -5,6 +5,7 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import * as repositories from "./schema";
+import { setCiKeyId } from "./setup/store";
 import * as store from "./store";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -215,3 +216,74 @@ test("unlinking a repository, or losing its installation, revokes its CI key", a
   await store.revokeInstallation(77, db);
   assert.deepEqual(await revoked(), keyIds);
 });
+
+test("a CI key setup that lands inside an unlink leaves no live key that no link names", async () => {
+  await store.linkRepository(LINK, db);
+  const key = async (hash: string) =>
+    (
+      await client.query<{ id: string }>(
+        `insert into api_keys (project_id, key_hash, key_prefix) values ('${PROJECT}', '${hash}', 'rtl_${hash}') returning id`,
+      )
+    ).rows[0]?.id as string;
+  const oldKey = await key("race-old");
+  const newKey = await key("race-new");
+  await setCiKeyId(PROJECT, 4242, oldKey, null, db);
+
+  // The setup moves the link to its new key between the unlink's two writes. Inside a
+  // transaction it runs on that connection: PGlite has one, and Postgres would make it wait for
+  // the row lock and then run it after the delete, with the same result.
+  let writes = 0;
+  let moved: boolean | null = null;
+  const interleave = <T extends object>(target: T, connection: object = target): T =>
+    new Proxy(target, {
+      get(object, property, receiver) {
+        const value = Reflect.get(object, property, receiver);
+        if (property === "transaction")
+          return (run: (tx: unknown) => Promise<unknown>) =>
+            value.call(object, (tx: object) => run(interleave(tx, tx)));
+        if (property !== "update" && property !== "delete") return value;
+        return (...args: unknown[]) => {
+          writes += 1;
+          const builder = value.apply(object, args);
+          if (writes !== 2) return builder;
+          return afterSetup(builder, async () => {
+            moved = await setCiKeyId(
+              PROJECT,
+              4242,
+              newKey,
+              oldKey,
+              connection as Parameters<typeof setCiKeyId>[4],
+            );
+          });
+        };
+      },
+    });
+  await store.unlinkRepository(PROJECT, 4242, interleave(db));
+
+  const live = (
+    await client.query<{ id: string }>("select id from api_keys where revoked_at is null")
+  ).rows.map((row) => row.id);
+  assert.equal(writes >= 2, true);
+  assert.deepEqual(await store.listRepositoryLinks(PROJECT, db), []);
+  assert.ok(!live.includes(oldKey), "the old key is revoked");
+  assert.ok(!moved || !live.includes(newKey), "a key the setup stored is revoked with the link");
+});
+
+/** A drizzle builder that runs `first` before it runs its own statement. */
+function afterSetup<T extends object>(builder: T, first: () => Promise<void>): T {
+  return new Proxy(builder, {
+    get(object, property, receiver) {
+      const value = Reflect.get(object, property, receiver);
+      if (property === "then")
+        return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+          first()
+            .then(() => value.call(object, resolve, reject))
+            .catch(reject);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        const next = value.apply(object, args);
+        return next === object ? receiver : afterSetup(next, first);
+      };
+    },
+  });
+}

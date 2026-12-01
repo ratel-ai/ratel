@@ -55,23 +55,36 @@ export async function linkRepository(input: LinkInput, db: RepositoryDb = getDb(
     });
 }
 
-/** Unlinks one repository. Its commits stay: they are the project's version history. */
+/**
+ * Unlinks one repository and revokes its CI key, in one transaction. The delete returns the key
+ * that the link names at that moment and locks the row: a CI key setup that runs at the same
+ * time either stores its key first (the delete returns it, and it is revoked) or finds no link.
+ * Its commits stay: they are the project's version history.
+ */
 export async function unlinkRepository(
   projectId: string,
   repositoryId: number,
-  db: RepositoryDb = getDb(),
+  db: Pick<ReturnType<typeof getDb>, "transaction"> = getDb(),
 ): Promise<boolean> {
-  const where = and(
-    eq(projectRepositories.projectId, projectId),
-    eq(projectRepositories.provider, "github"),
-    eq(projectRepositories.repositoryId, repositoryId),
-  ) as SQL;
-  await revokeCiKeys(where, db);
-  const removed = await db
-    .delete(projectRepositories)
-    .where(where)
-    .returning({ repositoryId: projectRepositories.repositoryId });
-  return removed.length > 0;
+  return db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(projectRepositories)
+      .where(
+        and(
+          eq(projectRepositories.projectId, projectId),
+          eq(projectRepositories.provider, "github"),
+          eq(projectRepositories.repositoryId, repositoryId),
+        ),
+      )
+      .returning({ keyId: projectRepositories.ciApiKeyId });
+    const keyIds = removed.flatMap(({ keyId }) => (keyId ? [keyId] : []));
+    if (keyIds.length > 0)
+      await tx
+        .update(apiKeys)
+        .set({ revokedAt: new Date() })
+        .where(and(inArray(apiKeys.id, keyIds), isNull(apiKeys.revokedAt)));
+    return removed.length > 0;
+  });
 }
 
 /** A project's linked repositories, in the order they were linked. */
