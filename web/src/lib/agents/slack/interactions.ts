@@ -2,6 +2,7 @@ import type { CardResult } from "@/lib/agents/cards/actions";
 import { DEFER_PRESETS, type DeferPreset } from "@/lib/agents/cards/defer";
 import type { MemberAction } from "@/lib/agents/cards/domain";
 import type { Card } from "@/lib/agents/cards/types";
+import type { ApproverLookup } from "@/lib/agents/cards/wiring";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import type { SlackActor } from "@/lib/views/slack/link";
 import type { Verified } from "@/lib/views/slack/signature";
@@ -36,7 +37,13 @@ export interface InteractionDeps {
   actor(who: { organizationId: string; teamId: string; slackUserId: string }): Promise<SlackActor>;
   getCard(projectId: string, cardId: string): Promise<Card | null>;
   /** `actOnAgentCard` with the card actions on the surface `slack`, for this access. */
-  act(input: Record<string, unknown>, access: AgentAccessDeps): Promise<CardResult>;
+  /** The linked user's current rights in the card's organization, as a card's approver. */
+  approver: ApproverLookup;
+  act(
+    input: Record<string, unknown>,
+    access: AgentAccessDeps,
+    approver: ApproverLookup,
+  ): Promise<CardResult>;
   openModal(
     target: { organizationId: string; teamId: string },
     triggerId: string,
@@ -140,6 +147,7 @@ export async function handleSlackInteraction(
           ...(press.defer ? { defer: { preset: press.defer, timeZone: "UTC" } } : {}),
         },
         access,
+        deps.approver,
       );
       if (!result.ok) await reply(press, text(result.error), deps);
       else if (

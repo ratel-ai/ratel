@@ -4,6 +4,7 @@ import { cardActionDeps } from "@/lib/agents/cards/wiring";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { getUserMemberships } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { slackSigningSecretOf } from "@/lib/views/slack/app";
 import { openView } from "@/lib/views/slack/channels";
@@ -35,7 +36,14 @@ export function slackInteractionDeps(later: InteractionDeps["later"]): Interacti
     enabled: (subject) => agentsEnabled(subject).catch(() => false),
     actor: (who) => slackActor(who, { find: (key) => findSlackUserLink(key) }),
     getCard: (projectId, cardId) => createDrizzleCardStore(getDb()).getCard(projectId, cardId),
-    act: (input, access) => actOnAgentCard(input, cardActionDeps(access, "slack")),
+    approver: async ({ organizationId, actor }) => {
+      const membership = (await getUserMemberships(actor)).find(
+        (entry) => entry.organization.id === organizationId,
+      );
+      return membership ? { kind: "member", role: membership.role } : null;
+    },
+    act: (input, access, approver) =>
+      actOnAgentCard(input, cardActionDeps(access, "slack", approver)),
     openModal: (target, triggerId, view) => openView(target, triggerId, view, workspace),
     respond: async (url, message) => {
       if (!isSlackResponseUrl(url)) return;

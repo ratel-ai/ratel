@@ -8,16 +8,17 @@ import {
 } from "@/lib/agents/cards/actions";
 import { DEFER_PRESETS } from "@/lib/agents/cards/defer";
 import { cardDto } from "@/lib/agents/cards/dto";
-import { cardActionDeps } from "@/lib/agents/cards/wiring";
+import { type ApproverLookup, cardActionDeps } from "@/lib/agents/cards/wiring";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { McpOperationError } from "@/lib/mcp/errors";
+import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import {
   agentRefusal,
   defaultProjectAgentDeps,
   mcpAgentAccess,
 } from "@/lib/mcp/operations/project-agent";
-import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
+import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 
 /**
  * The cards of "Needs you" over MCP (spec 8.3 to 8.5, D8): list them in the console's order, read
@@ -29,12 +30,12 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 
 export interface AgentCardOperationDeps {
   enabled: AgentAccessDeps["enabled"];
-  cardDeps(access: AgentAccessDeps): CardActionDeps;
+  cardDeps(access: AgentAccessDeps, approver: ApproverLookup): CardActionDeps;
 }
 
 export const defaultAgentCardDeps: AgentCardOperationDeps = {
   enabled: defaultProjectAgentDeps.enabled,
-  cardDeps: (access) => cardActionDeps(access, "mcp"),
+  cardDeps: (access, approver) => cardActionDeps(access, "mcp", approver),
 };
 
 const cardIdParam = z.string().uuid().describe("The card id, as list_agent_cards returns it.");
@@ -56,7 +57,7 @@ export function agentCardOperations(
       async execute(ctx) {
         const listed = await listAgentCards(
           { projectId: ctx.projectId },
-          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled)),
+          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
         );
         if (!listed.ok) throw agentRefusal(listed.error);
         return {
@@ -82,7 +83,7 @@ export function agentCardOperations(
       async execute(ctx, params) {
         const read = await readAgentCard(
           { projectId: ctx.projectId, cardId: params.cardId },
-          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled)),
+          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
         );
         if (!read.ok) throw agentRefusal(read.error);
         return { data: cardDto(read.card) };
@@ -117,7 +118,7 @@ export function agentCardOperations(
       async execute(ctx, params) {
         const acted = await actOnAgentCard(
           { ...params, projectId: ctx.projectId },
-          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled)),
+          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
         );
         if (!acted.ok) {
           if (acted.error.startsWith("Already resolved by")) {
@@ -141,11 +142,24 @@ export function agentCardOperations(
       async execute(ctx, params) {
         const changed = await changeAgentCardSettings(
           { projectId: ctx.projectId, showResolvedByOthers: params.showResolvedByOthers },
-          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled)),
+          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
         );
         if (!changed.ok) throw agentRefusal(changed.error);
         return { data: changed.settings };
       },
     }),
   ];
+}
+
+/**
+ * The MCP caller's rights as a card's approver: a project key's scopes, or a member's role in the
+ * project's organization. The project's own agent never approves its cards.
+ */
+export function mcpApprover(ctx: OperationContext): ApproverLookup {
+  return async () => {
+    if (ctx.auth.kind === "api-key") return { kind: "api-key", scopes: ctx.auth.scopes };
+    if (ctx.auth.kind !== "oauth") return null;
+    const role = callerRole(ctx);
+    return role ? { kind: "member", role } : null;
+  };
 }
