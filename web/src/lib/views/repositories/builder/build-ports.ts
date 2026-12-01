@@ -179,6 +179,14 @@ export type BuildJobDeps = {
 
 export type BuildDrainDeps = {
   builds: BuildStore;
+  /**
+   * What the drain step needs to end the loan of a build whose job died in its builder phase: the
+   * provider's VMs of the build, its push key and the day's budget hold.
+   */
+  vms: Pick<SandboxProvider, "listVms" | "deleteVm"> | null;
+  keys: Pick<BuildKeys, "revoke">;
+  limits: Pick<UsageLimitsPort, "dailyBudgetUsd">;
+  spend: DailySpend;
   agentKeyOf(projectId: string, codeAgentId: string): Promise<string | null>;
   traces: TraceSource;
   versions: BuildVersions;

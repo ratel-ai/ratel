@@ -1,5 +1,5 @@
 import { getLogger } from "@/lib/platform/logger";
-import { WITHDRAWN } from "./build";
+import { BUILD_VM_LABEL, WITHDRAWN } from "./build";
 import type { BuildDrainDeps, SandboxBuild } from "./build-ports";
 import {
   BUILD_LIMITS,
@@ -53,10 +53,41 @@ async function advance(
   const elapsed = deps.now().getTime() - since;
   if (build.phase === "image") return image(build, elapsed, deps);
   if (build.phase === "replay") return replay(build, elapsed, deps);
-  if (build.phase === "builder" && elapsed > BUILDER_PHASE_BACKSTOP_MS) {
-    return fail(build, "error", deps);
-  }
+  if (build.phase === "builder" && elapsed > BUILDER_PHASE_BACKSTOP_MS) return deadJob(build, deps);
   return null;
+}
+
+/**
+ * A build still in its builder phase past the job's time: its job died (a worker that stopped), so
+ * nothing ended its loan. The drain step deletes the build's VMs and revokes its push key, then
+ * fails the build. The edition's model token works only in the builder phase, so it ends too. The
+ * one drain run that moves the build settles the day's hold at the whole hold: the spend is unknown.
+ */
+async function deadJob(build: SandboxBuild, deps: BuildDrainDeps) {
+  if (deps.vms) {
+    const vms = deps.vms;
+    for (const vm of await vms.listVms({ [BUILD_VM_LABEL]: build.id })) {
+      await vms.deleteVm(vm.vmRef).catch((failure: unknown) => {
+        // The VM's TTL still ends it.
+        const kind = failure instanceof Error ? failure.name : typeof failure;
+        logger.warn({ build_id: build.id, error_type: kind }, "builder vm not deleted");
+      });
+    }
+  }
+  if (build.buildKeyId) await deps.keys.revoke(build.buildKeyId);
+  const moved = await fail(build, "error", deps);
+  if (!moved) return null;
+  const organizationId = await deps.organizationOf(build.projectId);
+  if (organizationId) {
+    const subject = { organizationId, projectId: build.projectId };
+    const daily = await deps.limits.dailyBudgetUsd(subject, "repo_builder");
+    if (daily !== null) {
+      const day = (build.startedAt ?? build.createdAt).toISOString().slice(0, 10);
+      const held: number = BUILD_LIMITS.budgetUsd;
+      await deps.spend.settle(organizationId, day, held, held);
+    }
+  }
+  return moved;
 }
 
 async function waitForTraces(build: SandboxBuild, deps: BuildDrainDeps) {

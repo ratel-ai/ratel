@@ -118,6 +118,10 @@ export function buildDrainDeps(): BuildDrainDeps {
   const db = getDb();
   return {
     builds: createDrizzleBuildStore(db),
+    vms: sandboxProviderConfigured() ? sandboxProvider() : null,
+    keys: buildKeys(db),
+    limits: usageLimits(),
+    spend: createDrizzleDailySpend(db, "repo_builder"),
     agentKeyOf: agentKeyOf(db),
     traces: spanTraceSource(db),
     versions: buildVersions(db),

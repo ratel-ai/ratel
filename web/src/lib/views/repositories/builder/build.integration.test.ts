@@ -312,9 +312,16 @@ function replay(): ReplayRunner & { started: number } {
   return runner;
 }
 
-function drainDeps(runner: ReplayRunner = replay()): BuildDrainDeps {
+function drainDeps(
+  runner: ReplayRunner = replay(),
+  budgets: { repo_builder?: number } = {},
+): BuildDrainDeps {
   return {
     builds: createDrizzleBuildStore(t.db),
+    vms: t.builderVms,
+    keys: buildKeys(t.db),
+    limits: createInMemoryUsageLimits({}, budgets),
+    spend: createDrizzleDailySpend(t.db, "repo_builder"),
     agentKeyOf: agentKeyOf(t.db),
     traces: spanTraceSource(t.db, () => NOW),
     versions: buildVersions(t.db),
@@ -723,6 +730,7 @@ test("the core starts the builder's VMs closed, with no snapshot, and deletes ea
   assert.equal(start.keepSnapshots, false);
   assert.equal(start.purpose, "run");
   assert.equal(start.ttlS, 25 * 60 + 30 * 60);
+  assert.deepEqual(start.labels, { "ratel-purpose": "builder", "ratel-build": build.id });
   assert.deepEqual(t.builderVms.deleted, [start.vmRef]);
   assert.equal((await buildRow(build.id)).reason, "builder_failed");
 });
@@ -907,6 +915,68 @@ test("Build again with a code agent id that is not a UUID finds no agent, and do
   );
   assert.deepEqual(started, { ok: false, reason: "not_simulated" });
 });
+
+test("a build whose worker died ends failed: its VMs deleted, its key revoked, its hold settled (A4-3)", async () => {
+  await seedTraces(20);
+  const build = await request();
+  let lent: SandboxBuildTools | undefined;
+  // The worker dies while the builder works: the job never returns and its `finally` never runs.
+  const dies: SandboxBuilderPort = {
+    async build(_request, tools) {
+      lent = tools;
+      await tools.vm.start({ egress: [], ttlS: 60 });
+      await tools.pushKey();
+      throw new WorkerDied();
+    },
+  };
+  const deps = jobDeps(dies, { repo_builder: 100 });
+  await assert.rejects(
+    runSandboxBuild(
+      PROJECT_ID,
+      { buildId: build.id },
+      {
+        ...deps,
+        keys: { ...deps.keys, revoke: async () => {} },
+        spend: { ...deps.spend, settle: async () => {} },
+        vms: t.builderVms && { ...t.builderVms, deleteVm: async () => {} },
+        builds: {
+          ...deps.builds,
+          move: async () => {
+            throw new WorkerDied();
+          },
+        },
+      },
+    ),
+  );
+  assert.ok(lent);
+  const [vm] = t.builderVms.starts;
+  assert.ok(vm);
+  assert.deepEqual(t.builderVms.deleted, [], "nothing ended the loan");
+  assert.deepEqual(await keysRevoked(), [false]);
+  const held = await t.client.query("select usd from repository_daily_spend");
+  assert.equal(held.rows[0].usd, 5, "the whole hold stays");
+
+  // Past the builder phase's backstop, the drain step ends the loan.
+  await t.client.query(
+    "update sandbox_builds set phase_at = now() - interval '36 minutes' where id = $1",
+    [build.id],
+  );
+  const later = { ...drainDeps(replay(), { repo_builder: 100 }), now: () => new Date() };
+  await advanceBuilds(later);
+  const row = await buildRow(build.id);
+  assert.equal(row.state, "failed");
+  assert.equal(row.reason, "error");
+  assert.deepEqual(t.builderVms.deleted, [vm.vmRef]);
+  assert.deepEqual(await keysRevoked(), [true]);
+  const settled = await t.client.query("select usd from repository_daily_spend");
+  assert.equal(settled.rows[0].usd, 5, "settled at the whole hold: the spend is unknown");
+  // A second drain run moves nothing and settles nothing again.
+  await advanceBuilds(later);
+  const again = await t.client.query("select usd from repository_daily_spend");
+  assert.equal(again.rows[0].usd, 5);
+});
+
+class WorkerDied extends Error {}
 
 test("a running build job is live while its builder phase is within its time, so the reaper spares it", async () => {
   const insertBuild = async (state: string, phase: string | null, minutesAgo: number) => {

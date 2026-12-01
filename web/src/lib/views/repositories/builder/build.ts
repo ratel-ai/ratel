@@ -70,7 +70,7 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
   }
   // Before the hold: a throw here holds nothing, and the hold is settled only in the `finally`.
   const callback = deps.callbackUrl().replace(/\/+$/, "");
-  const vms = lendVms(deps.vms, projectId, hostOf(callback));
+  const vms = lendVms(deps.vms, projectId, build.id, hostOf(callback));
   const subject = { organizationId, projectId };
   const day = deps.now().toISOString().slice(0, 10);
   const daily = await deps.limits.dailyBudgetUsd(subject, "repo_builder");
@@ -138,6 +138,13 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
   }
 }
 
+/** The label of a build's VMs: the drain step finds the VMs of a build whose job died by it. */
+export const BUILD_VM_LABEL = "ratel-build";
+
+function builderVmLabels(buildId: string): Record<string, string> {
+  return { "ratel-purpose": "builder", [BUILD_VM_LABEL]: buildId };
+}
+
 async function fail(
   build: SandboxBuild,
   reason: BuildReason,
@@ -154,6 +161,7 @@ async function fail(
 function lendVms(
   provider: NonNullable<BuildJobDeps["vms"]>,
   projectId: string,
+  buildId: string,
   ratelHost: string,
 ): { vm: SandboxBuildVm; release(): Promise<void> } {
   const live = new Set<string>();
@@ -171,7 +179,7 @@ function lendVms(
           projectId,
           purpose: "run",
           ttlS: Math.min(Math.max(60, Math.ceil(ttlS)), maxTtlS),
-          labels: { "ratel-purpose": "builder" },
+          labels: builderVmLabels(buildId),
           network: { inbound: "closed", outbound: { mode: "allow", allow } },
           keepSnapshots: false,
         });
