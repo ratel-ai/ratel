@@ -45,20 +45,38 @@ export interface SlackDmDeps {
     input: { text: string; threadId?: string },
     caller: UserAgentCaller,
   ): Promise<UserAgentSendResult>;
-  post(target: SlackTarget, message: SlackMessage): Promise<{ ok: boolean }>;
+  /** `code`: Slack's own error code, or the app's (`not_connected`, `other_workspace`). */
+  post(target: SlackTarget, message: SlackMessage): Promise<PostResult>;
   /** Runs work after the answer to Slack: next/server's `after` in the route. */
   later(work: () => Promise<void>): void;
   log(fields: Record<string, unknown>, event: string): void;
 }
 
+export type PostResult = { ok: true } | { ok: false; code: string };
+
 export type EventAnswer = { status: number; body?: Record<string, unknown> };
 
 type DirectMessage = { teamId: string; slackUserId: string; channelId: string; text: string };
+
+/** Why a signed event ran nothing: the names of its kind only, never its words or its people. */
+type Dropped = {
+  reason: string;
+  event_type?: string;
+  channel_type?: string;
+  subtype?: string;
+};
+
+/** What a post in a DM is, for the log of one that Slack refused. */
+type PostKind = "connect_prompt" | "error" | "answer";
 
 const OK: EventAnswer = { status: 200 };
 const REFUSED: EventAnswer = { status: 401 };
 const FORBIDDEN: EventAnswer = { status: 403 };
 const MAX_TEXT = 8_000;
+/** `X-Slack-Retry-Reason` after a first delivery that Slack saw answered with an error. */
+const REFUSED_FIRST = "http_error";
+/** An event type, a channel type or a subtype, as Slack writes them. */
+const SLACK_NAME = /^[a-z_.]{1,40}$/;
 
 /** One request of the Events API. */
 export async function handleSlackEvent(
@@ -79,10 +97,22 @@ export async function handleSlackEvent(
   if (!verified.ok) return REFUSED;
   const on = await onFor(verified.organizationIds, deps);
   if (on.length === 0) return FORBIDDEN;
-  // Slack retries an event it thinks we missed: the first delivery already did the work.
-  if (headers.get("x-slack-retry-num")) return OK;
+  // Slack retries an event it thinks we missed. After a slow answer the first delivery did the
+  // work. After an answer that was an error (`http_error`) it did not: every refusal here comes
+  // before the work, so that retry is the event's only run.
+  const retryReason = headers.get("x-slack-retry-reason");
+  if (headers.get("x-slack-retry-num") && retryReason !== REFUSED_FIRST) {
+    deps.log(
+      { reason: "retry", retry_reason: named(retryReason ?? undefined) ?? "none" },
+      "agent_slack_event_dropped",
+    );
+    return OK;
+  }
   const dm = directMessage(parsed, verified.teamId);
-  if (!dm) return OK;
+  if ("reason" in dm) {
+    deps.log(dm, "agent_slack_event_dropped");
+    return OK;
+  }
 
   deps.later(async () => {
     try {
@@ -103,11 +133,10 @@ export async function postToUserDm(
   try {
     const dm = await deps.dms.get(userId);
     if (!dm) return false;
-    const posted = await deps.post(dm, { text: escapeMrkdwn(text) });
-    return posted.ok;
+    return await post(dm, { text: escapeMrkdwn(text) }, "answer", deps);
   } catch (error) {
     deps.log(
-      { error: error instanceof Error ? error.name : "unknown" },
+      { kind: "answer", error: error instanceof Error ? error.name : "unknown" },
       "agent_slack_dm_post_failed",
     );
     return false;
@@ -138,7 +167,7 @@ async function answerDm(dm: DirectMessage, organizationIds: string[], deps: Slac
     channelId: dm.channelId,
     threadId: sent.ok ? sent.threadId : (known?.threadId ?? null),
   });
-  if (!sent.ok) await deps.post(target, { text: escapeMrkdwn(sent.error) });
+  if (!sent.ok) await post(target, { text: escapeMrkdwn(sent.error) }, "error", deps);
 }
 
 /** The Ratel user linked to the Slack user in one of the organizations, or the prompt is posted. */
@@ -155,12 +184,26 @@ async function linkedActor(dm: DirectMessage, organizationIds: string[], deps: S
   }
   const [first] = organizationIds;
   if (prompt && first) {
-    await deps.post(
+    await post(
       { organizationId: first, teamId: dm.teamId, channelId: dm.channelId },
       connectPrompt(prompt),
+      "connect_prompt",
+      deps,
     );
   }
   return null;
+}
+
+/** One post in a DM. A refusal is logged with its code only: the words are the person's. */
+async function post(
+  target: SlackTarget,
+  message: SlackMessage,
+  kind: PostKind,
+  deps: Pick<SlackDmDeps, "post" | "log">,
+): Promise<boolean> {
+  const posted = await deps.post(target, message);
+  if (!posted.ok) deps.log({ kind, code: posted.code }, "agent_slack_dm_post_failed");
+  return posted.ok;
 }
 
 async function onFor(organizationIds: string[], deps: SlackDmDeps): Promise<string[]> {
@@ -168,17 +211,32 @@ async function onFor(organizationIds: string[], deps: SlackDmDeps): Promise<stri
   return organizationIds.filter((_, index) => on[index]);
 }
 
-/** A person's DM to the bot; null for anything else (a bot's message, an edit, a channel). */
-function directMessage(parsed: Record<string, unknown>, teamId: string): DirectMessage | null {
-  if (parsed.type !== "event_callback") return null;
+/** A person's DM to the bot, or why the event is not one (a bot's message, an edit, a channel). */
+function directMessage(parsed: Record<string, unknown>, teamId: string): DirectMessage | Dropped {
+  if (parsed.type !== "event_callback") return { reason: "not_event_callback" };
   const event = parsed.event;
-  if (typeof event !== "object" || event === null) return null;
+  if (typeof event !== "object" || event === null) return { reason: "no_event" };
   const e = event as Record<string, unknown>;
-  if (e.type !== "message" || e.channel_type !== "im") return null;
-  if (e.bot_id !== undefined || e.subtype !== undefined) return null;
+  const eventType = named(e.type);
+  if (e.type !== "message")
+    return { reason: "not_message", ...(eventType && { event_type: eventType }) };
+  const channelType = named(e.channel_type);
+  const kind = { event_type: "message", ...(channelType && { channel_type: channelType }) };
+  if (e.channel_type !== "im") return { reason: "not_im", ...kind };
+  if (e.bot_id !== undefined) return { reason: "bot_message", ...kind };
+  if (e.subtype !== undefined)
+    return { reason: "subtype", ...kind, subtype: named(e.subtype) ?? "other" };
+  if (typeof e.user !== "string") return { reason: "no_user", ...kind };
+  if (typeof e.channel !== "string") return { reason: "no_channel", ...kind };
   const text = typeof e.text === "string" ? e.text.trim() : "";
-  if (typeof e.user !== "string" || typeof e.channel !== "string" || !text) return null;
+  if (!text) return { reason: "no_text", ...kind };
   return { teamId, slackUserId: e.user, channelId: e.channel, text: text.slice(0, MAX_TEXT) };
+}
+
+/** A name as Slack writes its types; anything else is `other`, and a missing one is left out. */
+function named(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  return typeof raw === "string" && SLACK_NAME.test(raw) ? raw : "other";
 }
 
 function parseJson(body: string): Record<string, unknown> | null {
