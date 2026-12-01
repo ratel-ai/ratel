@@ -228,7 +228,7 @@ function fakes(enabled = true) {
         auth: caller,
       },
     );
-  return { call, rows, events, agents, queued, checkCalls, started, eventCalls, notified };
+  return { call, deps, rows, events, agents, queued, checkCalls, started, eventCalls, notified };
 }
 
 test("repository_link links 2 repositories, and repository_list shows them with installation and branch", async () => {
@@ -418,6 +418,16 @@ test("sandbox_build_list shows the simulated agents and sandbox_build_start buil
     codeAgentId: "00000000-0000-4000-8000-000000000099",
   });
   assert.equal(unknown.ok, false);
+});
+
+test("sandbox_build_list with no simulated agent names the tool that sets the sandbox path", async () => {
+  const { call, deps } = fakes();
+  deps.builds.list = async () => [];
+  const listed = await call("sandbox_build_list");
+  assert.ok(listed.ok);
+  const { hint } = listed as { hint: string };
+  assert.match(hint, /repository_set_sandbox_path/);
+  assert.doesNotMatch(hint, /code_agent_update/);
 });
 
 test("sandbox_build_start without a builder is refused with builder_unavailable", async () => {

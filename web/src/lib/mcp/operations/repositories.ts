@@ -425,7 +425,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
           hint:
             agents.length > 0
               ? "Call sandbox_build_start with a codeAgentId to build again."
-              : "No code agent is on the simulated path. Set sandboxPath with code_agent_update.",
+              : "No code agent is on the simulated path. Call repository_set_sandbox_path with path simulated.",
         };
       },
     }),
