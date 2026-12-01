@@ -54,6 +54,7 @@ export type CodeAgentList = {
 
 const KEY_WINDOW_MS = 30 * 24 * 60 * 60_000;
 const MAX_KEYS = 200;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const nullableText = z.string().trim().min(1).max(500).nullable();
 
@@ -177,6 +178,7 @@ export async function updateCodeAgent(
   now: Date = new Date(),
   db: Db = getDb(),
 ): Promise<{ changed: string[] } | null> {
+  if (!UUID.test(codeAgentId)) return null;
   const [agent] = await db
     .select({ id: codeAgents.id })
     .from(codeAgents)

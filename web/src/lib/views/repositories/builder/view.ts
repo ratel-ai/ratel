@@ -16,6 +16,7 @@ type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct" | "insert" 
 const MAX_BUILDS = 200;
 /** The end of the log a view shows. */
 const LOG_TAIL_CHARS = 8_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** One build as the settings page and the MCP tool show it. */
 export type SandboxBuildView = {
@@ -158,6 +159,7 @@ export async function startSandboxBuild(
   if (!(options.available ?? sandboxBuilderAvailable)()) {
     return { ok: false, reason: "builder_unavailable" };
   }
+  if (!UUID.test(codeAgentId)) return { ok: false, reason: "not_simulated" };
   const [agent] = await db
     .select({ sha: codeAgents.detectedAtSha, sandboxPath: codeAgents.sandboxPath })
     .from(codeAgents)

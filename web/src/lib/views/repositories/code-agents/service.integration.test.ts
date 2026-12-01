@@ -126,6 +126,10 @@ test("a correction of another project's agent finds nothing", async () => {
   assert.equal(await updateCodeAgent(OTHER, agent?.id ?? "", { name: "x" }, NOW, db), null);
 });
 
+test("a correction of an id that is not a UUID finds nothing, and does not throw", async () => {
+  assert.equal(await updateCodeAgent(PROJECT, "not-a-uuid", { name: "x" }, NOW, db), null);
+});
+
 test("a key of null drops the link", async () => {
   const agent = await support();
   await updateCodeAgent(PROJECT, agent?.id ?? "", { agentKey: null }, NOW, db);

@@ -883,3 +883,8 @@ test("Build again without a builder is refused with builder_unavailable and make
   const { rows } = await t.client.query("select count(*)::int as n from sandbox_builds");
   assert.equal(rows[0].n, 0);
 });
+
+test("Build again with a code agent id that is not a UUID finds no agent, and does not throw", async () => {
+  const started = await startSandboxBuild(PROJECT_ID, "not-a-uuid", { available: () => true }, t.db);
+  assert.deepEqual(started, { ok: false, reason: "not_simulated" });
+});
