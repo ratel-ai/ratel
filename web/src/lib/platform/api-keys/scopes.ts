@@ -36,6 +36,7 @@ export const API_KEY_SCOPES = [
   "sandboxes:run",
   "evals:read",
   "evals:write",
+  "cloud:vms",
 ] as const;
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
@@ -144,6 +145,12 @@ export const API_KEY_SCOPE_INFO: Readonly<Record<ApiKeyScope, ScopeInfo>> = {
     label: "Start eval runs, create evals and datasets",
     description:
       "POST /api/v1/evals/runs (ratel eval run), /api/v1/evals and /api/v1/evals/datasets",
+  },
+  // In "Usage", a group the picker shows: a self-hosted install runs its sandboxes on these VMs.
+  "cloud:vms": {
+    group: "Usage",
+    label: "Ratel Cloud VMs",
+    description: "/api/cloud/v1/vms and /snapshots on Ratel Cloud, spends VM time",
   },
 };
 
