@@ -3,9 +3,14 @@ import { createHmac } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { z } from "zod";
 import { type AuditStore, createDrizzleAuditStore } from "@/lib/agents/audit/store";
 import { actOnAgentCard } from "@/lib/agents/cards/actions";
+import { approverRefusal } from "@/lib/agents/cards/rights";
 import { type CardStore, createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { forbidden } from "@/lib/mcp/errors";
+import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
+import { buildRegistry, defineOperation } from "@/lib/mcp/registry";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { slackActor } from "@/lib/views/slack/link";
@@ -31,6 +36,7 @@ let cards: CardStore;
 let audit: AuditStore;
 let enabled: boolean;
 let linked: Map<string, { userId: string; userName: string }>;
+let roles: Map<string, string>;
 let applied: string[];
 let replies: { url: string; text: string }[];
 let modals: { triggerId: string; view: Record<string, unknown> }[];
@@ -52,6 +58,7 @@ beforeEach(async () => {
   await client.exec("delete from agent_cards; delete from agent_audit_entries");
   enabled = true;
   linked = new Map([["U-ADA", { userId: "ext-ada", userName: "Ada" }]]);
+  roles = new Map([["ext-ada", "admin"]]);
   applied = [];
   replies = [];
   modals = [];
@@ -78,6 +85,27 @@ test("a linked Slack user accepts: it runs as the Project Agent and the audit na
   assert.equal(entry?.surface, "slack");
   assert.equal(entry?.operationId, "change_scorer");
   assert.deepEqual(replies, []);
+});
+
+test("Accept from Slack checks the approver's rights: a member without the admin role cannot run an admin-only operation", async () => {
+  roles.set("ext-ada", "member");
+  const card = await proposal();
+  assert.deepEqual(await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA")), { status: 200 });
+  await Promise.all(pending);
+  assert.deepEqual(applied, []);
+  assert.equal((await cards.getCard(PROJECT, card))?.status, "open", "the card stays open");
+  assert.match(replies[0]?.text ?? "", /^You cannot accept this card: Only an admin/);
+  assert.equal((await audit.listForCard(card)).length, 0);
+});
+
+test("Accept from Slack is refused for a linked user who is no longer a member", async () => {
+  roles.delete("ext-ada");
+  const card = await proposal();
+  await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA"));
+  await Promise.all(pending);
+  assert.deepEqual(applied, []);
+  assert.equal((await cards.getCard(PROJECT, card))?.status, "open");
+  assert.match(replies[0]?.text ?? "", /^You cannot accept this card: you are not a member/);
 });
 
 test("an unlinked Slack user gets the connect prompt, and nothing runs", async () => {
@@ -198,6 +226,23 @@ test("only Slack's own hooks receive an answer", () => {
     assert.equal(isSlackResponseUrl(raw), false);
 });
 
+/** The card's operation, as an admin-only change: its own rule refuses other members. */
+const adminOnlyRegistry = buildRegistry([
+  defineOperation({
+    id: "change_scorer",
+    domain: "writes",
+    title: "Change a scorer",
+    description: "Change a scorer.",
+    scope: "project",
+    mutates: true,
+    params: z.object({ projectId: z.string().optional(), name: z.string() }),
+    authorize: async (ctx) => {
+      if (callerRole(ctx) !== "admin") throw forbidden("Only an admin changes a scorer.");
+    },
+    execute: async () => ({ data: {} }),
+  }),
+]);
+
 async function proposal(): Promise<string> {
   const result = await cards.recordFinding(
     {
@@ -264,11 +309,20 @@ function deps(organizations: string[] = [ORG]): InteractionDeps {
         origin: "https://ratel.test",
       }),
     getCard: (projectId, cardId) => cards.getCard(projectId, cardId),
-    act: (input, access) =>
+    approver: async ({ actor }) => {
+      const role = roles.get(actor);
+      return role ? { kind: "member", role } : null;
+    },
+    act: (input, access, approver) =>
       actOnAgentCard(input, {
         ...access,
         store: cards,
         audit,
+        checkApprover: async (card, subject) =>
+          approverRefusal(card, await approver(subject), {
+            registry: adminOnlyRegistry,
+            organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
+          }),
         applyOperation: async (card) => {
           applied.push(card.action?.operationId ?? "");
           return { ok: true, data: { done: true } };

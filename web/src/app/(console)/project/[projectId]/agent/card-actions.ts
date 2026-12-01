@@ -29,6 +29,11 @@ function deps() {
       isRestricted: isRestrictedBySupportSession,
     },
     "ui",
+    // The approver's current role in the project's organization.
+    async ({ projectId }) => {
+      const scope = await findProjectScope(projectId);
+      return scope ? { kind: "member", role: scope.role } : null;
+    },
   );
 }
 
