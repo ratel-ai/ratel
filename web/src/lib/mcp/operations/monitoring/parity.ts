@@ -21,6 +21,8 @@ export const ACTION_FILES = {
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
+  // The Ratel Cloud section of the organization settings reads this; it changes nothing.
+  ratelCloud: ["lib/views/sandboxes/ratel-cloud-status.ts"],
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
   evals: ["lib/views/evals/console-api.ts", "lib/views/evals/baseline-api.ts"],
@@ -46,6 +48,7 @@ const CONSENT: Covered = {
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":

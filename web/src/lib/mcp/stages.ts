@@ -24,6 +24,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   list_projects: null,
   get_flag_status: null,
   get_quota_status: null,
+  get_ratel_cloud_status: null,
   get_job_status: null,
   get_analysis_freshness: null,
   list_api_keys: null,
