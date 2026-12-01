@@ -217,6 +217,7 @@ describe("oss embedding provider", () => {
 memberEmailContract("oss", () => ({
   port: ossSession,
   organizationId: LOCAL_ORGANIZATION_ID,
-  member: { externalId: LOCAL_OPERATOR.externalId, email: "operator@ratel.invalid" },
+  // The local operator's address is a placeholder: it is no email that Slack can find.
+  member: { externalId: LOCAL_OPERATOR.externalId, email: null },
   otherOrganizationId: "00000000-0000-4000-8000-000000000999",
 }));

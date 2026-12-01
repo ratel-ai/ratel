@@ -48,10 +48,9 @@ export const ossSession: SessionPort = {
   async countMembers() {
     return 1;
   },
-  async memberEmail(organizationId, externalId) {
-    const member =
-      organizationId === LOCAL_ORGANIZATION_ID && externalId === LOCAL_OPERATOR.externalId;
-    return member ? LOCAL_OPERATOR.email : null;
+  // The local operator's address is a placeholder, not an email: the build page says `no_email`.
+  async memberEmail() {
+    return null;
   },
   async actingAs() {
     return null;

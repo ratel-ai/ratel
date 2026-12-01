@@ -9,7 +9,8 @@ import type { SessionPort } from "./session";
 export type MemberEmailFixture = {
   port: SessionPort;
   organizationId: string;
-  member: { externalId: string; email: string };
+  /** `email` null: the edition knows no email of its people (OSS), so memberEmail is null. */
+  member: { externalId: string; email: string | null };
   /** An organization the member does not belong to. */
   otherOrganizationId: string;
 };
@@ -29,7 +30,7 @@ export function memberEmailContract(
       assert.equal(typeof port.memberEmail, "function");
     });
 
-    test("a member of the organization: their email", async () => {
+    test("a member of the organization: their email, or null when the edition knows none", async () => {
       const { port, organizationId, member } = await make();
       assert.equal(await port.memberEmail?.(organizationId, member.externalId), member.email);
     });
