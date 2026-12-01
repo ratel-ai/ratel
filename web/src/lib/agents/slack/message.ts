@@ -24,6 +24,9 @@ export const CARD_ACTION_IDS = {
   open: "card.open",
 } as const;
 
+/** The connect prompt's button: a link, so its press runs nothing. */
+export const CONNECT_ACTION_ID = "connect.open";
+
 export const REJECT_CALLBACK_ID = "card.reject_feedback";
 export const FEEDBACK_BLOCK_ID = "feedback";
 export const FEEDBACK_ACTION_ID = "feedback_text";
@@ -128,7 +131,7 @@ export function connectPrompt(prompt: { text: string; url: string }): CardMessag
         elements: [
           {
             type: "button",
-            action_id: "connect.open",
+            action_id: CONNECT_ACTION_ID,
             text: { type: "plain_text", text: "Connect your account" },
             url: prompt.url,
             style: "primary",

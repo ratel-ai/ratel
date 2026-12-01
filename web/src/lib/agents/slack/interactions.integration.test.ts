@@ -13,6 +13,7 @@ import { verifySlackRequest } from "@/lib/views/slack/signature";
 import { handleSlackInteraction, type InteractionDeps, isSlackResponseUrl } from "./interactions";
 import {
   CARD_ACTION_IDS,
+  CONNECT_ACTION_ID,
   FEEDBACK_ACTION_ID,
   FEEDBACK_BLOCK_ID,
   REJECT_CALLBACK_ID,
@@ -35,6 +36,10 @@ let applied: string[];
 let replies: { url: string; text: string }[];
 let modals: { triggerId: string; view: Record<string, unknown> }[];
 let pending: Promise<void>[];
+let logs: { event: string; fields: Record<string, unknown> }[];
+/** Slack refuses each answer to a press, or each modal, with this code. */
+let replyCode: string | null;
+let modalCode: string | null;
 
 before(async () => {
   client = await createMigratedPGlite();
@@ -56,6 +61,9 @@ beforeEach(async () => {
   replies = [];
   modals = [];
   pending = [];
+  logs = [];
+  replyCode = null;
+  modalCode = null;
 });
 
 after(async () => {
@@ -187,6 +195,94 @@ test("skip and defer are the person's own and answer them alone; a second accept
   assert.match(replies[0]?.text ?? "", /Already resolved by Ada: accepted in Slack/);
 });
 
+test("an answer to a press that Slack refuses, or that has nowhere to go, is logged with its code", async () => {
+  const card = await proposal();
+  replyCode = "http_404";
+  await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-EVE"));
+  await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-EVE", { response_url: undefined }));
+  await press(
+    buttonBody(CARD_ACTION_IDS.accept, card, "U-EVE", { response_url: "https://x.test/" }),
+  );
+  assert.deepEqual(logs, [
+    { event: "agent_card_slack_reply_failed", fields: { code: "http_404" } },
+    { event: "agent_card_slack_reply_failed", fields: { code: "no_response_url" } },
+    { event: "agent_card_slack_reply_failed", fields: { code: "bad_response_url" } },
+  ]);
+});
+
+test("a feedback form that Slack refuses to open is logged with Slack's code", async () => {
+  const card = await proposal();
+  modalCode = "expired_trigger_id";
+  assert.deepEqual(await press(buttonBody(CARD_ACTION_IDS.reject, card, "U-ADA")), { status: 200 });
+  assert.deepEqual(logs, [
+    { event: "agent_card_slack_modal_failed", fields: { code: "expired_trigger_id" } },
+  ]);
+  assert.match(replies[0]?.text ?? "", /could not open the feedback form/);
+});
+
+test("a signed press that runs nothing is logged with the reason, never with its words", async () => {
+  const card = await proposal();
+  const form = (payload: unknown) =>
+    new URLSearchParams({ payload: JSON.stringify(payload) }).toString();
+  const cases: Array<[string, Record<string, unknown>]> = [
+    [
+      buttonBody("card.unknown", card, "U-ADA"),
+      { reason: "unknown_action", payload_type: "block_actions" },
+    ],
+    [
+      buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA", {
+        actions: [{ action_id: CARD_ACTION_IDS.accept, value: "the secret plan" }],
+      }),
+      { reason: "bad_card_ref", payload_type: "block_actions" },
+    ],
+    [
+      buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA", { actions: [] }),
+      { reason: "no_action", payload_type: "block_actions" },
+    ],
+    [
+      buttonBody(CARD_ACTION_IDS.accept, card, "U-ADA", { user: {} }),
+      { reason: "no_user", payload_type: "block_actions" },
+    ],
+    [
+      form({ type: "shortcut", team: { id: "T1" }, user: { id: "U-ADA" } }),
+      { reason: "unknown_type", payload_type: "shortcut" },
+    ],
+    [
+      form({
+        type: "view_submission",
+        team: { id: "T1" },
+        user: { id: "U-ADA" },
+        view: { callback_id: "another.form" },
+      }),
+      { reason: "unknown_view", payload_type: "view_submission" },
+    ],
+    [
+      buttonBody(CARD_ACTION_IDS.reject, card, "U-ADA", { trigger_id: undefined }),
+      { reason: "no_trigger", payload_type: "block_actions" },
+    ],
+    [
+      buttonBody(CARD_ACTION_IDS.reject, "99999999-9999-4999-8999-999999999999", "U-ADA"),
+      { reason: "no_card", payload_type: "block_actions" },
+    ],
+  ];
+  for (const [body, fields] of cases) {
+    logs = [];
+    assert.deepEqual(await press(body), { status: 200 });
+    assert.deepEqual(logs, [{ event: "agent_slack_interaction_dropped", fields }]);
+  }
+  await Promise.all(pending);
+  assert.deepEqual(applied, []);
+  assert.doesNotMatch(JSON.stringify(logs), /secret plan/);
+});
+
+test("a press of a link button runs nothing and logs nothing: the link is the action", async () => {
+  const card = await proposal();
+  for (const actionId of [CARD_ACTION_IDS.open, CONNECT_ACTION_ID]) {
+    assert.deepEqual(await press(buttonBody(actionId, card, "U-ADA")), { status: 200 });
+  }
+  assert.deepEqual(logs, []);
+});
+
 test("only Slack's own hooks receive an answer", () => {
   assert.equal(isSlackResponseUrl(RESPONSE_URL), true);
   for (const raw of [
@@ -218,7 +314,12 @@ async function proposal(): Promise<string> {
   return result.card.id;
 }
 
-function buttonBody(actionId: string, cardId: string, slackUserId: string): string {
+function buttonBody(
+  actionId: string,
+  cardId: string,
+  slackUserId: string,
+  over: Record<string, unknown> = {},
+): string {
   return new URLSearchParams({
     payload: JSON.stringify({
       type: "block_actions",
@@ -227,6 +328,7 @@ function buttonBody(actionId: string, cardId: string, slackUserId: string): stri
       response_url: RESPONSE_URL,
       trigger_id: "trigger-1",
       actions: [{ action_id: actionId, value: JSON.stringify({ p: PROJECT, c: cardId }) }],
+      ...over,
     }),
   }).toString();
 }
@@ -279,14 +381,17 @@ function deps(organizations: string[] = [ORG]): InteractionDeps {
       }),
     openModal: async (_target, triggerId, view) => {
       modals.push({ triggerId, view });
-      return { ok: true };
+      return modalCode ? { ok: false, code: modalCode } : { ok: true };
     },
     respond: async (url, message) => {
       replies.push({ url, text: message.text });
+      return replyCode ? { ok: false, code: replyCode } : { ok: true };
     },
     later: (work) => {
       pending.push(work());
     },
-    log: () => {},
+    log: (fields, event) => {
+      logs.push({ event, fields });
+    },
   };
 }

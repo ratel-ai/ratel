@@ -38,20 +38,20 @@ export function slackInteractionDeps(later: InteractionDeps["later"]): Interacti
     act: (input, access) => actOnAgentCard(input, cardActionDeps(access, "slack")),
     openModal: (target, triggerId, view) => openView(target, triggerId, view, workspace),
     respond: async (url, message) => {
-      if (!isSlackResponseUrl(url)) return;
+      if (!isSlackResponseUrl(url)) return { ok: false, code: "bad_response_url" };
       try {
-        await fetch(url, {
+        const response = await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ ...message, replace_original: false }),
           redirect: "error",
           signal: AbortSignal.timeout(RESPOND_TIMEOUT_MS),
         });
+        return response.ok ? { ok: true } : { ok: false, code: `http_${response.status}` };
       } catch (error) {
-        logger.warn(
-          { error: error instanceof Error ? error.name : "unknown" },
-          "agent_card_slack_reply_failed",
-        );
+        const timedOut =
+          error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+        return { ok: false, code: timedOut ? "timeout" : "unreachable" };
       }
     },
     later,
