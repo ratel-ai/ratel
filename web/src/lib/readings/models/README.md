@@ -66,8 +66,8 @@ The contracts (`TextModel`, `ChatModel`, `DecisionClient`) are in `lib/contracts
 | `openai` | `OPENAI_API_KEY` | `gpt-6.2-astra` · `gpt-6.2-sol` · `gpt-6-luna` | all three |
 | `gcp` | `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, the Google login | as Claude, or a Gemini model by name | in `eu`: `gemini-4-hydrogen`, `gemini-4-carbon`, `gemini-3.5-flash-lite` and all three Claude models |
 | `bedrock` | `AWS_REGION`, the AWS login or `AWS_BEARER_TOKEN_BEDROCK` | as Claude, or another Bedrock model by name | `openai.gpt-oss-120b-1:0`, `qwen.qwen3-32b-v1:0`; all three Claude models in `eu-central-1`, with an AWS login on an account that has Claude access |
-| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-opus-5.5` · `anthropic/claude-sonnet-5.5` · `anthropic/claude-haiku-5.5`, or any `vendor/model` by name | not yet |
-| `vercel` | `AI_GATEWAY_API_KEY` | the same ids | not yet |
+| `openrouter` | `OPENROUTER_API_KEY` | `anthropic/claude-opus-5.5` · `anthropic/claude-sonnet-5.5` · `anthropic/claude-haiku-5.5`, or any `vendor/model` by name | `nvidia/nemotron-3.5-super-vl:free` (named in `MODEL_REASONING_MODELS`: it thinks); the paid models wait on credit, and a key without it gets the 402 sentence |
+| `vercel` | `AI_GATEWAY_API_KEY` | the same ids | all three Claude models (`xhigh` taken), `openai/gpt-6.2-sol`, `google/gemini-4-hydrogen`, `alibaba/qwen3-next-80b-a3b-instruct` |
 | `ollama` | `MODEL_BASE_URL` | name one | `llama3.2:1b`, `qwen2.5:0.5b` |
 | `llama.cpp` | `MODEL_BASE_URL`; start it with `--jinja` for tools | name one | `qwen2.5:0.5b` |
 | `litellm` | `MODEL_BASE_URL`, usually `MODEL_API_KEY` | name one | v1.110.2, over `llama3.2:1b` and `qwen2.5:0.5b` |
@@ -92,7 +92,7 @@ is asked for its JSON in words, and the refusal is remembered for that project a
 What the adapters do where vendors differ: chat completions asks for JSON by schema, then as a JSON
 object, then by the prompt alone, stepping down when a server refuses the format or ignores it, and
 remembers what a server took. A feature gets the JSON alone, and an answer without the thinking some
-servers write in front of it. A model that thinks (the
+servers write in front of it. A gateway's open model that thinks and is not one the gateway dialect knows is named in `MODEL_REASONING_MODELS`, or its thinking uses up a small cap. A model that thinks (the
 vendor's, or one named in `MODEL_REASONING_MODELS`) gets its effort and at least 4,096 tokens, since
 its thinking comes out of the same cap. The Responses API is asked to store nothing. Usage a server
 does not report is estimated. One call, with its retries, is one spend line. An error a server

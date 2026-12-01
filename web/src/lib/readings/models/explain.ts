@@ -616,6 +616,15 @@ function explain(failed: FailedCall, options: { config?: Config; environment?: s
     const region = hints.region ? ` in ${hints.region}` : "";
     return `${label} won't run ${model} for this AWS account${region} (403). Enable it under Model access in the Bedrock console, or ask AWS for access; ${modelSetting} picks another model.`;
   }
+  // A gateway turns down a model id it does not know with a 400 that says so.
+  const noSuchModel =
+    status === 404 ||
+    ((status === 400 || status === 422) &&
+      /not a valid model|invalid model|unknown model|no such model|model[^.]{0,40}(not found|does not exist)/i.test(
+        words,
+      ));
+  if (noSuchModel)
+    return `${label} has no model ${model}${inPlace} (${status}), or this account can't use it. ${hints.enable ? `${hints.enable} ` : ""}${hints.names ? `${hints.names} ` : ""}Check ${modelSetting}.`;
   switch (status) {
     case 401:
       return `${label} refused the key in ${hints.key} (401). Check that it is the right key and has not expired.`;
@@ -623,8 +632,6 @@ function explain(failed: FailedCall, options: { config?: Config; environment?: s
       return `${label} has no credit left, or a spending limit was reached (402). Add credit to the account, or raise the limit of the key in ${hints.key}.`;
     case 403:
       return `${label} refused ${model} (403): ${hints.key} has no access to it. Check the account's permissions, or pick another model with ${modelSetting}.`;
-    case 404:
-      return `${label} has no model ${model}${inPlace} (404), or this account can't use it. ${hints.enable ? `${hints.enable} ` : ""}${hints.names ? `${hints.names} ` : ""}Check ${modelSetting}.`;
     case 408:
       return `${label} didn't answer in time for ${model} (408).`;
     case 429:

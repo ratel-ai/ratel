@@ -446,3 +446,36 @@ test("the setup of a gateway names it and where its calls go", () => {
     "anthropic/claude-opus-5.5",
   );
 });
+
+test("a 400 that says the model does not exist is told as a missing model", () => {
+  const openrouter = { MODEL_PROVIDER: "openrouter", OPENROUTER_API_KEY: KEY };
+  for (const words of [
+    "claude-sonnet-5-5 is not a valid model ID",
+    "The model `x` does not exist",
+    "model not found: x",
+    "Unknown model: x",
+  ]) {
+    const sentence = explainModelError(
+      call(
+        "workflow_label",
+        "claude-sonnet-5-5",
+        new ModelHttpError(400, `OpenRouter answered 400: ${words}`),
+      ),
+      at(openrouter),
+    );
+    assert.match(
+      sentence,
+      /^OpenRouter has no model claude-sonnet-5-5 at https:\/\/openrouter\.ai\/api\/v1 \(400\)/,
+      words,
+    );
+    assert.match(sentence, /vendor\/model, as in anthropic\/claude-sonnet-5\.5/, words);
+  }
+  // A 400 about anything else keeps its own sentence.
+  assert.match(
+    explainModelError(
+      call("workflow_label", "m", new ModelHttpError(400, "prompt is too long")),
+      at(openrouter),
+    ),
+    /rejected the request for m \(400\)/,
+  );
+});
