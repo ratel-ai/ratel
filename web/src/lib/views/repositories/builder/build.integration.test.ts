@@ -631,6 +631,20 @@ test("an error right after the key is made still revokes it and frees the day's 
   assert.equal(t.builderRuns, 0);
 });
 
+test("a callback URL that throws fails the build and holds nothing of the day's budget", async () => {
+  await seedTraces(20);
+  const build = await request();
+  const deps = jobDeps(builder(), { repo_builder: 100 });
+  deps.callbackUrl = () => {
+    throw new Error("APP_PUBLIC_URL is not set");
+  };
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, deps);
+  assert.equal((await buildRow(build.id)).reason, "error");
+  const { rows } = await t.client.query("select usd from repository_daily_spend");
+  assert.equal(Number(rows[0]?.usd ?? 0), 0);
+  assert.equal(t.builderRuns, 0);
+});
+
 test("two queued builds of one agent started at once: only one claims, the other stays queued", async () => {
   await seedTraces(20);
   const first = await request();

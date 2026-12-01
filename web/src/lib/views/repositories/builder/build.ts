@@ -68,6 +68,9 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
   if (!deps.builder || !deps.vms || !agent?.agentKey || !organizationId) {
     return fail(build, "not_configured", deps);
   }
+  // Before the hold: a throw here holds nothing, and the hold is settled only in the `finally`.
+  const callback = deps.callbackUrl().replace(/\/+$/, "");
+  const vms = lendVms(deps.vms, projectId, hostOf(callback));
   const subject = { organizationId, projectId };
   const day = deps.now().toISOString().slice(0, 10);
   const daily = await deps.limits.dailyBudgetUsd(subject, "repo_builder");
@@ -78,8 +81,6 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
   // Nothing is spent until the builder starts; a builder that started may have spent its hold.
   let spent = 0;
   const started = deps.now().getTime();
-  const callback = deps.callbackUrl().replace(/\/+$/, "");
-  const vms = lendVms(deps.vms, projectId, hostOf(callback));
   let keyId: string | null = null;
   try {
     const key = await deps.keys.create(projectId, `Ratel builder ${build.id.slice(0, 8)}`);
