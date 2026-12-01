@@ -128,6 +128,29 @@ test("a button press while the workspace is on hold does nothing, as the console
   for (const reply of replies) assert.match(reply.text, /not open yet/);
 });
 
+test("Reject on a private card of another member opens no form and shows nothing of it", async () => {
+  const made = await cards.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "proposal",
+      severity: "medium",
+      title: "Private answer for Grace",
+      summary: "Only Grace sees this.",
+      evidence: [],
+      action: { operationId: "change_scorer", params: { name: "refunds" } },
+      privateTo: "ext-grace",
+    },
+    limits,
+  );
+  assert.ok(made.outcome === "created");
+  await press(buttonBody(CARD_ACTION_IDS.reject, made.card.id, "U-ADA"));
+  await Promise.all(pending);
+  assert.deepEqual(modals, []);
+});
+
 test("an unlinked Slack user gets the connect prompt, and nothing runs", async () => {
   const card = await proposal();
   assert.deepEqual(await press(buttonBody(CARD_ACTION_IDS.accept, card, "U-EVE")), { status: 200 });
