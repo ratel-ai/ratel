@@ -230,6 +230,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["import_dashboard", true],
   // RQL over trace data (RTL-325).
   ["describe_rql_schema", false],
+  // The attribute keys of the project's spans (RP-1118).
+  ["list_attribute_keys", false],
   ["run_rql", false],
   // Ask in words. A draft saves no widget, but it is a model call on the organization's
   // budget and it stores the ask, so it mutates.
