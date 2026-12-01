@@ -12,6 +12,7 @@ import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { changeSlackAppAction } from "@/app/(console)/org/[orgSlug]/settings/slack/actions";
+import type { SlackAppSetting } from "@/lib/views/slack/app";
 import { CANNOT_STORE } from "@/lib/views/slack/types";
 
 /** Organization settings > Slack: the app the organization's projects install. */
@@ -19,7 +20,7 @@ export function SlackAppSettings({
   orgSlug,
   clientId: savedId,
   redirectUrl,
-  agentUrls,
+  agentSetup,
   manifestUrl,
   canStore,
 }: {
@@ -28,10 +29,10 @@ export function SlackAppSettings({
   clientId: string | null;
   redirectUrl: string;
   /**
-   * With the agents on: where Sign in with Slack comes back to (a second redirect URL) and where
-   * Slack sends a button press. Null: the app posts alerts only, and needs no Signing Secret.
+   * With the agents on: each setting of an app that exists already (`slackAgentAppSetup`), with
+   * the URLs to copy. Null: the app posts alerts only, and needs no Signing Secret.
    */
-  agentUrls: { linkRedirectUrl: string; interactionsUrl: string } | null;
+  agentSetup: SlackAppSetting[] | null;
   /** Slack's create-app page with everything filled in. */
   manifestUrl: string;
   /** Whether this deployment can keep the secret. */
@@ -93,18 +94,30 @@ export function SlackAppSettings({
           >
             Create the app in Slack
           </a>
-          {agentUrls ? (
+          {agentSetup ? (
             <>
-              <CopyField
-                label="Redirect URLs"
-                description="For an app that exists already: under OAuth & Permissions, with the user scope openid."
-                values={[redirectUrl, agentUrls.linkRedirectUrl]}
-              />
-              <CopyField
-                label="Interactivity request URL"
-                description="Under Interactivity & Shortcuts: the buttons of the agent's cards."
-                values={[agentUrls.interactionsUrl]}
-              />
+              <p className="text-xs text-fg-muted">
+                For an app that exists already, set these in Slack. Without them, Slack never sends
+                a button press or a DM to Ratel.
+              </p>
+              <ol className="flex flex-col gap-3">
+                {agentSetup.map((setting) =>
+                  setting.urls.length > 0 ? (
+                    <li key={setting.where}>
+                      <CopyField
+                        label={setting.where}
+                        description={setting.what}
+                        values={setting.urls}
+                      />
+                    </li>
+                  ) : (
+                    <li key={setting.where} className="text-sm">
+                      <span className="font-medium">{setting.where}</span>
+                      <span className="text-fg-muted">: {setting.what}</span>
+                    </li>
+                  ),
+                )}
+              </ol>
             </>
           ) : (
             <CopyField
@@ -155,7 +168,7 @@ export function SlackAppSettings({
                 />
               )}
             </Field>
-            {agentUrls ? (
+            {agentSetup ? (
               <Field
                 label="Signing Secret"
                 description={

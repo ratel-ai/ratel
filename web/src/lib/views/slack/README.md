@@ -13,7 +13,7 @@ All are keyed on the organization id, with no foreign key: the core has no organ
 | File | Holds |
 |---|---|
 | `types.ts`, `errors.ts` | what a page may know, and Slack's codes as a person reads them; safe for the browser |
-| `app.ts` | the app to install and its signing secret (the edition's `slackApp` port, else the saved one), the scopes, the manifest link, the consent link and the Sign in with Slack link. With the `agents` flag off they are the alert app's: four bot scopes, one redirect URL, no signing secret. With it on, also `im:history` for the DMs to the bot, the user scope `openid`, interactivity, the `message.im` event subscription and the messages tab |
+| `app.ts` | the app to install and its signing secret (the edition's `slackApp` port, else the saved one), the scopes, the manifest link, the consent link and the Sign in with Slack link. With the `agents` flag off they are the alert app's: four bot scopes, one redirect URL, no signing secret. With it on, also `im:history` for the DMs to the bot, the user scope `openid`, interactivity, the `message.im` event subscription and the messages tab; `slackAgentAppSetup`, the same settings for an app that exists already (below) |
 | `app-actions.ts` | `changeSlackApp`: save and remove, for organization admins |
 | `install.ts`, `state.ts` | Add to Slack and the callback; the state is sealed, for one person, for 10 minutes |
 | `signature.ts` | `verifySlackRequest`: the signature and the timestamp of a request from Slack, against the signing secret of each organization that connected its workspace; the team comes from a form, an interaction's payload or an Events API JSON body |
@@ -41,3 +41,22 @@ Rules:
 - `chat:write.public` reaches the workspace's public channels. Any other channel needs an invite.
 - The origin of the redirect URL is `APP_PUBLIC_URL`, else `BASE_URL`. Slack accepts https only.
 - `SLACK_URL` is Slack's own address, another one for GovSlack.
+
+## Slack app setup for agents
+
+The agents' buttons and DMs need these settings in the Slack app. The manifest of
+`slackManifestUrl` sets them; for an app that exists already, Settings › Slack lists them from
+`slackAgentAppSetup` (`app.ts`), with the URLs to copy. `<origin>` is `APP_PUBLIC_URL`, else `BASE_URL`.
+
+1. Socket Mode: off. With it on, Slack sends presses and DMs over a socket that Ratel never opens,
+   and no request reaches Ratel: nothing shows in its logs.
+2. Interactivity & Shortcuts: on, Request URL `<origin>/api/integrations/slack/interactions`.
+3. Event Subscriptions: on, Request URL `<origin>/api/integrations/slack/events`, bot event `message.im`.
+4. App Home: Messages Tab on, and people may send messages from it.
+5. OAuth & Permissions: redirect URLs `<origin>/api/integrations/slack/callback` and
+   `<origin>/api/integrations/slack/link/callback`; the bot scopes of `SLACK_AGENT_BOT_SCOPES` and the
+   user scope `openid`.
+6. Basic Information: the Signing Secret, saved in Ratel (an edition supplies its own, such as Cloud's
+   `SLACK_SIGNING_SECRET`).
+7. After a change of scopes or events: reinstall with Add to Slack from Ratel, not from Slack's own
+   page. An install from Slack's page never calls Ratel's callback, so Ratel stores no connection.
