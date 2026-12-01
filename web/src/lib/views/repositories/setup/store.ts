@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
 import { codeAgents } from "../code-agents/schema";
@@ -43,6 +43,32 @@ export async function setupLink(
     )
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Whether another project's link of the repository holds its CI setup: a CI key id (the Actions
+ * secret) or a setup pull request. Reads no other project's data beyond that.
+ */
+export async function setupHeldElsewhere(
+  projectId: string,
+  repositoryId: number,
+  db: Db = getDb(),
+): Promise<boolean> {
+  const [row] = await db
+    .select({ projectId: projectRepositories.projectId })
+    .from(projectRepositories)
+    .where(
+      and(
+        eq(projectRepositories.repositoryId, repositoryId),
+        ne(projectRepositories.projectId, projectId),
+        or(
+          isNotNull(projectRepositories.ciApiKeyId),
+          isNotNull(projectRepositories.setupPullRequestUrl),
+        ),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /**

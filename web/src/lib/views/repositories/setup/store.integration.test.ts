@@ -6,7 +6,7 @@ import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import * as repositories from "../schema";
 import { grantInstallation, linkRepository } from "../store";
-import { setCiKeyId, setupLink } from "./store";
+import { setCiKeyId, setSetupPullRequestUrl, setupHeldElsewhere, setupLink } from "./store";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -85,4 +85,41 @@ test("a link is granted only while a push grant of its installation holds the re
     db,
   );
   assert.equal((await setupLink(PROJECT, 5151, db))?.granted, false);
+});
+
+test("the CI setup of a repository is held elsewhere when another project's link has its key or its pull request (A2-1)", async () => {
+  const other = "33333333-3333-4333-8333-333333333333";
+  await client.exec(
+    `insert into projects (id, organization_id, name, slug) values ('${other}', '${ORG}', 'Other', 'other')`,
+  );
+  for (const projectId of [PROJECT, other]) {
+    await linkRepository(
+      {
+        projectId,
+        repositoryId: 6161,
+        fullName: "acme/shared",
+        installationId: 99,
+        defaultBranch: "main",
+        linkedBy: "u",
+      },
+      db,
+    );
+  }
+  assert.equal(await setupHeldElsewhere(PROJECT, 6161, db), false);
+
+  await setSetupPullRequestUrl(other, 6161, "https://github.com/acme/shared/pull/1", [], db);
+  assert.equal(await setupHeldElsewhere(PROJECT, 6161, db), true);
+  // The project's own setup never counts.
+  assert.equal(await setupHeldElsewhere(other, 6161, db), false);
+
+  await client.exec(
+    `update project_repositories set setup_pull_request_url = null where project_id = '${other}'`,
+  );
+  const [key] = (
+    await client.query<{ id: string }>(
+      `insert into api_keys (project_id, key_hash, key_prefix) values ('${other}', 'c', 'c') returning id`,
+    )
+  ).rows;
+  await setCiKeyId(other, 6161, key?.id ?? null, null, db);
+  assert.equal(await setupHeldElsewhere(PROJECT, 6161, db), true);
 });

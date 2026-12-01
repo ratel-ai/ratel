@@ -36,6 +36,7 @@ export type SetupRefusal =
   | "not_configured"
   | "not_installed"
   | "not_granted"
+  | "repository_taken"
   | "bad_request"
   | "key_refused"
   | "github_failed"
@@ -86,6 +87,12 @@ export interface RepositorySetupDeps {
   /** A support session: an operator in a customer's organization may not write. */
   restricted(): Promise<boolean>;
   link(projectId: string, repositoryId: number): Promise<SetupLink | null>;
+  /**
+   * Another project's link of the same repository holds its CI setup: the Actions secret
+   * `RATEL_API_KEY` (a CI key id) or the setup pull request of the branch `ratel/setup`. One
+   * repository has one of each, so a second project's setup would take over the first one's CI.
+   */
+  setupHeldElsewhere(projectId: string, repositoryId: number): Promise<boolean>;
   /**
    * Moves the link's CI key id from `expected` to `keyId` (compare and set). False when the link
    * holds another id: a second setup changed it since this one read it.
@@ -430,6 +437,9 @@ async function reachableLink(
   if (!link) return { ok: false, reason: "not_found" };
   if (link.installationId === null) return { ok: false, reason: "not_installed" };
   if (!link.granted) return { ok: false, reason: "not_granted" };
+  if (await deps.setupHeldElsewhere(projectId, repositoryId)) {
+    return { ok: false, reason: "repository_taken" };
+  }
   return {
     ok: true,
     link,

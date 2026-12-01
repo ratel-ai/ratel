@@ -661,6 +661,10 @@ const SETUP_ERRORS: Record<SetupRefusal, [McpOperationError["code"], string]> = 
   ],
   bad_request: ["invalid_params", "This request is not valid."],
   key_refused: ["forbidden", "This project cannot have a new API key now."],
+  repository_taken: [
+    "conflict",
+    "Another Ratel project already set up CI for this repository (its RATEL_API_KEY secret or its setup pull request). A repository has one CI setup: remove it from the other project first.",
+  ],
   conflict: ["unavailable", "Another setup changed the key at the same time. Try again."],
   github_failed: [
     "unavailable",

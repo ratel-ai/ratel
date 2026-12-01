@@ -12,6 +12,7 @@ import {
   setCiKeyId,
   setSetupPullRequestUrl,
   setupCodeAgent,
+  setupHeldElsewhere,
   setupCodeAgents,
   setupLink,
   storeSandboxPath,
@@ -33,6 +34,7 @@ export function repositorySetupDeps(access: {
     role: access.role,
     restricted: access.restricted,
     link: (projectId, repositoryId) => setupLink(projectId, repositoryId),
+    setupHeldElsewhere: (projectId, repositoryId) => setupHeldElsewhere(projectId, repositoryId),
     setCiKey: (projectId, repositoryId, keyId, expected) =>
       setCiKeyId(projectId, repositoryId, keyId, expected),
     setSetupPullRequest: (projectId, repositoryId, url, workflows) =>

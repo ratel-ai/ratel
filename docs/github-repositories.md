@@ -95,7 +95,7 @@ Without a write permission, each setup write answers "GitHub refused the change"
 - Tags, deleted branches and every other event make no version.
 - One commit is one row per project, whether a push or a pull request named it.
 
-**Repositories per project:** several (decided 2026-11-27). Each link has its own `config_path` (default `ratel.yaml`), and a monorepo can link the same repository from several projects. A push from CI (`ratel push --ci`) records its commit inside the key's project only: the repository id it sends is a claim, and a push never makes or confirms a link. Only the App's installation check links a repository (see Security).
+**Repositories per project:** several (decided 2026-11-27). Each link has its own `config_path` (default `ratel.yaml`), and a monorepo can link the same repository from several projects. The CI setup (the secret `RATEL_API_KEY` and the setup pull request) belongs to one project only: while another project's link holds it, the key setup and the setup pull request are refused with `repository_taken`. A push from CI (`ratel push --ci`) records its commit inside the key's project only: the repository id it sends is a claim, and a push never makes or confirms a link. Only the App's installation check links a repository (see Security).
 
 ## 2. How the agent becomes a version
 

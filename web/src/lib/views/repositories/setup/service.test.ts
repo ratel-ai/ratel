@@ -39,6 +39,7 @@ let agents: CodeAgentForSetup[];
 let logs: string[];
 let queued: string[];
 let setupPullRequestUrl: string | null;
+let otherProjectSetup: boolean;
 let deps: RepositorySetupDeps;
 
 beforeEach(() => {
@@ -55,6 +56,7 @@ beforeEach(() => {
   logs = [];
   queued = [];
   setupPullRequestUrl = null;
+  otherProjectSetup = false;
   link = {
     projectId: PROJECT,
     repositoryId: REPOSITORY_ID,
@@ -95,6 +97,7 @@ beforeEach(() => {
       userId === ADMIN ? "admin" : userId === MEMBER ? "member" : null,
     link: async (projectId, repositoryId) =>
       projectId === link.projectId && repositoryId === link.repositoryId ? { ...link } : null,
+    setupHeldElsewhere: async () => otherProjectSetup,
     setCiKey: async (_projectId, _repositoryId, keyId, expected) => {
       if (link.ciApiKeyId !== expected) return false;
       link.ciApiKeyId = keyId;
@@ -459,6 +462,23 @@ describe("the grant, checked again before each GitHub write (A1-1)", () => {
     assert.deepEqual(await provisionCiKey(input, deps), { ok: false, reason: "not_granted" });
     assert.deepEqual(await openSetupPullRequest(input, deps), { ok: false, reason: "not_granted" });
 
+    assert.equal(keys.length, 0);
+    assert.equal(app.secrets.size, 0);
+    assert.equal(app.branchWrites.length, 0);
+    assert.equal(app.pullRequests.size, 0);
+  });
+});
+
+describe("one CI setup per repository (A2-1)", () => {
+  test("another project's setup of the repository refuses the key and the pull request, with no write", async () => {
+    otherProjectSetup = true;
+    agents[0] = { ...(agents[0] as CodeAgentForSetup), sandboxPath: "image" };
+
+    const key = await provisionCiKey(input, deps);
+    const pull = await openSetupPullRequest(input, deps);
+
+    assert.deepEqual(key, { ok: false, reason: "repository_taken" });
+    assert.deepEqual(pull, { ok: false, reason: "repository_taken" });
     assert.equal(keys.length, 0);
     assert.equal(app.secrets.size, 0);
     assert.equal(app.branchWrites.length, 0);

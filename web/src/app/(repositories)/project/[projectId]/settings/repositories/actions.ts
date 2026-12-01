@@ -392,6 +392,8 @@ const SETUP_REFUSALS: Record<SetupRefusal, string> = {
     "This project's GitHub grant does not hold this repository with push access. Connect GitHub again as a person who can push to it.",
   bad_request: "This request is not valid.",
   key_refused: "This project cannot have a new API key now.",
+  repository_taken:
+    "Another Ratel project already set up CI for this repository (its RATEL_API_KEY secret or its setup pull request). A repository has one CI setup: remove it from the other project first.",
   conflict: "Another setup changed the key at the same time. Reload the page and try again.",
   github_failed:
     "GitHub refused the change. Check that the App can write to this repository, then try again.",

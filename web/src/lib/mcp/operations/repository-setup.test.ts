@@ -86,6 +86,7 @@ beforeEach(() => {
 
 let setupPullRequestUrl: string | null = null;
 let builderAvailable = true;
+let heldElsewhere = false;
 
 function setupDeps(access: { role: RepositorySetupDeps["role"] }): RepositorySetupDeps {
   return {
@@ -93,6 +94,7 @@ function setupDeps(access: { role: RepositorySetupDeps["role"] }): RepositorySet
     role: access.role,
     restricted: async () => false,
     link: async (_p, repositoryId) => (repositoryId === link.repositoryId ? { ...link } : null),
+    setupHeldElsewhere: async () => heldElsewhere,
     setCiKey: async (_p, _r, keyId, expected) => {
       if (link.ciApiKeyId !== expected) return false;
       link.ciApiKeyId = keyId;
@@ -238,5 +240,28 @@ test("repository_set_sandbox_path without a builder refuses simulated with build
     assert.equal(agents.find((a) => a.id === SIMULATED)?.sandboxPath, null);
   } finally {
     builderAvailable = true;
+  }
+});
+
+test("another project's CI setup of the repository refuses the key and the setup PR, and says so (A2-1)", async () => {
+  heldElsewhere = true;
+  try {
+    for (const tool of ["repository_provision_ci_key", "repository_open_setup_pr"]) {
+      const refused = (await call(tool, { repositoryId: 4242 })) as {
+        ok: false;
+        error: string;
+        reason?: string;
+        message: string;
+      };
+      assert.equal(refused.ok, false);
+      assert.equal(refused.error, "conflict");
+      assert.equal(refused.reason, "repository_taken");
+      assert.match(refused.message, /Another Ratel project already set up CI for this repository/);
+    }
+    assert.equal(keys.length, 0);
+    assert.equal(app.secrets.size, 0);
+    assert.equal(app.branchWrites.length, 0);
+  } finally {
+    heldElsewhere = false;
   }
 });
