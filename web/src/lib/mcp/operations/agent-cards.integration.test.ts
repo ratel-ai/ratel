@@ -234,7 +234,7 @@ test("resolve_agent_card: a project key without the scope of the card's operatio
   };
 
   await assert.rejects(
-    run("resolve_agent_card", { cardId: made.card.id, action: "accept" }, true, narrowKey),
+    run("resolve_agent_card", { cardId: made.card.id, action: "accept" }, narrowKey),
     (error: unknown) =>
       error instanceof McpOperationError &&
       error.code === "forbidden" &&
@@ -244,7 +244,7 @@ test("resolve_agent_card: a project key without the scope of the card's operatio
   assert.equal((await store.getCard(PROJECT, made.card.id))?.status, "open");
 
   const accepted = (
-    await run("resolve_agent_card", { cardId: made.card.id, action: "accept" }, true, apiKey)
+    await run("resolve_agent_card", { cardId: made.card.id, action: "accept" }, apiKey)
   ).data as { status: string };
   assert.equal(accepted.status, "resolved", "a key with the scope accepts it");
   assert.deepEqual(ran, ["run_eval"]);

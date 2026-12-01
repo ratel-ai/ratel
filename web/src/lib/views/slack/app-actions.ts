@@ -15,8 +15,6 @@ export interface SlackAppAccessDeps {
   ): Promise<{ organization: Organization; role: OrgRole; user: { externalId: string } } | null>;
   /** The edition supplies the app: nobody configures one. */
   editionOwned(): boolean;
-  /** The `agents` flag for the organization: on, the app also needs its Signing Secret. */
-  agents(subject: { organizationId: string; actor: string }): Promise<boolean>;
 }
 
 export interface SlackAppDeps extends SlackAppAccessDeps {
@@ -58,9 +56,8 @@ export async function changeSlackApp(raw: unknown, deps: SlackAppDeps): Promise<
       return { ok: false, error: "Use the app's Client ID: two numbers with a dot between." };
     if (!CLIENT_SECRET.test(clientSecret))
       return { ok: false, error: "Use the app's Client Secret, under Basic Information in Slack." };
-    // The Signing Secret checks the agents' buttons and DMs: the alerts need none.
-    const signingNeeded = await deps.agents({ organizationId, actor }).catch(() => false);
-    if ((signingNeeded || signingSecret) && !CLIENT_SECRET.test(signingSecret))
+    // The Signing Secret checks the agents' buttons and DMs.
+    if (!CLIENT_SECRET.test(signingSecret))
       return {
         ok: false,
         error: "Use the app's Signing Secret, under Basic Information in Slack.",

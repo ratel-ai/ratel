@@ -4,7 +4,7 @@ An organization's Slack app and its one connected workspace, for the alerts (`..
 
 | Table | Holds |
 |---|---|
-| `slack_apps` | the app an organization saved: its client id, its client secret and, with the `agents` flag on, its signing secret, sealed (migrations 0053, 0103) |
+| `slack_apps` | the app an organization saved: its client id, its client secret and its signing secret, sealed (migrations 0053, 0103) |
 | `slack_connections` | the connected workspace: its team, the bot token sealed, when Slack refused it, and the scopes Slack granted (`scopes`, migration 0092; null for an older connection) |
 | `slack_user_links` | a Slack user of a workspace and the Ratel user (`externalId`) who proved to be them, per organization (migration 0103) |
 
@@ -13,11 +13,11 @@ All are keyed on the organization id, with no foreign key: the core has no organ
 | File | Holds |
 |---|---|
 | `types.ts`, `errors.ts` | what a page may know, and Slack's codes as a person reads them; safe for the browser |
-| `app.ts` | the app to install and its signing secret (the edition's `slackApp` port, else the saved one), the required scopes (`slackBotScopes`), the optional DM scopes (`SLACK_DM_SCOPES`), the manifest link, the consent link and the Sign in with Slack link. With the `agents` flag off they are the alert app's: four bot scopes, one redirect URL, no signing secret. With it on, also `im:history` for the DMs to the bot, the user scope `openid`, interactivity, the `message.im` event subscription and the messages tab; `slackAgentAppSetup`, the same settings for an app that exists already (below) |
+| `app.ts` | the app to install and its signing secret (the edition's `slackApp` port, else the saved one), the required scopes (`SLACK_BOT_SCOPES`), the optional DM scopes (`SLACK_DM_SCOPES`), the manifest link, the consent link and the Sign in with Slack link. The bot scopes include `im:history` for the DMs to the bot; the manifest also has the user scope `openid`, interactivity, the `message.im` event subscription and the messages tab; `slackAgentAppSetup`, the same settings for an app that exists already (below) |
 | `app-actions.ts` | `changeSlackApp`: save and remove, for organization admins |
 | `install.ts`, `state.ts` | Add to Slack and the callback; the state is sealed, for one person, for 10 minutes |
 | `signature.ts` | `verifySlackRequest`: the signature and the timestamp of a request from Slack, against the signing secret of each organization that connected its workspace; the team comes from a form, an interaction's payload or an Events API JSON body |
-| `link.ts` | the connect flow (`/api/integrations/slack/link/start` and `/callback`, 404 and no write with the `agents` flag off) and `slackActor`: the Ratel user who pressed, or the prompt to connect |
+| `link.ts` | the connect flow (`/api/integrations/slack/link/start` and `/callback`) and `slackActor`: the Ratel user who pressed, or the prompt to connect |
 | `forget.ts` | `forgetOrganization`: ends the token and deletes both rows, when an edition deletes the organization (`CoreServices.forgetOrganization`) |
 | `connection-actions.ts` | the channel list, and disconnect (admins) |
 | `channels.ts` | the channel list, the access check, the post to a channel (text, or text and blocks, with its `ts`), the update in place, a modal, the DM target of an email (`directMessageTarget`) and the post to a person (`postToUser`), and the end of a token, with the bot token |
