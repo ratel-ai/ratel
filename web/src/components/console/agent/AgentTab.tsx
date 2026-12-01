@@ -80,7 +80,10 @@ export function AgentTab({
   const openedId = opened?.thread.id;
   useEffect(() => {
     if (!working || !openedId) return;
-    const timer = window.setInterval(() => void openThread(openedId), POLL_MS);
+    // While the run works, and only while the page is seen.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void openThread(openedId);
+    }, POLL_MS);
     return () => window.clearInterval(timer);
   }, [working, openedId, openThread]);
 

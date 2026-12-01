@@ -19,8 +19,7 @@ export function SlackAppSettings({
   orgSlug,
   clientId: savedId,
   redirectUrl,
-  linkRedirectUrl,
-  interactionsUrl,
+  agentUrls,
   manifestUrl,
   canStore,
 }: {
@@ -28,10 +27,11 @@ export function SlackAppSettings({
   /** Null: none saved. */
   clientId: string | null;
   redirectUrl: string;
-  /** Where Sign in with Slack comes back to: a second redirect URL. */
-  linkRedirectUrl: string;
-  /** Where Slack sends a button press. */
-  interactionsUrl: string;
+  /**
+   * With the agents on: where Sign in with Slack comes back to (a second redirect URL) and where
+   * Slack sends a button press. Null: the app posts alerts only, and needs no Signing Secret.
+   */
+  agentUrls: { linkRedirectUrl: string; interactionsUrl: string } | null;
   /** Slack's create-app page with everything filled in. */
   manifestUrl: string;
   /** Whether this deployment can keep the secret. */
@@ -54,7 +54,7 @@ export function SlackAppSettings({
         action: "save",
         clientId,
         clientSecret,
-        signingSecret,
+        ...(signingSecret ? { signingSecret } : {}),
       });
       if (!result.ok) {
         setError(result.error);
@@ -93,16 +93,26 @@ export function SlackAppSettings({
           >
             Create the app in Slack
           </a>
-          <CopyField
-            label="Redirect URLs"
-            description="For an app that exists already: under OAuth & Permissions, with the user scope openid."
-            values={[redirectUrl, linkRedirectUrl]}
-          />
-          <CopyField
-            label="Interactivity request URL"
-            description="Under Interactivity & Shortcuts: the buttons of the agent's cards."
-            values={[interactionsUrl]}
-          />
+          {agentUrls ? (
+            <>
+              <CopyField
+                label="Redirect URLs"
+                description="For an app that exists already: under OAuth & Permissions, with the user scope openid."
+                values={[redirectUrl, agentUrls.linkRedirectUrl]}
+              />
+              <CopyField
+                label="Interactivity request URL"
+                description="Under Interactivity & Shortcuts: the buttons of the agent's cards."
+                values={[agentUrls.interactionsUrl]}
+              />
+            </>
+          ) : (
+            <CopyField
+              label="Redirect URL"
+              description="For an app that exists already."
+              values={[redirectUrl]}
+            />
+          )}
           {redirectUrl.startsWith("https://") ? null : (
             <Callout tone="warning" title="Slack needs an https address">
               Set APP_PUBLIC_URL or BASE_URL to this deployment's https address and restart it.
@@ -145,26 +155,28 @@ export function SlackAppSettings({
                 />
               )}
             </Field>
-            <Field
-              label="Signing Secret"
-              description={
-                savedId
-                  ? "Enter it again with the Client Secret. Ratel checks that each button press comes from Slack with it."
-                  : "Ratel checks that each button press comes from Slack with it."
-              }
-            >
-              {(control) => (
-                <Input
-                  {...control}
-                  type="password"
-                  value={signingSecret}
-                  placeholder={savedId ? "••••••••••••••••" : undefined}
-                  autoComplete="new-password"
-                  spellCheck={false}
-                  onChange={(event) => setSigningSecret(event.currentTarget.value)}
-                />
-              )}
-            </Field>
+            {agentUrls ? (
+              <Field
+                label="Signing Secret"
+                description={
+                  savedId
+                    ? "Enter it again with the Client Secret. Ratel checks that each button press comes from Slack with it."
+                    : "Ratel checks that each button press comes from Slack with it."
+                }
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="password"
+                    value={signingSecret}
+                    placeholder={savedId ? "••••••••••••••••" : undefined}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    onChange={(event) => setSigningSecret(event.currentTarget.value)}
+                  />
+                )}
+              </Field>
+            ) : null}
             {error ? (
               <p role="alert" className="text-xs text-danger">
                 {error}

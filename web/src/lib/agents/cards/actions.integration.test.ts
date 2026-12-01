@@ -71,6 +71,7 @@ function deps(
     isRestricted: async () => false,
     store,
     audit,
+    checkApprover: async () => null,
     applyOperation:
       options.apply ??
       (async (card) => {

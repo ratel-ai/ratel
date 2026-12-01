@@ -58,6 +58,8 @@ export type AgentThread = {
   createdBy: string | null;
   /** The one member who sees this Project Agent thread; null: the whole project. */
   privateTo: string | null;
+  /** The one organization this User Agent thread reaches (a Slack DM's); null: all of its user's. */
+  reachOrganizationId: string | null;
   createdAt: Date;
   lastMessageAt: Date;
 };

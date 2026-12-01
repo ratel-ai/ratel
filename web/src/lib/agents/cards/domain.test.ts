@@ -217,7 +217,11 @@ describe("decideFinding", () => {
 
   test("a finding with the dedupe key of an open card updates it, even at the cap", () => {
     assert.deepEqual(
-      decideFinding({ ...base, live: { id: "c1", status: "open" }, createdToday: 3 }),
+      decideFinding({
+        ...base,
+        live: { id: "c1", status: "open", sameCall: true },
+        createdToday: 3,
+      }),
       {
         action: "update",
         cardId: "c1",
@@ -226,11 +230,25 @@ describe("decideFinding", () => {
   });
 
   test("a card that is applying is left as it is", () => {
-    assert.deepEqual(decideFinding({ ...base, live: { id: "c1", status: "applying" } }), {
-      action: "unchanged",
-      cardId: "c1",
-      reason: "applying",
-    });
+    assert.deepEqual(
+      decideFinding({ ...base, live: { id: "c1", status: "applying", sameCall: false } }),
+      {
+        action: "unchanged",
+        cardId: "c1",
+        reason: "applying",
+      },
+    );
+  });
+
+  test("a finding that changes the call of an open card supersedes it with a new card, even at the cap", () => {
+    assert.deepEqual(
+      decideFinding({
+        ...base,
+        live: { id: "c1", status: "open", sameCall: false },
+        createdToday: 3,
+      }),
+      { action: "supersede", cardId: "c1" },
+    );
   });
 
   test("a new card needs the minimum severity and room under the daily cap", () => {

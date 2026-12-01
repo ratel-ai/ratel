@@ -59,6 +59,12 @@ export const agentThreads = pgTable(
      * private-cards); null: every member of the project sees it.
      */
     privateTo: text("private_to"),
+    /**
+     * The one organization a User Agent thread reaches: a thread from a Slack DM reaches the
+     * organization of that workspace only, as its answer goes there. Null: every organization of
+     * its user (MCP).
+     */
+    reachOrganizationId: uuid("reach_organization_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
   },
