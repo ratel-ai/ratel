@@ -15,7 +15,8 @@ import {
  * actually went, as five rates, each a share of good outcomes in [0, 1]:
  *
  * - **runs end well**: SDK runs that did not dead-end (searched, ran
- *   nothing), OpenTelemetry runs whose last call did not fail;
+ *   nothing), OpenTelemetry runs whose last call did not fail and that were
+ *   not aborted (the last model call cut off, `modelCallCutOff`);
  * - **right tool in top 5**: runs whose every tool sat in the top 5 of a
  *   search before it was called (recall at 5). Whether the agent took it
  *   first does not matter: served where the agent reads, it picks well. Read
