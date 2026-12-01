@@ -32,6 +32,19 @@ export function userAgentAuth(identity: UserAgentIdentity): McpAuthContext {
   };
 }
 
+/**
+ * The memberships a run of this thread reaches: the thread's one organization when it has one (a
+ * Slack DM's), every one of them otherwise.
+ */
+export function withinReach<M extends { organizationId: string }>(
+  memberships: readonly M[],
+  thread: { reachOrganizationId: string | null },
+): M[] {
+  return thread.reachOrganizationId
+    ? memberships.filter((membership) => membership.organizationId === thread.reachOrganizationId)
+    : [...memberships];
+}
+
 export function organizationIdsOf(identity: UserAgentIdentity): string[] {
   return identity.memberships.map((membership) => membership.organizationId);
 }

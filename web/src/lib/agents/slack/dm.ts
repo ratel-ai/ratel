@@ -59,6 +59,8 @@ const OK: EventAnswer = { status: 200 };
 const REFUSED: EventAnswer = { status: 401 };
 const FORBIDDEN: EventAnswer = { status: 403 };
 const MAX_TEXT = 8_000;
+const NOT_ON_HERE =
+  "Your agent is not on in this workspace's organization, or you are not a member of it any more.";
 
 /** One request of the Events API. */
 export async function handleSlackEvent(
@@ -119,11 +121,20 @@ async function answerDm(dm: DirectMessage, organizationIds: string[], deps: Slac
   if (!linked) return;
   const { actor, organizationId } = linked;
   const target = { organizationId, teamId: dm.teamId, channelId: dm.channelId };
+  // The answer goes to this organization's workspace: the agent reaches this organization only.
+  const memberships = (await deps.memberships(actor.userId)).filter(
+    (membership) => membership.organizationId === organizationId,
+  );
+  if (memberships.length === 0) {
+    await deps.post(target, { text: NOT_ON_HERE });
+    return;
+  }
   const caller: UserAgentCaller = {
     userId: actor.userId,
     externalUserId: actor.userId,
     name: actor.userName,
-    memberships: await deps.memberships(actor.userId),
+    memberships,
+    reachOrganizationId: organizationId,
   };
   const known = await deps.dms.get(actor.userId);
   const threadId = known?.channelId === dm.channelId ? (known.threadId ?? undefined) : undefined;
