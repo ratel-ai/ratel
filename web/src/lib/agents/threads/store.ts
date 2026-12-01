@@ -44,8 +44,11 @@ export type PostMessageInput = {
   author?: "human" | "request";
   /** Parts before the text, as a request's `RequestPart`. */
   parts?: MessagePart[];
-  /** For a new thread: a User Agent's (`userId`'s), its `projectId` its home. A project's by default. */
-  owner?: { agent: "user"; userId: string };
+  /**
+   * For a new thread: a User Agent's (`userId`'s), its `projectId` its home. A project's by
+   * default. `reachOrganizationId`: the one organization it reaches (a Slack DM's).
+   */
+  owner?: { agent: "user"; userId: string; reachOrganizationId?: string };
   /** For a new thread: the one member who sees it. The whole project by default. */
   privateTo?: string;
   /** The run this message starts ends with one card for the member (a background ask). */
@@ -313,7 +316,13 @@ async function createThread(tx: Tx, input: PostMessageInput, now: Date) {
     .values({
       projectId: input.projectId,
       organizationId: input.organizationId,
-      ...(input.owner ? { agent: input.owner.agent, userId: input.owner.userId } : {}),
+      ...(input.owner
+        ? {
+            agent: input.owner.agent,
+            userId: input.owner.userId,
+            reachOrganizationId: input.owner.reachOrganizationId ?? null,
+          }
+        : {}),
       privateTo: input.privateTo ?? null,
       title: threadTitle(input.text),
       createdBy: input.authorId,
@@ -375,6 +384,7 @@ function toThread(row: typeof agentThreads.$inferSelect): AgentThread {
     traceId: row.traceId,
     createdBy: row.createdBy,
     privateTo: row.privateTo,
+    reachOrganizationId: row.reachOrganizationId,
     createdAt: row.createdAt,
     lastMessageAt: row.lastMessageAt,
   };

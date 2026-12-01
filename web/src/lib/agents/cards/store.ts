@@ -400,7 +400,9 @@ async function recordFinding(
 
   const decision = decideFinding({
     severity: input.severity,
-    live: live ? { id: live.id, status: live.status as CardStatus } : undefined,
+    live: live
+      ? { id: live.id, status: live.status as CardStatus, sameCall: sameCall(live, input) }
+      : undefined,
     createdToday: count,
     dailyCap: limits.dailyCap,
     minSeverity: limits.minSeverity,
@@ -424,23 +426,63 @@ async function recordFinding(
       await link(tx, row as CardRow, input);
       return { outcome: "updated", card: toCard(row as CardRow) };
     }
+    case "supersede": {
+      // The open card leaves first: its dedupe key is unique among live cards.
+      const old = live as CardRow;
+      await tx
+        .update(agentCards)
+        .set({ status: "superseded", updatedAt: new Date() })
+        .where(and(eq(agentCards.id, old.id), eq(agentCards.status, "open")));
+      const row = await insertCard(tx, input, dedupeKey);
+      await tx
+        .insert(agentCardLinks)
+        .values({ fromCardId: row.id, toCardId: old.id, kind: "supersedes" })
+        .onConflictDoNothing();
+      await link(tx, row, input);
+      return { outcome: "created", card: toCard(row) };
+    }
     case "create": {
-      const [row] = await tx
-        .insert(agentCards)
-        .values({
-          projectId: input.projectId,
-          organizationId: input.organizationId,
-          threadId: input.threadId,
-          runJobId: input.runJobId,
-          dedupeKey: dedupeKey ?? null,
-          privateTo: input.privateTo ?? null,
-          ...content(input),
-        })
-        .returning();
-      await link(tx, row as CardRow, input);
-      return { outcome: "created", card: toCard(row as CardRow) };
+      const row = await insertCard(tx, input, dedupeKey);
+      await link(tx, row, input);
+      return { outcome: "created", card: toCard(row) };
     }
   }
+}
+
+async function insertCard(
+  tx: Tx,
+  input: FindingInput,
+  dedupeKey: string | null | undefined,
+): Promise<CardRow> {
+  const [row] = await tx
+    .insert(agentCards)
+    .values({
+      projectId: input.projectId,
+      organizationId: input.organizationId,
+      threadId: input.threadId,
+      runJobId: input.runJobId,
+      dedupeKey: dedupeKey ?? null,
+      privateTo: input.privateTo ?? null,
+      ...content(input),
+    })
+    .returning();
+  return row as CardRow;
+}
+
+/** Whether a finding keeps the call of a live card: its kind, operation and params. */
+function sameCall(live: CardRow, input: FindingInput): boolean {
+  return (
+    live.kind === input.kind && canonical(live.action ?? null) === canonical(input.action ?? null)
+  );
+}
+
+/** JSON with sorted keys: jsonb does not keep the key order. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, inner) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : inner,
+  );
 }
 
 /** What a finding writes on a card, new or updated. */

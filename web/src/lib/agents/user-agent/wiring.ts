@@ -15,9 +15,17 @@ import { getUserMemberships } from "@/lib/platform/organizations";
 import { getProjectById, listProjectsForOrganizations } from "@/lib/platform/projects/queries";
 import type { UserAgentActionDeps } from "./actions";
 import { WorkedOrganization } from "./billing";
-import { type UserAgentIdentity, type UserAgentMembership, userAgentName } from "./identity";
+import {
+  type UserAgentIdentity,
+  type UserAgentMembership,
+  userAgentName,
+  withinReach,
+} from "./identity";
 import { userAgentSystemPrompt } from "./prompt";
 import { buildUserAgentToolset } from "./toolset";
+
+const RUN_DONE_ELSEWHERE =
+  "The run finished. It reached more than this workspace's organization: read its result from your coding agent.";
 
 /** The User Agent's actions on the database, for MCP and Slack. */
 export function userAgentActionDeps(): UserAgentActionDeps {
@@ -48,7 +56,7 @@ export async function userAgentRunDeps(
   const db = getDb();
   return {
     ...shared,
-    systemPrompt: userAgentSystemPrompt,
+    systemPrompt: (memory: string) => userAgentSystemPrompt(memory, reachOf(thread, identity)),
     billing: () => worked.billing(),
     onFinish: async (runThread, outcome) => {
       await shared.onFinish?.(runThread, outcome);
@@ -99,7 +107,11 @@ async function deliverToSlack(
   const delivery = slackDmDelivery();
   const dm = await delivery.dms.get(thread.userId);
   if (!dm || !(routineRun || dm.threadId === thread.id)) return;
-  const text = outcome.answer ?? `I could not finish: ${outcome.error ?? "the run stopped."}`;
+  // A run that reached other organizations than the DM's says only that it finished there.
+  const text =
+    thread.reachOrganizationId !== dm.organizationId
+      ? RUN_DONE_ELSEWHERE
+      : (outcome.answer ?? `I could not finish: ${outcome.error ?? "the run stopped."}`);
   await postToUserDm(thread.userId, routineRun ? `${thread.title}\n${text}` : text, delivery);
 }
 
@@ -115,8 +127,16 @@ async function userAgentIdentity(
     userId,
     externalUserId: userId,
     name: userAgentName(person ?? "A member"),
-    memberships: await userAgentMemberships(userId),
+    // A Slack DM's thread reaches the organization of that workspace only (its answer goes there).
+    memberships: withinReach(await userAgentMemberships(userId), thread),
   };
+}
+
+/** The organization a thread's run is limited to, for its prompt; none for a full reach. */
+function reachOf(thread: AgentThread, identity: UserAgentIdentity): { slug: string } | undefined {
+  if (!thread.reachOrganizationId) return undefined;
+  const [membership] = identity.memberships;
+  return { slug: membership?.organization.slug ?? "of this workspace" };
 }
 
 /** The memberships whose organization has the agents on for this person. */

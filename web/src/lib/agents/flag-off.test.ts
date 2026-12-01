@@ -122,7 +122,13 @@ test("off, the Overview reads no card; the cards are never a widget of its layou
     offered.some(({ id }) => (id as string) === "needs_you"),
     false,
   );
-  assert.equal(await defaultOverviewDeps.needsYou(PROJECT, apiKey), undefined);
+  assert.equal(
+    await defaultOverviewDeps.needsYou(
+      { id: PROJECT, organizationId: "22222222-2222-4222-8222-222222222222" },
+      apiKey,
+    ),
+    undefined,
+  );
 });
 
 test("off, the system routines install step and the triggered step enqueue nothing", async () => {

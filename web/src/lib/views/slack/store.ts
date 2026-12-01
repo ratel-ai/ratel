@@ -50,7 +50,8 @@ export async function readSlackSigningSecret(
 
 export async function saveSlackApp(
   input: SlackAppCredentials & {
-    signingSecret: string;
+    /** Absent: a saved one is kept (an app saved for the alerts alone has none). */
+    signingSecret?: string;
     organizationId: string;
     actor: string;
     key?: string;
@@ -61,7 +62,11 @@ export async function saveSlackApp(
   const values = {
     clientId: input.clientId,
     sealedSecret: sealSecret(input.clientSecret, appBinding(organizationId), key),
-    sealedSigningSecret: sealSecret(input.signingSecret, signingBinding(organizationId), key),
+    ...(input.signingSecret
+      ? {
+          sealedSigningSecret: sealSecret(input.signingSecret, signingBinding(organizationId), key),
+        }
+      : {}),
     updatedBy: input.actor,
     updatedAt: new Date(),
   };
