@@ -215,6 +215,42 @@ test("a comment that only carries the marker, not written by the App, is never e
   assert.deepEqual(writes, ["create", "update 2"]);
 });
 
+test("a person's installation holds only the repositories they can push to (A1-1)", async () => {
+  const fetchStub = async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.toString());
+    const response =
+      init.method === "POST" && url.pathname === "/login/oauth/access_token"
+        ? json(200, { access_token: "ghu_person", token_type: "bearer", scope: "" })
+        : url.pathname === "/user/installations"
+          ? json(200, { total_count: 1, installations: [{ id: 77, account: { login: "acme" } }] })
+          : url.pathname === "/user/installations/77/repositories"
+            ? json(200, {
+                total_count: 4,
+                repositories: [
+                  { id: 1, permissions: { admin: false, push: false, pull: true } },
+                  { id: 2, permissions: { admin: false, push: true, pull: true } },
+                  { id: 3, permissions: { admin: true, push: false, pull: true } },
+                  { id: 4 },
+                ],
+              })
+            : json(404, { message: "Not Found" });
+    // Octokit's paginate reads the response URL.
+    Object.defineProperty(response, "url", { value: url.toString() });
+    return response;
+  };
+  const app = createOctokitGitHubApp({
+    appId: "123",
+    privateKey: PRIVATE_KEY,
+    clientId: "Iv1.client",
+    clientSecret: "client-secret",
+    fetch: fetchStub as typeof fetch,
+  });
+
+  const installation = await app.userInstallation("code", 77);
+
+  assert.deepEqual(installation, { id: 77, account: "acme", repositoryIds: [2, 3] });
+});
+
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,

@@ -116,10 +116,15 @@ export function createOctokitGitHubApp(options: OctokitGitHubAppOptions): GitHub
           octokit.rest.apps.listInstallationReposForAuthenticatedUser,
           { installation_id: installationId, per_page: 100 },
         );
+        // GitHub also lists the repositories the person can only read: the App writes to a
+        // repository of the grant (its secret, the setup branch), so only push or admin counts.
+        const writable = repositories.filter(
+          (repository) => repository.permissions?.push || repository.permissions?.admin,
+        );
         return {
           id: installation.id,
           account: accountLogin(installation.account),
-          repositoryIds: repositories.map((repository) => repository.id),
+          repositoryIds: writable.map((repository) => repository.id),
         };
       }),
 

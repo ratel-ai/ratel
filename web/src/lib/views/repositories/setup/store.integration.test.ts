@@ -5,7 +5,7 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import * as repositories from "../schema";
-import { linkRepository } from "../store";
+import { grantInstallation, linkRepository } from "../store";
 import { setCiKeyId, setupLink } from "./store";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -51,4 +51,38 @@ test("the CI key id moves only from the id the caller read: a second writer lose
   assert.equal((await setupLink(PROJECT, 4242, db))?.ciApiKeyId, keys[0]);
   assert.equal(await setCiKeyId(PROJECT, 4242, keys[1], keys[0], db), true);
   assert.equal((await setupLink(PROJECT, 4242, db))?.ciApiKeyId, keys[1]);
+});
+
+test("a link is granted only while a push grant of its installation holds the repository (A1-1)", async () => {
+  await linkRepository(
+    {
+      projectId: PROJECT,
+      repositoryId: 5151,
+      fullName: "acme/granted",
+      installationId: 88,
+      defaultBranch: "main",
+      linkedBy: "u",
+    },
+    db,
+  );
+  assert.equal((await setupLink(PROJECT, 5151, db))?.granted, false);
+
+  // A grant from before the push check: its repositories may be read-only.
+  await client.exec(
+    `insert into project_github_installations (project_id, installation_id, account, repository_ids, granted_by) values ('${PROJECT}', 88, 'acme', '{5151}', 'u')`,
+  );
+  assert.equal((await setupLink(PROJECT, 5151, db))?.granted, false);
+
+  await grantInstallation(
+    { projectId: PROJECT, installationId: 88, account: "acme", repositoryIds: [5151], grantedBy: "u" },
+    db,
+  );
+  assert.equal((await setupLink(PROJECT, 5151, db))?.granted, true);
+
+  // A new grant without the repository: the person lost push access to it.
+  await grantInstallation(
+    { projectId: PROJECT, installationId: 88, account: "acme", repositoryIds: [1], grantedBy: "u" },
+    db,
+  );
+  assert.equal((await setupLink(PROJECT, 5151, db))?.granted, false);
 });

@@ -655,6 +655,10 @@ const SETUP_ERRORS: Record<SetupRefusal, [McpOperationError["code"], string]> = 
     "not_found",
     `The Ratel GitHub App is not installed on this repository. ${INSTALL_HINT}`,
   ],
+  not_granted: [
+    "forbidden",
+    `This project's GitHub grant does not hold this repository with push access. ${INSTALL_HINT}`,
+  ],
   bad_request: ["invalid_params", "This request is not valid."],
   key_refused: ["forbidden", "This project cannot have a new API key now."],
   conflict: ["unavailable", "Another setup changed the key at the same time. Try again."],

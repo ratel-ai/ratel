@@ -236,7 +236,11 @@ export async function releaseDelivery(
   await db.delete(githubDeliveries).where(eq(githubDeliveries.deliveryId, deliveryId));
 }
 
-/** Lets a project link the repositories of an installation (or updates who granted it). */
+/**
+ * Lets a project link the repositories of an installation (or updates who granted it). The
+ * repositories are the ones the person can push to (`userInstallation`), so the row is marked
+ * `pushAccess`.
+ */
 export async function grantInstallation(
   input: {
     projectId: string;
@@ -249,12 +253,13 @@ export async function grantInstallation(
 ): Promise<void> {
   await db
     .insert(projectGithubInstallations)
-    .values(input)
+    .values({ ...input, pushAccess: true })
     .onConflictDoUpdate({
       target: [projectGithubInstallations.projectId, projectGithubInstallations.installationId],
       set: {
         account: input.account,
         repositoryIds: input.repositoryIds,
+        pushAccess: true,
         grantedBy: input.grantedBy,
       },
     });

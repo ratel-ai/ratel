@@ -35,6 +35,7 @@ export type SetupRefusal =
   | "restricted"
   | "not_configured"
   | "not_installed"
+  | "not_granted"
   | "bad_request"
   | "key_refused"
   | "github_failed"
@@ -54,6 +55,12 @@ export type SetupLink = {
   ciApiKeyId: string | null;
   /** The workflows that the setup pull request writes, per image agent. */
   setupWorkflows: SetupWorkflow[];
+  /**
+   * The project's grant of the link's installation still holds the repository, and the grant was
+   * made with push access (`project_github_installations.push_access`). Ratel keeps no GitHub
+   * token of the person, so this is the check before each write, not a new call to GitHub.
+   */
+  granted: boolean;
 };
 
 /** One workflow file of the setup pull request and the agent whose `ratel.yaml` it pushes. */
@@ -422,6 +429,7 @@ async function reachableLink(
   const link = await deps.link(projectId, repositoryId);
   if (!link) return { ok: false, reason: "not_found" };
   if (link.installationId === null) return { ok: false, reason: "not_installed" };
+  if (!link.granted) return { ok: false, reason: "not_granted" };
   return {
     ok: true,
     link,

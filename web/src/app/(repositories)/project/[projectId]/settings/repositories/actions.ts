@@ -388,6 +388,8 @@ const SETUP_REFUSALS: Record<SetupRefusal, string> = {
   restricted: SUPPORT_SESSION_RESTRICTED_MESSAGE,
   not_configured: "The Ratel GitHub App is not set up on this deployment.",
   not_installed: "The Ratel GitHub App is not installed on this repository. Install it first.",
+  not_granted:
+    "This project's GitHub grant does not hold this repository with push access. Connect GitHub again as a person who can push to it.",
   bad_request: "This request is not valid.",
   key_refused: "This project cannot have a new API key now.",
   conflict: "Another setup changed the key at the same time. Reload the page and try again.",

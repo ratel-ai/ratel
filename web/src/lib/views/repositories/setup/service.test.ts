@@ -64,6 +64,7 @@ beforeEach(() => {
     configPath: "ratel.yaml",
     ciApiKeyId: null,
     setupWorkflows: [],
+    granted: true,
   };
   agents = [
     {
@@ -447,6 +448,21 @@ describe("setSandboxPath", () => {
       deps,
     );
     assert.deepEqual(result, { ok: false, reason: "bad_request" });
+  });
+});
+
+describe("the grant, checked again before each GitHub write (A1-1)", () => {
+  test("a repository that is no longer in a push grant gets no secret, no key and no branch", async () => {
+    link.granted = false;
+    agents[0] = { ...(agents[0] as CodeAgentForSetup), sandboxPath: "image" };
+
+    assert.deepEqual(await provisionCiKey(input, deps), { ok: false, reason: "not_granted" });
+    assert.deepEqual(await openSetupPullRequest(input, deps), { ok: false, reason: "not_granted" });
+
+    assert.equal(keys.length, 0);
+    assert.equal(app.secrets.size, 0);
+    assert.equal(app.branchWrites.length, 0);
+    assert.equal(app.pullRequests.size, 0);
   });
 });
 

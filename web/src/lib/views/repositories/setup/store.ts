@@ -2,12 +2,15 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
 import { codeAgents } from "../code-agents/schema";
-import { projectRepositories } from "../schema";
+import { projectGithubInstallations, projectRepositories } from "../schema";
 import type { CodeAgentForSetup, SandboxPath, SetupLink, SetupWorkflow } from "./service";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "update">;
 
-/** The setup's view of a linked repository: its installation, default branch and CI key id. */
+/**
+ * The setup's view of a linked repository: its installation, default branch, CI key id, and
+ * whether the project's push grant of the installation still holds it.
+ */
 export async function setupLink(
   projectId: string,
   repositoryId: number,
@@ -23,6 +26,13 @@ export async function setupLink(
       configPath: projectRepositories.configPath,
       ciApiKeyId: projectRepositories.ciApiKeyId,
       setupWorkflows: projectRepositories.setupWorkflows,
+      granted: sql<boolean>`exists (
+        select 1 from ${projectGithubInstallations}
+        where ${projectGithubInstallations.projectId} = ${projectRepositories.projectId}
+          and ${projectGithubInstallations.installationId} = ${projectRepositories.installationId}
+          and ${projectGithubInstallations.pushAccess}
+          and ${projectRepositories.repositoryId} = any(${projectGithubInstallations.repositoryIds})
+      )`,
     })
     .from(projectRepositories)
     .where(

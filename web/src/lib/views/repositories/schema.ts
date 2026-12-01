@@ -121,6 +121,11 @@ export const projectGithubInstallations = pgTable(
      * project links only these: an installation can cover a whole organization.
      */
     repositoryIds: bigint("repository_ids", { mode: "number" }).array().notNull().default([]),
+    /**
+     * The grant holds only repositories the person can push to (or administers). False for a
+     * grant made before that check: the setup writes nothing through it until a new grant.
+     */
+    pushAccess: boolean("push_access").notNull().default(false),
     grantedBy: text("granted_by").notNull(),
     grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
   },
