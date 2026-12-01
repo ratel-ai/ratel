@@ -195,6 +195,15 @@ const CONFIG_SCHEMA = schema({
     /** Where Slack's consent page and API are: another address for GovSlack. */
     url: setting("SLACK_URL", trimmed.pipe(z.url({ protocol: /^https?$/ })), D.slack.url),
   },
+  ratelCloud: {
+    /**
+     * A Ratel Cloud API key (ADR-0015). With it, this install can run its sandboxes on the VMs of
+     * Ratel Cloud (`SANDBOX_PROVIDER=ratel`). Unset, the console sends no request to Ratel Cloud.
+     */
+    apiKey: optional("RATEL_CLOUD_API_KEY", configured, { sensitive: true }),
+    /** The address of Ratel Cloud: https, or http on localhost only. Only its origin is used. */
+    url: setting("RATEL_CLOUD_URL", trimmed.pipe(cloudUrl()), D.ratelCloud.url),
+  },
   github: {
     /**
      * The secret GitHub signs each webhook delivery with (`githubRepositories`). Unset, the
@@ -547,10 +556,15 @@ const CONFIG_SCHEMA = schema({
     /** Seals sandbox secrets: 32 random bytes in base64 (`lib/platform/sealed-secrets.ts`). */
     secretsKey: optional("SANDBOX_SECRETS_KEY", configured, { sensitive: true }),
     /**
-     * The VM service: `boat`, or `local-docker` (the local Docker daemon, for development and proof
-     * only: refused in production and in the Cloud composition). Unset: `boat` when its key is set.
+     * The VM service: `ratel` (the VMs of Ratel Cloud, with `ratelCloud.apiKey`; refused in the
+     * Cloud composition), `boat`, or `local-docker` (the local Docker daemon, for development and
+     * proof only: refused in production and in the Cloud composition). Unset: `boat` when its key
+     * is set, else `ratel` when the Ratel Cloud key is set.
      */
-    provider: optional("SANDBOX_PROVIDER", z.preprocess(lower, z.enum(["boat", "local-docker"]))),
+    provider: optional(
+      "SANDBOX_PROVIDER",
+      z.preprocess(lower, z.enum(["ratel", "boat", "local-docker"])),
+    ),
     /** The API key of the VM service. With none, Sandboxes shows "not configured". */
     boatApiKey: optional("BOAT_API_KEY", configured, { sensitive: true }),
     /** The base URL of the API of the VM service. */
@@ -752,6 +766,19 @@ function wantsNumber(type: z.ZodType): boolean {
 
 function toNumber(value: unknown): unknown {
   return typeof value === "string" ? Number(value.trim()) : value;
+}
+
+/** An https URL, or an http URL on the local host: the Ratel Cloud key goes to it. */
+function cloudUrl() {
+  return z.url({ protocol: /^https?$/ }).refine(
+    (value) => {
+      const url = new URL(value);
+      return (
+        url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      );
+    },
+    { message: "Use an https URL; http is only for localhost." },
+  );
 }
 
 function lower(value: unknown): unknown {

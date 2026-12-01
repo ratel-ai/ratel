@@ -63,6 +63,53 @@ test("BOAT_API_KEY with no SANDBOX_PROVIDER picks boat; nothing set is no provid
   assert.equal(sandboxProvider(resolveConfig({ env: {} }), "development"), null);
 });
 
+test("RATEL_CLOUD_API_KEY with no SANDBOX_PROVIDER and no BOAT_API_KEY picks ratel", () => {
+  assert.deepEqual(kindOf({ RATEL_CLOUD_API_KEY: "rk" }), { kind: "ratel" });
+  assert.deepEqual(kindOf({ RATEL_CLOUD_API_KEY: "rk" }, "production"), { kind: "ratel" });
+  const config = resolveConfig({ env: { RATEL_CLOUD_API_KEY: "rk" } });
+  assert.ok(sandboxProvider(config, "production"));
+  assert.equal(sandboxProviderConfigured(config, "production"), true);
+});
+
+test("BOAT_API_KEY wins over RATEL_CLOUD_API_KEY when SANDBOX_PROVIDER is not set", () => {
+  assert.deepEqual(kindOf({ BOAT_API_KEY: "k", RATEL_CLOUD_API_KEY: "rk" }), { kind: "boat" });
+});
+
+test("an explicit SANDBOX_PROVIDER wins over the keys", () => {
+  const both = { BOAT_API_KEY: "k", RATEL_CLOUD_API_KEY: "rk" };
+  assert.deepEqual(kindOf({ ...both, SANDBOX_PROVIDER: "ratel" }), { kind: "ratel" });
+  assert.deepEqual(kindOf({ ...both, SANDBOX_PROVIDER: "boat" }), { kind: "boat" });
+  assert.deepEqual(kindOf({ RATEL_CLOUD_API_KEY: "rk", SANDBOX_PROVIDER: "boat" }), {
+    kind: "none",
+  });
+  assert.deepEqual(kindOf({ BOAT_API_KEY: "k", SANDBOX_PROVIDER: "ratel" }), { kind: "none" });
+  assert.deepEqual(kindOf({ ...both, SANDBOX_PROVIDER: "local-docker" }), {
+    kind: "local-docker",
+  });
+});
+
+test("ratel is refused in the Cloud composition: Cloud never calls itself", () => {
+  const cloud = { RATEL_COMPOSITION: "cloud", RATEL_CLOUD_API_KEY: "rk" };
+  const explicit = kindOf({ ...cloud, SANDBOX_PROVIDER: "ratel" });
+  assert.equal(explicit.kind, "refused");
+  assert.match(explicit.kind === "refused" ? explicit.reason : "", /Ratel Cloud/);
+  assert.equal(kindOf(cloud).kind, "refused");
+  assert.equal(sandboxProvider(resolveConfig({ env: cloud }), "production"), null);
+  assert.equal(sandboxProviderConfigured(resolveConfig({ env: cloud }), "production"), false);
+  // Boat still runs in Cloud, also with a Ratel Cloud key set.
+  assert.deepEqual(kindOf({ ...cloud, BOAT_API_KEY: "k" }), { kind: "boat" });
+});
+
+test("RATEL_CLOUD_URL is https://app.ratel.sh by default, and must be https outside localhost", () => {
+  assert.equal(resolveConfig({ env: {} }).ratelCloud.url, "https://app.ratel.sh");
+  const local = resolveConfig({ env: { RATEL_CLOUD_URL: "http://localhost:3001" } });
+  assert.equal(local.ratelCloud.url, "http://localhost:3001");
+  assert.throws(
+    () => resolveConfig({ env: { RATEL_CLOUD_URL: "http://cloud.example.com" } }),
+    /RATEL_CLOUD_URL/,
+  );
+});
+
 test("a SANDBOX_PROVIDER that is not known is refused by the config", () => {
   assert.throws(() => kindOf({ SANDBOX_PROVIDER: "kubernetes" }), /SANDBOX_PROVIDER/);
 });

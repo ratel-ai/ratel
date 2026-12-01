@@ -3153,6 +3153,30 @@
     }
   },
   {
+    "name": "get_ratel_cloud_status",
+    "title": "Ratel Cloud connection",
+    "description": "Whether this self-hosted install is connected to Ratel Cloud (RATEL_CLOUD_API_KEY), which Ratel Cloud services are on, their quotas, what leaves the install for each service, and which provider runs the sandboxes now.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Ratel Cloud connection",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "list_sdk_events",
     "title": "SDK events",
     "description": "What Settings › Developer shows: SDK events received over 24h, 7d or 30d with received, dropped and rejected counts, type and source facets, and the newest rows. view rejects lists events Ratel refused (reason, size); view drops lists what the SDK dropped before sending. get_sdk_event returns one event's payload.",

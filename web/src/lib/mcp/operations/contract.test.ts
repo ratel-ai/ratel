@@ -129,6 +129,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_match_quality_run", false],
   ["get_flag_status", false],
   ["get_quota_status", false],
+  ["get_ratel_cloud_status", false],
   ["get_job_status", false],
   ["get_improvement_signals", false],
   ["list_search_queries_for_skill", false],
