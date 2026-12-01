@@ -1,6 +1,8 @@
 import { and, asc, eq, gte, isNotNull, lt, or, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
+import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
@@ -59,13 +61,15 @@ async function readPage(
   const carriesFact =
     type === OTLP_MODEL_CALL_TYPE
       ? undefined
-      : or(
-          isNotNull(traceEvents.errorMessage),
-          sql`jsonb_typeof(${traceEvents.payload} -> 'result_empty') = 'boolean'`,
-          sql`${traceEvents.payload} ->> 'result_no_such_tool' = 'true'`,
-          sql`jsonb_typeof(${traceEvents.payload} -> 'arg_hash') = 'string'`,
-          sql`jsonb_typeof(${traceEvents.payload} -> 'agent') = 'string'`,
-        );
+      : type === AGENT_RUN_EVENT_TYPE
+        ? sql`jsonb_typeof(${traceEvents.payload} -> 'reported_outcome') = 'string'`
+        : or(
+            isNotNull(traceEvents.errorMessage),
+            sql`jsonb_typeof(${traceEvents.payload} -> 'result_empty') = 'boolean'`,
+            sql`${traceEvents.payload} ->> 'result_no_such_tool' = 'true'`,
+            sql`jsonb_typeof(${traceEvents.payload} -> 'arg_hash') = 'string'`,
+            sql`jsonb_typeof(${traceEvents.payload} -> 'agent') = 'string'`,
+          );
   return db
     .select({
       id: traceEvents.id,
@@ -84,6 +88,7 @@ async function readPage(
       >`case jsonb_typeof(${traceEvents.payload} -> 'menu') when 'array' then ${traceEvents.payload} -> 'menu' end`,
       agent: sql<string | null>`${traceEvents.payload} ->> 'agent'`,
       startedBy: sql<StartedBy | null>`case when ${traceEvents.payload} ->> 'started_by' = 'system' then 'system' when jsonb_typeof(${traceEvents.payload} -> 'prompt') = 'string' then 'person' end`,
+      reportedOutcome: sql<ReportedOutcome | null>`case when ${traceEvents.payload} ->> 'reported_outcome' in ('completed', 'failed', 'stopped') then ${traceEvents.payload} ->> 'reported_outcome' end`,
       atRaw: sql<string>`${eventTime}::text`,
     })
     .from(traceEvents)
@@ -116,6 +121,7 @@ function toFactRow(row: RawRow): OtelFactRow {
     menu: row.menu,
     agent: row.agent ?? null,
     startedBy: row.startedBy ?? null,
+    ...(row.reportedOutcome ? { reportedOutcome: row.reportedOutcome } : {}),
   };
 }
 

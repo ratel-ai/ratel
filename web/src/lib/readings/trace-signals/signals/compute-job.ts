@@ -24,6 +24,7 @@ import {
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
+import { foldFailureCards } from "@/lib/readings/trace-signals/self-corrections/fold";
 import type {
   SelfCorrectionRunInput,
   SelfCorrectionRunResult,
@@ -407,7 +408,10 @@ export async function computeProjectTraceSignals(
     const persisted = await deps.persist({
       runId: run.id,
       projectId,
-      signals: corrections ? [...result.signals, ...corrections.signals] : result.signals,
+      // One failure, one card: self-corrections that only repeat an error_loop fold into it.
+      signals: corrections
+        ? foldFailureCards([...result.signals, ...corrections.signals])
+        : result.signals,
       measured: corrections
         ? new Set([...result.measured, ...corrections.measured])
         : result.measured,

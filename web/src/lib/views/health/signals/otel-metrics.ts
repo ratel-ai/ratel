@@ -47,16 +47,19 @@ const ROUND_TRIPS: TileMeta = {
   upIsGood: false,
 };
 
-function readOtelTile(key: HealthTile["key"], bucket: DayBucket): TileReading {
+export function readOtelTile(key: HealthTile["key"], bucket: DayBucket): TileReading {
   const o = bucket.otel ?? emptyOtelDay();
   switch (key) {
-    case "completed":
+    case "completed": {
+      // Runs the customer reported as stopped are neither completed nor failed.
+      const ended = o.turns - (o.stopped ?? 0);
       return {
-        value: o.turns > 0 ? o.completed / o.turns : null,
-        interval: wilson(o.completed, o.turns),
-        n: o.turns,
-        sub: `${fmt(o.completed)} of ${fmt(o.turns)} runs ended without a failed call.`,
+        value: ended > 0 ? o.completed / ended : null,
+        interval: wilson(o.completed, ended),
+        n: ended,
+        sub: `${fmt(o.completed)} of ${fmt(ended)} runs completed.`,
       };
+    }
     case "failed_calls":
       return {
         value: o.calls > 0 ? o.failedCalls / o.calls : null,

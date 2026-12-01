@@ -31,6 +31,24 @@ function baseline(turns: readonly SignalTurn[]): AnalysisResult {
   return analyzeTurns(turns, contextFor(turns), { maxWorkflowTurns: 0 });
 }
 
+test("failures only in imported history open no workflow_failing; the same failures live do", () => {
+  const trip = (i: number) =>
+    wfTurn([
+      "plan_trip",
+      "find_hotels",
+      i % 2 === 0 ? { tool: "book_hotel", outcome: "error" } : "book_hotel",
+    ]);
+  const live = [...many(40, trip), ...many(40, () => wfTurn(["find_task", "assign_task"]))];
+  const failingOf = (turns: readonly SignalTurn[]) =>
+    analyzeTurns(turns, contextFor(turns)).signals.filter((s) => s.kind === "workflow_failing");
+  assert.equal(failingOf(live).length, 1);
+  // The failed runs came from a history import; the live runs of the task all finish.
+  const imported = live.map((t) =>
+    t.steps.some((s) => s.outcome === "error") ? { ...t, imported: true as const } : t,
+  );
+  assert.equal(failingOf(imported).length, 0);
+});
+
 test("a planted failing workflow produces a workflow_failing signal with evidence", () => {
   const turns = [
     ...many(40, (i) =>

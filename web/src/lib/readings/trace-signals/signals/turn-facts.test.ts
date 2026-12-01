@@ -105,3 +105,21 @@ test("error_loop's retries per tool are the module's retries after an error", ()
   }
   assert.equal(stats.entries.get("tool:a")?.retries, 4);
 });
+
+test("framework bookkeeping calls again are no wasted repeats; another tool's are", () => {
+  const [tasks, plain, failing] = signalTurns([
+    fresh()
+      .invoke("TaskCreate")
+      .invoke("TaskCreate")
+      .invoke("TaskCreate")
+      .invoke("TaskCreate")
+      .invoke("TaskCreate"),
+    fresh().invoke("note").invoke("note").invoke("note"),
+    fresh().invoke("Bash").error("Bash").invoke("Bash").invoke("note").invoke("note"),
+  ]);
+  assert.deepEqual(turnWaste(tasks!, 0), { repeats: 0, retries: 0, noFollow: 0 });
+  assert.equal(turnWaste(plain!, 0).repeats, 2);
+  const mixed = turnWaste(failing!, 0);
+  assert.equal(mixed.retries, 1, "a framework tool's retry after an error still counts");
+  assert.equal(mixed.repeats, 1, "and does not eat another tool's repeat");
+});

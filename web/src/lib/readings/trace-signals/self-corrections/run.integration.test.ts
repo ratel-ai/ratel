@@ -236,10 +236,13 @@ test("the next run replaces the window's rows and reads each turn's task from th
   const issues = (await listOpenSignals(PROJECT_ID, db)).filter(
     (s) => s.kind === "self_correcting",
   );
-  const byTask = issues.find((s) => s.subjectKind === "workflow");
-  assert.equal(byTask?.subjectKey, task);
-  assert.ok(byTask);
-  assert.equal((byTask.metrics as Record<string, unknown>).fixTool, "update_task");
+  // Every self-correction of the task comes after update_task, which has its own
+  // card: one failure, one card, so the task's card folds into the tool's (`fold.ts`).
+  assert.equal(
+    issues.find((s) => s.subjectKind === "workflow"),
+    undefined,
+  );
+  assert.ok(issues.some((s) => s.subjectKey === "update_task"));
   await client.close();
 });
 

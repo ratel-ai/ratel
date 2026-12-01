@@ -1,3 +1,5 @@
+import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
+import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 
 /**
@@ -45,6 +47,12 @@ export interface OtelTraceFact {
    * person. Null when no prompt was captured.
    */
   startedBy?: StartedBy | null;
+  /**
+   * How the customer's code said the run ended (`ratel.run.outcome`,
+   * `agent.turn.outcome` on its `invoke_agent` root), when it said.
+   * Preferred over what the calls suggest (`otel-day.ts`).
+   */
+  reportedOutcome?: ReportedOutcome | null;
 }
 
 export type StartedBy = "system" | "person";
@@ -72,10 +80,17 @@ export interface OtelFactRow {
   agent?: string | null;
   /** On a model call: who started its turn, when its prompt was captured. */
   startedBy?: StartedBy | null;
+  /** On an agent run: the outcome the customer reported for it. */
+  reportedOutcome?: ReportedOutcome | null;
 }
 
 export const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
-export const OTEL_FACT_TYPES = ["invoke_end", "invoke_error", OTLP_MODEL_CALL_TYPE] as const;
+export const OTEL_FACT_TYPES = [
+  "invoke_end",
+  "invoke_error",
+  AGENT_RUN_EVENT_TYPE,
+  OTLP_MODEL_CALL_TYPE,
+] as const;
 const OTLP_TURN_KEY_PREFIX = "otlp:";
 
 export function emptyOtelFacts(): OtelFacts {
@@ -104,6 +119,7 @@ export function createOtelFactsBuilder(): OtelFactsBuilder {
   return {
     add(row) {
       if (row.type === OTLP_MODEL_CALL_TYPE) addModelCall(facts, row, intern);
+      else if (row.type === AGENT_RUN_EVENT_TYPE) addRun(facts, row);
       else addStepFact(facts, row);
     },
     finish() {
@@ -132,16 +148,30 @@ function addStepFact(facts: OtelFacts, row: OtelFactRow): void {
   });
 }
 
+function traceOf(facts: OtelFacts, traceId: string): OtelTraceFact {
+  return (
+    facts.traces.get(traceId) ?? {
+      modelCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      menus: new Set<string>(),
+      menuCalls: 0,
+      startedBy: null,
+    }
+  );
+}
+
+/** An agent run's reported outcome, on its trace. */
+function addRun(facts: OtelFacts, row: OtelFactRow): void {
+  if (!row.traceId || !row.reportedOutcome) return;
+  const trace = traceOf(facts, row.traceId);
+  trace.reportedOutcome = row.reportedOutcome;
+  facts.traces.set(row.traceId, trace);
+}
+
 function addModelCall(facts: OtelFacts, row: OtelFactRow, intern: (name: string) => string): void {
   if (!row.traceId) return;
-  const trace = facts.traces.get(row.traceId) ?? {
-    modelCalls: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    menus: new Set<string>(),
-    menuCalls: 0,
-    startedBy: null,
-  };
+  const trace = traceOf(facts, row.traceId);
   // Rows arrive in time order: the first call that captured a prompt says who started the turn.
   if (!trace.startedBy && row.startedBy) trace.startedBy = row.startedBy;
   trace.modelCalls += 1;

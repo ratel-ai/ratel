@@ -1,3 +1,4 @@
+import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
 import { type OtelFacts, otelTraceIdOf } from "@/lib/readings/trace-signals/signals/otel-facts";
 import {
   classifyOtelTurnShape,
@@ -21,8 +22,13 @@ export type OtelShapeCounts = Record<OtelTurnShapeKind, number>;
 export interface OtelDay {
   /** Runs that called a tool. */
   turns: number;
-  /** ...whose last call did not fail. */
+  /** ...that completed ({@link completedOf}). */
   completed: number;
+  /**
+   * ...that the customer reported as stopped: neither completed nor failed,
+   * so out of the Completed tile's base. Absent on days stored before it.
+   */
+  stopped?: number;
   calls: number;
   failedCalls: number;
   /** Repeats and retries of the same tool (the "Wasted calls" tile). */
@@ -46,6 +52,8 @@ export interface OtelTurnExtras {
   resultsCaptured: boolean;
   menuCaptured: boolean;
   hasSession: boolean;
+  /** How the customer's code said the run ended, when it said (`OtelTraceFact.reportedOutcome`). */
+  reportedOutcome?: ReportedOutcome | null;
 }
 
 export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
@@ -54,6 +62,22 @@ export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
   menuCaptured: false,
   hasSession: false,
 });
+
+/**
+ * How a run ended for the Completed tile. The customer's own word wins when
+ * sent (`ratel.run.outcome`, `agent.turn.outcome`): `stopped` is neither
+ * completed nor failed. Else the run failed when its agent run (the
+ * `invoke_agent` root span) ended in error, or its last tool call failed.
+ */
+export function completedOf(
+  turn: Pick<SignalTurn, "steps">,
+  reported: ReportedOutcome | null | undefined,
+): "completed" | "failed" | "stopped" {
+  if (reported) return reported;
+  const runFailed = turn.steps.some((step) => step.kind === "agent" && step.outcome === "error");
+  const lastFailed = turn.steps.filter(isInvoke).at(-1)?.outcome === "error";
+  return runFailed || lastFailed ? "failed" : "completed";
+}
 
 export function emptyOtelShapes(): OtelShapeCounts {
   return { otel_direct: 0, otel_chain: 0, otel_retry: 0, otel_switched: 0, otel_failed: 0 };
@@ -92,6 +116,7 @@ export function otelTurnExtras(
     resultsCaptured,
     menuCaptured: (trace?.menuCalls ?? 0) > 0,
     hasSession,
+    ...(trace?.reportedOutcome ? { reportedOutcome: trace.reportedOutcome } : {}),
   };
 }
 
@@ -104,10 +129,11 @@ export function otelDayOf(
   const shape = classifyOtelTurnShape(turn);
   const waste = turnWaste(turn, 0);
   const failed = calls.filter((call) => call.outcome === "error").length;
-  const lastFailed = calls.at(-1)?.outcome === "error";
+  const ended = completedOf(turn, extras.reportedOutcome);
   return {
     turns: 1,
-    completed: lastFailed ? 0 : 1,
+    completed: ended === "completed" ? 1 : 0,
+    ...(ended === "stopped" ? { stopped: 1 } : {}),
     calls: calls.length,
     failedCalls: failed,
     wasted: waste.repeats + waste.retries,
@@ -136,6 +162,9 @@ export function addOtelDays(
   return {
     turns: left.turns + right.turns,
     completed: left.completed + right.completed,
+    ...((left.stopped ?? 0) + (right.stopped ?? 0) > 0
+      ? { stopped: (left.stopped ?? 0) + (right.stopped ?? 0) }
+      : {}),
     calls: left.calls + right.calls,
     failedCalls: left.failedCalls + right.failedCalls,
     wasted: left.wasted + right.wasted,

@@ -40,7 +40,19 @@ rounds, so calls of one tool within `traceSignals.fanOutGapMs` of each other are
 `latency_outlier` compares a tool with its own typical call and skips tools built to wait;
 `sequence_chain` needs the pair in `alwaysShare` of one tool's turns; `workflow_slow` stays quiet
 when timed tools explain under 20% of a run and no model calls are linked; `Bash:<cmd>` is on
-the menu when `Bash` is; `fragmented_intents` is measured, never shown. Stored signals carry
+the menu when `Bash` is; `fragmented_intents` is measured, never shown.
+
+Round two (`GUARDS_VERSION` 2): `unknown_tool` counts a menu miss only for a call that failed,
+had an unknown outcome or said the tool does not exist, and not after a loader call
+(`isLoaderTool`); framework bookkeeping tools (`isFrameworkTool`, `signals/turn-facts.ts`) never
+open `repeat_invoke` or `sequence_chain` and are no wasted repeats; `latency_outlier` also skips
+waits for a person in any language, approval tools, sub-agent calls and a wait's shape;
+`sequence_chain` states its stronger side (`metrics.strongSide`); turns from a history import
+(`SignalTurn.imported`) open no failure card; the Completed tile reads the run's own outcome
+and prefers the customer's (`ratel.run.outcome`, `agent.turn.outcome`); and a tool's
+self-corrections that only repeat its `error_loop` fold into it (`self-corrections/fold.ts`).
+
+Stored signals carry
 `metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
 release resolves at its first miss instead of its second.
 

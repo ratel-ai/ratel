@@ -59,8 +59,10 @@ function rate(pillar: OutcomePillar, bad: number, n: number): PillarReading | nu
 
 function ended(total: DayBucket): PillarReading | null {
   const otel = total.otel;
-  const n = total.shaped + num(otel?.turns);
-  const bad = total.shapes.dead_end + Math.max(0, num(otel?.turns) - num(otel?.completed));
+  // Runs the customer reported as stopped are neither completed nor failed.
+  const otelEnded = num(otel?.turns) - num(otel?.stopped);
+  const n = total.shaped + otelEnded;
+  const bad = total.shapes.dead_end + Math.max(0, otelEnded - num(otel?.completed));
   return rate("ended", bad, n);
 }
 
