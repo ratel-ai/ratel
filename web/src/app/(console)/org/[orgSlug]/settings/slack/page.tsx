@@ -5,12 +5,7 @@ import { APP_NAME } from "@/lib/platform/app-config";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { featureEnabled } from "@/lib/platform/experimental-features";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
-import {
-  slackInteractionsUrl,
-  slackLinkRedirectUrl,
-  slackManifestUrl,
-  slackRedirectUrl,
-} from "@/lib/views/slack/app";
+import { slackAgentAppSetup, slackManifestUrl, slackRedirectUrl } from "@/lib/views/slack/app";
 import { slackAppAdmin } from "@/lib/views/slack/app-actions";
 import { savedClientId } from "@/lib/views/slack/store";
 import { slackAppAccess } from "./access";
@@ -40,11 +35,7 @@ export default async function OrganizationSlackPage({
       orgSlug={orgSlug}
       clientId={await savedClientId(admin.organizationId)}
       redirectUrl={slackRedirectUrl()}
-      agentUrls={
-        agents
-          ? { linkRedirectUrl: slackLinkRedirectUrl(), interactionsUrl: slackInteractionsUrl() }
-          : null
-      }
+      agentSetup={agents ? slackAgentAppSetup() : null}
       manifestUrl={slackManifestUrl(APP_NAME, {
         agents,
         directMessages: await featureEnabled("githubRepositories", {

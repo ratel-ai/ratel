@@ -163,6 +163,54 @@ export function slackManifestUrl(
   return `${CREATE_APP_URL}?${query.toString().replaceAll("+", "%20")}`;
 }
 
+/** One setting of the Slack app: the page of the app's settings, what to set, the URLs to copy. */
+export interface SlackAppSetting {
+  where: string;
+  what: string;
+  urls: string[];
+}
+
+/**
+ * The settings of an app that exists already, for the agents' buttons and DMs: what the manifest
+ * of `slackManifestUrl` sets. With Socket Mode on, or a Request URL missing, Slack never sends a
+ * press or a DM here, and nothing in Ratel's logs says so.
+ */
+export function slackAgentAppSetup(origin: string = deploymentOrigin()): SlackAppSetting[] {
+  return [
+    { where: "Socket Mode", what: "Off.", urls: [] },
+    {
+      where: "Interactivity & Shortcuts",
+      what: "On, with this Request URL: the buttons of the agent's cards.",
+      urls: [slackInteractionsUrl(origin)],
+    },
+    {
+      where: "Event Subscriptions",
+      what: "On, with this Request URL, and the bot event message.im: the DMs to the bot.",
+      urls: [slackEventsUrl(origin)],
+    },
+    {
+      where: "App Home",
+      what: "Messages Tab on, and people may send messages from it.",
+      urls: [],
+    },
+    {
+      where: "OAuth & Permissions",
+      what: `These redirect URLs, the bot scopes ${SLACK_AGENT_BOT_SCOPES.join(", ")} and the user scope ${SLACK_USER_SCOPES.join(", ")}.`,
+      urls: [slackRedirectUrl(origin), slackLinkRedirectUrl(origin)],
+    },
+    {
+      where: "Basic Information",
+      what: "Its Signing Secret, saved in Ratel: Ratel checks each press and DM with it.",
+      urls: [],
+    },
+    {
+      where: "Install App",
+      what: "After a change of scopes or events, reinstall: Add to Slack again from Ratel.",
+      urls: [],
+    },
+  ];
+}
+
 /** Slack's consent page. */
 export function slackAuthorizeUrl(
   clientId: string,
