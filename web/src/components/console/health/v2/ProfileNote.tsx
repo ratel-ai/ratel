@@ -7,7 +7,7 @@ import { askCopy, detectedLine } from "@/lib/views/project-profile/copy";
 /**
  * What Agent health reads this project as (RTL-410): "Detected as Agent host ·
  * No words here by design.", what that means, and where to change it. Only
- * with the `projectProfiles` flag on (a profile); a chat with its words sent
+ * when a profile was read; a chat with its words sent
  * needs no line. Server-safe.
  */
 export function ProfileNote({

@@ -41,7 +41,7 @@ export async function TracePageV2({
   const requestedTab = firstParam(tab);
   const tracesPath = `/project/${encodeURIComponent(project.id)}/traces`;
   const id = traceId.toLowerCase();
-  // RTL-410: what the project is, for the reader's organization; null with the flag off.
+  // RTL-410: what the project is, for the reader's organization; null when unreadable.
   const profile = await traceProfileFor(project.id);
   const props = await loadTraceViewProps(project.id, id, {
     profile,

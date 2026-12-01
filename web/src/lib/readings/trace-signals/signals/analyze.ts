@@ -211,8 +211,8 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   // OTel signals read OTLP-lane turns with the facts ingest recorded beside them; none without facts.
   const otelFacts = context.otel ?? null;
   const otel = otelFacts ? createOtelStats() : null;
-  // The run-level signals read the same OTLP-lane runs, only with the flag on (RTL-410).
-  const host = otelFacts && context.hostSignals ? createHostStats() : null;
+  // The run-level signals (RTL-410) read the same OTLP-lane runs.
+  const host = otelFacts ? createHostStats() : null;
   const inWindow = (turn: SignalTurn): boolean =>
     turn.endedAt.getTime() >= context.windowStart.getTime() &&
     turn.endedAt.getTime() < context.windowEnd.getTime();

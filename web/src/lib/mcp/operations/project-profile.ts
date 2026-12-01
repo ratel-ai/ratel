@@ -6,7 +6,6 @@ import { callerRole, refusal } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { getDb } from "@/lib/platform/db/client";
-import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { changeProjectProfile } from "@/lib/readings/trace-signals/profile-actions";
 import {
@@ -29,35 +28,26 @@ import { detectedLine } from "@/lib/views/project-profile/copy";
 /**
  * The project's profile over MCP (RTL-410): what Agent health, Traces and
  * Session replay read the project as, and the kind an admin sets over the
- * detection. Same flag (`projectProfiles`) and the same action as Settings >
- * General > Project kind.
+ * detection. The same action as Settings > General > Project kind.
  */
 
 export interface ProfileOperationDeps {
-  enabled(subject: { projectId: string; organizationId: string; actor: string }): Promise<boolean>;
   db(): ReturnType<typeof getDb>;
   trackServerEvent: typeof trackServerEvent;
 }
 
 export const defaultProfileOperationDeps: ProfileOperationDeps = {
-  enabled: (subject) => projectProfilesOn(subject),
   db: () => getDb(),
   trackServerEvent,
 };
 
-async function requireProfiles(deps: ProfileOperationDeps, ctx: OperationContext) {
-  const caller = {
+/** Who calls, as stored rows and events name them. */
+function callerOf(ctx: OperationContext) {
+  return {
     projectId: ctx.projectId,
     organizationId: ctx.organizationId ?? "",
     actor: mcpActor(ctx.auth, ctx.projectId),
   };
-  if (!(await deps.enabled(caller)))
-    throw new McpOperationError(
-      "forbidden",
-      "Project profiles are off for this project. get_flag_status shows projectProfiles.",
-      { reason: "project_profiles_off" },
-    );
-  return caller;
 }
 
 async function resolved(
@@ -65,7 +55,6 @@ async function resolved(
   projectId: string,
 ): Promise<ResolvedProfile | null> {
   return projectProfileFor(projectId, null, {
-    enabled: async () => true,
     detected: (id) => loadDetectedProfile(id, deps.db()),
     override: (id) => loadProfileOverride(id, deps.db()),
   });
@@ -117,7 +106,7 @@ export function projectProfileReadOperations(
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        const { projectId } = await requireProfiles(deps, ctx);
+        const { projectId } = callerOf(ctx);
         const profile = await resolved(deps, projectId);
         if (!profile) throw new McpOperationError("unavailable", "The project kind is unreadable.");
         return {
@@ -156,7 +145,7 @@ export function projectProfileWriteOperations(
           .describe("What content exists; null follows the detection."),
       }),
       async execute(ctx, params) {
-        const { projectId } = await requireProfiles(deps, ctx);
+        const { projectId } = callerOf(ctx);
         const result = await changeProjectProfile(
           projectId,
           { watch: params.watch ?? null, content: params.content ?? null },
@@ -166,8 +155,7 @@ export function projectProfileWriteOperations(
               organization: { id: ctx.organizationId ?? "" },
               role: callerRole(ctx),
             }),
-            // requireProfiles let the caller in, and a support session is a browser's.
-            enabled: async () => true,
+            // A support session is a browser's.
             isRestricted: async () => false,
             save: (id, override) => saveProfileOverride(id, override, deps.db()),
             observe: async (fields) => {

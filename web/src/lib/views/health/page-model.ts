@@ -223,7 +223,7 @@ export async function loadHealthPageModel(
     projectId: string;
     windowDays: WindowDays;
     lowConfidenceFloor?: number;
-    /** What the project is (RTL-410, `projectProfileFor`); null with the flag off. */
+    /** What the project is (RTL-410, `projectProfileFor`); null when unreadable. */
     profile?: ResolvedProfile | null;
   },
   nodeEnv: string | undefined = process.env.NODE_ENV,

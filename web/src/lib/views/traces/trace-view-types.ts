@@ -68,7 +68,7 @@ export interface TraceViewProps {
   /**
    * What the project is (RTL-410): an agent host or a tool server reads as a
    * Run timeline instead of a Conversation, and the copy says where the ask
-   * lives. Absent or null (the `projectProfiles` flag off): as before.
+   * lives. Absent or null (unreadable): as a chat, as before.
    */
   profile?: ResolvedProfile | null;
 }

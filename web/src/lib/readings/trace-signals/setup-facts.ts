@@ -73,6 +73,8 @@ export interface SetupCounts {
     /** Model calls with a conversation id of their own, and with an end user (the profile's pipeline test). Absent reads as 0. */
     modelCallsWithSession?: number;
     modelCallsWithUser?: number;
+    /** Model calls whose captured prompt a system sent (`started_by: system`), not a person. Absent reads as 0. */
+    modelCallsSystemStarted?: number;
     /** Tool rows carrying an argument hash (`arg_hash`). Absent reads as 0. */
     toolRowsWithArgHash?: number;
     /** The shape of the window's stored spans (`otel_spans`). Absent on runs stored before RTL-410. */
@@ -277,7 +279,7 @@ const CHAT_ONLY_KEYS: ReadonlySet<SetupKey> = new Set<SetupKey>([
 
 /**
  * The facts this project is asked for, by what it is (RTL-410). Without a
- * profile (the `projectProfiles` flag off) it is exactly the facts as before:
+ * profile (unreadable) it is exactly the facts as before:
  * the agent-host facts are left out. An agent host or a tool server makes no
  * model call, so it is never asked for content or tool definitions; it is
  * asked for the caller's agent name, the run's outcome and argument hashes

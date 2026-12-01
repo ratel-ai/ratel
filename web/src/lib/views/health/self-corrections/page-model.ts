@@ -773,7 +773,7 @@ export interface BuildInput {
   filters: SelfCorrectionFilters;
   reads: CorrectionReads;
   names: CorrectionNames;
-  /** What the project is (RTL-410); null or absent with the `projectProfiles` flag off. */
+  /** What the project is (RTL-410); null or absent when unreadable. */
   profile?: Pick<ProjectProfile, "watch" | "content"> | null;
 }
 

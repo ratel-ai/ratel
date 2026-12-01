@@ -298,7 +298,6 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["agentsPages", false],
       ["toolRunInsights", false],
       ["focusedConsole", true],
-      ["projectProfiles", false],
       ["customMonitoring", false],
     ],
   );
@@ -309,7 +308,6 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["mcpApps", subject],
     ["agentsPages", subject],
     ["toolRunInsights", subject],
-    ["projectProfiles", subject],
     ["customMonitoring", subject],
   ]);
   assert.deepEqual(askedFocused, [{ id: "org-1" }], "as the rail and the pages ask it");

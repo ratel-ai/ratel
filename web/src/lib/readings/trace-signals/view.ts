@@ -601,7 +601,7 @@ export interface HealthPageModel {
    * the page then falls back to the capture nudge.
    */
   setup?: StoredSetup | null;
-  /** What the project is (RTL-410, `project-profile.ts`); absent with the `projectProfiles` flag off. */
+  /** What the project is (RTL-410, `project-profile.ts`); absent when unreadable. */
   profile?: ResolvedProfile;
   /** When the signals were last computed; null before the first run. */
   computedAt: string | null;

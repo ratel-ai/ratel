@@ -145,7 +145,7 @@ export default async function SessionReplayPage({
       </Page>
     );
   }
-  // RTL-410: null with the `projectProfiles` flag off, and the page reads as before.
+  // RTL-410: null with an unreadable profile, and the page reads as a chat.
   const profile = await projectProfileFor(project.id, organization.id);
   // An agent host or a tool server: the conversation's runs, no person or reply bubbles.
   // With no stored spans for it, the chat below reads the session as before.

@@ -116,7 +116,7 @@ export interface SessionChatViewProps {
    * What the project's profile says about missing messages (RTL-410,
    * `askCopy`): said once above the turns, and a turn without words then shows
    * a quiet placeholder instead of "not captured" on every bubble. Absent (the
-   * `projectProfiles` flag off), the bubbles read as before.
+   * unreadable), the bubbles read as before.
    */
   askNote?: AskCopy | null;
 }

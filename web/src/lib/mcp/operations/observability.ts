@@ -122,8 +122,8 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
     profile?: ResolvedProfile | null,
   ) => Promise<TraceViewProps | null>;
   /**
-   * What the project is (RTL-410), as the console reads it: null with the
-   * `projectProfiles` flag off. Optional, so a stub without it reads none.
+   * What the project is (RTL-410), as the console reads it: null when
+   * unreadable. Optional, so a stub without it reads none.
    */
   projectProfile?: (
     projectId: string,
@@ -350,7 +350,7 @@ export function observabilityOperations(
             })),
             ...(facets ? { facets: capFacets(facets, tracker) } : {}),
             ...withheldMarker(content),
-            // RTL-410: what the project is; only with the projectProfiles flag on.
+            // RTL-410: what the project is; null when unreadable.
             ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
@@ -424,7 +424,7 @@ export function observabilityOperations(
               ...spanFacts(span, tracker, content),
             })),
             ...withheldMarker(content),
-            // RTL-410: what the project is; only with the projectProfiles flag on.
+            // RTL-410: what the project is; null when unreadable.
             ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,

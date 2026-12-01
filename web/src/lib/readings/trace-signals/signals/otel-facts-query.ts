@@ -244,6 +244,27 @@ async function readToolNaming(
   return new Map(rows.map((row) => [row.traceId, { tools: row.tools, unnamed: row.unnamed }]));
 }
 
+/** A read of extra facts that may fail on its own: logged and reported, then empty. */
+async function bestEffort<T>(
+  projectId: string,
+  what: "roots" | "tool_naming",
+  read: () => Promise<Map<string, T>>,
+): Promise<Map<string, T>> {
+  try {
+    return await read();
+  } catch (err) {
+    logger.error(
+      { err, project_id: projectId, what },
+      "otel root facts unreadable for trace signals",
+    );
+    reportServerException(err, "system:trace-signals", {
+      project_id: projectId,
+      operation: `trace_signals_load_otel_${what}`,
+    });
+    return new Map();
+  }
+}
+
 /**
  * The OTel facts of a run window. Null when the read fails: the failure is
  * logged and reported, and the OTel signals are then simply not measured.
@@ -264,9 +285,14 @@ export async function loadOtelFacts(
     for (const type of OTEL_FACT_TYPES) {
       read += await readType(projectId, type, range, maxRows - read, (row) => builder.add(row), db);
     }
-    const roots = await readRoots(projectId, range, maxRows - read, db);
+    // Root spans are extra facts (RTL-410): a failed read drops them, never the facts above.
+    const roots = await bestEffort(projectId, "roots", () =>
+      readRoots(projectId, range, maxRows - read, db),
+    );
     read += roots.size;
-    const toolNaming = await readToolNaming(projectId, range, Math.max(0, maxRows - read), db);
+    const toolNaming = await bestEffort(projectId, "tool_naming", () =>
+      readToolNaming(projectId, range, Math.max(0, maxRows - read), db),
+    );
     read += toolNaming.size;
     if (read >= maxRows) {
       logger.warn(

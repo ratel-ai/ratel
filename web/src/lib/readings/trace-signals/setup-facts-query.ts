@@ -57,6 +57,7 @@ async function otelCounts(projectId: string, window: { start: Date; end: Date },
       // A model call's session falls back to its trace id when none was sent.
       session: n(sql`${traceEvents.sessionId} is distinct from ${traceEvents.traceId}`),
       user: n(sql`${traceEvents.endUserId} is not null`),
+      system: n(sql`${traceEvents.payload} ->> 'started_by' = 'system'`),
       braintrust: n(BRAINTRUST_IMPORT),
     })
     .from(traceEvents)
@@ -73,6 +74,7 @@ async function otelCounts(projectId: string, window: { start: Date; end: Date },
     modelCallsWithMenu: calls?.menu ?? 0,
     modelCallsWithSession: calls?.session ?? 0,
     modelCallsWithUser: calls?.user ?? 0,
+    modelCallsSystemStarted: calls?.system ?? 0,
     toolRowsWithArgHash: tools?.argHash ?? 0,
     braintrustImportRows: (tools?.braintrust ?? 0) + (calls?.braintrust ?? 0),
     spans: await spanShapeCounts(projectId, window, db),

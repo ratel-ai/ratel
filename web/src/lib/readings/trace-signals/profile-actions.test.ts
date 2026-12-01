@@ -8,12 +8,11 @@ import {
 
 const SET = { watch: "agent_host", content: "none_by_design" };
 
-test("a member, a stranger, the flag off and a support session change nothing; an admin does", async () => {
+test("a member, a stranger and a support session change nothing; an admin does", async () => {
   const refused: [Partial<ProfileActionDeps>, RegExp][] = [
     [scope("member"), /^Only organization admins/],
     [scope(null), /^Only organization admins/],
     [{ findProjectScope: async () => null }, /^Only organization admins/],
-    [{ enabled: async () => false }, /^Project profiles are off for this project\.$/],
     [{ isRestricted: async () => true }, /^A support session/],
   ];
   for (const [over, error] of refused) {
@@ -65,7 +64,6 @@ function setup(over: Partial<ProfileActionDeps> = {}) {
   const observed: unknown[] = [];
   const deps = {
     ...scope("admin"),
-    enabled: async () => true,
     isRestricted: async () => false,
     save: async (...args: unknown[]) => {
       saved.push(args);

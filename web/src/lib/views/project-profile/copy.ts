@@ -16,7 +16,7 @@ import {
  * (`structure_only`, `partial`): an agent host or a tool server never had a
  * message here, so it says where the ask lives instead. Pure; no em dashes.
  *
- * A null profile (the `projectProfiles` flag off) returns null everywhere:
+ * A null profile (unreadable) returns null everywhere:
  * the caller keeps the words it had.
  */
 
@@ -77,7 +77,7 @@ const PARTLY: AskCopy = {
 
 /**
  * What to say where the message would be, or null when the profile is unknown
- * (flag off) or the words are simply there. With text sent and still no
+ * (unreadable) or the words are simply there. With text sent and still no
  * message on a turn, the caller says what it said before.
  */
 export function askCopy(profile: Profile | null): AskCopy | null {
@@ -89,7 +89,7 @@ export function askCopy(profile: Profile | null): AskCopy | null {
   return elsewhere && !wordsMeasurable(profile) ? elsewhere : null;
 }
 
-/** Whether a missing message may read as "not captured" here. Unknown (flag off) keeps today's copy. */
+/** Whether a missing message may read as "not captured" here. Unknown (unreadable) keeps today's copy. */
 export function mayCallNotCaptured(profile: Profile | null): boolean {
   return !profile || contentWasTurnedOff(profile) || profile.content === "text";
 }
@@ -138,7 +138,7 @@ export function notMeasuredReason(profile: Profile): string {
     : "This reading needs the words of each ask, and content capture is off.";
 }
 
-/** Whether a reading that needs words is "Not measured" here (never 0%). Unknown (flag off): measured as before. */
+/** Whether a reading that needs words is "Not measured" here (never 0%). Unknown (unreadable): measured as before. */
 export function wordsNotMeasured(profile: Profile | null): boolean {
   return !!profile && !wordsMeasurable(profile);
 }

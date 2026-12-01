@@ -5,7 +5,7 @@ import { ProjectProfileForm } from "./ProjectProfileForm";
 
 /**
  * Settings > General > Project kind (RTL-410): what the data says this project
- * is, and the kind an admin sets over it. Hidden with `projectProfiles` off.
+ * is, and the kind an admin sets over it. Hidden when the profile is unreadable.
  */
 export async function ProjectProfileSection({
   scope: { project, organization, role },

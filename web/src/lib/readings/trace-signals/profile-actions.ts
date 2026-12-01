@@ -16,8 +16,6 @@ export interface ProfileActionDeps {
     organization: { id: string };
     role: string | null;
   } | null>;
-  /** The `projectProfiles` flag for the organization. */
-  enabled(subject: { organizationId: string; projectId: string }): Promise<boolean>;
   /** An admin support session may look but not change. */
   isRestricted(): Promise<boolean>;
   save(projectId: string, override: ProfileOverride): Promise<void>;
@@ -55,7 +53,7 @@ export function parseProfileOverride(
   };
 }
 
-/** Set the project's profile over its detection: an admin, the flag on, outside a support session. */
+/** Set the project's profile over its detection: an admin, outside a support session. */
 export async function changeProjectProfile(
   projectId: string,
   raw: unknown,
@@ -64,8 +62,6 @@ export async function changeProjectProfile(
   const scope = await deps.findProjectScope(projectId);
   if (!scope || scope.role !== "admin")
     return { ok: false, error: "Only organization admins can change the project kind." };
-  if (!(await deps.enabled({ organizationId: scope.organization.id, projectId: scope.project.id })))
-    return { ok: false, error: "Project profiles are off for this project." };
   if (await deps.isRestricted())
     return { ok: false, error: "A support session cannot change settings." };
   const parsed = parseProfileOverride(raw);

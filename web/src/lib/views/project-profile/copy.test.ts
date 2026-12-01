@@ -34,7 +34,7 @@ test("an agent host and a tool server say where the ask lives, never that it was
   assert.match(askCopy(AGENT_HOST)!.detail, /went to that agent/);
 });
 
-test("a chat with its words says nothing, and the flag off keeps today's copy", () => {
+test("a chat with its words says nothing, and no profile keeps today's copy", () => {
   assert.equal(askCopy(CHAT), null);
   assert.equal(askCopy(null), null);
   assert.equal(mayCallNotCaptured(null), true);

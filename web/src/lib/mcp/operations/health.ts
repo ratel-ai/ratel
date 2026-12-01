@@ -110,8 +110,7 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     profile?: ResolvedProfile | null,
   ) => Promise<HealthPageModel | null>;
   /**
-   * What the project is (RTL-410), as the page reads it: null with the `projectProfiles` flag
-   * off. Optional: absent, no profile.
+   * What the project is (RTL-410), as the page reads it: null when unreadable. Optional: absent, no profile.
    */
   loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
   /** The project's recent imports; null when they could not be read (unknown, not none). */
@@ -746,7 +745,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
         const tracker = new TruncationTracker();
-        // As the page: the project's profile (RTL-410) decides its setup facts; null with the flag off.
+        // As the page: the project's profile (RTL-410) decides its setup facts; null when unreadable.
         const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [loaded, imports, sourceLabel] = await Promise.all([
           deps.loadHealthModel(ctx.projectId, windowDays, limits, profile),

@@ -178,7 +178,7 @@ export interface PageInputs {
   lowConfidenceFloor?: number;
   /** Earlier readings' stored Health scores, newest first (`listEarlierHealthScores`). */
   scoreHistory?: readonly unknown[];
-  /** What the project is (RTL-410); absent with the `projectProfiles` flag off. */
+  /** What the project is (RTL-410); absent when unreadable. */
   profile?: ResolvedProfile | null;
 }
 

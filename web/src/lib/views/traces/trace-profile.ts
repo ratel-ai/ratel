@@ -4,7 +4,7 @@ import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profi
 
 /**
  * The profile a Traces page reads its project by (RTL-410), for the reader's
- * organization: null with the `projectProfiles` flag off, and on any failure,
+ * organization: null on any failure,
  * so the page renders as before. Server only.
  */
 export async function traceProfileFor(projectId: string): Promise<ResolvedProfile | null> {

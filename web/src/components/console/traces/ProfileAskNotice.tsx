@@ -23,7 +23,7 @@ export function CaptureDocsLink() {
 
 /**
  * Where a run's missing message is explained, by what the project is
- * (RTL-410). Without a profile (the flag off), or for a chat that sends its
+ * (RTL-410). Without a profile (unreadable), or for a chat that sends its
  * words, `fallback` is what the surface always said. A chat with its words
  * turned off keeps that too: it is true there. A partly captured chat says so,
  * and an agent host, tool server, search gateway or pipeline says where the

@@ -443,7 +443,7 @@ test("get_session reads an agent host's conversation as its runs, with the profi
   assert.match((result as DispatchSuccess).hint ?? "", /Agent host/);
   assert.doesNotMatch((result as DispatchSuccess).hint ?? "", /not captured/i);
 
-  // With the flag off (no profile), the session reads as before and says nothing of runs.
+  // Without a profile (unreadable), the session reads as before and says nothing of runs.
   const off = harness({ loadProfile: async () => null, loadSessionRuns: async () => runs });
   const plain = data<{ profile?: unknown; runs?: unknown }>(
     await off.run("get_session", { sessionId: "sess-1" }),

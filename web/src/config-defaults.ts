@@ -158,7 +158,7 @@ export const CONFIG_DEFAULTS = {
       token_heavy: { minTurns: 30, topShare: 0.05, minTokenShare: 0.4, minRatio: 5 },
       system_turn_failing: { minTurns: 20, minLow: 0.1, minRatio: 2 },
       agent_failing: { minCalls: 30, minLow: 0.05, minRatio: 2 },
-      // The run-level kinds (`detect-host.ts`, RTL-410), on with the `projectProfiles` flag.
+      // The run-level kinds (`detect-host.ts`, RTL-410).
       release_failing: { minRuns: 30, minLow: 0.03, minRatio: 2 },
       caller_misuse: { minCalls: 20, minLow: 0.05, minRatio: 2 },
       tool_mostly_failing: { minCalls: 20, minLow: 0.25 },

@@ -175,19 +175,28 @@ test("the override is kept per project, cleared with both axes unset, and read o
   });
 
   const resolved = await projectProfileFor(PROJECT_ID, null, {
-    enabled: async () => true,
     detected: (id) => loadDetectedProfile(id, db),
     override: (id) => loadProfileOverride(id, db),
   });
   assert.equal(resolved?.watch, "agent_host");
   assert.equal(resolved?.overridden, true);
   assert.deepEqual(resolved?.detected, { watch: "conversational", content: "structure_only" });
-  assert.equal(
-    await projectProfileFor(PROJECT_ID, null, { enabled: async () => false }),
-    null,
-    "with the flag off there is no profile",
-  );
 
   await saveProfileOverride(PROJECT_ID, { watch: null, content: null }, db);
   assert.equal(await loadProfileOverride(PROJECT_ID, db), null);
+});
+
+test("a failed root read drops the root facts only, never the rest of the OTel facts", async () => {
+  const { client, db } = await setupDb();
+  await client.query(
+    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, ingest_source, error_message, payload)
+     values ('99999999-9999-4999-8999-999999999999', $1, 'invoke_error', 's-1', '2026-11-10T12:00:00Z', '2026-11-10T12:00:00Z', 'e-1', $2, 'otlp', 'timeout', '{}'::jsonb)`,
+    [PROJECT_ID, "f".repeat(32)],
+  );
+  await client.exec("drop table otel_spans cascade");
+  const facts = await loadOtelFacts(PROJECT_ID, WINDOW, db);
+  assert.ok(facts, "the facts still load");
+  assert.equal(facts.stepFacts.get("99999999-9999-4999-8999-999999999999")?.errorType, "timeout");
+  assert.equal(facts.roots?.size, 0);
+  assert.equal(facts.toolNaming?.size, 0);
 });

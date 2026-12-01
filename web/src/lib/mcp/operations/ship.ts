@@ -141,7 +141,7 @@ export interface ShipOperationDeps {
   ) => Promise<{ readContent: boolean; content: StepContent | null }>;
   /**
    * The project's profile as the replay page reads it (RTL-410, `projectProfileFor`): null with
-   * the `projectProfiles` flag off. Optional, so a caller without it reads as before.
+   * an unreadable profile. Optional, so a caller without it reads as before.
    */
   loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
   /** An agent host's or a tool server's conversation as its runs, as the replay page reads it. */
@@ -579,7 +579,7 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
         const organization = await requireOrganization(deps, ctx.projectId);
         // The key's own content scope first (RC-585), then the page's opt-in rule.
         const credentialText = credentialMayReadContent(ctx.auth);
-        // RTL-410: what the project is, as the page reads it; null with the flag off.
+        // RTL-410: what the project is, as the page reads it; null when unreadable.
         const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const runs =
           readsAsRuns(profile) && deps.loadSessionRuns

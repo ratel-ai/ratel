@@ -51,9 +51,6 @@ import type { SignalKind } from "@/lib/readings/trace-signals/view";
  *   usually older releases. Fires at `minUnits` units and a missing share of
  *   at least `minShare`, only while some send it: never sent at all is a setup
  *   step, not a gap.
- *
- * Off unless `context.hostSignals` (the `projectProfiles` flag): then nothing
- * is measured and open signals of these kinds are kept.
  */
 
 export const HOST_KINDS = [
@@ -407,10 +404,10 @@ function comparable(map: ReadonlyMap<string, RateStats>): boolean {
 
 export function detectHost(
   stats: HostStats | null,
-  context: Pick<AnalysisContext, "windowEnd" | "hostSignals">,
+  context: Pick<AnalysisContext, "windowEnd">,
   floors: Floors = DEFAULT_FLOORS,
 ): DetectionResult {
-  if (!stats || !context.hostSignals || stats.runs === 0) return NOTHING;
+  if (!stats || stats.runs === 0) return NOTHING;
   const measured = new Set<SignalKind>(["tool_mostly_failing", "stalled_calls"]);
   if (comparable(stats.versions)) measured.add("release_failing");
   if ([...stats.callers.values()].some(comparable)) measured.add("caller_misuse");

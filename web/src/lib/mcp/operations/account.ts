@@ -70,10 +70,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "the simplified console: Overview as a recap, Agent health as the score and its categories, Self-corrections under Insights",
   },
   {
-    key: "projectProfiles",
-    note: "project profiles: Agent health, Traces and Session replay read a project as a chat, an agent host, a tool server, a search gateway or a pipeline, with run-level issues for tool providers",
-  },
-  {
     key: "customMonitoring",
     note: "the Scorers, Dashboards and Alerts items and pages, alert delivery to Slack, and RQL: describe_rql_schema, run_rql and the query kind sql",
   },

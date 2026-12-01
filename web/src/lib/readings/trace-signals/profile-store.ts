@@ -1,8 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
-import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import {
   isContentKind,
   isWatchKind,
@@ -76,31 +74,27 @@ export async function loadDetectedProfile(
 }
 
 export interface ProfileReadDeps {
-  enabled: (subject: FlagSubject) => Promise<boolean>;
   detected: (projectId: string) => Promise<ProjectProfile | null>;
   override: (projectId: string) => Promise<ProfileOverride | null>;
 }
 
 const DEFAULT_DEPS: ProfileReadDeps = {
-  enabled: (subject) => projectProfilesOn(subject),
   detected: (projectId) => loadDetectedProfile(projectId),
   override: (projectId) => loadProfileOverride(projectId),
 };
 
 /**
- * The profile the console reads a project by, or null with the
- * `projectProfiles` flag off (then every page reads as before). Never throws:
- * an unreadable profile reads as null, the old behaviour.
+ * The profile the console reads a project by. Never throws: an unreadable
+ * profile reads as null, and the pages then read as a chat, as before.
+ * `organizationId` is kept for callers that pass their reader's; unused.
  */
 export async function projectProfileFor(
   projectId: string,
-  organizationId?: string | null,
+  _organizationId?: string | null,
   deps: Partial<ProfileReadDeps> = {},
 ): Promise<ResolvedProfile | null> {
   const d = { ...DEFAULT_DEPS, ...deps };
   try {
-    if (!(await d.enabled(organizationId ? { projectId, organizationId } : { projectId })))
-      return null;
     const [detected, override] = await Promise.all([d.detected(projectId), d.override(projectId)]);
     return resolveProfile(detected, override);
   } catch (err) {

@@ -49,10 +49,9 @@ axes from the setup counts every run already takes: who we watch (`conversationa
 `agent_host`, `tool_server`, `search_gateway`, `pipeline`) and what content exists (`text`,
 `structure_only`, `none_by_design`, `partial`); the run stores it as `summary.profile`.
 `profile-store.ts` resolves it with the project's override (`project_profile_overrides`, set by
-an admin through `profile-actions.ts`) behind the `projectProfiles` flag: null with it off, and
-every page reads as before. The setup facts follow it (`setupFactsFor`: an agent host is asked
+an admin through `profile-actions.ts`); unreadable, it is null and every page reads as a chat. The setup facts follow it (`setupFactsFor`: an agent host is asked
 for `gen_ai.agent.name`, `ratel.run.outcome` and argument hashes, never content or tool
-definitions). With the flag on, `signals/detect-host.ts` adds the run-level issues a tool
+definitions). `signals/detect-host.ts` adds the run-level issues a tool
 provider has without any content: failures by release, one caller misusing a tool, a tool
 failing on many calls, people giving up after a failed run, stalled calls against the tool's
 own median (long-polls left out), and `gen_ai.agent.name` / `ratel.run.*` coverage gaps. They

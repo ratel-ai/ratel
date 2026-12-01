@@ -146,7 +146,7 @@ export async function RunsPageV2({
         ),
     }),
     dashboardsEnabled(project.id),
-    // RTL-410: what the project is, for the Run panel; null with the flag off.
+    // RTL-410: what the project is, for the Run panel; null when unreadable.
     traceProfileFor(project.id),
   ]);
 

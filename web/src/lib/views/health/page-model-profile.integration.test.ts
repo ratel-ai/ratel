@@ -19,8 +19,7 @@ import { loadHealthPageModel } from "@/lib/views/health/page-model";
  * An agent host end to end (RTL-410): Beluga MCP's shape (an `invoke_agent`
  * root per run with the calls it made, no model spans) through the signal run
  * and back out of the page loader. The run stores the profile, Completed counts
- * runs that failed on their own, the release that fails more is found with the
- * flag on, and the page asks an agent host for what it can send.
+ * runs that failed on their own, the release that fails more is found, and the page asks an agent host for what it can send.
  */
 
 const NOW = new Date("2026-09-02T00:00:00Z");
@@ -85,11 +84,7 @@ async function agentHost(client: PGlite, db: Db): Promise<void> {
 test("an agent host: profile stored, Completed counts the run's own failure, the failing release found", async () => {
   const { client, db } = await setupDb();
   await agentHost(client, db);
-  await computeProjectTraceSignals(
-    PROJECT_ID,
-    { trigger: "manual" },
-    jobDeps(db, NOW, [], { hostSignals: async () => true }),
-  );
+  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, jobDeps(db, NOW));
 
   const [run] = (
     await client.query<{ summary: { profile?: unknown } }>(
@@ -120,7 +115,7 @@ test("an agent host: profile stored, Completed counts the run's own failure, the
   assert.ok(release, "the release that fails more is an issue");
   assert.match(release.claim, /1\.0\.0/);
 
-  // Without a profile (the flag off) the page reads as before: no host facts, no profile.
+  // Without a profile (an unreadable one) the page reads as a chat did: no host facts, no profile.
   const before = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
     db,
     getLimits: async () => PLUS,
@@ -129,24 +124,4 @@ test("an agent host: profile stored, Completed counts the run's own failure, the
   const beforeKeys = before.setup?.facts.map((f) => f.key) ?? [];
   assert.ok(!beforeKeys.includes("otel_run_outcome"));
   assert.equal(before.profile, undefined);
-});
-
-test("without the flag the run reads no run-level issue, and still stores the profile", async () => {
-  const { client, db } = await setupDb();
-  await agentHost(client, db);
-  await computeProjectTraceSignals(
-    PROJECT_ID,
-    { trigger: "manual" },
-    jobDeps(db, NOW, [], { hostSignals: async () => false }),
-  );
-  const kinds = (
-    await client.query<{ kind: string }>("select kind from trace_signals where status = 'open'")
-  ).rows.map((r) => r.kind);
-  assert.ok(!kinds.includes("release_failing"));
-  const [run] = (
-    await client.query<{ summary: { profile?: unknown } }>(
-      "select summary from trace_signal_runs where status = 'completed'",
-    )
-  ).rows;
-  assert.equal(parseStoredProfile(run?.summary.profile)?.detected.watch, "agent_host");
 });

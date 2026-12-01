@@ -86,7 +86,7 @@ export async function SessionListPage({
       organizationId: organization.id,
       actor: user.externalId,
     }),
-    // RTL-410: null with the `projectProfiles` flag off, and the list reads as before.
+    // RTL-410: null with an unreadable profile, and the list reads as a chat.
     projectProfileFor(project.id, organization.id),
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".

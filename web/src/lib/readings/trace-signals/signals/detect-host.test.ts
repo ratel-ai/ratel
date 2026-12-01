@@ -19,9 +19,9 @@ import type { SignalKind } from "@/lib/readings/trace-signals/view";
  * calls, no words.
  */
 
-function analyze(specs: readonly OtelTraceSpec[], hostSignals = true) {
+function analyze(specs: readonly OtelTraceSpec[]) {
   const world = otelWorld(specs);
-  return analyzeTurns(world.turns, contextFor(world.turns, { otel: world.facts, hostSignals }));
+  return analyzeTurns(world.turns, contextFor(world.turns, { otel: world.facts }));
 }
 
 const only = (signals: readonly DetectedSignal[], kind: SignalKind) =>
@@ -36,11 +36,9 @@ const failed = (version: string, agent = "invoke_agent claude") =>
     root: { version, failed: true },
   });
 
-test("off without the flag: no run-level kind is measured or found", () => {
-  const result = analyze(
-    [...times(40, () => failed("3.7.0")), ...times(40, () => ok("3.7.1"))],
-    false,
-  );
+test("without OTel facts no run-level kind is measured or found", () => {
+  const world = otelWorld([...times(40, () => failed("3.7.0")), ...times(40, () => ok("3.7.1"))]);
+  const result = analyzeTurns(world.turns, contextFor(world.turns, { otel: null }));
   for (const kind of HOST_KINDS) {
     assert.equal(result.measured.has(kind), false, kind);
     assert.equal(only(result.signals, kind).length, 0, kind);

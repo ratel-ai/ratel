@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted, behind the core flag `projectProfiles` (`FF_PROJECT_PROFILES`, off by default). The
-Completed tile counting a run's own failure is a bug fix and is on for every project.
+Accepted, on for every project. It first shipped behind a flag; it was removed once the detector
+read all ten projects with traffic in the 2026-11-26 census as what they are.
 
 ## Context
 
@@ -44,4 +44,8 @@ its root span errored, or `ratel.run.outcome` says so.
 - Projects stay separate: Beluga MCP and Beluga desktop are not joined by conversation id.
 - The same failure may still be counted by more than one issue (an `error_loop`, a
   `tool_mostly_failing`, a self-correction); merging them is out of scope here.
-- With the flag off nothing changes but the stored profile and the Completed fix.
+- Health scores move where the run-level issues are found: they count like every other issue.
+- A pipeline is only detected from positive evidence (prompts a system sent); a chat that sends no
+  conversation id stays a chat (Moonby, DeepTree).
+- The root-span reads are best-effort: a failed read drops the run-level facts, never the rest of
+  the OpenTelemetry reading.

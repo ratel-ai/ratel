@@ -159,12 +159,24 @@ test("kestral-mcp reads as a search gateway whose query is the ask", () => {
   assert.deepEqual(detectProfile(KESTRAL), { watch: "search_gateway", content: "text" });
 });
 
-test("model calls with no conversation and no user read as a pipeline", () => {
-  const job: SetupCounts = {
+test("Moonby and DeepTree: a chat that sends no conversation id is still a chat, not a pipeline", () => {
+  // Census 2026-11-26: model calls, empty text, no session and no user on any span.
+  const moonby: SetupCounts = {
     otel: otel({ modelCalls: 173, modelCallsWithPrompt: 0, toolRows: 158 }),
     sdk: NO_SDK,
   };
-  assert.deepEqual(detectProfile(job), { watch: "pipeline", content: "structure_only" });
+  assert.deepEqual(detectProfile(moonby), { watch: "conversational", content: "structure_only" });
+});
+
+test("model calls a system started, with no conversation and no user, read as a pipeline", () => {
+  const job: SetupCounts = {
+    otel: otel({ modelCalls: 200, modelCallsWithPrompt: 200, modelCallsSystemStarted: 196 }),
+    sdk: NO_SDK,
+  };
+  assert.deepEqual(detectProfile(job), { watch: "pipeline", content: "text" });
+  // The same calls inside conversations are a chat, whoever started them.
+  const chat = { ...job, otel: { ...job.otel, modelCallsWithSession: 200 } };
+  assert.equal(detectProfile(chat)?.watch, "conversational");
 });
 
 test("an agent host whose roots carry the ask has words", () => {
@@ -242,7 +254,7 @@ test("an agent host is asked for agent names, run outcomes and argument hashes, 
   assert.equal(status.otel_agent_name, "partial");
   assert.equal(status.otel_run_outcome, "partial");
   assert.equal(status.otel_arg_hash, "off");
-  // Without a profile (the flag off), the facts are what they were: no host facts.
+  // Without a profile (unreadable), the facts are what they were: no host facts.
   assert.deepEqual(keys(setupFactsFor(setup, null)).sort(), [
     "otel_content",
     "otel_conversation_id",

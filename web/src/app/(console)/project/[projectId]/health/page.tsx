@@ -87,7 +87,7 @@ export default async function AgentHealthPage({
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
   const focused = await focusedConsoleEnabled(organization);
-  // What the project is (RTL-410); null with the `projectProfiles` flag off, and the page reads as before.
+  // What the project is (RTL-410); null with an unreadable profile, and the page reads as a chat.
   const profile = await projectProfileFor(project.id, organization.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
   const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))

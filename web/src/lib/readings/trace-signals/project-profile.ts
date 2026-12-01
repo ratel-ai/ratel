@@ -79,7 +79,8 @@ function contentOf(textShare: number, empty: ContentKind): ContentKind {
  * The profile the counts show, or null when the window held nothing to read.
  *
  * - Model calls, or an SDK turn that sent the user's message: `conversational`,
- *   or `pipeline` when no model call carries a conversation or a user. The
+ *   or `pipeline` when a system sent the prompts and no model call carries a
+ *   conversation or a user (without captured prompts it stays a chat). The
  *   words are the share of model calls (or SDK turns) that carried the ask;
  *   none at all is `structure_only` (capture off).
  * - No model calls and an `invoke_agent` root: `agent_host`. The ask went to
@@ -98,9 +99,13 @@ export function detectProfile(counts: SetupCounts): ProjectProfile | null {
       share(otel.modelCallsWithPrompt, otel.modelCalls),
       share(sdk.userMessages, sdk.turns),
     );
+    // A pipeline needs positive evidence: its prompts were sent by a system. A missing
+    // conversation id alone is a chat that does not send one (Moonby, DeepTree).
     const pipeline =
       otel.modelCalls > 0 &&
       sdk.userMessages === 0 &&
+      otel.modelCallsWithPrompt > 0 &&
+      share(otel.modelCallsSystemStarted ?? 0, otel.modelCallsWithPrompt) >= PROFILE_TEXT_SHARE &&
       share(otel.modelCallsWithSession ?? 0, otel.modelCalls) < PROFILE_PIPELINE_MAX_SHARE &&
       share(otel.modelCallsWithUser ?? 0, otel.modelCalls) < PROFILE_PIPELINE_MAX_SHARE;
     return {

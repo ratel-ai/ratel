@@ -14,7 +14,6 @@ import {
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId as getOrganizationByProjectIdFn } from "@/lib/platform/organizations";
-import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { anthropicConfigured } from "@/lib/readings/anthropic/client";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
@@ -173,8 +172,6 @@ export interface ComputeJobDeps {
     projectId: string,
     organization: unknown,
   ) => Promise<Partial<WorkflowConfig> | null>;
-  /** Whether the run-level signals are read for the project: the `projectProfiles` flag (RTL-410). */
-  hostSignals?: (projectId: string, organizationId: string | null) => Promise<boolean>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -228,8 +225,6 @@ function defaultDeps(config: Config): ComputeJobDeps {
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
-    hostSignals: (projectId, organizationId) =>
-      projectProfilesOn(organizationId ? { projectId, organizationId } : { projectId }),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -373,12 +368,10 @@ export async function computeProjectTraceSignals(
   };
   try {
     const mining = (await deps.workflowMining?.(projectId, organization)) ?? null;
-    const hostSignals = (await deps.hostSignals?.(projectId, organization?.id ?? null)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
-      ...(hostSignals ? { hostSignals } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -613,7 +606,7 @@ async function setupFor(
 ): Promise<{ setup: StoredSetup; profile: StoredProfile | null } | null> {
   try {
     const counts = await deps.loadSetupCounts(projectId, window);
-    // What the project is (RTL-410), read from the same counts; stored whatever the flag.
+    // What the project is (RTL-410), read from the same counts.
     return {
       setup: buildSetupFacts(counts, linking, { mixedRuns }),
       profile: storedProfileOf(counts),

@@ -51,7 +51,7 @@ export interface SelfCorrectionsPageRequest {
   windowDays: WindowDays;
   filters?: SelfCorrectionFilters;
   now?: Date;
-  /** What the project is (RTL-410); absent or null with the `projectProfiles` flag off. */
+  /** What the project is (RTL-410); absent or null when unreadable. */
   profile?: Pick<ProjectProfile, "watch" | "content"> | null;
 }
 

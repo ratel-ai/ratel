@@ -638,7 +638,7 @@ test("an agent host's run reads as a Run timeline, not a conversation that never
   assert.doesNotMatch(html, /isn(?:&#x27;|')t captured/);
 });
 
-test("with the flag off (no profile) the same run keeps its Conversation tab and copy", () => {
+test("without a profile (unreadable) the same run keeps its Conversation tab and copy", () => {
   const html = renderTrace(hostTraceProps({ initialTab: "conversation" }));
   assert.match(html, /data-conversation/);
   assert.doesNotMatch(html, /data-run-timeline/);
