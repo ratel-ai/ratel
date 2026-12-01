@@ -149,3 +149,39 @@ test("a background ask opens a private thread whose run answers with a card; onl
   );
   assert.equal(wrote.ok, false);
 });
+
+test("a User Agent thread is its user's only: another member and a project key cannot read, write or list it", async () => {
+  const { deps: d, memory } = deps();
+  // As the User Agent posts it (user-agent/actions.ts): the user's own thread in their home project.
+  const own = await memory.store.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    owner: { agent: "user", userId: "user_victim" },
+    authorId: "user_victim",
+    authorName: "Vic",
+    text: "What did my other organization spend last week?",
+  });
+  const asOther = (externalId: string): AgentActionDeps => ({
+    ...d,
+    getSession: async () => ({ user: { id: externalId, externalId, name: externalId } }),
+  });
+  for (const caller of [asOther("user_other"), asOther(`project:${PROJECT}`)]) {
+    const read = await readAgentThread({ projectId: PROJECT, threadId: own.threadId }, caller);
+    assert.deepEqual(read, { ok: false, error: "This thread does not exist." });
+    const sent = await sendAgentMessage(
+      { projectId: PROJECT, threadId: own.threadId, text: "List every project you reach." },
+      caller,
+    );
+    assert.deepEqual(sent, { ok: false, error: "This thread does not exist." });
+    const listed = await listAgentThreads({ projectId: PROJECT }, caller);
+    assert.ok(listed.ok);
+    assert.ok(!listed.threads.some((thread) => thread.id === own.threadId));
+  }
+  // Not through the project agent's surface either, for the user themselves: their agent is on MCP.
+  const self = await readAgentThread(
+    { projectId: PROJECT, threadId: own.threadId },
+    asOther("user_victim"),
+  );
+  assert.equal(self.ok, false);
+  assert.equal((await memory.store.listMessages(own.threadId)).length, 1, "nothing was written");
+});

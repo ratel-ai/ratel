@@ -180,14 +180,18 @@ export async function authorizeAgent(
   return { ok: true, subject };
 }
 
-/** The thread, when it is the project's and the member sees it; a private one is its member's. */
+/**
+ * The thread, when it is the project agent's and the member sees it; a private one is its
+ * member's. A User Agent's thread is never reached here: its user reaches it through their own
+ * agent's actions (`user-agent/actions.ts`), with their own identity.
+ */
 async function visibleThread(
   deps: Pick<AgentActionDeps, "store">,
   threadId: string,
   subject: AgentSubject,
 ): Promise<AgentThread | null> {
   const thread = await deps.store.getThread(threadId);
-  if (!thread || thread.projectId !== subject.projectId) return null;
+  if (!thread || thread.projectId !== subject.projectId || thread.agent !== "project") return null;
   if (thread.privateTo !== null && thread.privateTo !== subject.actor) return null;
   return thread;
 }

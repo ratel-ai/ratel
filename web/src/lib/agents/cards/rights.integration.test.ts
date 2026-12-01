@@ -50,6 +50,7 @@ const thread: AgentThread = {
   traceId: null,
   createdBy: "user_member",
   privateTo: null,
+  reachOrganizationId: null,
   createdAt: NOW,
   lastMessageAt: NOW,
 };
