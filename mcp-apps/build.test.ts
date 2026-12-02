@@ -144,6 +144,8 @@ test("the server loads the built views and links the generic views' tools", () =
   assert.deepEqual(catalog.views.map((view) => view.view).sort(), [
     "dashboard",
     "detail",
+    "eval-compare",
+    "eval-run",
     "health",
     "list",
     "overview",
@@ -158,6 +160,13 @@ test("the server loads the built views and links the generic views' tools", () =
   assert.equal(catalog.boundTool("get_cost_by_day")?.uri, "ui://ratel/series");
   assert.equal(catalog.boundTool("get_agent_health")?.uri, "ui://ratel/health");
   assert.equal(catalog.boundTool("run_rql")?.uri, "ui://ratel/table");
+  assert.equal(catalog.boundTool("evals_get_run")?.uri, "ui://ratel/eval-run");
+  assert.equal(catalog.boundTool("evals_compare")?.uri, "ui://ratel/eval-compare");
+  assert.equal(catalog.boundTool("evals_get_history")?.uri, "ui://ratel/series");
+  for (const tool of ["evals_list", "evals_list_runs", "sandbox_list"])
+    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");
+  for (const tool of ["evals_get", "evals_get_trial", "sandbox_get_run"])
+    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/detail");
   for (const tool of ["get_dashboard", "query_monitoring"])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/dashboard");
   for (const tool of [

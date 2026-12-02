@@ -39,6 +39,18 @@ import {
   traceProperties,
   traces,
 } from "../../harness/data";
+import {
+  caseDetail,
+  datasetDetail,
+  datasets,
+  evalCases,
+  evalDetail,
+  evalRuns,
+  evals,
+  libraryScorers,
+  sandboxes,
+  sandboxVersion,
+} from "../../harness/evals-data";
 import { okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
 
 /**
@@ -72,6 +84,12 @@ const someFixes = fixes(9);
 const someSkills = skills(10);
 const someEvents = sdkEvents(14);
 const someProjects = projects(4);
+const someEvals = evals(7);
+/** The row the list shows first (A to Z), so the Panel's title and body agree. */
+const firstEval = [...someEvals].sort((a, b) => a.name.localeCompare(b.name))[0];
+const someDatasets = datasets(6);
+const someCases = evalCases(9);
+const someSandboxes = sandboxes(3);
 
 const fixtures: ViewFixtures = {
   ...scenarios(
@@ -587,6 +605,74 @@ const fixtures: ViewFixtures = {
       result: okResult({ count: 40, dashboards: dashboards(25) }, cut),
     },
     { tool: "list_dashboards", input, result: okResult({ count: 0, dashboards: [] }) },
+  ),
+  ...scenarios(
+    "evals_list",
+    {
+      tool: "evals_list",
+      input,
+      result: okResult({ evals: someEvals }),
+      calls: { evals_get: okResult(evalDetail(firstEval)) },
+    },
+    { tool: "evals_list", input, result: okResult({ evals: evals(30, 5) }) },
+    { tool: "evals_list", input, result: okResult({ evals: [] }) },
+  ),
+  ...scenarios(
+    "evals_list_datasets",
+    {
+      tool: "evals_list_datasets",
+      input,
+      result: okResult({ datasets: someDatasets }),
+      calls: { evals_get_dataset: okResult(datasetDetail(someDatasets[0])) },
+    },
+    { tool: "evals_list_datasets", input, result: okResult({ datasets: datasets(24, 7) }) },
+    { tool: "evals_list_datasets", input, result: okResult({ datasets: [] }) },
+  ),
+  ...scenarios(
+    "evals_list_runs",
+    {
+      tool: "evals_list_runs",
+      input,
+      result: okResult({ runs: evalRuns(8), baselineRunId: evalRuns(8)[3]?.runId ?? null }),
+    },
+    {
+      tool: "evals_list_runs",
+      input,
+      result: okResult({ runs: evalRuns(50, 9), baselineRunId: evalRuns(50, 9)[3]?.runId }),
+    },
+    { tool: "evals_list_runs", input, result: okResult({ runs: [], baselineRunId: null }) },
+  ),
+  ...scenarios(
+    "evals_list_cases",
+    {
+      tool: "evals_list_cases",
+      input,
+      result: okResult({ cases: someCases }),
+      calls: { evals_get_case: okResult(caseDetail(someCases[0])) },
+    },
+    { tool: "evals_list_cases", input, result: okResult({ cases: evalCases(100, 3) }, cut) },
+    { tool: "evals_list_cases", input, result: okResult({ cases: [] }) },
+  ),
+  ...scenarios(
+    "evals_list_scorers",
+    { tool: "evals_list_scorers", input, result: okResult({ scorers: libraryScorers(9) }) },
+    { tool: "evals_list_scorers", input, result: okResult({ scorers: libraryScorers(30, 4) }) },
+    { tool: "evals_list_scorers", input, result: okResult({ scorers: [] }) },
+  ),
+  ...scenarios(
+    "sandbox_list",
+    {
+      tool: "sandbox_list",
+      input,
+      result: okResult({ sandboxes: someSandboxes }),
+      calls: {
+        sandbox_get_version: okResult(
+          sandboxVersion(someSandboxes[0].name, someSandboxes[0].newestReadyVersionId ?? ""),
+        ),
+      },
+    },
+    { tool: "sandbox_list", input, result: okResult({ sandboxes: sandboxes(22, 8) }, cut) },
+    { tool: "sandbox_list", input, result: okResult({ sandboxes: [] }) },
   ),
 };
 

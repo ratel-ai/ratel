@@ -42,11 +42,34 @@ export const seriesBindings: SeriesBinding[] = [
       },
     },
   },
+  {
+    // The score chart of one eval (components/console/evals/ScoreChart.tsx): a bar per run, the
+    // oldest first, the pinned baseline marked. The tool lists the newest run first.
+    tool: "evals_get_history",
+    config: {
+      rows: "runs",
+      x: "at",
+      order: "newest-first",
+      per: "run",
+      measure: { key: "score", label: "Score", format: "percent" },
+      mark: { key: "isBaseline", label: "Pinned baseline" },
+      stats: [
+        { label: "Newest score", key: "score", aggregate: "last", format: "percent" },
+        { label: "Baseline score", key: "score", aggregate: "marked", format: "percent" },
+        { label: "Best score", key: "score", aggregate: "max", format: "percent" },
+      ],
+      empty: {
+        title: "No run yet",
+        description: "Ask the agent to run this eval with evals_start_run.",
+      },
+    },
+  },
 ];
 
 const view: ViewBindings<SeriesBinding> = {
   title: "Series",
-  description: "A Ratel measure over time: key numbers and one chart, with the table a click away.",
+  description:
+    "A Ratel measure over time, or an eval's score over its runs: key numbers and one chart, with the table a click away.",
   bindings: seriesBindings,
 };
 
