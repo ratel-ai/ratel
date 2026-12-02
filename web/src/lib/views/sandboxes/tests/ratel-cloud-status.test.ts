@@ -104,6 +104,28 @@ test("a refused key and a Cloud that does not answer are told apart", async () =
   assert.equal(down.state, "unreachable");
 });
 
+test("while Cloud does not answer, the page reads GET /account once in 15 seconds, with a 5 second deadline", async () => {
+  server.intercept = () => ({ status: 503 });
+  const timeouts: Array<number | undefined> = [];
+  const client = createRatelCloudClient({
+    apiKey: server.apiKey,
+    baseUrl: server.url,
+    fetch: server.fetch,
+    retryMs: 1,
+  });
+  const watched = {
+    ...client,
+    call: ((name, request) => {
+      timeouts.push(request?.timeoutMs);
+      return client.call(name, request);
+    }) as typeof client.call,
+  };
+  const status = { ...deps({ RATEL_CLOUD_API_KEY: server.apiKey }), client: () => watched };
+  assert.equal((await ratelCloudStatus(status)).state, "unreachable");
+  assert.equal((await ratelCloudStatus(status)).state, "unreachable");
+  assert.deepEqual(timeouts, [5_000]);
+});
+
 test("the Cloud composition has no section, calls nothing, and names no provider", async () => {
   const status = await ratelCloudStatus(
     deps({ RATEL_COMPOSITION: "cloud", RATEL_CLOUD_API_KEY: server.apiKey, BOAT_API_KEY: "x" }),

@@ -14,9 +14,16 @@ import {
  * install"): the gzip tar of GitHub, with no file that can hold a secret by the rules of the
  * detection (`code-agents/domain/paths.ts`: its name, or a private key in its text). When the
  * result is larger than the upload cap, only the folder of the agent, its entry point and the
- * manifests at the root go. Each such choice is a line of `notes`, for the build log.
+ * manifests at the root go. An agent at the root has no folder that is smaller than the
+ * repository: then nothing goes, and `tooLarge` says why. Each such choice is a line of `notes`,
+ * for the build log.
  */
-export type PackedRepository = { tarball: Uint8Array; notes: string[] };
+export type PackedRepository = {
+  tarball: Uint8Array;
+  notes: string[];
+  /** Set when the repository cannot go to Ratel Cloud: why, for a person. */
+  tooLarge?: string;
+};
 
 /** One file of a tar, with the path that its headers give. */
 export type TarFile = { path: string; type: string; body: Buffer };
@@ -50,9 +57,14 @@ export async function packRepository(
   }
   const whole = await writeTar(safe);
   if (whole.byteLength <= maxBytes) return { tarball: whole, notes };
+  if (agent.folder === "") {
+    const tooLarge = `The agent is at the root of the repository, and the repository is larger than the upload limit of ${mib(maxBytes)}: Ratel Cloud cannot build the agent from a part of it, so nothing was sent to Ratel Cloud. Move the agent into a folder, or use Your image.`;
+    notes.push(tooLarge);
+    return { tarball: new Uint8Array(), notes, tooLarge };
+  }
   const used = safe.filter((entry) => usedByDetection(repositoryPath(entry.path), agent));
   notes.push(
-    `The repository is larger than the upload limit of ${mib(maxBytes)}: only the folder of the agent (${agent.folder || "the root"}), its entry point and the manifests at the root were sent to Ratel Cloud.`,
+    `The repository is larger than the upload limit of ${mib(maxBytes)}: only the folder of the agent (${agent.folder}), its entry point and the manifests at the root were sent to Ratel Cloud.`,
   );
   return { tarball: await writeTar(used), notes };
 }
@@ -129,7 +141,7 @@ function isSecretEntry(entry: Entry): boolean {
 /** The folder of the agent, its entry point, and the manifests and folders at the root. */
 function usedByDetection(path: string, agent: Pick<SandboxBuildAgent, "folder" | "entryPoint">) {
   if (path === "" || path === agent.entryPoint) return true;
-  if (agent.folder !== "" && isInside(path, agent.folder)) return true;
+  if (isInside(path, agent.folder)) return true;
   return !path.includes("/") && basename(path) in MANIFESTS;
 }
 

@@ -106,6 +106,23 @@ test("an account that cannot be read gives no service", async () => {
   }
 });
 
+test("while Cloud does not answer, GET /account is read once in 15 seconds", async () => {
+  consent = { on: true, turnedOnBy: "ada@example.com", turnedOnAt: new Date() };
+  cloud.intercept = (request) => (request.endpoint === "getAccount" ? { status: 503 } : undefined);
+  try {
+    const shared = deps();
+    for (let i = 0; i < 3; i++) {
+      const services = await ratelCloudServices(PROJECT, shared);
+      assert.equal(services.simulator, null);
+      assert.match(services.message, /did not answer/);
+    }
+    // One read of three tries (a 503 goes again), not one read for each call.
+    assert.equal(cloud.requests.filter((request) => request.endpoint === "getAccount").length, 3);
+  } finally {
+    cloud.intercept = () => undefined;
+  }
+});
+
 test("the Cloud composition and an edition builder never use Ratel Cloud's services", async () => {
   consent = { on: true, turnedOnBy: "ada@example.com", turnedOnAt: new Date() };
   for (const over of [{ composition: "cloud" as const }, { editionBuilder: true }]) {

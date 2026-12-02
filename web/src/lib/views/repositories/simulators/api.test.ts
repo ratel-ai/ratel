@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import { createRemoteSimulatorModel } from "@/lib/adapters/oss/remote-simulator-model";
 import { RatelCloudError, RatelCloudUnavailable } from "@/lib/contracts/cloud-remote";
 import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
 import { hashApiKey } from "@/lib/platform/api-keys";
+import { createRatelCloudClient } from "@/lib/platform/ratel-cloud/client";
+import {
+  type FakeRatelCloudServer,
+  startFakeRatelCloudServer,
+} from "@/lib/views/sandboxes/tests/fake-ratel-cloud-server";
+import { ratelCloudServices, simulatorModelOf } from "../ratel-cloud/services";
 import { handleSimulate, MAX_BODY_BYTES, type SimulateApiDeps } from "./api";
 import { fakeSimulateDeps, inMemorySimulatorStore } from "./fakes";
 
@@ -191,4 +197,123 @@ test("the simulator model of the run's project answers in place of the deploymen
     modelOf: async () => null,
   });
   assert.equal(none.status, 501);
+});
+
+let cloud: FakeRatelCloudServer;
+before(async () => {
+  cloud = await startFakeRatelCloudServer();
+});
+after(() => cloud.close());
+
+/**
+ * The model of the run's project as the real wiring picks it: Ratel Cloud's services for the
+ * project (`ratelCloudServices`), over the fake Ratel Cloud. Each call gets a new client, so no
+ * account read is kept from another test.
+ */
+function viaRatelCloud(over: { consent?: boolean; key?: boolean } = {}) {
+  return {
+    modelOf: async (projectId: string) =>
+      simulatorModelOf(
+        await ratelCloudServices(projectId, {
+          composition: "oss",
+          editionBuilder: false,
+          client:
+            over.key === false
+              ? null
+              : createRatelCloudClient({
+                  apiKey: cloud.apiKey,
+                  baseUrl: cloud.url,
+                  fetch: cloud.fetch,
+                  retryMs: 1,
+                }),
+          consent: {
+            get: async () => ({
+              on: over.consent ?? true,
+              turnedOnBy: "ada@example.com",
+              turnedOnAt: new Date(),
+            }),
+            set: async () => {
+              throw new Error("not in this test");
+            },
+          },
+          packRepository: async (tarball) => ({ tarball, notes: [] }),
+          wanted: async () => true,
+          accountTtlMs: 0,
+        }),
+      ),
+  };
+}
+
+async function simulateWithCloud(
+  services: FakeRatelCloudServer["services"],
+  intercept: FakeRatelCloudServer["intercept"],
+  over: { consent?: boolean; key?: boolean } = {},
+  args: unknown = { orderId: "Z9" },
+) {
+  cloud.services = services;
+  cloud.intercept = intercept;
+  try {
+    const res = await post({ tool: "lookup_order", args }, TOKEN, RUN, viaRatelCloud(over));
+    return { status: res.status, body: await res.json() };
+  } finally {
+    cloud.intercept = () => undefined;
+  }
+}
+
+const ALL_ON = { vms: true, builds: true, simulate: true };
+const SIMULATE_OFF = { vms: true, builds: true, simulate: false };
+const refusedKey: FakeRatelCloudServer["intercept"] = (request) =>
+  request.endpoint === "getAccount"
+    ? { status: 401, body: { error: { code: "unauthorized", message: "no" } } }
+    : undefined;
+const cloudDown: FakeRatelCloudServer["intercept"] = (request) =>
+  request.endpoint === "getAccount" ? { status: 503 } : undefined;
+
+test("with Ratel Cloud on for the project, a Cloud that simulates answers 200 with source model", async () => {
+  const { status, body } = await simulateWithCloud(ALL_ON, () => undefined);
+  assert.equal(status, 200);
+  assert.equal(body.source, "model");
+});
+
+test("with Ratel Cloud on for the project and simulate off in Cloud, a call answers 403 ratel_cloud_off", async () => {
+  const { status, body } = await simulateWithCloud(SIMULATE_OFF, () => undefined);
+  assert.equal(status, 403);
+  assert.deepEqual(body, {
+    error: "ratel_cloud_off",
+    message: "Ratel Cloud does not simulate tool calls for this organization now.",
+  });
+});
+
+test("with Ratel Cloud on for the project and a key that Cloud refuses, a call answers 403 ratel_cloud_off", async () => {
+  const { status, body } = await simulateWithCloud(ALL_ON, refusedKey);
+  assert.equal(status, 403);
+  assert.equal(body.error, "ratel_cloud_off");
+  assert.match(body.message, /Ratel Cloud refused RATEL_CLOUD_API_KEY \(unauthorized\)/);
+});
+
+test("with Ratel Cloud on for the project and a Cloud that does not answer, a call answers 503 ratel_cloud_unavailable", async () => {
+  const { status, body } = await simulateWithCloud(ALL_ON, cloudDown);
+  assert.equal(status, 503);
+  assert.equal(body.error, "ratel_cloud_unavailable");
+  assert.match(body.message, /Ratel Cloud did not answer/);
+});
+
+test("an exact recorded call still answers 200 when Ratel Cloud does not simulate, refuses or is down", async () => {
+  for (const [services, intercept] of [
+    [SIMULATE_OFF, () => undefined],
+    [ALL_ON, refusedKey],
+    [ALL_ON, cloudDown],
+  ] as const) {
+    const { status, body } = await simulateWithCloud(services, intercept, {}, { orderId: "A1" });
+    assert.equal(status, 200);
+    assert.equal(body.source, "recorded");
+  }
+});
+
+test("with no key or with the project setting off, a call still answers 501 no_simulator_model", async () => {
+  for (const over of [{ key: false }, { consent: false }]) {
+    const { status, body } = await simulateWithCloud(ALL_ON, () => undefined, over);
+    assert.equal(status, 501, JSON.stringify(over));
+    assert.equal(body.error, "no_simulator_model");
+  }
 });

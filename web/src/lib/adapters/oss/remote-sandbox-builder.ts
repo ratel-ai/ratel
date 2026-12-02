@@ -33,7 +33,7 @@ export type RemoteSandboxBuilderDeps = {
     tarball: Uint8Array,
     agent: Pick<SandboxBuildAgent, "folder" | "entryPoint">,
     maxBytes: number,
-  ): Promise<{ tarball: Uint8Array; notes: string[] }>;
+  ): Promise<{ tarball: Uint8Array; notes: string[]; tooLarge?: string }>;
   /** False once the core canceled or ended the build. Default: always true. */
   wanted?(buildId: string): Promise<boolean>;
   /** The wait between two polls. Default 5 seconds. */
@@ -112,6 +112,9 @@ export function createRemoteSandboxBuilder(deps: RemoteSandboxBuilderDeps): Sand
           L.repositoryBytes,
         );
         log.push(...packed.notes);
+        if (packed.tooLarge) {
+          return failed(log, `${RATEL_CLOUD_BUILD_ERROR_TEXT.too_large} ${packed.tooLarge}`);
+        }
         if (packed.tarball.byteLength > L.repositoryBytes) {
           return failed(log, RATEL_CLOUD_BUILD_ERROR_TEXT.too_large);
         }

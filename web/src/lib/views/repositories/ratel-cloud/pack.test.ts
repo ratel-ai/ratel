@@ -99,6 +99,40 @@ test("over the upload cap, only the folder of the agent and the files of the det
   assert.match(packed.notes.join("\n"), /only the folder of the agent \(agents\/support\)/);
 });
 
+test("over the upload cap, an agent at the root of the repository is too large: nothing goes, and the log says why", async () => {
+  const noise = randomBytes(64 * 1024).toString("base64");
+  const large = tarGz([
+    { name: "r-1/", type: "5" },
+    { name: "r-1/pyproject.toml", body: "[project]\nname = 'acme'\n" },
+    { name: "r-1/main.py", body: "from src.tools import lookup\n" },
+    { name: "r-1/src/tools.py", body: "def lookup(): pass\n" },
+    { name: "r-1/data/big.txt", body: noise },
+  ]);
+  const packed = await packRepository(
+    large,
+    { folder: "", entryPoint: "main.py" },
+    large.length - 1,
+  );
+  assert.equal(packed.tarball.byteLength, 0);
+  assert.match(packed.tooLarge ?? "", /agent is at the root of the repository/);
+  assert.match(packed.tooLarge ?? "", /nothing was sent to Ratel Cloud/);
+  assert.match(packed.notes.join("\n"), /agent is at the root of the repository/);
+  assert.doesNotMatch(packed.notes.join("\n"), /only the folder of the agent/);
+});
+
+test("under the upload cap, an agent at the root sends the whole repository", async () => {
+  const small = tarGz([
+    { name: "r-1/main.py", body: "from src.tools import lookup\n" },
+    { name: "r-1/src/tools.py", body: "def lookup(): pass\n" },
+  ]);
+  const packed = await packRepository(small, { folder: "", entryPoint: "main.py" }, 1024 * 1024);
+  assert.equal(packed.tooLarge, undefined);
+  assert.deepEqual(
+    tarFiles(packed.tarball).map((file) => file.path),
+    ["r-1/main.py", "r-1/src/tools.py"],
+  );
+});
+
 test("a pax header for a long path goes with its file, and a secret behind it is dropped with it", async () => {
   const long = `r-1/agents/support/${"deep/".repeat(30)}.env`;
   const pax = paxRecord(`path=${long}`);

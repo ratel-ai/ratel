@@ -6,6 +6,7 @@ import { usageLimits } from "@/lib/platform/usage-limits";
 import { runOfToken } from "@/lib/views/sandboxes/run-token";
 import { createDrizzleDailySpend } from "../budget/daily-spend";
 import { repositoriesEnabledForProject, repositoriesOffForAll } from "../gate";
+import { simulatorModelOf } from "../ratel-cloud/services";
 import { ratelCloudServicesFor } from "../ratel-cloud/wiring";
 import { createDrizzleSimulatorStore, recordingStore } from "./adapters/drizzle-store";
 import type { SimulateApiDeps } from "./api";
@@ -21,7 +22,7 @@ export function simulateApiDeps(): SimulateApiDeps {
     runOfToken: runOfToken(db),
     organizationOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
     modelOf: async (projectId) =>
-      composition.simulatorModel ?? (await ratelCloudServicesFor(projectId)).simulator,
+      composition.simulatorModel ?? simulatorModelOf(await ratelCloudServicesFor(projectId)),
     simulate: {
       store: createDrizzleSimulatorStore(db),
       model: composition.simulatorModel ?? null,

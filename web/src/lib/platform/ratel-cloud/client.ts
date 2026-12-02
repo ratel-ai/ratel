@@ -318,8 +318,17 @@ function retryAfterOf(response: Response): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+/** The JSON of a body, or undefined. A body that breaks while it is read goes again. */
 async function jsonOf(response: Response): Promise<unknown> {
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    throw new RatelCloudUnavailable("The answer of Ratel Cloud broke while it was read.", {
+      cause: error,
+      transient: true,
+    });
+  }
   if (!text) return undefined;
   try {
     return JSON.parse(text);

@@ -42,7 +42,7 @@ export type SetRatelCloudSimulatedResult =
  * What goes to Ratel Cloud while the setting is on, as `pack.ts` packs the repository: the console
  * shows it next to the switch.
  */
-export const RATEL_CLOUD_SIMULATED_DISCLOSURE = `Ratel Cloud gets the whole repository at the commit, with no files that can hold a secret, up to ${CLOUD_REMOTE_LIMITS.repositoryBytes / (1024 * 1024)} MiB. A larger repository goes as the folder of the agent, its entry point and the manifests at the root only. Redacted examples of traces and the tool calls also go to Ratel Cloud. Ratel Cloud builds the simulated sandbox from them and answers the simulated tool calls.`;
+export const RATEL_CLOUD_SIMULATED_DISCLOSURE = `Ratel Cloud gets the whole repository at the commit, with no files that can hold a secret, up to ${CLOUD_REMOTE_LIMITS.repositoryBytes / (1024 * 1024)} MiB. A larger repository goes as the folder of the agent, its entry point and the manifests at the root only. When the agent is at the root of a larger repository, nothing goes and the build fails. Redacted examples of traces and the tool calls also go to Ratel Cloud. Ratel Cloud builds the simulated sandbox from them and answers the simulated tool calls.`;
 
 export const RATEL_CLOUD_SIMULATED_TITLE = "Use Ratel Cloud for simulated sandboxes";
 

@@ -255,6 +255,47 @@ test("a call that does not answer ends at its deadline", async () => {
   assert.equal(sent.length, 2);
 });
 
+test("a 5xx goes again, and the next answer is the answer of the call", async () => {
+  answers.push(json(502, { message: "bad gateway" }));
+  answers.push(json(503, { message: "down" }));
+  answers.push(json(200, vector("getAccount.response.on.json")));
+  const account = await client().call("getAccount");
+  assert.equal(account.organization.name, "Acme");
+  assert.equal(sent.length, 3);
+});
+
+/** A 200 whose body stream breaks after the headers came. */
+const brokenBody = () =>
+  new Response(
+    new ReadableStream({
+      pull(controller) {
+        controller.error(new TypeError("terminated"));
+      },
+    }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+
+test("a body that breaks while it is read goes again, and the next answer is the answer of the call", async () => {
+  answers.push(brokenBody);
+  answers.push(json(200, vector("getAccount.response.on.json")));
+  const account = await client().call("getAccount");
+  assert.equal(account.organization.name, "Acme");
+  assert.equal(sent.length, 2);
+});
+
+test("a body that breaks on each try is a transient RatelCloudUnavailable after the last try", async () => {
+  answers.push(brokenBody, brokenBody, brokenBody);
+  const failure = await client()
+    .call("getAccount")
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+  assert.ok(failure instanceof RatelCloudUnavailable, String(failure));
+  assert.equal(failure.transient, true);
+  assert.equal(sent.length, 3);
+});
+
 test("a repeat after a lost try that Cloud refuses as invalid (the first still runs) is not a second run", async () => {
   answers.push(
     ({ init }) =>

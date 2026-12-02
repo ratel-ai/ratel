@@ -179,6 +179,27 @@ test("a build that died locally (the push failed) is deleted on Cloud", async ()
   assert.equal([...cloud.builds.values()].at(-1)?.purged, true);
 });
 
+test("an agent at the root of a repository over the upload cap fails too_large, and no request leaves the install", async () => {
+  const tools = fakeBuildTools();
+  tools.readRepository = async () =>
+    tarGz([
+      { name: "r-1/main.py", body: "from src.tools import lookup\n" },
+      { name: "r-1/src/tools.py", body: "def lookup(): pass\n" },
+    ]);
+  const request = {
+    ...BUILD_REQUEST,
+    agent: { ...BUILD_REQUEST.agent, folder: "", entryPoint: "main.py" },
+  };
+  const result = await builder({
+    packRepository: (tarball, agent) => packRepository(tarball, agent, 1),
+  }).build(request, tools);
+  assert.equal(result.status, "failed");
+  assert.match(result.reason ?? "", /larger than Ratel Cloud takes/);
+  assert.match(result.reason ?? "", /agent is at the root of the repository/);
+  assert.match(result.log, /nothing was sent to Ratel Cloud/);
+  assert.deepEqual(cloud.requests, []);
+});
+
 test("without the in-process push of the core, no request leaves the install", async () => {
   const tools = fakeBuildTools();
   tools.pushVersion = undefined;

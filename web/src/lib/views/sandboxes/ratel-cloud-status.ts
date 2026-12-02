@@ -1,6 +1,7 @@
 import { type Config, getConfig } from "@/config";
 import type { Quota } from "@/lib/contracts/cloud-remote";
 import { getLogger } from "@/lib/platform/logger";
+import { readRatelCloudAccount } from "@/lib/platform/ratel-cloud/account";
 import {
   type RatelCloudClient,
   RatelCloudError,
@@ -108,8 +109,10 @@ export async function ratelCloudStatus(
       quotas: [],
     };
   }
-  try {
-    const account = await client.call("getAccount");
+  // Each load reads the account again; a failure is kept 15 seconds.
+  const read = await readRatelCloudAccount(client, { ttlMs: 0 });
+  if (read.ok) {
+    const { account } = read;
     return {
       ...base,
       state: "connected",
@@ -118,23 +121,23 @@ export async function ratelCloudStatus(
       services: servicesOf(account.services),
       quotas: account.quotas,
     };
-  } catch (error) {
-    logger.warn(
-      { error_type: error instanceof Error ? error.name : typeof error },
-      "ratel cloud account not read",
-    );
-    const refused = error instanceof RatelCloudError;
-    return {
-      ...base,
-      state: refused ? "refused" : "unreachable",
-      message: refused
-        ? `Ratel Cloud refused RATEL_CLOUD_API_KEY (${error.code}). Check the key and its organization in Ratel Cloud.`
-        : "Ratel Cloud did not answer. Check RATEL_CLOUD_URL and the network, then load the page again.",
-      organization: null,
-      services: servicesOf(null),
-      quotas: [],
-    };
   }
+  const { error } = read;
+  logger.warn(
+    { error_type: error instanceof Error ? error.name : typeof error },
+    "ratel cloud account not read",
+  );
+  const refused = error instanceof RatelCloudError;
+  return {
+    ...base,
+    state: refused ? "refused" : "unreachable",
+    message: refused
+      ? `Ratel Cloud refused RATEL_CLOUD_API_KEY (${error.code}). Check the key and its organization in Ratel Cloud.`
+      : "Ratel Cloud did not answer. Check RATEL_CLOUD_URL and the network, then load the page again after 15 seconds.",
+    organization: null,
+    services: servicesOf(null),
+    quotas: [],
+  };
 }
 
 function servicesOf(on: Record<RatelCloudService["key"], boolean> | null): RatelCloudService[] {

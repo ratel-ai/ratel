@@ -46,7 +46,8 @@ export type SimulateRefusal = {
    * simulator model (the open-source edition); `model_failed`: the model gave no answer.
    * Ratel Cloud refused the call for its organization: `ratel_cloud_budget` (its daily simulator
    * budget is used), `ratel_cloud_quota` (a quota is reached), `ratel_cloud_off` (it does not
-   * simulate for the organization).
+   * simulate for the organization, or it refused the key). `ratel_cloud_unavailable`: the project
+   * uses Ratel Cloud and Ratel Cloud did not answer.
    */
   code:
     | "simulator_budget"
@@ -54,8 +55,21 @@ export type SimulateRefusal = {
     | "model_failed"
     | "ratel_cloud_budget"
     | "ratel_cloud_quota"
-    | "ratel_cloud_off";
+    | "ratel_cloud_off"
+    | "ratel_cloud_unavailable";
   message: string;
+};
+
+/**
+ * Why a project that uses Ratel Cloud has no simulator model now: Ratel Cloud does not simulate
+ * for the key or refused the key (`off`), or it did not answer (`unavailable`). `message` is for a
+ * person and names Ratel Cloud.
+ */
+export type NoSimulatorModel = { reason: "off" | "unavailable"; message: string };
+
+const NO_MODEL_CODE: Readonly<Record<NoSimulatorModel["reason"], SimulateRefusal["code"]>> = {
+  off: "ratel_cloud_off",
+  unavailable: "ratel_cloud_unavailable",
 };
 
 /** The refusal and the text a person reads for each refusal of the model's service. */
@@ -81,6 +95,8 @@ export type SimulateDeps = {
   store: SimulatorStore;
   /** The edition's simulator model; null in the open-source edition. */
   model: SimulatorModelPort | null;
+  /** Why `model` is null for a project that uses Ratel Cloud. Absent: `no_simulator_model`. */
+  noModel?: NoSimulatorModel | null;
   limits: Pick<UsageLimitsPort, "dailyBudgetUsd">;
   spend: DailySpend;
   redactor: RecordingRedactor;
@@ -111,6 +127,9 @@ export async function simulateToolCall(
     }
   }
   if (!deps.model) {
+    if (deps.noModel) {
+      return { ok: false, code: NO_MODEL_CODE[deps.noModel.reason], message: deps.noModel.message };
+    }
     return {
       ok: false,
       code: "no_simulator_model",

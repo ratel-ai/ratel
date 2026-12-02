@@ -2,7 +2,12 @@ import { z } from "zod";
 import type { SimulatorModelPort } from "@/lib/contracts/simulator-model";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { hashApiKey } from "@/lib/platform/api-keys";
-import { type SimulateDeps, type SimulateRefusal, simulateToolCall } from "./simulate";
+import {
+  type NoSimulatorModel,
+  type SimulateDeps,
+  type SimulateRefusal,
+  simulateToolCall,
+} from "./simulate";
 
 /** The most bytes one request body may have. */
 export const MAX_BODY_BYTES = 256 * 1024;
@@ -14,6 +19,7 @@ const REFUSAL_STATUS: Readonly<Record<SimulateRefusal["code"], number>> = {
   ratel_cloud_budget: 429,
   ratel_cloud_quota: 429,
   ratel_cloud_off: 403,
+  ratel_cloud_unavailable: 503,
 };
 
 const bodySchema = z.object({
@@ -32,9 +38,11 @@ export type SimulateApiDeps = {
   organizationOf(projectId: string): Promise<string | null>;
   /**
    * The simulator model of the run's project, in place of `simulate.model`: the edition's, or
-   * Ratel Cloud's for a project of an open-source install that turned it on. Absent: `simulate.model`.
+   * Ratel Cloud's for a project of an open-source install that turned it on. A
+   * {@link NoSimulatorModel} when that project uses Ratel Cloud and Ratel Cloud gives no model now.
+   * Absent: `simulate.model`.
    */
-  modelOf?(projectId: string): Promise<SimulatorModelPort | null>;
+  modelOf?(projectId: string): Promise<SimulatorModelPort | NoSimulatorModel | null>;
   simulate: SimulateDeps;
 };
 
@@ -47,7 +55,9 @@ export type SimulateApiDeps = {
  * is used; 501 `no_simulator_model` when no recorded call matches and the edition supplies no
  * simulator model (the open-source edition); 502 `model_failed` when the model gave no answer.
  * When Ratel Cloud refused the call for its organization: 429 `ratel_cloud_budget` or
- * `ratel_cloud_quota`, 403 `ratel_cloud_off`. The body is `{tool, args, schema?,
+ * `ratel_cloud_quota`, 403 `ratel_cloud_off`. For a project that uses Ratel Cloud: 403
+ * `ratel_cloud_off` when Ratel Cloud does not simulate for the key or refused the key, 503
+ * `ratel_cloud_unavailable` when it did not answer. The body is `{tool, args, schema?,
  * description?}`; the answer is `{result, source, simulator}`.
  */
 export async function handleSimulate(
@@ -75,7 +85,7 @@ export async function handleSimulate(
   }
   const subject: UsageSubject = { organizationId, projectId: run.projectId };
   const simulate = deps.modelOf
-    ? { ...deps.simulate, model: await deps.modelOf(run.projectId) }
+    ? withModel(deps.simulate, await deps.modelOf(run.projectId))
     : deps.simulate;
   const answer = await simulateToolCall(
     subject,
@@ -86,6 +96,15 @@ export async function handleSimulate(
     return json(200, { result: answer.result, source: answer.source, simulator: answer.simulator });
   }
   return error(REFUSAL_STATUS[answer.code], answer.code, answer.message);
+}
+
+/** The deps of the call with the model of the run's project, or why that project has none. */
+function withModel(
+  simulate: SimulateDeps,
+  model: SimulatorModelPort | NoSimulatorModel | null,
+): SimulateDeps {
+  if (model && "reason" in model) return { ...simulate, model: null, noModel: model };
+  return { ...simulate, model };
 }
 
 function bearer(req: Request): string | null {

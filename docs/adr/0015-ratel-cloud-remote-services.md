@@ -10,8 +10,6 @@ A self-hosted install needs VMs for its sandboxes. Today it needs its own Boat a
 (`BOAT_API_KEY`) or a local Docker host. The simulated sandbox builder and the tool simulator
 are Cloud-only: their instructions, their prompt and their model key live in the private
 checkout ([ADR-0003](0003-two-editions-one-application.md)).
-[ADR-0014](0014-editions-ports-and-client-versions.md) states how the two editions depend on each
-other through ports, and how the server records the client version.
 
 ## Decision
 
@@ -75,7 +73,8 @@ the console sends no request for the project.
 - Builder: the repository at one commit, up to 20 redacted trace cases with their tool calls, and
   the facts of the agent (prompts, tool definitions). No file that the secret rules of the agent
   detection match goes. A repository larger than the upload limit goes as the folder of the agent,
-  its entry point and the manifests at the root, and the build log says so.
+  its entry point and the manifests at the root, and the build log says so. When the agent is at
+  the root of such a repository, nothing goes and the build fails as `too_large`.
 - Simulator: the tool definition, the redacted arguments of one call and up to 8 redacted examples.
 
 Nothing else leaves: no traces, no other projects, no user data. With no key, the console sends no
