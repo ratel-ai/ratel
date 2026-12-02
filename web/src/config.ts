@@ -231,6 +231,8 @@ const CONFIG_SCHEMA = schema({
   logging: {
     /** Unset: `debug` in development, else `info`. */
     level: optional("LOG_LEVEL", trimmed),
+    /** The `[perf]` line of each timing span (`lib/contracts/timing-spans.ts`). Unset: on in development only. */
+    perfSpans: optional("RATEL_PERF_LOG", flagValue),
   },
   otel: {
     sdkDisabled: setting(

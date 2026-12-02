@@ -4,6 +4,7 @@ import { TaskNamesProvider } from "@/components/console/dashboards/TaskNamesProv
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { timed } from "@/lib/contracts/timing-spans";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
@@ -44,7 +45,9 @@ export default async function ScopedDashboardPage({
       </DatabaseUnavailable>
     );
   const id = parseProjectUuid(dashboardId);
-  const dashboard = id ? await getDashboard(scope.project.id, id) : null;
+  const dashboard = id
+    ? await timed("dashboard.read", () => getDashboard(scope.project.id, id))
+    : null;
   if (!dashboard) notFound();
 
   const now = new Date();
@@ -61,8 +64,16 @@ export default async function ScopedDashboardPage({
     filters,
   );
   const [results, { facets, scorers, properties, usage, taskNames }, readOnly] = await Promise.all([
-    loadWidgets(scope.project.id, problem ? [] : dashboard.widgets, { ...range, filter: filters }),
-    loadWidgetForm(scope.project.id, range),
+    timed(
+      "dashboard.widgets",
+      () =>
+        loadWidgets(scope.project.id, problem ? [] : dashboard.widgets, {
+          ...range,
+          filter: filters,
+        }),
+      { attributes: { "dashboard.widgets": dashboard.widgets.length } },
+    ),
+    timed("dashboard.form", () => loadWidgetForm(scope.project.id, range)),
     isRestrictedBySupportSession(),
   ]);
   // A dashboard an ask built names the widgets the ask left out.

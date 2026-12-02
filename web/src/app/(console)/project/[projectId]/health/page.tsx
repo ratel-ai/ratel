@@ -8,6 +8,7 @@ import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { EditionUi } from "@/lib/contracts/composition";
+import { timed } from "@/lib/contracts/timing-spans";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import {
   billingSelfServe,
@@ -78,7 +79,9 @@ export default async function AgentHealthPage({
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
-  const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))
+  const lowConfidenceFloor = (await timed("health.flag", () =>
+    toolRunInsightsEnabled(project.id, organization),
+  ))
     ? LOW_CONFIDENCE_FLOOR
     : undefined;
   const [loaded, imports, share, inSupportSession, tasks, fixes] = await Promise.all([
@@ -88,12 +91,14 @@ export default async function AgentHealthPage({
       fallback: fallbackModel,
       // Example turns are not read with the page: an issue reads its own when opened.
       load: () =>
-        loadHealthPageModel(
-          { projectId: project.id, windowDays, lowConfidenceFloor },
-          process.env.NODE_ENV,
-          {
-            getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
-          },
+        timed("health.model", () =>
+          loadHealthPageModel(
+            { projectId: project.id, windowDays, lowConfidenceFloor },
+            process.env.NODE_ENV,
+            {
+              getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
+            },
+          ),
         ),
     }),
     loadImportState(project.id, importsSlot),
@@ -103,13 +108,17 @@ export default async function AgentHealthPage({
       operation: "agent_health_tasks",
       distinctId,
       fallback: null,
-      load: async () => buildTaskList(await loadTasksInputs(project.id)),
+      load: () =>
+        timed("health.tasks", async () => buildTaskList(await loadTasksInputs(project.id))),
     }),
     loadOrFallback<Pick<FixesModel, "open" | "applied"> | null>({
       operation: "agent_health_fixes",
       distinctId,
       fallback: null,
-      load: () => loadFixes({ projectId: project.id, organization, topics: false }),
+      load: () =>
+        timed("health.fixes", () =>
+          loadFixes({ projectId: project.id, organization, topics: false }),
+        ),
     }),
   ]);
   // The example allowance, kept for when an issue is opened (the model carries none).
@@ -117,18 +126,20 @@ export default async function AgentHealthPage({
     ...applyPlanLimits(loaded, limits),
     evidenceTurnsPerSignal: turnsPerIssue(limits.agentHealthEvidenceTurns),
   };
-  const state = await loadHealthPageState({
-    projectId: project.id,
-    organizationId: organization.id,
-    model,
-    modelUnavailable: loaded === fallbackModel,
-    // A failed read is unknown, not "no imports": a held one may be in there.
-    // Without an edition importer: none, which the state reads as none.
-    imports: imports ? imports.list : importsSlot ? null : [],
-    planWindowDays: limits.agentHealthWindowDays,
-    // An operator's view queues no reading.
-    readOnly: inSupportSession,
-  });
+  const state = await timed("health.state", () =>
+    loadHealthPageState({
+      projectId: project.id,
+      organizationId: organization.id,
+      model,
+      modelUnavailable: loaded === fallbackModel,
+      // A failed read is unknown, not "no imports": a held one may be in there.
+      // Without an edition importer: none, which the state reads as none.
+      imports: imports ? imports.list : importsSlot ? null : [],
+      planWindowDays: limits.agentHealthWindowDays,
+      // An operator's view queues no reading.
+      readOnly: inSupportSession,
+    }),
+  );
 
   // Before a reading, the state block points at the key onboarding made, or asks for one.
   const hasApiKey = state !== null && state.kind !== "ready" && (await hasUsableApiKey(project.id));
