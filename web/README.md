@@ -44,10 +44,14 @@ pnpm check:boundary && pnpm check:layers   # from the repository root: the struc
 ### Performance
 
 ```sh
-pnpm perf:analyze            # first-load JS (gzip) of Overview, a dashboard, Traces and Agent health
+pnpm perf:seed               # a local database, ratel_perf, with the sample project and a dashboard
+pnpm perf:baseline           # time Overview, a dashboard, Traces and Agent health on a production build
+pnpm perf:compare main HEAD  # the same on two refs, as a table for a pull request
+pnpm perf:analyze            # first-load JS (gzip) of the same four pages
 pnpm perf:analyze --reuse    # the same from the last analysis, without compiling again
 ```
 
+How they measure, and main's recorded baseline: [`docs/perf/`](../docs/perf/README.md).
 `perf:analyze` runs Turbopack's bundle analyzer (`next analyze --output`), which compiles its own
 production bundle under `.next/diagnostics/analyze` and leaves `next build` and `next.config.ts`
 as they are. For each baseline page it counts the client chunks of the route's non-async chunk

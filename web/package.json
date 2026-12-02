@@ -32,7 +32,10 @@
     "backfill:session-user-ids": "tsx scripts/backfill-session-user-ids.ts",
     "backfill:trace-properties": "tsx scripts/backfill-trace-properties.ts",
     "traces:backfill-filters": "tsx scripts/backfill-trace-summary-filters.ts",
-    "perf:analyze": "node scripts/perf/analyze.mjs"
+    "perf:analyze": "node scripts/perf/analyze.mjs",
+    "perf:seed": "tsx scripts/perf/seed.mts",
+    "perf:baseline": "node scripts/perf/baseline.mjs",
+    "perf:compare": "node scripts/perf/compare.mjs"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.151",

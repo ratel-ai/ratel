@@ -1,0 +1,77 @@
+# Console performance
+
+How the console's pages are timed, the same way on every pull request, and the recorded baseline of
+main ([`console-baseline.md`](console-baseline.md)). The scripts are in `web/scripts/perf/`; run them
+from the repository root (or with `--filter @ratel/platform`).
+
+## Commands
+
+```sh
+docker compose up db             # or any local Postgres in web/.env.local's DATABASE_URL
+pnpm perf:seed                   # the database ratel_perf: the sample project and a dashboard
+pnpm perf:baseline               # build, time the four pages, write docs/perf/console-baseline.md
+pnpm perf:compare main HEAD      # the same on two refs, as a table for a pull request's body
+pnpm perf:analyze                # first-load JavaScript of the four pages
+```
+
+`perf:seed` creates the database `ratel_perf` on the server of `DATABASE_URL` (or uses
+`PERF_DATABASE_URL`), migrates it and seeds the onboarding's sample project (Site Copilot, 400
+turns) in the open-source operator's organization, drains its jobs so Agent health has a reading,
+and adds a dashboard of eight widgets from the Cost template. A rerun replaces the project. The ids
+go to `web/.perf/seed.json`. `--project <id>` only adds the dashboard to a project that exists.
+
+`perf:baseline` builds `web/` as `pnpm build` does and starts it with `next start` on port 3210
+(`PERF_PORT`), in the open-source composition, against `ratel_perf`, with the cron ticks off and
+`RATEL_PERF_LOG=1`. It asks each page once to warm up, then 10 times (`--runs`), and runs
+`perf:analyze`. `--no-build` reuses the last build, `--no-analyze` skips the analyzer, and
+`--no-write` prints without touching the Markdown. Everything it measured is in
+`web/.perf/baseline.json`.
+
+`perf:compare <base> <head>` checks each ref out in a worktree under the system's temp folder
+(`ratel-perf/<sha>`), installs and builds it once (a later compare reuses the build), then times
+both on the same port and database, one after the other. `--rounds 2` alternates them,
+`--analyze` adds first-load JS (about five minutes a ref), `--out <file>` keeps the table and
+`--clean` removes the worktrees.
+
+## The pages
+
+| Page | Route |
+|---|---|
+| Overview | `/project/[projectId]` |
+| Dashboard | `/project/[projectId]/dashboards/[dashboardId]` |
+| Traces | `/project/[projectId]/traces` |
+| Agent health | `/project/[projectId]/health` |
+
+## What is measured
+
+Each run is one GET of the page's HTML, as a browser's navigation asks for it:
+
+- **TTFB**: the response headers arrived. Next sends them with its first flush.
+- **Shell**: the console shell's HTML (`id="main-content"`, from `AppFrame`) arrived. Until then the
+  person sees nothing of the console.
+- **Stream end**: the last streamed section arrived.
+
+Each is reported as the median and the p90 of the runs. The server's timing spans
+(`web/src/lib/contracts/timing-spans.ts`) print one `[perf] <name> <ms> ms` line each, and the
+baseline reports their medians per page: where the time before and while the page streams goes.
+`next dev` prints the same lines, and on a deployment the spans reach APM with the server traces.
+
+**First-load JS** comes from Turbopack's analyzer (`next analyze --output`): the gzipped client
+chunks of the route's non-async chunk groups, which is what the browser loads before the page is
+interactive, and the modules that weigh most in them.
+
+Timings are wall-clock on one machine and move with its load (the baseline records the load
+average). Compare runs taken on the same machine, and prefer `perf:compare` to comparing a number
+with the recorded baseline.
+
+## Another target
+
+The same script times a deployment (staging), with its address and session as parameters from the
+environment, never committed:
+
+```sh
+PERF_BASE_URL=https://… PERF_COOKIE='…' PERF_PROJECT_ID=… PERF_DASHBOARD_ID=… \
+  pnpm perf:baseline --no-write
+```
+
+A deployment prints no `[perf]` lines to this machine: its spans are in APM.
