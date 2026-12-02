@@ -38,6 +38,11 @@ export type CardToolsContext = {
   requireVisual?: boolean;
   /** The memory of the team's rejects; absent, no finding is refused for its feedback. */
   memory?: Pick<MemoryStore, "rejectedFinding">;
+  /**
+   * A run on one code change (the code change watch): each card's title starts with the
+   * change's headline, and its dedupe key is the change's, so the change has one card at most.
+   */
+  change?: { headline: string; dedupeKey: string };
 };
 
 export type CardToolRefusal = {
@@ -66,8 +71,10 @@ export type CardToolResult =
     }
   | CardToolRefusal;
 
+const TITLE_MAX = 120;
+
 const cardFields = {
-  title: z.string().trim().min(1).max(120).describe("What needs the team, in a few words."),
+  title: z.string().trim().min(1).max(TITLE_MAX).describe("What needs the team, in a few words."),
   summary: z.string().trim().min(1).max(600).describe("Two or three sentences: what you found."),
   why: z.string().trim().max(600).optional().describe("Why it matters to the team."),
   severity: severitySchema.describe("info, low, medium, high or critical."),
@@ -132,7 +139,8 @@ export function buildCardTools(
       description:
         "Tell the team something that needs no change, as a card that members ack: a finding, a risk, a result. Use it only for what the team must see.",
       inputSchema: notifyInput,
-      execute: async (input) => record(context, { ...findingFields(input), kind: "notification" }),
+      execute: async (input) =>
+        record(context, { ...findingFields(input, context.change), kind: "notification" }),
     }),
   };
 }
@@ -172,7 +180,7 @@ async function propose(
     };
   }
   return record(context, {
-    ...findingFields(input),
+    ...findingFields(input, context.change),
     kind: "proposal",
     action: { operationId: operation.id, params },
   });
@@ -228,18 +236,25 @@ function toolResult(result: FindingResult): CardToolResult {
   };
 }
 
-function findingFields(input: z.infer<typeof notifyInput>) {
+function findingFields(input: z.infer<typeof notifyInput>, change?: CardToolsContext["change"]) {
   return {
     severity: input.severity,
-    title: input.title,
+    title: change ? headlined(change.headline, input.title) : input.title,
     summary: input.summary,
     why: input.why,
     evidence: input.evidence,
     visual: input.visual,
-    dedupeKey: input.dedupeKey,
+    dedupeKey: change?.dedupeKey ?? input.dedupeKey,
     contextFor: input.contextFor,
     supersedes: input.supersedes,
   };
+}
+
+/** The title with the headline first, cut to the title's longest length. */
+function headlined(headline: string, title: string): string {
+  if (title.startsWith(headline)) return title;
+  const full = `${headline}: ${title}`;
+  return full.length > TITLE_MAX ? `${full.slice(0, TITLE_MAX - 1).trimEnd()}…` : full;
 }
 
 function refusal(error: CardToolRefusal["error"], message: string): CardToolRefusal {

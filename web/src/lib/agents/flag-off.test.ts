@@ -144,6 +144,7 @@ test("off, the system routines install step and the triggered step enqueue nothi
       installSystem: async (routines, keep) => (await keep(["org-1"])).length * routines.length,
     }),
     allowed,
+    repositories: async (ids) => ids,
     now: () => new Date(),
   });
   assert.deepEqual(await install.run(), { agentSystemRoutinesInstalled: 0 });

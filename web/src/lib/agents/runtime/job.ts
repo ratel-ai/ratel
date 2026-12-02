@@ -12,9 +12,10 @@ import { completeAsks } from "@/lib/agents/requests/protocol";
 import type { RequestSender } from "@/lib/agents/requests/types";
 import { requestDeps } from "@/lib/agents/requests/wiring";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
+import { codeChangeOf } from "@/lib/agents/routines/system/code-change";
 import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
-import type { Routine } from "@/lib/agents/routines/types";
+import type { Routine, RunEvent } from "@/lib/agents/routines/types";
 import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
 import {
   type AgentRunPayload,
@@ -62,7 +63,9 @@ export async function agentRunJob(
   const config = agentModelConfig();
   if (!config) return stopWithoutModel(job, store);
   const settings = getConfig().agents;
-  const routine = await routineOf(job);
+  const { routine, events } = await routineOf(job);
+  // The code change watch names its change on its card, one card per change.
+  const change = routine?.systemKey === "code_change_watch" ? codeChangeOf(events) : null;
   const shared = sharedRunDeps(job, config, store, routine?.budgetUsd ?? settings.runBudgetUsd);
   const { threadId, answerAsCard } = job.payload as AgentRunPayload;
   const runThread = await store.getThread(threadId);
@@ -129,6 +132,7 @@ export async function agentRunJob(
         limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
         requireVisual: proposalsNeedVisual(routine),
         memory,
+        ...(change ? { change: { headline: change.headline, dedupeKey: change.dedupeKey } } : {}),
       });
     },
     // A system routine triages first: the cheap model, or no model when all is well.
@@ -140,7 +144,9 @@ export async function agentRunJob(
         query,
         now: new Date(),
       }),
-    ...(routine?.systemKey ? { triage: () => systemTriage(routine, getDb(), new Date()) } : {}),
+    ...(routine?.systemKey
+      ? { triage: () => systemTriage(routine, getDb(), new Date(), events) }
+      : {}),
   };
   return runAgentTurn(job, deps);
 }
@@ -206,10 +212,11 @@ async function projectAgentSender(thread: AgentThread, store: ThreadStore): Prom
   };
 }
 
-/** The routine whose run this job is, or null for a member's thread. */
-async function routineOf(job: JobRecord): Promise<Routine | null> {
-  if (!(job.payload as AgentRunPayload | null)?.routineRunId) return null;
-  return (await createDrizzleRoutineStore(getDb()).getRunByJob(job.id))?.routine ?? null;
+/** The routine of a run's job, and the events the run received (none for a chat run). */
+async function routineOf(job: JobRecord): Promise<{ routine: Routine | null; events: RunEvent[] }> {
+  if (!(job.payload as AgentRunPayload | null)?.routineRunId) return { routine: null, events: [] };
+  const run = await createDrizzleRoutineStore(getDb()).getRunByJob(job.id);
+  return { routine: run?.routine ?? null, events: run?.events ?? [] };
 }
 
 /** The project's agent, as the MCP operations see it: the project's service identity. */

@@ -103,7 +103,9 @@ export interface RoutineStore {
   /** The routine's runs, the newest first, with how each one went. */
   listRuns(routineId: string, limit: number): Promise<RoutineRun[]>;
   /** The run that a job is, for the `agent_run` job of a routine. */
-  getRunByJob(jobId: string): Promise<{ routine: Routine; runId: string } | null>;
+  getRunByJob(
+    jobId: string,
+  ): Promise<{ routine: Routine; runId: string; events: RunEvent[] } | null>;
 }
 
 type Db = ReturnType<typeof getDb>;
@@ -385,11 +387,21 @@ export function createDrizzleRoutineStore(db: Db): RoutineStore {
 
     async getRunByJob(jobId) {
       const [row] = await db
-        .select({ routine: agentRoutines, runId: agentRoutineRuns.id })
+        .select({
+          routine: agentRoutines,
+          runId: agentRoutineRuns.id,
+          events: agentRoutineRuns.events,
+        })
         .from(agentRoutineRuns)
         .innerJoin(agentRoutines, eq(agentRoutines.id, agentRoutineRuns.routineId))
         .where(eq(agentRoutineRuns.jobId, jobId));
-      return row ? { routine: toRoutine(row.routine), runId: row.runId } : null;
+      return row
+        ? {
+            routine: toRoutine(row.routine),
+            runId: row.runId,
+            events: (row.events ?? []) as RunEvent[],
+          }
+        : null;
     },
   };
 }
