@@ -105,9 +105,10 @@ export const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * Where the client sends or gets the bytes of a large file, with no Ratel key: a plain HTTPS
- * request with these headers. The URL is opaque and its host is not the Cloud host. Only a
- * loopback host may be `http:` (a Cloud in development).
+ * Where the client sends or gets the bytes of a large file, with no Ratel key: an HTTPS request
+ * with these headers. The URL is opaque and its host is not the Cloud host. Only a loopback host
+ * may be `http:`, for a Cloud in development; the client also refuses an `http:` target when
+ * `RATEL_CLOUD_URL` itself is not on a loopback host.
  */
 export const transferTargetSchema = z.object({
   url: z
@@ -159,9 +160,14 @@ export function textAtMost(maxBytes: number) {
   });
 }
 
+/** Whether the host of a parsed URL is this machine (`localhost`, `127.0.0.1`, `[::1]`). */
+export function isLoopbackHost(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname);
+}
+
 function isHttpsOrLoopback(text: string): boolean {
   const url = new URL(text);
-  return url.protocol === "https:" || LOOPBACK_HOSTS.has(url.hostname);
+  return url.protocol === "https:" || isLoopbackHost(url.hostname);
 }
 
 function jsonBytes(value: unknown): number {

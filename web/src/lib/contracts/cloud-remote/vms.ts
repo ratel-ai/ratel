@@ -87,6 +87,10 @@ export const listVmsQuerySchema = z.object({
     .optional(),
 });
 
+/**
+ * At most `listItems` (500). The quotas of an organization keep a deployment below that, so v1 has
+ * no pages; a cursor would be a new optional field.
+ */
 export const listVmsResponseSchema = z.object({ vms: z.array(vmSchema).max(L.listItems) });
 
 /**
@@ -161,6 +165,7 @@ export const snapshotResponseSchema = z.object({ snapshot: snapshotSchema });
 
 export const listSnapshotsQuerySchema = z.object({ deploymentId: deploymentIdSchema });
 
+/** At most `listItems` (500), as `listVmsResponseSchema`: no pages in v1. */
 export const listSnapshotsResponseSchema = z.object({
   snapshots: z.array(snapshotSchema).max(L.listItems),
 });

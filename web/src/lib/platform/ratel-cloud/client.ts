@@ -9,6 +9,7 @@ import {
   type CloudRemoteErrorCode,
   cloudRemoteErrorSchema,
   cloudRemotePath,
+  isLoopbackHost,
   type Quota,
   type TransferTarget,
 } from "@/lib/contracts/cloud-remote";
@@ -22,6 +23,11 @@ import webPackage from "../../../../package.json";
  * `Idempotency-Key` to each endpoint that needs one, checks each request and each answer against
  * the contract, and gives each error code of the contract as a {@link RatelCloudError}. No log
  * line and no error message holds the key.
+ *
+ * A lost connection, a deadline or a 5xx goes again with the same `Idempotency-Key`. Cloud gives
+ * the first answer again when the first try ended with a 2xx. When the first try still runs (a
+ * long `execVm` past the deadline of the client), Cloud refuses the repeat as `invalid`: the client
+ * then gives {@link RatelCloudUnavailable}, not a second run (ADR-0015, "Idempotency").
  */
 export type RatelCloudClient = {
   call<N extends CloudRemoteEndpointName>(
@@ -29,8 +35,9 @@ export type RatelCloudClient = {
     request?: RatelCloudCall<N>,
   ): Promise<AnswerOf<N>>;
   /**
-   * Sends the bytes of a large file to an upload target. The target is a plain HTTPS URL of
-   * another host: it gets no Ratel key.
+   * Sends the bytes of a large file to an upload target. The target is an HTTPS URL of another
+   * host: it gets no Ratel key. An `http:` target is accepted only on a loopback host, for a
+   * Cloud in development, and only when `RATEL_CLOUD_URL` is on a loopback host too.
    */
   upload(
     target: TransferTarget,
@@ -79,6 +86,9 @@ export type AnswerOf<N extends CloudRemoteEndpointName> = Endpoints[N]["response
 export const RATEL_CONSOLE_USER_AGENT = `ratel-console/${webPackage.version} (oss)`;
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** The deadline of an upload: at least 10 minutes, plus one second for each MB. */
+const UPLOAD_BASE_MS = 10 * 60_000;
+const UPLOAD_BYTES_PER_S = 1_000_000;
 /** A lost connection or a 5xx goes again. Each endpoint is safe to send again: a POST has its key. */
 const ATTEMPTS = 3;
 
@@ -121,7 +131,8 @@ export function ratelCloudClient(config: Config["ratelCloud"]): RatelCloudClient
 }
 
 export function createRatelCloudClient(options: RatelCloudClientOptions): RatelCloudClient {
-  const origin = new URL(options.baseUrl).origin;
+  const base = new URL(options.baseUrl);
+  const origin = base.origin;
   const doFetch = options.fetch ?? fetch;
   const logger = options.logger ?? getLogger("ratel-cloud/client");
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -173,12 +184,24 @@ export function createRatelCloudClient(options: RatelCloudClientOptions): RatelC
         headers["content-type"] = "application/json";
       }
       const init: RequestInit = { method: endpoint.method, headers, body };
+      // True after a try with no answer: Cloud may still run it under the same key.
+      let lost = false;
       for (let attempt = 1; ; attempt++) {
-        let failure: Error;
+        let failure: RatelCloudUnavailable;
+        let response: Response;
         try {
-          const response = await once(name, init, url, request.timeoutMs ?? timeoutMs);
+          response = await once(name, init, url, request.timeoutMs ?? timeoutMs);
+        } catch (error) {
+          failure = error as RatelCloudUnavailable;
+          lost = true;
+          if (attempt >= ATTEMPTS) throw failure;
+          await sleep(retryMs);
+          continue;
+        }
+        try {
           return (await answerOf(name, endpoint, response)) as never;
         } catch (error) {
+          if (lost && endpoint.idempotent && isInvalid(error)) throw stillRuns(name, error);
           if (!(error instanceof RatelCloudUnavailable) || !error.transient) throw error;
           failure = error;
         }
@@ -188,6 +211,12 @@ export function createRatelCloudClient(options: RatelCloudClientOptions): RatelC
     },
 
     async upload(target, body, size) {
+      // An http target is for a Cloud on this machine. A Cloud elsewhere never gives one.
+      if (new URL(target.url).protocol !== "https:" && !isLoopbackHost(base.hostname)) {
+        throw new RatelCloudUnavailable(
+          "Ratel Cloud gave an http upload target. Only a Cloud on a loopback host (development) may do that.",
+        );
+      }
       // Only the headers of the target: no Ratel key, no header of the Cloud calls.
       const headers = { ...target.headers, "content-length": String(size) };
       let response: Response;
@@ -198,7 +227,7 @@ export function createRatelCloudClient(options: RatelCloudClientOptions): RatelC
           body: body instanceof Uint8Array ? body : (body as unknown as BodyInit),
           duplex: "half",
           redirect: "manual",
-          signal: AbortSignal.timeout(Math.max(timeoutMs, 10 * 60_000)),
+          signal: AbortSignal.timeout(uploadDeadlineMs(size, timeoutMs)),
         } as RequestInit);
       } catch (error) {
         logger.warn(
@@ -216,6 +245,11 @@ export function createRatelCloudClient(options: RatelCloudClientOptions): RatelC
       }
     },
   };
+}
+
+/** The deadline of an upload of `size` bytes: 10 minutes (or the call deadline) plus 1 s a MB. */
+export function uploadDeadlineMs(size: number, timeoutMs: number): number {
+  return Math.max(timeoutMs, UPLOAD_BASE_MS) + Math.ceil(size / UPLOAD_BYTES_PER_S) * 1000;
 }
 
 type EndpointShape = {
@@ -271,6 +305,18 @@ async function answerOf(
   throw new RatelCloudUnavailable(`Ratel Cloud failed ${name} (status ${status}).`, {
     transient: status >= 500,
   });
+}
+
+function isInvalid(error: unknown): error is RatelCloudError {
+  return error instanceof RatelCloudError && error.code === "invalid";
+}
+
+/** Cloud refused a repeat of a call because the first try still runs under the same key. */
+function stillRuns(name: string, error: RatelCloudError): RatelCloudUnavailable {
+  return new RatelCloudUnavailable(
+    `Ratel Cloud did not answer ${name} in time. The first try may still run, so it was not sent again.`,
+    { cause: error },
+  );
 }
 
 function retryAfterOf(response: Response): number | null {

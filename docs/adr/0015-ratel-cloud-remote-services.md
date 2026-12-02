@@ -44,9 +44,17 @@ same vectors. The rules:
   `invalid`. A 5xx or a network failure has no code: the client tries again or fails.
 - Each id is opaque and Cloud mints it. No field carries the name or an id of the service that runs
   the VMs.
-- Each POST needs an `Idempotency-Key` header: it creates something or it spends.
+- Each POST needs an `Idempotency-Key` header: it creates something or it spends. Cloud keeps a key
+  for 24 hours, for each organization. The same key with the same body gives the first answer
+  again; Cloud keeps only a 2xx answer. The same key with another body, or while the first request
+  still runs, gets `invalid`. The client sends a call again with the same key after a lost
+  connection, a deadline or a 5xx. When such a repeat gets `invalid`, the first try may still run:
+  the client fails the call and does not start a second run.
+- `listVms` and `listSnapshots` give at most 500 items (`listItems`). The quotas of an organization
+  keep one deployment below that, so v1 has no pages. A cursor would be a new optional field.
 - Each endpoint names its size limits (`CLOUD_REMOTE_LIMITS`). A large file goes through an upload
-  target: a plain HTTPS URL that gets no Ratel key.
+  target: an HTTPS URL that gets no Ratel key. Only a loopback host may be `http:`, for a Cloud in
+  development, and the client accepts it only when `RATEL_CLOUD_URL` is on a loopback host too.
 - The console sends `User-Agent: ratel-console/<version> (oss)`, and Cloud records it.
 
 **No callback for builds.** Cloud never calls a self-hosted install, which is often not reachable.

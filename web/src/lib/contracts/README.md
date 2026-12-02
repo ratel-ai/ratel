@@ -82,7 +82,10 @@ VMs, builds, simulated calls and account of `/api/cloud/v1` that a self-hosted i
 Ratel Cloud API key. `CLOUD_REMOTE_ENDPOINTS` gives each endpoint's method, path, scope, idempotency
 and size limits (`CLOUD_REMOTE_LIMITS`); the errors are a closed list of codes. The valid and invalid
 vectors in `cloud-remote/vectors/` pin each schema, and the open-source client and the Cloud routes
-run the same files. No field names the service that runs the VMs.
+run the same files. No field names the service that runs the VMs. Idempotency: Cloud keeps an
+`Idempotency-Key` 24 hours, for each organization; the same key and body give the first answer
+again (only a 2xx is kept), and the same key with another body, or while the first request still
+runs, gets `invalid`. `listVms` and `listSnapshots` give at most 500 items and have no pages in v1.
 
 `simulator-model.ts` is `SimulatorModelPort`, the model of a simulated tool call with no recorded
 match, a Ratel Cloud feature. `answer({tool, args, schema, description, notes, examples})` gives a
