@@ -714,6 +714,7 @@ test("the builder gets the agent's facts, 20 redacted cases, the limits and Rate
   assert.deepEqual(sent?.limits, { usd: 5, minutes: 25 });
   assert.deepEqual(sent?.toolNames, ["lookup_order"]);
   assert.equal(sent?.ratelApiUrl, "https://ratel.example/api/v1");
+  assert.equal(sent?.sandboxName, "support", "a first build gets the default name of its agent");
   assert.equal(sent?.cases.length, 20);
   assert.equal(sent?.cases[0]?.toolCalls[0]?.name, "lookup_order");
 });
@@ -1032,33 +1033,125 @@ test("Ratel Cloud builds: from upload to a ready local version, with no request 
   }
 });
 
-test("a Ratel Cloud build that names another sandbox of the project is refused before the push", async () => {
+test("a Ratel Cloud rebuild whose config names another sandbox lands on the code agent's sandbox", async () => {
   await seedTraces(20);
-  const other = { ...CONFIG, name: "prod-support-agent" };
-  const theirs = await pushVersionInProcess(PROJECT_ID, bundled(other), pipeline());
+  const good = await fullBuild();
+  assert.equal(good.state, "ready");
   const cloud = await startFakeRatelCloudServer();
   try {
     cloud.services = { vms: true, builds: true, simulate: true };
-    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: other };
+    const renamed = { ...CONFIG, name: "support-agent-2" };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: renamed };
     const build = await request();
     await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
     const row = await buildRow(build.id);
-    assert.equal(row.state, "failed");
-    assert.equal(row.reason, "wrong_sandbox");
-    assert.match(row.log, /prod-support-agent/);
-    assert.equal(row.sandbox_version_id, null);
-    const { rows } = await t.client.query(
-      "select v.id from sandbox_versions v join sandboxes s on s.id = v.sandbox_id where s.name = $1",
-      [other.name],
-    );
-    assert.deepEqual(
-      rows.map((r: { id: string }) => r.id),
-      [theirs.versionId],
-    );
+    assert.equal(row.phase, "image", row.log);
+    assert.equal(await sandboxNameOf(row.sandbox_version_id), "support-agent");
+    assert.match(row.log, /support-agent-2/);
+    assert.equal(await versionsOf("support-agent-2"), 0);
   } finally {
     await cloud.close();
   }
 });
+
+test("a first build next to a hand-pushed sandbox of the default name succeeds", async () => {
+  await seedTraces(20);
+  // A person pushed the sandbox `support` (the default name of the agent `support`) by hand.
+  await pushVersionInProcess(PROJECT_ID, bundled({ ...CONFIG, name: "support" }), pipeline());
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: CONFIG };
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
+    const row = await buildRow(build.id);
+    assert.equal(row.phase, "image", row.log);
+    assert.equal(await sandboxNameOf(row.sandbox_version_id), "support");
+  } finally {
+    await cloud.close();
+  }
+});
+
+test("a first key push to a hand-pushed sandbox is the code agent's version", async () => {
+  await seedTraces(20);
+  await pushVersionInProcess(PROJECT_ID, bundled(CONFIG), pipeline());
+  const build = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, jobDeps(builder()));
+  const row = await buildRow(build.id);
+  assert.equal(row.phase, "image", row.log);
+  assert.equal(await sandboxNameOf(row.sandbox_version_id), CONFIG.name);
+});
+
+test("a build cannot overwrite a sandbox that a build of another code agent linked", async () => {
+  await seedTraces(20);
+  // Another code agent's build linked a version of the sandbox `support` (this agent's default).
+  const theirs = await pushVersionInProcess(
+    PROJECT_ID,
+    bundled({ ...CONFIG, name: "support" }),
+    pipeline(),
+  );
+  const { rows: agents } = await t.client.query(
+    `insert into code_agents (project_id, repository_id, folder, language, name, entry_point, framework, detected_at_sha, status)
+     values ($1, 4242, 'agents/billing', 'typescript', 'billing', 'src/agent.ts', 'anthropic-sdk', $2, 'detected')
+     returning id`,
+    [PROJECT_ID, SHA],
+  );
+  await t.client.query(
+    `insert into sandbox_builds (project_id, code_agent_id, commit_sha, trigger, state, sandbox_version_id)
+     values ($1, $2, $3, 'manual', 'ready', $4)`,
+    [PROJECT_ID, agents[0].id, SHA, theirs.versionId],
+  );
+  // A key push to it is withdrawn.
+  const keyPush = builder({
+    onPush: async (key) => void (await push(key, { ...CONFIG, name: "support" })),
+  });
+  const refused = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: refused.id }, jobDeps(keyPush));
+  const failed = await buildRow(refused.id);
+  assert.equal(failed.reason, "wrong_sandbox");
+  // A Ratel Cloud build that names it lands on a sandbox of this code agent's own.
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = {
+      ...cloud.buildOutcome,
+      bundle: BUNDLE,
+      config: { ...CONFIG, name: "support" },
+    };
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
+    const row = await buildRow(build.id);
+    assert.equal(row.phase, "image", row.log);
+    const name = await sandboxNameOf(row.sandbox_version_id);
+    assert.notEqual(name, "support");
+    assert.match(name ?? "", /^support-[a-z0-9]+$/);
+  } finally {
+    await cloud.close();
+  }
+  const { rows } = await t.client.query(
+    "select v.id from sandbox_versions v join sandboxes s on s.id = v.sandbox_id where s.name = 'support' and v.status <> 'failed'",
+  );
+  assert.deepEqual(
+    rows.map((r: { id: string }) => r.id),
+    [theirs.versionId],
+  );
+});
+
+async function sandboxNameOf(versionId: string | null): Promise<string | null> {
+  const { rows } = await t.client.query(
+    "select s.name from sandbox_versions v join sandboxes s on s.id = v.sandbox_id where v.id = $1",
+    [versionId],
+  );
+  return rows[0]?.name ?? null;
+}
+
+async function versionsOf(name: string): Promise<number> {
+  const { rows } = await t.client.query(
+    "select v.id from sandbox_versions v join sandboxes s on s.id = v.sandbox_id where s.name = $1",
+    [name],
+  );
+  return rows.length;
+}
 
 test("a later build of a code agent keeps the sandbox of its earlier build: a key push to another name is withdrawn", async () => {
   await seedTraces(20);

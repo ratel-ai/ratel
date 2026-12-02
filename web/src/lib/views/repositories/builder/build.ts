@@ -30,6 +30,8 @@ const TTL_SLACK_S = 30 * 60;
 const RETURN_SLACK_MS = 5 * 60_000;
 /** Where a builder may write a file in its VM: under `/home/user` or `/tmp`, with no `..`. */
 const WRITABLE_PATH = /^\/(?:home\/user|tmp)\/(?!.*(?:^|\/)\.\.(?:\/|$)).+$/;
+/** The longest sandbox name of a `ratel.yaml`. */
+const SANDBOX_NAME_MAX = 63;
 
 const logger = getLogger("repositories/builder");
 
@@ -87,9 +89,12 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
   let key: { id: string; plaintext: string } | null = null;
   // The version a builder pushed in the process of the core, with no key.
   let inProcess: string | null = null;
-  // The sandbox a builder named that is not the code agent's own: the build fails `wrong_sandbox`.
+  // The sandbox a key push named that is not the code agent's own: the build fails `wrong_sandbox`.
   let wrongName: string | null = null;
+  // The log line of an in-process push whose name the core changed to the pinned one.
+  let renamed: string | null = null;
   try {
+    const sandboxName = await pinnedSandbox(build, agent.facts.name, deps);
     // A builder that pushes with no key gets none.
     if (uses.pushKey) {
       key = await deps.keys.create(projectId, `Ratel builder ${build.id.slice(0, 8)}`);
@@ -107,6 +112,7 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
       limits: { usd: BUILD_LIMITS.budgetUsd, minutes: BUILD_LIMITS.builderMs / 60_000 },
       toolNames,
       ratelApiUrl: `${callback}/api/v1`,
+      sandboxName,
     };
     const pushVersion = deps.pushVersion;
     const lent = key;
@@ -123,12 +129,18 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
           ? {
               pushVersion: async (version) => {
                 if (inProcess) throw new Error("A build pushes one version.");
-                const name = version.config.name;
-                if (typeof name === "string" && (await otherSandbox(build, name, null, deps))) {
-                  wrongName = name;
-                  throw new Error(wrongSandboxText(name));
+                // The core names the version itself: a build never fails on the name it wrote.
+                const named = version.config.name;
+                if (named !== sandboxName) {
+                  renamed = renamedText(named, sandboxName);
+                  logger.info(
+                    { project_id: projectId, build_id: build.id },
+                    "build version renamed to the code agent's sandbox",
+                  );
                 }
-                const pushed = await pushVersion(projectId, version).catch((error: unknown) => {
+                const config = { ...version.config, name: sandboxName };
+                const pinned = { ...version, config };
+                const pushed = await pushVersion(projectId, pinned).catch((error: unknown) => {
                   // A version made before the failure is this build's: it is withdrawn below.
                   if (error instanceof InProcessPushError) inProcess = error.versionId;
                   throw error;
@@ -152,14 +164,15 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
         ? await deps.versions.pushedWith(projectId, key.id)
         : null;
     // A version pushed with the key is checked once it is there: it is withdrawn below.
-    if (pushed && !inProcess && !wrongName) {
+    if (pushed && !inProcess) {
       const name = await deps.versions.sandboxOf(projectId, pushed.id);
-      if (name && (await otherSandbox(build, name, pushed.id, deps))) wrongName = name;
+      if (name && (await otherSandbox(build, name, deps))) wrongName = name;
     }
     const log = logOf(result, key?.plaintext ?? null);
+    const note = wrongName ? wrongSandboxText(wrongName) : renamed;
     await deps.builds.patch(build.id, {
       spendUsd,
-      log: wrongName ? `${log.replace(/\n*$/, "\n")}${wrongSandboxText(wrongName)}` : log,
+      log: note ? `${log.replace(/\n*$/, "\n")}${note}` : log,
       toolNotes: keptToolNotes(result.toolNotes ?? [], toolNames),
     });
     if (wrongName) {
@@ -186,23 +199,63 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
 }
 
 /**
- * Whether `name` is not the sandbox of the build's code agent. Its sandbox is the one of its
- * earlier builds; for its first build, any sandbox that no other live version of the project uses.
- * So a build never makes a new newest version of another sandbox (a person's, another agent's).
+ * The sandbox name of the build's version: the sandbox of the code agent's earlier builds. For its
+ * first build, the agent's name as a sandbox name, unless a build of another code agent linked a
+ * sandbox of that name: then that name with the start of the code agent's id. A sandbox that a
+ * person pushed by hand does not stop it.
+ */
+async function pinnedSandbox(
+  build: SandboxBuild,
+  agentName: string,
+  deps: Pick<BuildJobDeps, "versions">,
+): Promise<string> {
+  const own = await deps.versions.agentSandbox(build.projectId, build.codeAgentId);
+  if (own) return own;
+  const base = defaultSandboxName(agentName);
+  if (!(await deps.versions.sandboxOfOtherAgent(build.projectId, base, build.codeAgentId))) {
+    return base;
+  }
+  const suffix = build.codeAgentId
+    .replace(/[^a-z0-9]/gi, "")
+    .toLowerCase()
+    .slice(0, 8);
+  return `${base.slice(0, SANDBOX_NAME_MAX - suffix.length - 1).replace(/-+$/, "")}-${suffix}`;
+}
+
+/**
+ * Whether `name`, the sandbox of a version pushed with the key, is not the code agent's: another
+ * sandbox than the one of its earlier builds, or, for its first build, a sandbox that a build of
+ * another code agent linked. So a build never makes a new newest version of another agent's sandbox.
  */
 async function otherSandbox(
   build: SandboxBuild,
   name: string,
-  pushedId: string | null,
   deps: Pick<BuildJobDeps, "versions">,
 ): Promise<boolean> {
   const own = await deps.versions.agentSandbox(build.projectId, build.codeAgentId);
   if (own) return own !== name;
-  return deps.versions.sandboxInUse(build.projectId, name, pushedId);
+  return deps.versions.sandboxOfOtherAgent(build.projectId, name, build.codeAgentId);
 }
 
 function wrongSandboxText(name: string): string {
   return `The version names the sandbox "${name}", which is not the sandbox of this code agent: Ratel did not use it.`;
+}
+
+function renamedText(named: unknown, pinned: string): string {
+  const was = typeof named === "string" ? `"${named.slice(0, 200)}"` : "no sandbox";
+  return `The version named ${was}: Ratel pushed it to the sandbox "${pinned}" of this code agent.`;
+}
+
+/** A sandbox name (`ratel.yaml` `name`) made from an agent name: "agent" when nothing is left. */
+function defaultSandboxName(agentName: string): string {
+  const slug = agentName
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, SANDBOX_NAME_MAX)
+    .replace(/-+$/, "");
+  return slug || "agent";
 }
 
 async function fail(

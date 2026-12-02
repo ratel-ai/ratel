@@ -400,17 +400,17 @@ export function buildVersions(db: Db): BuildVersions {
         .limit(1);
       return row?.name ?? null;
     },
-    async sandboxInUse(projectId, name, except) {
+    async sandboxOfOtherAgent(projectId, name, codeAgentId) {
       const [row] = await db
-        .select({ id: sandboxVersions.id })
-        .from(sandboxVersions)
+        .select({ id: sandboxBuilds.id })
+        .from(sandboxBuilds)
+        .innerJoin(sandboxVersions, eq(sandboxVersions.id, sandboxBuilds.sandboxVersionId))
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(
           and(
-            eq(sandboxes.projectId, projectId),
+            eq(sandboxBuilds.projectId, projectId),
+            ne(sandboxBuilds.codeAgentId, codeAgentId),
             eq(sandboxes.name, name),
-            ne(sandboxVersions.status, "failed"),
-            except ? ne(sandboxVersions.id, except) : undefined,
           ),
         )
         .limit(1);

@@ -139,8 +139,8 @@ export interface BuildVersions {
   sandboxOf(projectId: string, versionId: string): Promise<string | null>;
   /** The sandbox of the newest version that a build of the code agent linked, or null. */
   agentSandbox(projectId: string, codeAgentId: string): Promise<string | null>;
-  /** Whether the sandbox `name` has a version, other than `except`, that did not fail. */
-  sandboxInUse(projectId: string, name: string, except: string | null): Promise<boolean>;
+  /** Whether a build of a code agent other than `codeAgentId` linked a version of the sandbox `name`. */
+  sandboxOfOtherAgent(projectId: string, name: string, codeAgentId: string): Promise<boolean>;
   /** Marks a version of a failed build `failed`, so the last good version stays the newest ready. */
   withdraw(projectId: string, versionId: string, reason: string): Promise<void>;
 }

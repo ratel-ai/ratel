@@ -44,6 +44,12 @@ export type SandboxBuildRequest = {
   toolNames: string[];
   /** The address of Ratel's API as a VM of the build reaches it, for `ratel push`. */
   ratelApiUrl: string;
+  /**
+   * The sandbox name the version must have in its `ratel.yaml`. The core sets this name on a
+   * version pushed with `tools.pushVersion`. A version pushed with the key under another name fails
+   * the build when the name is not the code agent's. Absent from an older core.
+   */
+  sandboxName?: string;
 };
 
 export type SandboxBuildAgent = {
