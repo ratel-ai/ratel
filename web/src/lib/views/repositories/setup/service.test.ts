@@ -10,7 +10,9 @@ import {
   type RepositorySetupDeps,
   SETUP_BRANCH,
   type SetupLink,
+  setImageSource,
   setSandboxPath,
+  startSourceBuildFor,
 } from "./service";
 import { WORKFLOW_PATH, workflowFor } from "./templates";
 
@@ -38,6 +40,7 @@ let link: SetupLink;
 let agents: CodeAgentForSetup[];
 let logs: string[];
 let queued: string[];
+let sourceBuilds: string[];
 let setupPullRequestUrl: string | null;
 let otherProjectSetup: boolean;
 let deps: RepositorySetupDeps;
@@ -55,6 +58,7 @@ beforeEach(() => {
   issued = [];
   logs = [];
   queued = [];
+  sourceBuilds = [];
   setupPullRequestUrl = null;
   otherProjectSetup = false;
   link = {
@@ -139,6 +143,14 @@ beforeEach(() => {
     builderAvailable: () => true,
     queueSimulatedBuild: async (_projectId, id) => {
       queued.push(id);
+    },
+    setImageSource: async (_projectId, id, source) => {
+      const agent = agents.find((a) => a.id === id);
+      if (agent) Object.assign(agent, { sandboxPath: "image", imageSource: source });
+    },
+    startSourceBuild: async (_projectId, id) => {
+      sourceBuilds.push(id);
+      return { buildId: `build-${sourceBuilds.length}` };
     },
     log: (fields, message) => {
       logs.push(JSON.stringify({ ...fields, message }));
@@ -515,4 +527,55 @@ describe("the project admin role", () => {
       assert.deepEqual(queued, []);
     });
   }
+});
+
+describe("setImageSource", () => {
+  const ratel = { projectId: PROJECT, codeAgentId: "agent-image", userId: ADMIN };
+
+  test("Build on Ratel stores the source, sets no secret, opens no pull request and starts the first build", async () => {
+    const result = await setImageSource({ ...ratel, source: "ratel_build" }, deps);
+
+    assert.deepEqual(result, { ok: true, source: "ratel_build", buildId: "build-1" });
+    const agent = agents.find((a) => a.id === "agent-image");
+    assert.equal(agent?.sandboxPath, "image");
+    assert.equal(agent?.imageSource, "ratel_build");
+    assert.deepEqual(sourceBuilds, ["agent-image"]);
+    assert.equal(issued.length, 0, "no CI key");
+    assert.equal(app.secrets.size, 0, "no repository secret");
+    assert.equal(app.branchWrites.length, 0, "no workflow branch");
+  });
+
+  test("Build in your CI stores ci and starts no build", async () => {
+    const result = await setImageSource({ ...ratel, source: "ci" }, deps);
+    assert.deepEqual(result, { ok: true, source: "ci", buildId: null });
+    assert.deepEqual(sourceBuilds, []);
+  });
+
+  test("Build on Ratel needs a Dockerfile and an admin", async () => {
+    const noDockerfile = await setImageSource(
+      { ...ratel, codeAgentId: "agent-sim", source: "ratel_build" },
+      deps,
+    );
+    assert.equal(noDockerfile.ok, false);
+    const member = await setImageSource({ ...ratel, userId: MEMBER, source: "ratel_build" }, deps);
+    assert.deepEqual(member, { ok: false, reason: "not_admin" });
+    assert.deepEqual(sourceBuilds, []);
+  });
+
+  test("the setup pull request leaves out the workflow of a Build on Ratel agent", async () => {
+    await setImageSource({ ...ratel, source: "ratel_build" }, deps);
+    const result = await openSetupPullRequest(input, deps);
+    assert.ok(result.ok);
+    assert.equal(
+      result.workflows.some((w) => w.codeAgentId === "agent-image"),
+      false,
+    );
+  });
+
+  test("startSourceBuildFor builds a Build on Ratel agent and refuses another", async () => {
+    assert.equal((await startSourceBuildFor(ratel, deps)).ok, false);
+    await setImageSource({ ...ratel, source: "ratel_build" }, deps);
+    const started = await startSourceBuildFor(ratel, deps);
+    assert.deepEqual(started, { ok: true, buildId: "build-2" });
+  });
 });

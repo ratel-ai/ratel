@@ -263,6 +263,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["repository_unlink", true],
   ["repository_setup_status", false],
   ["repository_set_sandbox_path", true],
+  ["repository_set_image_source", true],
+  ["repository_start_source_build", true],
   ["repository_provision_ci_key", true],
   ["repository_open_setup_pr", true],
   ["code_agent_list", false],

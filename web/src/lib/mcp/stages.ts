@@ -39,6 +39,8 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   repository_set_sandbox_path: null,
   repository_provision_ci_key: null,
   repository_open_setup_pr: null,
+  repository_set_image_source: null,
+  repository_start_source_build: null,
   sandbox_build_list: null,
   sandbox_build_start: null,
   sandbox_build_set_notify: null,

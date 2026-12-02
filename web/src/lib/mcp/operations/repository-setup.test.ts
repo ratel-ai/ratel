@@ -130,6 +130,11 @@ function setupDeps(access: { role: RepositorySetupDeps["role"] }): RepositorySet
     },
     builderAvailable: () => builderAvailable,
     queueSimulatedBuild: async () => {},
+    setImageSource: async (_p, id, source) => {
+      const agent = agents.find((a) => a.id === id);
+      if (agent) Object.assign(agent, { sandboxPath: "image", imageSource: source });
+    },
+    startSourceBuild: async () => ({ buildId: "build-1" }),
     log: (fields, message) => logs.push(JSON.stringify({ ...fields, message })),
   };
 }
