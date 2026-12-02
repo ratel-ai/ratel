@@ -97,25 +97,43 @@ export async function channelAccess(
   return { ok: true, teamId, name };
 }
 
-/** Posts as the app. */
+/** A message as the app writes it: the text, and Block Kit blocks when it has them. */
+export interface SlackMessage {
+  /** The notification's text, and the whole message where blocks are not shown. */
+  text: string;
+  blocks?: readonly unknown[];
+}
+
+type ChannelTarget = { organizationId: string; teamId: string; channelId: string };
+
+/** Posts as the app. `ts` names the message, for an update. */
 export async function postToChannel(
-  {
-    organizationId,
-    teamId,
-    channelId,
-  }: {
-    organizationId: string;
-    teamId: string;
-    channelId: string;
-  },
-  message: { text: string },
+  { organizationId, teamId, channelId }: ChannelTarget,
+  message: SlackMessage,
   deps: SlackWorkspaceDeps,
-): Promise<{ ok: true } | { ok: false; code: string }> {
+): Promise<{ ok: true; ts: string | null } | { ok: false; code: string }> {
   const answer = await callWorkspace(
     organizationId,
     "chat.postMessage",
     deps,
-    { channel: channelId, text: message.text, unfurl_links: "false" },
+    { channel: channelId, unfurl_links: "false", ...messageParams(message) },
+    teamId,
+  );
+  if (!answer.ok) return { ok: false, code: answer.code };
+  return { ok: true, ts: typeof answer.data.ts === "string" ? answer.data.ts : null };
+}
+
+/** Changes a message the app posted, in place. */
+export async function updateMessage(
+  { organizationId, teamId, channelId, ts }: ChannelTarget & { ts: string },
+  message: SlackMessage,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const answer = await callWorkspace(
+    organizationId,
+    "chat.update",
+    deps,
+    { channel: channelId, ts, ...messageParams(message) },
     teamId,
   );
   return answer.ok ? { ok: true } : { ok: false, code: answer.code };
@@ -169,6 +187,30 @@ export async function postToUser(
     teamId,
   );
   return answer.ok ? { ok: true } : { ok: false, code: answer.code };
+}
+
+/** Opens a modal for the person who pressed a button, with the press's `trigger_id`. */
+export async function openView(
+  { organizationId, teamId }: { organizationId: string; teamId: string },
+  triggerId: string,
+  view: Record<string, unknown>,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const answer = await callWorkspace(
+    organizationId,
+    "views.open",
+    deps,
+    { trigger_id: triggerId, view: JSON.stringify(view) },
+    teamId,
+  );
+  return answer.ok ? { ok: true } : { ok: false, code: answer.code };
+}
+
+function messageParams(message: SlackMessage): Record<string, string> {
+  return {
+    text: message.text,
+    ...(message.blocks ? { blocks: JSON.stringify(message.blocks) } : {}),
+  };
 }
 
 /** Asks Slack to end the token, at best. */

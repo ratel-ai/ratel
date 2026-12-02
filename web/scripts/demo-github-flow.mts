@@ -8,8 +8,9 @@
  * the in-memory fake of the sandbox builder port (`contracts/sandbox-builder.fake.ts`): it uses a
  * VM the core lends it, of the local Docker provider when Docker answers, else of the in-memory
  * fake provider. A simulated tool call with no recorded match is answered by the fake of the
- * simulator model port (`contracts/simulator-model.fake.ts`). Nothing calls a model, and no
- * secret or key is printed.
+ * simulator model port (`contracts/simulator-model.fake.ts`). Only the Project Agent of steps 11
+ * and 12 calls a model: the configured one (`agentModelConfig`, e.g. `ANTHROPIC_API_KEY`), else a
+ * scripted fake model, and the output says which ran. No secret or key is printed.
  *
  *   cd web && LOG_LEVEL=warn npx tsx scripts/demo-github-flow.mts [--no-docker]
  *
@@ -20,9 +21,19 @@
  * `DEMO_PAUSE_MS=<ms>` pauses after each PR comment and the events list, and
  * `DEMO_STEP_PAUSE_MS=<ms>` after each step, for a recording.
  *
+ * `DEMO_DATABASE_URL=<postgres url>` runs the demo on that Postgres instead of PGlite, so a local
+ * open-source console on the same database (`DATABASE_URL`, `FF_AGENTS=1`,
+ * `FF_GITHUB_REPOSITORIES=1`) shows its project and the agent's card. The database must be
+ * migrated (`pnpm --dir web migrate`) and hold no demo project yet. The project belongs to the
+ * open-source edition's organization, and the Project Agent gets its real toolset. With
+ * `DEMO_MCP_URL=<console origin>/api/mcp` too, step 11 reads the card from that console's MCP
+ * endpoint with a project key that it makes and then revokes; else it dispatches the MCP
+ * operation in this process.
+ *
  * Steps: connect, code agent detection, links to traces, CI key secret, setup PR, simulated
  * build, a PR that changes a prompt, a PR that adds a tool, the events list, the inferred commit
- * of a trace.
+ * of a trace, the Project Agent reacts to a push (one card, read through MCP), and a second push
+ * with nothing notable (no card).
  */
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -31,15 +42,43 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { resolveConfig } from "@/config";
+import type { ModelMessage, ToolSet } from "ai";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import { getConfig, resetConfigForTests, resolveConfig } from "@/config";
+import { LOCAL_ORGANIZATION_ID } from "@/lib/adapters/oss/session";
+import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import type { CardDto } from "@/lib/agents/cards/dto";
+import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { agentModelConfig } from "@/lib/agents/config";
+import { githubEventSource } from "@/lib/agents/events/sources/github";
+import { createDrizzleEventStore } from "@/lib/agents/events/store";
+import { createDrizzleRoutineStore, type StartedRun } from "@/lib/agents/routines/store";
+import { codeChangeOf } from "@/lib/agents/routines/system/code-change";
+import { GITHUB_SYSTEM_ROUTINES } from "@/lib/agents/routines/system/definitions";
+import { systemTriage } from "@/lib/agents/routines/system/triage";
+import { projectAgentAuth } from "@/lib/agents/runtime/job";
+import { type AgentModel, aiSdkAgentModel, type StepResult } from "@/lib/agents/runtime/model";
+import { runAgentTurn } from "@/lib/agents/runtime/run";
+import { AGENT_RUN_JOB, createDrizzleThreadStore } from "@/lib/agents/threads/store";
+import { messageText } from "@/lib/agents/threads/types";
+import { NOTIFY_TOOL_ID, withCardTools } from "@/lib/agents/tools/cards";
+import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
 import { createFakeSandboxBuilder } from "@/lib/contracts/sandbox-builder.fake";
 import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
 import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
+import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { REPOSITORY_BEFORE_AFTER_JOB, REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
+import type { McpAuthContext } from "@/lib/mcp/auth";
+import { dispatchOperation } from "@/lib/mcp/dispatch";
+import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
+import { buildRegistry } from "@/lib/mcp/registry";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import { generateApiKey, hashApiKey } from "@/lib/platform/api-keys";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
+import * as tables from "@/lib/platform/db/tables";
+import { trackModelCall } from "@/lib/platform/model-call";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import { createDrizzleCaseStore } from "@/lib/views/evals/adapters/drizzle-case-store";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
@@ -86,9 +125,6 @@ import { advanceBuilds } from "@/lib/views/repositories/builder/drain";
 import { rebuildOnChange } from "@/lib/views/repositories/builder/rebuild";
 import { requestBuild } from "@/lib/views/repositories/builder/service";
 import { listSandboxBuilds } from "@/lib/views/repositories/builder/view";
-import { createDrizzleSimulatorStore } from "@/lib/views/repositories/simulators/adapters/drizzle-store";
-import { createRecordingRedactor } from "@/lib/views/repositories/simulators/domain/redact";
-import { simulateToolCall } from "@/lib/views/repositories/simulators/simulate";
 import { createDrizzleCodeAgentStore } from "@/lib/views/repositories/code-agents/adapters/drizzle-store";
 import type { AgentFacts } from "@/lib/views/repositories/code-agents/domain/facts";
 import { runDetectJob } from "@/lib/views/repositories/code-agents/job";
@@ -132,6 +168,9 @@ import {
   storeSandboxPath,
 } from "@/lib/views/repositories/setup/store";
 import { signSetupState } from "@/lib/views/repositories/setup-state";
+import { createDrizzleSimulatorStore } from "@/lib/views/repositories/simulators/adapters/drizzle-store";
+import { createRecordingRedactor } from "@/lib/views/repositories/simulators/domain/redact";
+import { simulateToolCall } from "@/lib/views/repositories/simulators/simulate";
 import * as store from "@/lib/views/repositories/store";
 import type { SandboxVersionSummary } from "@/lib/views/sandboxes";
 import { createDrizzleBuildStore as createImageBuildStore } from "@/lib/views/sandboxes/adapters/drizzle-build-store";
@@ -164,6 +203,11 @@ const OAUTH_SECRET = randomUUID();
 const TS_KEY = "support-demo";
 const PY_KEY = "support-python";
 const TS_FOLDER = "agents/support-demo";
+/** A real Postgres that a local console shares, instead of PGlite (see the header). */
+const DEMO_DATABASE_URL = process.env.DEMO_DATABASE_URL?.trim() || undefined;
+const DEMO_MCP_URL = process.env.DEMO_MCP_URL?.trim() || undefined;
+/** On a shared database, the open-source edition's organization, so its console lists the project. */
+const ORGANIZATION = DEMO_DATABASE_URL ? LOCAL_ORGANIZATION_ID : ORGANIZATION_ID;
 const ORIGIN = "https://app.ratel.sh";
 const NOW = Date.now();
 const SEALING = Buffer.alloc(32, 7);
@@ -181,6 +225,13 @@ const FILES: Record<string, string> = JSON.parse(
 const shaOf = (files: Record<string, string>, parent: string) =>
   createHash("sha1").update(parent).update(JSON.stringify(files)).digest("hex");
 
+/** The system prompt of the TypeScript agent, as its traces carry it. */
+const TS_PROMPT = /SYSTEM_PROMPT = \[([\s\S]*?)\]\.join/
+  .exec(FILES[`${TS_FOLDER}/src/prompt.ts`])?.[1]
+  ?.match(/"([^"]+)"/g)
+  ?.map((s) => s.slice(1, -1))
+  .join("\n") as string;
+
 const S0 = shaOf(FILES, "");
 const repository: FakeRepository = {
   id: REPOSITORY.id,
@@ -192,9 +243,47 @@ const repository: FakeRepository = {
 };
 const github = new FakeGitHubApp().addRepository(INSTALLATION, repository);
 
-let client: Awaited<ReturnType<typeof createEvalsDb>>["client"];
-// biome-ignore lint/suspicious/noExplicitAny: the drizzle database of `createEvalsDb`
+/** What the demo asks of its SQL client: PGlite's, or a `pg` pool's on `DEMO_DATABASE_URL`. */
+type DemoClient = {
+  query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
+  exec(sql: string): Promise<unknown>;
+  close(): Promise<void>;
+};
+let client: DemoClient;
+// biome-ignore lint/suspicious/noExplicitAny: the drizzle database of PGlite or of `pg`
 let db: any;
+
+/** The demo's database: a migrated PGlite, or the Postgres of `DEMO_DATABASE_URL`. */
+async function openDatabase(): Promise<{ client: DemoClient; db: unknown }> {
+  if (!DEMO_DATABASE_URL) return createEvalsDb();
+  // The services that read `getDb()` (the agent's MCP tools) reach the same database.
+  process.env.DATABASE_URL = DEMO_DATABASE_URL;
+  process.env.FF_AGENTS ??= "1";
+  process.env.FF_GITHUB_REPOSITORIES ??= "1";
+  resetConfigForTests();
+  const pool = new Pool({ connectionString: DEMO_DATABASE_URL });
+  const shared: DemoClient = {
+    async query<T>(sql: string, params?: unknown[]) {
+      const result = await pool.query(sql, params);
+      return { rows: result.rows as T[] };
+    },
+    exec: (sql) => pool.query(sql),
+    close: () => pool.end(),
+  };
+  const { rows } = await shared.query<{ n: number }>(
+    "select count(*)::int as n from projects where id = $1",
+    [PROJECT_ID],
+  );
+  if (rows[0].n > 0) {
+    await shared.close();
+    throw new Error("DEMO_DATABASE_URL already holds the demo project: use a fresh database");
+  }
+  await shared.exec(`
+    insert into projects (id, organization_id, name, slug)
+      values ('${PROJECT_ID}', '${ORGANIZATION}', 'Support agents', 'support-agents');
+  `);
+  return { client: shared, db: drizzle({ client: pool, schema: tables }) };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Output.
@@ -420,7 +509,8 @@ function setupDeps(): RepositorySetupDeps {
     role: async (_projectId, userId) => (userId === USER ? "admin" : null),
     restricted: async () => false,
     link: (projectId, repositoryId) => setupLink(projectId, repositoryId, db),
-    setupHeldElsewhere: (projectId, repositoryId) => setupHeldElsewhere(projectId, repositoryId, db),
+    setupHeldElsewhere: (projectId, repositoryId) =>
+      setupHeldElsewhere(projectId, repositoryId, db),
     setCiKey: (projectId, repositoryId, keyId, expected) =>
       setCiKeyId(projectId, repositoryId, keyId, expected, db),
     setSetupPullRequest: (projectId, repositoryId, url, workflows) =>
@@ -526,7 +616,7 @@ async function pushVersion(key: string, tools: string[]) {
       ),
     enabled: (projectId: string) =>
       sandboxesEnabledForProject(projectId, { config: ON, port: undefined, edition: "Ratel OSS" }),
-    organizationIdOf: async () => ORGANIZATION_ID,
+    organizationIdOf: async () => ORGANIZATION,
     versions: () => createDrizzleVersionStore(db),
     bundles: () => bundles,
     limits: () => createInMemoryUsageLimits(),
@@ -589,7 +679,7 @@ function buildJobDeps(port: SandboxBuilderPort): BuildJobDeps {
     versions: buildVersions(db),
     limits: createInMemoryUsageLimits(),
     spend: createDrizzleDailySpend(db, "repo_builder"),
-    organizationOf: async () => ORGANIZATION_ID,
+    organizationOf: async () => ORGANIZATION,
     callbackUrl: () => ORIGIN,
     recordSpend: () => {},
     now: () => new Date(),
@@ -625,7 +715,7 @@ function buildDrainDeps(): BuildDrainDeps {
     traces: spanTraceSource(db),
     versions: buildVersions(db),
     replay,
-    organizationOf: async () => ORGANIZATION_ID,
+    organizationOf: async () => ORGANIZATION,
     queue: async (_projectId, buildId) => {
       buildQueue.push(buildId);
     },
@@ -650,7 +740,7 @@ function prepareImage(versionId: string) {
       secrets: createDrizzleSecretStore(db),
       vms: createDrizzleVmStore(db),
       limits: createInMemoryUsageLimits(),
-      organizationIdOf: async () => ORGANIZATION_ID,
+      organizationIdOf: async () => ORGANIZATION,
       callbackUrl: () => ORIGIN,
       sealingKey: () => ({ ok: true, key: SEALING }),
       enabled: async () => true,
@@ -736,7 +826,7 @@ function experiments(): ExperimentDeps {
 
 const runs = () =>
   evalRuns(experiments(), {
-    organizationOf: async () => ORGANIZATION_ID,
+    organizationOf: async () => ORGANIZATION,
     mayCopyContent: async () => true,
   });
 
@@ -847,9 +937,12 @@ async function seedTraces(input: {
   count: number;
   model: string;
   prompt: string;
-  /** Minutes before now of the first trace; each next one is 4 minutes later. */
+  /** Minutes before now of the first trace; each next one is `everyMinutes` (4) later. */
   fromMinutesAgo: number;
+  everyMinutes?: number;
   environment: (i: number) => string;
+  /** The traces whose refund fails: an error span (status 2) on `refund_order`. */
+  failing?: (i: number) => boolean;
 }) {
   const messages = [
     "My desk lamp of order A100 never worked. Can I have a refund?",
@@ -859,8 +952,10 @@ async function seedTraces(input: {
   ];
   for (let i = 0; i < input.count; i++) {
     const traceId = randomUUID().replaceAll("-", "");
-    const at = new Date(NOW - (input.fromMinutesAgo - i * 4) * 60_000);
-    const message = messages[i % messages.length];
+    const at = new Date(NOW - (input.fromMinutesAgo - i * (input.everyMinutes ?? 4)) * 60_000);
+    const failed = input.failing?.(i) ?? false;
+    // A failing trace is a refund: the refund is the call that fails.
+    const message = failed ? messages[(i % 2) * 2] : messages[i % messages.length];
     const refund = /refund/i.test(message);
     const order = /A\d00/.exec(message)?.[0] ?? "A100";
     const span = (
@@ -868,10 +963,11 @@ async function seedTraces(input: {
       name: string,
       attributes: Record<string, string>,
       model?: string,
+      statusCode = 0,
     ) =>
       client.query(
         `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, attributes, agent_key)
-         values ($1, $2, $3, $4, $5, 1, 'genai', $6, $6, 1, 0, $7, $8, $9)`,
+         values ($1, $2, $3, $4, $5, 1, 'genai', $6, $6, 1, $10, $7, $8, $9)`,
         [
           randomUUID(),
           PROJECT_ID,
@@ -882,6 +978,7 @@ async function seedTraces(input: {
           model || null,
           JSON.stringify({ "deployment.environment.name": input.environment(i), ...attributes }),
           input.agentKey,
+          statusCode,
         ],
       );
     await span(
@@ -900,14 +997,27 @@ async function seedTraces(input: {
       "gen_ai.tool.call.result": JSON.stringify({ order_id: order, item: "Desk lamp" }),
     });
     if (refund) {
-      await span(20, "execute_tool refund_order", {
-        "gen_ai.tool.name": "refund_order",
-        "gen_ai.tool.call.arguments": JSON.stringify({ order_id: order }),
-        "gen_ai.tool.call.result": JSON.stringify({ order_id: order, status: "refunded" }),
-      });
+      await span(
+        20,
+        "execute_tool refund_order",
+        {
+          "gen_ai.tool.name": "refund_order",
+          "gen_ai.tool.call.arguments": JSON.stringify({ order_id: order }),
+          "gen_ai.tool.call.result": JSON.stringify(
+            failed
+              ? { error: "refund_order: missing argument reason" }
+              : { order_id: order, status: "refunded" },
+          ),
+          ...(failed ? { "error.type": "ToolError" } : {}),
+        },
+        undefined,
+        failed ? 2 : 0,
+      );
     }
     await span(30, `chat ${input.model}`, {
-      "gen_ai.output.messages": JSON.stringify([{ role: "assistant", content: "Done." }]),
+      "gen_ai.output.messages": JSON.stringify([
+        { role: "assistant", content: failed ? "Sorry, I could not refund it." : "Done." },
+      ]),
     });
   }
 }
@@ -918,21 +1028,16 @@ async function seedTraces(input: {
 async function main() {
   out(bold("Ratel × GitHub: the repositories feature, end to end"));
   note(
-    `database: migrated PGlite · GitHub: FakeGitHubApp · builder: fake port, its VM on ${useDocker ? "local Docker" : "the fake provider"}`,
+    `database: ${DEMO_DATABASE_URL ? "Postgres of DEMO_DATABASE_URL" : "migrated PGlite"} · GitHub: FakeGitHubApp · builder: fake port, its VM on ${useDocker ? "local Docker" : "the fake provider"}`,
   );
-  ({ client, db } = await createEvalsDb());
+  ({ client, db } = await openDatabase());
 
   // Production already sends traces of both agents: 24 of the TypeScript agent, 6 of the Python one.
-  const tsPrompt = /SYSTEM_PROMPT = \[([\s\S]*?)\]\.join/
-    .exec(FILES[`${TS_FOLDER}/src/prompt.ts`])?.[1]
-    ?.match(/"([^"]+)"/g)
-    ?.map((s) => s.slice(1, -1))
-    .join("\n") as string;
   await seedTraces({
     agentKey: TS_KEY,
     count: 24,
     model: "claude-opus-5-5",
-    prompt: tsPrompt,
+    prompt: TS_PROMPT,
     fromMinutesAgo: 100,
     environment: (i) => (i % 6 === 5 ? "staging" : "production"),
   });
@@ -956,6 +1061,8 @@ async function main() {
   await toolPullRequest(agents.ts);
   await eventsList();
   await inferredCommit();
+  const watch = await agentReactsToPush();
+  await quietPush(watch);
 
   out();
   out(bold("━━ Result ━━"));
@@ -964,6 +1071,11 @@ async function main() {
   }
   await client.close();
   if (results.some((r) => r.outcome === "fail")) process.exitCode = 1;
+  // The pool of `getDb()` (the agent's tools) stays open on a shared database.
+  if (DEMO_DATABASE_URL) {
+    await new Promise((resolve) => process.stdout.write("", resolve));
+    process.exit();
+  }
 }
 
 async function connect() {
@@ -1255,7 +1367,7 @@ async function simulatedBuild(codeAgentId: string) {
   fact("tool simulators", view?.tools.map((t) => `${t.name} (${t.source})`) ?? []);
   // A call with no recorded match: the fake simulator model answers it, as Cloud's model would.
   const simulated = await simulateToolCall(
-    { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
+    { organizationId: ORGANIZATION, projectId: PROJECT_ID },
     { tool: "lookup_order", args: { order_id: "A999" } },
     {
       store: createDrizzleSimulatorStore(db),
@@ -1499,6 +1611,445 @@ async function inferredCommit() {
     result.inferred > 0 && production?.source === "inferred",
     `${result.inferred} traces got an inferred commit`,
   );
+}
+
+async function agentReactsToPush(): Promise<Watch> {
+  section(11, "The Project Agent reacts to a push");
+  // A minute into a 15-minute burst window of an hour ago: the drain starts the routine's run
+  // once the window closes, 20 minutes after the push.
+  const pushedAt = new Date(Math.floor((NOW - 60 * 60_000) / WINDOW_MS) * WINDOW_MS + 60_000);
+  const ago = Math.round((NOW - pushedAt.getTime()) / 60_000);
+  const ranAt = new Date(pushedAt.getTime() + 20 * 60_000);
+  const routines = createDrizzleRoutineStore(db);
+  await routines.installSystem(
+    GITHUB_SYSTEM_ROUTINES,
+    allowAll,
+    new Date(pushedAt.getTime() - 5 * 60_000),
+  );
+  const installed = (await routines.list(PROJECT_ID, USER)).filter(
+    (routine) => routine.systemKey === "code_change_watch",
+  );
+  fact(
+    "system routine",
+    installed.map((r) => `${r.name} (${r.systemKey})`),
+  );
+  const model = demoModel([
+    say("INVESTIGATE: refunds fail right after the push that changed the refund prompt."),
+    notify,
+    say("I told the team."),
+  ]);
+  fact("model", model.label);
+
+  const base = repository.commits[repository.branches?.main as string];
+  const promptPath = `${TS_FOLDER}/src/prompt.ts`;
+  const pushed = await pushToMain(
+    {
+      ...base,
+      [promptPath]: base[promptPath].replace(
+        "Use lookup_order to read an order and refund_order to refund it.",
+        "Refund at once when the customer asks: call refund_order with the order id.",
+      ),
+    },
+    "Refund at once, without a lookup",
+    pushedAt,
+    { modified: [promptPath] },
+  );
+  fact(
+    "push (webhook)",
+    `${pushed.result.status} · ${short(pushed.sha)} to main, ${ago} minutes ago`,
+  );
+  // Since the push, 6 of 10 traces of the TypeScript agent fail in refund_order.
+  await seedTraces({
+    agentKey: TS_KEY,
+    count: 10,
+    model: "claude-opus-5-5",
+    prompt: TS_PROMPT,
+    fromMinutesAgo: ago - 1,
+    everyMinutes: 2,
+    environment: () => "production",
+    failing: (i) => i % 5 < 3,
+  });
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  fact("traces after the push", "10, 6 of them fail in refund_order");
+
+  const events = await collectOutbox(new Date(pushedAt.getTime() - 60_000), ranAt);
+  fact(
+    "outbox (agent_events)",
+    events.map((e) => `${e.type} ${short(String(e.payload.sha))} ${e.payload.branch}`),
+  );
+  const early = await routines.matchTriggered(new Date(pushedAt.getTime() + 5 * 60_000), allowAll);
+  fact(
+    "5 minutes after the push",
+    early.length ? `${early.length} run` : "no run: the burst window is open",
+  );
+  const started = await routines.matchTriggered(ranAt, allowAll);
+  fact("20 minutes after the push", `${started.length} run of the code change watch`);
+  if (started.length !== 1) {
+    await verdict("11. agent reacts to push", false, `${started.length} runs started, 1 expected`);
+    return { ranAt, cards: 0 };
+  }
+  const run = await runWatch(started[0], ranAt, model);
+  fact(
+    "run",
+    `${run.summary.status} · ${run.summary.modelCalls} model calls · $${run.summary.costUsd.toFixed(4)}`,
+  );
+  const { rows: cards } = await client.query<{
+    id: string;
+    title: string;
+    summary: string;
+    dedupe_key: string;
+  }>("select id, title, summary, dedupe_key from agent_cards where project_id = $1", [PROJECT_ID]);
+  const card = cards.find((one) => one.dedupe_key === `github:change:${pushed.sha}`);
+  fact("cards made", `${cards.length} (dedupe key ${card?.dedupe_key ?? "-"})`);
+  const read = card ? await readCardThroughMcp(card.id) : null;
+  if (read?.card) {
+    const evidence = read.card.evidence.map(
+      (item) =>
+        `· ${item.label}: ${item.value ?? (item.traceIds ?? []).map((id) => id.slice(0, 8)).join(", ")}`,
+    );
+    block(
+      `get_agent_card ${dim(`(${read.via})`)}`,
+      [
+        `${bold(read.card.title)}`,
+        `${read.card.kind} · ${read.card.severity} · ${read.card.status}`,
+        ...wrap(read.card.summary, 92),
+        ...evidence,
+        `thread: ${read.card.threadHref}`,
+      ].join("\n"),
+    );
+  } else {
+    fact("get_agent_card", read?.error ?? "no card to read");
+  }
+  await pause();
+  const headline = `Push ${short(pushed.sha)} to main`;
+  await verdict(
+    "11. agent reacts to push",
+    cards.length === 1 &&
+      card !== undefined &&
+      card.title.startsWith(headline) &&
+      read?.card?.id === card.id &&
+      read.card.title === card.title,
+    `one card "${card?.title ?? "(none)"}", read through MCP (${model.kind} model)`,
+  );
+  return { ranAt, cards: cards.length };
+}
+
+async function quietPush(watch: Watch) {
+  section(12, "A second push with nothing notable: no card");
+  const base = repository.commits[repository.branches?.main as string];
+  const pushedAt = new Date(NOW - 30 * 60_000);
+  const pushed = await pushToMain(
+    { ...base, "docs/refunds.md": "# Refunds\n\nRefunds are allowed inside 30 days.\n" },
+    "Document the refund policy",
+    pushedAt,
+    { added: ["docs/refunds.md"] },
+  );
+  fact("push (webhook)", `${pushed.result.status} · ${short(pushed.sha)} to main, 30 minutes ago`);
+  fact("traces after the push", "only the healthy traces of both agents");
+  const now = new Date();
+  await collectOutbox(watch.ranAt, now);
+  const routines = createDrizzleRoutineStore(db);
+  const started = await routines.matchTriggered(now, allowAll);
+  fact("runs started", started.length);
+  if (started.length !== 1) {
+    await verdict("12. quiet push", false, `${started.length} runs started, 1 expected`);
+    return;
+  }
+  const run = await runWatch(started[0], now, demoModel([]));
+  fact("run", `${run.summary.status} · ${run.summary.modelCalls} model calls`);
+  block("the run's last message", run.last);
+  const { rows } = await client.query<{ n: number }>(
+    "select count(*)::int as n from agent_cards where project_id = $1",
+    [PROJECT_ID],
+  );
+  fact("cards", `${rows[0].n} (no new card)`);
+  await verdict(
+    "12. quiet push",
+    run.summary.modelCalls === 0 &&
+      rows[0].n === watch.cards &&
+      run.last.startsWith(`Nothing notable since Push ${short(pushed.sha)} to main`),
+    "the triage found nothing notable: no model call, no card",
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Project Agent: the outbox, the code change watch's run and the MCP read of its card.
+
+type Watch = { ranAt: Date; cards: number };
+
+/** The burst window of the code change watch's push trigger. */
+const WINDOW_MS =
+  (GITHUB_SYSTEM_ROUTINES.find(
+    (routine) => routine.key === "code_change_watch",
+  )?.fields.triggers.find((trigger) => trigger.type === "github.push")?.windowMinutes ?? 15) *
+  60_000;
+
+/** The demo turns `githubRepositories` and `agents` on for every organization. */
+const allowAll = async (ids: string[]) => ids;
+
+/**
+ * The drain step `agent_events_collect` for GitHub: the linked repository's stored deliveries
+ * become outbox events. Each event reached the outbox when it happened, so the routine's windows
+ * follow the times of the demo.
+ */
+async function collectOutbox(since: Date, now: Date) {
+  const events = await githubEventSource(() => db, { allowed: allowAll }).collect({
+    projects: [{ projectId: PROJECT_ID, organizationId: ORGANIZATION }],
+    since,
+    now,
+  });
+  await createDrizzleEventStore(db).record(events);
+  await client.query("update agent_events set created_at = occurred_at where project_id = $1", [
+    PROJECT_ID,
+  ]);
+  return events.filter((event) => event.type === "github.push");
+}
+
+type DemoModel = {
+  kind: "real" | "fake";
+  label: string;
+  model: AgentModel;
+  models: { cheap: string; strong: string };
+};
+
+/** The configured model, as the `agent_run` job has it; else a fake that plays `steps`. */
+function demoModel(steps: Step[]): DemoModel {
+  const config = agentModelConfig();
+  if (config) {
+    return {
+      kind: "real",
+      label: `real: ${config.provider}, ${config.cheapModel} (triage) and ${config.strongModel}`,
+      model: aiSdkAgentModel(config),
+      models: { cheap: config.cheapModel, strong: config.strongModel },
+    };
+  }
+  const usage = { inputTokens: 900, outputTokens: 120, cachedTokens: 0 };
+  return {
+    kind: "fake",
+    label: "scripted fake model (no ANTHROPIC_API_KEY nor Bedrock configured)",
+    model: {
+      async step(input) {
+        const next = steps.shift();
+        if (!next) throw new Error("the fake model has no more steps");
+        return { ...(await next(input)), usage };
+      },
+      async decide() {
+        return { decision: "queue", usage };
+      },
+    },
+    models: { cheap: "claude-haiku-5-5", strong: "claude-sonnet-5-5" },
+  };
+}
+
+type Step = (input: {
+  messages: ModelMessage[];
+  tools: ToolSet;
+}) => Promise<Omit<StepResult, "usage">>;
+
+const say =
+  (text: string): Step =>
+  async () => ({
+    text,
+    toolCalls: [],
+    responseMessages: [{ role: "assistant", content: text }],
+    finished: true,
+  });
+
+/** The fake's strong step: it tells the team, from the triage's digest. */
+const notify: Step = async ({ tools }) => {
+  const input = {
+    title: "Refunds fail since the push",
+    summary:
+      "6 of 10 traces of support-demo failed in refund_order since the push, against none in the hour before. The push changed the refund prompt to skip lookup_order.",
+    severity: "high",
+    evidence: [
+      { label: "Error rate since the push", value: "60% (0% before)" },
+      { label: "Failing tool", value: "refund_order" },
+    ],
+  };
+  const output = await tools[NOTIFY_TOOL_ID]?.execute?.(input, {
+    toolCallId: "notify-1",
+    messages: [],
+    context: {},
+  });
+  return {
+    text: "",
+    toolCalls: [{ toolCallId: "notify-1", toolName: NOTIFY_TOOL_ID, input, output }],
+    responseMessages: [{ role: "assistant", content: "notified" }],
+    finished: false,
+  };
+};
+
+/**
+ * The worker runs the routine's `agent_run` job as `runtime/job.ts` wires it: the triage on the
+ * run's events, the change on the card tools, the usage and price hooks on each model call. On a
+ * shared database the agent has its real toolset; on PGlite only the card tools, since the MCP
+ * operations read `getDb()`.
+ */
+async function runWatch(started: StartedRun, now: Date, model: DemoModel) {
+  const job = (await takeJobs(AGENT_RUN_JOB)).find((one) => one.id === started.jobId);
+  const run = await createDrizzleRoutineStore(db).getRunByJob(started.jobId);
+  if (!job || !run) throw new Error(`no agent_run job ${started.jobId}`);
+  const change = codeChangeOf(run.events);
+  const settings = getConfig().agents;
+  const store = createDrizzleThreadStore(db);
+  const auth: McpAuthContext = DEMO_DATABASE_URL
+    ? await projectAgentAuth(PROJECT_ID)
+    : { kind: "project-agent", projectId: PROJECT_ID, organization: DEMO_ORGANIZATION };
+  const summary = await runAgentTurn(
+    { id: job.id, projectId: PROJECT_ID, payload: job.payload },
+    {
+      store,
+      model: model.model,
+      models: model.models,
+      budgetUsd: run.routine.budgetUsd,
+      maxSteps: settings.runMaxSteps,
+      price: (name, usage) =>
+        ratelBudgetCostFor(name, {
+          input_tokens: usage.inputTokens,
+          output_tokens: usage.outputTokens,
+          cached_tokens: usage.cachedTokens,
+        }) ?? 0,
+      track: (name, call) =>
+        trackModelCall(
+          {
+            provider: "anthropic",
+            model: name,
+            feature: "project_agent",
+            payer: "ratel",
+            projectId: PROJECT_ID,
+          },
+          call,
+          (result) => result.usage,
+        ),
+      traceId: () => undefined,
+      toolset: async (thread) =>
+        withCardTools(
+          await buildAgentToolset(
+            { auth },
+            DEMO_DATABASE_URL
+              ? {}
+              : {
+                  operations: () => [],
+                  evalsEnabled: async () => false,
+                  repositoriesEnabled: async () => true,
+                },
+          ),
+          {
+            thread,
+            store: createDrizzleCardStore(db),
+            limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
+            now: () => now,
+            ...(change
+              ? { change: { headline: change.headline, dedupeKey: change.dedupeKey } }
+              : {}),
+          },
+        ),
+      triage: () => systemTriage(run.routine, db, now, run.events),
+    },
+  );
+  const messages = await store.listMessages(started.threadId);
+  return { summary, last: messageText(messages.at(-1) ?? { parts: [] }) };
+}
+
+const DEMO_ORGANIZATION = { id: ORGANIZATION, slug: "local", effectivePlan: "pro" } as const;
+
+/**
+ * `get_agent_card` as a coding agent calls it with a project key: over HTTP from the console of
+ * `DEMO_MCP_URL` (the key is made for the call and revoked after it), else through the MCP
+ * dispatcher in this process, on the demo's database.
+ */
+async function readCardThroughMcp(
+  cardId: string,
+): Promise<{ via: string; card?: CardDto; error?: string }> {
+  if (DEMO_DATABASE_URL && DEMO_MCP_URL) {
+    const key = generateApiKey("secret");
+    const { rows } = await client.query<{ id: string }>(
+      "insert into api_keys (project_id, name, key_hash, key_prefix, scopes) values ($1, $2, $3, $4, $5) returning id",
+      [PROJECT_ID, "Demo MCP reader", key.hash, key.prefix, ["mcp:read"]],
+    );
+    try {
+      const response = await fetch(DEMO_MCP_URL, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key.plaintext}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "get_agent_card", arguments: { projectId: PROJECT_ID, cardId } },
+        }),
+      });
+      const body = (await response.json()) as {
+        result?: {
+          structuredContent?: unknown;
+          content?: Array<{ text?: string }>;
+          isError?: boolean;
+        };
+        error?: { message: string };
+      };
+      const via = `MCP over HTTP, ${new URL(DEMO_MCP_URL).host}`;
+      if (!body.result || body.result.isError) {
+        return {
+          via,
+          error: safe(
+            body.error?.message ?? body.result?.content?.[0]?.text ?? `HTTP ${response.status}`,
+          ),
+        };
+      }
+      const data = (body.result.structuredContent ??
+        JSON.parse(body.result.content?.[0]?.text ?? "{}")) as { data?: CardDto } & CardDto;
+      return { via, card: data.data ?? data };
+    } finally {
+      await client.query("update api_keys set revoked_at = now() where id = $1", [rows[0].id]);
+    }
+  }
+  const operations = agentCardOperations({
+    enabled: async () => true,
+    cardDeps: (access) => ({
+      ...access,
+      store: createDrizzleCardStore(db),
+      audit: createDrizzleAuditStore(db),
+      checkApprover: async () => "The demo only reads.",
+      applyOperation: async () => ({ ok: false, message: "The demo only reads." }),
+      postToThread: async () => {},
+      surface: "mcp",
+      now: () => new Date(),
+    }),
+  });
+  const result = await dispatchOperation(
+    "get_agent_card",
+    { projectId: PROJECT_ID, cardId },
+    {
+      registry: buildRegistry(operations),
+      auth: {
+        kind: "api-key",
+        projectId: PROJECT_ID,
+        apiKeyId: "demo-mcp-reader",
+        scopes: ["mcp:read"],
+        organization: DEMO_ORGANIZATION,
+      },
+    },
+  );
+  const via = "MCP dispatcher in this process";
+  return result.ok ? { via, card: result.data as CardDto } : { via, error: result.message };
+}
+
+/** Lines of at most `width` characters, cut at spaces. */
+function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    if (line && line.length + word.length + 1 > width) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  return lines;
 }
 
 main().catch(async (error: unknown) => {

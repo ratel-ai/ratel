@@ -82,6 +82,17 @@ export function resolveScope(
     return { projectId: "", organizationId: authOrganizationId(auth) };
   }
 
+  if (auth.kind === "project-agent") {
+    // The project's agent acts as the project's service identity (ADR-0016): its own project only.
+    if (operation.scope === "organization") {
+      throw forbidden("The project agent cannot use organization-wide operations.");
+    }
+    if (requested && requested !== auth.projectId) {
+      throw forbidden("The project agent acts on its own project only. Omit projectId.");
+    }
+    return { projectId: auth.projectId, organizationId: authOrganizationId(auth) };
+  }
+
   if (auth.kind === "api-key") {
     if (requested && requested !== auth.projectId) {
       throw forbidden(
@@ -168,12 +179,8 @@ export async function dispatchOperation(
     // An API key reaches only the tools its scopes allow (RC-585): reading
     // tools need `mcp:read`, changing ones `mcp:write`. Checked before the
     // project is resolved, so a refusal reveals nothing about it.
-    if (deps.auth.kind === "api-key") {
-      const policy = apiKeyPolicy(deps.auth.scopes);
-      for (const needed of [mcpOperationScope(operation), operation.apiKeyScope]) {
-        if (needed && !policy.allows(needed)) throw forbidden(missingScopeMessage(needed));
-      }
-    }
+    const missingScope = apiKeyScopeRefusal(deps.auth, operation);
+    if (missingScope) throw missingScope;
     let scope = resolveScope(deps.auth, operation, requestedProjectId);
     if (deps.projectOwner) {
       scope = await authorizeProject(deps.auth, scope, deps.projectOwner);
@@ -204,6 +211,14 @@ export async function dispatchOperation(
       );
     }
 
+    const ctx = {
+      auth: deps.auth,
+      projectId: scope.projectId,
+      organizationId: scope.organizationId,
+      logger,
+      ...(deps.forView ? { forView: true } : {}),
+    };
+    await operation.authorize?.(ctx, parsed.data);
     const call = {
       toolName: operation.id,
       args: withoutSecrets(parsed.data, operation.secretParams),
@@ -211,16 +226,7 @@ export async function dispatchOperation(
       ...scope,
     };
     const result: OperationResult = await traceMcpToolCall(call, () =>
-      operation.execute(
-        {
-          auth: deps.auth,
-          projectId: scope.projectId,
-          organizationId: scope.organizationId,
-          logger,
-          ...(deps.forView ? { forView: true } : {}),
-        },
-        parsed.data,
-      ),
+      operation.execute(ctx, parsed.data),
     );
 
     return finish({
@@ -246,6 +252,23 @@ export async function dispatchOperation(
       ).toBody(),
     );
   }
+}
+
+/**
+ * An API key reaches only the tools its scopes allow (RC-585): reading tools need `mcp:read`,
+ * changing ones `mcp:write`, and a tool with a feature scope needs that too. Null for any other
+ * credential, or when the key has every scope it needs.
+ */
+export function apiKeyScopeRefusal(
+  auth: McpAuthContext,
+  operation: Pick<McpOperation, "mutates" | "apiKeyScope">,
+): McpOperationError | null {
+  if (auth.kind !== "api-key") return null;
+  const policy = apiKeyPolicy(auth.scopes);
+  for (const needed of [mcpOperationScope(operation), operation.apiKeyScope]) {
+    if (needed && !policy.allows(needed)) return forbidden(missingScopeMessage(needed));
+  }
+  return null;
 }
 
 /** The args as telemetry records them. */

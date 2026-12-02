@@ -286,3 +286,22 @@ test("a change for a widget that is not offered is refused; an open page's place
   assert.ok(schema.safeParse(drag).success);
   assert.ok(layoutChangeSchema(FIVE).safeParse({ kind: "add", widget: ALERTS }).success);
 });
+
+test("a stored layout that names the retired Needs you widget loads without it", () => {
+  const saved = storeLayout(DEFAULT_LAYOUT);
+  const stored = {
+    ...saved,
+    widgets: [...saved.widgets, { id: "needs_you", x: 0, y: 20, w: 12, h: 7, hidden: false }],
+  };
+  const layout = readLayout(stored);
+  assert.equal(
+    layout.some(({ id }) => (id as string) === "needs_you"),
+    false,
+  );
+  assert.deepEqual(layout.map(({ id }) => id).sort(), DEFAULT_LAYOUT.map(({ id }) => id).sort());
+  assert.equal(
+    layoutChangeSchema(EVERY_WIDGET).safeParse({ kind: "add", widget: "needs_you" }).success,
+    false,
+    "it cannot be added again",
+  );
+});

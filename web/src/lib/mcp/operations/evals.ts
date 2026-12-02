@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CHECK_OPERATORS } from "@/lib/contracts/check";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
   CONTENT_WITHHELD_HINT,
@@ -1124,7 +1124,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
 /** Whether the eval tools are listed for a caller. A failed decision hides them. */
 export async function evalsForCaller(auth: McpAuthContext): Promise<boolean> {
   try {
-    if (auth.kind === "api-key") return await evalsEnabledForProject(auth.projectId);
+    if (isProjectBound(auth)) return await evalsEnabledForProject(auth.projectId);
     const organizations = auth.memberships.map(({ organizationId }) => ({ id: organizationId }));
     return (await evalsOrganizationIds(organizations)).length > 0;
   } catch {
@@ -1177,6 +1177,7 @@ async function drive(experiment: Experiment): Promise<void> {
 }
 
 function requester(auth: McpAuthContext): string {
+  if (auth.kind === "project-agent") return `mcp:agent:${auth.projectId}`;
   return auth.kind === "api-key" ? `mcp:key:${auth.apiKeyId}` : `mcp:user:${auth.userId}`;
 }
 

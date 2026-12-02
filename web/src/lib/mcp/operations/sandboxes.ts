@@ -323,6 +323,7 @@ function refuseUndeclared(version: SandboxVersionDetail, params: Record<string, 
 }
 
 function requester(auth: McpAuthContext): string {
+  if (auth.kind === "project-agent") return `mcp:agent:${auth.projectId}`;
   return auth.kind === "api-key" ? `mcp:key:${auth.apiKeyId}` : `mcp:user:${auth.userId}`;
 }
 

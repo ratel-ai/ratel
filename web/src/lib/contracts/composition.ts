@@ -122,6 +122,16 @@ export type EditionUi = {
   /** Wraps the whole app, in the root layout. */
   RootProvider: ComponentType<{ children: ReactNode }>;
   /**
+   * The upsell beside the agent's limit state in the Agent tab (ADR-0016), shown when a cap
+   * warns or refused. `cap` says which: upgrade this organization, or any one of the person's.
+   * Absent, the tab shows the state only.
+   */
+  AgentLimitUpsell?: ComponentType<{
+    cap: "organization" | "user";
+    refused: boolean;
+    organizationId: string;
+  }>;
+  /**
    * The link preview, read per request by the root layout. Absent, it names this deployment
    * (`APP_NAME`, `BASE_URL`).
    */

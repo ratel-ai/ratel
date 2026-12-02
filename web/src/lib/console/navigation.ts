@@ -97,6 +97,7 @@ export function consoleNav({
   entityPages = false,
   sandboxPage = false,
   evalsPage = false,
+  agentPage = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -118,6 +119,12 @@ export function consoleNav({
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
   evalsPage?: boolean;
+  /**
+   * `agents` on for the shown organization: the Agent item at the foot of the list, right before
+   * Settings (ADR-0016). The agent reaches the member on the Overview first; its page is a quiet
+   * destination, not the head of the rail.
+   */
+  agentPage?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -378,7 +385,9 @@ export function consoleNav({
       })
     : [];
   return [
-    ...(root ? stageRailNav(root, core, setupRows, { entityPages, sandboxPage, evalsPage }) : core),
+    ...(root
+      ? stageRailNav(root, core, setupRows, { entityPages, sandboxPage, evalsPage, agentPage })
+      : core),
     ...additions.map((item) => ({
       id: `edition:${item.href}`,
       label: item.label,
@@ -395,7 +404,8 @@ export function consoleNav({
  * labelled section). Monitor contains Agent health, without sub-pages, and also has Dashboards,
  * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
  * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
- * Catalog, the edition's setup rows and Settings close the list, unlabelled; MCP sits in the footer.
+ * Catalog, the edition's setup rows, Agent (with the `agents` flag) and Settings close the list,
+ * unlabelled; MCP sits in the footer.
  */
 function stageRailNav(
   root: string,
@@ -405,10 +415,12 @@ function stageRailNav(
     entityPages,
     sandboxPage,
     evalsPage,
+    agentPage,
   }: {
     entityPages: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
+    agentPage: boolean;
   },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
@@ -478,6 +490,15 @@ function stageRailNav(
       }
     : classicTraces;
   const overview = pick("overview");
+  const agent: NavItem = {
+    id: "agent",
+    label: "Agent",
+    href: `${root}/agent`,
+    icon: "agent",
+    shortcut: "k",
+    keywords: ["project agent", "ask", "chat", "assistant", "threads"],
+    section: "settings",
+  };
   return [
     ...stage(
       "monitor",
@@ -523,6 +544,7 @@ function stageRailNav(
     { ...pick("catalog"), section: "settings" },
     ...setupRows.map((item) => ({ ...item, section: "settings" as const })),
     pick("mcp-setup"),
+    ...(agentPage ? [agent] : []),
     pick("settings"),
   ];
 }

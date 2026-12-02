@@ -659,6 +659,118 @@
       "when": 1796115167306,
       "tag": "0093_github_installations_push_access",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796115168306,
+      "tag": "0094_agent_threads",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796115169306,
+      "tag": "0095_agent_message_author_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796115170306,
+      "tag": "0096_agent_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796115171306,
+      "tag": "0097_agent_card_resolution",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796115172306,
+      "tag": "0098_agent_routines",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796115173306,
+      "tag": "0099_agent_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796115174306,
+      "tag": "0100_agent_routine_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796115175306,
+      "tag": "0101_agent_system_routines",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796115176306,
+      "tag": "0102_agent_memory",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796115177306,
+      "tag": "0103_slack_user_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796115178306,
+      "tag": "0104_agent_card_slack",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796115179306,
+      "tag": "0105_agent_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796115180306,
+      "tag": "0106_user_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796115181306,
+      "tag": "0107_agent_user_slack_dms",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1796115182306,
+      "tag": "0108_agent_private_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1796119708699,
+      "tag": "0109_agent_thread_reach",
+      "breakpoints": true
     }
   ]
 }

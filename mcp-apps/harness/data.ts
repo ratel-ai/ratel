@@ -1230,3 +1230,152 @@ export function dashboards(count: number) {
     href: `/project/p1/dashboards/${index}`,
   }));
 }
+
+/** The project agent's threads (`list_agent_threads`) and one thread (`get_agent_thread`). */
+export function agentThreads(count: number) {
+  const states = ["idle", "running", "idle", "failed", "stopped"] as const;
+  return Array.from({ length: count }, (_, index) => {
+    const id = `7a1c2a40-8b7e-4c1d-9a51-${String(index).padStart(12, "0")}`;
+    const status = states[index % states.length] ?? "idle";
+    return {
+      id,
+      title:
+        [
+          "Which traces failed today?",
+          "What did the agent cost this week?",
+          "Why is checkout slow?",
+        ][index % 3] ?? "Thread",
+      status,
+      open: status === "running",
+      ...(status === "failed" ? { lastError: "The run failed. Send a message to try again." } : {}),
+      lastMessageAt: new Date(NOW - index * 3_600_000).toISOString(),
+      createdAt: new Date(NOW - index * 3_600_000 - 60_000).toISOString(),
+      href: `/project/p1/agent?thread=${id}`,
+    };
+  });
+}
+
+export function agentThreadDetail(thread: ReturnType<typeof agentThreads>[number], turns = 2) {
+  const messages = Array.from({ length: turns }, (_, index) => [
+    {
+      id: `${thread.id}-h${index}`,
+      author: "human",
+      authorName: "Ada",
+      createdAt: new Date(NOW - (turns - index) * 120_000).toISOString(),
+      text: index === 0 ? thread.title : "Only the checkout agent.",
+      tools: [],
+    },
+    {
+      id: `${thread.id}-a${index}`,
+      author: "agent",
+      createdAt: new Date(NOW - (turns - index) * 120_000 + 20_000).toISOString(),
+      text: "3 traces failed today, all in the checkout agent: a timeout of the payments tool.",
+      tools: [
+        { name: "search_capabilities", status: "ok", summary: "Found list_traces, get_trace" },
+        { name: "list_traces", status: "ok", risk: "read" },
+      ],
+    },
+  ]).flat();
+  return { thread, messages };
+}
+
+/** What the project agent remembers (`list_agent_memory`): the team's items and the caller's own. */
+export function agentMemory(count: number) {
+  const contents = [
+    'Ana rejected the card "Add a refunds scorer" (change_scorer): the support team scores refunds by hand. Do not propose it again unless the facts change.',
+    "Errors above 2% in the checkout agent need the team the same day.",
+    "Answer me in short bullet points.",
+    'Ben accepted the card "Raise the p95 alert to 6s" (change_alert): the team wants this kind of change.',
+    "The support agent is the main agent of this project.",
+  ];
+  const sources = ["card", "user", "user", "card", "thread"] as const;
+  const authors = ["Ana", "Ben", "Ana", "Ben", "Project Agent"];
+  return Array.from({ length: count }, (_, index) => {
+    const source = sources[index % sources.length] ?? "user";
+    const scope = index % 5 === 2 ? "user" : "project";
+    return {
+      id: `7c1d2e30-4a5b-4c6d-8e7f-${String(index).padStart(12, "0")}`,
+      scope,
+      kind: source === "card" ? "feedback" : "fact",
+      content: `${contents[index % contents.length]}${index >= contents.length ? ` (${index})` : ""}`,
+      source,
+      sourceId:
+        source === "user" ? null : `9d8e7f60-1a2b-4c3d-8e4f-${String(index).padStart(12, "0")}`,
+      sourceHref: source === "user" ? null : `/project/p1/agent?thread=t${index}`,
+      findingKey: source === "card" ? `finding-${index}` : null,
+      signal: source === "card" ? (index % 2 === 0 ? "reject" : "accept") : null,
+      confidence: source === "card" ? (index % 2 === 0 ? 0.9 : 0.5) : source === "thread" ? 0.7 : 1,
+      authorId: `user_${index}`,
+      authorName: authors[index % authors.length] ?? null,
+      author: authors[index % authors.length] ?? `user_${index}`,
+      expiresAt: source === "user" ? null : new Date(NOW + (index + 30) * 86_400_000).toISOString(),
+      expiresOn:
+        source === "user"
+          ? null
+          : new Date(NOW + (index + 30) * 86_400_000).toISOString().slice(0, 10),
+      createdAt: new Date(NOW - index * 86_400_000).toISOString(),
+      updatedAt: new Date(NOW - index * 86_400_000).toISOString(),
+    };
+  });
+}
+
+/** The project agent's routines (`list_agent_routines`) and one routine's runs (`list_agent_routine_runs`). */
+export function agentRoutines(count: number) {
+  const names = [
+    "Trace sweep",
+    "Scorer watch",
+    "Event triage",
+    "Error rate check",
+    "Refund review",
+  ];
+  const kinds = ["periodic", "triggered", "triggered", "periodic", "manual"] as const;
+  return Array.from({ length: count }, (_, index) => {
+    const kind = kinds[index % kinds.length] ?? "manual";
+    const enabled = index % 4 !== 3;
+    return {
+      id: `5b2e9c10-1d4f-4a6b-8c3e-${String(index).padStart(12, "0")}`,
+      name: `${names[index % names.length]}${index >= names.length ? ` ${index}` : ""}`,
+      description: "Looks at the recent traces and reports what needs the team.",
+      kind,
+      schedule: kind === "periodic" ? "0 */6 * * *" : null,
+      timeZone: "UTC",
+      scope: "project",
+      origin: index < 3 ? "system" : "user",
+      enabled,
+      state: enabled ? "on" : "paused",
+      budgetUsd: 0.5,
+      nextRunAt:
+        kind === "periodic" && enabled
+          ? new Date(NOW + (index + 1) * 3_600_000).toISOString()
+          : null,
+      lastRunAt: new Date(NOW - index * 3_600_000).toISOString(),
+    };
+  });
+}
+
+export function agentRoutineRuns(count: number) {
+  const states = ["succeeded", "succeeded", "stopped", "failed", "running"] as const;
+  const triggers = ["schedule", "manual", "event"] as const;
+  return Array.from({ length: count }, (_, index) => {
+    const id = `9d3f1b20-2e5a-4b7c-9d4f-${String(index).padStart(12, "0")}`;
+    return {
+      id,
+      trigger: triggers[index % triggers.length] ?? "schedule",
+      status: states[index % states.length] ?? "succeeded",
+      steps: 3 + (index % 5),
+      modelCalls: 3 + (index % 5),
+      costUsd: Math.round((0.05 + (index % 7) * 0.06) * 10_000) / 10_000,
+      cards: index % 3 === 0 ? 1 : 0,
+      eventCount: 0,
+      threadId: id,
+      threadHref: `/project/p1/agent?thread=${id}`,
+      traceId:
+        index % 5 === 4 ? null : `4bf92f3577b34da6a3ce929d0e0e${String(index).padStart(4, "0")}`,
+      traceHref:
+        index % 5 === 4
+          ? null
+          : `/project/self/traces/4bf92f3577b34da6a3ce929d0e0e${String(index).padStart(4, "0")}`,
+      createdAt: new Date(NOW - index * 6 * 3_600_000).toISOString(),
+    };
+  });
+}

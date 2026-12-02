@@ -1,0 +1,246 @@
+import { getConfig } from "@/config";
+import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import {
+  ANSWER_AS_CARD_PROMPT,
+  countingCardStore,
+  ensureAnswerCard,
+} from "@/lib/agents/cards/answer";
+import { agentModelConfig } from "@/lib/agents/config";
+import { recallMemory } from "@/lib/agents/memory/recall";
+import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
+import { completeAsks } from "@/lib/agents/requests/protocol";
+import type { RequestSender } from "@/lib/agents/requests/types";
+import { requestDeps } from "@/lib/agents/requests/wiring";
+import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
+import { codeChangeOf } from "@/lib/agents/routines/system/code-change";
+import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
+import { systemTriage } from "@/lib/agents/routines/system/triage";
+import type { Routine, RunEvent } from "@/lib/agents/routines/types";
+import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
+import {
+  type AgentRunPayload,
+  createDrizzleThreadStore,
+  type ThreadStore,
+} from "@/lib/agents/threads/store";
+import type { AgentThread } from "@/lib/agents/threads/types";
+import { withCardTools } from "@/lib/agents/tools/cards";
+import { withMemoryTools } from "@/lib/agents/tools/memory";
+import { withRequestTools } from "@/lib/agents/tools/requests";
+import { withRoutineTools } from "@/lib/agents/tools/routines";
+import { buildAgentToolset } from "@/lib/agents/tools/toolset";
+import { agentBudgetGate } from "@/lib/agents/usage/gate";
+import { userAgentRunDeps } from "@/lib/agents/user-agent/wiring";
+import type { JobRecord } from "@/lib/contracts/registry";
+import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
+import { type McpAuthContext, toMcpOrganization } from "@/lib/mcp/auth";
+import { currentAgentRunTraceId } from "@/lib/platform/agent-run";
+import { getDb } from "@/lib/platform/db/client";
+import { trackModelCall } from "@/lib/platform/model-call";
+import { getOrganizationByProjectId } from "@/lib/platform/organizations";
+import { getProjectById } from "@/lib/platform/projects/queries";
+import { aiSdkAgentModel } from "./model";
+import { projectAgentSystemPrompt } from "./prompt";
+import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
+
+/**
+ * The `agent_run` job wired to the database, the configured model and the project agent's
+ * identity. `register.ts` runs it in the project's log context and as one agent run, so its model
+ * calls are children of one `invoke_agent agent_run` span in Ratel's own project.
+ *
+ * A routine's run (`routineRunId` in the payload) spends the routine's budget and has its tool
+ * classes: without `propose`, it makes no card. A system routine's run triages first. Each run
+ * gets the relevant memory items in its prompt, and the memory tools. A member's background ask
+ * (`answerAsCard`) is told to end with one card for them, and gets one when it made none.
+ */
+
+export const NO_MODEL_TEXT =
+  "The agent has no model. Set ANTHROPIC_API_KEY, or ANTHROPIC_BACKEND=bedrock, and send the message again.";
+
+export async function agentRunJob(
+  job: JobRecord,
+  store: ThreadStore = createDrizzleThreadStore(getDb()),
+): Promise<RunSummary> {
+  const config = agentModelConfig();
+  if (!config) return stopWithoutModel(job, store);
+  const settings = getConfig().agents;
+  const { routine, events } = await routineOf(job);
+  // The code change watch names its change on its card, one card per change.
+  const change = routine?.systemKey === "code_change_watch" ? codeChangeOf(events) : null;
+  const shared = sharedRunDeps(job, config, store, routine?.budgetUsd ?? settings.runBudgetUsd);
+  const { threadId, answerAsCard } = job.payload as AgentRunPayload;
+  const runThread = await store.getThread(threadId);
+  // A User Agent's thread runs as its user (spec 3.2).
+  if (runThread?.agent === "user") {
+    return runAgentTurn(
+      job,
+      await userAgentRunDeps(runThread, shared, settings.runBudgetUsd, { routineRun: !!routine }),
+    );
+  }
+  // A member's background ask ends with one card for them (plan decision private-cards).
+  const cards = countingCardStore(slackSyncedCardStore(getDb()));
+  const deps: RunDeps = {
+    ...shared,
+    ...(answerAsCard
+      ? {
+          systemPrompt: (memoryBlock: string) =>
+            `${projectAgentSystemPrompt(memoryBlock)}\n${ANSWER_AS_CARD_PROMPT}`,
+          onFinish: async (thread, outcome) => {
+            await shared.onFinish?.(thread, outcome);
+            await ensureAnswerCard(thread, outcome, {
+              store: cards.store,
+              made: cards.made(),
+              now: new Date(),
+            });
+          },
+        }
+      : {}),
+    toolset: async (thread) => {
+      const db = getDb();
+      const audit = createDrizzleAuditStore(db);
+      const memory = createDrizzleMemoryStore(db);
+      const withRoutines = withRoutineTools(
+        await buildAgentToolset({ auth: await projectAgentAuth(thread.projectId) }),
+        {
+          thread,
+          threads: store,
+          routines: {
+            store: createDrizzleRoutineStore(db),
+            audit,
+            defaultBudgetUsd: settings.runBudgetUsd,
+            now: () => new Date(),
+          },
+        },
+      );
+      const withMemory = withMemoryTools(withRoutines, {
+        thread,
+        threads: store,
+        store: memory,
+        audit,
+        now: () => new Date(),
+      });
+      // It reaches a member through their own agent (spec 3.3).
+      const base = withRequestTools(
+        withMemory,
+        { thread, sender: () => projectAgentSender(thread, store), deps: requestDeps(db) },
+        "project",
+      );
+      if (routine && !routine.toolClasses.includes("propose")) return base;
+      return withCardTools(base, {
+        thread,
+        // A new card goes to the project's Slack channel at once (a private one never does).
+        store: cards.store,
+        limits: { dailyCap: settings.cardDailyCap, minSeverity: settings.cardMinSeverity },
+        requireVisual: proposalsNeedVisual(routine),
+        memory,
+        ...(change ? { change: { headline: change.headline, dedupeKey: change.dedupeKey } } : {}),
+      });
+    },
+    // A system routine triages first: the cheap model, or no model when all is well.
+    // The relevant memory of the project and of the member the run talks to (spec 7).
+    recall: ({ thread, userId, query }) =>
+      recallMemory(createDrizzleMemoryStore(getDb()), {
+        projectId: thread.projectId,
+        userId,
+        query,
+        now: new Date(),
+      }),
+    ...(routine?.systemKey
+      ? { triage: () => systemTriage(routine, getDb(), new Date(), events) }
+      : {}),
+  };
+  return runAgentTurn(job, deps);
+}
+
+/** What every run shares: the store, the model, the budget, the metering and the hooks. */
+export type SharedRunDeps = Omit<RunDeps, "toolset">;
+
+function sharedRunDeps(
+  job: JobRecord,
+  config: NonNullable<ReturnType<typeof agentModelConfig>>,
+  store: ThreadStore,
+  budgetUsd: number,
+): SharedRunDeps {
+  return {
+    store,
+    model: aiSdkAgentModel(config),
+    models: { cheap: config.cheapModel, strong: config.strongModel },
+    budgetUsd,
+    maxSteps: getConfig().agents.runMaxSteps,
+    price: (model, usage) =>
+      ratelBudgetCostFor(model, {
+        input_tokens: usage.inputTokens,
+        output_tokens: usage.outputTokens,
+        cached_tokens: usage.cachedTokens,
+      }) ?? 0,
+    track: (model, call) =>
+      trackModelCall(
+        {
+          provider: "anthropic",
+          model,
+          feature: "project_agent",
+          payer: "ratel",
+          projectId: job.projectId,
+        },
+        call,
+        (result) => result.usage,
+      ),
+    traceId: currentAgentRunTraceId,
+    // The edition's caps, before each model call; the open-source edition always allows.
+    beforeModelCall: agentBudgetGate(),
+    // A thread that another agent's request opened sends its answer back (spec 3.3).
+    onFinish: async (thread, outcome) => {
+      await completeAsks(thread, outcome, requestDeps());
+    },
+  };
+}
+
+/** The Project Agent as a request's sender: its project, and the member whose message it answers. */
+async function projectAgentSender(thread: AgentThread, store: ThreadStore): Promise<RequestSender> {
+  const project = await getProjectById(thread.projectId);
+  const member = (await store.listMessages(thread.id)).findLast(
+    (message) =>
+      message.author === "human" &&
+      message.authorId !== null &&
+      message.runJobId === thread.runJobId,
+  );
+  return {
+    agent: "project",
+    projectId: thread.projectId,
+    organizationId: thread.organizationId,
+    name: `The agent of ${project?.name ?? "a project"}`,
+    actingUserId: member?.authorId ?? null,
+  };
+}
+
+/** The routine of a run's job, and the events the run received (none for a chat run). */
+async function routineOf(job: JobRecord): Promise<{ routine: Routine | null; events: RunEvent[] }> {
+  if (!(job.payload as AgentRunPayload | null)?.routineRunId) return { routine: null, events: [] };
+  const run = await createDrizzleRoutineStore(getDb()).getRunByJob(job.id);
+  return { routine: run?.routine ?? null, events: run?.events ?? [] };
+}
+
+/** The project's agent, as the MCP operations see it: the project's service identity. */
+export async function projectAgentAuth(projectId: string): Promise<McpAuthContext> {
+  return {
+    kind: "project-agent",
+    projectId,
+    organization: toMcpOrganization(await getOrganizationByProjectId(projectId)),
+  };
+}
+
+async function stopWithoutModel(job: JobRecord, store: ThreadStore): Promise<RunSummary> {
+  const { threadId } = job.payload as { threadId: string };
+  const thread = await store.getThread(threadId);
+  if (thread?.runJobId === job.id) {
+    await store.takeNewMessages(threadId, job.id);
+    await store.appendMessage({
+      threadId,
+      projectId: job.projectId,
+      author: "system",
+      parts: [{ type: "text", text: NO_MODEL_TEXT }],
+      runJobId: job.id,
+    });
+    await store.finishRun(threadId, job.id, { status: "stopped", error: NO_MODEL_TEXT });
+  }
+  return { status: "stopped", steps: 0, modelCalls: 0, costUsd: 0 };
+}

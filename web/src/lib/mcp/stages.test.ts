@@ -6,7 +6,9 @@ import { isLineageStage } from "@/lib/views/lineage/types";
 
 const published = [
   "whoami",
-  ...assembleOperations({ evals: true, repositories: true }).map((operation) => operation.id),
+  ...assembleOperations({ evals: true, repositories: true, agents: true }).map(
+    (operation) => operation.id,
+  ),
 ];
 
 test("every published tool has a stage entry, so a new tool cannot skip the decision", () => {

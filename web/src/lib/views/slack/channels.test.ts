@@ -7,9 +7,11 @@ import {
   channelAccess,
   directMessageTarget,
   listChannels,
+  openView,
   postToChannel,
   postToUser,
   type SlackWorkspaceDeps,
+  updateMessage,
 } from "./channels";
 import { disconnectSlack } from "./connection-actions";
 import { isChannelError, isLostConnection, slackErrorText } from "./errors";
@@ -46,8 +48,11 @@ beforeEach(() => {
 after(() => slack.close());
 
 test("a message is posted with the bot token", async () => {
-  slack.json({ ok: true });
-  assert.deepEqual(await postToChannel(TARGET, { text: "hi & *bye*" }, deps()), { ok: true });
+  slack.json({ ok: true, ts: "1700000000.000100" });
+  assert.deepEqual(await postToChannel(TARGET, { text: "hi & *bye*" }, deps()), {
+    ok: true,
+    ts: "1700000000.000100",
+  });
   assert.deepEqual(slack.received, [
     {
       path: "/api/chat.postMessage",
@@ -55,6 +60,33 @@ test("a message is posted with the bot token", async () => {
       params: { channel: "C0000001", text: "hi & *bye*", unfurl_links: "false" },
     },
   ]);
+});
+
+test("blocks go as JSON; a message is updated in place and a modal opens", async () => {
+  slack.json({ ok: true });
+  const blocks = [{ type: "section", text: { type: "mrkdwn", text: "hi" } }];
+  assert.deepEqual(await postToChannel(TARGET, { text: "hi", blocks }, deps()), {
+    ok: true,
+    ts: null,
+  });
+  assert.deepEqual(await updateMessage({ ...TARGET, ts: "1.2" }, { text: "bye", blocks }, deps()), {
+    ok: true,
+  });
+  assert.deepEqual(await openView(TARGET, "trigger-1", { type: "modal" }, deps()), { ok: true });
+  assert.deepEqual(
+    slack.received.map(({ path, params }) => [path, params]),
+    [
+      [
+        "/api/chat.postMessage",
+        { channel: "C0000001", unfurl_links: "false", text: "hi", blocks: JSON.stringify(blocks) },
+      ],
+      [
+        "/api/chat.update",
+        { channel: "C0000001", ts: "1.2", text: "bye", blocks: JSON.stringify(blocks) },
+      ],
+      ["/api/views.open", { trigger_id: "trigger-1", view: '{"type":"modal"}' }],
+    ],
+  );
 });
 
 test("each error of Slack reads as what to do, and only a refused token loses the connection", async () => {

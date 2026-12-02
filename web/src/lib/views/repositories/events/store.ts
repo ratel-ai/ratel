@@ -1,6 +1,7 @@
-import { and, arrayContains, asc, desc, eq, gte, inArray, like, lt, lte } from "drizzle-orm";
+import { and, arrayContains, asc, desc, eq, gt, gte, inArray, like, lt, lte } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { codeAgents } from "../code-agents/schema";
+import { projectRepositories } from "../schema";
 import type { RepositoryDb } from "../store";
 import type { GithubEventSummary, GithubEventType } from "./normalize";
 import { type GithubEventRow, githubEvents } from "./schema";
@@ -35,6 +36,16 @@ export type GithubEventFilter = {
   repositoryId?: number;
   /** How many, the newest; `DEFAULT_EVENT_LIMIT` when not given, at most `MAX_EVENT_LIMIT`. */
   limit?: number;
+};
+
+/**
+ * One event of a repository that is still linked, for a reader across projects (the Project
+ * Agent's event source): the view, its project and delivery, and the link's name and default branch.
+ */
+export type LinkedGithubEvent = GithubEventView & {
+  projectId: string;
+  deliveryId: string;
+  repository: { id: number; fullName: string; defaultBranch: string };
 };
 
 export type GithubEventInput = Omit<GithubEventRow, "id" | "receivedAt">;
@@ -76,6 +87,46 @@ export async function listGithubEvents(
     .orderBy(desc(githubEvents.occurredAt), desc(githubEvents.id))
     .limit(limit);
   return rows.reverse().map(view);
+}
+
+/**
+ * The events of the projects' linked repositories that occurred after `after` and at or before
+ * `until`, oldest first. The event of a repository the project no longer links is left out.
+ */
+export async function listLinkedGithubEvents(
+  projectIds: readonly string[],
+  window: { after: Date; until: Date },
+  db: RepositoryDb = getDb(),
+): Promise<LinkedGithubEvent[]> {
+  if (projectIds.length === 0) return [];
+  const rows = await db
+    .select({
+      event: githubEvents,
+      fullName: projectRepositories.fullName,
+      defaultBranch: projectRepositories.defaultBranch,
+    })
+    .from(githubEvents)
+    .innerJoin(
+      projectRepositories,
+      and(
+        eq(projectRepositories.projectId, githubEvents.projectId),
+        eq(projectRepositories.repositoryId, githubEvents.repositoryId),
+      ),
+    )
+    .where(
+      and(
+        inArray(githubEvents.projectId, [...projectIds]),
+        gt(githubEvents.occurredAt, window.after),
+        lte(githubEvents.occurredAt, window.until),
+      ),
+    )
+    .orderBy(asc(githubEvents.occurredAt), asc(githubEvents.id));
+  return rows.map(({ event, fullName, defaultBranch }) => ({
+    ...view(event),
+    projectId: event.projectId,
+    deliveryId: event.deliveryId,
+    repository: { id: event.repositoryId, fullName, defaultBranch },
+  }));
 }
 
 /** Stores events, one per project and delivery: a delivery stored before is skipped. */
