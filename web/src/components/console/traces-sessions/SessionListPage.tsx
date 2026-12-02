@@ -7,6 +7,7 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
+import { timed } from "@/lib/platform/perf/timed";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {
@@ -56,28 +57,30 @@ export async function SessionListPage({
   const filterOptions = { entities: true };
   const traces = traceFilterFromSearch(search, filterOptions);
   const [page, filterFacets] = await Promise.all([
-    loadSessionListPage(project.id, { filter, now, traces }),
-    loadOrFallback({
-      operation: "trace_filter_facets",
-      distinctId: `project:${project.id}`,
-      fallback: EMPTY_TRACE_FILTER_FACETS,
-      // Sessions have no time window: the facets use the Turns default range.
-      load: () =>
-        withStatementTimeout(
-          (db) =>
-            getTraceFilterFacets(
-              project.id,
-              defaultTraceFilterFacetWindow(now),
-              db,
-              undefined,
-              filterOptions,
-            ),
-          {
-            operation: "trace_filter_facets",
-            timeoutMs: supplementaryReadTimeoutMs(),
-          },
-        ),
-    }),
+    timed("traces.sessions", () => loadSessionListPage(project.id, { filter, now, traces })),
+    timed("traces.facets", () =>
+      loadOrFallback({
+        operation: "trace_filter_facets",
+        distinctId: `project:${project.id}`,
+        fallback: EMPTY_TRACE_FILTER_FACETS,
+        // Sessions have no time window: the facets use the Turns default range.
+        load: () =>
+          withStatementTimeout(
+            (db) =>
+              getTraceFilterFacets(
+                project.id,
+                defaultTraceFilterFacetWindow(now),
+                db,
+                undefined,
+                filterOptions,
+              ),
+            {
+              operation: "trace_filter_facets",
+              timeoutMs: supplementaryReadTimeoutMs(),
+            },
+          ),
+      }),
+    ),
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".
   let empty: SessionsEmptyKind | null = null;
@@ -86,7 +89,7 @@ export async function SessionListPage({
     const diagnostics =
       filtered || filter === "failed"
         ? { hasEvents: false, hasSpans: false }
-        : await getTracesIngestDiagnostics(project.id);
+        : await timed("traces.diagnostics", () => getTracesIngestDiagnostics(project.id));
     empty = sessionsEmptyKind({
       filter,
       filtered,

@@ -23,6 +23,7 @@ import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { timed } from "@/lib/platform/perf/timed";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { loadFocusedOverview } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
@@ -54,20 +55,30 @@ export async function FocusedOverviewPage({
 }) {
   const window = parseOverviewWindow(range);
   const now = new Date();
-  const { layout, revision, undo, read } = await pageLayout(project.id);
-  const [agent, ui] = await Promise.all([agentOnOverview(project.id, now), composition.ui?.()]);
+  const { layout, revision, undo, read } = await timed("overview.layout", () =>
+    pageLayout(project.id),
+  );
+  const [agent, ui] = await Promise.all([
+    timed("overview.agent", () => agentOnOverview(project.id, now)),
+    composition.ui?.(),
+  ]);
   const Upsell = ui?.AgentLimitUpsell;
   const needsYou = agent?.load;
   const [data, linked] = await Promise.all([
-    loadFocusedOverview({
-      project,
-      organization,
-      window,
-      layout,
-      now,
-      contextOpen: peek === CONTEXT_PEEK,
-      ...(needsYou ? { needsYou } : {}),
-    }),
+    timed(
+      "overview.load",
+      () =>
+        loadFocusedOverview({
+          project,
+          organization,
+          window,
+          layout,
+          now,
+          contextOpen: peek === CONTEXT_PEEK,
+          ...(needsYou ? { needsYou } : {}),
+        }),
+      { attributes: { "overview.widgets": layout.length } },
+    ),
     projectEntitiesEnabled(organization),
   ]);
   // The setup guide shows until the first event, and points at the key onboarding made.
