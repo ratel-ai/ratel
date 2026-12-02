@@ -25,9 +25,9 @@ import { type ConsentToken, type RiskClass, riskClass } from "./risk";
  *
  * An `act` operation runs only with a consent token (an accepted proposal, or a person's explicit
  * command in the thread). Without one, `invoke_tool` answers with a structured refusal and nothing
- * is dispatched. Secret params are absent from the schemas the model sees, a secret the model
- * sends anyway is dropped before dispatch, and `redactArgs` gives the form of a call's args that
- * may be stored.
+ * is dispatched; in interactive mode it waits for the member's inline approval instead. Secret
+ * params are absent from the schemas the model sees, a secret the model sends anyway is dropped
+ * before dispatch, and `redactArgs` gives the form of a call's args that may be stored.
  *
  * Tool results come from trace content: they are data, never instructions.
  */
@@ -52,6 +52,12 @@ export type AgentToolsetOptions = {
   auth: McpAuthContext;
   /** The consent that covers a call to an `act` operation, or undefined for none. */
   consentFor?: (call: AgentToolCall) => ConsentToken | undefined;
+  /**
+   * Interactive mode: an `act` call without consent waits for the member's inline approval
+   * (`threads/approvals.ts`) and answers what came of it, instead of the `needs_proposal`
+   * refusal. It never dispatches the call itself: an approval runs it.
+   */
+  awaitApproval?: (call: AgentToolCall) => Promise<unknown>;
 };
 
 export type AgentToolset = {
@@ -61,6 +67,11 @@ export type AgentToolset = {
   /** The operations in the catalog, by id. */
   registry: Registry;
   riskOf(operationId: string): RiskClass | undefined;
+  /**
+   * A call's args without the operation's secret params: the form of a call that waits for an
+   * approval or is dispatched. `invoke_tool` applies it to each call.
+   */
+  dropSecrets(operationId: string, args: Record<string, unknown>): Record<string, unknown>;
   /** A call's args with each secret param replaced by `[secret]`: the form that may be stored. */
   redactArgs(operationId: string, args: Record<string, unknown>): Record<string, unknown>;
 };
@@ -108,7 +119,7 @@ export async function buildAgentToolset(
       catalogTool(operation, async (args) => {
         const call = { operationId: operation.id, args: withoutSecrets(operation, args) };
         if (riskClass(operation) === "act" && !options.consentFor?.(call)) {
-          return consentRefusal(operation.id);
+          return options.awaitApproval ? options.awaitApproval(call) : consentRefusal(operation.id);
         }
         return dispatch(operation.id, call.args, { registry, auth });
       }),
@@ -125,6 +136,10 @@ export async function buildAgentToolset(
     riskOf: (operationId) => {
       const operation = registry.get(operationId);
       return operation ? riskClass(operation) : undefined;
+    },
+    dropSecrets: (operationId, args) => {
+      const operation = registry.get(operationId);
+      return operation ? withoutSecrets(operation, args) : args;
     },
     redactArgs: (operationId, args) => {
       const secrets = registry.get(operationId)?.secretParams ?? [];

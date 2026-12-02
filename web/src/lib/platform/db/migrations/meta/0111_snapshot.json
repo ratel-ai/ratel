@@ -1,5 +1,5 @@
 {
-  "id": "f7645262-064f-4def-8c23-5a71e2f34c0c",
+  "id": "5b7a8174-a0a8-4f6f-b831-68f31fbdd87d",
   "prevId": "da10d02e-f33a-4deb-880f-f43392371e0d",
   "version": "7",
   "dialect": "postgresql",
@@ -2104,6 +2104,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'chat'"
         },
         "created_at": {
           "name": "created_at",
@@ -16468,12 +16475,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source_build_id": {
-          "name": "source_build_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16635,13 +16636,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'simulated'"
-        },
         "trigger": {
           "name": "trigger",
           "type": "text",
@@ -16777,28 +16771,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sandbox_builds_source_commit_idx": {
-          "name": "sandbox_builds_source_commit_idx",
-          "columns": [
-            {
-              "expression": "code_agent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "commit_sha",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"sandbox_builds\".\"kind\" = 'source' and \"sandbox_builds\".\"state\" <> 'failed'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -16960,12 +16932,6 @@
         },
         "sandbox_path": {
           "name": "sandbox_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image_source": {
-          "name": "image_source",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -18689,13 +18655,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'push'"
         },
         "status": {
           "name": "status",
@@ -20886,6 +20845,155 @@
           "value": "\"task_scores_daily\".\"scorer_version\" > 0"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.agent_approvals": {
+      "name": "agent_approvals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_job_id": {
+          "name": "run_job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "params": {
+          "name": "params",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_name": {
+          "name": "decided_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "result": {
+          "name": "result",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "agent_approvals_thread_idx": {
+          "name": "agent_approvals_thread_idx",
+          "columns": [
+            {
+              "expression": "thread_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_approvals_thread_id_agent_threads_id_fk": {
+          "name": "agent_approvals_thread_id_agent_threads_id_fk",
+          "tableFrom": "agent_approvals",
+          "tableTo": "agent_threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_approvals_project_id_projects_id_fk": {
+          "name": "agent_approvals_project_id_projects_id_fk",
+          "tableFrom": "agent_approvals",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

@@ -1789,10 +1789,14 @@ const allowAll = async (ids: string[]) => ids;
 
 /**
  * The drain step `agent_events_collect` for GitHub: the linked repository's stored deliveries
- * become outbox events. Each event reached the outbox when it happened, so the routine's windows
- * follow the times of the demo.
+ * become outbox events. Each delivery came when its event happened and reached the outbox then,
+ * so the source's read (by the received time) and the routine's windows follow the times of the
+ * demo.
  */
 async function collectOutbox(since: Date, now: Date) {
+  await client.query("update github_events set received_at = occurred_at where project_id = $1", [
+    PROJECT_ID,
+  ]);
   const events = await githubEventSource(() => db, { allowed: allowAll }).collect({
     projects: [{ projectId: PROJECT_ID, organizationId: ORGANIZATION }],
     since,

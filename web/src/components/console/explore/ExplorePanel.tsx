@@ -37,8 +37,11 @@ export function ExplorePanel({
   onDuplicate,
   onRemove,
   onSave,
+  anchor,
 }: {
   id: string;
+  /** The panel's name for the agent's page tools (`data-agent-anchor`), on the panel itself. */
+  anchor?: string;
   projectId: string;
   widget: WidgetInput;
   refused: RefusedChange | null;
@@ -69,6 +72,7 @@ export function ExplorePanel({
 
   return (
     <section
+      data-agent-anchor={anchor}
       aria-labelledby={`${id}-name`}
       className="flex min-w-0 flex-col gap-4 rounded-lg border border-line bg-app p-4"
     >

@@ -7,6 +7,7 @@ import type {
   AgentThread,
   MessageAuthor,
   MessagePart,
+  ThreadMode,
   ThreadStatus,
   UsageRecord,
 } from "./types";
@@ -53,6 +54,8 @@ export type PostMessageInput = {
   privateTo?: string;
   /** The run this message starts ends with one card for the member (a background ask). */
   answerAsCard?: boolean;
+  /** For a new thread: `interactive` for a member who works with the agent on a page. */
+  mode?: ThreadMode;
 };
 
 export type PostMessageResult = {
@@ -324,6 +327,7 @@ async function createThread(tx: Tx, input: PostMessageInput, now: Date) {
           }
         : {}),
       privateTo: input.privateTo ?? null,
+      mode: input.mode ?? "chat",
       title: threadTitle(input.text),
       createdBy: input.authorId,
       createdAt: now,
@@ -385,6 +389,7 @@ function toThread(row: typeof agentThreads.$inferSelect): AgentThread {
     createdBy: row.createdBy,
     privateTo: row.privateTo,
     reachOrganizationId: row.reachOrganizationId,
+    mode: row.mode as ThreadMode,
     createdAt: row.createdAt,
     lastMessageAt: row.lastMessageAt,
   };

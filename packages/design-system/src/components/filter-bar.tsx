@@ -15,6 +15,7 @@ export function FilterBar({
   addFilter,
   end,
   className,
+  ...attributes
 }: {
   search?: ReactNode;
   chips?: ReactNode;
@@ -23,12 +24,14 @@ export function FilterBar({
   /** Right side: DateRange, view options. */
   end?: ReactNode;
   className?: string;
-}) {
+  /** Data attributes for the toolbar element, so a caller needs no wrapper to mark it. */
+} & { [attribute: `data-${string}`]: string | undefined }) {
   return (
     <div
       role="toolbar"
       aria-label="Filters"
       className={cn("flex flex-wrap items-center gap-2", className)}
+      {...attributes}
     >
       {search}
       {chips}
