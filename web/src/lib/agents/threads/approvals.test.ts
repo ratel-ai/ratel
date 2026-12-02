@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type ApprovalWaitDeps, waitForApproval } from "./approvals";
+import { jobBudgetMs } from "@/lib/jobs/policy";
+import {
+  APPROVAL_APPLYING_TIMEOUT_MS,
+  APPROVAL_TIMEOUT_MS,
+  type ApprovalWaitDeps,
+  WAIT_HEARTBEAT_MS,
+  waitForApproval,
+} from "./approvals";
 import { createMemoryApprovalStore, createMemoryThreadStore } from "./test-support";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -129,4 +136,28 @@ test("an approval that finishes while it applies is read, not failed", async () 
   });
   const outcome = await waitForApproval(CALL, { ...deps, applyingTimeoutMs: 5_000 });
   assert.deepEqual(outcome, { ok: true, approved: true, data: { deleted: true } });
+});
+
+test("the wait writes at most one heartbeat per 30 s", async () => {
+  const { threads, deps } = await setup();
+  let beats = 0;
+  await waitForApproval(CALL, {
+    ...deps,
+    timeoutMs: 120_000,
+    pollMs: 1_500,
+    threads: {
+      ...threads.store,
+      heartbeat: async () => {
+        beats += 1;
+      },
+    },
+  });
+  // 120 s of wait: one beat at the start, then one each 30 s.
+  assert.ok(beats >= 4 && beats <= 5, `${beats} heartbeats`);
+});
+
+test("the waits for an approval end inside the budget of a run's job", () => {
+  assert.ok(APPROVAL_TIMEOUT_MS + APPROVAL_APPLYING_TIMEOUT_MS < jobBudgetMs("agent_run"));
+  // The reaper spares a run with a heartbeat in the last 3 minutes.
+  assert.ok(WAIT_HEARTBEAT_MS <= 60_000, "a waiting run still counts as alive");
 });

@@ -26,6 +26,7 @@ import {
   pageIdentity,
   projectPagePath,
 } from "@/lib/agents/page/context";
+import { pagePollDelay } from "@/lib/agents/page/poll";
 
 /**
  * The page in view, for the agent (plan decision page-context-and-ui-tools). The project frame
@@ -62,7 +63,6 @@ const PageRegistryContext = createContext<Registry | null>(null);
 const ANCHOR_ATTR = "data-agent-anchor";
 const MAX_ANCHORS = 60;
 const FOCUS_MS = 2_500;
-const POLL_MS = 700;
 /** Time for a page action's change to render before the page's context is read. */
 const SETTLE_MS = 900;
 /** The longest wait for a new page to show and register its view. */
@@ -163,7 +163,9 @@ export function useAgentPageContext(): () => PageContext | null {
 
 /**
  * Run the agent's UI commands of an interactive thread on this page while `active`, and write
- * each one's result with the page after it.
+ * each one's result with the page after it. The page asks for commands fast at first and slower
+ * while none comes (`pagePollDelay`), and not at all while the tab is hidden: a hidden page
+ * cannot show what a command does. It asks again at once when the tab shows.
  */
 export function usePageCommandRunner(
   projectId: string,
@@ -172,17 +174,25 @@ export function usePageCommandRunner(
 ): void {
   const registry = useContext(PageRegistryContext);
   const router = useRouter();
-  const busy = useRef(false);
   useEffect(() => {
     if (!registry || !threadId || !active) return;
     let stopped = false;
+    let busy = false;
+    let idle = 0;
+    let timer: number | undefined;
+    const plan = () => {
+      window.clearTimeout(timer);
+      if (!stopped) timer = window.setTimeout(tick, pagePollDelay(idle));
+    };
     async function tick() {
-      if (busy.current || stopped || !threadId || !registry) return;
-      busy.current = true;
+      if (busy || stopped || !threadId || !registry) return;
+      // A hidden tab waits: `onVisible` starts it again.
+      if (document.visibilityState !== "visible") return;
+      busy = true;
       try {
         const taken = await takePageCommandsAction({ projectId, threadId });
-        if (!taken.ok) return;
-        for (const command of taken.commands) {
+        idle = taken.ok && taken.commands.length > 0 ? 0 : idle + 1;
+        for (const command of taken.ok ? taken.commands : []) {
           const outcome = await runCommand(command, registry, (path) => router.push(path));
           await finishPageCommandAction({
             projectId,
@@ -193,14 +203,21 @@ export function usePageCommandRunner(
           });
         }
       } finally {
-        busy.current = false;
+        busy = false;
+        plan();
       }
     }
-    const timer = setInterval(tick, POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      idle = 0;
+      void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     void tick();
     return () => {
       stopped = true;
-      clearInterval(timer);
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [registry, router, projectId, threadId, active]);
 }

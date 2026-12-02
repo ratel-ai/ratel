@@ -135,6 +135,8 @@ export type UiWaitDeps = {
 
 export const UI_TIMEOUT_MS = 20_000;
 export const UI_POLL_MS = 400;
+/** The waiting run writes its heartbeat this often, not at each poll. */
+const UI_HEARTBEAT_MS = 30_000;
 
 /** Wait for the browser's result of a command; expire it when no browser answered in time. */
 export async function waitForUiResult(
@@ -143,6 +145,7 @@ export async function waitForUiResult(
   deps: UiWaitDeps,
 ): Promise<UiOutcome> {
   const deadline = deps.now() + deps.timeoutMs;
+  let lastBeat: number | null = null;
   while (true) {
     const current = await deps.store.get(command.id);
     if (current && current.status === "done") {
@@ -168,7 +171,10 @@ export async function waitForUiResult(
           "No page answered in time: the member may have closed or left the page. Nothing changed on the page. Tell the member.",
       };
     }
-    await deps.heartbeat();
+    if (lastBeat === null || deps.now() - lastBeat >= UI_HEARTBEAT_MS) {
+      await deps.heartbeat();
+      lastBeat = deps.now();
+    }
     await deps.sleep(deps.pollMs);
   }
 }

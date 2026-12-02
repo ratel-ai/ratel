@@ -234,3 +234,41 @@ test("on the Overview, a finished ask brings its card forward in the panel and o
   assert.equal(done.view, "closed");
   assert.equal(done.arrived, "c1");
 });
+
+test("resume with an open interactive thread sets the session, so a reload keeps it", () => {
+  const session = { threadId: "t1", question: "Delete the noisy alert", working: true };
+  const resumed = widgetReducer(CLOSED, { type: "resume", asks: [], session });
+  assert.deepEqual(resumed.session, session);
+  assert.equal(resumed.view, "closed");
+  assert.equal(pillPhase(resumed, 0), "working");
+  // The pill opens its small chat, as before the reload.
+  assert.equal(widgetReducer(resumed, { type: "click", cards: 0 }).view, "chat");
+});
+
+test("resume with an approval that waits opens the small chat, where Approve and Deny are", () => {
+  const session = { threadId: "t1", question: "Delete the noisy alert", working: true };
+  const resumed = widgetReducer(CLOSED, { type: "resume", asks: [], session, awaiting: true });
+  assert.equal(resumed.view, "chat");
+  assert.deepEqual(resumed.session, session);
+});
+
+test("resume never replaces the session of this page, or a view the member opened", () => {
+  const mine = { threadId: "t2", question: "Mine", working: true };
+  const other = { threadId: "t1", question: "Older", working: true };
+  const kept = widgetReducer(at("composer", { session: mine }), {
+    type: "resume",
+    asks: [],
+    session: other,
+    awaiting: true,
+  });
+  assert.deepEqual(kept.session, mine);
+  assert.equal(kept.view, "composer");
+  const typing = widgetReducer(at("composer"), {
+    type: "resume",
+    asks: [],
+    session: other,
+    awaiting: true,
+  });
+  assert.deepEqual(typing.session, other);
+  assert.equal(typing.view, "composer", "an open composer is not closed under the member");
+});

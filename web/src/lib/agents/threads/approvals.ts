@@ -93,9 +93,19 @@ export type ApprovalWaitDeps = {
   now(): number;
 };
 
-export const APPROVAL_TIMEOUT_MS = 10 * 60_000;
-export const APPROVAL_APPLYING_TIMEOUT_MS = 2 * 60_000;
+/**
+ * The waits end inside the budget of the run's job (`agent_run`, 5 minutes), so a run that waits
+ * for a member does not hold the job runner past it: 3 minutes for the decision, then at most 1
+ * minute for an approved call to write its result.
+ */
+export const APPROVAL_TIMEOUT_MS = 3 * 60_000;
+export const APPROVAL_APPLYING_TIMEOUT_MS = 60_000;
 export const APPROVAL_POLL_MS = 1_500;
+/**
+ * A waiting run writes its heartbeat this often, not at each poll: the reaper spares a run with a
+ * heartbeat in the last 3 minutes.
+ */
+export const WAIT_HEARTBEAT_MS = 30_000;
 const UNKNOWN_RESULT =
   "The member approved it and it started, but its result is unknown. It may have run: read the data before you try again.";
 
@@ -138,6 +148,7 @@ export async function waitForApproval(
   const deadline = deps.now() + deps.timeoutMs;
   const applyingTimeoutMs = deps.applyingTimeoutMs ?? APPROVAL_APPLYING_TIMEOUT_MS;
   let applyingSince: number | null = null;
+  let lastBeat: number | null = null;
   while (true) {
     const current = await deps.approvals.get(approval.id);
     const outcome = current ? approvalOutcome(current) : null;
@@ -161,7 +172,10 @@ export async function waitForApproval(
       // A member decided at the last moment: read their decision on the next turn.
       if (expired) return approvalOutcome(expired) as ApprovalOutcome;
     }
-    await deps.threads.heartbeat(thread.id);
+    if (lastBeat === null || deps.now() - lastBeat >= WAIT_HEARTBEAT_MS) {
+      await deps.threads.heartbeat(thread.id);
+      lastBeat = deps.now();
+    }
     await deps.sleep(deps.pollMs);
   }
 }

@@ -168,3 +168,18 @@ test("go_to_page accepts a query with a colon, such as an ISO time or a filter v
     assert.equal(projectPagePath(path, PROJECT), path, path);
   }
 });
+
+test("the wait for the page writes one heartbeat, not one per poll", async () => {
+  const store = createMemoryUiCommandStore();
+  const command = await newCommand(store);
+  let beats = 0;
+  await waitForUiResult(command, PROJECT, {
+    ...waitDeps(store),
+    timeoutMs: 20_000,
+    pollMs: 400,
+    heartbeat: async () => {
+      beats += 1;
+    },
+  });
+  assert.equal(beats, 1);
+});

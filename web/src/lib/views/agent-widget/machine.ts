@@ -4,7 +4,7 @@
  * or the small chat. Questions sent in the background (Enter) work while the pill is closed; a
  * finished one brings its private card forward. Cmd+Enter works with the member here: one
  * interactive session, whose small chat opens from the pill; Escape closes it and the work goes
- * on. Cmd+E (Ctrl+E outside macOS) opens the stack when cards wait, then the composer, then closes.
+ * on. A page load restores the session from the member's open interactive thread. Cmd+E (Ctrl+E outside macOS) opens the stack when cards wait, then the composer, then closes.
  */
 
 export type WidgetView = "closed" | "cards" | "composer" | "expanded" | "chat";
@@ -33,7 +33,11 @@ export type WidgetEvent =
   | { type: "status"; threadId: string; status: string }
   /** `inPlace`: the Overview's panel shows the stack, so the floating view stays as it is. */
   | { type: "finished"; threadId: string; cardId: string | null; inPlace?: boolean }
-  | { type: "resume"; asks: Ask[] };
+  /**
+   * What a page load finds on the server: the background asks still running, and the member's
+   * open interactive thread, with `awaiting` when one of its approvals waits for a decision.
+   */
+  | { type: "resume"; asks: Ask[]; session?: Session | null; awaiting?: boolean };
 
 /** What the pill shows when the widget is closed or expanded. */
 export type PillPhase = "idle" | "cards" | "working";
@@ -99,7 +103,17 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
     case "resume": {
       const known = new Set(state.asks.map((ask) => ask.threadId));
       const added = event.asks.filter((ask) => !known.has(ask.threadId));
-      return added.length ? { ...state, asks: [...state.asks, ...added] } : state;
+      // The session lives in this tab's state: after a reload it comes back from the thread. An
+      // approval that waits opens the small chat, the only place to approve or deny it.
+      const session = state.session ?? event.session ?? null;
+      const restored = session !== state.session;
+      if (added.length === 0 && !restored) return state;
+      return {
+        ...state,
+        asks: added.length ? [...state.asks, ...added] : state.asks,
+        session,
+        view: restored && event.awaiting && state.view === "closed" ? "chat" : state.view,
+      };
     }
   }
 }
