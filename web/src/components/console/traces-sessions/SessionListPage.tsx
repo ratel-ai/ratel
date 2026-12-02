@@ -2,12 +2,12 @@ import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { timed } from "@/lib/contracts/timing-spans";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
-import { timed } from "@/lib/contracts/timing-spans";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {

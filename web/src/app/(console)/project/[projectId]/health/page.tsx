@@ -8,13 +8,13 @@ import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { EditionUi } from "@/lib/contracts/composition";
+import { timed } from "@/lib/contracts/timing-spans";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import {
   billingSelfServe,
   fullAgentHealthPlanName,
   getAgentHealthLimits,
 } from "@/lib/platform/entitlements";
-import { timed } from "@/lib/contracts/timing-spans";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import {
   afterOutsideSupportSession,
