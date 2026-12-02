@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.10.0](https://github.com/ratel-ai/ratel/compare/v0.9.0...v0.10.0) (2026-12-02)
+
+
+### Features
+
+* **repositories:** GitHub connection, code agents, simulated sandboxes and PR before/after ([#559](https://github.com/ratel-ai/ratel/issues/559)) ([27b2878](https://github.com/ratel-ai/ratel/commit/27b2878e02888e1927ea9d8930b6a0c8eff18fb9))
+* **RP-1118:** list span attribute keys over MCP ([#569](https://github.com/ratel-ai/ratel/issues/569)) ([4a167e0](https://github.com/ratel-ai/ratel/commit/4a167e05bfaf7136f39af615071684aea406725a))
+
+
+### Bug Fixes
+
+* **db:** refuse migration when journal drifts from applied rows ([#576](https://github.com/ratel-ai/ratel/issues/576)) ([5a13282](https://github.com/ratel-ai/ratel/commit/5a13282f17efe5a80808910bbfea8ff6ee9ae262))
+* **evals:** match expected tools by their exact names ([#546](https://github.com/ratel-ai/ratel/issues/546)) ([0d09a16](https://github.com/ratel-ai/ratel/commit/0d09a16dd5d14537379ecbfca2d2b88790046797))
+* **health:** count cut-off runs as aborted, not completed ([24d8812](https://github.com/ratel-ai/ratel/commit/24d88123736919d4dc4dcaebf844a14160724396))
+* **RP-1115:** count executed tool calls in get_cost_by_tool ([#568](https://github.com/ratel-ai/ratel/issues/568)) ([52699dc](https://github.com/ratel-ai/ratel/commit/52699dcf0c945d57cdf39f8b5b0382a321888f06))
+* **RP-1116:** exact count of matching rows in RQL, add count_if ([#567](https://github.com/ratel-ai/ratel/issues/567)) ([792a8d6](https://github.com/ratel-ai/ratel/commit/792a8d6f21b59cf6bb34bda2d1a15381f7b182f3))
+* **RP-1117:** count cut-off runs as Aborted in Agent health ([#570](https://github.com/ratel-ai/ratel/issues/570)) ([24d8812](https://github.com/ratel-ai/ratel/commit/24d88123736919d4dc4dcaebf844a14160724396))
+* **rql:** exact count of matching rows, add count_if ([792a8d6](https://github.com/ratel-ai/ratel/commit/792a8d6f21b59cf6bb34bda2d1a15381f7b182f3))
+
 ## [0.9.0](https://github.com/ratel-ai/ratel/compare/v0.8.0...v0.9.0) (2026-11-29)
 
 
