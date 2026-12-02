@@ -23,7 +23,7 @@ import { DECISION_VENDORS as DECISION_VENDOR_TABLE } from "@/lib/readings/decisi
 import { resolveModelVendor } from "@/lib/readings/models/config";
 import { explainDecisionSetup, explainTextSetup } from "@/lib/readings/models/explain";
 import { featureRow, isFeature } from "@/lib/readings/models/features";
-import { budgetCostFor } from "@/lib/readings/models/prices";
+import { budgetCostFor, priceOverrides } from "@/lib/readings/models/prices";
 import { VENDORS } from "@/lib/readings/models/vendors";
 
 const ENVIRONMENT = "production";
@@ -126,9 +126,15 @@ onModelCall((record) => {
   col.outputTokens += usage.outputTokens;
   const decision = isFeature(record.feature) && featureRow(record.feature).kind === "decision";
   const engine = decision ? resolveDecisionEngine(col.config) : null;
+  // A server the deployment runs costs nothing unless MODEL_PRICES says so; the budgets charge an
+  // unpriced model at the fallback rate, which would make a local run look costly here.
+  const local = !engine && !VENDORS[resolveModelVendor(col.config, ENVIRONMENT)?.name ?? "custom"]?.hosted;
+  const priced = Object.hasOwn(priceOverrides(col.config), record.model);
   col.usd += engine
     ? usage.inputTokens * usdPerInputToken(engine.name, col.config)
-    : budgetCostFor(record.model, usage, col.config);
+    : local && !priced
+      ? 0
+      : budgetCostFor(record.model, usage, col.config);
 });
 
 const checksFor = (kind: Column["kind"]): Check[] =>

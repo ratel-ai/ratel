@@ -77,14 +77,18 @@ function textModel(answers: Record<string, string>, context: ModelContext): Text
   };
 }
 
-function chatModel(call: string, context: ModelContext): ChatModel {
+function chatModel(
+  call: string,
+  context: ModelContext,
+  args: Record<string, unknown> = { reference: "ABC123" },
+): ChatModel {
   return {
     provider: "custom",
     model: context.model,
     async next() {
       return {
         text: "",
-        calls: [{ id: "c1", name: call, args: { reference: "ABC123" } }],
+        calls: [{ id: "c1", name: call, args }],
         raw: [],
         usage: { inputTokens: 10, outputTokens: 5 },
         model: context.model,
@@ -234,4 +238,30 @@ test("a vendor with no model for a feature says so, and nothing is called", asyn
   });
   assert.equal(result.ok, false);
   assert.match(result.answer, /no model for topics_names/);
+});
+
+test("a tool call to the right tool with the wrong arguments fails: the model read the schema, not the ask", async () => {
+  const restore = withProviders({
+    custom: {
+      text: (context) => textModel(GOOD, context),
+      chat: (context) =>
+        chatModel("find_booking", context, {
+          object: "ABC",
+          type: "string",
+          description: "The booking reference.",
+        }),
+    },
+  });
+  try {
+    const check = CHECKS.find((candidate) => candidate.id === "eval_gate_replay");
+    assert.ok(check);
+    const result = await runCheck(check, {
+      config: resolveConfig({ env: ENV }),
+      environment: "production",
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.answer, /called find_booking without the reference ABC123/);
+  } finally {
+    restore();
+  }
 });

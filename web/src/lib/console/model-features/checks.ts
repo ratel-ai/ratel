@@ -189,11 +189,14 @@ const TEXT_CHECKS: Check[] = [
           messages: [{ role: "user", text: F.TRAVEL_ASK }],
         });
         const call = reply.calls[0];
-        return call?.name === "find_booking"
+        if (!call) return { ok: false, answer: `no tool call: ${short(reply.text)}` };
+        if (call.name !== "find_booking") return { ok: false, answer: `called ${call.name}` };
+        // The booking reference the person gave, not a value copied out of the tool's schema.
+        return call.args.reference === "ABC123"
           ? { ok: true, answer: `called find_booking ${JSON.stringify(call.args)}` }
           : {
               ok: false,
-              answer: call ? `called ${call.name}` : `no tool call: ${short(reply.text)}`,
+              answer: `called find_booking without the reference ABC123: ${short(JSON.stringify(call.args), 50)}`,
             };
       },
     }),
