@@ -7,11 +7,11 @@ import { cn } from "@ratel/design-system/cn";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { Input, Textarea } from "@ratel/design-system/input";
 import { EmptyState } from "@ratel/design-system/states";
-import { Bot, ChevronDown, Clock, Inbox, Reply, X } from "lucide-react";
+import { Bot, ChevronDown, Clock, Inbox, MessageSquare, Repeat, Reply, X } from "lucide-react";
 import Link from "next/link";
 import { type KeyboardEvent, useState } from "react";
 import { evalHref, runHref } from "@/lib/views/evals/paths";
-import { type CardBadgeTone, cardFace } from "@/lib/views/home/card-buttons";
+import { type CardBadgeTone, cardFace, operationLabel } from "@/lib/views/home/card-buttons";
 import type { NeedsYouCard, NeedsYouVisual } from "@/lib/views/home/needs-you";
 import { traceHref } from "@/lib/views/scorers/paths";
 
@@ -67,6 +67,10 @@ const MAX_MARKS = 8;
 const EDGE_STEP = { large: 12, compact: 8 } as const;
 
 const TRIGGER_LABEL = { schedule: "on its schedule", manual: "run by hand", event: "on an event" };
+/** Evidence lines shown before Show more. */
+const EVIDENCE_SHOWN = 4;
+/** Past this many characters a summary or a why folds to three lines. */
+const CLAMP_CHARS = 220;
 
 export function NeedsYouCards({
   projectId,
@@ -212,13 +216,13 @@ function CardItem({
       <h3 className={cn("font-semibold text-fg", size === "large" ? "text-lg" : "text-sm")}>
         {card.title}
       </h3>
-      <p className="text-ui text-fg">
-        <Badge tone={BADGE_TONE[face.badge.tone]} className="mr-1.5">
-          {face.badge.label}
-        </Badge>
-        {card.summary}
-      </p>
-      {card.why && size === "large" ? <p className="text-ui text-fg-muted">{card.why}</p> : null}
+      <div className="flex flex-col items-start gap-1.5">
+        <Badge tone={BADGE_TONE[face.badge.tone]}>{face.badge.label}</Badge>
+        <Clamped text={card.summary} className="text-ui text-fg" />
+      </div>
+      {card.why && size === "large" ? (
+        <Clamped text={card.why} className="text-ui text-fg-muted" />
+      ) : null}
       <VisualPanel projectId={projectId} card={card} />
       <Resolution card={card} />
       {error ? (
@@ -345,47 +349,70 @@ function CardItem({
   );
 }
 
-/** Where the card comes from, and when: the member's quote, the routine, or the agent itself. */
+/**
+ * Where the card comes from, and when, as one quiet line above the title: the member's question,
+ * the routine and its trigger, or the agent itself. The title is what the card asks, so it leads.
+ */
 function OriginLine({ card }: { card: NeedsYouCard }) {
   const origin = card.origin;
   const at = origin?.at ?? card.createdAt;
+  const { Icon, text } = originText(origin);
   return (
-    <div className="surface-glass-inner flex items-start gap-3 px-3 py-2">
-      <div className="min-w-0 flex-1 border-l-2 border-line-strong pl-3">
-        {origin?.kind === "request" ? (
-          <>
-            <p className="text-xs text-fg-muted">{origin.by ? `${origin.by} asked` : "Asked"}</p>
-            <p className="text-ui text-fg">{origin.text}</p>
-          </>
-        ) : origin?.kind === "routine" ? (
-          <>
-            <p className="text-xs text-fg-muted">
-              Routine {TRIGGER_LABEL[origin.trigger]}
-              {origin.event ? `: ${origin.event}` : ""}
-            </p>
-            <p className="text-ui text-fg">{origin.name}</p>
-          </>
-        ) : (
-          <p className="flex items-center gap-1.5 text-ui text-fg-muted">
-            <Bot className="size-3.5" aria-hidden /> The project agent found this
-          </p>
-        )}
-      </div>
-      <time dateTime={at} className="shrink-0 text-xs text-fg-subtle">
+    <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 truncate" title={text}>
+        {text}
+      </span>
+      <span aria-hidden>·</span>
+      <time dateTime={at} className="shrink-0">
         {formatWhen(at)}
       </time>
+    </p>
+  );
+}
+
+function originText(origin: NeedsYouCard["origin"]): { Icon: typeof Bot; text: string } {
+  if (origin?.kind === "request") {
+    return { Icon: MessageSquare, text: `${origin.by ?? "A member"} asked “${origin.text}”` };
+  }
+  if (origin?.kind === "routine") {
+    const when = origin.event ? `after ${origin.event}` : TRIGGER_LABEL[origin.trigger];
+    return { Icon: Repeat, text: `${origin.name}, ${when}` };
+  }
+  return { Icon: Bot, text: "The project agent found this" };
+}
+
+/** A text the model wrote: past `CLAMP_CHARS`, three lines and a Show more. */
+function Clamped({ text, className }: { text: string; className: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > CLAMP_CHARS;
+  return (
+    <div className="flex flex-col items-start gap-0.5">
+      <p className={cn(className, long && !open && "line-clamp-3")}>{text}</p>
+      {long ? (
+        <button
+          type="button"
+          onClick={() => setOpen((current) => !current)}
+          className="text-xs text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {open ? "Show less" : "Show more"}
+        </button>
+      ) : null}
     </div>
   );
 }
 
 /** The evidence, the visuals and a proposal's change, in one panel. */
 function VisualPanel({ projectId, card }: { projectId: string; card: NeedsYouCard }) {
+  const [allEvidence, setAllEvidence] = useState(false);
   if (card.evidence.length === 0 && !card.visual && !card.action) return null;
+  const hidden = allEvidence ? 0 : Math.max(0, card.evidence.length - EVIDENCE_SHOWN);
+  const evidence = hidden > 0 ? card.evidence.slice(0, EVIDENCE_SHOWN) : card.evidence;
   return (
     <div className="surface-glass-inner flex flex-col gap-2 p-3">
       {card.evidence.length > 0 ? (
         <ul className="flex flex-col gap-0.5 text-ui text-fg-muted">
-          {card.evidence.map((item) => (
+          {evidence.map((item) => (
             <li key={JSON.stringify(item)}>
               {item.label}
               {item.value ? <span className="font-medium text-fg">: {item.value}</span> : null}
@@ -400,6 +427,17 @@ function VisualPanel({ projectId, card }: { projectId: string; card: NeedsYouCar
               ))}
             </li>
           ))}
+          {hidden > 0 ? (
+            <li>
+              <button
+                type="button"
+                onClick={() => setAllEvidence(true)}
+                className="text-xs text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                Show {hidden} more
+              </button>
+            </li>
+          ) : null}
         </ul>
       ) : null}
       {card.visual ? (
@@ -412,7 +450,7 @@ function VisualPanel({ projectId, card }: { projectId: string; card: NeedsYouCar
         </ul>
       ) : null}
       {card.action ? (
-        <Disclosure title="What will change" hint={card.action.operationId}>
+        <Disclosure title="What will change" hint={operationLabel(card.action.operationId)}>
           <ActionDiff action={card.action} />
         </Disclosure>
       ) : null}
@@ -430,7 +468,10 @@ function ActionDiff({ action }: { action: NonNullable<NeedsYouCard["action"]> })
       className="rounded-md border border-line bg-raised font-mono text-xs"
       aria-label="The change"
     >
-      <p className="border-b border-line px-2 py-1 text-fg-muted">{action.operationId}</p>
+      <p className="flex items-baseline justify-between gap-2 border-b border-line px-2 py-1 text-fg-muted">
+        <span className="font-sans text-ui text-fg">{operationLabel(action.operationId)}</span>
+        <span>{action.operationId}</span>
+      </p>
       <pre className="overflow-x-auto px-2 py-1 text-success">
         {lines.join("\n") || "(no params)"}
       </pre>
