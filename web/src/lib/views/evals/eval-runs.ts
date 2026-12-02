@@ -25,7 +25,12 @@ import {
   type RunChanges,
   type Variant,
 } from "./domain/experiment";
-import type { ExperimentDeps, StartExperimentResult, StartRefusal } from "./experiments";
+import {
+  type ExperimentDeps,
+  missingSecrets,
+  type StartExperimentResult,
+  type StartRefusal,
+} from "./experiments";
 import type { NewRow } from "./ports/dataset-store";
 import { resolveScorers } from "./scorer-library";
 
@@ -87,6 +92,8 @@ export async function startEvalRun(
   const version = currentVersion(definition);
   const runtime = await findRuntime(projectId, version, changes, deps);
   if (!runtime.ok) return runtime;
+  const unset = await missingSecrets(projectId, runtime.version, deps);
+  if (unset) return unset;
   // The scorers of one run follow the rules of the scorers of an eval: unique ids, few judges.
   const asked = changes.scorers ? evalScorersSchema.safeParse(changes.scorers) : null;
   if (asked && !asked.success) {
@@ -170,7 +177,7 @@ export type StartEachEvalRun = {
 /** One part of a start of each eval: its run, or why it did not start. */
 export type EachRunPart = { eval: string; evalId: string } & (
   | { ok: true; experiment: Experiment; note: string | null }
-  | { ok: false; reason: StartRefusal; message: string }
+  | ({ ok: false } & Omit<Refusal, "ok">)
 );
 
 /**
@@ -221,7 +228,7 @@ export async function startEachEvalRun(
     runs.push(
       result.ok
         ? { ...part, ok: true, experiment: result.experiment, note }
-        : { ...part, ok: false, reason: result.reason, message: result.message },
+        : { ...part, ...result },
     );
   }
   return { ok: true, runs };

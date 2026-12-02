@@ -211,6 +211,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   evals_add_dataset_row: "improve",
   evals_list_scorers: "improve",
   evals_get_history: "improve",
+  evals_setup_guide: null,
   evals_remove_dataset_row: "improve",
   evals_preview_dataset: "improve",
   evals_edit: "improve",
