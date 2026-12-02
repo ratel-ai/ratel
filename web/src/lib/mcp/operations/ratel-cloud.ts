@@ -103,7 +103,7 @@ export function ratelCloudSimulatedOperations(
       domain: "repositories",
       title: "Turn Ratel Cloud on or off for simulated sandboxes",
       description:
-        "Use this tool to turn the project's setting Use Ratel Cloud for simulated sandboxes on or off. While it is on, the agent's repository code, redacted trace examples and the tool calls go to Ratel Cloud. Off by default. Turning it on needs RATEL_CLOUD_API_KEY. Ratel records who turned it on and when. Needs a project admin. Changes data.",
+        "Use this tool to turn the project's setting Use Ratel Cloud for simulated sandboxes on or off. While it is on, the repository at the commit (no secret files, up to 200 MiB, else the agent's folder only), redacted trace examples and the tool calls go to Ratel Cloud. Off by default. Turning it on needs RATEL_CLOUD_API_KEY. Ratel records who turned it on and when. Needs a project admin. Changes data.",
       keywords: ["use ratel cloud", "cloud simulated sandboxes", "consent", "turn on"],
       scope: "project",
       mutates: true,

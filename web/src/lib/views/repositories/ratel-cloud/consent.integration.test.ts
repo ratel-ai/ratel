@@ -68,8 +68,14 @@ test("without RATEL_CLOUD_API_KEY the setting cannot be turned on, and can be tu
   assert.equal(off.ok, true);
 });
 
-test("the disclosure says what goes to Ratel Cloud", () => {
-  assert.match(RATEL_CLOUD_SIMULATED_DISCLOSURE, /repository code of the agent/);
-  assert.match(RATEL_CLOUD_SIMULATED_DISCLOSURE, /redacted examples of traces/);
+test("the disclosure says what goes to Ratel Cloud, as the upload packs it", () => {
+  assert.match(RATEL_CLOUD_SIMULATED_DISCLOSURE, /whole repository at the commit/);
+  assert.match(RATEL_CLOUD_SIMULATED_DISCLOSURE, /files that can hold a secret/);
+  assert.match(RATEL_CLOUD_SIMULATED_DISCLOSURE, /up to 200 MiB/);
+  assert.match(
+    RATEL_CLOUD_SIMULATED_DISCLOSURE,
+    /larger repository.*folder of the agent, its entry point and the manifests at the root/,
+  );
+  assert.match(RATEL_CLOUD_SIMULATED_DISCLOSURE, /redacted examples of traces/i);
   assert.match(RATEL_CLOUD_SIMULATED_DISCLOSURE, /tool calls/);
 });
