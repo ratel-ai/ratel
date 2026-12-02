@@ -616,3 +616,75 @@ export function evalComparison(
     ...(withheld ? { contentWithheld: true } : {}),
   };
 }
+
+/** evals_get_history's data (lib/views/evals/history-view.ts evalHistory): the newest run first. */
+export function evalHistory(
+  count: number,
+  options: { seed?: number; baselineAt?: number | null; running?: boolean } = {},
+) {
+  const { seed = 101, baselineAt = 3, running = false } = options;
+  const random = seeded(seed);
+  const evalId = uuid(random);
+  // Oldest first while it is made: the score climbs, with noise.
+  const oldestFirst = Array.from({ length: count }, (_, at) => {
+    const score = Math.min(
+      1,
+      Math.max(0, 0.55 + (at / Math.max(count, 1)) * 0.35 + (random() - 0.5) * 0.16),
+    );
+    return {
+      experimentId: uuid(random),
+      at: new Date(NOW - (count - at) * 26 * 3_600_000).toISOString(),
+      state: "completed" as "running" | "completed",
+      datasetId: uuid(random),
+      sandboxVersionId: uuid(random),
+      sandboxName: "support-agent",
+      scorers: SCORER_NAMES.slice(0, 3),
+      params: { model: "claude-sonnet-5-5" },
+      variants: [],
+      score: (Math.round(score * 1000) / 1000) as number | null,
+    };
+  });
+  const newestFirst = oldestFirst.reverse();
+  if (running && newestFirst[0]) {
+    newestFirst[0].state = "running";
+    newestFirst[0].score = null;
+  }
+  const baselineId = baselineAt === null ? null : (newestFirst[baselineAt]?.experimentId ?? null);
+  const baselineScore = newestFirst.find(({ experimentId }) => experimentId === baselineId)?.score;
+  return {
+    evalId,
+    name: "Order status",
+    datasetId: uuid(random),
+    baselineId,
+    rule: "The score of a run is the mean of its scorer pass rates over all the valid trials of the run.",
+    runs: newestFirst.map((run) => {
+      const isBaseline = run.experimentId === baselineId;
+      const delta =
+        baselineScore == null || isBaseline || run.score === null
+          ? null
+          : { score: Math.round((run.score - baselineScore) * 1000) / 1000 };
+      return {
+        ...run,
+        delta,
+        deltaRefusal:
+          baselineId === null
+            ? { reason: "no_baseline", message: "The eval has no pinned baseline." }
+            : null,
+        isBaseline,
+      };
+    }),
+    scorerSeries: SCORER_NAMES.slice(0, 3).map((name, index) => ({
+      scorerId: `s${index + 1}`,
+      name,
+      gating: index < 2,
+      points: [...newestFirst].reverse().map(({ experimentId, at, score }) => ({
+        experimentId,
+        at,
+        passRate:
+          score === null
+            ? null
+            : Math.min(1, Math.round((score + (index - 1) * 0.05) * 1000) / 1000),
+      })),
+    })),
+  };
+}

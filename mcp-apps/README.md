@@ -70,6 +70,7 @@ One prompt per view, in a new chat with the server on:
 | replay | "Replay my latest Ratel session." Press Play, then fullscreen. |
 | eval-run | "Show my latest Ratel eval run." Click a trial: it opens in the panel. |
 | eval-compare | "Compare my latest Ratel eval run with the baseline." |
+| series (history) | "Show the score history of my Ratel eval Order status." |
 
 ## Rules
 
@@ -135,7 +136,7 @@ Most tools need no UI code: add a binding to one of these.
 |---|---|---|
 | `list` | `list_traces`, `list_intents`, `list_tasks`, `list_fixes`, `list_insights`, `list_skills`, `list_shipments`, `list_sdk_events`, `list_logs`, `list_projects`, `list_span_groups`, `list_invoked_tools`, `list_declared_tools`, `list_scorers`, `list_alerts`, `list_alert_destinations`, `list_slack_channels`, `get_location_attributes`, `list_dashboards`, `evals_list`, `evals_list_datasets`, `evals_list_runs`, `evals_list_cases`, `evals_list_scorers`, `sandbox_list` | rows path, row key, columns, search keys, filters, default sort, the tool's own sort argument (`sortArg`), cursor, detail tool and its args (read from the row; the bridge names the project), and optionally the view model to draw from (`fromView`) |
 | `detail` | `get_intent`, `get_task`, `get_fix`, `get_skill`, `get_sdk_event`, `get_project_overview`, `get_scorer`, `get_alert`, `evals_get`, `evals_get_dataset`, `evals_get_case`, `evals_get_trial`, `sandbox_get_version`, `sandbox_get_run` | root path, title, fields, sections (fields, table, list), console link |
-| `series` | `get_cost_by_day`, `get_trace_health` | rows path, x, one measure, 2 to 5 stats (`aggregate: "window"` reads the tool's own figure from `data`), empty text |
+| `series` | `get_cost_by_day`, `get_trace_health`, `evals_get_history` | rows path, x, one measure, 2 to 5 stats (`aggregate: "window"` reads the tool's own figure from `data`; `"marked"` reads the marked row), empty text, and for a series of runs: `order: "newest-first"`, `per: "run"` and a `mark` (the pinned baseline) |
 
 Each bound tool has harness fixtures named `<tool>`, `<tool> · dense` and
 `<tool> · empty`; `views/bindings.test.ts` checks the binding reads them (rows,

@@ -126,6 +126,30 @@ test("a series config has one measure and 2 to 5 stats", () => {
   });
 });
 
+test("a series of runs lists the newest first and marks one row, and a marked stat needs the mark", () => {
+  const series = {
+    rows: "runs",
+    x: "at",
+    order: "newest-first",
+    per: "run",
+    measure: { key: "score", label: "Score", format: "percent" },
+    mark: { key: "isBaseline", label: "Pinned baseline" },
+    stats: [
+      { label: "Newest", key: "score", aggregate: "last" },
+      { label: "Baseline", key: "score", aggregate: "marked" },
+    ],
+  };
+  parseSeriesConfig("evals_s", series);
+  assert.throws(() => parseSeriesConfig("evals_s", { ...series, order: "random" }), /order/);
+  assert.throws(() => parseSeriesConfig("evals_s", { ...series, per: "week" }), /per/);
+  assert.throws(
+    () => parseSeriesConfig("evals_s", { ...series, mark: { key: "x" } }),
+    /mark\.label/,
+  );
+  const { mark: _, ...unmarked } = series;
+  assert.throws(() => parseSeriesConfig("evals_s", unmarked), /"marked" with no mark/);
+});
+
 test("paths read nested values; an empty path is the value itself", () => {
   const data = { a: { b: [{ c: 1 }] } };
   assert.equal(getPath(data, "a.b.0.c"), 1);
