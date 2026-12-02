@@ -92,7 +92,12 @@ test("every tool id the guide names exists in the registry", () => {
     ([, id]) => id ?? "",
   );
   assert.ok(named.length >= 12, `the guide names its tools (${named.join(", ")})`);
-  for (const id of named) assert.ok(ids.has(id), `${id} is no tool`);
+  // Run error codes the guide quotes, which look like tool ids and are not.
+  const codes = new Set(["no_fake"]);
+  for (const id of named) {
+    if (codes.has(id)) assert.ok(!ids.has(id), `${id} is a code, not a tool`);
+    else assert.ok(ids.has(id), `${id} is no tool`);
+  }
   for (const step of [
     "list_traces",
     "evals_create_dataset",
@@ -109,9 +114,10 @@ test("every tool id the guide names exists in the registry", () => {
 
 test("the guide keeps its order, from the adapter to a comparison with the baseline", () => {
   const order = [
-    "ratelTools()",
-    "`ratel init`",
-    "`ratel doctor`",
+    "Lift the agent out of its app",
+    "ratelTools(",
+    "## 2. Run `ratel init`",
+    "## 3. Run `ratel doctor`",
     "Secrets section",
     "`ratel push`",
     "`evals_create_dataset`",

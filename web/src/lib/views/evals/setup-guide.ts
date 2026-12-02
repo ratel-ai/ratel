@@ -1,20 +1,18 @@
+import { LIFT_RECIPE_STEPS, LIFT_RECIPE_TITLE } from "./lift-recipe";
+
 /**
  * The one path from an agent to an eval run compared with a pinned baseline, for a coding agent to
  * follow. `evals_setup_guide` (MCP) and `GET /api/v1/evals/setup-guide` both return this text, and
- * a test checks that every tool id in it exists. Secrets are named, never valued.
+ * a test checks that every tool id in it exists. Step 1 is the lift recipe of ADR 0017
+ * (`lift-recipe.ts`). Secrets are named, never valued.
  */
 export const EVALS_SETUP_GUIDE = `# Set up evals for an agent
 
 Sandbox evals run a pushed version of the agent on a dataset and compare the run with a pinned baseline. Follow the steps in order: each one names the tool or the command. To check a fix before it ships, use the eval gate (\`run_eval\`) instead.
 
-## 1. Make the agent runnable on its own
+## 1. ${LIFT_RECIPE_TITLE}
 
-Ask the person first: show them the files this step touches and wait for their yes.
-
-- Build the agent in a factory, \`createAgent(deps)\`, that takes the model, the clients and the settings it needs. Wrap its tools with the adapter's \`ratelTools()\` (in the release candidates, \`sandboxTools()\` from \`@ratel-ai/<framework>/serve\`).
-- Importing the agent's modules reads no secret, opens no connection and starts no server.
-- Wrap each function the code calls on its own that reaches the outside (loading a profile, a retrieval) with \`tool()\`, and give it a fake.
-- Add a sandbox entry in its own file that builds the agent inside each run: \`serve(async ({ input, params }) => (await createAgent(deps(params))).reply(input))\`.
+${LIFT_RECIPE_STEPS}
 
 ## 2. Run \`ratel init\`
 
