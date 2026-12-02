@@ -96,7 +96,9 @@ result and its usage; `maxUsd` is the most an answer can cost. The core keeps th
 match, the daily budget and the model-call line. `simulator-model.contract.ts` is the test every
 adapter passes, and `simulator-model.fake.ts` is the in-memory adapter. The composition port is
 optional: without it the simulate route answers an exact recorded match only, and any other call
-with 501 `no_simulator_model`.
+with 501 `no_simulator_model`. An answer that the service of the model refused throws an error with a
+`refusal` (`budget_exceeded`, `quota_exceeded` or `service_off`), and the route answers with its
+own Ratel Cloud code.
 
 `CoreServices` (`composition.ts`) is the other direction: what only the core implements, lent to the
 edition once at startup through the optional `connect`. It holds `toolCorpus`

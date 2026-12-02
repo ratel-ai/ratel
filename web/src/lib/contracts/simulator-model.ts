@@ -16,12 +16,25 @@ export type SimulatorModelPort = {
   /**
    * The simulated result of the call, and what the call cost. A failed call throws;
    * a call that was charged and gave no answer throws an error with a numeric `usd`.
+   * A call that the service of the model refused throws an error with a `refusal`.
    */
   answer(
     request: SimulatorModelRequest,
     subject: UsageSubject,
   ): Promise<{ result: unknown; usage: SimulatorModelUsage }>;
 };
+
+/**
+ * Why the service of the model (Ratel Cloud) refused a call: the daily budget of its
+ * organization is used, a quota of its organization is reached, or it does not simulate for it.
+ */
+export type SimulatorModelRefusal = "budget_exceeded" | "quota_exceeded" | "service_off";
+
+export const SIMULATOR_MODEL_REFUSALS: readonly SimulatorModelRefusal[] = [
+  "budget_exceeded",
+  "quota_exceeded",
+  "service_off",
+];
 
 /** What the model reads to answer one call. The core redacted the args and the examples. */
 export type SimulatorModelRequest = {

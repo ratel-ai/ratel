@@ -6,7 +6,12 @@ import {
   RatelCloudError,
   type SimulateRequest,
 } from "@/lib/contracts/cloud-remote";
-import type { SimulatorModelPort, SimulatorModelRequest } from "@/lib/contracts/simulator-model";
+import {
+  SIMULATOR_MODEL_REFUSALS,
+  type SimulatorModelPort,
+  type SimulatorModelRefusal,
+  type SimulatorModelRequest,
+} from "@/lib/contracts/simulator-model";
 
 /**
  * The simulator model of an open-source install with a Ratel Cloud key (ADR-0015): one call of
@@ -22,8 +27,12 @@ export type RemoteSimulatorModelDeps = {
   timeoutMs?: number;
 };
 
-/** A call that Ratel Cloud did not answer. `usd` is 0 when Cloud refused it before any spend. */
+/**
+ * A call that Ratel Cloud did not answer. `usd` is 0 when Cloud refused it before any spend.
+ * `refusal` is set when Cloud refused it for its organization (budget, quota or service off).
+ */
 export class RemoteSimulatorError extends Error {
+  readonly refusal?: SimulatorModelRefusal;
   constructor(
     message: string,
     readonly code: CloudRemoteErrorCode | "unavailable",
@@ -31,6 +40,9 @@ export class RemoteSimulatorError extends Error {
   ) {
     super(message);
     this.name = "RemoteSimulatorError";
+    if ((SIMULATOR_MODEL_REFUSALS as readonly string[]).includes(code)) {
+      this.refusal = code as SimulatorModelRefusal;
+    }
   }
 }
 

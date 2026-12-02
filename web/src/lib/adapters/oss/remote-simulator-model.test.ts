@@ -63,10 +63,22 @@ test("a refusal of Ratel Cloud throws with no cost and names the code", async ()
     cloud.intercept = (request) => (request.endpoint === "simulate" ? fail(code) : undefined);
     await assert.rejects(
       model().answer(SIMULATOR_REQUEST, SUBJECT),
-      (error: Error & { usd?: number; code?: string }) =>
-        error.usd === 0 && error.code === code && error.message.includes("Ratel Cloud"),
+      (error: Error & { usd?: number; code?: string; refusal?: string }) =>
+        error.usd === 0 &&
+        error.code === code &&
+        error.refusal === code &&
+        error.message.includes("Ratel Cloud"),
     );
   }
+});
+
+test("a request Ratel Cloud finds invalid throws with no refusal: it is a failed call", async () => {
+  cloud.intercept = (request) => (request.endpoint === "simulate" ? fail("invalid") : undefined);
+  await assert.rejects(
+    model().answer(SIMULATOR_REQUEST, SUBJECT),
+    (error: Error & { code?: string; refusal?: string }) =>
+      error.code === "invalid" && error.refusal === undefined,
+  );
 });
 
 test("an answer that does not come within the deadline throws", async () => {

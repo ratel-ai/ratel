@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createRemoteSimulatorModel } from "@/lib/adapters/oss/remote-simulator-model";
+import { RatelCloudError, RatelCloudUnavailable } from "@/lib/contracts/cloud-remote";
 import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { handleSimulate, MAX_BODY_BYTES, type SimulateApiDeps } from "./api";
@@ -101,6 +103,60 @@ test("without a simulator model an exact match answers 200, other args 501 no_si
   });
   assert.equal(other.status, 501);
   assert.equal((await other.json()).error, "no_simulator_model");
+});
+
+/** The Ratel Cloud simulator model of the run's project, over a client that throws `error`. */
+function cloudModelThatThrows(error: Error) {
+  return {
+    modelOf: async () =>
+      createRemoteSimulatorModel({
+        client: {
+          call: async () => {
+            throw error;
+          },
+        },
+      }),
+  };
+}
+
+test("a Ratel Cloud refusal answers its own code and a text that names Ratel Cloud", async () => {
+  const cases = [
+    ["budget_exceeded", 402, 429, "ratel_cloud_budget"],
+    ["quota_exceeded", 429, 429, "ratel_cloud_quota"],
+    ["service_off", 403, 403, "ratel_cloud_off"],
+  ] as const;
+  for (const [cloudCode, cloudStatus, status, code] of cases) {
+    const refusal = new RatelCloudError(cloudCode, cloudStatus, "refused");
+    const res = await post(
+      { tool: "lookup_order", args: { orderId: "Z9" } },
+      TOKEN,
+      RUN,
+      cloudModelThatThrows(refusal),
+    );
+    assert.equal(res.status, status, cloudCode);
+    const body = await res.json();
+    assert.equal(body.error, code, cloudCode);
+    assert.match(body.message, /Ratel Cloud/, cloudCode);
+  }
+});
+
+test("a real failure of the Ratel Cloud model still answers 502 model_failed", async () => {
+  for (const error of [
+    new RatelCloudError("invalid", 400, "bad request"),
+    new RatelCloudUnavailable("down", { transient: true }),
+  ]) {
+    const res = await post(
+      { tool: "lookup_order", args: { orderId: "Z9" } },
+      TOKEN,
+      RUN,
+      cloudModelThatThrows(error),
+    );
+    assert.equal(res.status, 502, error.message);
+    assert.deepEqual(await res.json(), {
+      error: "model_failed",
+      message: "The simulator model gave no answer.",
+    });
+  }
 });
 
 test("with the flag off the route answers 404, for all and for the run's project", async () => {

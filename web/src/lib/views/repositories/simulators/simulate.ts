@@ -1,4 +1,9 @@
-import type { SimulatorModelPort, SimulatorModelRequest } from "@/lib/contracts/simulator-model";
+import {
+  SIMULATOR_MODEL_REFUSALS,
+  type SimulatorModelPort,
+  type SimulatorModelRefusal,
+  type SimulatorModelRequest,
+} from "@/lib/contracts/simulator-model";
 import type { UsageLimitsPort, UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
 import type { recordModelCall } from "@/lib/platform/model-call";
@@ -39,9 +44,37 @@ export type SimulateRefusal = {
   /**
    * `simulator_budget`: today's budget is used; `no_simulator_model`: the edition supplies no
    * simulator model (the open-source edition); `model_failed`: the model gave no answer.
+   * Ratel Cloud refused the call for its organization: `ratel_cloud_budget` (its daily simulator
+   * budget is used), `ratel_cloud_quota` (a quota is reached), `ratel_cloud_off` (it does not
+   * simulate for the organization).
    */
-  code: "simulator_budget" | "no_simulator_model" | "model_failed";
+  code:
+    | "simulator_budget"
+    | "no_simulator_model"
+    | "model_failed"
+    | "ratel_cloud_budget"
+    | "ratel_cloud_quota"
+    | "ratel_cloud_off";
   message: string;
+};
+
+/** The refusal and the text a person reads for each refusal of the model's service. */
+const SERVICE_REFUSAL: Readonly<
+  Record<SimulatorModelRefusal, { code: SimulateRefusal["code"]; message: string }>
+> = {
+  budget_exceeded: {
+    code: "ratel_cloud_budget",
+    message:
+      "The daily tool simulator budget of the Ratel Cloud organization is used. Run again tomorrow.",
+  },
+  quota_exceeded: {
+    code: "ratel_cloud_quota",
+    message: "A quota of the Ratel Cloud organization is reached. Run again when it resets.",
+  },
+  service_off: {
+    code: "ratel_cloud_off",
+    message: "Ratel Cloud does not simulate tool calls for this organization now.",
+  },
 };
 
 export type SimulateDeps = {
@@ -153,8 +186,16 @@ async function askModel(
     // The error's text may quote the args: only its kind is logged.
     const kind = error instanceof Error ? error.constructor.name : typeof error;
     logger.warn({ project_id: projectId, reason: kind }, "tool simulator call failed");
+    const refusal = refusalOf(error);
+    if (refusal) return { ok: false, ...SERVICE_REFUSAL[refusal] };
     return { ok: false, code: "model_failed", message: "The simulator model gave no answer." };
   } finally {
     if (limit !== null) await deps.spend.settle(organizationId, day, maxUsd, spent);
   }
+}
+
+/** The refusal of the model's service that the error carries, or null for a failed call. */
+function refusalOf(error: unknown): SimulatorModelRefusal | null {
+  const refusal = (error as { refusal?: unknown } | null)?.refusal;
+  return SIMULATOR_MODEL_REFUSALS.find((known) => known === refusal) ?? null;
 }

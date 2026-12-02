@@ -11,6 +11,9 @@ const REFUSAL_STATUS: Readonly<Record<SimulateRefusal["code"], number>> = {
   simulator_budget: 429,
   no_simulator_model: 501,
   model_failed: 502,
+  ratel_cloud_budget: 429,
+  ratel_cloud_quota: 429,
+  ratel_cloud_off: 403,
 };
 
 const bodySchema = z.object({
@@ -42,7 +45,9 @@ export type SimulateApiDeps = {
  * is the run of its version while the version prepares, with the version id). 404 with the
  * `githubRepositories` switch off; 401 for a bad token; 429 `simulator_budget` when today's budget
  * is used; 501 `no_simulator_model` when no recorded call matches and the edition supplies no
- * simulator model (the open-source edition). The body is `{tool, args, schema?,
+ * simulator model (the open-source edition); 502 `model_failed` when the model gave no answer.
+ * When Ratel Cloud refused the call for its organization: 429 `ratel_cloud_budget` or
+ * `ratel_cloud_quota`, 403 `ratel_cloud_off`. The body is `{tool, args, schema?,
  * description?}`; the answer is `{result, source, simulator}`.
  */
 export async function handleSimulate(
