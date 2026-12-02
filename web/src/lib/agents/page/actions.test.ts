@@ -35,7 +35,7 @@ async function setup(actor = "user_ana", mode: "interactive" | "chat" = "interac
     threads: threads.store,
     commands,
   };
-  return { deps, commands, command, threadId: posted.threadId };
+  return { deps, commands, command, threads, threadId: posted.threadId };
 }
 
 test("the member's page takes the pending commands and writes the result with the page", async () => {
@@ -92,4 +92,51 @@ test("another member, or a chat thread, has no page commands", async () => {
   const chat = await setup("user_ana", "chat");
   const listed = await listPageCommands({ projectId: PROJECT, threadId: chat.threadId }, chat.deps);
   assert.equal(listed.ok, false);
+});
+
+test("a pending command of an earlier run is not listed and becomes expired", async () => {
+  const { deps, commands, command, threads, threadId } = await setup();
+  threads.endJob(command.runJobId ?? "", "error");
+  // The run died with its command pending. A follow-up starts a second run of the thread.
+  const next = await threads.store.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    threadId,
+    authorId: "user_ana",
+    text: "And this week?",
+  });
+  const fresh = await commands.create({
+    kind: "read_page",
+    target: null,
+    params: {},
+    threadId,
+    projectId: PROJECT,
+    runJobId: next.runJobId ?? "",
+  });
+  const listed = await listPageCommands({ projectId: PROJECT, threadId }, deps);
+  assert.ok(listed.ok);
+  assert.deepEqual(
+    listed.commands.map((entry) => entry.id),
+    [fresh.id],
+  );
+  assert.equal(commands.rows[0]?.status, "expired");
+});
+
+test("a pending command of a run that is over is not listed", async () => {
+  const { deps, commands, command, threads, threadId } = await setup();
+  threads.endJob(command.runJobId ?? "", "error");
+  const listed = await listPageCommands({ projectId: PROJECT, threadId }, deps);
+  assert.deepEqual(listed, { ok: true, commands: [] });
+  assert.equal(commands.rows[0]?.status, "expired");
+});
+
+test("a pending command older than the run's wait for the page is not listed", async () => {
+  const { deps, commands, command, threadId } = await setup();
+  const late = new Date(command.createdAt.getTime() + 21_000);
+  const listed = await listPageCommands(
+    { projectId: PROJECT, threadId },
+    { ...deps, now: () => late },
+  );
+  assert.deepEqual(listed, { ok: true, commands: [] });
+  assert.equal(commands.rows[0]?.status, "expired");
 });
