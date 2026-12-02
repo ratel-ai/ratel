@@ -29,6 +29,11 @@ export type PageActionDeclaration = {
   description: string;
   /** Its params, by name, with a short description each. */
   params?: Record<string, string>;
+  /**
+   * The MCP operation that the action saves data through. Such an action never runs in the
+   * browser: the agent's call goes to this operation, behind the member's inline approval.
+   */
+  operationId?: string;
 };
 
 export type PageContext = {
@@ -40,6 +45,8 @@ export type PageContext = {
   subject?: { kind: string; id: string; name: string };
   items?: PageItem[];
   selection?: { kind: string; id: string; title?: string };
+  /** The elements the agent may focus or pin a comment on (`data-agent-anchor`). */
+  anchors?: string[];
   actions?: PageActionDeclaration[];
 };
 
@@ -184,6 +191,10 @@ const pageContextSchema = z.object({
       title: z.string().max(MAX_TEXT).optional(),
     })
     .optional(),
+  anchors: z
+    .array(z.string().max(120))
+    .max(MAX_LIST * 3)
+    .optional(),
   actions: z
     .array(
       z.object({
@@ -191,6 +202,7 @@ const pageContextSchema = z.object({
         title: z.string().max(MAX_TEXT),
         description: z.string().max(MAX_TEXT * 2),
         params: z.record(z.string().max(80), z.string().max(MAX_TEXT)).optional(),
+        operationId: z.string().max(80).optional(),
       }),
     )
     .max(MAX_LIST)
@@ -235,8 +247,16 @@ export function pageContextText(context: PageContext): string {
       `Selected ${context.selection.kind}: ${context.selection.title ?? context.selection.id}`,
     );
   }
-  if (context.actions?.length) {
-    lines.push(`Page actions: ${context.actions.map((action) => action.id).join(", ")}`);
+  if (context.anchors?.length) {
+    lines.push(`Elements you can focus or pin a comment on: ${context.anchors.join(", ")}`);
+  }
+  for (const action of context.actions ?? []) {
+    const params = Object.entries(action.params ?? {})
+      .map(([name, about]) => `${name}: ${about}`)
+      .join("; ");
+    lines.push(
+      `Page action ${action.id}: ${action.description}${params ? ` Params: ${params}.` : ""}${action.operationId ? ` Saves through ${action.operationId}, after the member's approval.` : ""}`,
+    );
   }
   return lines.join("\n");
 }

@@ -2,6 +2,13 @@
 
 import { agentsEnabled } from "@/lib/agents/gate";
 import {
+  finishPageCommand,
+  listPageCommands,
+  type PageCommandDeps,
+  type PageCommandView,
+} from "@/lib/agents/page/actions";
+import { createDrizzleUiCommandStore } from "@/lib/agents/page/commands";
+import {
   type AgentActionDeps,
   askAgentInBackground,
   askAgentInteractively,
@@ -164,5 +171,38 @@ export async function readAgentThreadAction(input: {
     thread: { ...threadDto(read.thread), traceId: read.thread.traceId },
     messages: read.messages.map(messageDto),
     approvals: read.approvals.map(approvalDto),
+  };
+}
+
+/** The pending page commands of the member's interactive thread: the open page runs them. */
+export async function takePageCommandsAction(input: {
+  projectId: string;
+  threadId: string;
+}): Promise<{ ok: true; commands: PageCommandView[] } | { ok: false; error: string }> {
+  return listPageCommands(input, pageCommandDeps());
+}
+
+/** The open page's result of one command, with the page context after it. */
+export async function finishPageCommandAction(input: {
+  projectId: string;
+  threadId: string;
+  commandId: string;
+  ok: boolean;
+  note?: string;
+  error?: string;
+  page?: unknown;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  return finishPageCommand(input, pageCommandDeps());
+}
+
+function pageCommandDeps(): PageCommandDeps {
+  const { getSession, findProjectScope: scopeOf, enabled, isRestricted, store } = deps();
+  return {
+    getSession,
+    findProjectScope: scopeOf,
+    enabled,
+    isRestricted,
+    threads: store,
+    commands: createDrizzleUiCommandStore(getDb()),
   };
 }

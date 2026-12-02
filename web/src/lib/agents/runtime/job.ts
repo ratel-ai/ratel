@@ -8,6 +8,7 @@ import {
 import { agentModelConfig } from "@/lib/agents/config";
 import { recallMemory } from "@/lib/agents/memory/recall";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
+import { createDrizzleUiCommandStore } from "@/lib/agents/page/commands";
 import { completeAsks } from "@/lib/agents/requests/protocol";
 import type { RequestSender } from "@/lib/agents/requests/types";
 import { requestDeps } from "@/lib/agents/requests/wiring";
@@ -26,9 +27,14 @@ import {
 import type { AgentThread } from "@/lib/agents/threads/types";
 import { withCardTools } from "@/lib/agents/tools/cards";
 import { withMemoryTools } from "@/lib/agents/tools/memory";
+import { withPageTools } from "@/lib/agents/tools/page";
 import { withRequestTools } from "@/lib/agents/tools/requests";
 import { withRoutineTools } from "@/lib/agents/tools/routines";
-import { type AgentToolset, buildAgentToolset } from "@/lib/agents/tools/toolset";
+import {
+  type AgentToolCall,
+  type AgentToolset,
+  buildAgentToolset,
+} from "@/lib/agents/tools/toolset";
 import { agentBudgetGate } from "@/lib/agents/usage/gate";
 import { userAgentRunDeps } from "@/lib/agents/user-agent/wiring";
 import type { JobRecord } from "@/lib/contracts/registry";
@@ -39,7 +45,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
-import { approvalWaitDeps, interactiveRunDeps } from "./interactive";
+import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
@@ -107,19 +113,17 @@ export async function agentRunJob(
       const db = getDb();
       const audit = createDrizzleAuditStore(db);
       const memory = createDrizzleMemoryStore(db);
+      // In an interactive thread an `act` call waits for the member's approval in the thread.
+      const awaitApproval = (call: AgentToolCall) =>
+        waitForApproval(
+          { operationId: call.operationId, args: call.args },
+          approvalWaitDeps(thread, job.id, store, approvals, (id, args) =>
+            toolset.redactArgs(id, args),
+          ),
+        );
       const toolset: AgentToolset = await buildAgentToolset({
         auth: await projectAgentAuth(thread.projectId),
-        ...(interactive
-          ? {
-              awaitApproval: (call) =>
-                waitForApproval(
-                  { operationId: call.operationId, args: call.args },
-                  approvalWaitDeps(thread, job.id, store, approvals, (id, args) =>
-                    toolset.redactArgs(id, args),
-                  ),
-                ),
-            }
-          : {}),
+        ...(interactive ? { awaitApproval } : {}),
       });
       const withRoutines = withRoutineTools(toolset, {
         thread,
@@ -144,7 +148,18 @@ export async function agentRunJob(
         { thread, sender: () => projectAgentSender(thread, store), deps: requestDeps(db) },
         "project",
       );
-      if (interactive || (routine && !routine.toolClasses.includes("propose"))) return base;
+      // It works on the member's page, with no card (plan decision page-context-and-ui-tools).
+      if (interactive) {
+        return withPageTools(base, {
+          thread,
+          runJobId: job.id,
+          store: createDrizzleUiCommandStore(db),
+          wait: uiWaitDeps(thread, store),
+          latestPage: () => latestPage(thread, store),
+          awaitApproval,
+        });
+      }
+      if (routine && !routine.toolClasses.includes("propose")) return base;
       return withCardTools(base, {
         thread,
         // A new card goes to the project's Slack channel at once (a private one never does).

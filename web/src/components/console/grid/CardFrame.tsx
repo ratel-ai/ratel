@@ -83,6 +83,7 @@ export function CardFrame({
     <section
       aria-labelledby={headingId}
       data-card={id}
+      data-agent-anchor={`widget:${id}`}
       data-grid-surface={edit ? "" : undefined}
       className={cn(
         "relative flex h-full min-w-0 flex-col rounded-lg border bg-app",

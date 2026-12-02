@@ -344,6 +344,36 @@ export const agentApprovals = pgTable(
 );
 
 /**
+ * A UI command of an interactive run (plan decision page-context-and-ui-tools): the agent's page
+ * tools write one, the member's browser takes it through its polling, runs it on the page and
+ * writes the result. `kind`: `read_page`, `go_to_page`, `focus_element`, `pin_comment` or
+ * `run_page_action`. `status`: `pending`, then `done` or `failed` (by the browser) or `expired`
+ * (no browser answered in time). `result` holds the page context after the command.
+ */
+export const agentUiCommands = pgTable(
+  "agent_ui_commands",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => agentThreads.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    runJobId: uuid("run_job_id"),
+    kind: text("kind").notNull(),
+    target: text("target"),
+    params: jsonb("params").notNull(),
+    status: text("status").notNull().default("pending"),
+    result: jsonb("result"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+  },
+  (t) => [index("agent_ui_commands_thread_status_idx").on(t.threadId, t.status)],
+);
+
+/**
  * One routine of an agent (spec 6.1): work that runs on a schedule (`periodic`, a cron in a time
  * zone), on events (`triggered`) or only when a member runs it (`manual`). A run is an `agent_run`
  * job in a new thread, with the routine's instructions, its tool classes and its budget.

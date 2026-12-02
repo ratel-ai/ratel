@@ -1,5 +1,8 @@
 "use client";
 
+import { Button } from "@ratel/design-system/button";
+import { MessageSquareText, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   createContext,
   type ReactNode,
@@ -8,22 +11,56 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
-import { type PageContext, type PageView, pageIdentity } from "@/lib/agents/page/context";
+import { createPortal } from "react-dom";
+import {
+  finishPageCommandAction,
+  takePageCommandsAction,
+} from "@/app/(console)/project/[projectId]/agent/actions";
+import type { PageCommandView } from "@/lib/agents/page/actions";
+import {
+  type PageActionDeclaration,
+  type PageContext,
+  type PageView,
+  pageIdentity,
+} from "@/lib/agents/page/context";
 
 /**
  * The page in view, for the agent (plan decision page-context-and-ui-tools). The project frame
  * gives every page its identity from the address; a page that knows more (Explore, a dashboard)
- * registers its view with `useAgentPageView`. `useAgentPageContext` reads the context at the
+ * registers its view and its actions with `useAgentPageView`. The elements the agent may focus or
+ * pin a comment on carry `data-agent-anchor`. `useAgentPageContext` reads the context at the
  * moment of a send, so the message carries what the member saw then.
+ *
+ * `usePageCommandRunner` runs the agent's UI commands of an interactive thread on this page: go
+ * to a page of the project, focus an element, pin a comment (shown until the member dismisses
+ * it), or run a declared action. It runs nothing else.
  */
 
+/** One action a page offers the agent: its declaration, and what it does here. */
+export type PageAction = Omit<PageActionDeclaration, "id"> & {
+  /** Absent for an action that saves through its MCP operation (`operationId`). */
+  run?: (params: Record<string, unknown>) => string | undefined | Promise<string | undefined>;
+};
+
+type Entry = { view: PageView; actions: Record<string, PageAction> };
+type Pin = { id: string; anchor: string; text: string };
+
 type Registry = {
-  register(view: PageView): () => void;
+  register(entry: Entry): () => void;
   context(): PageContext | null;
+  action(id: string): PageAction | undefined;
+  pin(anchor: string, text: string): void;
 };
 
 const PageRegistryContext = createContext<Registry | null>(null);
+const ANCHOR_ATTR = "data-agent-anchor";
+const MAX_ANCHORS = 60;
+const FOCUS_MS = 2_500;
+const POLL_MS = 700;
+/** Time for a new page to render its view before its context is read. */
+const SETTLE_MS = 900;
 
 export function AgentPageProvider({
   projectId,
@@ -32,39 +69,80 @@ export function AgentPageProvider({
   projectId: string;
   children: ReactNode;
 }) {
-  // The views by registration; the latest one is the page's.
-  const views = useRef(new Map<number, PageView>());
+  // The entries by registration; the latest one is the page's.
+  const entries = useRef(new Map<number, Entry>());
   const next = useRef(0);
-  const registry = useMemo<Registry>(
-    () => ({
-      register(view) {
+  const [pins, setPins] = useState<Pin[]>([]);
+  const registry = useMemo<Registry>(() => {
+    const latest = () => [...entries.current.values()].at(-1);
+    return {
+      register(entry) {
         const key = next.current++;
-        views.current.set(key, view);
+        entries.current.set(key, entry);
         return () => {
-          views.current.delete(key);
+          entries.current.delete(key);
         };
       },
       context() {
         const page = pageIdentity(window.location.pathname, projectId);
         if (!page) return null;
-        const view = [...views.current.values()].at(-1);
-        return { projectId, page, ...(view ?? {}) };
+        const entry = latest();
+        const actions = Object.entries(entry?.actions ?? {}).map(
+          ([id, { run: _run, ...rest }]) => ({
+            id,
+            ...rest,
+          }),
+        );
+        return {
+          projectId,
+          page,
+          ...(entry?.view ?? {}),
+          anchors: pageAnchors(),
+          ...(actions.length > 0 ? { actions } : {}),
+        };
       },
-    }),
-    [projectId],
+      action: (id) => latest()?.actions[id],
+      pin(anchor, text) {
+        setPins((current) => [...current, { id: `${Date.now()}-${current.length}`, anchor, text }]);
+      },
+    };
+  }, [projectId]);
+  return (
+    <PageRegistryContext.Provider value={registry}>
+      {children}
+      <PinnedComments
+        pins={pins}
+        onDismiss={(id) => setPins((current) => current.filter((pin) => pin.id !== id))}
+      />
+    </PageRegistryContext.Provider>
   );
-  return <PageRegistryContext.Provider value={registry}>{children}</PageRegistryContext.Provider>;
 }
 
-/** A page tells the agent what is in view; null for nothing more than its identity. */
-export function useAgentPageView(view: PageView | null): void {
+/** A page tells the agent what is in view and what it may do; null for its identity alone. */
+export function useAgentPageView(
+  view: PageView | null,
+  actions: Record<string, PageAction> = {},
+): void {
   const registry = useContext(PageRegistryContext);
-  // The view changes with each render's objects: re-register only when its content changed.
-  const key = view ? JSON.stringify(view) : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `view`.
+  // The handlers change each render: the registration reads the latest through a ref.
+  const latest = useRef(actions);
+  latest.current = actions;
+  const key = view ? JSON.stringify([view, Object.keys(actions)]) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `view` and the action ids.
   useEffect(() => {
     if (!registry || !view) return;
-    return registry.register(view);
+    const proxied = Object.fromEntries(
+      Object.entries(latest.current).map(([id, action]) => [
+        id,
+        {
+          ...action,
+          ...(action.run
+            ? { run: (params: Record<string, unknown>) => latest.current[id]?.run?.(params) }
+            : {}),
+        },
+      ]),
+    );
+    return registry.register({ view, actions: proxied });
   }, [registry, key]);
 }
 
@@ -72,4 +150,175 @@ export function useAgentPageView(view: PageView | null): void {
 export function useAgentPageContext(): () => PageContext | null {
   const registry = useContext(PageRegistryContext);
   return useCallback(() => registry?.context() ?? null, [registry]);
+}
+
+/**
+ * Run the agent's UI commands of an interactive thread on this page while `active`, and write
+ * each one's result with the page after it.
+ */
+export function usePageCommandRunner(
+  projectId: string,
+  threadId: string | null,
+  active: boolean,
+): void {
+  const registry = useContext(PageRegistryContext);
+  const router = useRouter();
+  const busy = useRef(false);
+  useEffect(() => {
+    if (!registry || !threadId || !active) return;
+    let stopped = false;
+    async function tick() {
+      if (busy.current || stopped || !threadId || !registry) return;
+      busy.current = true;
+      try {
+        const taken = await takePageCommandsAction({ projectId, threadId });
+        if (!taken.ok) return;
+        for (const command of taken.commands) {
+          const outcome = await runCommand(command, registry, (path) => router.push(path));
+          await finishPageCommandAction({
+            projectId,
+            threadId,
+            commandId: command.id,
+            ...outcome,
+            page: registry.context(),
+          });
+        }
+      } finally {
+        busy.current = false;
+      }
+    }
+    const timer = setInterval(tick, POLL_MS);
+    void tick();
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [registry, router, projectId, threadId, active]);
+}
+
+/** One command on this page: done with a note, or failed with the reason. */
+async function runCommand(
+  command: PageCommandView,
+  registry: Registry,
+  navigate: (path: string) => void,
+): Promise<{ ok: true; note?: string } | { ok: false; error: string }> {
+  try {
+    switch (command.kind) {
+      case "read_page":
+        return { ok: true };
+      case "go_to_page": {
+        const path = command.target ?? "";
+        const pathname = path.split(/[?#]/)[0] ?? "";
+        const projectId = registry.context()?.projectId ?? "";
+        if (!pageIdentity(pathname, projectId)) {
+          return { ok: false, error: "That page is outside this project." };
+        }
+        navigate(path);
+        await settle();
+        return { ok: true, note: `Opened ${path}.` };
+      }
+      case "focus_element": {
+        const element = anchorElement(command.target);
+        if (!element) return { ok: false, error: `No element ${command.target} on the page.` };
+        focusElement(element);
+        return { ok: true, note: `Focused ${command.target}.` };
+      }
+      case "pin_comment": {
+        const element = anchorElement(command.target);
+        const text = typeof command.params.text === "string" ? command.params.text : "";
+        if (!element || !command.target) {
+          return { ok: false, error: `No element ${command.target} on the page.` };
+        }
+        element.scrollIntoView({ behavior: "smooth", block: "center" });
+        registry.pin(command.target, text);
+        return { ok: true, note: `Pinned a comment on ${command.target}.` };
+      }
+      case "run_page_action": {
+        const action = command.target ? registry.action(command.target) : undefined;
+        if (!action?.run) {
+          return { ok: false, error: `The page has no action ${command.target} to run here.` };
+        }
+        const note = await action.run(command.params);
+        await settle();
+        return { ok: true, note: note ?? `Ran ${command.target}.` };
+      }
+    }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "The page failed." };
+  }
+}
+
+/** The comments the agent pinned, each beside its element, until the member dismisses it. */
+function PinnedComments({ pins, onDismiss }: { pins: Pin[]; onDismiss(id: string): void }) {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    if (pins.length === 0) return;
+    const again = () => redraw((count) => count + 1);
+    window.addEventListener("scroll", again, true);
+    window.addEventListener("resize", again);
+    const timer = setInterval(again, 500);
+    return () => {
+      window.removeEventListener("scroll", again, true);
+      window.removeEventListener("resize", again);
+      clearInterval(timer);
+    };
+  }, [pins.length]);
+  if (pins.length === 0) return null;
+  return createPortal(
+    pins.map((pin) => {
+      const box = anchorElement(pin.anchor)?.getBoundingClientRect();
+      if (!box) return null;
+      return (
+        <aside
+          key={pin.id}
+          data-agent-pin={pin.anchor}
+          aria-label="The agent's comment"
+          className="surface-glass fixed z-panel flex max-w-xs items-start gap-2 rounded-lg p-2 text-xs text-fg shadow-lg"
+          style={{ top: Math.max(8, box.top + 8), left: Math.max(8, box.right - 300) }}
+        >
+          <MessageSquareText aria-hidden className="mt-0.5 size-3.5 shrink-0 text-accent-mark" />
+          <p className="min-w-0 flex-1">{pin.text}</p>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Dismiss the comment"
+            onClick={() => onDismiss(pin.id)}
+          >
+            <X aria-hidden className="size-3" />
+          </Button>
+        </aside>
+      );
+    }),
+    document.body,
+  );
+}
+
+function pageAnchors(): string[] {
+  const anchors = [...document.querySelectorAll<HTMLElement>(`[${ANCHOR_ATTR}]`)].flatMap(
+    (element) => element.getAttribute(ANCHOR_ATTR) ?? [],
+  );
+  return [...new Set(anchors)].slice(0, MAX_ANCHORS);
+}
+
+function anchorElement(anchor: string | null): HTMLElement | null {
+  if (!anchor) return null;
+  return document.querySelector<HTMLElement>(`[${ANCHOR_ATTR}="${CSS.escape(anchor)}"]`);
+}
+
+/** Scroll to the element and outline it for a moment. */
+function focusElement(element: HTMLElement): void {
+  element.scrollIntoView({ behavior: "smooth", block: "center" });
+  const before = { outline: element.style.outline, offset: element.style.outlineOffset };
+  element.style.outline = "2px solid var(--color-focus)";
+  element.style.outlineOffset = "4px";
+  element.setAttribute("data-agent-focused", "");
+  window.setTimeout(() => {
+    element.style.outline = before.outline;
+    element.style.outlineOffset = before.offset;
+    element.removeAttribute("data-agent-focused");
+  }, FOCUS_MS);
+}
+
+function settle(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, SETTLE_MS));
 }

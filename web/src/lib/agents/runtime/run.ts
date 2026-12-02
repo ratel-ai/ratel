@@ -12,6 +12,7 @@ import {
   messageText,
   type ToolCallPart,
 } from "@/lib/agents/threads/types";
+import { PAGE_TOOL_IDS } from "@/lib/agents/tools/page";
 import type { AgentToolset } from "@/lib/agents/tools/toolset";
 import { getLogger } from "@/lib/platform/logger";
 import {
@@ -442,10 +443,15 @@ class Run {
       type: "tool",
       toolCallId: call.toolCallId,
       name: call.toolName,
-      args: {},
+      // A page tool's args are a path, an anchor or a page action: no secret, and worth showing.
+      args: (PAGE_TOOL_IDS as readonly string[]).includes(call.toolName) ? input : {},
       ...(risk ? { risk } : {}),
       status: call.error ? "error" : output.isError === true ? "refused" : "ok",
-      ...(typeof output.summary === "string" ? { summary: output.summary } : {}),
+      ...(typeof output.summary === "string"
+        ? { summary: output.summary }
+        : typeof output.message === "string"
+          ? { summary: output.message.slice(0, 200) }
+          : {}),
     };
   }
 
