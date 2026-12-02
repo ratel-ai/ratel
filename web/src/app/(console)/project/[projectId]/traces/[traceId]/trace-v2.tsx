@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { TraceCommit } from "@/components/console/repositories/TraceCommit";
 import { TraceScores } from "@/components/console/scorers/TraceScores";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { TraceView } from "@/components/console/traces/TraceView";
@@ -8,6 +9,7 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { firstParam, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath } from "@/lib/synthesis/traces/v2/run-noun";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
+import { repositoriesEnabledForProject, traceCommitOf } from "@/lib/views/repositories";
 import { scoresOfTrace } from "@/lib/views/scorers/store";
 import { loadTraceSession } from "@/lib/views/session-chat/trace-session";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
@@ -67,10 +69,18 @@ export async function TracePageV2({
     fallback: [],
     load: () => scoresOfTrace(project.id, id),
   });
+  const commit = await loadOrFallback({
+    operation: "trace_commit",
+    distinctId: `project:${project.id}`,
+    fallback: null,
+    load: async () =>
+      (await repositoriesEnabledForProject(project.id)) ? traceCommitOf(project.id, id) : null,
+  });
   return (
     <TraceView
       {...props}
       session={traceSession}
+      commit={<TraceCommit commit={commit} />}
       scores={<TraceScores projectId={project.id} scores={scores} />}
     />
   );

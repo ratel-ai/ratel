@@ -43,8 +43,18 @@ export type UsageLimitValues = Readonly<Record<UsageLimitName, number>>;
 /** What a project consumes. */
 export type UsageKind = "sandbox_run" | "sandbox_version" | "sandbox_vm_start";
 
-/** A budget that Ratel pays from, for each organization and UTC day. */
-export type DailyBudgetName = "eval_judge";
+/**
+ * A budget that Ratel pays from, for each organization and UTC day: `eval_judge` for the judge of
+ * eval runs, `tool_simulator` for the model that answers the simulated tools of a sandbox run,
+ * `repo_builder` for the builder of the simulated sandbox of a code agent (`SandboxBuilderPort`).
+ */
+export type DailyBudgetName = "eval_judge" | "tool_simulator" | "repo_builder";
+
+export const DAILY_BUDGET_NAMES: readonly DailyBudgetName[] = [
+  "eval_judge",
+  "tool_simulator",
+  "repo_builder",
+];
 
 export type UsageSubject = { organizationId: string; projectId: string };
 

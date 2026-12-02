@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { UsageLimitsPort, UsageLimitValues, UsageSubject } from "./usage-limits";
+import {
+  DAILY_BUDGET_NAMES,
+  type UsageLimitsPort,
+  type UsageLimitValues,
+  type UsageSubject,
+} from "./usage-limits";
 
 const SUBJECT: UsageSubject = {
   organizationId: "00000000-0000-4000-8000-0000000000a1",
@@ -47,6 +52,14 @@ export function usageLimitsContract(label: string, make: Make): void {
       const usage = { kind: "sandbox_run", reference: "run-1" } as const;
       await limits.record(SUBJECT, usage);
       await limits.record(SUBJECT, usage);
+    });
+
+    test("each daily budget is null (Ratel does not pay) or a USD amount of zero or more", async () => {
+      const limits = await make({});
+      for (const name of DAILY_BUDGET_NAMES) {
+        const budget = await limits.dailyBudgetUsd(SUBJECT, name);
+        assert.ok(budget === null || (Number.isFinite(budget) && budget >= 0), name);
+      }
     });
   });
 }

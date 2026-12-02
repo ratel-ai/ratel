@@ -59,6 +59,7 @@ const LEGEND: Readonly<Record<ShapeVocabulary, readonly { mark: ShapeMark; label
     { mark: "tool", label: "tool run" },
     { mark: "next", label: "another tool" },
     { mark: "error", label: "error" },
+    { mark: "nothing", label: "no answer" },
   ],
 };
 

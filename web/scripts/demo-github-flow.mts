@@ -1,0 +1,1510 @@
+/**
+ * The GitHub repositories feature from end to end, on one migrated PGlite and the module's real
+ * services and stores. GitHub is the in-memory `FakeGitHubApp`, with the demo repository
+ * `ratel-demo/support-agents` (`demo-github-flow.repo.json`: the Python agent of ratel-sdk
+ * `examples/sandbox-python-agent` with its Dockerfile, and the TypeScript agent of
+ * `examples/sandbox-demo-agent` with no Dockerfile nor ratel.yaml, both from ratel-sdk `fd6295e`;
+ * the Python agent gets a `requirements.txt`, as its Dockerfile's comment asks). The builder is
+ * the in-memory fake of the sandbox builder port (`contracts/sandbox-builder.fake.ts`): it uses a
+ * VM the core lends it, of the local Docker provider when Docker answers, else of the in-memory
+ * fake provider. A simulated tool call with no recorded match is answered by the fake of the
+ * simulator model port (`contracts/simulator-model.fake.ts`). Nothing calls a model, and no
+ * secret or key is printed.
+ *
+ *   cd web && LOG_LEVEL=warn npx tsx scripts/demo-github-flow.mts [--no-docker]
+ *
+ * Each step ends PASS, FAIL, or GAP: it ran to its end and shows a known defect that is reported
+ * and not fixed here (step 7: no version of the head commit of a simulated agent exists when the
+ * rebuild rule skips the build, so its before/after times out). The exit code is 1 on a FAIL.
+ *
+ * `DEMO_PAUSE_MS=<ms>` pauses after each PR comment and the events list, and
+ * `DEMO_STEP_PAUSE_MS=<ms>` after each step, for a recording.
+ *
+ * Steps: connect, code agent detection, links to traces, CI key secret, setup PR, simulated
+ * build, a PR that changes a prompt, a PR that adds a tool, the events list, the inferred commit
+ * of a trace.
+ */
+import { spawnSync } from "node:child_process";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { resolveConfig } from "@/config";
+import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
+import { createFakeSandboxBuilder } from "@/lib/contracts/sandbox-builder.fake";
+import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
+import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
+import { REPOSITORY_BEFORE_AFTER_JOB, REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
+import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
+import { generateApiKey, hashApiKey } from "@/lib/platform/api-keys";
+import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
+import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
+import { createDrizzleCaseStore } from "@/lib/views/evals/adapters/drizzle-case-store";
+import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
+import { createDrizzleEvalStore } from "@/lib/views/evals/adapters/drizzle-eval-store";
+import { createDrizzleExperimentStore } from "@/lib/views/evals/adapters/drizzle-experiment-store";
+import type { ExperimentDeps } from "@/lib/views/evals/experiments";
+import {
+  content,
+  createEvalsDb,
+  fakeLibrary,
+  fakeTraceSource,
+  ORGANIZATION_ID,
+  PROJECT_ID,
+  seedEval,
+} from "@/lib/views/evals/tests/support";
+import { type BeforeAfterDeps, runBeforeAfter } from "@/lib/views/repositories/before-after/check";
+import { advanceChecks } from "@/lib/views/repositories/before-after/drain";
+import { compareRun, evalRuns, evalTargets } from "@/lib/views/repositories/before-after/evals";
+import { postComment } from "@/lib/views/repositories/before-after/post";
+import {
+  checkStore,
+  commitFacts,
+  queueBeforeAfter,
+} from "@/lib/views/repositories/before-after/store";
+import { createDrizzleDailySpend } from "@/lib/views/repositories/budget/daily-spend";
+import {
+  agentKeyOf,
+  buildAgentOf,
+  buildKeys,
+  buildVersions,
+  commitVersionWriter,
+  createDrizzleBuildStore,
+  simulatedAgentsOf,
+  spanTraceSource,
+  toolNotesWriter,
+} from "@/lib/views/repositories/builder/adapters/drizzle";
+import { runSandboxBuild } from "@/lib/views/repositories/builder/build";
+import type {
+  BuildDrainDeps,
+  BuildJobDeps,
+  ReplayRunner,
+} from "@/lib/views/repositories/builder/build-ports";
+import { advanceBuilds } from "@/lib/views/repositories/builder/drain";
+import { rebuildOnChange } from "@/lib/views/repositories/builder/rebuild";
+import { requestBuild } from "@/lib/views/repositories/builder/service";
+import { listSandboxBuilds } from "@/lib/views/repositories/builder/view";
+import { createDrizzleSimulatorStore } from "@/lib/views/repositories/simulators/adapters/drizzle-store";
+import { createRecordingRedactor } from "@/lib/views/repositories/simulators/domain/redact";
+import { simulateToolCall } from "@/lib/views/repositories/simulators/simulate";
+import { createDrizzleCodeAgentStore } from "@/lib/views/repositories/code-agents/adapters/drizzle-store";
+import type { AgentFacts } from "@/lib/views/repositories/code-agents/domain/facts";
+import { runDetectJob } from "@/lib/views/repositories/code-agents/job";
+import type { FactsModel } from "@/lib/views/repositories/code-agents/ports";
+import { queueDetection } from "@/lib/views/repositories/code-agents/queue";
+import {
+  codeAgentFolders,
+  insertGithubEvents,
+  listGithubEvents,
+} from "@/lib/views/repositories/events/store";
+import { FakeGitHubApp, type FakeRepository } from "@/lib/views/repositories/github/fake";
+import {
+  type LinkDeps,
+  linkProjectRepository,
+  listProjectRepositories,
+} from "@/lib/views/repositories/links";
+import { linkCodeAgents } from "@/lib/views/repositories/links/link-agents";
+import {
+  codeAgentLinkStore,
+  traceCommitOf,
+  traceCommitStore,
+} from "@/lib/views/repositories/links/store";
+import { recordTraceCommits } from "@/lib/views/repositories/links/trace-commits";
+import { type ReceiveDeps, receiveWebhook } from "@/lib/views/repositories/receive";
+import { completeSetup } from "@/lib/views/repositories/setup";
+import {
+  openSetupPullRequest,
+  provisionCiKey,
+  type RepositorySetupDeps,
+  setSandboxPath,
+  setupStatus,
+} from "@/lib/views/repositories/setup/index";
+import {
+  revokeProjectKey,
+  setCiKeyId,
+  setSetupPullRequestUrl,
+  setupCodeAgent,
+  setupCodeAgents,
+  setupHeldElsewhere,
+  setupLink,
+  storeSandboxPath,
+} from "@/lib/views/repositories/setup/store";
+import { signSetupState } from "@/lib/views/repositories/setup-state";
+import * as store from "@/lib/views/repositories/store";
+import type { SandboxVersionSummary } from "@/lib/views/sandboxes";
+import { createDrizzleBuildStore as createImageBuildStore } from "@/lib/views/sandboxes/adapters/drizzle-build-store";
+import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle-secret-store";
+import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzle-version-store";
+import { createDrizzleVmStore } from "@/lib/views/sandboxes/adapters/drizzle-vm-store";
+import { createLocalBundleStore } from "@/lib/views/sandboxes/adapters/local-bundle-store";
+import { createLocalDockerProvider } from "@/lib/views/sandboxes/adapters/local-docker-provider";
+import { sandboxesEnabledForProject, sandboxesOffForAll } from "@/lib/views/sandboxes/gate";
+import { runImageBuild } from "@/lib/views/sandboxes/image-build-job";
+import {
+  handleCreateVersion,
+  handleFinalizeVersion,
+  handleUploadBundle,
+  type PushApiDeps,
+} from "@/lib/views/sandboxes/push-api";
+import { scriptAgent } from "@/lib/views/sandboxes/tests/fake-agent";
+import { createFakeProvider } from "@/lib/views/sandboxes/tests/fake-provider";
+
+// ---------------------------------------------------------------------------------------------
+// The demo's world: one organization, one project, one person, one GitHub installation.
+
+const USER = "user_ana";
+const INSTALLATION = 4711;
+const REPOSITORY = { id: 90_210, fullName: "ratel-demo/support-agents" };
+/** The webhook secret and the OAuth client secret of the demo App: made here, never printed. */
+const WEBHOOK_SECRET = randomUUID();
+const OAUTH_SECRET = randomUUID();
+/** The agent keys that the SDK sent in the traces. */
+const TS_KEY = "support-demo";
+const PY_KEY = "support-python";
+const TS_FOLDER = "agents/support-demo";
+const ORIGIN = "https://app.ratel.sh";
+const NOW = Date.now();
+const SEALING = Buffer.alloc(32, 7);
+const ON = resolveConfig({ env: { FF_EVALS: "1" } });
+const useDocker =
+  !process.argv.includes("--no-docker") &&
+  spawnSync("docker", ["info", "--format", "{{.ID}}"], { timeout: 15_000 }).status === 0;
+
+const here = dirname(fileURLToPath(import.meta.url));
+const FILES: Record<string, string> = JSON.parse(
+  readFileSync(join(here, "demo-github-flow.repo.json"), "utf8"),
+);
+
+/** A commit sha from its files and its parent, as git makes one from its content. */
+const shaOf = (files: Record<string, string>, parent: string) =>
+  createHash("sha1").update(parent).update(JSON.stringify(files)).digest("hex");
+
+const S0 = shaOf(FILES, "");
+const repository: FakeRepository = {
+  id: REPOSITORY.id,
+  fullName: REPOSITORY.fullName,
+  defaultBranch: "main",
+  private: true,
+  branches: { main: S0 },
+  commits: { [S0]: FILES },
+};
+const github = new FakeGitHubApp().addRepository(INSTALLATION, repository);
+
+let client: Awaited<ReturnType<typeof createEvalsDb>>["client"];
+// biome-ignore lint/suspicious/noExplicitAny: the drizzle database of `createEvalsDb`
+let db: any;
+
+// ---------------------------------------------------------------------------------------------
+// Output.
+
+const out = (line = "") => process.stdout.write(`${line}\n`);
+const bold = (text: string) => `\x1b[1m${text}\x1b[0m`;
+const dim = (text: string) => `\x1b[2m${text}\x1b[0m`;
+const green = (text: string) => `\x1b[32m${text}\x1b[0m`;
+const red = (text: string) => `\x1b[31m${text}\x1b[0m`;
+const yellow = (text: string) => `\x1b[33m${text}\x1b[0m`;
+/** `gap`: the step ran to its end and shows a known defect that is reported, not fixed here. */
+type Outcome = "pass" | "fail" | "gap";
+const results: Array<{ step: string; outcome: Outcome; note: string }> = [];
+const LABEL: Record<Outcome, string> = {
+  pass: green("PASS"),
+  fail: red("FAIL"),
+  gap: yellow("GAP "),
+};
+
+function section(n: number, title: string) {
+  out();
+  out(bold(`━━ ${n}. ${title} ${"━".repeat(Math.max(0, 86 - title.length))}`));
+}
+const fact = (label: string, value: unknown) =>
+  out(`   ${label.padEnd(26)} ${typeof value === "string" ? value : JSON.stringify(value)}`);
+const note = (text: string) => out(dim(`   ${text}`));
+async function verdict(step: string, ok: boolean | Outcome, text: string) {
+  const outcome: Outcome = typeof ok === "string" ? ok : ok ? "pass" : "fail";
+  results.push({ step, outcome, note: text });
+  out(`   ${LABEL[outcome]} ${text}`);
+  await pause(STEP_PAUSE_MS);
+}
+/** `DEMO_PAUSE_MS`: a pause after each PR comment and the events list, for a recording. */
+const PAUSE_MS = Number(process.env.DEMO_PAUSE_MS ?? 0);
+const pause = (ms = PAUSE_MS) => new Promise((resolve) => setTimeout(resolve, ms));
+/** `DEMO_STEP_PAUSE_MS`: a pause after each step. */
+const STEP_PAUSE_MS = Number(process.env.DEMO_STEP_PAUSE_MS ?? 0);
+
+function block(title: string, body: string) {
+  out(`   ┌─ ${title}`);
+  for (const line of body.split("\n")) out(`   │ ${line}`);
+  out("   └─");
+}
+const short = (sha: string) => sha.slice(0, 7);
+/** No secret ever reaches the output: a key, a token or a sealed value is cut to its kind. */
+const safe = (text: string) =>
+  text
+    .replace(/\b(rtl|sk|ghs)_[A-Za-z0-9_-]{6,}/g, "$1_[redacted]")
+    .replace(/sk-ant-[A-Za-z0-9-]+/g, "sk-ant-[redacted]");
+
+// ---------------------------------------------------------------------------------------------
+// The webhook: a signed delivery through `receiveWebhook`, with every handler's real store.
+
+let deliveries = 0;
+async function deliver(event: string, payload: unknown) {
+  const body = JSON.stringify(payload);
+  const result = await receiveWebhook(
+    {
+      event,
+      signature: `sha256=${createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex")}`,
+      body,
+      delivery: `demo-delivery-${++deliveries}`,
+    },
+    receiveDeps(),
+  );
+  return result;
+}
+
+function receiveDeps(): ReceiveDeps {
+  return {
+    secret: WEBHOOK_SECRET,
+    offForAll: () => false,
+    linksForRepository: (id) => store.linksForRepository(id, db),
+    enabled: async () => true,
+    deliveries: {
+      claim: (delivery, event) => store.claimDelivery(delivery, event, db),
+      release: (delivery) => store.releaseDelivery(delivery, db),
+    },
+    recordCommit: (input) => store.recordCommit(input, db),
+    queueDetection: (input) => queueDetection(input, db),
+    rebuild: (link, event) =>
+      rebuildOnChange(link, event, {
+        available: () => true,
+        simulatedAgents: simulatedAgentsOf(db),
+        async compare(rebuildLink, base, head) {
+          if (!rebuildLink.installationId) return [];
+          const comparison = await github.compareCommits(
+            { installationId: rebuildLink.installationId, fullName: rebuildLink.fullName },
+            base,
+            head,
+          );
+          return comparison.files;
+        },
+        request: (input) => requestBuild(input, requestBuildDeps()),
+      }),
+    queueBeforeAfter: (input) => queueBeforeAfter(input, db),
+    storeEvents: (rows) => insertGithubEvents(rows, db),
+    codeAgentFolders: (projectId, repositoryId) => codeAgentFolders(projectId, repositoryId, db),
+  };
+}
+
+const repositoryPayload = (pushedAt?: number) => ({
+  id: REPOSITORY.id,
+  full_name: REPOSITORY.fullName,
+  default_branch: "main",
+  ...(pushedAt ? { pushed_at: pushedAt } : {}),
+});
+
+/** A commit on `main`: the files change, the branch moves, GitHub sends `push`. */
+async function pushToMain(
+  files: Record<string, string>,
+  message: string,
+  at: Date,
+  changed: { added?: string[]; modified?: string[] },
+) {
+  const before = repository.branches?.main as string;
+  const sha = shaOf(files, before);
+  repository.commits[sha] = files;
+  repository.branches = { ...repository.branches, main: sha };
+  const result = await deliver("push", {
+    ref: "refs/heads/main",
+    before,
+    after: sha,
+    created: false,
+    deleted: false,
+    forced: false,
+    pusher: { name: "ana" },
+    commits: [
+      {
+        id: sha,
+        message,
+        timestamp: at.toISOString(),
+        added: changed.added ?? [],
+        removed: [],
+        modified: changed.modified ?? [],
+      },
+    ],
+    head_commit: { id: sha, message, timestamp: at.toISOString() },
+    repository: repositoryPayload(Math.floor(at.getTime() / 1000)),
+    installation: { id: INSTALLATION },
+    sender: { login: "ana", type: "User" },
+  });
+  return { sha, result };
+}
+
+/** A pull request from a branch of the repository itself, with the files of its head commit. */
+async function openPullRequest(input: {
+  number: number;
+  title: string;
+  branch: string;
+  files: Record<string, string>;
+}) {
+  const base = repository.branches?.main as string;
+  const head = shaOf(input.files, base);
+  repository.commits[head] = input.files;
+  repository.branches = { ...repository.branches, [input.branch]: head };
+  const result = await deliver("pull_request", {
+    action: "opened",
+    number: input.number,
+    pull_request: {
+      title: input.title,
+      user: { login: "ana" },
+      draft: false,
+      merged: false,
+      head: { sha: head, ref: input.branch, repo: { id: REPOSITORY.id } },
+      base: { sha: base, ref: "main", repo: { id: REPOSITORY.id } },
+      updated_at: new Date().toISOString(),
+    },
+    repository: repositoryPayload(),
+    installation: { id: INSTALLATION },
+    sender: { login: "ana", type: "User" },
+  });
+  return { base, head, result };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Jobs: the worker's side. Each queued job of a kind is taken and run by its real handler.
+
+async function takeJobs(kind: string): Promise<Array<{ id: string; payload: unknown }>> {
+  const { rows } = await client.query<{ id: string; payload: unknown }>(
+    "update jobs set status = 'done' where kind = $1 and status = 'queued' returning id, payload",
+    [kind],
+  );
+  return rows;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detection: the real job, with a fake model that answers from the files it is sent.
+
+/** A tool definition of the two agents: `tool("name", ...)` or `tool<A, R>("name", ...)`. */
+const TOOL_CALL = /\btool(?:<[^>]*>)?\(\s*"(\w+)"/g;
+
+/** Reads the facts of a candidate from its files, as the Claude model does. No model call. */
+const factsModel: FactsModel = {
+  model: "demo-reader",
+  async extract({ candidate, files }) {
+    const text = files.map((file) => file.content).join("\n");
+    const tools = [...new Set([...text.matchAll(TOOL_CALL)].map((m) => m[1]))];
+    const prompt = /SYSTEM_PROMPT = \[([\s\S]*?)\]\.join/.exec(text)?.[1];
+    const facts: AgentFacts = {
+      name: candidate.folder.split("/").pop() ?? null,
+      model: /const MODEL = "([^"]+)"/.exec(text)?.[1] ?? null,
+      prompts: prompt
+        ? [
+            {
+              name: "SYSTEM_PROMPT",
+              text: [...prompt.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join("\n"),
+            },
+          ]
+        : [],
+      tools: tools.map((name) => ({ name, description: null, schema: null, kind: "tool" })),
+    };
+    return facts;
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+// The setup's dependencies on the database: the real stores, Ana is an admin of the project.
+
+function setupDeps(): RepositorySetupDeps {
+  return {
+    app: github,
+    role: async (_projectId, userId) => (userId === USER ? "admin" : null),
+    restricted: async () => false,
+    link: (projectId, repositoryId) => setupLink(projectId, repositoryId, db),
+    setupHeldElsewhere: (projectId, repositoryId) => setupHeldElsewhere(projectId, repositoryId, db),
+    setCiKey: (projectId, repositoryId, keyId, expected) =>
+      setCiKeyId(projectId, repositoryId, keyId, expected, db),
+    setSetupPullRequest: (projectId, repositoryId, url, workflows) =>
+      setSetupPullRequestUrl(projectId, repositoryId, url, workflows, db),
+    keys: {
+      refusal: async () => null,
+      generate: () => generateApiKey("secret"),
+      insert: async (row) => {
+        const { rows } = await client.query<{ id: string }>(
+          "insert into api_keys (project_id, name, key_hash, key_prefix, scopes) values ($1, $2, $3, $4, $5) returning id",
+          [row.projectId, row.name, row.keyHash, row.keyPrefix, row.scopes],
+        );
+        return { id: rows[0].id };
+      },
+      revoke: (projectId, keyId) => revokeProjectKey(projectId, keyId, db),
+    },
+    codeAgent: (projectId, codeAgentId) => setupCodeAgent(projectId, codeAgentId, db),
+    codeAgents: (projectId, repositoryId) => setupCodeAgents(projectId, repositoryId, db),
+    setSandboxPath: (projectId, codeAgentId, path) =>
+      storeSandboxPath(projectId, codeAgentId, path, db),
+    builderAvailable: () => true,
+    queueSimulatedBuild: async (projectId, codeAgentId) => {
+      const [agent] = (await createDrizzleCodeAgentStore(db).rows(projectId)).filter(
+        (one) => one.id === codeAgentId,
+      );
+      await requestBuild(
+        { projectId, codeAgentId, commitSha: agent.detectedAtSha, trigger: "manual" },
+        requestBuildDeps(),
+      );
+    },
+    log: () => {},
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The simulated build: the real job and drain, the version pushed through the real push API.
+
+const bundles = createLocalBundleStore(mkdtempSync(join(tmpdir(), "demo-bundles-")));
+const imageVms = createFakeProvider({ deploymentId: "demo-github-flow" });
+scriptAgent(imageVms);
+const builtCommit = { sha: "" };
+const buildQueue: string[] = [];
+
+function requestBuildDeps() {
+  return {
+    builds: createDrizzleBuildStore(db),
+    agentKeyOf: agentKeyOf(db),
+    traces: spanTraceSource(db),
+    queue: async (_projectId: string, buildId: string) => {
+      buildQueue.push(buildId);
+    },
+  };
+}
+
+/** What the builder pushes: the agent with every tool simulated (the builder's `ratel.yaml`). */
+function builtConfig(tools: string[]) {
+  return {
+    name: "support-demo",
+    run: { mode: "http", port: 8080, timeoutSeconds: 120 },
+    input: {
+      example: { message: "My desk lamp of order A100 never worked. Can I have a refund?" },
+    },
+    params: {},
+    secrets: [],
+    tools: Object.fromEntries(tools.map((tool) => [tool, { mode: "simulated" }])),
+  };
+}
+
+/** `ratel push` with the build's own key, as the builder runs it, through the real push API. */
+async function pushVersion(key: string, tools: string[]) {
+  const deps = {
+    offForAll: () => sandboxesOffForAll({ config: ON, port: undefined, edition: "Ratel OSS" }),
+    authenticate: () =>
+      resolveProjectFromBearer(
+        new Request("http://x", { headers: { authorization: `Bearer ${key}` } }),
+        BEARER_ROUTE_SCOPES["POST /api/v1/sandboxes/versions"],
+        {
+          isDbConfigured: () => true,
+          hashApiKey,
+          findActiveApiKeyByHash: async (hash) => {
+            const { rows } = await client.query<{
+              id: string;
+              project_id: string;
+              key_prefix: string;
+              scopes: string[];
+            }>(
+              "select id, project_id, key_prefix, scopes from api_keys where key_hash = $1 and revoked_at is null",
+              [hash],
+            );
+            const row = rows[0];
+            return row
+              ? {
+                  id: row.id,
+                  projectId: row.project_id,
+                  keyPrefix: row.key_prefix,
+                  scopes: row.scopes,
+                  rateLimitPerMinute: null,
+                }
+              : null;
+          },
+          touchApiKey: async () => {},
+        },
+      ),
+    enabled: (projectId: string) =>
+      sandboxesEnabledForProject(projectId, { config: ON, port: undefined, edition: "Ratel OSS" }),
+    organizationIdOf: async () => ORGANIZATION_ID,
+    versions: () => createDrizzleVersionStore(db),
+    bundles: () => bundles,
+    limits: () => createInMemoryUsageLimits(),
+    providerConfigured: () => true,
+    onUploaded: async () => {},
+    publicOrigin: () => ORIGIN,
+    recordCommit: async () => {},
+  } satisfies PushApiDeps;
+  const bundle = gzipSync(Buffer.alloc(1024));
+  const post = (body: string | Buffer) =>
+    new Request("http://x", { method: "POST", body: body as BodyInit });
+  const created = await handleCreateVersion(
+    post(
+      JSON.stringify({
+        config: builtConfig(tools),
+        image: { digest: `sha256:${"c".repeat(64)}`, platform: "linux/amd64" },
+        git: { commit: builtCommit.sha, dirty: false },
+        bundle: {
+          sha256: createHash("sha256").update(bundle).digest("hex"),
+          bytes: bundle.length,
+        },
+      }),
+    ),
+    deps,
+  );
+  if (created.status !== 201) throw new Error(`push refused: ${created.status}`);
+  const { versionId } = (await created.json()) as { versionId: string };
+  await handleUploadBundle(post(bundle), versionId, deps);
+  await handleFinalizeVersion(new Request("http://x"), versionId, deps);
+  return versionId;
+}
+
+/** The fake builder: it pushes its version with the lent key, and notes how each tool answers. */
+function builder(tools: () => Promise<string[]>): SandboxBuilderPort {
+  return createFakeSandboxBuilder({
+    onPush: async (key) => void (await pushVersion(key, await tools())),
+    spendUsd: 0.42,
+    toolNotes: [
+      { name: "lookup_order", source: "recorded", notes: "Ids are A100 and A200." },
+      { name: "refund_order", source: "code", notes: "Refunds only inside 30 days." },
+    ],
+  });
+}
+
+/** The VMs the core lends the builder. */
+const builderVms = useDocker
+  ? createLocalDockerProvider({ deploymentId: "demo-github-flow" })
+  : createFakeProvider({ deploymentId: "demo-github-flow" });
+
+function buildJobDeps(port: SandboxBuilderPort): BuildJobDeps {
+  return {
+    builds: createDrizzleBuildStore(db),
+    agent: buildAgentOf(db),
+    tarball: (_projectId, _repositoryId, sha) =>
+      github.downloadTarball({ installationId: INSTALLATION, fullName: REPOSITORY.fullName }, sha),
+    traces: spanTraceSource(db),
+    builder: port,
+    vms: builderVms,
+    keys: buildKeys(db),
+    versions: buildVersions(db),
+    limits: createInMemoryUsageLimits(),
+    spend: createDrizzleDailySpend(db, "repo_builder"),
+    organizationOf: async () => ORGANIZATION_ID,
+    callbackUrl: () => ORIGIN,
+    recordSpend: () => {},
+    now: () => new Date(),
+  };
+}
+
+/** The replay: each case's run calls the tools that production called (the simulators work). */
+function replayRunner(): ReplayRunner {
+  const expected = new Map<string, string[]>();
+  return {
+    async start(_subject, _versionId, input) {
+      const runId = randomUUID();
+      const message = JSON.stringify(input);
+      expected.set(
+        runId,
+        /refund/i.test(message) ? ["lookup_order", "refund_order"] : ["lookup_order"],
+      );
+      return runId;
+    },
+    async result(_projectId, runId) {
+      return expected.get(runId) ?? null;
+    },
+  };
+}
+
+/** One replay runner for the whole demo: a run started in one drain tick is read in the next. */
+const replay = replayRunner();
+
+function buildDrainDeps(): BuildDrainDeps {
+  return {
+    builds: createDrizzleBuildStore(db),
+    agentKeyOf: agentKeyOf(db),
+    traces: spanTraceSource(db),
+    versions: buildVersions(db),
+    replay,
+    organizationOf: async () => ORGANIZATION_ID,
+    queue: async (_projectId, buildId) => {
+      buildQueue.push(buildId);
+    },
+    saveToolNotes: toolNotesWriter(db),
+    recordVersion: commitVersionWriter(db),
+    observeReady: async () => {},
+    enabled: async () => true,
+    now: () => new Date(),
+  };
+}
+
+/** The image build of a pushed version, as the worker runs it after the push. */
+function prepareImage(versionId: string) {
+  return runImageBuild(
+    PROJECT_ID,
+    { versionId },
+    {
+      builds: createImageBuildStore(db),
+      bundles,
+      provider: imageVms,
+      deploymentId: "demo-github-flow",
+      secrets: createDrizzleSecretStore(db),
+      vms: createDrizzleVmStore(db),
+      limits: createInMemoryUsageLimits(),
+      organizationIdOf: async () => ORGANIZATION_ID,
+      callbackUrl: () => ORIGIN,
+      sealingKey: () => ({ ok: true, key: SEALING }),
+      enabled: async () => true,
+      now: () => new Date(),
+      every: () => () => {},
+    },
+  );
+}
+
+/** Each queued build: the job (the builder in its VM), the image, then the replay in the drain. */
+async function runQueuedBuilds(codeAgentId: string) {
+  // The builder reads the agent's code at the commit it builds and declares each tool it finds.
+  const tools = async () => {
+    const [agent] = (await createDrizzleCodeAgentStore(db).rows(PROJECT_ID)).filter(
+      (one) => one.id === codeAgentId,
+    );
+    const files = repository.commits[builtCommit.sha] ?? {};
+    const code = Object.entries(files)
+      .filter(([path]) => path.startsWith(`${agent.folder}/src/`))
+      .map(([, text]) => text)
+      .join("\n");
+    return [...new Set([...code.matchAll(TOOL_CALL)].map((m) => m[1]))];
+  };
+  const ids = buildQueue.splice(0);
+  for (const buildId of ids) {
+    const build = await createDrizzleBuildStore(db).get(buildId);
+    if (!build) continue;
+    builtCommit.sha = build.commitSha;
+    await runSandboxBuild(PROJECT_ID, { buildId }, buildJobDeps(builder(tools)));
+    const after = await createDrizzleBuildStore(db).get(buildId);
+    if (after?.sandboxVersionId) await prepareImage(after.sandboxVersionId);
+    await advanceBuilds(buildDrainDeps()); // starts the replay
+    await advanceBuilds(buildDrainDeps()); // reads the runs
+  }
+  return ids;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The before/after: the real check, its job, its drain and its PR comment.
+
+async function versionSummary(versionId: string): Promise<SandboxVersionSummary | null> {
+  const version = await createDrizzleVersionStore(db).get(PROJECT_ID, versionId);
+  if (!version) return null;
+  const { id, projectId, sandboxId, name, git, status, createdAt, config } = version;
+  return {
+    id,
+    projectId,
+    sandboxId,
+    name,
+    git,
+    status,
+    createdAt,
+    tools: Object.entries(config.tools ?? {}).map(([tool, spec]) => ({
+      name: tool,
+      sideEffect: (spec.mode ?? "simulated") !== "live",
+    })),
+    params: [],
+  } as SandboxVersionSummary;
+}
+
+function experiments(): ExperimentDeps {
+  return {
+    cases: createDrizzleCaseStore(db),
+    evals: createDrizzleEvalStore(db),
+    datasets: createDrizzleDatasetStore(db),
+    traces: fakeTraceSource(),
+    library: fakeLibrary(),
+    experiments: createDrizzleExperimentStore(db),
+    sandboxes: {
+      enabled: async () => true,
+      listVersions: async () => [],
+      getVersion: (_projectId, id) => versionSummary(id),
+      // The trials run in the sandbox later; the demo scores them (see `scoreTrials`).
+      startRun: async () => {
+        throw new Error("the demo scores the trials itself");
+      },
+      getRun: async () => null,
+    },
+    judge: {} as ExperimentDeps["judge"],
+    now: () => new Date(),
+  };
+}
+
+const runs = () =>
+  evalRuns(experiments(), {
+    organizationOf: async () => ORGANIZATION_ID,
+    mayCopyContent: async () => true,
+  });
+
+const post = (checkId: string) =>
+  postComment(checkId, {
+    app: github,
+    link: (projectId, repositoryId) => checkDeps().link(projectId, repositoryId),
+    checks: checkStore(db),
+    compare: compareRun(experiments()),
+    links: { origin: ORIGIN },
+  });
+
+function checkDeps(): BeforeAfterDeps {
+  return {
+    enabled: async () => true,
+    link: async (projectId, repositoryId) =>
+      (await store.listRepositoryLinks(projectId, db)).find(
+        (one) => one.repositoryId === repositoryId,
+      ) ?? null,
+    app: github,
+    checks: checkStore(db),
+    commits: commitFacts(db),
+    versions: {
+      get: async (_projectId, id) => {
+        const version = await versionSummary(id);
+        return version
+          ? { id, status: version.status, tools: version.tools.map((tool) => tool.name) }
+          : null;
+      },
+    },
+    evals: { targets: (projectId) => evalTargets(projectId, experiments()) },
+    classify: null,
+    runs: runs(),
+    post,
+    now: () => new Date(),
+  };
+}
+
+function drainChecks(now = new Date()) {
+  return advanceChecks({
+    checks: checkStore(db),
+    runs: runs(),
+    headVersion: async (check) => {
+      const head = await commitFacts(db).find(check.projectId, check.repositoryId, check.headSha);
+      return head?.sandboxVersionId
+        ? await checkDeps().versions.get(check.projectId, head.sandboxVersionId)
+        : null;
+    },
+    queue: (check) => queueBeforeAfter(check, db, { replace: false }),
+    post,
+    enabled: async () => true,
+    now: () => now,
+  });
+}
+
+async function runBeforeAfterJobs() {
+  const results = [];
+  for (const job of await takeJobs(REPOSITORY_BEFORE_AFTER_JOB)) {
+    results.push(await runBeforeAfter(PROJECT_ID, job.payload, checkDeps()));
+  }
+  return results;
+}
+
+/**
+ * The sandbox side of a running check: each trial of its runs ends with a result. Before the
+ * change, the refund case fails (the agent refunds without a lookup); after it, every case passes.
+ */
+async function scoreTrials(
+  checkId: string,
+  outcome: (side: "before" | "after", caseName: string) => "pass" | "fail",
+) {
+  const check = await checkStore(db).get(checkId);
+  if (!check) return;
+  const experimentStore = createDrizzleExperimentStore(db);
+  for (const run of check.runs) {
+    for (const [side, id] of [
+      ["before", run.before],
+      ["after", run.after],
+    ] as const) {
+      if (!id || (run.reused && side === "before")) continue;
+      const { rows } = await client.query<{ id: string; name: string }>(
+        `select t.id, c.name from eval_trials t
+           join eval_case_versions v on v.id = t.case_version_id
+           join eval_cases c on c.id = v.case_id
+          where t.experiment_id = $1`,
+        [id],
+      );
+      for (const trial of rows) {
+        await client.query("update eval_trials set state = 'done', result = $2 where id = $1", [
+          trial.id,
+          outcome(side, trial.name),
+        ]);
+      }
+      await experimentStore.close(id, new Date());
+    }
+  }
+}
+
+const commentOf = (pullRequest: number) =>
+  (github.comments.get(REPOSITORY.fullName) ?? []).find((c) => c.issueNumber === pullRequest)
+    ?.body ?? "(no comment)";
+
+// ---------------------------------------------------------------------------------------------
+// Traces: synthetic spans of the two agents, as the SDK sends them, then the summary sweep.
+
+async function seedTraces(input: {
+  agentKey: string;
+  count: number;
+  model: string;
+  prompt: string;
+  /** Minutes before now of the first trace; each next one is 4 minutes later. */
+  fromMinutesAgo: number;
+  environment: (i: number) => string;
+}) {
+  const messages = [
+    "My desk lamp of order A100 never worked. Can I have a refund?",
+    "Where is my order A200?",
+    "The vase of order A200 arrived broken, refund it please.",
+    "Has order A100 shipped?",
+  ];
+  for (let i = 0; i < input.count; i++) {
+    const traceId = randomUUID().replaceAll("-", "");
+    const at = new Date(NOW - (input.fromMinutesAgo - i * 4) * 60_000);
+    const message = messages[i % messages.length];
+    const refund = /refund/i.test(message);
+    const order = /A\d00/.exec(message)?.[0] ?? "A100";
+    const span = (
+      offsetMs: number,
+      name: string,
+      attributes: Record<string, string>,
+      model?: string,
+    ) =>
+      client.query(
+        `insert into otel_spans (id, project_id, trace_id, span_id, name, kind, span_class, started_at, ended_at, duration_ms, status_code, model, attributes, agent_key)
+         values ($1, $2, $3, $4, $5, 1, 'genai', $6, $6, 1, 0, $7, $8, $9)`,
+        [
+          randomUUID(),
+          PROJECT_ID,
+          traceId,
+          randomUUID().replaceAll("-", "").slice(0, 16),
+          name,
+          new Date(at.getTime() + offsetMs),
+          model || null,
+          JSON.stringify({ "deployment.environment.name": input.environment(i), ...attributes }),
+          input.agentKey,
+        ],
+      );
+    await span(
+      0,
+      `chat ${input.model}`,
+      {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.system_instructions": input.prompt,
+        "gen_ai.input.messages": JSON.stringify([{ role: "user", content: message }]),
+      },
+      input.model,
+    );
+    await span(10, "execute_tool lookup_order", {
+      "gen_ai.tool.name": "lookup_order",
+      "gen_ai.tool.call.arguments": JSON.stringify({ order_id: order }),
+      "gen_ai.tool.call.result": JSON.stringify({ order_id: order, item: "Desk lamp" }),
+    });
+    if (refund) {
+      await span(20, "execute_tool refund_order", {
+        "gen_ai.tool.name": "refund_order",
+        "gen_ai.tool.call.arguments": JSON.stringify({ order_id: order }),
+        "gen_ai.tool.call.result": JSON.stringify({ order_id: order, status: "refunded" }),
+      });
+    }
+    await span(30, `chat ${input.model}`, {
+      "gen_ai.output.messages": JSON.stringify([{ role: "assistant", content: "Done." }]),
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The steps.
+
+async function main() {
+  out(bold("Ratel × GitHub: the repositories feature, end to end"));
+  note(
+    `database: migrated PGlite · GitHub: FakeGitHubApp · builder: fake port, its VM on ${useDocker ? "local Docker" : "the fake provider"}`,
+  );
+  ({ client, db } = await createEvalsDb());
+
+  // Production already sends traces of both agents: 24 of the TypeScript agent, 6 of the Python one.
+  const tsPrompt = /SYSTEM_PROMPT = \[([\s\S]*?)\]\.join/
+    .exec(FILES[`${TS_FOLDER}/src/prompt.ts`])?.[1]
+    ?.match(/"([^"]+)"/g)
+    ?.map((s) => s.slice(1, -1))
+    .join("\n") as string;
+  await seedTraces({
+    agentKey: TS_KEY,
+    count: 24,
+    model: "claude-opus-5-5",
+    prompt: tsPrompt,
+    fromMinutesAgo: 100,
+    environment: (i) => (i % 6 === 5 ? "staging" : "production"),
+  });
+  await seedTraces({
+    agentKey: PY_KEY,
+    count: 6,
+    model: "",
+    prompt: "",
+    fromMinutesAgo: 40,
+    environment: () => "production",
+  });
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+
+  await connect();
+  const agents = await detect();
+  await linkTraces(agents);
+  await ciKey();
+  await setupPullRequest();
+  await simulatedBuild(agents.ts);
+  await promptPullRequest(agents.ts);
+  await toolPullRequest(agents.ts);
+  await eventsList();
+  await inferredCommit();
+
+  out();
+  out(bold("━━ Result ━━"));
+  for (const { step, outcome, note: text } of results) {
+    out(`   ${LABEL[outcome]} ${step.padEnd(28)} ${dim(text)}`);
+  }
+  await client.close();
+  if (results.some((r) => r.outcome === "fail")) process.exitCode = 1;
+}
+
+async function connect() {
+  section(1, "Connect: install the App, grant it to the project, link the repository");
+  const state = signSetupState({ projectId: PROJECT_ID, userId: USER }, OAUTH_SECRET);
+  note(
+    "Ana opens the install link; GitHub sends her back with the installation and an OAuth code.",
+  );
+  github.userCodes.set("oauth-code-ana", [
+    { id: INSTALLATION, account: "ratel-demo", repositoryIds: [REPOSITORY.id] },
+  ]);
+  const setup = await completeSetup(
+    {
+      state,
+      code: "oauth-code-ana",
+      installationId: String(INSTALLATION),
+      sessionUserId: USER,
+    },
+    {
+      secret: OAUTH_SECRET,
+      app: github,
+      enabled: async () => true,
+      isMember: async (userId) => userId === USER,
+      grantInstallation: (input) => store.grantInstallation(input, db),
+    },
+  );
+  fact(
+    "setup",
+    setup.ok ? `granted installation ${INSTALLATION} (${setup.ok && setup.account})` : setup.reason,
+  );
+  const deps: LinkDeps = {
+    app: github,
+    installations: (projectId) => store.projectInstallations(projectId, db),
+    links: (projectId) => store.listRepositoryLinks(projectId, db),
+    link: (input) => store.linkRepository(input, db),
+    unlink: (projectId, repositoryId) => store.unlinkRepository(projectId, repositoryId, db),
+    detect: async (projectId, repositoryId) => {
+      await queueDetection({ projectId, repositoryId }, db);
+    },
+  };
+  const available = await listProjectRepositories(PROJECT_ID, deps);
+  fact(
+    "available to link",
+    available.available.map((r) => r.fullName),
+  );
+  const linked = await linkProjectRepository(
+    { projectId: PROJECT_ID, repositoryId: REPOSITORY.id, linkedBy: USER },
+    deps,
+  );
+  const listed = await listProjectRepositories(PROJECT_ID, deps);
+  for (const link of listed.linked) {
+    fact(
+      "linked",
+      `${link.fullName} · installation ${link.installationId} · default branch ${link.defaultBranch}`,
+    );
+  }
+  const { rows } = await client.query<{ n: number }>(
+    "select count(*)::int as n from jobs where kind = $1 and status = 'queued'",
+    [REPOSITORY_DETECT_JOB],
+  );
+  fact("detection queued", `${rows[0].n} repository_detect job`);
+  await verdict(
+    "1. connect",
+    setup.ok && linked.ok && listed.linked.length === 1 && rows[0].n === 1,
+    "installation granted from the setup URL, repository linked, detection queued",
+  );
+}
+
+async function detect() {
+  section(2, "Code agent detection");
+  for (const job of await takeJobs(REPOSITORY_DETECT_JOB)) {
+    const result = await runDetectJob(PROJECT_ID, job.payload, {
+      app: github,
+      enabled: async () => true,
+      link: async (projectId, repositoryId) =>
+        (await store.listRepositoryLinks(projectId, db)).find(
+          (one) => one.repositoryId === repositoryId,
+        ) ?? null,
+      model: factsModel,
+      store: createDrizzleCodeAgentStore(db),
+      now: () => new Date(),
+    });
+    if ("found" in result) fact(`detected at ${short(result.sha)}`, result.found);
+    else fact("detection", result.skipped);
+  }
+  const rows = await createDrizzleCodeAgentStore(db).rows(PROJECT_ID);
+  const links = await store.listRepositoryLinks(PROJECT_ID, db);
+  const status = setupStatus({
+    links,
+    agents: rows,
+    builds: [],
+  });
+  const proposed = new Map(status.repositories.flatMap((r) => r.agents).map((a) => [a.id, a]));
+  for (const agent of rows) {
+    out(`   ${bold(agent.name)} ${dim(agent.folder)}`);
+    fact("  language / framework", `${agent.language} / ${agent.framework}`);
+    fact("  entry point", agent.entryPoint);
+    fact("  model", agent.model ?? "(none)");
+    fact(
+      "  tools",
+      agent.tools.map((t) => t.name),
+    );
+    fact("  Dockerfile", agent.dockerfilePath ?? "(none)");
+    fact("  sandbox path proposed", proposed.get(agent.id)?.proposedPath ?? "?");
+  }
+  const ts = rows.find((a) => a.folder === TS_FOLDER);
+  const py = rows.find((a) => a.language === "python");
+  await verdict(
+    "2. code agent detection",
+    rows.length === 2 &&
+      ts?.language === "typescript" &&
+      py?.language === "python" &&
+      proposed.get(ts.id)?.proposedPath === "simulated" &&
+      proposed.get(py.id)?.proposedPath === "image",
+    "2 agents: Python with a Dockerfile (image), TypeScript without one (simulated)",
+  );
+  return { ts: ts?.id ?? "", py: py?.id ?? "" };
+}
+
+async function linkTraces(agents: { ts: string; py: string }) {
+  section(3, "Links of code agents to traces");
+  const linked = await linkCodeAgents(PROJECT_ID, {
+    ...codeAgentLinkStore(db),
+    now: () => new Date(),
+  });
+  fact("links written", linked.linked);
+  const { rows } = await client.query<{
+    name: string;
+    agent_key: string;
+    source: string;
+    confidence: number;
+  }>(
+    `select a.name, l.agent_key, l.source, l.confidence from code_agent_links l join code_agents a on a.id = l.code_agent_id order by a.name`,
+  );
+  for (const row of rows) {
+    fact(
+      `  ${row.name}`,
+      `→ agent key "${row.agent_key}" (${row.source}, ${row.confidence.toFixed(2)})`,
+    );
+  }
+  // The wizard's next step: each agent takes its proposed path. `simulated` asks for a build.
+  for (const [id, path] of [
+    [agents.py, "image"],
+    [agents.ts, "simulated"],
+  ] as const) {
+    const set = await setSandboxPath(
+      { projectId: PROJECT_ID, codeAgentId: id, path, userId: USER },
+      setupDeps(),
+    );
+    fact(
+      `  path of ${id === agents.ts ? TS_KEY : PY_KEY}`,
+      set.ok ? `${set.path}${set.buildQueued ? " (build requested)" : ""}` : set.reason,
+    );
+  }
+  const ts = rows.find((row) => row.agent_key === TS_KEY);
+  await verdict(
+    "3. links to traces",
+    rows.length === 2 && ts !== undefined && rows.some((row) => row.agent_key === PY_KEY),
+    "each code agent is linked to the agent key of its traces",
+  );
+}
+
+async function ciKey() {
+  section(4, "CI key: the sealed Actions secret");
+  const result = await provisionCiKey(
+    { projectId: PROJECT_ID, repositoryId: REPOSITORY.id, userId: USER },
+    setupDeps(),
+  );
+  const names = [...(github.secrets.get(REPOSITORY.fullName)?.keys() ?? [])];
+  fact("secret written", names);
+  fact("value", "(sealed with the repository's public key; not printed)");
+  const link = await setupLink(PROJECT_ID, REPOSITORY.id, db);
+  const { rows } = await client.query<{ scopes: string[] }>(
+    "select scopes from api_keys where id = $1",
+    [link?.ciApiKeyId],
+  );
+  fact("key scopes", rows[0]?.scopes ?? []);
+  // The sealed value opens to the key whose hash Ratel stored: it was never stored in clear.
+  const opened = await github.openSecret(REPOSITORY.fullName, "RATEL_API_KEY");
+  const { rows: match } = await client.query<{ n: number }>(
+    "select count(*)::int as n from api_keys where id = $1 and key_hash = $2",
+    [link?.ciApiKeyId, opened ? hashApiKey(opened) : ""],
+  );
+  fact("sealed value matches key", match[0].n === 1 ? "yes (hash check)" : "no");
+  await verdict(
+    "4. CI key secret",
+    result.ok && names.includes("RATEL_API_KEY") && match[0].n === 1,
+    "RATEL_API_KEY sealed in the repository; Ratel keeps only the hash",
+  );
+}
+
+async function setupPullRequest() {
+  section(5, "Setup pull request on ratel/setup");
+  const result = await openSetupPullRequest(
+    { projectId: PROJECT_ID, repositoryId: REPOSITORY.id, userId: USER },
+    setupDeps(),
+  );
+  if (!result.ok) {
+    await verdict("5. setup PR", false, result.reason);
+    return;
+  }
+  const pr = github.pullRequests.get(REPOSITORY.fullName)?.[0];
+  fact("pull request", `#${result.pullRequest.number} ${pr?.head} → ${pr?.base}: "${pr?.title}"`);
+  fact("url", result.pullRequest.url);
+  fact(
+    "workflows",
+    result.workflows.map((w) => w.path),
+  );
+  const write = github.branchWrites.at(-1);
+  const workflow = write?.files[".github/workflows/ratel.yml"] ?? "";
+  block("PR body", pr?.body ?? "");
+  block(
+    ".github/workflows/ratel.yml (the lines that push)",
+    workflow
+      .split("\n")
+      .filter((line) => /RATEL_CONFIG:|RATEL_API_KEY|cli push/.test(line))
+      .map((line) => line.trim())
+      .join("\n"),
+  );
+  // Ana merges it: GitHub sends the push of main.
+  const merged = await pushToMain(
+    {
+      ...repository.commits[repository.branches?.main as string],
+      ...(write?.files as Record<string, string>),
+    },
+    "Add the Ratel workflow (#1)",
+    new Date(NOW - 180 * 60_000),
+    { added: Object.keys(write?.files ?? {}) },
+  );
+  fact("merged as", `${short(merged.sha)} on main`);
+  // GitHub deploys main to production: a successful deployment_status of the merge commit.
+  await deliver("deployment_status", {
+    action: "created",
+    deployment_status: {
+      id: 7001,
+      state: "success",
+      environment: "production",
+      environment_url: "https://support.ratel-demo.example",
+      creator: { login: "deploy-bot" },
+      created_at: new Date(NOW - 150 * 60_000).toISOString(),
+    },
+    deployment: {
+      id: 501,
+      sha: merged.sha,
+      ref: "main",
+      task: "deploy",
+      environment: "production",
+      creator: { login: "deploy-bot" },
+      created_at: new Date(NOW - 155 * 60_000).toISOString(),
+    },
+    repository: repositoryPayload(),
+    installation: { id: INSTALLATION },
+    sender: { login: "deploy-bot", type: "Bot" },
+  });
+  fact("deployed", `${short(merged.sha)} to production`);
+  await verdict(
+    "5. setup PR",
+    pr?.head === "ratel/setup" &&
+      pr.base === "main" &&
+      workflow.includes("cli push --ci") &&
+      workflow.includes("agents/support-python/ratel.yaml"),
+    "PR from ratel/setup with the workflow of the image agent",
+  );
+}
+
+async function simulatedBuild(codeAgentId: string) {
+  section(6, "Simulated build of the TypeScript agent");
+  const builds = await createDrizzleBuildStore(db).recent(PROJECT_ID, 5);
+  fact(
+    "requested",
+    builds.map((b) => `${b.trigger} at ${short(b.commitSha)}: ${b.state}`),
+  );
+  await runQueuedBuilds(codeAgentId);
+  const [view] = (await listSandboxBuilds(PROJECT_ID, db)).filter(
+    (b) => b.codeAgentId === codeAgentId,
+  );
+  const latest = view?.latest;
+  fact(
+    "builder VMs",
+    useDocker ? "local Docker provider (a Docker-in-Docker container)" : "fake provider",
+  );
+  fact("state", `${latest?.state}${latest?.reason ? ` (${latest.reason})` : ""}`);
+  fact("spend", `${latest?.spendUsd} USD`);
+  fact("faithfulness", latest?.faithfulness ?? "-");
+  fact(
+    "active version",
+    view?.active ? `${view.active.sandboxName} ${view.active.versionId.slice(0, 8)}` : "(none)",
+  );
+  fact("tool simulators", view?.tools.map((t) => `${t.name} (${t.source})`) ?? []);
+  // A call with no recorded match: the fake simulator model answers it, as Cloud's model would.
+  const simulated = await simulateToolCall(
+    { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
+    { tool: "lookup_order", args: { order_id: "A999" } },
+    {
+      store: createDrizzleSimulatorStore(db),
+      model: createFakeSimulatorModel(() => ({ status: "shipped" })),
+      limits: createInMemoryUsageLimits(),
+      spend: createDrizzleDailySpend(db, "tool_simulator"),
+      redactor: createRecordingRedactor(),
+      recordModelCall: () => {},
+      now: () => new Date(),
+    },
+  );
+  fact(
+    "simulated call (no recorded match)",
+    simulated.ok ? `${simulated.source}: ${JSON.stringify(simulated.result)}` : simulated.code,
+  );
+  if (latest?.log)
+    block("builder log (end)", safe(latest.log.trim().split("\n").slice(-8).join("\n")));
+  const { rows: keys } = await client.query<{ revoked: boolean }>(
+    "select revoked_at is not null as revoked from api_keys where name like 'Ratel builder%'",
+  );
+  fact("build keys revoked", keys.every((k) => k.revoked) ? `all ${keys.length}` : "NO");
+  await verdict(
+    "6. simulated build",
+    latest?.state === "ready" &&
+      view?.active !== null &&
+      keys.every((k) => k.revoked) &&
+      simulated.ok,
+    `ready version from the fake builder port (${useDocker ? "local Docker VM" : "fake provider"})`,
+  );
+}
+
+async function seedEvals() {
+  const cases = createDrizzleCaseStore(db);
+  const refunds = await seedEval(db, { name: "Refunds" });
+  for (const [name, message] of [
+    ["damaged lamp in window", "My desk lamp of order A100 arrived damaged."],
+    ["vase past the window", "The vase of order A200 arrived broken, refund it please."],
+  ]) {
+    await cases.create({
+      projectId: PROJECT_ID,
+      evalId: refunds.id,
+      name,
+      labels: [],
+      content: content({ input: { message } }),
+      createdBy: USER,
+    });
+  }
+  const lookups = await seedEval(db, { name: "Order lookups" });
+  await cases.create({
+    projectId: PROJECT_ID,
+    evalId: lookups.id,
+    name: "where is A200",
+    labels: [],
+    content: content({
+      input: { message: "Where is my order A200?" },
+      toolFixtures: [
+        { tool: "lookup_order", arguments: { order_id: "A200" }, result: { found: true } },
+      ],
+    }),
+    createdBy: USER,
+  });
+}
+
+async function promptPullRequest(codeAgentId: string) {
+  section(7, "PR #2 changes the prompt: no rebuild, before/after");
+  await seedEvals();
+  const base = repository.commits[repository.branches?.main as string];
+  const promptPath = `${TS_FOLDER}/src/prompt.ts`;
+  const files = {
+    ...base,
+    [promptPath]: base[promptPath].replace(
+      / {2}\/\/ The fix:.*\n {2}"When a customer says.*\n/,
+      '  "Always call lookup_order before refund_order, and refuse a refund that is not allowed.",\n',
+    ),
+  };
+  const opened = await openPullRequest({
+    number: 2,
+    title: "Look the order up before a refund",
+    branch: "fix/refund-prompt",
+    files,
+  });
+  const body = opened.result.body as Record<string, unknown> | null;
+  fact("webhook", `${opened.result.status} · builds ${JSON.stringify(body?.builds)}`);
+  const buildsBefore = buildQueue.length;
+  const checks = await runBeforeAfterJobs();
+  for (const check of checks) fact("check", check);
+  await drainChecks();
+  let check = (await checkStore(db).newest(PROJECT_ID, REPOSITORY.id, 2)) ?? null;
+  if (check?.state === "running") {
+    await scoreTrials(check.id, (side, name) =>
+      side === "before" && name.startsWith("damaged") ? "fail" : "pass",
+    );
+    await drainChecks();
+    check = await checkStore(db).newest(PROJECT_ID, REPOSITORY.id, 2);
+  }
+  fact(
+    "rebuild",
+    buildsBefore === 0 ? "none (no tool and no dependency changed)" : `${buildsBefore} build(s)`,
+  );
+  fact("check state", `${check?.state}${check?.reason ? `: ${check.reason}` : ""}`);
+  fact(
+    "selection",
+    check?.selection
+      ? `${check.selection.mode} from ${check.selection.from}: ${check.selection.evals.map((e) => e.name).join(", ")}`
+      : "-",
+  );
+  block("PR #2 comment, at once", commentOf(2));
+  if (check?.state === "waiting_image") {
+    // Nothing makes a version of the head commit of a simulated agent: 31 minutes later, the
+    // drain step times the check out.
+    await drainChecks(new Date(Date.now() + 31 * 60_000));
+    check = await checkStore(db).newest(PROJECT_ID, REPOSITORY.id, 2);
+    fact("31 minutes later", `${check?.state}${check?.reason ? `: ${check.reason}` : ""}`);
+    block("PR #2 comment, 31 minutes later", commentOf(2));
+    await pause();
+  }
+  void codeAgentId;
+  await verdict(
+    "7. prompt PR",
+    buildsBefore === 0 && check?.state === "done" ? "pass" : buildsBefore === 0 ? "gap" : "fail",
+    check?.state === "done"
+      ? "no rebuild; before/after done"
+      : `no rebuild; check ${check?.state}: no version of the head commit of a simulated agent`,
+  );
+}
+
+async function toolPullRequest(codeAgentId: string) {
+  section(8, "PR #3 adds a tool: rebuild, before/after");
+  const base = repository.commits[repository.branches?.main as string];
+  const agentPath = `${TS_FOLDER}/src/agent.ts`;
+  const supportPath = `${TS_FOLDER}/src/support-agent.ts`;
+  const promptPath = `${TS_FOLDER}/src/prompt.ts`;
+  const files = {
+    ...base,
+    [promptPath]: base[promptPath].replace(
+      "Use lookup_order to read an order and refund_order to refund it.",
+      "Use lookup_order to read an order, refund_order to refund it and cancel_order to cancel it.",
+    ),
+    [agentPath]: base[agentPath].replace(
+      "};\n\n/** The entry point",
+      '  cancel_order: tool<OrderArgs, unknown>("cancel_order", {\n    execute: ({ order_id }) => ({ order_id, status: "cancelled" }),\n    fake: ({ order_id }) => ({ order_id, status: "cancelled" }),\n  }),\n};\n\n/** The entry point',
+    ),
+    [supportPath]: base[supportPath].replace(
+      '  { name: "refund_order",',
+      '  { name: "cancel_order", description: "Cancels one order.", strict: true, input_schema: ORDER_ID },\n  { name: "refund_order",',
+    ),
+  };
+  const opened = await openPullRequest({
+    number: 3,
+    title: "Add cancel_order",
+    branch: "feat/cancel-order",
+    files,
+  });
+  const body = opened.result.body as Record<string, unknown> | null;
+  fact("webhook", `${opened.result.status} · builds ${JSON.stringify(body?.builds)}`);
+  const waiting = await runBeforeAfterJobs();
+  for (const check of waiting) fact("check (before the build)", check);
+  const built = await runQueuedBuilds(codeAgentId);
+  const build = built[0] ? await createDrizzleBuildStore(db).get(built[0]) : null;
+  fact(
+    "rebuild",
+    build
+      ? `${build.trigger} #${build.pullRequest} at ${short(build.commitSha)}: ${build.state}`
+      : "none",
+  );
+  const requeued = await drainChecks();
+  fact("drain", requeued);
+  for (const check of await runBeforeAfterJobs()) fact("check (after the build)", check);
+  let check = await checkStore(db).newest(PROJECT_ID, REPOSITORY.id, 3);
+  if (check?.state === "running") {
+    await scoreTrials(check.id, () => "pass");
+    await drainChecks();
+    check = await checkStore(db).newest(PROJECT_ID, REPOSITORY.id, 3);
+  }
+  fact("check state", `${check?.state}${check?.reason ? `: ${check.reason}` : ""}`);
+  block("PR #3 comment", commentOf(3));
+  await pause();
+  await verdict(
+    "8. tool PR",
+    build?.state === "ready" &&
+      check?.state === "done" &&
+      (check.selection?.untestedTools ?? []).includes("cancel_order"),
+    `rebuild ${build?.state ?? "none"}; check ${check?.state}; untested: ${check?.selection?.untestedTools.join(", ")}`,
+  );
+}
+
+async function eventsList() {
+  section(9, "Events list (listGithubEvents, as github_event_list returns it)");
+  const events = await listGithubEvents(PROJECT_ID, {}, db);
+  for (const event of events) {
+    const parts = [
+      event.type.padEnd(17),
+      (event.action ?? "-").padEnd(8),
+      event.sha ? short(event.sha) : "-------",
+      (event.branch ?? "-").padEnd(18),
+      event.pullRequest ? `#${event.pullRequest}` : "  ",
+      event.environment ?? "",
+      event.conclusion ?? "",
+      event.codeAgentIds.length ? `agents:${event.codeAgentIds.length}` : "",
+    ];
+    out(`   ${parts.join("  ")}`);
+  }
+  await pause();
+  const types = new Set(events.map((e) => e.type));
+  await verdict(
+    "9. events list",
+    types.has("push") && types.has("pull_request") && types.has("deployment_status"),
+    `${events.length} events: ${[...types].join(", ")}`,
+  );
+}
+
+async function inferredCommit() {
+  section(10, "Inferred commit of a trace (deployments and pushes)");
+  const result = await recordTraceCommits({
+    ...traceCommitStore(db),
+    enabled: async () => true,
+    now: () => new Date(),
+  });
+  fact("drain step trace_commits", result);
+  const { rows } = await client.query<{ trace_id: string; environment: string | null }>(
+    `select s.trace_id, s.environment from otel_trace_summaries s where $1 = any(s.agents) order by s.started_at desc`,
+    [TS_KEY],
+  );
+  const shown = [
+    rows.find((r) => r.environment === "production"),
+    rows.find((r) => r.environment === "staging"),
+  ];
+  for (const trace of shown) {
+    if (!trace) continue;
+    const commit = await traceCommitOf(PROJECT_ID, trace.trace_id, db);
+    fact(
+      `  trace ${trace.trace_id.slice(0, 8)} (${trace.environment})`,
+      commit
+        ? `${short(commit.sha)} · ${commit.source} · confidence ${commit.confidence} · ${commit.repository}`
+        : "(none)",
+    );
+  }
+  const production = shown[0] ? await traceCommitOf(PROJECT_ID, shown[0].trace_id, db) : null;
+  await verdict(
+    "10. inferred commit",
+    result.inferred > 0 && production?.source === "inferred",
+    `${result.inferred} traces got an inferred commit`,
+  );
+}
+
+main().catch(async (error: unknown) => {
+  process.stderr.write(
+    `${safe(error instanceof Error ? (error.stack ?? error.message) : String(error))}\n`,
+  );
+  await client?.close().catch(() => {});
+  process.exit(1);
+});

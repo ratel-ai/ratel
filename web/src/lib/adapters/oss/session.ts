@@ -48,6 +48,10 @@ export const ossSession: SessionPort = {
   async countMembers() {
     return 1;
   },
+  // The local operator's address is a placeholder, not an email: the build page says `no_email`.
+  async memberEmail() {
+    return null;
+  },
   async actingAs() {
     return null;
   },

@@ -6,7 +6,13 @@ import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { slackCaller } from "./api";
-import { SLACK_BOT_SCOPES, slackAppOf, slackAppStatus, slackManifestUrl } from "./app";
+import {
+  SLACK_BOT_SCOPES,
+  SLACK_DM_SCOPES,
+  slackAppOf,
+  slackAppStatus,
+  slackManifestUrl,
+} from "./app";
 import { changeSlackApp, type SlackAppDeps } from "./app-actions";
 import { forgetOrganization } from "./forget";
 import { finishInstall, type InstallDeps, startInstall } from "./install";
@@ -61,7 +67,10 @@ test("a full install exchanges the code and stores the team and a sealed token",
   assert.equal(consent.origin + consent.pathname, `${slack.url}/oauth/v2/authorize`);
   assert.equal(consent.searchParams.get("client_id"), CLIENT_ID);
   assert.equal(consent.searchParams.get("redirect_uri"), REDIRECT);
-  assert.deepEqual(consent.searchParams.get("scope")?.split(","), [...SLACK_BOT_SCOPES]);
+  assert.deepEqual(consent.searchParams.get("scope")?.split(","), [
+    ...SLACK_BOT_SCOPES,
+    ...SLACK_DM_SCOPES,
+  ]);
   assert.doesNotMatch(started.location, /s3cret/);
 
   const state = consent.searchParams.get("state");
@@ -85,6 +94,29 @@ test("a full install exchanges the code and stores the team and a sealed token",
   assert.doesNotMatch(JSON.stringify([rows.rows, seen]), /s3cret/);
   // Another key cannot open it: connect again.
   assert.equal((await store.getSlackConnection(ORG, db, "z".repeat(64)))?.lost, true);
+});
+
+test("an install with only the four required scopes still connects, and the granted scopes are kept", async () => {
+  await saveApp();
+  const state = makeState(SUBJECT, now, KEY);
+  assert.deepEqual(await finishInstall({ state, code: CODE, error: null }, deps()), {
+    ok: true,
+    projectId: PROJECT,
+    notice: "connected",
+  });
+  assert.deepEqual((await store.sealedSlackConnection(ORG, db))?.scopes, [...SLACK_BOT_SCOPES]);
+
+  await client.exec("delete from slack_connections");
+  const all = [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES].join(",");
+  slack.json({ ...GRANTED, scope: all });
+  const again = makeState(SUBJECT, now, KEY);
+  assert.ok((await finishInstall({ state: again, code: CODE, error: null }, deps())).ok);
+  assert.deepEqual((await store.sealedSlackConnection(ORG, db))?.scopes, all.split(","));
+});
+
+test("a connection saved before the scopes were kept has none: null", async () => {
+  await connect();
+  assert.equal((await store.sealedSlackConnection(ORG, db))?.scopes, null);
 });
 
 test("a missing, changed, expired or foreign state stores nothing and calls nobody", async () => {
@@ -325,13 +357,37 @@ test("an edition that supplies the app decides alone", async () => {
   assert.deepEqual(await slackAppOf(ORG, port), app);
 });
 
-test("the create-app link has the four scopes and this instance's callback", () => {
+test("the create-app link asks only the four scopes without the DM option (githubRepositories off)", () => {
   const url = new URL(slackManifestUrl("Ratel", REDIRECT));
+  const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
+  assert.deepEqual(manifest.oauth_config.scopes, { bot: [...SLACK_BOT_SCOPES] });
+});
+
+test("a consent without the DM option asks only the four scopes: no email access for alerts only", async () => {
+  await saveApp();
+  const started = await startInstall(PROJECT, deps({ directMessages: async () => false }));
+  assert.ok(started.ok);
+  const consent = new URL(started.location);
+  assert.deepEqual(consent.searchParams.get("scope")?.split(","), [...SLACK_BOT_SCOPES]);
+});
+
+test("the create-app link has the four scopes and the two optional DM scopes and this instance's callback", () => {
+  const url = new URL(slackManifestUrl("Ratel", REDIRECT, { directMessages: true }));
   assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
   assert.deepEqual(manifest.oauth_config, {
     redirect_urls: [REDIRECT],
-    scopes: { bot: ["chat:write", "chat:write.public", "channels:read", "groups:read"] },
+    scopes: {
+      bot: [
+        "chat:write",
+        "chat:write.public",
+        "channels:read",
+        "groups:read",
+        "users:read",
+        "users:read.email",
+      ],
+      bot_optional: ["users:read", "users:read.email"],
+    },
   });
   assert.equal(manifest.display_information.name, "Ratel");
 });
@@ -369,6 +425,7 @@ function deps(over: Partial<InstallDeps> = {}): InstallDeps {
     slackUrl: slack.url,
     now: () => now,
     key: KEY,
+    directMessages: async () => true,
     ...over,
   };
 }

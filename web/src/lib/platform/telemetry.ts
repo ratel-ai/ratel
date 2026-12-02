@@ -131,6 +131,18 @@ export const SERVER_EVENT_NAMES = [
   "feature.alerts.delivery_failed",
   "feature.alerts.skipped",
   "feature.rql.query_run",
+  "feature.repositories.linked",
+  "feature.repositories.unlinked",
+  "feature.repositories.code_agent_corrected",
+  "feature.repositories.code_agents_redetected",
+  "feature.repositories.before_after_posted",
+  "feature.repositories.sandbox_built",
+  "feature.repositories.sandbox_build_started",
+  "feature.repositories.sandbox_build_notify_set",
+  "feature.repositories.sandbox_path_set",
+  "feature.repositories.ci_key_provisioned",
+  "feature.repositories.setup_pr_opened",
+  "feature.repositories.setup_completed",
   "dashboard_changed",
 ] as const;
 

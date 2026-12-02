@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RatelYaml } from "../domain/config";
 import { configurationProblems, versionSpec } from "../page-model";
+import { playgroundHref } from "../paths";
 import {
   expectedOutputOf,
   inputDraftOf,
@@ -9,6 +10,7 @@ import {
   type ParamSpec,
   paramDraftOf,
   paramsOfDraft,
+  playgroundPreset,
 } from "../run-form";
 
 const CONFIG: RatelYaml = {
@@ -71,6 +73,47 @@ test("the form starts at the defaults: a switch is off without one", () => {
     temperature: "0.2",
     strict: false,
     persona: "",
+  });
+});
+
+test("given params fill the form when the version accepts them, else the default stays", () => {
+  assert.deepEqual(
+    paramDraftOf(SPECS, { model: "large", temperature: 0.7, strict: "yes", unknown: 1 }),
+    { model: "large", temperature: "0.7", strict: false, persona: "" },
+  );
+  assert.deepEqual(paramDraftOf(SPECS, { model: "huge", strict: true, persona: "Ann" }), {
+    model: "small",
+    temperature: "0.2",
+    strict: true,
+    persona: "Ann",
+  });
+});
+
+test("the playground address carries a version and params, and a bad value is ignored", () => {
+  const VERSION = "11111111-1111-4111-8111-111111111111";
+  const href = playgroundHref("p1", "support-demo", {
+    versionId: VERSION,
+    params: { model: "large", note: "a&b=c" },
+  });
+  const url = new URL(href, "https://ratel.test");
+  assert.equal(url.pathname, "/project/p1/sandboxes/support-demo");
+  const query = Object.fromEntries(url.searchParams);
+  assert.deepEqual(playgroundPreset(query), {
+    versionId: VERSION,
+    params: { model: "large", note: "a&b=c" },
+  });
+  assert.equal(
+    playgroundHref("p1", "s", { versionId: VERSION, params: {} }).includes("params"),
+    false,
+  );
+  assert.deepEqual(playgroundPreset({}), { versionId: null, params: {} });
+  assert.deepEqual(playgroundPreset({ version: "nope", params: "not json" }), {
+    versionId: null,
+    params: {},
+  });
+  assert.deepEqual(playgroundPreset({ version: [VERSION, VERSION], params: "[1,2]" }), {
+    versionId: null,
+    params: {},
   });
 });
 

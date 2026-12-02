@@ -81,6 +81,7 @@ const FLAG_ENV = {
   agentsPages: "FF_AGENTS_PAGES",
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   evals: "FF_EVALS",
+  githubRepositories: "FF_GITHUB_REPOSITORIES",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -193,6 +194,29 @@ const CONFIG_SCHEMA = schema({
   slack: {
     /** Where Slack's consent page and API are: another address for GovSlack. */
     url: setting("SLACK_URL", trimmed.pipe(z.url({ protocol: /^https?$/ })), D.slack.url),
+  },
+  github: {
+    /**
+     * The secret GitHub signs each webhook delivery with (`githubRepositories`). Unset, the
+     * webhook route answers 404: nothing from GitHub is read.
+     */
+    webhookSecret: optional("GITHUB_WEBHOOK_SECRET", configured, { sensitive: true }),
+    /**
+     * The Ratel GitHub App's id. With `privateKey`, Ratel mints installation tokens to read a
+     * linked repository (`lib/views/repositories/github`). Unset, nothing calls GitHub.
+     */
+    appId: optional("GITHUB_APP_ID", configured),
+    /** The App's URL name: the install link is `https://github.com/apps/<slug>/installations/new`. */
+    appSlug: optional("GITHUB_APP_SLUG", configured),
+    /** The App's private key (PEM; escaped `\n` are read as new lines). Never logged. */
+    privateKey: optional("GITHUB_APP_PRIVATE_KEY", configured, { sensitive: true }),
+    /**
+     * The App's OAuth client. After an install, GitHub sends a code that Ratel trades for the
+     * person's installations, so a person links only an installation GitHub reports for them.
+     * Unset, the setup refuses every installation. The secret also signs the setup `state`.
+     */
+    clientId: optional("GITHUB_APP_CLIENT_ID", configured),
+    clientSecret: optional("GITHUB_APP_CLIENT_SECRET", configured, { sensitive: true }),
   },
   logging: {
     /** Unset: `debug` in development, else `info`. */

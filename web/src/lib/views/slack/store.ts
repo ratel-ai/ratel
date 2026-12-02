@@ -71,6 +71,8 @@ export async function getSlackConnection(
 export interface SealedSlackConnection extends SlackConnection {
   organizationId: string;
   sealedToken: string;
+  /** The scopes Slack granted; null for a connection made before they were kept. */
+  scopes: string[] | null;
 }
 
 export async function sealedSlackConnection(
@@ -82,8 +84,8 @@ export async function sealedSlackConnection(
     .from(slackConnections)
     .where(eq(slackConnections.organizationId, organizationId));
   if (!row) return null;
-  const { teamId, teamName, sealedToken, lostAt } = row;
-  return { organizationId, teamId, teamName, sealedToken, lost: lostAt !== null };
+  const { teamId, teamName, sealedToken, lostAt, scopes } = row;
+  return { organizationId, teamId, teamName, sealedToken, lost: lostAt !== null, scopes };
 }
 
 /** Throws `SecretBoxError` when the token cannot be opened. */
@@ -105,6 +107,8 @@ export async function saveSlackConnection(
     teamName: string;
     token: string;
     actor: string;
+    /** The scopes Slack granted. */
+    scopes?: readonly string[];
     key?: string;
   },
   db: SlackDb = getDb(),
@@ -120,6 +124,7 @@ export async function saveSlackConnection(
     lostAt: null,
     connectedBy: input.actor,
     connectedAt: new Date(),
+    scopes: input.scopes ? [...input.scopes] : null,
   };
   const rows = await db
     .insert(slackConnections)
