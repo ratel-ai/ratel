@@ -92,7 +92,7 @@ test("the journal lists every migration file, in order, with strictly increasing
 // large database (see the RQL README on 0056). A table the same migration creates is empty.
 test("an index on an existing table can be built CONCURRENTLY before the deploy", () => {
   const index =
-    /^CREATE (?:UNIQUE )?INDEX (IF NOT EXISTS )?"(\w+)" ON (?:ONLY )?(?:"\w+"\.)?"(\w+)"/gim;
+    /^CREATE (UNIQUE )?INDEX (IF NOT EXISTS )?"(\w+)" ON (?:ONLY )?(?:"\w+"\.)?"(\w+)"/gim;
   const created = /^CREATE TABLE (?:IF NOT EXISTS )?(?:"\w+"\.)?"(\w+)"/gim;
   const problems: string[] = [];
   const files = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"));
@@ -107,10 +107,11 @@ test("an index on an existing table can be built CONCURRENTLY before the deploy"
     if (file < "0054") continue;
     const text = read(file);
     const newTables = new Set([...text.matchAll(created)].map((match) => match[1]));
-    for (const [, ifNotExists, name, table] of text.matchAll(index)) {
+    for (const [, unique, ifNotExists, name, table] of text.matchAll(index)) {
       if (newTables.has(table) || (inStack(file) && stackTables.has(table))) continue;
       if (!ifNotExists) problems.push(`${file}: ${name} is not IF NOT EXISTS`);
-      if (!text.includes(`CREATE INDEX CONCURRENTLY IF NOT EXISTS "${name}"`))
+      const concurrently = `CREATE ${unique ? "UNIQUE " : ""}INDEX CONCURRENTLY IF NOT EXISTS "${name}"`;
+      if (!text.includes(concurrently))
         problems.push(`${file}: no CONCURRENTLY statement for ${name} in the comment`);
     }
   }
