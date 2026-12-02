@@ -104,3 +104,29 @@ test("the run's end expires its approvals that are still pending", async () => {
   assert.equal(await approvals.expireRun(thread.id, deps.runJobId), 1);
   assert.equal(approvals.rows[0]?.status, "expired");
 });
+
+test("an approval stuck in applying ends the wait with an unknown result", async () => {
+  const { approvals, deps } = await setup(async (poll, id) => {
+    if (poll === 1) {
+      await approvals.claim(id, "applying", { id: "user_ana", name: "Ana", at: new Date() });
+    }
+    assert.ok(poll < 200, "the wait must end");
+  });
+  const outcome = await waitForApproval(CALL, { ...deps, applyingTimeoutMs: 5_000 });
+  assert.ok("isError" in outcome);
+  assert.equal(outcome.error, "unknown");
+  assert.match(outcome.message, /result is unknown/);
+  assert.equal(approvals.rows[0]?.status, "failed");
+  assert.match(approvals.rows[0]?.error ?? "", /unknown/);
+});
+
+test("an approval that finishes while it applies is read, not failed", async () => {
+  const { approvals, deps } = await setup(async (poll, id) => {
+    if (poll === 1) {
+      await approvals.claim(id, "applying", { id: "user_ana", name: "Ana", at: new Date() });
+    }
+    if (poll === 4) await approvals.finish(id, { ok: true, result: { deleted: true } });
+  });
+  const outcome = await waitForApproval(CALL, { ...deps, applyingTimeoutMs: 5_000 });
+  assert.deepEqual(outcome, { ok: true, approved: true, data: { deleted: true } });
+});

@@ -255,6 +255,12 @@ export function createMemoryApprovalStore(now: () => Date = () => new Date()): A
       );
       return { ...row };
     },
+    async failStale(id, error) {
+      const row = find(id);
+      if (!row || row.status !== "applying") return null;
+      Object.assign(row, { status: "failed", error });
+      return { ...row };
+    },
     async expireRun(threadId, runJobId) {
       const pending = rows.filter(
         (row) => row.threadId === threadId && row.runJobId === runJobId && row.status === "pending",
