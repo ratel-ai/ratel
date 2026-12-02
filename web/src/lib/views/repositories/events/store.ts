@@ -1,4 +1,19 @@
-import { and, arrayContains, asc, desc, eq, gt, gte, inArray, like, lt, lte } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  like,
+  lt,
+  lte,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { codeAgents } from "../code-agents/schema";
 import { projectRepositories } from "../schema";
@@ -46,6 +61,8 @@ export type LinkedGithubEvent = GithubEventView & {
   projectId: string;
   deliveryId: string;
   repository: { id: number; fullName: string; defaultBranch: string };
+  /** Where this row is in the order of the deliveries: the next read starts after it. */
+  position: GithubEventPosition;
 };
 
 export type GithubEventInput = Omit<GithubEventRow, "id" | "receivedAt">;
@@ -90,18 +107,40 @@ export async function listGithubEvents(
 }
 
 /**
- * The events of the projects' linked repositories that occurred after `after` and at or before
- * `until`, oldest first. The event of a repository the project no longer links is left out.
+ * How far a reader of the deliveries got: the received time of a row, as the database holds it
+ * (to the microsecond), and the row's id.
+ */
+export type GithubEventPosition = { receivedAt: string; id: string };
+
+export type LinkedGithubEventRead = {
+  /** Read after this position, or after this received time. */
+  after: GithubEventPosition | Date;
+  /** Read the rows received at or before this time. */
+  until: Date;
+  /** The most rows of one read. */
+  limit: number;
+  types: readonly GithubEventType[];
+  /** For these types, only the rows with one of these conclusions. */
+  onlyConclusions?: { types: readonly GithubEventType[]; conclusions: readonly string[] };
+};
+
+/**
+ * The events of the projects' linked repositories in the order Ratel received them, oldest first,
+ * each with its position for the next read. The read is by the received time, not by GitHub's
+ * time of the event: a delivery that comes late (GitHub sent it again, or the endpoint was down)
+ * is still read. The event of a repository the project no longer links is left out.
  */
 export async function listLinkedGithubEvents(
   projectIds: readonly string[],
-  window: { after: Date; until: Date },
+  read: LinkedGithubEventRead,
   db: RepositoryDb = getDb(),
 ): Promise<LinkedGithubEvent[]> {
-  if (projectIds.length === 0) return [];
+  if (projectIds.length === 0 || read.types.length === 0) return [];
+  const { after, onlyConclusions } = read;
   const rows = await db
     .select({
       event: githubEvents,
+      receivedAt: sql<string>`to_char(${githubEvents.receivedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       fullName: projectRepositories.fullName,
       defaultBranch: projectRepositories.defaultBranch,
     })
@@ -116,16 +155,27 @@ export async function listLinkedGithubEvents(
     .where(
       and(
         inArray(githubEvents.projectId, [...projectIds]),
-        gt(githubEvents.occurredAt, window.after),
-        lte(githubEvents.occurredAt, window.until),
+        inArray(githubEvents.type, [...read.types]),
+        after instanceof Date
+          ? gt(githubEvents.receivedAt, after)
+          : sql`(${githubEvents.receivedAt}, ${githubEvents.id}) > (${after.receivedAt}::timestamptz, ${after.id}::uuid)`,
+        lte(githubEvents.receivedAt, read.until),
+        onlyConclusions && onlyConclusions.types.length > 0
+          ? or(
+              notInArray(githubEvents.type, [...onlyConclusions.types]),
+              inArray(githubEvents.conclusion, [...onlyConclusions.conclusions]),
+            )
+          : undefined,
       ),
     )
-    .orderBy(asc(githubEvents.occurredAt), asc(githubEvents.id));
-  return rows.map(({ event, fullName, defaultBranch }) => ({
+    .orderBy(asc(githubEvents.receivedAt), asc(githubEvents.id))
+    .limit(Math.max(1, read.limit));
+  return rows.map(({ event, receivedAt, fullName, defaultBranch }) => ({
     ...view(event),
     projectId: event.projectId,
     deliveryId: event.deliveryId,
     repository: { id: event.repositoryId, fullName, defaultBranch },
+    position: { receivedAt, id: event.id },
   }));
 }
 

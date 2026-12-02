@@ -514,6 +514,17 @@ export const agentEvents = pgTable(
 );
 
 /**
+ * Where an event source that reads a growing table stopped: one row per source, with the source's
+ * own position (the `github` source: the received time and id of the last delivery it wrote to
+ * the outbox). The source moves it only after its events are in the outbox.
+ */
+export const agentEventCursors = pgTable("agent_event_cursors", {
+  source: text("source").primaryKey(),
+  position: text("position").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * The scorers the scorer watch knows (spec 6.4), per project: the scorer events source compares
  * them with `trace_scorers` to see a scorer added, changed or removed, and updates them once the
  * events are in the outbox.
