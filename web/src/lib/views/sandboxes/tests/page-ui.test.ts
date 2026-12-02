@@ -11,6 +11,7 @@ import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support"
 import { sandboxOrganizationIds } from "../gate";
 import type { RunRow, SandboxDetailModel, SandboxListModel, VersionRow } from "../page-model";
 import type { SandboxSection } from "../paths";
+import { sandboxProviderChoices } from "../provider-choices";
 
 const COMMIT = "b1c2d3e4f5a6b1c2d3e4f5a6b1c2d3e4f5a6b1c2";
 const NOW = "2026-11-24T10:00:00.000Z";
@@ -82,7 +83,13 @@ const run: RunRow = {
   startedAt: NOW,
   finishedAt: NOW,
 };
-const SERVER = { projectId: PROJECT_ID, configured: true, problems: [], canEdit: true };
+const SERVER = {
+  projectId: PROJECT_ID,
+  configured: true,
+  problems: [],
+  choices: sandboxProviderChoices("oss"),
+  canEdit: true,
+};
 const NOT_CONFIGURED = {
   configured: false,
   problems: [
@@ -348,6 +355,15 @@ test("a wrong setting of the server shows in a banner with its name; no provider
     html({ problems: [{ setting: "SANDBOX_SECRETS_KEY", message: "It is not set." }] }),
   );
   assert.match(keyOnly, /A setting of this server is missing/);
+});
+
+test("in the Cloud composition the notice not configured lists no choice and names no provider", () => {
+  const cloud = { ...NOT_CONFIGURED, choices: sandboxProviderChoices("cloud") };
+  for (const page of [html(cloud), listHtml(cloud)]) {
+    assert.match(visibleText(page), /Sandboxes are not configured/);
+    assert.doesNotMatch(page, /boat/i);
+    assert.doesNotMatch(page, /RATEL_CLOUD_API_KEY|Set one of these/);
+  }
 });
 
 test("no text says Ratel sandbox or Try a version, and none names the provider", () => {

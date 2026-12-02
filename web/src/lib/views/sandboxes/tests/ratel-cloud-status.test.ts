@@ -104,16 +104,20 @@ test("a refused key and a Cloud that does not answer are told apart", async () =
   assert.equal(down.state, "unreachable");
 });
 
-test("the Cloud composition has no section and calls nothing", async () => {
+test("the Cloud composition has no section, calls nothing, and names no provider", async () => {
   const status = await ratelCloudStatus(
-    deps({ RATEL_COMPOSITION: "cloud", RATEL_CLOUD_API_KEY: server.apiKey }),
+    deps({ RATEL_COMPOSITION: "cloud", RATEL_CLOUD_API_KEY: server.apiKey, BOAT_API_KEY: "x" }),
   );
-  assert.equal(status.available, false);
+  assert.deepEqual(status, {
+    available: false,
+    state: "not_configured",
+    message: "This is Ratel Cloud: it does not connect to itself.",
+  });
   assert.equal(server.requests.length, 0);
 });
 
 test("the Ratel Cloud section shows the connection, the services, the quotas, one disclosure per service, and the equal choices, with no key input", async () => {
-  const status = await ratelCloudStatus(deps({ RATEL_CLOUD_API_KEY: server.apiKey }));
+  const status = await connection(deps({ RATEL_CLOUD_API_KEY: server.apiKey }));
   const page = render(createElement(RatelCloudSettings, { status }), {
     pathname: "/org/acme/settings/ratel-cloud",
   });
@@ -132,8 +136,15 @@ test("the Ratel Cloud section shows the connection, the services, the quotas, on
   assert.ok(!page.includes(server.apiKey));
 
   const off = visibleText(
-    render(createElement(RatelCloudSettings, { status: await ratelCloudStatus(deps({})) })),
+    render(createElement(RatelCloudSettings, { status: await connection(deps({})) })),
   );
   assert.match(off, /Not connected/);
   assert.match(off, /RATEL_CLOUD_API_KEY \(Ratel Cloud\)/);
 });
+
+/** The status of an install that is not Cloud, with its section. */
+async function connection(deps: Parameters<typeof ratelCloudStatus>[0]) {
+  const status = await ratelCloudStatus(deps);
+  assert.ok(status.available);
+  return status;
+}

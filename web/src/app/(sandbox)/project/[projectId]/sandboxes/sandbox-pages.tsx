@@ -44,6 +44,7 @@ import {
   loadSandboxList,
 } from "@/lib/views/sandboxes/page-model";
 import type { SandboxSection } from "@/lib/views/sandboxes/paths";
+import { sandboxProviderChoices } from "@/lib/views/sandboxes/provider-choices";
 import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
 
 /**
@@ -230,6 +231,7 @@ async function pageContext(projectId: string) {
         sandboxProviderKind(getConfig(), process.env.NODE_ENV),
         sealedSecretsKey(),
       ),
+    choices: () => sandboxProviderChoices(getConfig().app.composition),
   };
   return {
     project,

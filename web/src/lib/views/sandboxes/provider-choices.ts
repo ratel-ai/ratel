@@ -1,3 +1,5 @@
+import type { Config } from "@/config";
+
 /**
  * The ways an operator can run the VMs of sandboxes, as equal choices: the notice "Sandboxes are
  * not configured" and the Ratel Cloud section of the organization settings list them. Each is a
@@ -27,3 +29,13 @@ export const SANDBOX_PROVIDER_CHOICES: readonly SandboxProviderChoice[] = [
     text: "Runs each VM on the local Docker daemon. For development only: it has no isolation and does not run in production.",
   },
 ];
+
+/**
+ * The choices to show to the members of an organization. None in the Cloud composition: its
+ * members do not run the server, and its VM vendor is not public.
+ */
+export function sandboxProviderChoices(
+  composition: Config["app"]["composition"],
+): readonly SandboxProviderChoice[] {
+  return composition === "cloud" ? [] : SANDBOX_PROVIDER_CHOICES;
+}

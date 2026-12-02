@@ -2,16 +2,16 @@ import { Badge, type Tone } from "@ratel/design-system/badge";
 import { PageBody } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
-import type { RatelCloudStatus } from "@/lib/views/sandboxes/ratel-cloud-status";
+import type { RatelCloudConnection } from "@/lib/views/sandboxes/ratel-cloud-status";
 
-const STATE: Record<RatelCloudStatus["state"], { label: string; tone: Tone }> = {
+const STATE: Record<RatelCloudConnection["state"], { label: string; tone: Tone }> = {
   connected: { label: "Connected", tone: "success" },
   not_configured: { label: "Not connected", tone: "neutral" },
   refused: { label: "Key refused", tone: "danger" },
   unreachable: { label: "No answer", tone: "warning" },
 };
 
-const PROVIDER: Record<RatelCloudStatus["sandboxProvider"], string> = {
+const PROVIDER: Record<RatelCloudConnection["sandboxProvider"], string> = {
   ratel: "Ratel Cloud",
   boat: "Boat",
   "local-docker": "Local Docker",
@@ -24,7 +24,7 @@ const PROVIDER: Record<RatelCloudStatus["sandboxProvider"], string> = {
  * services and quotas, and what leaves the install for each service. Read-only: the key is a
  * setting of the server, never typed here. Ratel Cloud and Boat are equal choices.
  */
-export function RatelCloudSettings({ status }: { status: RatelCloudStatus }) {
+export function RatelCloudSettings({ status }: { status: RatelCloudConnection }) {
   const state = STATE[status.state];
   return (
     <PageBody className="*:min-w-0">

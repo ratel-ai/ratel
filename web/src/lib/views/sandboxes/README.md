@@ -18,6 +18,8 @@ picks one from the server settings. An explicit `SANDBOX_PROVIDER` wins. Unset, 
 `provider-choices.ts` lists the three as equal choices for the notice "Sandboxes are not configured"
 and for Organization settings > Ratel Cloud. `ratel-cloud-status.ts` is the read of that section
 (`GET /account`) and of the MCP tool `get_ratel_cloud_status`. With no key it sends no request.
+In the Cloud composition both list no choice and name no provider: the members of a Cloud
+organization do not run the server.
 
 ## Add a sandbox provider
 
