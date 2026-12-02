@@ -63,7 +63,7 @@ Rules:
 - A console or MCP surface for the version branch patterns, the pull request switch and the `ratel.yaml` path of a link.
 - A GitHub check run and a version page.
 
-The design note lists the open questions. `web/scripts/demo-github-flow.mts` runs the whole flow on a migrated PGlite with the fake GitHub and the in-memory fakes of `SandboxBuilderPort` and `SimulatorModelPort` (the builder's VM on the local Docker provider when Docker answers): `cd web && LOG_LEVEL=warn npx tsx scripts/demo-github-flow.mts`.
+The design note lists the open questions. `web/scripts/demo-github-flow.mts` runs the whole flow on a migrated PGlite with the fake GitHub and the in-memory fakes of `SandboxBuilderPort` and `SimulatorModelPort` (the builder's VM on the local Docker provider when Docker answers): `cd web && LOG_LEVEL=warn npx tsx scripts/demo-github-flow.mts`. Its last steps run the Project Agent's code change watch on a push (one card, read through MCP) and on a push with nothing notable (no card). With `DEMO_DATABASE_URL` it writes into the Postgres of a local console instead, so the console shows the card.
 
 ## For the Project Agent
 
