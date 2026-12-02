@@ -249,6 +249,7 @@ export async function assertComposition(): Promise<void> {
       const { createOnboardingService } = await import("@/lib/console/onboarding/core-service");
       const { forgetOrganization } = await import("@/lib/views/slack/forget");
       const { getConfig } = await import("@/config");
+      const { remoteVmProvider } = await import("@/lib/composition/remote-vms");
       composition.connect({
         toolCorpus: createToolCorpus(),
         importedRuns: createImportedRuns(),
@@ -256,6 +257,8 @@ export async function assertComposition(): Promise<void> {
         // The value the configuration forces for a core flag, for the edition's own flag reads.
         forcedFlag: (flag) => getConfig().flags[flag],
         forgetOrganization: (organizationId) => forgetOrganization(organizationId),
+        // The VM service of the edition's remote VMs (ADR-0015), on its own deployment id.
+        remoteVms: () => remoteVmProvider(),
       });
     }
     // An edition's MCP tools are checked now, so a bad one stops startup, not a client's call.

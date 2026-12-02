@@ -3,7 +3,7 @@ import type { SlackAppCredentials } from "@/lib/contracts/slack-app";
 import { SecretBoxError } from "@/lib/platform/secret-box";
 import { type AlertAccessDeps, authorizeAlerts } from "@/lib/views/alerts/actions";
 import type { CallSlack } from "@/lib/views/slack/api";
-import { SLACK_BOT_SCOPES, slackAuthorizeUrl } from "@/lib/views/slack/app";
+import { requestedScopes, slackAuthorizeUrl, slackBotScopes } from "@/lib/views/slack/app";
 import { makeState, readState } from "@/lib/views/slack/state";
 import type { SaveOutcome } from "@/lib/views/slack/store";
 import {
@@ -23,6 +23,8 @@ export interface InstallDeps extends AlertAccessDeps {
   editionOwned: boolean;
   /** Whether this deployment can keep secrets. */
   canSeal(): boolean;
+  /** The `agents` flag for the organization: on, an install also asks for the bot's DMs. */
+  agents(subject: { organizationId: string; actor: string }): Promise<boolean>;
   call: CallSlack;
   save(input: {
     organizationId: string;
@@ -30,6 +32,8 @@ export interface InstallDeps extends AlertAccessDeps {
     teamName: string;
     token: string;
     actor: string;
+    /** The scopes Slack granted: the required ones, and the optional DM ones when allowed. */
+    scopes: readonly string[];
   }): Promise<SaveOutcome>;
   observe(fields: {
     project_id: string;
@@ -41,6 +45,8 @@ export interface InstallDeps extends AlertAccessDeps {
   }): Promise<void>;
   redirectUrl: string;
   slackUrl: string;
+  /** Whether the consent also asks the optional DM scopes: `githubRepositories` for the organization. */
+  directMessages(organizationId: string): Promise<boolean>;
   now?: () => Date;
   /** The secret key; the configuration's by default. */
   key?: string;
@@ -69,7 +75,12 @@ export async function startInstall(rawProjectId: unknown, deps: InstallDeps): Pr
   if (await live(subject.organizationId, deps))
     return refused(409, INSTALL_NOTICES.already_connected);
   const state = makeState(subject, deps.now?.(), deps.key);
-  return { ok: true, location: slackAuthorizeUrl(app.clientId, state, deps) };
+  const [agents, directMessages] = await Promise.all([
+    agentsOn(subject, deps),
+    deps.directMessages(subject.organizationId).catch(() => false),
+  ]);
+  const scopes = requestedScopes({ agents, directMessages });
+  return { ok: true, location: slackAuthorizeUrl(app.clientId, state, { ...deps, scopes }) };
 }
 
 /**
@@ -129,7 +140,8 @@ async function install(
   const { id: teamId, name: teamName } = (team ?? {}) as { id?: unknown; name?: unknown };
   if (typeof teamId !== "string" || !teamId) return refuse("no_workspace");
   const granted = typeof scope === "string" ? scope.split(",") : [];
-  if (SLACK_BOT_SCOPES.some((needed) => !granted.includes(needed))) return refuse("no_scopes");
+  const needed = slackBotScopes(await agentsOn({ organizationId, actor }, deps));
+  if (needed.some((scope) => !granted.includes(scope))) return refuse("no_scopes");
   let outcome: SaveOutcome;
   try {
     outcome = await deps.save({
@@ -138,6 +150,7 @@ async function install(
       teamName: typeof teamName === "string" && teamName ? teamName : teamId,
       token,
       actor,
+      scopes: granted,
     });
   } catch (error) {
     await refuse("failed");
@@ -173,4 +186,11 @@ async function usableApp(
 
 function refused(status: number, error: string): Refused {
   return { ok: false, status, error };
+}
+
+function agentsOn(
+  subject: { organizationId: string; actor: string },
+  deps: Pick<InstallDeps, "agents">,
+): Promise<boolean> {
+  return deps.agents(subject).catch(() => false);
 }

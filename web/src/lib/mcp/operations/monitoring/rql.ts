@@ -9,13 +9,20 @@ import {
 import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
-import { TruncationTracker } from "@/lib/mcp/serialize";
+import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, windowParams } from "@/lib/mcp/windows";
+import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
 import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import {
+  ATTRIBUTE_KEY_LIMITS,
+  type AttributeKeys,
+  listAttributeKeys,
+} from "@/lib/synthesis/traces/attribute-keys";
 
 /**
- * RQL over MCP: `describe_rql_schema` gives the language, `run_rql` runs one query and gives its
+ * RQL over MCP: `describe_rql_schema` gives the language, `list_attribute_keys` gives the keys
+ * that `attributes['key']` reads in the caller's project, `run_rql` runs one query and gives its
  * table. `run_rql` is kind `sql` of the query object, through `runQuery`: the same path as
  * `query_monitoring`. The console has no RQL page yet, so the tools have no console action
  * (`parity.ts`, `MCP_ONLY`).
@@ -29,6 +36,9 @@ export const RQL_WINDOW = {
 
 const EXAMPLE_RQL =
   "select model, sum(cost_usd) as cost from events where type = 'llm_call' group by model order by cost desc limit 10";
+
+const ATTRIBUTE_KEYS_HINT =
+  "list_attribute_keys gives the keys that attributes['key'] reads in this project.";
 
 export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): McpOperation[] {
   return [
@@ -50,8 +60,72 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
           data: describeRqlSchema(properties),
           hint:
             properties.detected.length > 0
-              ? "run_rql runs one query. Use only these tables, columns, functions and indexed properties. A detected property must be indexed first: change_trace_property (index) or the project settings."
-              : "run_rql runs one query. Use only these tables, columns and functions.",
+              ? `run_rql runs one query. Use only these tables, columns, functions and indexed properties. A detected property must be indexed first: change_trace_property (index) or the project settings. ${ATTRIBUTE_KEYS_HINT}`
+              : `run_rql runs one query. Use only these tables, columns and functions. ${ATTRIBUTE_KEYS_HINT}`,
+        };
+      },
+    }),
+    defineOperation({
+      id: "list_attribute_keys",
+      domain: "observability",
+      title: "List the span attribute keys",
+      description: `Lists the attribute keys of the project's spans: the keys that attributes['key'] reads in RQL. It reads a sample, the newest ${ATTRIBUTE_KEY_LIMITS.sampleSpans} spans of the window. Each key has its span count, its share, its span types and its distinct values. A key shows its most frequent values only when they repeat and the key holds no captured text. Call it before run_rql.`,
+      keywords: [
+        "attribute keys",
+        "span attributes",
+        "which attributes exist",
+        "gen_ai keys",
+        "service.version",
+      ],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        since: windowParams.since.describe(
+          `ISO 8601 start of the window. Default: ${RQL_LIMITS.defaultWindowHours} hours before until. The most: ${RQL_LIMITS.maxWindowDays} days. A longer window is cut to ${RQL_LIMITS.maxWindowDays} days.`,
+        ),
+        until: windowParams.until.describe(
+          "ISO 8601 end of the window. Default: now. Give an earlier time to sample older spans.",
+        ),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(ATTRIBUTE_KEY_LIMITS.maxKeys)
+          .default(ATTRIBUTE_KEY_LIMITS.defaultKeys)
+          .describe(
+            `The most keys to give, the most frequent first (at most ${ATTRIBUTE_KEY_LIMITS.maxKeys}).`,
+          ),
+      }),
+      async execute(ctx, params) {
+        const { projectId } = ctx;
+        const window = resolveWindow(params, RQL_WINDOW, deps.now());
+        // The caller's project only, the newest spans of the window only, under a timeout.
+        const found = await withStatementTimeout(
+          (db) => listAttributeKeys(projectId, window, db, { keys: params.limit }),
+          {
+            operation: "mcp_list_attribute_keys",
+            db: deps.db(),
+            timeoutMs: ATTRIBUTE_KEY_LIMITS.timeoutMs,
+          },
+        );
+        return {
+          data: {
+            summary: attributeKeysSummary(found),
+            source: "spans",
+            sample: found.sample,
+            count: found.keys.length,
+            keys: found.keys.map(({ key, spans, ...rest }) => ({
+              key,
+              spans,
+              share: round(spans / found.sample.spans),
+              ...rest,
+            })),
+            read: "attributes['key'] on the table events of RQL. The value is text.",
+          },
+          truncated: found.truncated,
+          window: window.toJSON(),
+          hint: attributeKeysHint(found, window.clamped),
         };
       },
     }),
@@ -122,4 +196,37 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       },
     }),
   ];
+}
+
+function attributeKeysSummary({ sample, keys, truncated }: AttributeKeys): string {
+  if (sample.spans === 0) return "No span in the window. Give a longer window.";
+  const spans = `${sample.spans} ${sample.spans === 1 ? "span" : "spans"}`;
+  const read = sample.complete ? `${spans}.` : `the newest ${spans} of the window.`;
+  const cut = truncated ? " The sample has more keys." : "";
+  return `${keys.length} attribute ${keys.length === 1 ? "key" : "keys"} in ${read}${cut}`;
+}
+
+/** What to do next: how to read a key, and what each cap left out. */
+function attributeKeysHint({ sample, keys, truncated }: AttributeKeys, clamped: boolean): string {
+  const [first] = keys;
+  const lines = first
+    ? [
+        `Read a key with run_rql: select ${rqlAttribute(first.key)} as value, count(*) as spans from events group by value order by spans desc.`,
+      ]
+    : ["Send spans first, or give a longer window."];
+  if (truncated) lines.push("The result does not show all keys: give a larger limit.");
+  if (!sample.complete)
+    lines.push(
+      `The counts are of the newest ${sample.cap} spans, not of all spans. A key of older spans can be absent: give an earlier until to sample them.`,
+    );
+  if (clamped)
+    lines.push(
+      `The window was cut to ${RQL_LIMITS.maxWindowDays} days, the longest window this tool reads.`,
+    );
+  return lines.join(" ");
+}
+
+/** The RQL expression that reads a key: a single quote in the key is doubled. */
+function rqlAttribute(key: string): string {
+  return `attributes['${key.replaceAll("'", "''")}']`;
 }

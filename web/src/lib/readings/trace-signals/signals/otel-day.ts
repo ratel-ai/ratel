@@ -21,8 +21,13 @@ export type OtelShapeCounts = Record<OtelTurnShapeKind, number>;
 export interface OtelDay {
   /** Runs that called a tool. */
   turns: number;
-  /** ...whose last call did not fail, and whose run did not fail on its own (RTL-410). */
+  /** ...whose last call did not fail, that were not aborted, and whose run did not fail on its own (RTL-410). */
   completed: number;
+  /**
+   * ...whose last model call was cut off (`modelCallCutOff`), so the agent
+   * gave no answer. Absent on days stored before it was counted.
+   */
+  aborted?: number;
   calls: number;
   failedCalls: number;
   /** Repeats and retries of the same tool (the "Wasted calls" tile). */
@@ -46,6 +51,8 @@ export interface OtelTurnExtras {
   resultsCaptured: boolean;
   menuCaptured: boolean;
   hasSession: boolean;
+  /** The turn's last model call was cut off; false when its model calls were not sent. */
+  aborted: boolean;
   /** The run's root span errored, or its `ratel.run.outcome` says it failed. Optional: absent reads as false. */
   runFailed?: boolean;
 }
@@ -55,16 +62,25 @@ export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
   resultsCaptured: false,
   menuCaptured: false,
   hasSession: false,
+  aborted: false,
 });
 
 export function emptyOtelShapes(): OtelShapeCounts {
-  return { otel_direct: 0, otel_chain: 0, otel_retry: 0, otel_switched: 0, otel_failed: 0 };
+  return {
+    otel_direct: 0,
+    otel_chain: 0,
+    otel_retry: 0,
+    otel_switched: 0,
+    otel_failed: 0,
+    otel_aborted: 0,
+  };
 }
 
 export function emptyOtelDay(): OtelDay {
   return {
     turns: 0,
     completed: 0,
+    aborted: 0,
     calls: 0,
     failedCalls: 0,
     wasted: 0,
@@ -95,6 +111,7 @@ export function otelTurnExtras(
     resultsCaptured,
     menuCaptured: (trace?.menuCalls ?? 0) > 0,
     hasSession,
+    aborted: trace?.aborted ?? false,
     ...(runFailed ? { runFailed } : {}),
   };
 }
@@ -105,14 +122,15 @@ export function otelDayOf(
   extras: OtelTurnExtras = NO_OTEL_EXTRAS,
 ): OtelDay {
   const calls = turn.steps.filter(isInvoke);
-  const shape = classifyOtelTurnShape(turn);
+  const shape = classifyOtelTurnShape(turn, extras.aborted);
   const waste = turnWaste(turn, 0);
   const failed = calls.filter((call) => call.outcome === "error").length;
   const lastFailed = calls.at(-1)?.outcome === "error";
   return {
     turns: 1,
-    // A run fails on its own too: its root errored or it said so (`ratel.run.outcome`).
-    completed: lastFailed || extras.runFailed ? 0 : 1,
+    // A run also fails on its own: its root errored or it said so (`ratel.run.outcome`, RTL-410).
+    completed: lastFailed || extras.aborted || extras.runFailed ? 0 : 1,
+    aborted: extras.aborted ? 1 : 0,
     calls: calls.length,
     failedCalls: failed,
     wasted: waste.repeats + waste.retries,
@@ -141,6 +159,7 @@ export function addOtelDays(
   return {
     turns: left.turns + right.turns,
     completed: left.completed + right.completed,
+    aborted: (left.aborted ?? 0) + (right.aborted ?? 0),
     calls: left.calls + right.calls,
     failedCalls: left.failedCalls + right.failedCalls,
     wasted: left.wasted + right.wasted,

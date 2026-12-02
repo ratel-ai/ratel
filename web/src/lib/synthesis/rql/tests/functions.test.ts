@@ -28,6 +28,50 @@ test("count(*), count(x), count(distinct x) and count_distinct(x)", async () => 
   );
 });
 
+test("count_if(condition) counts the rows where the condition is true", async () => {
+  const result = await compileRql(
+    "select trace_id, count_if(status = 'error') as failed from events group by trace_id having failed >= 5",
+    { now: NOW },
+  );
+  if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
+  assert.match(
+    result.sql,
+    /^select "trace_id" as "c1", count\(\*\) filter \(where \("status" = \$3::text\)\) as "c2" from .* group by "trace_id" having \(count\(\*\) filter \(where \("status" = \$3::text\)\) >= \$4::bigint\) limit \$5::bigint$/,
+  );
+  assert.deepEqual(result.columns.at(1), { name: "failed", type: "integer" });
+});
+
+test("count_if takes one condition, never a number or an aggregate", async () => {
+  for (const [text, code] of [
+    ["select count_if(duration_ms) from traces", "type_mismatch"],
+    ["select count_if(has_error, root_error) from traces", "wrong_arguments"],
+    ["select count_if(count(*) > 1) from traces", "aggregate_misuse"],
+    ["select trace_id from traces where count_if(has_error) > 0", "aggregate_misuse"],
+  ] as const) {
+    const result = await compileRql(text, { now: NOW });
+    assert.ok(!result.ok && result.error.code === code, `${text}: ${JSON.stringify(result)}`);
+  }
+});
+
+test("countif is refused with count_if as the fix", async () => {
+  const result = await compileRql("select countif(has_error) from traces", { now: NOW });
+  assert.ok(!result.ok);
+  assert.equal(result.error.code, "unknown_function");
+  assert.equal(result.error.fix, "Use count_if(condition).");
+});
+
+test("rate(condition) * count(*) is count_if(condition), in either order", async () => {
+  assert.deepEqual(
+    await selected(
+      "select rate(has_error) * count(*), count(*) * rate(has_error), rate(has_error) * count(trace_id), rate(has_error) / count(*) from traces",
+    ),
+    {
+      items: `count(*) filter (where "has_error") as "c1", count(*) filter (where "has_error") as "c2", (avg(case when "has_error" then 1.0 else 0.0 end)::double precision * count("trace_id")) as "c3", (avg(case when "has_error" then 1.0 else 0.0 end)::double precision::double precision / count(*)) as "c4"`,
+      params: [],
+    },
+  );
+});
+
 test("sum, avg, min and max", async () => {
   const result = await compileRql(
     "select sum(input_tokens), sum(cost_usd), avg(duration_ms), min(started_at), max(service_name) from traces",

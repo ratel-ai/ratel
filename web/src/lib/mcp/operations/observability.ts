@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ToolsByName } from "@/lib/ingest/categorize";
 import { isGatewayTool } from "@/lib/ingest/gateway-tools";
 import { getDailyAggregates, getToolMetrics } from "@/lib/ingest/otlp/queries";
 import { notFound } from "@/lib/mcp/errors";
@@ -33,6 +34,7 @@ import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profi
 import { buildToolUsage } from "@/lib/synthesis/dashboard";
 import { AGENT_DIMENSIONS } from "@/lib/synthesis/traces/agent-dimensions";
 import {
+  countToolCalls,
   getSpanAggregates,
   getTraceDailyAggregates,
   getTraceFacets,
@@ -69,6 +71,10 @@ import { withoutCapturedText } from "@/lib/views/traces/without-captured-text";
  * below therefore names its own `source`, and every description says which
  * questions belong to it and which tool to prefer otherwise. An agent choosing
  * between five overlapping tools by name alone will otherwise pick by vibe.
+ *
+ * `get_cost_by_tool` reads both: its tokens are event metrics, and its `calls`
+ * are tool spans, because only a span records each tool call that ran. It
+ * names the second source in `callsSource` (see `toolCostRows`).
  *
  * Everything here is summarized on the way out. A trace's raw spans carry full
  * prompt and response payloads: returning them verbatim would hand an agent
@@ -110,6 +116,7 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   getTracesIngestDiagnostics: typeof getTracesIngestDiagnostics;
   getDailyAggregates: typeof getDailyAggregates;
   getToolMetrics: typeof getToolMetrics;
+  countToolCalls: typeof countToolCalls;
   listRunTools: typeof listRunTools;
   listRunAsks: typeof listRunAsks;
   /**
@@ -191,6 +198,7 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   getTracesIngestDiagnostics,
   getDailyAggregates,
   getToolMetrics,
+  countToolCalls,
   listRunTools,
   listRunAsks,
   loadTraceViewProps: readTraceViewProps,
@@ -537,13 +545,14 @@ export function observabilityOperations(
       domain: "observability",
       title: "Cost and tokens per tool",
       description:
-        "Calls and context tokens per tool over a window, one row per tool name, largest first, from the derived event metrics: the source to quote for per-tool spend. usedTokens counts the model calls that called the tool, unusedTokens those that only declared it. Ratel gateway meta-tools are marked. Use list_span_groups by tool for latency or error counts.",
+        "Context tokens and calls for each tool in a window, largest token footprint first. Tokens come from the derived event metrics: quote them for per-tool spend. calls counts the tool calls that ran, from the tool spans. promptCalls counts the tool calls that the stored prompts show. usedTokens and unusedTokens split the tokens by promptCalls. Use list_span_groups by tool for latency or errors.",
       keywords: [
         "cost per tool",
         "which tool costs most",
         "per tool",
         "overhead",
         "gateway meta-tools",
+        "tool calls",
       ],
       scope: "project",
       mutates: false,
@@ -551,25 +560,19 @@ export function observabilityOperations(
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.aggregates);
         const tracker = new TruncationTracker();
-        // One map per model call: merged into one row per tool, as the dashboard does.
-        const { tools } = buildToolUsage(
-          (await deps.getToolMetrics(ctx.projectId, window.since, window.until)) ?? [],
-          0,
-        );
+        const [perEvent, executedCalls] = await Promise.all([
+          deps.getToolMetrics(ctx.projectId, window.since, window.until),
+          deps.countToolCalls(ctx.projectId, window.since, window.until),
+        ]);
+        const tools = toolCostRows(perEvent ?? [], executedCalls);
         const page = tracker.take(capRows(tools, params.limit));
         return {
           data: {
             source: METRICS_SOURCE,
+            callsSource: SPAN_SOURCE,
             count: page.length,
             total: tools.length,
-            tools: page.map((tool) => ({
-              name: tool.name,
-              isGatewayMetaTool: isGatewayTool(tool.name),
-              calls: tool.calls,
-              tokens: tool.usedTokens + tool.unusedTokens,
-              usedTokens: tool.usedTokens,
-              unusedTokens: tool.unusedTokens,
-            })),
+            tools: page,
           },
           truncated: tracker.value,
           window: window.toJSON(),
@@ -602,4 +605,34 @@ function capFacets(facets: TraceFacets, tracker: TruncationTracker): TraceFacets
       tracker.take(capRows(values, FACET_VALUE_CAP)),
     ]),
   ) as TraceFacets;
+}
+
+/**
+ * One row per tool for get_cost_by_tool, largest token footprint first.
+ *
+ * `calls` is the count of tool spans: the calls that ran. `promptCalls` is the
+ * count in `event_metrics.tools_by_name`: the calls that ingest found in the
+ * stored prompt of each model call. Ingest reads one export batch at a time, so
+ * it does not see a tool span that arrived before its model call (RP-1115), and
+ * `promptCalls` can be lower than `calls`. The used and unused tokens follow
+ * `promptCalls`, because both come from the same row. A tool that ran, but that
+ * no stored prompt shows, has a row with zero tokens.
+ */
+function toolCostRows(perEvent: ToolsByName[], executedCalls: ReadonlyMap<string, number>) {
+  // One map per model call: merged into one row per tool, as the dashboard does.
+  const { tools } = buildToolUsage(perEvent, 0);
+  const inMetrics = new Set(tools.map((tool) => tool.name));
+  const spansOnly = [...executedCalls.keys()]
+    .filter((name) => !inMetrics.has(name))
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => ({ name, calls: 0, usedTokens: 0, unusedTokens: 0 }));
+  return [...tools, ...spansOnly].map((tool) => ({
+    name: tool.name,
+    isGatewayMetaTool: isGatewayTool(tool.name),
+    calls: executedCalls.get(tool.name) ?? 0,
+    promptCalls: tool.calls,
+    tokens: tool.usedTokens + tool.unusedTokens,
+    usedTokens: tool.usedTokens,
+    unusedTokens: tool.unusedTokens,
+  }));
 }

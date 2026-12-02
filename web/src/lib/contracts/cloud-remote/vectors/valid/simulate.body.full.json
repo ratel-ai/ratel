@@ -1,0 +1,21 @@
+{
+  "tool": "lookup_order",
+  "args": {
+    "id": "o_1"
+  },
+  "schema": {
+    "type": "object"
+  },
+  "description": "Find an order",
+  "notes": null,
+  "examples": [
+    {
+      "args": {
+        "id": "o_2"
+      },
+      "result": {
+        "status": "shipped"
+      }
+    }
+  ]
+}

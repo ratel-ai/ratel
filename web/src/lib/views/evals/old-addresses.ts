@@ -10,7 +10,8 @@ import { datasetHref, datasetsHref, evalsHref, runHref, trialHref } from "./path
  */
 export type OldAddress =
   | { kind: "new_eval" }
-  | { kind: "run"; experimentId: string; trialId?: string }
+  /** `against`: the run to compare with (the old comparison page). Kept only for a run of the project. */
+  | { kind: "run"; experimentId: string; trialId?: string; against?: string }
   | { kind: "case"; caseId: string };
 
 export type OldAddressDeps = {
@@ -43,11 +44,22 @@ export async function newAddress(
       // A suite run from before has many evals: it opens in the first one.
       const evalId = experiment.evalId ?? experiment.evalVersions[0]?.evalId ?? null;
       if (evalId === null) return evalsHref(projectId);
-      return old.trialId
-        ? trialHref(projectId, evalId, experiment.id, old.trialId)
-        : runHref(projectId, evalId, experiment.id);
+      if (old.trialId) return trialHref(projectId, evalId, experiment.id, old.trialId);
+      const page = runHref(projectId, evalId, experiment.id);
+      const against = await knownRun(projectId, old.against, deps);
+      return against ? `${page}?against=${against}` : page;
     }
   }
+}
+
+/** The id of a run of the project, or null. */
+async function knownRun(
+  projectId: string,
+  id: string | undefined,
+  deps: OldAddressDeps,
+): Promise<string | null> {
+  if (id === undefined || !isId(id)) return null;
+  return (await deps.experiment(projectId, id))?.id ?? null;
 }
 
 function isId(value: string): boolean {

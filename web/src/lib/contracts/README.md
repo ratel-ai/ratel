@@ -44,7 +44,7 @@ edition also `experimentalFeatures`). With it, the edition decides each switch p
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns.
 
-`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index, RTL-395; absent reads as none). Its optional `plans` is the plan
+`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index, RTL-395; absent reads as none). Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
 table of an edition that sells plans: the organization's plan and subscription state
 (`summary`), the cheapest plan whose Agent health window reaches a number of days, the cheapest
 that shows Agent health in full (optional, named by the locks), and a plan's name. The open-source edition leaves it out, so no plan is named and billing is never self-serve.
@@ -64,6 +64,41 @@ keeps their snapshots. Evals depend on sandboxes, so the composition root
 `eval-judge.ts` is the judge of evals: one yes or no question about a trial, with a reason from a
 fixed list. The port supplies the model and says who pays. `eval-judge.contract.ts` is the test every
 adapter passes. The composition port is optional.
+
+`sandbox-builder.ts` is `SandboxBuilderPort`, the builder of a code agent's simulated sandbox, a
+Ratel Cloud feature. `build(request, tools)` gets plain data (the agent's facts, the commit, up to
+20 redacted traces, the limits in USD and minutes, the tool names, Ratel's API address) and what the
+core lends one build: the repository tarball, VMs of the core's sandbox provider (start, write a
+file, run a command, delete) and a push key that the core makes and revokes. It answers a status
+(`succeeded`, `failed`, `over_budget`, `timed_out`), a log, the spend and a note per tool. The
+edition owns its model and its model key. The core keeps the build's states, limits, daily budget,
+replay and Slack message. `sandbox-builder.contract.ts` is the test every adapter passes, with the
+in-memory tools it lends (`fakeBuildTools`), and `sandbox-builder.fake.ts` is the in-memory adapter.
+The composition port is optional: without it simulated sandboxes are off and a simulated build is
+refused with `builder_unavailable`.
+
+`cloud-remote/` is the wire contract of the Ratel Cloud remote service (ADR-0015), not a port: the
+VMs, builds, simulated calls and account of `/api/cloud/v1` that a self-hosted install calls with a
+Ratel Cloud API key. `CLOUD_REMOTE_ENDPOINTS` gives each endpoint's method, path, scope, idempotency
+and size limits (`CLOUD_REMOTE_LIMITS`); the errors are a closed list of codes. The valid and invalid
+vectors in `cloud-remote/vectors/` pin each schema, and the open-source client and the Cloud routes
+run the same files. No field names the service that runs the VMs. Idempotency: Cloud keeps an
+`Idempotency-Key` 24 hours, for each organization; the same key and body give the first answer
+again (only a 2xx is kept), and the same key with another body, or while the first request still
+runs, gets `invalid`. `listVms` and `listSnapshots` give at most 500 items and have no pages in v1.
+`cloud-remote/client.ts` is the shape of the client (`RatelCloudClient`: `call`, `upload`,
+`download`) and its two errors, so an adapter of L0 takes a client; the client itself is
+`lib/platform/ratel-cloud/client.ts`.
+
+`simulator-model.ts` is `SimulatorModelPort`, the model of a simulated tool call with no recorded
+match, a Ratel Cloud feature. `answer({tool, args, schema, description, notes, examples})` gives a
+result and its usage; `maxUsd` is the most an answer can cost. The core keeps the exact recorded
+match, the daily budget and the model-call line. `simulator-model.contract.ts` is the test every
+adapter passes, and `simulator-model.fake.ts` is the in-memory adapter. The composition port is
+optional: without it the simulate route answers an exact recorded match only, and any other call
+with 501 `no_simulator_model`. An answer that the service of the model refused throws an error with a
+`refusal` (`budget_exceeded`, `quota_exceeded` or `service_off`), and the route answers with its
+own Ratel Cloud code.
 
 `CoreServices` (`composition.ts`) is the other direction: what only the core implements, lent to the
 edition once at startup through the optional `connect`. It holds `toolCorpus`

@@ -9,6 +9,9 @@ import { TooltipProvider } from "@ratel/design-system/tooltip";
 import { Menu, Search } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AgentAsksProvider } from "@/components/console/agent/AgentAsks";
+import { FloatingAgent } from "@/components/console/agent/FloatingAgent";
+import { AgentPageProvider } from "@/components/console/agent/PageContext";
 import { consoleCommandActions } from "@/lib/console/command-actions";
 import {
   activeNavItemId,
@@ -16,6 +19,7 @@ import {
   consoleNav,
   findProject,
   projectIdFromPath,
+  projectRoot,
   shellOrganization,
   shortcutHref,
   visibleOrganizationNav,
@@ -95,6 +99,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   );
   const sandboxPage = Boolean(organization && data.sandboxOrganizations?.includes(organization.id));
   const evalsPage = Boolean(organization && data.evalsOrganizations?.includes(organization.id));
+  const agentPage = Boolean(organization && data.agentOrganizations?.includes(organization.id));
   const items = useMemo(
     () =>
       consoleNav({
@@ -106,6 +111,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         entityPages,
         sandboxPage,
         evalsPage,
+        agentPage,
       }),
     [
       project,
@@ -116,6 +122,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
       entityPages,
       sandboxPage,
       evalsPage,
+      agentPage,
     ],
   );
   const activeId = activeNavItemId(pathname, items);
@@ -224,7 +231,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
     onShortcuts: () => setShortcutsOpen(true),
   };
 
-  return (
+  const frame = (
     <TooltipProvider>
       <div className="flex min-h-[calc(100dvh-var(--support-bar,0px))] bg-app text-fg">
         <aside
@@ -278,8 +285,24 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         projectsInSwitcher={Boolean(data.scopeSwitcher)}
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
+      {project && agentPage && !onAgentPage(pathname, project.id) ? <FloatingAgent /> : null}
       {data.overlays}
       <Toaster />
     </TooltipProvider>
   );
+  // The project agent's state, shared by the floating pill and the Overview's panel, and the page
+  // in view that an interactive message carries.
+  return project && agentPage ? (
+    <AgentPageProvider projectId={project.id}>
+      <AgentAsksProvider projectId={project.id}>{frame}</AgentAsksProvider>
+    </AgentPageProvider>
+  ) : (
+    frame
+  );
+}
+
+/** The Agent page and its sections have the chat itself: no floating agent there. */
+function onAgentPage(pathname: string, projectId: string): boolean {
+  const base = `${projectRoot(projectId)}/agent`;
+  return pathname === base || pathname.startsWith(`${base}/`);
 }

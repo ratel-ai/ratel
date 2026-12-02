@@ -1,4 +1,4 @@
-# 14. A project is read for what it is: its profile
+# 17. A project is read for what it is: its profile
 
 ## Status
 

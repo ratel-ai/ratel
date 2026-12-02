@@ -13,7 +13,7 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({ evals: true });
+const operations = assembleOperations({ evals: true, repositories: true, agents: true });
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -63,7 +63,7 @@ test("every params schema converts to JSON Schema for discovery", () => {
 });
 
 /** A feature domain keeps its reads and writes together; each write still declares `mutates`. */
-const FEATURE_DOMAINS = new Set(["sandboxes", "evals"]);
+const FEATURE_DOMAINS = new Set(["sandboxes", "evals", "repositories"]);
 
 test("write operations are exactly those declaring mutates", () => {
   const mutating = operations
@@ -129,6 +129,9 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_match_quality_run", false],
   ["get_flag_status", false],
   ["get_quota_status", false],
+  ["get_ratel_cloud_status", false],
+  ["get_ratel_cloud_simulated", false],
+  ["set_ratel_cloud_simulated", true],
   ["get_job_status", false],
   ["get_improvement_signals", false],
   ["list_search_queries_for_skill", false],
@@ -177,6 +180,23 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_mcp_server", false],
   // The Agents page (RC-775).
   ["list_agents", false],
+  ["send_agent_message", true],
+  ["ask_agent_in_background", true],
+  ["ask_agent_interactively", true],
+  ["approve_agent_action", true],
+  ["deny_agent_action", true],
+  ["list_agent_threads", false],
+  ["get_agent_thread", false],
+  ["send_user_agent_message", true],
+  ["list_user_agent_threads", false],
+  ["get_user_agent_thread", false],
+  ["get_agent_usage", false],
+  ["list_agent_cards", false],
+  ["get_agent_card", false],
+  ["resolve_agent_card", true],
+  ["change_agent_card_settings", true],
+  ["get_agent_slack_channel", false],
+  ["set_agent_slack_channel", true],
   ["get_agent", false],
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.
@@ -232,15 +252,34 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["import_dashboard", true],
   // RQL over trace data (RTL-325).
   ["describe_rql_schema", false],
+  // The attribute keys of the project's spans (RP-1118).
+  ["list_attribute_keys", false],
   ["run_rql", false],
   // Ask in words. A draft saves no widget, but it is a model call on the organization's
   // budget and it stores the ask, so it mutates.
   ["draft_widgets", true],
   ["suggest_prompts", false],
+  // Linked GitHub repositories, behind `githubRepositories`. Linking and unlinking change links.
+  ["repository_list", false],
+  ["repository_link", true],
+  ["repository_unlink", true],
+  ["repository_setup_status", false],
+  ["repository_set_sandbox_path", true],
+  ["repository_provision_ci_key", true],
+  ["repository_open_setup_pr", true],
+  ["code_agent_list", false],
+  ["pull_request_check_list", false],
+  ["github_event_list", false],
+  ["github_commit_get", false],
+  ["code_agent_update", true],
+  ["code_agent_redetect", true],
   // Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. sandbox_run starts a VM run.
   ["sandbox_list", false],
   ["sandbox_get_version", false],
   ["sandbox_run", true],
+  ["sandbox_build_list", false],
+  ["sandbox_build_start", true],
+  ["sandbox_build_set_notify", true],
   ["sandbox_get_run", false],
   // Evals on Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. Evals own their
   // scorers and a dataset (decision `eval-definitions`).
@@ -269,6 +308,19 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["evals_preview_dataset", false],
   ["evals_edit", true],
   ["evals_unpin_baseline", true],
+  // The agent's routines (RTL-459): list and run history read; the rest change a routine.
+  ["list_agent_routines", false],
+  ["create_agent_routine", true],
+  ["change_agent_routine", true],
+  ["enable_agent_routine", true],
+  ["disable_agent_routine", true],
+  ["run_agent_routine", true],
+  ["list_agent_routine_runs", false],
+  // The agents' memory (RTL-463): list reads; save, change and delete change an item.
+  ["list_agent_memory", false],
+  ["save_agent_memory", true],
+  ["change_agent_memory", true],
+  ["delete_agent_memory", true],
 ];
 
 test("the operation contract matches the reviewed snapshot", () => {

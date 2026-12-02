@@ -1,4 +1,6 @@
 import {
+  agentThreadDetail,
+  agentThreads,
   alertDetail,
   alerts,
   fixDetail,
@@ -147,6 +149,18 @@ const fixtures: ViewFixtures = {
   "get_scorer · empty": {
     tool: "get_scorer",
     result: okResult(scorerDetail({ ...scorers(1)[0], result: "" }, 0)),
+  },
+  get_agent_thread: {
+    tool: "get_agent_thread",
+    result: okResult(agentThreadDetail(agentThreads(1)[0])),
+  },
+  "get_agent_thread · dense": {
+    tool: "get_agent_thread",
+    result: okResult(agentThreadDetail(agentThreads(2)[1], 12)),
+  },
+  "get_agent_thread · empty": {
+    tool: "get_agent_thread",
+    result: okResult(agentThreadDetail(agentThreads(3)[2], 0)),
   },
   get_alert: { tool: "get_alert", result: okResult(alertDetail(alerts(1)[0])) },
   "get_alert · dense": { tool: "get_alert", result: okResult(alertDetail(alerts(2)[0], 25)) },

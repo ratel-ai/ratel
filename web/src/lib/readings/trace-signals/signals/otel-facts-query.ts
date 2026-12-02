@@ -87,6 +87,7 @@ async function readPage(
       >`case jsonb_typeof(${traceEvents.payload} -> 'menu') when 'array' then ${traceEvents.payload} -> 'menu' end`,
       agent: sql<string | null>`${traceEvents.payload} ->> 'agent'`,
       startedBy: sql<StartedBy | null>`case when ${traceEvents.payload} ->> 'started_by' = 'system' then 'system' when jsonb_typeof(${traceEvents.payload} -> 'prompt') = 'string' then 'person' end`,
+      finishReason: sql<string | null>`${traceEvents.payload} ->> 'finish_reason'`,
       atRaw: sql<string>`${eventTime}::text`,
     })
     .from(traceEvents)
@@ -119,6 +120,7 @@ function toFactRow(row: RawRow): OtelFactRow {
     menu: row.menu,
     agent: row.agent ?? null,
     startedBy: row.startedBy ?? null,
+    finishReason: row.finishReason ?? null,
   };
 }
 

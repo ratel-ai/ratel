@@ -1,4 +1,9 @@
 import {
+  agentMemory,
+  agentRoutineRuns,
+  agentRoutines,
+  agentThreadDetail,
+  agentThreads,
   alertDestinations,
   alertDetail,
   alerts,
@@ -453,6 +458,120 @@ const fixtures: ViewFixtures = {
       tool: "list_trace_properties",
       input,
       result: okResult({ summary: "No trace property yet", count: 0, rows: [], href: "/p" }),
+    },
+  ),
+  ...scenarios(
+    "list_agent_threads",
+    {
+      tool: "list_agent_threads",
+      input,
+      result: okResult({ count: 4, threads: agentThreads(4), href: "/project/p1/agent" }),
+      calls: { get_agent_thread: okResult(agentThreadDetail(agentThreads(1)[0])) },
+    },
+    {
+      tool: "list_agent_threads",
+      input,
+      result: okResult({ count: 30, threads: agentThreads(30), href: "/project/p1/agent" }),
+    },
+    { tool: "list_agent_threads", input, result: okResult({ count: 0, threads: [] }) },
+  ),
+  ...scenarios(
+    "list_agent_routines",
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({
+        summary:
+          "4 routines: Trace sweep (periodic 0 */6 * * *, on); Scorer watch (triggered, on); Event triage (triggered, on); Error rate check (periodic 0 */6 * * *, paused).",
+        count: 4,
+        routines: agentRoutines(4),
+        href: "/project/p1/agent/routines",
+      }),
+      calls: {
+        list_agent_routine_runs: okResult({
+          summary:
+            "Trace sweep: 3 runs. The last one succeeded (schedule), cost $0.05, made 1 card.",
+          routine: agentRoutines(1)[0],
+          count: 3,
+          runs: agentRoutineRuns(3),
+        }),
+      },
+    },
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({
+        summary: "24 routines.",
+        count: 24,
+        routines: agentRoutines(24),
+        href: "/project/p1/agent/routines",
+      }),
+    },
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({ summary: "No routine yet.", count: 0, routines: [] }),
+    },
+  ),
+  ...scenarios(
+    "list_agent_memory",
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({
+        summary: "5 memory items: 4 of the project, 1 of your own.",
+        count: 5,
+        items: agentMemory(5),
+        href: "/project/p1/agent/memory",
+      }),
+    },
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({
+        summary: "40 memory items: 32 of the project, 8 of your own.",
+        count: 40,
+        items: agentMemory(40),
+        href: "/project/p1/agent/memory",
+      }),
+    },
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({ summary: "The agent remembers nothing yet.", count: 0, items: [] }),
+    },
+  ),
+  ...scenarios(
+    "list_agent_routine_runs",
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: 5 runs. The last one succeeded (schedule), cost $0.05, made 1 card.",
+        routine: agentRoutines(1)[0],
+        count: 5,
+        runs: agentRoutineRuns(5),
+      }),
+    },
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: 50 runs.",
+        routine: agentRoutines(1)[0],
+        count: 50,
+        runs: agentRoutineRuns(50),
+      }),
+    },
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: no run yet.",
+        routine: agentRoutines(1)[0],
+        count: 0,
+        runs: [],
+      }),
     },
   ),
   ...scenarios(

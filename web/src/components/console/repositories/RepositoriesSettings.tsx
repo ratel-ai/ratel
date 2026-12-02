@@ -1,0 +1,405 @@
+"use client";
+
+import { Badge } from "@ratel/design-system/badge";
+import { Button } from "@ratel/design-system/button";
+import { buttonVariants } from "@ratel/design-system/button-variants";
+import { cn } from "@ratel/design-system/cn";
+import { ConfirmDialog } from "@ratel/design-system/dialog";
+import { DotLoader } from "@ratel/design-system/dot-matrix";
+import { Callout } from "@ratel/design-system/states";
+import { toast } from "@ratel/design-system/toast";
+import { ExternalLink, FolderGit2, GitFork, Plus, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import {
+  linkRepositoryAction,
+  redetectCodeAgentsAction,
+  unlinkRepositoryAction,
+} from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import {
+  agentsFoundLine,
+  paneQuery,
+  type RepositoriesPane,
+} from "@/lib/console/repositories/page-model";
+import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
+import type { CodeAgentList } from "@/lib/views/repositories";
+import type {
+  AvailableRepository,
+  LinkedRepository,
+  ProjectRepositories,
+} from "@/lib/views/repositories/links";
+import { CodeAgents } from "./CodeAgents";
+
+/** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
+export type FirstBuild = { href: string; label: string } | null;
+
+const LEFT_ITEM =
+  "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-ui outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus [&_svg]:size-4 [&_svg]:shrink-0";
+
+/**
+ * Settings > Repositories, inside the settings panel. With nothing connected: one card that
+ * connects GitHub. Connected: two panes. The left lists the linked repositories, the ones the
+ * installations can still link (muted, with `Link`), a rule and `GitHub connection`. The right shows
+ * the selected item, which the URL holds (`?repo=<id>` or `?view=connection`). Nothing here builds
+ * a sandbox: the page offers the Sandboxes wizard once, before the first build.
+ */
+export function RepositoriesSettings({
+  projectId,
+  root,
+  repositories,
+  agents,
+  pane,
+  installUrl,
+  installed,
+  restricted,
+  firstBuild,
+}: {
+  projectId: string;
+  /** This page's path, which the pane links extend with their query. */
+  root: string;
+  repositories: ProjectRepositories;
+  agents: CodeAgentList;
+  pane: RepositoriesPane;
+  /** The App's install link for this project and person; null until the App is set up. */
+  installUrl: string | null;
+  /** The installation GitHub just sent the person back from, if any. */
+  installed: number | null;
+  /** Inside an admin support session: nothing is linked or unlinked. */
+  restricted: boolean;
+  /**
+   * The Sandboxes wizard and its button's words, while no agent of these repositories has a build
+   * or a sandbox.
+   */
+  firstBuild: FirstBuild;
+}) {
+  const connected = repositories.installations.length > 0 || repositories.linked.length > 0;
+  return (
+    <div className="flex flex-col gap-4">
+      {restricted ? <Callout tone="info">{SUPPORT_SESSION_RESTRICTED_MESSAGE}</Callout> : null}
+      {connected ? (
+        <TwoPanes
+          projectId={projectId}
+          root={root}
+          repositories={repositories}
+          agents={agents}
+          pane={pane}
+          installUrl={installUrl}
+          restricted={restricted}
+          firstBuild={firstBuild}
+        />
+      ) : (
+        <>
+          {installed !== null ? (
+            <p
+              role="status"
+              className="flex items-center gap-3 rounded-lg border border-line px-4 py-3 text-ui text-fg"
+            >
+              <DotLoader size="sm" />
+              Finishing the GitHub connection.
+            </p>
+          ) : null}
+          <ConnectCard installUrl={installUrl} restricted={restricted} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function ConnectCard({
+  installUrl,
+  restricted,
+}: {
+  installUrl: string | null;
+  restricted: boolean;
+}) {
+  return (
+    <div className="flex flex-col items-start gap-4 rounded-lg border border-line p-5">
+      <p className="text-sm text-fg">
+        {installUrl
+          ? "Connect a GitHub account to find your agents."
+          : "The Ratel GitHub App is not set up on this deployment yet."}
+      </p>
+      {installUrl ? (
+        <Button
+          variant="primary"
+          disabled={restricted}
+          onClick={() => window.location.assign(installUrl)}
+        >
+          Connect GitHub
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function TwoPanes({
+  projectId,
+  root,
+  repositories,
+  agents,
+  pane,
+  installUrl,
+  restricted,
+  firstBuild,
+}: {
+  projectId: string;
+  root: string;
+  repositories: ProjectRepositories;
+  agents: CodeAgentList;
+  pane: RepositoriesPane;
+  installUrl: string | null;
+  restricted: boolean;
+  firstBuild: FirstBuild;
+}) {
+  const [linking, setLinking] = useState<number | null>(null);
+
+  async function link(repository: AvailableRepository) {
+    setLinking(repository.repositoryId);
+    try {
+      const result = await linkRepositoryAction(projectId, repository.repositoryId);
+      toast(
+        result.ok
+          ? { title: "Repository linked", description: repository.fullName, tone: "success" }
+          : { title: "Couldn't link the repository", description: result.error, tone: "danger" },
+      );
+    } finally {
+      setLinking(null);
+    }
+  }
+
+  const selected =
+    pane.kind === "repository"
+      ? repositories.linked.find((repository) => repository.repositoryId === pane.repositoryId)
+      : undefined;
+  const leftLink = (target: RepositoriesPane, current: boolean) => ({
+    href: `${root}${paneQuery(target)}`,
+    "aria-current": current ? ("page" as const) : undefined,
+    className: cn(
+      LEFT_ITEM,
+      "text-fg-muted hover:text-fg",
+      current && "bg-selected font-medium text-fg hover:bg-selected",
+    ),
+  });
+
+  return (
+    <div className="grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8">
+      <nav aria-label="Repositories" className="flex min-w-0 flex-col gap-1">
+        {repositories.linked.map((repository) => (
+          <Link
+            key={repository.repositoryId}
+            {...leftLink(
+              { kind: "repository", repositoryId: repository.repositoryId },
+              selected?.repositoryId === repository.repositoryId,
+            )}
+          >
+            <FolderGit2 aria-hidden strokeWidth={1.5} />
+            <span translate="no" className="truncate">
+              {repository.fullName}
+            </span>
+          </Link>
+        ))}
+        {repositories.available.map((repository) => (
+          <div
+            key={repository.repositoryId}
+            className={cn(LEFT_ITEM, "justify-between pr-1 text-fg-faint hover:bg-transparent")}
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <FolderGit2 aria-hidden strokeWidth={1.5} />
+              <span translate="no" className="truncate">
+                {repository.fullName}
+              </span>
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={restricted || linking !== null}
+              onClick={() => link(repository)}
+              aria-label={`Link ${repository.fullName}`}
+            >
+              {linking === repository.repositoryId ? "Linking…" : "Link"}
+            </Button>
+          </div>
+        ))}
+        <hr className="my-2 border-line" />
+        <Link {...leftLink({ kind: "connection" }, pane.kind === "connection" || !selected)}>
+          <GitFork aria-hidden strokeWidth={1.5} />
+          GitHub connection
+        </Link>
+      </nav>
+      <div className="min-w-0">
+        {selected ? (
+          <RepositoryDetail
+            projectId={projectId}
+            repository={selected}
+            agents={agents}
+            restricted={restricted}
+            firstBuild={firstBuild}
+          />
+        ) : (
+          <ConnectionDetail
+            installations={repositories.installations}
+            installUrl={installUrl}
+            restricted={restricted}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RepositoryDetail({
+  projectId,
+  repository,
+  agents,
+  restricted,
+  firstBuild,
+}: {
+  projectId: string;
+  repository: LinkedRepository;
+  agents: CodeAgentList;
+  restricted: boolean;
+  firstBuild: FirstBuild;
+}) {
+  const [finding, setFinding] = useState(false);
+  const [unlinkOpen, setUnlinkOpen] = useState(false);
+  const own = agents.agents.filter((agent) => agent.repositoryId === repository.repositoryId);
+
+  async function findAgents() {
+    setFinding(true);
+    try {
+      const result = await redetectCodeAgentsAction(projectId, repository.repositoryId);
+      toast(
+        result.ok
+          ? {
+              title: "Finding agents",
+              description: `Ratel reads ${repository.fullName} again.`,
+              tone: "success",
+            }
+          : { title: "Couldn't find agents", description: result.error, tone: "danger" },
+      );
+    } finally {
+      setFinding(false);
+    }
+  }
+
+  // Awaited by ConfirmDialog, so a thrown error reaches its failure toast.
+  async function unlink() {
+    const result = await unlinkRepositoryAction(projectId, repository.repositoryId);
+    if (!result.ok) {
+      toast({ title: "Couldn't unlink the repository", description: result.error, tone: "danger" });
+      return;
+    }
+    setUnlinkOpen(false);
+    toast({ title: "Repository unlinked", description: repository.fullName, tone: "success" });
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 translate="no" className="truncate text-sm font-semibold text-fg">
+            {repository.fullName}
+          </h3>
+          <code translate="no" className="font-mono text-xs text-fg-muted">
+            {repository.defaultBranch}
+          </code>
+        </div>
+        <Button size="sm" disabled={restricted} onClick={() => setUnlinkOpen(true)}>
+          Unlink
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" disabled={restricted || finding} onClick={findAgents}>
+          <RefreshCw aria-hidden />
+          {finding ? "Starting…" : "Find agents"}
+        </Button>
+        <span className="text-ui text-fg-muted">{agentsFoundLine(own)}</span>
+      </div>
+      <CodeAgents
+        projectId={projectId}
+        agents={own}
+        agentKeys={agents.agentKeys}
+        restricted={restricted}
+      />
+      {firstBuild ? (
+        <Link
+          href={firstBuild.href}
+          className={cn(buttonVariants({ variant: "primary" }), "self-start")}
+        >
+          <Plus aria-hidden />
+          {firstBuild.label}
+        </Link>
+      ) : null}
+      <ConfirmDialog
+        open={unlinkOpen}
+        onOpenChange={setUnlinkOpen}
+        title={`Unlink ${repository.fullName}?`}
+        description="Ratel stops reading it for this project. The commits it recorded stay."
+        confirmLabel="Unlink"
+        onConfirm={unlink}
+      />
+    </div>
+  );
+}
+
+function ConnectionDetail({
+  installations,
+  installUrl,
+  restricted,
+}: {
+  installations: ProjectRepositories["installations"];
+  installUrl: string | null;
+  restricted: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-fg">GitHub connection</h3>
+          <p className="text-ui text-fg-muted">
+            To add or remove repositories, change each installation on GitHub.
+          </p>
+        </div>
+        {installUrl ? (
+          <Button
+            size="sm"
+            disabled={restricted}
+            onClick={() => window.location.assign(installUrl)}
+          >
+            <Plus aria-hidden />
+            Connect another account
+          </Button>
+        ) : null}
+      </div>
+      <ul className="divide-y divide-line rounded-lg border border-line">
+        {installations.map((installation) => (
+          <li
+            key={installation.installationId}
+            className="flex items-center justify-between gap-3 px-4 py-3"
+          >
+            <span className="flex min-w-0 flex-col">
+              <span translate="no" className="truncate text-ui font-medium text-fg">
+                {installation.account}
+              </span>
+              <span className="text-xs text-fg-subtle">
+                Installation {installation.installationId}
+              </span>
+            </span>
+            <span className="flex items-center gap-3">
+              {installation.reachable ? null : <Badge tone="warning">Not reachable</Badge>}
+              <a
+                href={`https://github.com/settings/installations/${installation.installationId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md text-ui text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                Manage on GitHub
+                <ExternalLink aria-hidden className="size-3.5" />
+              </a>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

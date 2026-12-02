@@ -14,7 +14,15 @@ export async function TracePropertiesSection({
     <div id="trace-properties" className="scroll-mt-6">
       <Section
         title="Trace properties"
-        description="The attribute keys your traces carry. An indexed property keeps its value on each trace, for filters and group-bys."
+        description={
+          <>
+            The attribute keys your traces carry.
+            <span data-help-extra>
+              {" "}
+              An indexed property keeps its value on each trace, for filters and group-bys.
+            </span>
+          </>
+        }
       >
         <TracePropertiesTable
           projectId={project.id}

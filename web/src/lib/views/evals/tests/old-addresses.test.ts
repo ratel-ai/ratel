@@ -43,6 +43,31 @@ test("an old run, trial and comparison lead into the eval of the run", async () 
   );
 });
 
+test("an old comparison keeps `against` when it names a run of the project, else drops it", async () => {
+  const BEFORE = "66666666-6666-4666-8666-666666666666";
+  const runs = new Map([
+    [RUN, run(RUN, { [EVAL]: { cases: { a: ["pass"] } } }).experiment],
+    [BEFORE, run(BEFORE, { [EVAL]: { cases: { a: ["fail"] } } }).experiment],
+  ]);
+  const both = deps({
+    experiment: async (projectId, id) => (projectId === PROJECT_ID ? (runs.get(id) ?? null) : null),
+  });
+  const page = `/project/${PROJECT_ID}/evals/${EVAL}/runs/${RUN}`;
+  assert.equal(
+    await newAddress(PROJECT_ID, { kind: "run", experimentId: RUN, against: BEFORE }, both),
+    `${page}?against=${BEFORE}`,
+  );
+  const unknown = "77777777-7777-4777-8777-777777777777";
+  assert.equal(
+    await newAddress(PROJECT_ID, { kind: "run", experimentId: RUN, against: unknown }, both),
+    page,
+  );
+  assert.equal(
+    await newAddress(PROJECT_ID, { kind: "run", experimentId: RUN, against: "nope" }, both),
+    page,
+  );
+});
+
 test("a run with no eval leads to the Evals page; another project, a stranger or a bad id get nothing", async () => {
   const legacy = run(RUN, {});
   assert.equal(

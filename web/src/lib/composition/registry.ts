@@ -1,3 +1,4 @@
+import { agentsRegistration } from "@/lib/agents/register";
 import { composition } from "@/lib/composition/ports";
 import type { DrainStep, JobHandler, Registration, WorkerLane } from "@/lib/contracts/registry";
 import { geoIngest } from "@/lib/ingest/geo/ingest";
@@ -52,6 +53,7 @@ import { evalGateRegistration } from "@/lib/views/eval-gate/register";
 import { evalsRegistration } from "@/lib/views/evals/register";
 import { evalSandboxVersionHolds } from "@/lib/views/evals/version-holds";
 import { fixDraftsRegistration } from "@/lib/views/fix-drafts/register";
+import { repositoriesRegistration } from "@/lib/views/repositories/register";
 import { createSandboxesRegistration } from "@/lib/views/sandboxes/register";
 import { scorersRegistration } from "@/lib/views/scorers/register";
 import { sessionReplayRegistration } from "@/lib/views/session-replay/register";
@@ -165,12 +167,14 @@ const CORE: Registration[] = [
   toolCrafterRegistration,
   evalGateRegistration,
   fixDraftsRegistration,
+  agentsRegistration,
   sessionReplayRegistration,
   taskScorersRegistration,
   taskEvalsRegistration,
   // Evals depend on sandboxes, never the other way round: the versions that evals need reach the
   // snapshot sweep of sandboxes here.
   createSandboxesRegistration({ versionHolds: evalSandboxVersionHolds }),
+  repositoriesRegistration,
   scorersRegistration,
   alertsRegistration,
   // After the sandboxes: their sweep ends the runs that a trial waits for.

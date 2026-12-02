@@ -46,6 +46,21 @@ test("an unknown scalar key is detected under its own name, a standard key under
   });
 });
 
+test("a customer's own commit key stays a user property, and vcs.ref.head.revision is not renamed (A5-2)", () => {
+  const detected = detectPropertyKeys([
+    span("1111111111111111", { commit: "abc1234", "vcs.ref.head.revision": "deadbeefcafe" }),
+  ]);
+  assert.deepEqual(Object.fromEntries(detected), {
+    commit: { source: "user", count: 1 },
+    "vcs.ref.head.revision": { source: "user", count: 1 },
+  });
+  const values = propertyValues(
+    [span("2222222222222222", { commit: "abc1234", "vcs.ref.head.revision": "deadbeefcafe" })],
+    new Set(["commit"]),
+  );
+  assert.deepEqual(Object.fromEntries(values), { "2222222222222222": { commit: "abc1234" } });
+});
+
 test("resource keys count once per resource, not once per span", () => {
   const resource = { "service.name": "api", "app.region": "eu" };
   const detected = detectPropertyKeys([

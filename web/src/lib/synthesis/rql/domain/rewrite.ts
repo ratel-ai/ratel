@@ -187,6 +187,7 @@ function childrenOf(expr: CheckedExpr): CheckedExpr[] {
       return [];
     case "aggregate":
     case "rate":
+    case "count_if":
       return [expr.arg];
     case "percentile":
       return typeof expr.fraction === "number" ? [expr.arg] : [expr.arg, expr.fraction];
@@ -240,7 +241,9 @@ function printExpr(expr: CheckedExpr, params: Params): string {
     case "contains":
       return `(${print(expr.list)} @> array[${print(expr.value)}])`;
     case "rate":
-      return `avg(case when ${print(expr.arg)} then 1.0 else 0.0 end)`;
+      return `avg(case when ${print(expr.arg)} then 1.0 else 0.0 end)::double precision`;
+    case "count_if":
+      return `count(*) filter (where ${print(expr.arg)})`;
     case "coalesce":
       return `coalesce(${expr.args.map(print).join(", ")})`;
     case "each":
