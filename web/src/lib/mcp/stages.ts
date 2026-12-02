@@ -107,6 +107,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   change_dashboard: "monitor",
   import_dashboard: "monitor",
   describe_rql_schema: null,
+  list_attribute_keys: "monitor",
   run_rql: "monitor",
   draft_widgets: "monitor",
   suggest_prompts: "monitor",

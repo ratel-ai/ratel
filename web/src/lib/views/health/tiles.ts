@@ -280,6 +280,7 @@ export const OTEL_SHAPE_MARKS: Readonly<Record<OtelTurnShapeKind, readonly Shape
   otel_retry: ["tool", "error", "tool"],
   otel_switched: ["tool", "error", "next"],
   otel_failed: ["tool", "error"],
+  otel_aborted: ["tool", "nothing"],
 };
 
 export const OTEL_SHAPE_PICTURE_LABEL: Readonly<Record<OtelTurnShapeKind, string>> = {
@@ -288,6 +289,7 @@ export const OTEL_SHAPE_PICTURE_LABEL: Readonly<Record<OtelTurnShapeKind, string
   otel_retry: "Retry: a tool failed, then the agent ran it again",
   otel_switched: "Switched: a tool failed, then a different tool ran",
   otel_failed: "Failed: the last tool call failed",
+  otel_aborted: "Aborted: the last model call was cut off, no answer",
 };
 
 /** The marks of any shape, SDK or OpenTelemetry. */

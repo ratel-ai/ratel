@@ -504,6 +504,15 @@ export const RQL_FUNCTIONS: readonly RqlFunction[] = [
     example: "select count_distinct(trace_id) from events",
   },
   {
+    name: "count_if",
+    signature: "count_if(boolean)",
+    returns: "integer",
+    description:
+      "The number of rows where the condition is true. A null condition counts as not true. No rows give 0.",
+    aggregate: true,
+    example: "select trace_id, count_if(status = 'error') as failed from events group by trace_id",
+  },
+  {
     name: "sum",
     signature: "sum(number)",
     returns: "the type of x",
@@ -566,7 +575,7 @@ export const RQL_FUNCTIONS: readonly RqlFunction[] = [
     signature: "rate(boolean)",
     returns: "number",
     description:
-      "The share of rows where the condition is true, from 0 to 1. A null condition counts as not true. No rows give null.",
+      "The share of rows where the condition is true, from 0 to 1. A null condition counts as not true. No rows give null. For the number of those rows, use count_if(condition).",
     aggregate: true,
     example: "select rate(has_error) from traces",
   },

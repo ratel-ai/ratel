@@ -29,7 +29,7 @@ identical.
 | `operations/evals.ts` | `evals_*`: save a sandbox run as a case, create and edit an eval (`evals_create`, `evals_edit`: a runtime, a dataset or a new query, a matrix, library scorers), start an eval run (with rows and scorers for that run only), read it and its trials, compare two runs, pin and unpin the baseline. Listed only with the `evals` flag; each tool also asks the `evals:*` key scope. Captured text follows `content-access.ts` |
 | `operations/eval-datasets.ts` | `evals_list_datasets`, `evals_get_dataset`, `evals_create_dataset`, `evals_add_dataset_row`, `evals_remove_dataset_row`, `evals_preview_dataset` (what a query reads now; captured text), `evals_list_scorers`, `evals_get_history`. Behind the `evals` flag, with the `evals:*` key scopes; the writes call `views/evals/actions.ts`, as the Datasets page does |
 | `operations/loop/` | the improvement loop as tools, listed for everyone with app access as upstream (RC-234), with its tasks (`tasks.ts`: task pages, scorers, eval sets, simulations, drafted tests) and fix eval sets (`eval-sets.ts`): `list_tasks`, `get_task` (a task's scorers, score series and eval set, empty with `evalGate` off), `list_insights`, `list_fixes`, `get_fix`, `get_eval`, `run_eval` (also behind `evalGate`; a fix with tasks is simulated once per task, `operations/loop/task-simulation.ts` reads the runs), `create_experiment`, `mark_fix_shipped`; each result names its source one step back, and the writes record lineage |
-| `operations/monitoring/` | custom monitoring as tools (owned): `scorers.ts` (`list_scorers`, `get_scorer`, `test_scorer`, `change_scorer`), `alerts.ts` (`list_alerts`, `get_alert`, `change_alert`, `list_alert_destinations`, `change_alert_destination`, `list_slack_channels`), `locations.ts` (`get_location_attributes`, `change_location_attributes`), `properties.ts` (`list_trace_properties`, `change_trace_property`: the trace properties, RTL-395; a plan refusal is `quota_exceeded` with its reason), `dashboards.ts` (`describe_monitoring_schema`, `query_monitoring`, `list_dashboards` (it gives a project its default dashboards one time), `get_dashboard`, `change_dashboard`, `import_dashboard` (from a document or a template), and `list_dashboard_templates` (optional `search` and `category`, in the order of the console's templates page, `templates/browse.ts`); `results.ts` caps a result and says it in one line), `rql.ts` (`describe_rql_schema`, `run_rql`, see below), `ask.ts` (`draft_widgets`: RQL widgets drafted from words, `views/ask`; it saves no widget, stores the ask, and counts against the limits of Ask in words: a model call on the organization's budget, so it mutates and an API key needs `mcp:write`; `suggest_prompts`: the prompts the dialogs propose). Each calls the same action as the console's server action (`deps.ts`: the caller in the session's place, and the refusals as MCP errors). No result holds a secret, and a param an operation names in `secretParams` is left out of the call's telemetry. `parity.ts` maps each console action of these modules to its operation, and `parity.test.ts` fails for one without |
+| `operations/monitoring/` | custom monitoring as tools (owned): `scorers.ts` (`list_scorers`, `get_scorer`, `test_scorer`, `change_scorer`), `alerts.ts` (`list_alerts`, `get_alert`, `change_alert`, `list_alert_destinations`, `change_alert_destination`, `list_slack_channels`), `locations.ts` (`get_location_attributes`, `change_location_attributes`), `properties.ts` (`list_trace_properties`, `change_trace_property`: the trace properties, RTL-395; a plan refusal is `quota_exceeded` with its reason), `dashboards.ts` (`describe_monitoring_schema`, `query_monitoring`, `list_dashboards` (it gives a project its default dashboards one time), `get_dashboard`, `change_dashboard`, `import_dashboard` (from a document or a template), and `list_dashboard_templates` (optional `search` and `category`, in the order of the console's templates page, `templates/browse.ts`); `results.ts` caps a result and says it in one line), `rql.ts` (`describe_rql_schema`, `list_attribute_keys`, `run_rql`, see below), `ask.ts` (`draft_widgets`: RQL widgets drafted from words, `views/ask`; it saves no widget, stores the ask, and counts against the limits of Ask in words: a model call on the organization's budget, so it mutates and an API key needs `mcp:write`; `suggest_prompts`: the prompts the dialogs propose). Each calls the same action as the console's server action (`deps.ts`: the caller in the session's place, and the refusals as MCP errors). No result holds a secret, and a param an operation names in `secretParams` is left out of the call's telemetry. `parity.ts` maps each console action of these modules to its operation, and `parity.test.ts` fails for one without |
 | `apps/` | MCP Apps (SEP-1865): the `ui://ratel/<view>` resources built by the `@ratel/mcp-apps` package (repository root `mcp-apps/`) and the tools bound to them, behind `mcpApps` (`apps/flag.ts`, owned); with the switch off the server is what it was, pinned by `route-handler.apps.test.ts` and `__fixtures__/flag-off-protocol.json` (owned). See `apps/README.md` |
 | `stages.ts` | which loop stage (Monitor, Insights, Improve, Ship) each tool belongs to, published as `_meta["sh.ratel/stage"]`; `toolStage` also reads an edition tool's own stage |
 | `operations/params.ts`, `mutation-errors.ts` | the shared `projectId` and end-user params; mutation failures as operation errors |
@@ -56,13 +56,25 @@ fails for an action of the page that is not in it.
 
 ## RQL through MCP
 
-RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no query kind has. Two tools in
+RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no query kind has. Three tools in
 `operations/monitoring/rql.ts` give it to an agent:
 
 - `describe_rql_schema` gives `describeRqlSchema(properties)`: the tables (`events`, `traces`, `scores`,
   `sessions`, `users`, `prompts`), their columns, the functions, the operators, the limits, the rules,
   examples, and the trace properties of the caller's project only (`properties.indexed`, which
   `properties['name']` reads, and apart `properties.detected`).
+- `list_attribute_keys` (RP-1118) gives the keys that `attributes['key']` reads in the caller's project
+  (`synthesis/traces/attribute-keys.ts`). `list_trace_properties` cannot: it lists only the keys a
+  project can index, so it leaves out `gen_ai.*`, `ratel.*` and the other keys a span row keeps. It
+  takes `since`/`until` (default: the last 24 hours; a longer window is cut to 30 days) and `limit`
+  (100 keys by default, at most 200; more keys mark the result `truncated`). One statement on the
+  primary pool, filtered on the project, under a `statement_timeout` of 5 seconds: it reads the
+  newest 5,000 spans of the window from `otel_spans_project_started_trace_idx` and expands the
+  attributes of those rows only, so its cost does not grow with the window. `sample.complete` is
+  false when the window holds more spans. Each key has `spans`, `share`, `types` (the `type` of
+  RQL's `events`) and `distinctValues`. It has `values` (the 3 most frequent, cut to 80 characters)
+  only when the values repeat (at least two spans per distinct value) and the key holds no captured
+  text, credential, location or identity; else `valuesWithheld` says why.
 - `run_rql` takes `text`, an optional `rqlVersion` (default: the current one) and `since`/`until`
   (default: the last 24 hours; a window over 30 days is refused). It runs kind `sql` of the query
   object through `runQuery` with `purpose: "agent"`, the same path as `query_monitoring` (whose
@@ -77,7 +89,7 @@ that is not indexed is refused with the reason `property_not_indexed`, its name 
 `run_rql` and by `query_monitoring`. `describe_monitoring_schema` lists kind `sql` in its catalog.
 
 An RQL error reaches the agent as the compiler or the runner wrote it: its code as `reason`, its message, and its `fix` (`deps.ts`, `queryRefusal`). The console
-has no RQL page yet, so `MCP_ONLY` in `parity.ts` lists the two tools with that reason.
+has no RQL page yet, so `MCP_ONLY` in `parity.ts` lists the three tools with that reason.
 
 ## Adding an operation
 

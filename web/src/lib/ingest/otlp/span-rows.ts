@@ -389,10 +389,13 @@ function experimentAttributes(span: DecodedSpan): {
 export function isContentFreeAttributeKey(key: string): boolean {
   return (
     SAFE_ATTRIBUTE_KEYS.has(key) ||
-    ((key.startsWith("gen_ai.") || key.startsWith("ratel.")) &&
-      !CONTENT_ATTRIBUTE_KEYS.has(key) &&
-      !LEGACY_INDEXED_CONTENT_ATTRIBUTE_PATTERN.test(key))
+    ((key.startsWith("gen_ai.") || key.startsWith("ratel.")) && !isContentAttributeKey(key))
   );
+}
+
+/** A `gen_ai.*` / `ratel.*` key that carries captured text: messages, tool payloads, queries. */
+export function isContentAttributeKey(key: string): boolean {
+  return CONTENT_ATTRIBUTE_KEYS.has(key) || LEGACY_INDEXED_CONTENT_ATTRIBUTE_PATTERN.test(key);
 }
 
 function stripContentAttributes(attributes: AttrMap): AttrMap {

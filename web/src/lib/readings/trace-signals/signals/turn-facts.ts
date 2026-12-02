@@ -171,21 +171,29 @@ export function usesOtelShapes(turn: Pick<SignalTurn, "steps" | "lane">): boolea
 
 /**
  * The shape of an OpenTelemetry turn ({@link usesOtelShapes}), or null for a
- * turn that called nothing. The first three are the self-corrections after a
- * failed call (`self-corrections/detect.ts`); first match wins, so every turn
- * lands in one:
- * 1. `otel_failed`   the last call failed and nothing ran after it (gave up);
- * 2. `otel_switched` a call failed and the next call was a different tool;
- * 3. `otel_retry`    a call failed and the same tool ran again;
- * 4. `otel_chain`    two or more calls, all worked;
- * 5. `otel_direct`   one call that worked.
- * Every failure is covered by the first three: a failed call is the last one,
- * or is followed by the same tool or by a different one. The same tool run
- * twice with nothing failing is a chain: a repeat, not a correction.
+ * turn that called nothing. First match wins, so every turn lands in one:
+ * 1. `otel_aborted`  the last model call was cut off (`modelCallCutOff` in
+ *    `otel-facts.ts`), so the agent gave no answer. `aborted` comes from the
+ *    turn's model calls, not from its steps; it is first because it says how
+ *    the run ended, whatever its tool calls did;
+ * 2. `otel_failed`   the last call failed and nothing ran after it (gave up);
+ * 3. `otel_switched` a call failed and the next call was a different tool;
+ * 4. `otel_retry`    a call failed and the same tool ran again;
+ * 5. `otel_chain`    two or more calls, all worked;
+ * 6. `otel_direct`   one call that worked.
+ * Shapes 2 to 4 are the self-corrections after a failed call
+ * (`self-corrections/detect.ts`), and they cover every failure: a failed call
+ * is the last one, or is followed by the same tool or by a different one. The
+ * same tool run twice with nothing failing is a chain: a repeat, not a
+ * correction.
  */
-export function classifyOtelTurnShape(turn: Pick<SignalTurn, "steps">): OtelTurnShapeKind | null {
+export function classifyOtelTurnShape(
+  turn: Pick<SignalTurn, "steps">,
+  aborted = false,
+): OtelTurnShapeKind | null {
   const calls = turn.steps.filter(isInvoke);
   if (calls.length === 0) return null;
+  if (aborted) return "otel_aborted";
   const kinds = afterErrorKinds(turn.steps);
   if (kinds.has("gave_up_after_error")) return "otel_failed";
   if (kinds.has("switch_after_error")) return "otel_switched";
