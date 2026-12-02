@@ -243,6 +243,27 @@ export function chatContent(request: ChatRequest): ModelCallContent<ChatReply> {
 }
 
 /** A schema put into words, for a server that takes no schema. */
+/** The shape of an answer to a schema, with a placeholder for each value: what to write, not the schema. */
+export function schemaShape(schema: unknown, depth = 0): unknown {
+  if (!isRecord(schema) || depth > 6) return "<value>";
+  if (Array.isArray(schema.enum)) return `<one of: ${schema.enum.map(String).join(", ")}>`;
+  const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type;
+  if (type === "object" || isRecord(schema.properties)) {
+    const properties = isRecord(schema.properties) ? schema.properties : {};
+    return Object.fromEntries(
+      Object.entries(properties).map(([key, value]) => [key, schemaShape(value, depth + 1)]),
+    );
+  }
+  if (type === "array") return [schemaShape(schema.items, depth + 1)];
+  if (type === "boolean") return "<true or false>";
+  if (type === "integer" || type === "number") return "<number>";
+  return "<text>";
+}
+
 export function schemaInstruction(schema: Json): string {
-  return `Answer with one JSON object and nothing else. It must fit this JSON schema:\n${JSON.stringify(schema)}`;
+  return [
+    "Answer with one JSON object and nothing else: no words before or after it, no code fence.",
+    `Write it in this shape, with your real values in place of each <...>: ${JSON.stringify(schemaShape(schema))}`,
+    `It must fit this JSON schema (the rules for the answer, not the answer): ${JSON.stringify(schema)}`,
+  ].join("\n");
 }
