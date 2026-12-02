@@ -125,6 +125,7 @@ export const SERVER_EVENT_NAMES = [
   "feature.alerts.destination_changed",
   "feature.slack.app_changed",
   "feature.slack.install_finished",
+  "feature.slack.link_finished",
   "feature.slack.disconnected",
   "feature.alerts.fired",
   "feature.alerts.recovered",

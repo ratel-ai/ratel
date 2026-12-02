@@ -5,7 +5,7 @@ import { APP_NAME } from "@/lib/platform/app-config";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { featureEnabled } from "@/lib/platform/experimental-features";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
-import { slackManifestUrl, slackRedirectUrl } from "@/lib/views/slack/app";
+import { slackAgentAppSetup, slackManifestUrl, slackRedirectUrl } from "@/lib/views/slack/app";
 import { slackAppAdmin } from "@/lib/views/slack/app-actions";
 import { savedClientId } from "@/lib/views/slack/store";
 import { slackAppAccess } from "./access";
@@ -28,13 +28,16 @@ export default async function OrganizationSlackPage({
   const { orgSlug } = await params;
   const admin = await slackAppAdmin(orgSlug, slackAppAccess);
   if (!admin) notFound();
-  const redirectUrl = slackRedirectUrl();
+  // The agents' buttons, DMs and Sign in with Slack: only with their flag on.
+  const agents = await slackAppAccess.agents(admin).catch(() => false);
   return (
     <SlackAppSettings
       orgSlug={orgSlug}
       clientId={await savedClientId(admin.organizationId)}
-      redirectUrl={redirectUrl}
-      manifestUrl={slackManifestUrl(APP_NAME, redirectUrl, {
+      redirectUrl={slackRedirectUrl()}
+      agentSetup={agents ? slackAgentAppSetup() : null}
+      manifestUrl={slackManifestUrl(APP_NAME, {
+        agents,
         directMessages: await featureEnabled("githubRepositories", {
           organizationId: admin.organizationId,
         }),

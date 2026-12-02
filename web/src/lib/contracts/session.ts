@@ -80,6 +80,13 @@ export type SessionPort = {
    * a person signs in instead.
    */
   keysActAsAdmin?(organizationId: string): Promise<boolean>;
+  /**
+   * Every organization one user belongs to, by the user's `externalId` (the agents key people on
+   * it, as their threads, cards and Slack links do), for work with no session: the agents'
+   * requests and the User Agent's background runs. Absent, a user has none, so nothing reaches
+   * them.
+   */
+  userMemberships?(userId: string): Promise<SessionMembership[]>;
   actingAs(): Promise<ActingAs>;
   /**
    * Whether the request carries a support-session marker at all, valid or not. Upstream refuses

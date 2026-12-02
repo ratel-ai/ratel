@@ -56,6 +56,9 @@ export const ossSession: SessionPort = {
   async keysActAsAdmin(organizationId) {
     return organizationId === LOCAL_ORGANIZATION_ID;
   },
+  async userMemberships(userId) {
+    return userId === LOCAL_OPERATOR.externalId ? localSession().memberships : [];
+  },
   async actingAs() {
     return null;
   },

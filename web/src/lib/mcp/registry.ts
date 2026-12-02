@@ -121,6 +121,13 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
   /** Params that hold a secret: never recorded with the call's telemetry. */
   secretParams?: readonly string[];
   params: Schema;
+  /**
+   * The operation's own rule on who may call it with these params (an admin-only change, for
+   * example). Throws an `McpOperationError` to refuse. Dispatch runs it before `execute`, and a
+   * card's accept runs it for the approver before the card's call runs (`agents/cards/rights.ts`),
+   * so a card never does what its approver could not do directly.
+   */
+  authorize?(ctx: OperationContext, params: z.infer<Schema>): Promise<void>;
   execute(ctx: OperationContext, params: z.infer<Schema>): Promise<OperationResult>;
 }
 

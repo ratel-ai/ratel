@@ -721,3 +721,20 @@ test("Needs attention waits for Agent health: its progress instead of issues it 
   const building = await attention({ computedAt: null });
   assert.match(visibleText(building), /Agent health is building its first reading/);
 });
+
+test("the agent's cards load beside the widgets, whatever the layout; without the flag, none", async () => {
+  const cards = {
+    cards: [],
+    settings: { showResolvedByOthers: true },
+    limit: { allowed: true as const },
+  };
+  const onlyMetrics = DEFAULT_LAYOUT.map((placed) => ({
+    ...placed,
+    removed: placed.id !== "metrics",
+  }));
+  const on = await load({}, { layout: onlyMetrics, needsYou: async () => cards });
+  assert.deepEqual(on.needs_you, cards);
+  const failed = await load({}, { needsYou: fail });
+  assert.equal(failed.needs_you, "failed");
+  assert.equal((await load({})).needs_you, null);
+});
