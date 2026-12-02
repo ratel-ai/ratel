@@ -240,22 +240,29 @@ test("the sweep deletes the events older than 90 days", async () => {
   assert.equal(await count(PROJECT), 1);
 });
 
-test("listLinkedGithubEvents reads the events of linked repositories in a window, with their link", async () => {
+test("listLinkedGithubEvents reads the events of linked repositories by when they were received, with their link", async () => {
   const at = (minute: number) => new Date(Date.UTC(2026, 10, 30, 10, minute));
-  const row = (projectId: string, deliveryId: string, repositoryId: number, minute: number) =>
+  const row = (
+    projectId: string,
+    deliveryId: string,
+    repositoryId: number,
+    minute: number,
+    over: { type?: "push" | "check_suite"; conclusion?: string | null } = {},
+  ) =>
     eventRow(
       {
         repositoryId,
         repositoryName: repositoryId === 4242 ? "acme/support-agent" : "acme/gone",
-        type: "push",
+        type: over.type ?? "push",
         action: null,
         sha: "a".repeat(40),
         branch: "main",
         pullRequest: null,
         actorLogin: "octo",
         environment: null,
-        conclusion: null,
-        occurredAt: at(minute),
+        conclusion: over.conclusion ?? null,
+        // GitHub's time of the event: hours before the delivery came.
+        occurredAt: at(minute - 300),
         paths: null,
         summary: { headMessage: "Fix the router" },
       },
@@ -270,13 +277,38 @@ test("listLinkedGithubEvents reads the events of linked repositories in a window
       row(PROJECT, "edge", 4242, 5),
       row(PROJECT, "unlinked", 9999, 15),
       row(OTHER, "other", 4242, 15),
+      row(PROJECT, "check-ok", 4242, 12, { type: "check_suite", conclusion: "success" }),
+      row(PROJECT, "check-failed", 4242, 13, { type: "check_suite", conclusion: "failure" }),
+      row(PROJECT, "last", 4242, 25),
     ],
     db,
   );
-  const events = await listLinkedGithubEvents([PROJECT], { after: at(5), until: at(30) }, db);
+  // The store stamps `received_at` itself; the test sets it to the minute of each row.
+  for (const [deliveryId, minute] of Object.entries({
+    late: 20,
+    early: 10,
+    edge: 5,
+    unlinked: 15,
+    other: 15,
+    "check-ok": 12,
+    "check-failed": 13,
+    last: 25,
+  })) {
+    await client.query("update github_events set received_at = $1 where delivery_id = $2", [
+      at(minute).toISOString(),
+      deliveryId,
+    ]);
+  }
+  const read = {
+    until: at(30),
+    limit: 3,
+    types: ["push", "check_suite"] as const,
+    onlyConclusions: { types: ["check_suite"] as const, conclusions: ["failure"] },
+  };
+  const events = await listLinkedGithubEvents([PROJECT], { ...read, after: at(5) }, db);
   assert.deepEqual(
     events.map((event) => event.deliveryId),
-    ["early", "late"],
+    ["early", "check-failed", "late"],
   );
   assert.equal(events[0]?.projectId, PROJECT);
   assert.deepEqual(events[0]?.repository, {
@@ -285,5 +317,13 @@ test("listLinkedGithubEvents reads the events of linked repositories in a window
     defaultBranch: "main",
   });
   assert.equal(events[0]?.summary.headMessage, "Fix the router");
-  assert.deepEqual(await listLinkedGithubEvents([], { after: at(0), until: at(30) }, db), []);
+  // The next read starts after the last row of this one.
+  const last = events.at(-1);
+  assert.ok(last);
+  const next = await listLinkedGithubEvents([PROJECT], { ...read, after: last.position }, db);
+  assert.deepEqual(
+    next.map((event) => event.deliveryId),
+    ["last"],
+  );
+  assert.deepEqual(await listLinkedGithubEvents([], { ...read, after: at(0) }, db), []);
 });

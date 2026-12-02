@@ -25,6 +25,8 @@ export const ACTION_FILES = {
   ratelCloud: ["lib/views/sandboxes/ratel-cloud-status.ts"],
   agents: [
     "lib/agents/threads/actions.ts",
+    "lib/agents/threads/approval-actions.ts",
+    "lib/agents/page/actions.ts",
     "lib/agents/usage/actions.ts",
     "lib/agents/cards/actions.ts",
     "lib/agents/routines/actions.ts",
@@ -52,6 +54,9 @@ export const ACTION_FILES = {
 const CHECK: Covered = { none: "the access check the actions share; dispatch does it here" };
 const CLIENT_SECRET: Covered = {
   none: "it takes the Slack app's client secret, which a person types in the browser",
+};
+const PAGE_CHANNEL: Covered = {
+  none: "the open page's UI command channel: only the member's browser runs the agent's page commands. an interactive ask through MCP sends no page on purpose (an MCP client has none), so its run gets no page tool",
 };
 const CONSENT: Covered = {
   none: "Slack's consent needs a browser; list_slack_channels returns the link",
@@ -103,6 +108,12 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/scorers/preview.ts#countLastWeek": "test_scorer",
   "lib/agents/threads/actions.ts#sendAgentMessage": "send_agent_message",
   "lib/agents/threads/actions.ts#askAgentInBackground": "ask_agent_in_background",
+  "lib/agents/threads/actions.ts#askAgentInteractively": "ask_agent_interactively",
+  "lib/agents/threads/actions.ts#visibleThread": CHECK,
+  "lib/agents/threads/approval-actions.ts#approveAgentAction": "approve_agent_action",
+  "lib/agents/threads/approval-actions.ts#denyAgentAction": "deny_agent_action",
+  "lib/agents/page/actions.ts#listPageCommands": PAGE_CHANNEL,
+  "lib/agents/page/actions.ts#finishPageCommand": PAGE_CHANNEL,
   // The User Agent has no console page (D13): MCP and Slack are its surfaces.
   "lib/agents/user-agent/actions.ts#sendUserAgentMessage": "send_user_agent_message",
   "lib/agents/user-agent/actions.ts#listUserAgentThreads": "list_user_agent_threads",
@@ -166,6 +177,13 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
     "ask_agent_in_background",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
+  "app/(console)/project/[projectId]/agent/actions.ts#askAgentInteractivelyAction":
+    "ask_agent_interactively",
+  "app/(console)/project/[projectId]/agent/actions.ts#approveAgentActionAction":
+    "approve_agent_action",
+  "app/(console)/project/[projectId]/agent/actions.ts#denyAgentActionAction": "deny_agent_action",
+  "app/(console)/project/[projectId]/agent/actions.ts#takePageCommandsAction": PAGE_CHANNEL,
+  "app/(console)/project/[projectId]/agent/actions.ts#finishPageCommandAction": PAGE_CHANNEL,
   "app/(console)/project/[projectId]/agent/actions.ts#readAgentThreadAction": "get_agent_thread",
   "lib/views/alerts/actions.ts#changeAlert": "change_alert",
   "lib/views/alerts/actions.ts#authorizeAlerts": CHECK,

@@ -1,5 +1,6 @@
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
+import { agentApprovalOperations } from "@/lib/mcp/operations/agent-approvals";
 import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
 import { agentMemoryOperations } from "@/lib/mcp/operations/agent-memory";
 import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
@@ -135,6 +136,7 @@ export function assembleOperations(
       ? [
           ...projectAgentOperations(),
           ...agentCardOperations(),
+          ...agentApprovalOperations(),
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
           ...userAgentOperations(),

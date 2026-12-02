@@ -16,7 +16,11 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import type { getDb } from "@/lib/platform/db/client";
 import { createDrizzleRoutineStore, type StartedRun } from "../store";
 import { codeChangeOf } from "./code-change";
-import { DEPLOYMENT_SETTLE_MINUTES, GITHUB_SYSTEM_ROUTINES } from "./definitions";
+import {
+  DEPLOYMENT_SETTLE_MINUTES,
+  GITHUB_SYSTEM_ROUTINES,
+  PUSH_SETTLE_MINUTES,
+} from "./definitions";
 import { systemTriage } from "./triage";
 
 /**
@@ -77,8 +81,8 @@ async function deliver(
     });
     await client.query(
       `insert into github_events (project_id, repository_id, delivery_id, type, sha, branch, actor_login,
-         environment, conclusion, occurred_at, summary)
-       values ($1, 4242, $2, $3, $4, $5, 'octo', $6, $7, $8, $9)`,
+         environment, conclusion, occurred_at, summary, received_at)
+       values ($1, 4242, $2, $3, $4, $5, 'octo', $6, $7, $8, $9, $8)`,
       [
         PROJECT,
         row.delivery,
@@ -260,7 +264,14 @@ test("three pushes in one burst start one run, and its one card names the commit
     [],
     "the burst window is open",
   );
-  const started = await routines.matchTriggered(at("10:16"), allowAll);
+  // The window closed at 10:15, but the newest push of the burst settles at 10:20.
+  assert.equal(PUSH_SETTLE_MINUTES, 15);
+  assert.deepEqual(
+    await routines.matchTriggered(at("10:16"), allowAll),
+    [],
+    "the newest push has no data yet",
+  );
+  const started = await routines.matchTriggered(at("10:21"), allowAll);
   assert.equal(started.length, 1, "one run for the burst");
   const run = await routines.getRunByJob(started[0].jobId);
   assert.deepEqual(
@@ -275,7 +286,7 @@ test("three pushes in one burst start one run, and its one card names the commit
     notify("Refund errors since the push, again"),
     say("I told the team."),
   ]);
-  const { change } = await runOf(started[0], agentModel, at("10:16"));
+  const { change } = await runOf(started[0], agentModel, at("10:21"));
   assert.deepEqual(calls, [CHEAP, STRONG, STRONG, STRONG]);
   assert.equal(change?.headline, "Push 3333333 to main");
   const made = await cards();
@@ -285,7 +296,7 @@ test("three pushes in one burst start one run, and its one card names the commit
   assert.equal(made[0].kind, "notification");
 
   // A retry of the same change: the triage finds the card and ends with no model call.
-  const triage = await systemTriage(run?.routine ?? ({} as never), db(), at("10:20"), run?.events);
+  const triage = await systemTriage(run?.routine ?? ({} as never), db(), at("10:25"), run?.events);
   assert.match(triage?.quiet ?? "", /already has a card/);
 });
 
@@ -337,10 +348,10 @@ test("a push with nothing notable since makes no card and no model call", async 
   );
   await traces("11:02", 10, 0);
   const routines = createDrizzleRoutineStore(db());
-  const started = await routines.matchTriggered(at("11:16"), allowAll);
+  const started = await routines.matchTriggered(at("11:17"), allowAll);
   assert.equal(started.length, 1);
   const { agentModel, calls } = model([]);
-  const { summary, last } = await runOf(started[0], agentModel, at("11:16"));
+  const { summary, last } = await runOf(started[0], agentModel, at("11:17"));
   assert.equal(summary.modelCalls, 0);
   assert.deepEqual(calls, []);
   assert.match(last, /^Nothing notable since Push 4444444 to main/);

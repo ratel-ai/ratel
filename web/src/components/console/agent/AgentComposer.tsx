@@ -25,7 +25,7 @@ export const AGENT_SUGGESTED_PROMPTS: readonly SuggestedPrompt[] = [
 /**
  * The one input to the project agent (plan decision one-composer-no-model), on the Overview, in
  * the floating agent and on the Agent page: a text box and a send button. Enter runs `onSend` and
- * Shift+Enter breaks the line. With `onSendAndOpen`, Cmd+Enter (Ctrl+Enter outside macOS) runs
+ * Shift+Enter breaks the line. With `onSendHere`, Cmd+Enter (Ctrl+Enter outside macOS) runs
  * it, and a small hint names both keys. On an empty thread it offers the suggested prompts. There
  * is no model or effort picker: the platform picks the model. `compact` is the floating agent's.
  *
@@ -34,7 +34,7 @@ export const AGENT_SUGGESTED_PROMPTS: readonly SuggestedPrompt[] = [
  */
 export function AgentComposer({
   onSend,
-  onSendAndOpen,
+  onSendHere,
   hint,
   size = "full",
   autoFocus = false,
@@ -47,9 +47,9 @@ export function AgentComposer({
 }: {
   onSend: (text: string) => Promise<boolean>;
   /** Cmd+Enter (Ctrl+Enter outside macOS); absent, it sends as Enter does. */
-  onSendAndOpen?: (text: string) => Promise<boolean>;
-  /** What the two keys do, shown under the box when `onSendAndOpen` is set. */
-  hint?: { send: string; open: string };
+  onSendHere?: (text: string) => Promise<boolean>;
+  /** What the two keys do, shown under the box when `onSendHere` is set. */
+  hint?: { send: string; here: string };
   size?: "full" | "compact";
   autoFocus?: boolean;
   /** A send is in flight: the button spins and a second send waits. */
@@ -65,10 +65,10 @@ export function AgentComposer({
   const [draft, setDraft] = useState("");
   const mac = useIsMac();
 
-  const send = async (text: string, open = false) => {
+  const send = async (text: string, here = false) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
-    const run = open && onSendAndOpen ? onSendAndOpen : onSend;
+    const run = here && onSendHere ? onSendHere : onSend;
     if (await run(trimmed)) setDraft("");
   };
   const compact = size === "compact";
@@ -107,13 +107,13 @@ export function AgentComposer({
           )}
         />
         <div className="flex items-center justify-end gap-3">
-          {onSendAndOpen && hint ? (
+          {onSendHere && hint ? (
             <p className="mr-auto flex items-center gap-3 text-xs text-fg-subtle">
               <span>
                 <Kbd>↵</Kbd> {hint.send}
               </span>
               <span>
-                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.open}
+                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.here}
               </span>
             </p>
           ) : null}

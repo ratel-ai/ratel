@@ -34,6 +34,7 @@ const thread: AgentThread = {
   createdBy: "user-1",
   privateTo: null,
   reachOrganizationId: null,
+  mode: "chat",
   createdAt: new Date(),
   lastMessageAt: new Date(),
 };

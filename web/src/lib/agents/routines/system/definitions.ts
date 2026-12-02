@@ -79,6 +79,8 @@ const TRIAGE_TRIGGERS: Trigger[] = [
 
 /** After a deployment, the run waits this long so the agent has traces to compare. */
 export const DEPLOYMENT_SETTLE_MINUTES = 15;
+/** After a push, the run waits this long too: a push seconds before its window closes has data. */
+export const PUSH_SETTLE_MINUTES = 15;
 
 const CODE_CHANGE_TRIGGERS: Trigger[] = [
   {
@@ -87,6 +89,7 @@ const CODE_CHANGE_TRIGGERS: Trigger[] = [
     filter: [{ field: "payload.onDefaultBranch", op: "eq", value: true }],
     // The pushes of one burst: one run for the window.
     windowMinutes: 15,
+    settleMinutes: PUSH_SETTLE_MINUTES,
     dedupeField: "payload.sha",
   },
   {
@@ -95,7 +98,9 @@ const CODE_CHANGE_TRIGGERS: Trigger[] = [
     filter: [{ field: "payload.conclusion", op: "in", value: ["success", "failure", "error"] }],
     windowMinutes: 5,
     settleMinutes: DEPLOYMENT_SETTLE_MINUTES,
-    dedupeField: "payload.sha",
+    // One per commit, environment and outcome: a failure in production is kept after a success
+    // in staging, and a failure after a success of the same environment too.
+    dedupeField: "payload.deploymentKey",
   },
 ];
 

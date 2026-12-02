@@ -4,7 +4,7 @@ import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Bot, Lock, Plus } from "lucide-react";
+import { Bot, Lock, MousePointerClick, Plus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -163,6 +163,11 @@ export function AgentTab({
                     {thread.private ? (
                       <Badge>
                         <Lock className="size-3" aria-hidden /> Only you
+                      </Badge>
+                    ) : null}
+                    {thread.mode === "interactive" ? (
+                      <Badge>
+                        <MousePointerClick className="size-3" aria-hidden /> On a page
                       </Badge>
                     ) : null}
                     {cards.has(thread.id) ? <Badge tone="warning">Card</Badge> : null}

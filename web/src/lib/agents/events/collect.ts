@@ -13,7 +13,8 @@ import type { EventSource } from "./types";
  * The drain steps of the event outbox (spec 5.2). Each minute tick, `agent_events_collect` asks
  * every source what happened in the last two hours in the projects whose organization has the
  * `agents` flag on, and writes the events; the dedupe key makes a second sight of an event write
- * nothing, so the look-back costs no duplicates and a missed tick loses nothing. With the flag
+ * nothing, so the look-back costs no duplicates and a missed tick loses nothing. A source with a
+ * position of its own (`github`) reads from there instead, and `commit` moves it. With the flag
  * off nowhere, it reads no source. `agent_events_prune` deletes events older than 30 days.
  */
 

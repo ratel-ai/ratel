@@ -1,6 +1,9 @@
+import { eq } from "drizzle-orm";
 import type { CardSeverity } from "@/lib/agents/cards/domain";
+import { agentEventCursors } from "@/lib/agents/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import {
+  type GithubEventPosition,
   type GithubEventType,
   type LinkedGithubEvent,
   listLinkedGithubEvents,
@@ -12,10 +15,23 @@ import type { AgentEventInput, EventSource, EventSubject } from "../types";
  * repository the project links.
  * A push is `github.push`, a pull request `github.pull_request`, a deployment
  * `github.deployment`, its status `github.deployment_status`, and a check suite or a workflow run
- * `github.check`. Reviews and releases give no event. The delivery id is the dedupe key.
+ * that failed `github.check`. A check that passed or is still running gives no event (a busy
+ * pipeline would fill the outbox with them), and neither do reviews and releases. The delivery id
+ * is the dedupe key.
+ *
+ * The source reads the deliveries in the order Ratel received them, from where it stopped
+ * (`agent_event_cursors`), at most `limit` rows a pass. So a delivery that comes hours after its
+ * event (GitHub sent it again, or the endpoint was down) is still read, and a backlog is read
+ * over several passes. `commit` moves the position only once the events are in the outbox. A row
+ * of the last seconds waits for the next pass, so an insert that commits late is not passed over.
  */
 
 type Db = ReturnType<typeof getDb>;
+
+export type GithubSourceDeps = {
+  /** The most deliveries one pass reads. */
+  limit?: number;
+};
 
 const TYPE: Partial<Record<GithubEventType, string>> = {
   push: "github.push",
@@ -25,30 +41,74 @@ const TYPE: Partial<Record<GithubEventType, string>> = {
   check_suite: "github.check",
   workflow_run: "github.check",
 };
+const CHECK_TYPES: readonly GithubEventType[] = ["check_suite", "workflow_run"];
 
 /** The conclusions of a deployment or a check that went wrong. */
 const FAILED = new Set(["failure", "error", "timed_out", "action_required", "startup_failure"]);
 
-export function githubEventSource(db: () => Db): EventSource {
+export const GITHUB_PASS_LIMIT = 500;
+/** A delivery younger than this waits for the next pass. */
+const SETTLE_MS = 10_000;
+const CURSOR = "github";
+
+export function githubEventSource(db: () => Db, deps: GithubSourceDeps = {}): EventSource {
+  // The last row of the latest collect: `commit` remembers it.
+  let reached: GithubEventPosition | null = null;
   return {
     name: "github",
     async collect({ projects, since, now }) {
+      reached = null;
       if (projects.length === 0) return [];
       const organizationOf = new Map(
         projects.map((project) => [project.projectId, project.organizationId]),
       );
       const events = await listLinkedGithubEvents(
         [...organizationOf.keys()],
-        { after: since, until: now },
+        {
+          // The first pass starts at the look-back of the collect.
+          after: (await readPosition(db())) ?? since,
+          until: new Date(now.getTime() - SETTLE_MS),
+          limit: deps.limit ?? GITHUB_PASS_LIMIT,
+          types: Object.keys(TYPE) as GithubEventType[],
+          onlyConclusions: { types: CHECK_TYPES, conclusions: [...FAILED] },
+        },
         db(),
       );
+      reached = events.at(-1)?.position ?? null;
       return events.flatMap((event) => {
         const type = TYPE[event.type];
         if (!type) return [];
         return [toAgentEvent(event, type, organizationOf.get(event.projectId) ?? "")];
       });
     },
+
+    async commit() {
+      if (!reached) return;
+      const position = JSON.stringify(reached);
+      await db()
+        .insert(agentEventCursors)
+        .values({ source: CURSOR, position })
+        .onConflictDoUpdate({
+          target: agentEventCursors.source,
+          set: { position, updatedAt: new Date() },
+        });
+      reached = null;
+    },
   };
+}
+
+async function readPosition(db: Db): Promise<GithubEventPosition | null> {
+  const [row] = await db
+    .select({ position: agentEventCursors.position })
+    .from(agentEventCursors)
+    .where(eq(agentEventCursors.source, CURSOR));
+  if (!row) return null;
+  try {
+    const { receivedAt, id } = JSON.parse(row.position) as Partial<GithubEventPosition>;
+    return typeof receivedAt === "string" && typeof id === "string" ? { receivedAt, id } : null;
+  } catch {
+    return null;
+  }
 }
 
 function toAgentEvent(
@@ -79,10 +139,20 @@ function toAgentEvent(
       conclusion: event.conclusion,
       codeAgentIds: event.codeAgentIds,
       summary: event.summary,
+      ...(type === "github.deployment_status" ? { deploymentKey: deploymentKey(event) } : {}),
     },
     severity: severityOf(event, type),
     dedupeKey: `github:${event.deliveryId}`,
   };
+}
+
+/**
+ * What makes two deployment statuses the same news: the commit, the environment and whether it
+ * failed. A trigger dedupes on it, so a failure is kept beside a success of the same commit.
+ */
+function deploymentKey(event: LinkedGithubEvent): string {
+  const failed = event.conclusion !== null && FAILED.has(event.conclusion);
+  return `${event.environment ?? "unknown"}:${event.sha ?? "unknown"}:${failed ? "failed" : "ok"}`;
 }
 
 function subjectsOf(event: LinkedGithubEvent): EventSubject[] {

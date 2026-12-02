@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentEvent } from "@/lib/agents/events/types";
-import { matchesTrigger } from "../triggers";
+import { matchesTrigger, planTriggeredRuns } from "../triggers";
 import { routineFieldsSchema } from "../types";
 import {
   GITHUB_SYSTEM_ROUTINES,
@@ -118,4 +118,62 @@ test("the code change watch is installed with the other system routines, where a
       organizations: ["org-a", "org-b"],
     },
   ]);
+});
+
+const codeChangeTriggers = () => systemRoutine("code_change_watch")?.fields.triggers ?? [];
+const clock = (time: string) => new Date(`2026-11-30T${time}Z`);
+const deploymentStatus = (
+  seq: number,
+  environment: string,
+  conclusion: string,
+  time: string,
+): AgentEvent =>
+  event({
+    id: `d${seq}`,
+    seq,
+    source: "github",
+    type: "github.deployment_status",
+    occurredAt: clock(time),
+    createdAt: clock(time),
+    payload: {
+      sha: "abc1234",
+      environment,
+      conclusion,
+      deploymentKey: `${environment}:abc1234:${conclusion === "success" ? "ok" : "failed"}`,
+    },
+  });
+
+test("a failed production deployment reaches the run after a staging success of the same commit", () => {
+  const plan = planTriggeredRuns(
+    codeChangeTriggers(),
+    [
+      deploymentStatus(1, "staging", "success", "10:00:10"),
+      deploymentStatus(2, "production", "failure", "10:01:10"),
+      deploymentStatus(3, "production", "failure", "10:02:10"),
+      deploymentStatus(4, "production", "success", "10:03:10"),
+    ],
+    0,
+    clock("10:30:00"),
+  );
+  assert.equal(plan.runs.length, 1);
+  assert.deepEqual(
+    plan.runs[0]?.events.map((e) => `${e.payload.environment}:${e.payload.conclusion}`),
+    ["staging:success", "production:failure", "production:success"],
+  );
+});
+
+test("a push 10 s before the window end is not planned before its settle time", () => {
+  const push = event({
+    source: "github",
+    type: "github.push",
+    occurredAt: clock("10:14:50"),
+    createdAt: clock("10:14:50"),
+    payload: { sha: "abc1234", onDefaultBranch: true },
+  });
+  assert.deepEqual(planTriggeredRuns(codeChangeTriggers(), [push], 0, clock("10:15:00")).runs, []);
+  assert.deepEqual(planTriggeredRuns(codeChangeTriggers(), [push], 0, clock("10:29:00")).runs, []);
+  assert.equal(
+    planTriggeredRuns(codeChangeTriggers(), [push], 0, clock("10:30:00")).runs.length,
+    1,
+  );
 });
