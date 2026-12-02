@@ -1,0 +1,11 @@
+{
+  "purpose": "run",
+  "ttlS": 60,
+  "network": {
+    "inbound": "closed",
+    "outbound": {
+      "mode": "deny"
+    }
+  },
+  "keepSnapshots": false
+}

@@ -11,7 +11,8 @@ export async function loadSetupStatus(projectId: string): Promise<SetupStatus> {
     listCodeAgents(projectId),
     listSandboxBuilds(projectId),
   ]);
-  return setupStatus({ links, agents, builds, builderAvailable: sandboxBuilderAvailable() });
+  const builderAvailable = await sandboxBuilderAvailable(projectId);
+  return setupStatus({ links, agents, builds, builderAvailable });
 }
 
 /** A write finished the setup: the status before it was not complete, and after it is. */

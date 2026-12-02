@@ -11,6 +11,7 @@ import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support"
 import { sandboxOrganizationIds } from "../gate";
 import type { RunRow, SandboxDetailModel, SandboxListModel, VersionRow } from "../page-model";
 import type { SandboxSection } from "../paths";
+import { sandboxProviderChoices } from "../provider-choices";
 
 const COMMIT = "b1c2d3e4f5a6b1c2d3e4f5a6b1c2d3e4f5a6b1c2";
 const NOW = "2026-11-24T10:00:00.000Z";
@@ -82,7 +83,13 @@ const run: RunRow = {
   startedAt: NOW,
   finishedAt: NOW,
 };
-const SERVER = { projectId: PROJECT_ID, configured: true, problems: [], canEdit: true };
+const SERVER = {
+  projectId: PROJECT_ID,
+  configured: true,
+  problems: [],
+  choices: sandboxProviderChoices("oss"),
+  canEdit: true,
+};
 const NOT_CONFIGURED = {
   configured: false,
   problems: [
@@ -336,11 +343,27 @@ test("a wrong setting of the server shows in a banner with its name; no provider
   assert.match(text, /SANDBOX_PROVIDER/);
   assert.match(text, /SANDBOX_SECRETS_KEY\s*:\s*SANDBOX_SECRETS_KEY is not configured\./);
   assert.match(visibleText(listHtml(NOT_CONFIGURED)), /not configured/);
+  // The three ways to run sandboxes, as equal choices, each by its setting.
+  for (const page of [text, visibleText(listHtml(NOT_CONFIGURED))]) {
+    assert.match(
+      page,
+      /RATEL_CLOUD_API_KEY \(Ratel Cloud\): .*BOAT_API_KEY \(Boat\): .*SANDBOX_PROVIDER=local-docker \(Local Docker\): /,
+    );
+  }
   assert.doesNotMatch(visibleText(listHtml()), /not configured/);
   const keyOnly = visibleText(
     html({ problems: [{ setting: "SANDBOX_SECRETS_KEY", message: "It is not set." }] }),
   );
   assert.match(keyOnly, /A setting of this server is missing/);
+});
+
+test("in the Cloud composition the notice not configured lists no choice and names no provider", () => {
+  const cloud = { ...NOT_CONFIGURED, choices: sandboxProviderChoices("cloud") };
+  for (const page of [html(cloud), listHtml(cloud)]) {
+    assert.match(visibleText(page), /Sandboxes are not configured/);
+    assert.doesNotMatch(page, /boat/i);
+    assert.doesNotMatch(page, /RATEL_CLOUD_API_KEY|Set one of these/);
+  }
 });
 
 test("no text says Ratel sandbox or Try a version, and none names the provider", () => {
@@ -358,7 +381,8 @@ test("no text says Ratel sandbox or Try a version, and none names the provider",
   };
   for (const [name, page] of Object.entries(pages)) {
     assert.doesNotMatch(visibleText(page), /Ratel sandbox|Try a version/i, name);
-    assert.doesNotMatch(page, /boat/i, name);
+    // Only the notice "not configured" names the providers, as the choices of the operator.
+    if (!name.includes("not configured")) assert.doesNotMatch(page, /boat/i, name);
   }
 });
 

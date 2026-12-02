@@ -2,7 +2,12 @@ import type { UsageCheck, UsageRefusal } from "@/lib/contracts/usage-limits";
 import type { CreateVersionInput } from "../domain/config";
 import type { SandboxVersion } from "../domain/version";
 
-export type NewVersion = CreateVersionInput & { projectId: string; apiKeyId: string | null };
+/** A version to add. `image` is absent for a version that a builder pushed in process. */
+export type NewVersion = Omit<CreateVersionInput, "image"> & {
+  image?: CreateVersionInput["image"];
+  projectId: string;
+  apiKeyId: string | null;
+};
 
 /** The versions of a project. Every read and write names the project. */
 export interface VersionStore {

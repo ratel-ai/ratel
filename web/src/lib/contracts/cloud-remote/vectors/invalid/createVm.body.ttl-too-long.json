@@ -1,0 +1,12 @@
+{
+  "deploymentId": "install-01",
+  "purpose": "run",
+  "ttlS": 86400,
+  "network": {
+    "inbound": "closed",
+    "outbound": {
+      "mode": "deny"
+    }
+  },
+  "keepSnapshots": false
+}

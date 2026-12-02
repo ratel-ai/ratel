@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { resolveConfig } from "@/config";
+import { createRemoteSandboxBuilder } from "@/lib/adapters/oss/remote-sandbox-builder";
 import type { SandboxBuilderPort, SandboxBuildTools } from "@/lib/contracts/sandbox-builder";
 import { emptyTarball } from "@/lib/contracts/sandbox-builder.contract";
 import {
@@ -15,6 +16,7 @@ import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
+import { createRatelCloudClient } from "@/lib/platform/ratel-cloud/client";
 import { sealSecret } from "@/lib/platform/sealed-secrets";
 import { createDrizzleBuildStore as createImageBuildStore } from "@/lib/views/sandboxes/adapters/drizzle-build-store";
 import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle-secret-store";
@@ -28,9 +30,16 @@ import {
   handleFinalizeVersion,
   handleUploadBundle,
   type PushApiDeps,
+  type PushPipelineDeps,
+  pushVersionInProcess,
 } from "@/lib/views/sandboxes/push-api";
 import { scriptAgent } from "@/lib/views/sandboxes/tests/fake-agent";
 import { createFakeProvider, type FakeProvider } from "@/lib/views/sandboxes/tests/fake-provider";
+import {
+  type FakeRatelCloudServer,
+  fail,
+  startFakeRatelCloudServer,
+} from "@/lib/views/sandboxes/tests/fake-ratel-cloud-server";
 import {
   bundleInfo,
   CONFIG,
@@ -43,6 +52,7 @@ import {
 import { commitFacts } from "../before-after/store";
 import { createDrizzleDailySpend } from "../budget/daily-spend";
 import { createDrizzleCodeAgentStore } from "../code-agents/adapters/drizzle-store";
+import { packRepository } from "../ratel-cloud/pack";
 import {
   agentKeyOf,
   buildAgentOf,
@@ -56,6 +66,7 @@ import {
 } from "./adapters/drizzle";
 import { runSandboxBuild } from "./build";
 import type { BuildDrainDeps, BuildJobDeps, ReplayRunner } from "./build-ports";
+import { type BuildReason, REASON_TEXT } from "./domain/state";
 import { advanceBuilds } from "./drain";
 import { requestBuild } from "./service";
 import { listSandboxBuilds, startSandboxBuild } from "./view";
@@ -170,7 +181,7 @@ const vms = createFakeProvider();
 scriptAgent(vms);
 
 /** `ratel push` with this key, as the builder runs it, through the real push API. */
-async function push(key: string): Promise<string> {
+async function push(key: string, config: Record<string, unknown> = CONFIG): Promise<string> {
   const deps = {
     offForAll: () => sandboxesOffForAll({ config: ON, port: undefined, edition: "Ratel OSS" }),
     authenticate: () =>
@@ -215,7 +226,7 @@ async function push(key: string): Promise<string> {
   const created = await handleCreateVersion(
     post(
       JSON.stringify({
-        config: CONFIG,
+        config,
         image: IMAGE,
         git: { commit: SHA, dirty: false },
         bundle: bundleInfo(BUNDLE),
@@ -703,6 +714,7 @@ test("the builder gets the agent's facts, 20 redacted cases, the limits and Rate
   assert.deepEqual(sent?.limits, { usd: 5, minutes: 25 });
   assert.deepEqual(sent?.toolNames, ["lookup_order"]);
   assert.equal(sent?.ratelApiUrl, "https://ratel.example/api/v1");
+  assert.equal(sent?.sandboxName, "support", "a first build gets the default name of its agent");
   assert.equal(sent?.cases.length, 20);
   assert.equal(sent?.cases[0]?.toolCalls[0]?.name, "lookup_order");
 });
@@ -932,3 +944,315 @@ test("a running build job is live while its builder phase is within its time, so
   const since = new Date(Date.now() - 35 * 60_000);
   assert.deepEqual(await liveBuildJobIds(t.db, since), [live]);
 });
+
+/** The push pipeline of the core in process, on the test's database and bundle store. */
+function pipeline(): PushPipelineDeps {
+  return {
+    offForAll: () => sandboxesOffForAll({ config: ON, port: undefined, edition: "Ratel OSS" }),
+    enabled: (projectId) =>
+      sandboxesEnabledForProject(projectId, { config: ON, port: undefined, edition: "Ratel OSS" }),
+    organizationIdOf: async () => ORGANIZATION_ID,
+    versions: () => createDrizzleVersionStore(t.db),
+    bundles: () => bundles,
+    limits: () => createInMemoryUsageLimits(),
+    providerConfigured: () => true,
+    onUploaded: async () => {},
+  };
+}
+
+/** The job's deps for a builder that pushes in process, with no VM provider. */
+function inProcessDeps(port: SandboxBuilderPort): BuildJobDeps {
+  return {
+    ...jobDeps(port),
+    vms: null,
+    pushVersion: (projectId, version) => pushVersionInProcess(projectId, version, pipeline()),
+  };
+}
+
+test("a builder that uses no VM and no push key gets neither; its in-process push is the build's version", async () => {
+  await seedTraces(20);
+  const asked: string[] = [];
+  const port: SandboxBuilderPort = {
+    uses: { vm: false, pushKey: false },
+    async build(_request, tools) {
+      await tools.pushKey().catch(() => asked.push("key refused"));
+      await tools.vm.start({ egress: [], ttlS: 60 }).catch(() => asked.push("vm refused"));
+      await tools.pushVersion?.({
+        config: CONFIG,
+        bundle: bundleInfo(BUNDLE),
+        body: (async function* () {
+          yield BUNDLE;
+        })(),
+      });
+      return { status: "succeeded", log: "built elsewhere\n", spendUsd: 0, toolNotes: NOTES };
+    },
+  };
+  const build = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(port));
+  assert.deepEqual(asked, ["key refused", "vm refused"]);
+  assert.deepEqual(await keysRevoked(), [], "no push key was made");
+  assert.deepEqual(t.builderVms.starts, []);
+  const row = await buildRow(build.id);
+  assert.equal(row.phase, "image", JSON.stringify(row.reason));
+  const { rows } = await t.client.query("select api_key_id from sandbox_versions where id = $1", [
+    row.sandbox_version_id,
+  ]);
+  assert.deepEqual(rows, [{ api_key_id: null }]);
+  await prepare(row.sandbox_version_id);
+  await advanceBuilds(drainDeps());
+  await advanceBuilds(drainDeps());
+  assert.equal((await buildRow(build.id)).state, "ready");
+});
+
+test("Ratel Cloud builds: from upload to a ready local version, with no request to the install", async () => {
+  await seedTraces(20);
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: CONFIG };
+    const port = remoteBuilder(cloud);
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(port));
+    const row = await buildRow(build.id);
+    assert.equal(row.phase, "image", row.log);
+    await prepare(row.sandbox_version_id);
+    await advanceBuilds(drainDeps());
+    await advanceBuilds(drainDeps());
+    const ready = await buildRow(build.id);
+    assert.equal(ready.state, "ready", JSON.stringify(ready.reason));
+    assert.equal(ready.spend_usd, 1.25);
+    assert.deepEqual(await keysRevoked(), []);
+    // Every request went from the install to Cloud; Cloud got no address of the install.
+    const hosts = new Set(cloud.requests.map((r) => r.host.replace(/:\d+$/, "")));
+    assert.deepEqual([...hosts].sort(), ["127.0.0.1", "uploads.ratel-cloud.test"]);
+    const sent = cloud.requests.map((r) => (r.json ? JSON.stringify(r.json) : "")).join("");
+    assert.ok(!sent.includes("ratel.example"), "Cloud never gets the address of the install");
+    assert.deepEqual(cloud.violations, []);
+  } finally {
+    await cloud.close();
+  }
+});
+
+test("a Ratel Cloud rebuild whose config names another sandbox lands on the code agent's sandbox", async () => {
+  await seedTraces(20);
+  const good = await fullBuild();
+  assert.equal(good.state, "ready");
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    const renamed = { ...CONFIG, name: "support-agent-2" };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: renamed };
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
+    const row = await buildRow(build.id);
+    assert.equal(row.phase, "image", row.log);
+    assert.equal(await sandboxNameOf(row.sandbox_version_id), "support-agent");
+    assert.match(row.log, /support-agent-2/);
+    assert.equal(await versionsOf("support-agent-2"), 0);
+  } finally {
+    await cloud.close();
+  }
+});
+
+test("a first build next to a hand-pushed sandbox of the default name succeeds", async () => {
+  await seedTraces(20);
+  // A person pushed the sandbox `support` (the default name of the agent `support`) by hand.
+  await pushVersionInProcess(PROJECT_ID, bundled({ ...CONFIG, name: "support" }), pipeline());
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: CONFIG };
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
+    const row = await buildRow(build.id);
+    assert.equal(row.phase, "image", row.log);
+    assert.equal(await sandboxNameOf(row.sandbox_version_id), "support");
+  } finally {
+    await cloud.close();
+  }
+});
+
+test("a first key push to a hand-pushed sandbox is the code agent's version", async () => {
+  await seedTraces(20);
+  await pushVersionInProcess(PROJECT_ID, bundled(CONFIG), pipeline());
+  const build = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, jobDeps(builder()));
+  const row = await buildRow(build.id);
+  assert.equal(row.phase, "image", row.log);
+  assert.equal(await sandboxNameOf(row.sandbox_version_id), CONFIG.name);
+});
+
+test("a build cannot overwrite a sandbox that a build of another code agent linked", async () => {
+  await seedTraces(20);
+  // Another code agent's build linked a version of the sandbox `support` (this agent's default).
+  const theirs = await pushVersionInProcess(
+    PROJECT_ID,
+    bundled({ ...CONFIG, name: "support" }),
+    pipeline(),
+  );
+  const { rows: agents } = await t.client.query(
+    `insert into code_agents (project_id, repository_id, folder, language, name, entry_point, framework, detected_at_sha, status)
+     values ($1, 4242, 'agents/billing', 'typescript', 'billing', 'src/agent.ts', 'anthropic-sdk', $2, 'detected')
+     returning id`,
+    [PROJECT_ID, SHA],
+  );
+  await t.client.query(
+    `insert into sandbox_builds (project_id, code_agent_id, commit_sha, trigger, state, sandbox_version_id)
+     values ($1, $2, $3, 'manual', 'ready', $4)`,
+    [PROJECT_ID, agents[0].id, SHA, theirs.versionId],
+  );
+  // A key push to it is withdrawn.
+  const keyPush = builder({
+    onPush: async (key) => void (await push(key, { ...CONFIG, name: "support" })),
+  });
+  const refused = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: refused.id }, jobDeps(keyPush));
+  const failed = await buildRow(refused.id);
+  assert.equal(failed.reason, "wrong_sandbox");
+  // A Ratel Cloud build that names it lands on a sandbox of this code agent's own.
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = {
+      ...cloud.buildOutcome,
+      bundle: BUNDLE,
+      config: { ...CONFIG, name: "support" },
+    };
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
+    const row = await buildRow(build.id);
+    assert.equal(row.phase, "image", row.log);
+    const name = await sandboxNameOf(row.sandbox_version_id);
+    assert.notEqual(name, "support");
+    assert.match(name ?? "", /^support-[a-z0-9]+$/);
+  } finally {
+    await cloud.close();
+  }
+  const { rows } = await t.client.query(
+    "select v.id from sandbox_versions v join sandboxes s on s.id = v.sandbox_id where s.name = 'support' and v.status <> 'failed'",
+  );
+  assert.deepEqual(
+    rows.map((r: { id: string }) => r.id),
+    [theirs.versionId],
+  );
+});
+
+async function sandboxNameOf(versionId: string | null): Promise<string | null> {
+  const { rows } = await t.client.query(
+    "select s.name from sandbox_versions v join sandboxes s on s.id = v.sandbox_id where v.id = $1",
+    [versionId],
+  );
+  return rows[0]?.name ?? null;
+}
+
+async function versionsOf(name: string): Promise<number> {
+  const { rows } = await t.client.query(
+    "select v.id from sandbox_versions v join sandboxes s on s.id = v.sandbox_id where s.name = $1",
+    [name],
+  );
+  return rows.length;
+}
+
+test("a later build of a code agent keeps the sandbox of its earlier build: a key push to another name is withdrawn", async () => {
+  await seedTraces(20);
+  const good = await fullBuild();
+  assert.equal(good.state, "ready");
+  const renamed = builder({
+    onPush: async (key) => void (await push(key, { ...CONFIG, name: "renamed-agent" })),
+  });
+  const build = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, jobDeps(renamed));
+  const row = await buildRow(build.id);
+  assert.equal(row.state, "failed");
+  assert.equal(row.reason, "wrong_sandbox");
+  assert.match(row.log, /renamed-agent/);
+  const { rows } = await t.client.query(
+    "select status from sandbox_versions where api_key_id = $1",
+    [row.build_key_id],
+  );
+  assert.deepEqual(rows, [{ status: "failed" }]);
+});
+
+test("a build may push again to its own sandbox after an earlier build of it failed", async () => {
+  await seedTraces(20);
+  const stopped = await fullBuild(builder({ status: "over_budget", spendUsd: 5.2 }));
+  assert.equal(stopped.reason, "budget_reached");
+  const good = await fullBuild();
+  assert.equal(good.state, "ready", JSON.stringify(good.reason));
+});
+
+test("an in-process push that fails after its version is made leaves no version in use", async () => {
+  await seedTraces(20);
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: CONFIG };
+    const failing: PushPipelineDeps = {
+      ...pipeline(),
+      onUploaded: async () => {
+        throw new Error("after was called outside a request scope");
+      },
+    };
+    const deps: BuildJobDeps = {
+      ...inProcessDeps(remoteBuilder(cloud)),
+      pushVersion: (projectId, version) => pushVersionInProcess(projectId, version, failing),
+    };
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, deps);
+    const row = await buildRow(build.id);
+    assert.equal(row.state, "failed");
+    const { rows } = await t.client.query("select status from sandbox_versions");
+    assert.deepEqual(rows, [{ status: "failed" }]);
+  } finally {
+    await cloud.close();
+  }
+});
+
+/** A version of `config` with the test bundle, for `pushVersionInProcess`. */
+function bundled(config: Record<string, unknown>) {
+  return {
+    config,
+    bundle: bundleInfo(BUNDLE),
+    body: (async function* () {
+      yield BUNDLE;
+    })(),
+  };
+}
+
+test("a build that Ratel Cloud refuses fails with a reason and a log that name the code", async () => {
+  await seedTraces(20);
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    const cases = [
+      ["service_off", "service_off"],
+      ["quota_exceeded", "quota_exceeded"],
+      ["budget_exceeded", "budget_reached"],
+    ] as const;
+    for (const [code, reason] of cases) {
+      cloud.intercept = (r) => (r.endpoint === "startBuild" ? fail(code) : undefined);
+      const build = await request();
+      await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
+      const row = await buildRow(build.id);
+      assert.equal(row.state, "failed", code);
+      assert.equal(row.reason, reason, code);
+      assert.match(row.log, new RegExp(`Ratel Cloud refused the build \\(${code}\\)`));
+      assert.match(REASON_TEXT[row.reason as BuildReason], /Ratel Cloud/);
+    }
+  } finally {
+    await cloud.close();
+  }
+});
+
+function remoteBuilder(cloud: FakeRatelCloudServer): SandboxBuilderPort {
+  return createRemoteSandboxBuilder({
+    client: createRatelCloudClient({
+      apiKey: cloud.apiKey,
+      baseUrl: cloud.url,
+      fetch: cloud.fetch,
+      retryMs: 1,
+    }),
+    packRepository,
+    pollMs: 1,
+  });
+}

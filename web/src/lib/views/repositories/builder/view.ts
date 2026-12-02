@@ -153,10 +153,14 @@ export type StartSandboxBuildResult =
 export async function startSandboxBuild(
   projectId: string,
   codeAgentId: string,
-  options: { notify?: BuildNotify | null; by?: string | null; available?: () => boolean } = {},
+  options: {
+    notify?: BuildNotify | null;
+    by?: string | null;
+    available?: (projectId: string) => boolean | Promise<boolean>;
+  } = {},
   db: Db = getDb(),
 ): Promise<StartSandboxBuildResult> {
-  if (!(options.available ?? sandboxBuilderAvailable)()) {
+  if (!(await (options.available ?? sandboxBuilderAvailable)(projectId))) {
     return { ok: false, reason: "builder_unavailable" };
   }
   if (!UUID.test(codeAgentId)) return { ok: false, reason: "not_simulated" };

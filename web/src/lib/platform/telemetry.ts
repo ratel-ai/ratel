@@ -141,6 +141,7 @@ export const SERVER_EVENT_NAMES = [
   "feature.repositories.sandbox_build_started",
   "feature.repositories.sandbox_build_notify_set",
   "feature.repositories.sandbox_path_set",
+  "feature.repositories.ratel_cloud_simulated_set",
   "feature.repositories.ci_key_provisioned",
   "feature.repositories.setup_pr_opened",
   "feature.repositories.setup_completed",

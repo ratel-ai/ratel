@@ -1,0 +1,5 @@
+{
+  "command": "sh",
+  "timeoutS": 900,
+  "stdin": "echo hi\n"
+}

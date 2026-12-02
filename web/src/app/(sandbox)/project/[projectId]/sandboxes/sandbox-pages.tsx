@@ -27,7 +27,7 @@ import {
   listSandboxBuilds,
   repositoriesEnabledForProject,
   repositoryLinkDeps,
-  sandboxBuilderAvailable,
+  simulatedOffer,
 } from "@/lib/views/repositories";
 import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "@/lib/views/sandboxes/adapters/drizzle-sandbox-index";
@@ -44,6 +44,7 @@ import {
   loadSandboxList,
 } from "@/lib/views/sandboxes/page-model";
 import type { SandboxSection } from "@/lib/views/sandboxes/paths";
+import { sandboxProviderChoices } from "@/lib/views/sandboxes/provider-choices";
 import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
 
 /**
@@ -55,7 +56,8 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project, canEdit, db, server } = context;
-  const builderAvailable = sandboxBuilderAvailable();
+  const offer = await simulatedOffer(project.id);
+  const builderAvailable = offer === "builder";
   const [create, pending] = await Promise.all([
     createEntry(project.id, context.userId),
     builderAvailable ? pendingRows(project.id) : [],
@@ -79,7 +81,7 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
       now={new Date().toISOString()}
       create={create}
       pending={pending}
-      words={sandboxEntryWords(builderAvailable)}
+      words={sandboxEntryWords(offer !== "none")}
     />
   );
 }
@@ -230,6 +232,7 @@ async function pageContext(projectId: string) {
         sandboxProviderKind(getConfig(), process.env.NODE_ENV),
         sealedSecretsKey(),
       ),
+    choices: () => sandboxProviderChoices(getConfig().app.composition),
   };
   return {
     project,

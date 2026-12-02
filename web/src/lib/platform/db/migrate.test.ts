@@ -120,7 +120,7 @@ test("an index on an existing table can be built CONCURRENTLY before the deploy"
     for (const [, ifNotExists, name, table] of text.matchAll(index)) {
       if (newTables.has(table) || (inStack(file) && stackTables(file).has(table))) continue;
       if (!ifNotExists) problems.push(`${file}: ${name} is not IF NOT EXISTS`);
-      if (!text.includes(`CREATE INDEX CONCURRENTLY IF NOT EXISTS "${name}"`))
+      if (!new RegExp(`CREATE (?:UNIQUE )?INDEX CONCURRENTLY IF NOT EXISTS "${name}"`).test(text))
         problems.push(`${file}: no CONCURRENTLY statement for ${name} in the comment`);
     }
   }

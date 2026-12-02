@@ -36,7 +36,7 @@ export {
   setSandboxBuildNotify,
   startSandboxBuild,
 } from "./builder/view";
-export { sandboxBuilderAvailable } from "./builder/wiring";
+export { sandboxBuilderAvailable, simulatedOffer } from "./builder/wiring";
 export {
   type CodeAgentList,
   type CodeAgentPatch,
@@ -93,6 +93,17 @@ export {
   unlinkProjectRepository,
 } from "./links";
 export { type TraceCommit, traceCommitOf } from "./links/store";
+export {
+  RATEL_CLOUD_SIMULATED_DISCLOSURE,
+  RATEL_CLOUD_SIMULATED_TITLE,
+  type RatelCloudSimulatedSetting,
+  type SetRatelCloudSimulatedResult,
+} from "./ratel-cloud/consent";
+export {
+  loadRatelCloudSimulated,
+  type RatelCloudSimulatedView,
+  setRatelCloudSimulatedFor,
+} from "./ratel-cloud/wiring";
 export { safeReturnTo, setupLanding } from "./return-to";
 export { completeSetup, type SetupDeps, type SetupInput, type SetupResult } from "./setup";
 export * from "./setup/index";
