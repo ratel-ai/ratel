@@ -125,7 +125,7 @@ attribute the page is dark. Components do not change: they use the same token na
 The light surfaces are neutral: a light gray page `#f5f5f3`, white cards, and a light gray rail
 `#eeedea`. Dust Gray `#d2cfcf` is the base of the lines. The brand palette gives the rest:
 Evergreen `#023a2e` is the text. Ratel Orange `#f6572c` is the mark and the accent tint. Orange
-text uses its darker step `#bc2c00`, so it is readable. Contrast is on the page / raised / rail.
+text uses its darker step `#ab2800`, so it is readable. Contrast is on the page / raised / rail.
 
 | Token | Light value | Contrast |
 |---|---|---|
@@ -135,13 +135,13 @@ text uses its darker step `#bc2c00`, so it is readable. Contrast is on the page 
 | `text-fg` | `#023a2e` | 11.7 / 12.8 / 10.9 |
 | `text-fg-muted` | `#1e4838` | 9.4 / 10.3 / 8.8 |
 | `text-fg-subtle` | `#405f49` | 6.5 / 7.1 / 6.1 |
-| `text-fg-faint` | `#66795f` | 4.3 / 4.7 / 4.0 (never body copy) |
+| `text-fg-faint` | `#586b52` | 5.3 / 5.8 / 4.9, 4.7 on hover |
 | `bg-accent`, `bg-accent-hover` | `#d93a01`, `#cd2c00` | white text 4.6:1, 5.3:1 |
 | `bg-switch-thumb-on` | `#ffffff` | the checked switch thumb on the accent |
 | `bg-accent-mark`, `text-accent-glyph` | `#f6572c` | 3.0 / 3.3 / 2.8, 2.7 / 2.5 on hover / selected (marks only) |
-| `text-accent-mark` | `#bc2c00` (`--ds-accent-text`) | 5.5 / 6.0 / 5.1, 4.9 / 4.5 on hover / selected |
+| `text-accent-mark`, `text-accent` | `#ab2800` (`--ds-accent-text`) | 6.3 / 6.9 / 5.9, 5.6 / 5.2 on hover / selected; 4.5 or more on its subtle chip |
 | `ring-focus` | `#db3c05` | 4.1 / 4.5 / 3.9 |
-| `text-success`, `-warning`, `-danger`, `-info` | `#006a1f`, `#844f00`, `#b51237`, `#005f99` | 6.2:1 on the page |
+| `text-success`, `-warning`, `-danger`, `-info` | `#00671e`, `#7a4900`, `#aa1134`, `#005990` | 6.5:1 or more on the page; 4.5 or more on its subtle chip on a selected row |
 | `bg-danger` | `#d63045` | white text 4.8:1 |
 | `text-brand-cream` | `#023a2e` | the badger mark in Evergreen |
 
@@ -150,6 +150,8 @@ text uses its darker step `#bc2c00`, so it is readable. Contrast is on the page 
 - Orange text is `text-accent-mark`: it reads `--ds-accent-text` (Tailwind's `--text-color-*`
   namespace), so in light the letters are darker than the marks. An icon or a dot drawn in
   `currentColor` uses `text-accent-glyph`, the mark's own orange.
+- `text-accent` (a link in the fill's tone) reads `--ds-accent-link`: the fill in dark, the orange
+  text tone in light, where the fill is under 4.5:1 on the page.
 - Chart and context-source colors have their own light steps, checked with the dataviz validator
   against `#f5f5f3` (see Data visualization).
 - Shadows and the scrim are neutral black at lower strength (`--ds-shadow-overlay`,
