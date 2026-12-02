@@ -186,6 +186,8 @@ export async function getDailyAggregates(
       spend_history: sumSrc(eventMetrics.tokensByCategory, "history"),
       spend_memory: sumSrc(eventMetrics.tokensByCategory, "memory"),
       spend_user_input: sumSrc(eventMetrics.tokensByCategory, "user_input"),
+      // Absent on rows categorized before v5: coalesced to 0.
+      spend_unattributed: sumSrc(eventMetrics.tokensByCategory, "unattributed"),
       history_cached: sumSrc(eventMetrics.splits, "history_cached"),
       history_uncached: sumSrc(eventMetrics.splits, "history_uncached"),
       tools_used: sumSrc(eventMetrics.splits, "tools_used"),
@@ -214,6 +216,7 @@ export async function getDailyAggregates(
       history: r.spend_history,
       memory: r.spend_memory,
       user_input: r.spend_user_input,
+      unattributed: r.spend_unattributed,
     },
     splits: {
       history_cached: r.history_cached,

@@ -98,6 +98,7 @@ const zero = (): SourceValues => ({
   history: 0,
   memory: 0,
   user_input: 0,
+  unattributed: 0,
 });
 
 const catZero = (): CategoryValues =>
@@ -124,6 +125,8 @@ function toCategoryValues(tokens: SourceValues, splits: CategorySplits): Categor
     history_uncached: tokens.history - historyCached,
     memory: tokens.memory,
     user_input: tokens.user_input,
+    // Absent on rows categorized before v5.
+    unattributed: tokens.unattributed ?? 0,
   };
 }
 
@@ -317,6 +320,7 @@ const emptySeries = (): Record<ContextSource, number[]> => ({
   history: [],
   memory: [],
   user_input: [],
+  unattributed: [],
 });
 
 const emptyCatSeries = (): Record<ChartCategory, number[]> =>

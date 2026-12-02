@@ -8,7 +8,9 @@ import type { ContextSource } from "@/lib/ingest/context";
  * payload's sizes are known (`PayloadShape`, measured in SQL, never text):
  * the base system prompt out of `skills`, and tool results out of `history`.
  * Without the sizes those two stay inside their bucket, and `gaps` says so.
- * The context-window size is not known, so no part is "free space".
+ * The context-window size is not known, so no part is "free space". Input
+ * the payload shows no text for (`unattributed`, categorizer v5) is its own
+ * part; rows stored before v5 scaled their visible parts up instead.
  */
 
 export const LENS_PARTS = [
@@ -20,6 +22,7 @@ export const LENS_PARTS = [
   "history",
   "tool_results",
   "user_input",
+  "unattributed",
 ] as const;
 export type LensPart = (typeof LENS_PARTS)[number];
 export type CompositionGap = "system_in_skills" | "tool_results_in_history";
@@ -67,7 +70,14 @@ export interface LensMarkers {
   unusedTools: Record<string, string[]>;
 }
 
-const SOURCE_ORDER: ContextSource[] = ["skills", "tools", "history", "memory", "user_input"];
+const SOURCE_ORDER: ContextSource[] = [
+  "skills",
+  "tools",
+  "history",
+  "memory",
+  "user_input",
+  "unattributed",
+];
 const BLOAT_GROWTH = 2;
 const BLOAT_SHARE = 0.5;
 
@@ -123,6 +133,7 @@ export function composition(call: CallMetrics): Composition {
       history,
       tool_results: toolResults,
       user_input: bucket.user_input,
+      unattributed: bucket.unattributed,
     },
     loadedTools,
     gaps,

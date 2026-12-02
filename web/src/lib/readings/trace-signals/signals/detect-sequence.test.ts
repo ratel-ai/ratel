@@ -179,3 +179,46 @@ test("a run with under two busy tools skips pass two and leaves the pair kinds u
   assert.ok(ran.measured.has("sequence_chain"));
   assert.ok(ran.measured.has("sibling_confusion"));
 });
+
+/* - Framework tools ------------------------------------------------------ */
+
+test("framework bookkeeping tools never open repeat_invoke; another tool with the same pattern still does", () => {
+  const floors = withFloors("repeat_invoke", { minLow: wilsonLow(3, 10) });
+  const fiveOf = (tool: string) => () =>
+    fresh().invoke(tool).invoke(tool).invoke(tool).invoke(tool).invoke(tool);
+  for (const tool of ["TaskCreate", "Bash", "todo", "fw:load-skill", "Bash:grep"]) {
+    const turns = signalTurns(times(10, fiveOf(tool)));
+    const found = detect(turns, 20, floors).signals.filter((s) => s.kind === "repeat_invoke");
+    assert.equal(found.length, 0, tool);
+  }
+  const plain = signalTurns(times(10, fiveOf("create_ticket")));
+  assert.equal(
+    detect(plain, 20, floors).signals.filter((s) => s.kind === "repeat_invoke").length,
+    1,
+  );
+});
+
+test("framework bookkeeping tools never open sequence_chain; another pair with the same pattern still does", () => {
+  const tasks = () => fresh().search(["TaskCreate"]).invoke("TaskCreate").invoke("TaskUpdate");
+  const turns = signalTurns([...times(20, tasks), ...times(40, other)]);
+  assert.equal(detect(turns).signals.filter((s) => s.kind === "sequence_chain").length, 0);
+  const plain = signalTurns([...times(20, chainNoSearch), ...times(40, other)]);
+  assert.equal(detect(plain).signals.filter((s) => s.kind === "sequence_chain").length, 1);
+});
+
+test("sequence_chain stores the stronger side, whose share is at or above the always floor", () => {
+  // Every rare_a turn goes on to run busy_b, but busy_b mostly runs alone.
+  const strongA = () => fresh().search(["rare_a", "busy_b"]).invoke("rare_a").invoke("busy_b");
+  const bOnly = () => fresh().search(["busy_b"]).invoke("busy_b");
+  const turns = signalTurns([...times(12, strongA), ...times(20, bOnly), ...times(400, other)]);
+  const [signal] = detect(turns, 10).signals.filter((s) => s.kind === "sequence_chain");
+  assert.equal(signal?.subjectKey, "rare_a>busy_b");
+  assert.equal(signal?.metrics.strongSide, "after_a");
+  assert.ok(Number(signal?.metrics.conditional) >= 0.75);
+  assert.ok(Number(signal?.metrics.shareOfB) < 0.75);
+
+  const [weakA] = detect(signalTurns([...times(20, chain), ...times(40, other)])).signals.filter(
+    (s) => s.kind === "sequence_chain",
+  );
+  assert.equal(weakA?.metrics.strongSide, "after_a", "a tie states the first tool's side");
+});

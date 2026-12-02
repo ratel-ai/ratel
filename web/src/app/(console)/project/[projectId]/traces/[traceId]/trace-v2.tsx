@@ -13,6 +13,7 @@ import { traceCommitOf } from "@/lib/views/repositories";
 import { scoresOfTrace } from "@/lib/views/scorers/store";
 import { loadTraceSession } from "@/lib/views/session-chat/trace-session";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
+import { traceProfileFor } from "@/lib/views/traces/trace-profile";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 
 /**
@@ -40,7 +41,10 @@ export async function TracePageV2({
   const requestedTab = firstParam(tab);
   const tracesPath = `/project/${encodeURIComponent(project.id)}/traces`;
   const id = traceId.toLowerCase();
+  // RTL-410: what the project is, for the reader's organization; null when unreadable.
+  const profile = await traceProfileFor(project.id);
   const props = await loadTraceViewProps(project.id, id, {
+    profile,
     listHref: `${tracesPath}${searchFromParams({ ...listParams, peek: undefined, compare: undefined, project: undefined })}`,
     compareHref: `${tracesPath}${searchFromParams({ ...listParams, peek: undefined, project: undefined, compare: id })}`,
     tab: requestedTab,

@@ -52,6 +52,10 @@ import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
+import {
+  projectProfileReadOperations,
+  projectProfileWriteOperations,
+} from "@/lib/mcp/operations/project-profile";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
 import {
@@ -154,6 +158,7 @@ export function assembleOperations(
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
+    ...projectProfileReadOperations(),
     ...writeOperations(),
     ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
@@ -166,6 +171,7 @@ export function assembleOperations(
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
+    ...projectProfileWriteOperations(),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);

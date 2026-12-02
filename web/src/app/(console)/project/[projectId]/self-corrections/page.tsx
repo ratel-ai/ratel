@@ -10,6 +10,7 @@ import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { parseWindowDays, windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { FixesModel } from "@/lib/views/fixes/types";
@@ -55,6 +56,8 @@ export default async function SelfCorrectionsPage({
   }
 
   const { project, organization } = await requireProjectScope(projectId);
+  // What the project is (RTL-410): readings that need words say "Not measured" without them.
+  const profile = await projectProfileFor(project.id, organization.id);
   const search = await searchParams;
   const limits = getAgentHealthLimits(organization);
   const windowDays = parseWindowDays(search.days, limits.agentHealthWindowDays);
@@ -66,7 +69,7 @@ export default async function SelfCorrectionsPage({
       operation: "self_corrections_page",
       distinctId,
       fallback: unavailableSelfCorrectionsPage(project.id, windowDays, filters),
-      load: () => loadSelfCorrectionsPage({ projectId: project.id, windowDays, filters }),
+      load: () => loadSelfCorrectionsPage({ projectId: project.id, windowDays, filters, profile }),
     }),
     loadOrFallback<Pick<FixesModel, "open" | "applied"> | null>({
       operation: "self_corrections_fixes",

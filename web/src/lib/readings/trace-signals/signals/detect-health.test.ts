@@ -39,6 +39,17 @@ test("error_loop fires on a tool failing twice in several turns", () => {
   );
 });
 
+test("failures only in imported history open no error_loop; the same failures live do", () => {
+  const loop = () =>
+    fresh().search(["link"]).invoke("link").error("link").invoke("link").error("link");
+  const ok = () => fresh().search(["link"]).invoke("link");
+  const live = signalTurns([...times(3, loop), ...times(10, ok)]);
+  assert.equal(kinds(detectHealth(statsOf(live), contextFor(live)), "error_loop").length, 1);
+  const history = signalTurns(times(3, loop)).map((t) => ({ ...t, imported: true as const }));
+  const mixed = [...history, ...signalTurns(times(10, ok))];
+  assert.equal(kinds(detectHealth(statsOf(mixed), contextFor(mixed)), "error_loop").length, 0);
+});
+
 test("latency_outlier compares a tool's p95 with the project median and the absolute floor", () => {
   const slow = (i: number) =>
     fresh()
@@ -110,6 +121,68 @@ test("latency_outlier leaves out tools built to wait", () => {
     0,
     "calls pile up at a cap",
   );
+});
+
+test("latency_outlier leaves out waits for a person in any language, and approval tools", () => {
+  const fast = () => fresh().search(["quick"]).invoke("quick").end("quick", { tookMs: 200 });
+  for (const tool of [
+    "attendi_utente",
+    "AskUserQuestion",
+    "ask_user",
+    "request_approval",
+    "confirm_with_human",
+    "esperaRespuesta",
+  ]) {
+    // 20-minute calls with some spread: a person deciding, not a slow tool.
+    const waits = (i: number) =>
+      fresh()
+        .invoke(tool)
+        .end(tool, { tookMs: 1_200_000 + (i % 7) * 60_000 });
+    const turns = signalTurns([...times(30, waits), ...times(100, fast)]);
+    assert.equal(
+      kinds(detectHealth(statsOf(turns), contextFor(turns)), "latency_outlier").length,
+      0,
+      tool,
+    );
+  }
+});
+
+test("latency_outlier leaves out sub-agent calls", () => {
+  const fast = () => fresh().search(["quick"]).invoke("quick").end("quick", { tookMs: 200 });
+  for (const tool of ["Agent", "Task", "invoke_subagent"]) {
+    const delegated = (i: number) =>
+      fresh()
+        .invoke(tool)
+        .end(tool, { tookMs: 180_000 + (i % 5) * 7_000 });
+    const turns = signalTurns([...times(30, delegated), ...times(100, fast)]);
+    assert.equal(
+      kinds(detectHealth(statsOf(turns), contextFor(turns)), "latency_outlier").length,
+      0,
+      tool,
+    );
+  }
+});
+
+test("latency_outlier leaves out a tool shaped like a wait: a long typical call and a far longer tail", () => {
+  const fast = () => fresh().search(["quick"]).invoke("quick").end("quick", { tookMs: 200 });
+  // Typical call 40 s, tail at 20 minutes: someone answering, whatever the tool is called.
+  const proposes = (i: number) =>
+    fresh()
+      .invoke("propose_plan")
+      .end("propose_plan", { tookMs: i % 4 === 0 ? 1_200_000 + i * 20_000 : 40_000 + i * 10 });
+  const turns = signalTurns([...times(40, proposes), ...times(100, fast)]);
+  assert.equal(kinds(detectHealth(statsOf(turns), contextFor(turns)), "latency_outlier").length, 0);
+});
+
+test("latency_outlier still fires on a normal tool with a p95 of 12 s against a 200 ms project median", () => {
+  const fast = () => fresh().search(["quick"]).invoke("quick").end("quick", { tookMs: 200 });
+  const lookup = (i: number) =>
+    fresh()
+      .invoke("lookup_customer")
+      .end("lookup_customer", { tookMs: i % 5 === 0 ? 12_000 + i * 400 : 800 + i });
+  const turns = signalTurns([...times(40, lookup), ...times(100, fast)]);
+  const [signal] = kinds(detectHealth(statsOf(turns), contextFor(turns)), "latency_outlier");
+  assert.equal(signal?.subjectKey, "lookup_customer");
 });
 
 test("dead_tool needs an old, busy ledger and agreement from the usage counters", () => {

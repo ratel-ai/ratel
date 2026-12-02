@@ -24,6 +24,7 @@ import {
   URL_WRITE_DELAY_MS,
   withQueryUpdates,
 } from "@/lib/synthesis/traces/v2/url-writer";
+import type { AskCopy } from "@/lib/views/project-profile/copy";
 import type { PanelChat, PanelChatTurn } from "@/lib/views/session-chat/actions";
 import {
   type ChatTurn,
@@ -111,6 +112,13 @@ export interface SessionChatViewProps {
   marker?: TrackMarker;
   /** "Open full trace" on a work line; off for a chat with no trace (an eval run). */
   traceLinks?: boolean;
+  /**
+   * What the project's profile says about missing messages (RTL-410,
+   * `askCopy`): said once above the turns, and a turn without words then shows
+   * a quiet placeholder instead of "not captured" on every bubble. Absent (the
+   * unreadable), the bubbles read as before.
+   */
+  askNote?: AskCopy | null;
 }
 
 export function SessionChatView({
@@ -126,6 +134,7 @@ export function SessionChatView({
   syncUrl = true,
   className,
   panelMode = "push",
+  askNote = null,
 }: SessionChatViewProps) {
   const { id, open: openPeek, close: closePeek } = usePeek();
   // Closed once, the default inspector stays closed until a click opens a panel.
@@ -294,6 +303,7 @@ export function SessionChatView({
         <ChatLog
           chat={chat}
           t={shownT}
+          askNote={askNote}
           settingsHref={settingsHref}
           showActions={showActions}
           onShowActionsChange={setShowActions}
@@ -374,17 +384,31 @@ export function SessionChatView({
 export function SessionChatTranscript({
   chat,
   turnHref,
+  askNote = null,
+  asRuns = false,
 }: {
   chat: PanelChat;
   turnHref: (turn: PanelChatTurn) => string | null;
+  /**
+   * What the project's profile says about missing messages (RTL-410, `askCopy`), said once
+   * above the turns; a turn without words then shows a quiet placeholder. Absent, as before.
+   */
+  askNote?: AskCopy | null;
+  /** An agent host or a tool server (`readsAsRuns`): each turn is a run, with no person or reply bubbles. */
+  asRuns?: boolean;
 }) {
   if (chat.turns.length === 0)
     return <p className="text-sm text-fg-muted">This session has no finished turn yet.</p>;
+  const quiet = askNote !== null;
   return (
     <ol aria-label="Session chat" className="flex flex-col gap-3" data-session-transcript>
       {chat.textOff ? (
         <Callout tone="info">
           Message text is off for this project, so the turns show without the words.
+        </Callout>
+      ) : askNote ? (
+        <Callout tone="info" title={askNote.title}>
+          {askNote.detail}
         </Callout>
       ) : null}
       <DaySeparator at={chat.turns[0]!.startedAt} />
@@ -396,9 +420,17 @@ export function SessionChatTranscript({
             className="flex flex-col gap-2"
             data-transcript-turn={turn.turnIndex}
           >
-            <Bubble side="person" text={turn.ask} textOff={chat.textOff} at={turn.startedAt} />
+            {asRuns ? null : (
+              <Bubble
+                side="person"
+                text={turn.ask}
+                textOff={chat.textOff || (quiet && !turn.ask)}
+                at={turn.startedAt}
+              />
+            )}
             <div className="flex flex-wrap items-center gap-2 text-ui text-fg-muted">
               <Wrench aria-hidden className="size-3.5" />
+              {asRuns ? <span className="text-fg tabular-nums">Run {turn.turnIndex}</span> : null}
               <span className="tabular-nums">{turn.work.label}</span>
               {href ? (
                 <Link
@@ -410,7 +442,7 @@ export function SessionChatTranscript({
                 </Link>
               ) : null}
             </div>
-            {turn.reply !== null || chat.textOff ? (
+            {!asRuns && (turn.reply !== null || chat.textOff) ? (
               <Bubble side="agent" text={turn.reply} textOff={chat.textOff} at={turn.endedAt} />
             ) : null}
           </li>
@@ -427,6 +459,7 @@ export function SessionChatTranscript({
 const ChatLog = memo(function ChatLog({
   chat,
   t,
+  askNote,
   settingsHref,
   showActions,
   onShowActionsChange,
@@ -435,6 +468,7 @@ const ChatLog = memo(function ChatLog({
 }: {
   chat: SessionChat;
   t: number;
+  askNote: AskCopy | null;
   settingsHref: string;
   showActions: boolean;
   onShowActionsChange: (show: boolean) => void;
@@ -483,6 +517,10 @@ const ChatLog = memo(function ChatLog({
             </a>
             .
           </Callout>
+        ) : askNote ? (
+          <Callout tone="info" title={askNote.title}>
+            {askNote.detail}
+          </Callout>
         ) : null}
         {chat.turns.length > 0 ? <DaySeparator at={chat.turns[0]!.startedAt} /> : null}
         {phases.map((phase) =>
@@ -492,6 +530,7 @@ const ChatLog = memo(function ChatLog({
               chat={chat}
               phase={phase}
               textOff={chat.textOff}
+              quietEmpty={askNote !== null}
               showActions={showActions}
               peek={peek}
               onOpen={onOpen}
@@ -510,6 +549,8 @@ interface TurnBlockProps {
   chat: SessionChat;
   phase: Exclude<TurnPhase, { phase: "future" }>;
   textOff: boolean;
+  /** The session already said why messages are missing: a turn without words says nothing more. */
+  quietEmpty: boolean;
   showActions: boolean;
   peek: ChatPeek | null;
   onOpen: (peek: ChatPeek) => void;
@@ -529,6 +570,7 @@ const TurnBlock = memo(
   (a, b) =>
     a.chat === b.chat &&
     a.textOff === b.textOff &&
+    a.quietEmpty === b.quietEmpty &&
     a.showActions === b.showActions &&
     a.onOpen === b.onOpen &&
     turnSelection(a.peek, a.phase.turn.turnIndex) ===
@@ -537,7 +579,15 @@ const TurnBlock = memo(
       (a.phase.phase === "done" && b.phase.phase === "done" && a.phase.turn === b.phase.turn)),
 );
 
-function TurnBlockView({ chat, phase, textOff, showActions, peek, onOpen }: TurnBlockProps) {
+function TurnBlockView({
+  chat,
+  phase,
+  textOff,
+  quietEmpty,
+  showActions,
+  peek,
+  onOpen,
+}: TurnBlockProps) {
   const { turn } = phase;
   const selected = (kind: "ask" | "reply" | "work") =>
     peek?.kind === kind && peek.turnIndex === turn.turnIndex;
@@ -546,7 +596,7 @@ function TurnBlockView({ chat, phase, textOff, showActions, peek, onOpen }: Turn
       <Bubble
         side="person"
         text={turn.ask}
-        textOff={textOff}
+        textOff={textOff || (quietEmpty && !turn.ask)}
         at={turn.startedAt}
         selected={selected("ask")}
         onClick={() => onOpen({ kind: "ask", turnIndex: turn.turnIndex })}
@@ -583,7 +633,7 @@ function TurnBlockView({ chat, phase, textOff, showActions, peek, onOpen }: Turn
             <Bubble
               side="agent"
               text={turn.reply}
-              textOff={textOff}
+              textOff={textOff || (quietEmpty && !turn.reply)}
               at={turn.endedAt}
               selected={selected("reply")}
               onClick={() => onOpen({ kind: "reply", turnIndex: turn.turnIndex })}

@@ -10,8 +10,10 @@ import {
   CircleX,
   Clock,
   Coins,
+  DoorOpen,
   EyeOff,
   Ghost,
+  GitBranch,
   Hourglass,
   Inbox,
   Layers,
@@ -81,6 +83,12 @@ export const SIGNAL_KIND_ICONS: { readonly [K in SignalKind]: LucideIcon } = {
   workflow_fixed_chain: Workflow,
   // The self-correction noun's own mark (NOUN_ICONS), as on its page.
   self_correcting: RotateCcw,
+  release_failing: GitBranch,
+  caller_misuse: Users,
+  tool_mostly_failing: CircleX,
+  gave_up_after_failure: DoorOpen,
+  stalled_calls: Hourglass,
+  telemetry_gap: EyeOff,
 };
 
 /**
