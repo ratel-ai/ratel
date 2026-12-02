@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   createContext,
   type Dispatch,
@@ -98,6 +99,7 @@ export function AgentAsksProvider({
   projectId: string;
   children: ReactNode;
 }) {
+  const router = useRouter();
   const pageContext = useAgentPageContext();
   const [state, dispatch] = useReducer(widgetReducer, CLOSED);
   const [session, setSession] = useState<SessionThread | null>(null);
@@ -213,9 +215,11 @@ export function AgentAsksProvider({
           ? await approveAgentActionAction(input)
           : await denyAgentActionAction(input);
       await readSession();
+      // An approved change may be on this page: show it.
+      if (decided.ok && decision === "approve") router.refresh();
       return decided.ok ? null : decided.error;
     },
-    [projectId, sessionId, readSession],
+    [projectId, sessionId, readSession, router],
   );
 
   const act = useCallback(
