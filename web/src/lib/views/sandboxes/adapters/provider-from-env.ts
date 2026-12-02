@@ -7,7 +7,7 @@ import { createBoatProvider } from "./boat-provider";
 import { createLocalDockerProvider } from "./local-docker-provider";
 import { createRatelProvider } from "./ratel-provider";
 
-type SandboxConfig = Pick<Config, "sandboxes" | "app" | "ratelCloud">;
+export type SandboxConfig = Pick<Config, "sandboxes" | "app" | "ratelCloud">;
 
 /** The provider that the configuration picks. `refused`: a provider that must not run here. */
 export type ProviderKind =
