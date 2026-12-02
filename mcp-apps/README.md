@@ -69,6 +69,7 @@ One prompt per view, in a new chat with the server on:
 | overview | "Show the Overview of my Ratel project.", "Show only the Health score.", or "List the changes of my Overview layout." |
 | replay | "Replay my latest Ratel session." Press Play, then fullscreen. |
 | eval-run | "Show my latest Ratel eval run." Click a trial: it opens in the panel. |
+| eval-compare | "Compare my latest Ratel eval run with the baseline." |
 
 ## Rules
 
@@ -177,6 +178,11 @@ A view shows what its console page shows. Three rules keep it so:
   tool's own rows.
 
 ## Dedicated views
+
+- `eval-compare`: `evals_compare` as the run against its baseline: the verdict, the cases that got
+  worse, better, new, removed or not compared (each group apart, worse first, with the status and
+  output on both sides), the unchanged cases folded, and each scorer's totals in both runs with the
+  change of its pass rate (`scorers`, which the tool returns for this view).
 
 - `eval-run`: `evals_get_run` as the console's run page (`components/console/evals/RunView.tsx`): a
   row for each case with its input and expected output, then for each variant of the matrix its

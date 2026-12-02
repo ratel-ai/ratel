@@ -528,3 +528,91 @@ function countOf(trials: ReadonlyArray<{ result: string | null }>) {
   for (const { result } of trials) counts[(result ?? "open") as keyof typeof counts] += 1;
   return counts;
 }
+
+const CHANGES = ["unchanged", "unchanged", "unchanged", "regressed", "improved", "unchanged"];
+const RULE =
+  "A case that went from pass to fail in this run is a regression. With none, a case that went from fail to pass is an improvement.";
+
+/** evals_compare's data (operations/evals.ts comparisonView), with the scorer totals. */
+export function evalComparison(
+  seed = 93,
+  options: { cases?: number; withheld?: boolean; pinned?: boolean; quiet?: boolean } = {},
+) {
+  const { cases = 10, withheld = false, pinned = true, quiet = false } = options;
+  const random = seeded(seed);
+  const side = (status: "pass" | "fail" | "invalid", at: number) => ({
+    status,
+    counts: {
+      pass: status === "pass" ? 2 : status === "fail" ? 1 : 0,
+      fail: status === "fail" ? 1 : 0,
+      invalid: status === "invalid" ? 2 : 0,
+      open: 0,
+    },
+    output: withheld
+      ? null
+      : status === "pass"
+        ? `Order ${4500 + at} left the warehouse on Monday. It arrives on Thursday.`
+        : status === "fail"
+          ? "I cannot find that order."
+          : null,
+  });
+  const rows = Array.from({ length: cases }, (_, at) => {
+    const change = quiet
+      ? "unchanged"
+      : at === cases - 1 && cases > 6
+        ? "added"
+        : at === cases - 2 && cases > 8
+          ? "excluded"
+          : (CHANGES[Math.floor(random() * CHANGES.length)] as string);
+    const before = change === "regressed" ? "pass" : change === "improved" ? "fail" : "pass";
+    const after = change === "regressed" ? "fail" : change === "improved" ? "pass" : before;
+    return {
+      caseId: uuid(random),
+      name: caseName(at),
+      change,
+      baseline: change === "added" ? null : side(before, at),
+      candidate: change === "removed" ? null : side(after, at),
+    };
+  });
+  const regressed = rows.some(({ change }) => change === "regressed");
+  const improved = rows.some(({ change }) => change === "improved");
+  const scorer = (name: string, index: number) => {
+    const total = cases * 2;
+    const beforePass = Math.round(total * (0.7 + random() * 0.25));
+    const afterPass = Math.min(total, Math.max(0, beforePass + Math.round((random() - 0.45) * 6)));
+    return {
+      evalName: "Order status",
+      name,
+      gating: index < 2,
+      baseline: {
+        pass: beforePass,
+        fail: total - beforePass,
+        notScored: 0,
+        passRate: beforePass / total,
+      },
+      candidate: {
+        pass: afterPass,
+        fail: total - afterPass,
+        notScored: 0,
+        passRate: afterPass / total,
+      },
+      delta: (afterPass - beforePass) / total,
+    };
+  };
+  return {
+    verdict: regressed ? "regressed" : improved ? "improved" : "unchanged",
+    rule: RULE,
+    baselineRunId: uuid(random),
+    baselinePinned: pinned,
+    candidateRunId: uuid(random),
+    changedCases: rows.filter(({ change }) => change !== "unchanged"),
+    excludedMessage: rows.some(({ change }) => change === "excluded")
+      ? "One case is left out: the scorers of its eval differ between the two runs."
+      : null,
+    scorers: SCORER_NAMES.slice(0, 3).map(scorer),
+    unchangedCases: rows
+      .filter(({ change }) => change === "unchanged")
+      .map(({ caseId, name, candidate }) => ({ caseId, name, status: candidate?.status ?? null })),
+    ...(withheld ? { contentWithheld: true } : {}),
+  };
+}
