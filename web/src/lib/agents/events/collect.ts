@@ -2,6 +2,7 @@ import { agentsOrganizationIds } from "@/lib/agents/gate";
 import type { DrainStep } from "@/lib/contracts/registry";
 import { getDb } from "@/lib/platform/db/client";
 import { alertsEventSource } from "./sources/alerts";
+import { githubEventSource } from "./sources/github";
 import { scorerDefinitionsEventSource } from "./sources/scorer-definitions";
 import { scorersEventSource } from "./sources/scorers";
 import { tracesEventSource } from "./sources/traces";
@@ -34,13 +35,17 @@ export const defaultCollectDeps: CollectDeps = {
   now: () => new Date(),
 };
 
-/** The sources of v1: alerts, scorer windows, scorer definitions and traces. */
+/**
+ * The sources: alerts, scorer windows, scorer definitions, traces, and the GitHub events of
+ * linked repositories (only where `githubRepositories` is on).
+ */
 export function defaultEventSources(): EventSource[] {
   return [
     alertsEventSource(getDb),
     scorersEventSource(getDb),
     scorerDefinitionsEventSource(getDb),
     tracesEventSource(getDb),
+    githubEventSource(getDb),
   ];
 }
 

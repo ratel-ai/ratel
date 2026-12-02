@@ -51,7 +51,9 @@ export {
   DEFAULT_EVENT_LIMIT,
   type GithubEventFilter,
   type GithubEventView,
+  type LinkedGithubEvent,
   listGithubEvents,
+  listLinkedGithubEvents,
   MAX_EVENT_LIMIT,
 } from "./events/store";
 export {
