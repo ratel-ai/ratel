@@ -44,11 +44,14 @@ export type PageAction = Omit<PageActionDeclaration, "id"> & {
   run?: (params: Record<string, unknown>) => string | undefined | Promise<string | undefined>;
 };
 
-type Entry = { view: PageView; actions: Record<string, PageAction> };
+/** A page's view and actions, with the path it registered on. */
+type Entry = { path: string; view: PageView; actions: Record<string, PageAction> };
 type Pin = { id: string; anchor: string; text: string };
 
 type Registry = {
-  register(entry: Entry): () => void;
+  register(entry: Omit<Entry, "path">): () => void;
+  /** Whether the page at this path registered its view. */
+  registered(path: string): boolean;
   context(): PageContext | null;
   action(id: string): PageAction | undefined;
   pin(anchor: string, text: string): void;
@@ -59,8 +62,10 @@ const ANCHOR_ATTR = "data-agent-anchor";
 const MAX_ANCHORS = 60;
 const FOCUS_MS = 2_500;
 const POLL_MS = 700;
-/** Time for a new page to render its view before its context is read. */
+/** Time for a page action's change to render before the page's context is read. */
 const SETTLE_MS = 900;
+/** The longest wait for a new page to show and register its view. */
+const NAVIGATION_MS = 8_000;
 
 export function AgentPageProvider({
   projectId,
@@ -74,11 +79,13 @@ export function AgentPageProvider({
   const next = useRef(0);
   const [pins, setPins] = useState<Pin[]>([]);
   const registry = useMemo<Registry>(() => {
-    const latest = () => [...entries.current.values()].at(-1);
+    // The latest view of the page in the address: a page that is gone may unmount late.
+    const latest = () =>
+      [...entries.current.values()].findLast((entry) => entry.path === window.location.pathname);
     return {
       register(entry) {
         const key = next.current++;
-        entries.current.set(key, entry);
+        entries.current.set(key, { ...entry, path: window.location.pathname });
         return () => {
           entries.current.delete(key);
         };
@@ -101,6 +108,7 @@ export function AgentPageProvider({
           ...(actions.length > 0 ? { actions } : {}),
         };
       },
+      registered: (path) => [...entries.current.values()].some((entry) => entry.path === path),
       action: (id) => latest()?.actions[id],
       pin(anchor, text) {
         setPins((current) => [...current, { id: `${Date.now()}-${current.length}`, anchor, text }]);
@@ -214,7 +222,7 @@ async function runCommand(
           return { ok: false, error: "That page is outside this project." };
         }
         navigate(path);
-        await settle();
+        await pageShown(pathname, registry);
         return { ok: true, note: `Opened ${path}.` };
       }
       case "focus_element": {
@@ -317,6 +325,18 @@ function focusElement(element: HTMLElement): void {
     element.style.outlineOffset = before.offset;
     element.removeAttribute("data-agent-focused");
   }, FOCUS_MS);
+}
+
+/**
+ * Wait until the address shows the new page and the page registered its view; a page with no
+ * view of its own gets a moment to render.
+ */
+async function pageShown(pathname: string, registry: Registry): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < NAVIGATION_MS) {
+    if (window.location.pathname === pathname && registry.registered(pathname)) return;
+    await new Promise((resolve) => window.setTimeout(resolve, 100));
+  }
 }
 
 function settle(): Promise<void> {

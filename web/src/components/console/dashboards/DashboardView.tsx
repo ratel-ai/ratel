@@ -214,7 +214,7 @@ export function DashboardView({
       widgets: placed.map((widget) =>
         isBroken(widget)
           ? { id: widget.id, title: widget.title, query: { kind: "broken" } }
-          : widget,
+          : { ...widget, title: widgetName(widget) },
       ),
       selectedWidgetId: expanded?.id ?? null,
     }),

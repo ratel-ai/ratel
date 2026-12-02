@@ -1,11 +1,16 @@
 /**
- * The floating agent's states (plan decision floating-agent), as plain data: the pill is closed,
- * shows the card stack, the composer, or the expanded working state. Questions sent in the
- * background work while the pill is closed; a finished one brings its private card forward.
- * Cmd+E (Ctrl+E outside macOS) opens the stack when cards wait, then the composer, then closes.
+ * The floating agent's states (plan decisions floating-agent and floating-agent-interactive), as
+ * plain data: the pill is closed, shows the card stack, the composer, the expanded working state,
+ * or the small chat. Questions sent in the background (Enter) work while the pill is closed; a
+ * finished one brings its private card forward. Cmd+Enter works with the member here: one
+ * interactive session, whose small chat opens from the pill; Escape closes it and the work goes
+ * on. Cmd+E (Ctrl+E outside macOS) opens the stack when cards wait, then the composer, then closes.
  */
 
-export type WidgetView = "closed" | "cards" | "composer" | "expanded";
+export type WidgetView = "closed" | "cards" | "composer" | "expanded" | "chat";
+
+/** The interactive thread of this page: its first question, and whether its run works. */
+export type Session = { threadId: string; question: string; working: boolean };
 
 /** A question sent in the background: its private thread and the run's latest step. */
 export type Ask = { threadId: string; question: string; status: string | null };
@@ -15,13 +20,16 @@ export type WidgetState = {
   asks: Ask[];
   /** The card that a finished ask brought forward, until the member moves on. */
   arrived: string | null;
+  session: Session | null;
 };
 
 export type WidgetEvent =
   | { type: "toggle"; cards: number }
   | { type: "click"; cards: number }
   | { type: "escape" }
-  | { type: "sent"; how: "background" | "open"; threadId: string; question: string }
+  | { type: "sent"; how: "background" | "interactive"; threadId: string; question: string }
+  /** The interactive thread's run started or ended. */
+  | { type: "session"; threadId: string; working: boolean }
   | { type: "status"; threadId: string; status: string }
   /** `inPlace`: the Overview's panel shows the stack, so the floating view stays as it is. */
   | { type: "finished"; threadId: string; cardId: string | null; inPlace?: boolean }
@@ -30,7 +38,7 @@ export type WidgetEvent =
 /** What the pill shows when the widget is closed or expanded. */
 export type PillPhase = "idle" | "cards" | "working";
 
-export const CLOSED: WidgetState = { view: "closed", asks: [], arrived: null };
+export const CLOSED: WidgetState = { view: "closed", asks: [], arrived: null, session: null };
 
 const THINKING = "Thinking…";
 const STATUS_LENGTH = 60;
@@ -40,20 +48,34 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
     case "toggle":
       return { ...state, view: toggled(state.view, event.cards) };
     case "click":
+      if (state.view === "closed" && state.session) return { ...state, view: "chat" };
       if (state.view === "closed" && state.asks.length > 0) return { ...state, view: "expanded" };
-      if (state.view === "expanded") return { ...state, view: "closed" };
+      if (state.view === "expanded" || state.view === "chat") return { ...state, view: "closed" };
       return { ...state, view: toggled(state.view, event.cards) };
     case "escape":
       return { ...state, view: "closed", arrived: null };
     case "sent":
+      if (event.how === "interactive") {
+        // A follow-up from the small chat stays in it; a new session starts from the composer.
+        const same = state.session?.threadId === event.threadId;
+        return {
+          ...state,
+          view: same && state.view === "chat" ? "chat" : "closed",
+          session:
+            same && state.session
+              ? { ...state.session, working: true }
+              : { threadId: event.threadId, question: event.question, working: true },
+        };
+      }
       return {
         ...state,
         view: "closed",
-        asks:
-          event.how === "background"
-            ? [...state.asks, { threadId: event.threadId, question: event.question, status: null }]
-            : state.asks,
+        asks: [...state.asks, { threadId: event.threadId, question: event.question, status: null }],
       };
+    case "session":
+      if (!state.session || state.session.threadId !== event.threadId) return state;
+      if (state.session.working === event.working) return state;
+      return { ...state, session: { ...state.session, working: event.working } };
     case "status": {
       const ask = state.asks.find((candidate) => candidate.threadId === event.threadId);
       if (!ask || ask.status === event.status) return state;
@@ -67,7 +89,12 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
     case "finished": {
       const asks = state.asks.filter((ask) => ask.threadId !== event.threadId);
       if (asks.length === state.asks.length) return state;
-      return { asks, view: event.inPlace ? state.view : "cards", arrived: event.cardId };
+      return {
+        ...state,
+        asks,
+        view: event.inPlace ? state.view : "cards",
+        arrived: event.cardId,
+      };
     }
     case "resume": {
       const known = new Set(state.asks.map((ask) => ask.threadId));
@@ -79,7 +106,7 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
 
 /** The pill: working while a question runs, marked while cards wait, idle otherwise. */
 export function pillPhase(state: WidgetState, cards: number): PillPhase {
-  if (state.asks.length > 0) return "working";
+  if (state.asks.length > 0 || state.session?.working) return "working";
   return cards > 0 ? "cards" : "idle";
 }
 
@@ -132,6 +159,7 @@ function toggled(view: WidgetView, cards: number): WidgetView {
   switch (view) {
     case "closed":
     case "expanded":
+    case "chat":
       return cards > 0 ? "cards" : "composer";
     case "cards":
       return "composer";

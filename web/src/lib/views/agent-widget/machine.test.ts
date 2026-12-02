@@ -48,15 +48,73 @@ test("Enter sends in the background: the composer closes and the question works"
   assert.equal(pillPhase(sent, 0), "working");
 });
 
-test("Cmd+Enter sends and leaves for the thread: the composer closes, nothing works here", () => {
+test("Cmd+Enter works here: the composer closes, the session works, nothing else opens", () => {
   const sent = widgetReducer(at("composer"), {
     type: "sent",
-    how: "open",
+    how: "interactive",
     threadId: "t1",
-    question: "Which alert is noisy?",
+    question: "What am I looking at?",
   });
   assert.equal(sent.view, "closed");
   assert.deepEqual(sent.asks, []);
+  assert.deepEqual(sent.session, {
+    threadId: "t1",
+    question: "What am I looking at?",
+    working: true,
+  });
+  assert.equal(pillPhase(sent, 0), "working");
+});
+
+test("a click on the pill of a session opens the small chat; Escape closes it, the work goes on", () => {
+  const working = at("closed", {
+    session: { threadId: "t1", question: "q", working: true },
+    asks: [{ threadId: "t2", question: "bg", status: null }],
+  });
+  const chat = widgetReducer(working, { type: "click", cards: 2 });
+  assert.equal(chat.view, "chat");
+  const closed = widgetReducer(chat, { type: "escape" });
+  assert.equal(closed.view, "closed");
+  assert.equal(closed.session?.working, true);
+  assert.equal(widgetReducer(chat, { type: "click", cards: 2 }).view, "closed");
+});
+
+test("a follow-up in the small chat keeps it open and works again in the same thread", () => {
+  const chat = at("chat", { session: { threadId: "t1", question: "q", working: false } });
+  const sent = widgetReducer(chat, {
+    type: "sent",
+    how: "interactive",
+    threadId: "t1",
+    question: "And yesterday?",
+  });
+  assert.equal(sent.view, "chat");
+  assert.deepEqual(sent.session, { threadId: "t1", question: "q", working: true });
+});
+
+test("the session's end leaves the chat to open; a new Cmd+Enter starts a new session", () => {
+  const working = at("closed", { session: { threadId: "t1", question: "q", working: true } });
+  const done = widgetReducer(working, { type: "session", threadId: "t1", working: false });
+  assert.deepEqual(done.session, { threadId: "t1", question: "q", working: false });
+  assert.equal(pillPhase(done, 0), "idle");
+  assert.equal(widgetReducer(done, { type: "click", cards: 0 }).view, "chat");
+  assert.equal(
+    widgetReducer(done, { type: "session", threadId: "other", working: true }),
+    done,
+    "another thread's news changes nothing",
+  );
+  const next = widgetReducer(done, {
+    type: "sent",
+    how: "interactive",
+    threadId: "t2",
+    question: "new",
+  });
+  assert.equal(next.session?.threadId, "t2");
+});
+
+test("Cmd+E with a session still opens the cards, then the composer, as before", () => {
+  const session = { threadId: "t1", question: "q", working: true };
+  const cards = widgetReducer(at("closed", { session }), { type: "toggle", cards: 1 });
+  assert.equal(cards.view, "cards");
+  assert.equal(widgetReducer(cards, { type: "toggle", cards: 1 }).view, "composer");
 });
 
 test("a click on the working pill expands it; a second click closes it", () => {

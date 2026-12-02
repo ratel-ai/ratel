@@ -26,6 +26,7 @@ import {
 } from "@/lib/views/dashboards/filters";
 import { type DashboardRange, EXACT_RANGE } from "@/lib/views/dashboards/links";
 import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
+import { widgetName } from "@/lib/views/dashboards/widget";
 import { STARTING_POINTS } from "@/lib/views/explore/starts";
 import { withoutPanels } from "@/lib/views/explore/state";
 import { MAX_PANELS } from "@/lib/views/explore/types";
@@ -69,7 +70,11 @@ export function ExploreView({
   const { preset, from, to } = range;
   // What the agent reads of this page and may do on it, as the member does.
   useAgentPageView(
-    explorePageView({ range, filters, panels: panels.map(({ widget }) => widget) }),
+    explorePageView({
+      range,
+      filters,
+      panels: panels.map(({ widget }) => ({ ...widget, title: widgetName(widget) })),
+    }),
     {
       set_time_range: timeRangeAction(go),
       set_filter: filterAction((next) => changeBar(next)),

@@ -73,8 +73,8 @@ export function OverviewAgentPanel({
           sending={asks.sending}
           error={asks.error}
           onSend={(text) => asks.ask(text, "background")}
-          onSendAndOpen={(text) => asks.ask(text, "open")}
-          hint={{ send: "in the background", open: "open the thread" }}
+          onSendHere={(text) => asks.ask(text, "interactive")}
+          hint={{ send: "in the background", here: "work with me here" }}
           placeholder="Ask the agent anything…"
         />
         {working ? (
