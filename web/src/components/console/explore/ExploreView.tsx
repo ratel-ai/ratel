@@ -9,15 +9,24 @@ import { EmptyState, Skeleton } from "@ratel/design-system/states";
 import { ChevronDown, Compass, Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useAgentPageView } from "@/components/console/agent/PageContext";
+import { filterAction, timeRangeAction } from "@/components/console/agent/page-actions";
 import { previewKey } from "@/components/console/dashboards/use-widget-preview";
+import { PropertyFilterFields } from "@/components/console/properties/PropertyFilterFields";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
-import type { QueryResult } from "@/lib/synthesis/metrics/query";
+import { explorePageView } from "@/lib/agents/page/context";
 import { type TraceFilterBarFacets, withRangePreset } from "@/lib/synthesis/traces/v2/filters";
 import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
-import { barChange, barSearch, DASHBOARD_FILTER_FIELDS } from "@/lib/views/dashboards/filters";
+import {
+  barChange,
+  barSearch,
+  DASHBOARD_FILTER_FIELDS,
+  withBarFilter,
+} from "@/lib/views/dashboards/filters";
 import { type DashboardRange, EXACT_RANGE } from "@/lib/views/dashboards/links";
-import type { DashboardFilters, ScorerOption, WidgetInput } from "@/lib/views/dashboards/types";
+import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
+import { widgetName } from "@/lib/views/dashboards/widget";
 import { STARTING_POINTS } from "@/lib/views/explore/starts";
 import { withoutPanels } from "@/lib/views/explore/state";
 import { MAX_PANELS } from "@/lib/views/explore/types";
@@ -32,19 +41,17 @@ export function ExploreView({
   problem,
   filters,
   facets,
-  scorers,
   dashboards,
   range,
   timeWindow,
 }: {
   projectId: string;
   /** The panels of the address with their numbers: null for one that failed, absent for one not read. */
-  served: readonly { widget: WidgetInput; result: QueryResult | null | undefined }[];
+  served: readonly { widget: WidgetInput; result: WidgetResult | null | undefined }[];
   /** Why the address cannot be shown, or null. */
   problem: string | null;
   filters: DashboardFilters;
   facets: TraceFilterBarFacets;
-  scorers: readonly ScorerOption[] | null;
   dashboards: readonly DashboardOption[];
   /** What the panels read. */
   range: DashboardRange;
@@ -61,6 +68,43 @@ export function ExploreView({
   const [saving, setSaving] = useState(false);
   const [filtersRefused, setFiltersRefused] = useState<string | null>(null);
   const { preset, from, to } = range;
+  // What the agent reads of this page and may do on it, as the member does.
+  useAgentPageView(
+    explorePageView({
+      range,
+      filters,
+      panels: panels.map(({ widget }) => ({ ...widget, title: widgetName(widget) })),
+    }),
+    {
+      set_time_range: timeRangeAction(go),
+      set_filter: filterAction((next) => changeBar(next)),
+      add_panel: {
+        title: "Add a panel",
+        description: "Add a panel from a starting point, as the Add panel menu does.",
+        params: { start: `One of: ${STARTING_POINTS.map(({ label }) => label).join(", ")}.` },
+        run: (params) => {
+          const start = STARTING_POINTS.find(({ label }) => label === params.start);
+          if (!start) throw new Error("Pick a starting point of the Add panel menu.");
+          if (panels.length >= MAX_PANELS)
+            throw new Error(`Explore shows ${MAX_PANELS} panels at most.`);
+          setPanels((current) => [...current, newPanel(start.panel)]);
+          return `Added the panel ${start.label}.`;
+        },
+      },
+    },
+  );
+
+  /** A change of the page filter: in the address, unless a panel cannot take it. */
+  function changeBar(next: string | ((bar: string) => string)) {
+    // Every panel can be saved with the filters, so each must take them.
+    const change = barChange(next, {
+      search,
+      saved: {},
+      queries: panels.map(({ widget }) => widget.query),
+    });
+    setFiltersRefused(change.refused);
+    if (!change.refused) go(change.go);
+  }
   const servedResults = useMemo(
     () =>
       new Map(
@@ -81,6 +125,7 @@ export function ExploreView({
         actions={
           <>
             <TimeWindowMenu
+              anchor="time-range"
               timeWindow={timeWindow}
               onToday={() =>
                 go((current) =>
@@ -122,6 +167,7 @@ export function ExploreView({
       />
       <PageBody wide>
         <TraceFilterBar
+          anchor="filters"
           tab="rollup"
           entities
           searchable={false}
@@ -129,16 +175,14 @@ export function ExploreView({
           pending={pending}
           facets={facets}
           search={barSearch(search, {})}
-          onSearchChange={(next) => {
-            // Every panel can be saved with the filters, so each must take them.
-            const change = barChange(next, {
-              search,
-              saved: {},
-              queries: panels.map(({ widget }) => widget.query),
-            });
-            setFiltersRefused(change.refused);
-            if (!change.refused) go(change.go);
-          }}
+          onSearchChange={changeBar}
+          more={
+            <PropertyFilterFields
+              filter={filters}
+              chips={false}
+              onChange={(edit) => changeBar((bar) => withBarFilter(bar, edit))}
+            />
+          }
         />
         {filtersRefused ? (
           <p role="alert" className="text-xs text-danger">
@@ -175,15 +219,15 @@ export function ExploreView({
               pending && "opacity-60",
             )}
           >
-            {panels.map(({ id, widget }) => (
+            {panels.map(({ id, widget }, index) => (
               <ExplorePanel
                 key={id}
+                anchor={`panel:${index + 1}`}
                 id={id}
                 projectId={projectId}
                 widget={widget}
                 refused={explore.refused?.panelId === id ? explore.refused : null}
                 served={servedResults}
-                scorers={scorers}
                 facets={facets}
                 range={range}
                 filters={filters}

@@ -77,6 +77,8 @@ export interface TraceViewProps {
   session?: TraceSession | null;
   /** The scorers' results of this trace, under its numbers. */
   scores?: ReactNode;
+  /** The commit that produced this trace, under its numbers (`githubRepositories`). */
+  commit?: ReactNode;
   /**
    * Read the run's raw spans from the app's raw route (views redesign). Off in
    * an MCP view, which cannot reach the app's routes: the span pane keeps the
@@ -260,6 +262,7 @@ export function TraceView(props: TraceViewProps) {
         ]}
       />
 
+      {props.commit}
       {props.scores}
 
       <Tabs

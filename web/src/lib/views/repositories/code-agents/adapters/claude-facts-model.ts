@@ -1,0 +1,67 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import { type Config, getConfig } from "@/config";
+import { anthropicUsage, trackModelCall } from "@/lib/platform/model-call";
+import { anthropicContent } from "@/lib/platform/model-call-content";
+import { anthropicClient } from "@/lib/readings/anthropic/client";
+import { wellFormedJson } from "@/lib/readings/text/well-formed";
+import { FACTS_SCHEMA, parseFacts } from "../domain/facts";
+import type { FactsModel } from "../ports";
+
+export const DETECT_MODEL = "claude-sonnet-5-5";
+export const DETECT_FEATURE = "repositories_detect";
+const MAX_TOKENS = 8_000;
+
+const SYSTEM = `You read the source files of one AI agent in a customer's repository and report its facts as JSON.
+- name: the agent's name as the code gives it, or null.
+- model: the model id the agent calls, exactly as written (for example "gpt-5.1" or "claude-sonnet-5-5"), or null when the code does not say it.
+- prompts: each system prompt or instruction text the agent sends, with a short name (the variable or file it comes from). Copy the text as written.
+- tools: each tool the agent can call. kind "tool" for a function the code defines, with its description and its input schema as JSON text. kind "mcp" for each MCP server the agent connects to: the name is the server's name, and the schema is JSON text with its transport and its URL or command. kind "client" for a tool the model provider runs (web search, code execution).
+Report only what the files show. Never invent a value. Never copy a secret, a key or a token.`;
+
+/**
+ * The facts model on Claude: one call per candidate, recorded as a model call that the customer
+ * pays for (`repositories_detect`). Null when the deployment has no Claude backend.
+ */
+export function claudeFactsModel(
+  config: Pick<Config, "anthropic"> = getConfig(),
+): FactsModel | null {
+  const client = anthropicClient({ maxRetries: 1 }, config);
+  if (!client) return null;
+  return {
+    model: DETECT_MODEL,
+    async extract({ projectId, candidate, files }) {
+      const user = [
+        `Agent folder: ${candidate.folder || "(repository root)"}`,
+        `Language: ${candidate.language}. Framework: ${candidate.framework}. Entry point: ${candidate.entryPoint}.`,
+        ...files.map((file) => `<file path="${file.path}">\n${file.content}\n</file>`),
+      ].join("\n\n");
+      const request: Anthropic.MessageCreateParamsNonStreaming = {
+        model: DETECT_MODEL,
+        max_tokens: MAX_TOKENS,
+        system: SYSTEM,
+        messages: [{ role: "user", content: user }],
+        output_config: { format: { type: "json_schema", schema: FACTS_SCHEMA }, effort: "low" },
+      };
+      const message = await trackModelCall(
+        {
+          provider: "anthropic",
+          model: DETECT_MODEL,
+          feature: DETECT_FEATURE,
+          payer: "customer",
+          projectId,
+          content: anthropicContent(request),
+        },
+        () => client.messages.create(wellFormedJson(request)),
+        anthropicUsage,
+      );
+      if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") {
+        throw new Error(`The detection call stopped: ${message.stop_reason}.`);
+      }
+      const text = message.content
+        .filter((block): block is Anthropic.TextBlock => block.type === "text")
+        .map((block) => block.text)
+        .join("");
+      return parseFacts(JSON.parse(text));
+    },
+  };
+}

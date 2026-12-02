@@ -13,6 +13,7 @@ import {
 import { loadWidgets } from "@/lib/views/dashboards/data";
 import { exportDashboard, importDashboard } from "@/lib/views/dashboards/document";
 import { jsonSchemas } from "@/lib/views/dashboards/json-schemas";
+import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 
 const WIDGET = {
   title: "Speed",
@@ -28,7 +29,7 @@ const DOCUMENT = {
   range: null,
   widgets: [WIDGET],
 };
-const CONTEXT = { scorers: [], features: { customMonitoring: true } };
+const CONTEXT = { scorers: [] };
 
 test("a document is refused by what it is, then by the widget that is wrong", () => {
   const widgets = (change: object) => ({
@@ -47,8 +48,8 @@ test("a document is refused by what it is, then by the widget that is wrong", ()
     [{ ...DOCUMENT, id: "x" }, /unknown fields: id/],
     [{ ...DOCUMENT, widgets: Array(25).fill(WIDGET) }, /24 widgets/],
     [widgets({ chart: "pie" }), /^Widget 2 "Speed": The widget settings are invalid/],
-    [widgets({ chart: "table" }), /^Widget 2 "Speed": A table needs a group-by/],
-    [widgets({ title: "", chart: "table" }), /^Widget 2 "Latency p95": /],
+    [widgets({ chart: "flow" }), /^Widget 2 "Speed": A metric cannot be drawn as a flow/],
+    [widgets({ title: "", chart: "flow" }), /^Widget 2 "Latency p95": /],
     [widgets({ layout: { x: 9, y: 0, w: 6, h: 6 } }), /^Widget 2 "Speed": The layout/],
     [widgets({ id: "x" }), /^Widget 2 "Speed": /],
     [query({ kind: "pie" }), /^Widget 2 "Speed": Unknown query kind "pie"/],
@@ -63,13 +64,26 @@ test("a document is refused by what it is, then by the widget that is wrong", ()
   }
 });
 
+test("a document with the key __proto__ is refused: its filter is never left out", () => {
+  const properties = JSON.parse('{"__proto__":["x"]}') as object;
+  for (const raw of [
+    { ...DOCUMENT, filters: { properties } },
+    { ...DOCUMENT, widgets: [{ ...WIDGET, query: { ...WIDGET.query, filters: { properties } } }] },
+  ]) {
+    const read = importDashboard(raw, CONTEXT);
+    assert.ok(!read.ok);
+    assert.match(read.error, /"__proto__" is a reserved name/);
+  }
+});
+
 test("what an agent leaves out has its default, and overlaps are put apart", () => {
   const { filters: _, range: __, ...short } = DOCUMENT;
   const { dimensions: ___, filters: ____, ...query } = WIDGET.query;
   const read = importDashboard({ ...short, widgets: [{ ...WIDGET, query }, WIDGET] }, CONTEXT);
   assert.ok(read.ok);
   assert.deepEqual([read.dashboard.filters, read.dashboard.range], [{}, null]);
-  assert.deepEqual(read.dashboard.widgets[0].query, WIDGET.query);
+  // A metric of an older document is read as RQL that its form writes.
+  assert.deepEqual(read.dashboard.widgets[0].query, formWidget(formOf(WIDGET.query), "line").query);
   assert.deepEqual(
     read.dashboard.widgets.map(({ layout }) => layout.y),
     [0, 6],
@@ -190,7 +204,6 @@ test("a missing scorer is named once, does not stop the import and reads no numb
     "p",
     read.dashboard.widgets,
     { since: new Date(0), until: new Date(1) },
-    CONTEXT.features,
     async () => {
       reads += 1;
       return null;
@@ -208,13 +221,14 @@ test("a scorer deleted under its widget leaves no id in the document", () => {
       name: "Board",
       filters: {},
       range: null,
-      widgets: [{ ...WIDGET, chart: "line", id: "1", query }],
+      widgets: [{ ...formWidget(formOf(query), "line"), layout: WIDGET.layout, id: "1" }],
     },
     [],
   );
-  assert.deepEqual((document.widgets[0].query as { filters: { scorer?: object } }).filters.scorer, {
-    name: "Deleted scorer",
-  });
+  const exported = document.widgets[0].query as { text: string; form: { filters: object } };
+  assert.deepEqual(exported.form.filters, { scorer: { name: "Deleted scorer" } });
+  assert.match(exported.text, /scorer = 'Deleted scorer'/);
+  assert.doesNotMatch(exported.text, /44444444/);
 });
 
 test("the published JSON Schemas are the zod schemas", () => {
@@ -234,6 +248,9 @@ test("each other kind is exported as it is imported, and drawn as itself only", 
       start: "search",
       steps: 3,
       filters: { environments: ["prod"], and: [{ environments: ["staging"] }, { tools: ["t"] }] },
+      // A group-by goes with the document (RTL-398).
+      groupBy: { property: "plan" },
+      groupLimit: 12,
     }),
     funnelQuery(
       [
@@ -244,7 +261,7 @@ test("each other kind is exported as it is imported, and drawn as itself only", 
         },
         { name: "Clean", condition: { type: "no_error" } },
       ],
-      { order: "any_order" },
+      { order: "any_order", groupBy: "user" },
     ),
     stepFlowQuery("skill", {
       start: "intent",
@@ -253,12 +270,17 @@ test("each other kind is exported as it is imported, and drawn as itself only", 
       steps: 5,
       nodes: 4,
       filters: { environments: ["prod"] },
+      groupBy: "task",
     }),
     clustersQuery("tools", { clusters: ["Deploys"], tasks: ["Release"], minSize: 5 }),
-    geographyQuery("error_rate", "rate", {
-      country: "US",
-      filters: { services: ["support"] },
-    }),
+    {
+      ...geographyQuery("error_rate", "rate", {
+        country: "US",
+        filters: { services: ["support"] },
+      }),
+      groupBy: "session",
+      groupLimit: 3,
+    },
   ];
   const widgets = queries.map((query, index) => ({
     title: "",

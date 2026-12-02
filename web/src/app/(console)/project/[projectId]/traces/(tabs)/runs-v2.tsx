@@ -2,6 +2,7 @@ import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { RunsView } from "@/components/console/traces/RunsView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
+import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import {
   supplementaryReadTimeoutMs,
@@ -42,7 +43,6 @@ import {
 } from "@/lib/synthesis/traces/view";
 import { exactly } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
-import { dashboardsEnabled } from "../../dashboards/context";
 
 const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
   split: "Runs in this window are split between its variants.",
@@ -86,7 +86,7 @@ export async function RunsPageV2({
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);
 
-  const [page, facets, aggregate, experiments, explore] = await Promise.all([
+  const [page, facets, aggregate, experiments] = await Promise.all([
     withStatementTimeout((db) => listTraces(project.id, view.queryOptions, db), {
       operation: "trace_list",
     }),
@@ -143,7 +143,6 @@ export async function RunsPageV2({
           { operation: "trace_experiments", timeoutMs },
         ),
     }),
-    dashboardsEnabled(project.id),
   ]);
 
   // Separate reads under separate timeouts: a slow one costs only its own column.
@@ -191,6 +190,8 @@ export async function RunsPageV2({
         : "outside-window";
     }
   }
+  // Nothing sent yet: the empty state points at the key onboarding made, or asks for one.
+  const hasApiKey = empty === "no-telemetry" && (await hasUsableApiKey(project.id));
   const wider = presetCovering(
     latestRunAt,
     view.range.preset,
@@ -216,15 +217,13 @@ export async function RunsPageV2({
               {instantLabel(exact.since)} to {instantLabel(exact.until)} UTC
             </span>
           ) : null}
-          {explore ? (
-            <ExploreLink
-              href={exploreTracesHref(
-                project.id,
-                search,
-                exact ? exactly(exact.since, exact.until) : view.range,
-              )}
-            />
-          ) : null}
+          <ExploreLink
+            href={exploreTracesHref(
+              project.id,
+              search,
+              exact ? exactly(exact.since, exact.until) : view.range,
+            )}
+          />
         </>
       }
       now={now.toISOString()}
@@ -258,6 +257,7 @@ export async function RunsPageV2({
       }
       paged={Boolean(view.queryOptions.cursor)}
       empty={empty}
+      hasApiKey={hasApiKey}
       latestRunAt={latestRunAt}
       widerPreset={
         wider

@@ -14,17 +14,17 @@ import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 export type SettingsSkeletonVariant = "general" | "api-keys" | "developer" | "danger";
 
 /**
- * The project settings tabs' labels, in order: General, API keys, Developer, Danger zone (the
- * ones every reader gets; Notifications joins them once the layout knows the project's flags).
+ * The project settings tabs' labels, in order: the ones every project has (Repositories joins them
+ * once the layout knows the project's flags).
  */
 export const PROJECT_SETTINGS_TAB_LABELS = projectSettingsTabs("").map((tab) => tab.label);
 
-/** Each variant's tab, as its index in PROJECT_SETTINGS_TAB_LABELS. */
-const VARIANT_TAB: Record<SettingsSkeletonVariant, number> = {
-  general: 0,
-  "api-keys": 1,
-  developer: 2,
-  danger: 3,
+/** Each variant's tab, by its label, so a tab added between them moves nothing. */
+const VARIANT_TAB: Record<SettingsSkeletonVariant, string> = {
+  general: "General",
+  "api-keys": "API keys",
+  developer: "Developer",
+  danger: "Danger zone",
 };
 
 /**
@@ -51,7 +51,7 @@ export function SettingsSkeleton({
     <SettingsFrameSkeleton
       labels={PROJECT_SETTINGS_TAB_LABELS}
       label="Project settings"
-      active={VARIANT_TAB[variant]}
+      active={PROJECT_SETTINGS_TAB_LABELS.indexOf(VARIANT_TAB[variant])}
     >
       {body}
     </SettingsFrameSkeleton>

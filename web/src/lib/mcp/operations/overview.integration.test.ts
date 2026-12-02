@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { focusedConsoleEnabled } from "@/lib/console/focused-console";
 import { metricQuery } from "@/lib/contracts/query";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
-import { agentToolCount, assembleOperations } from "@/lib/mcp/operations";
 import {
   defaultOverviewDeps,
-  focusedConsoleForCaller,
   mcpLayoutReader,
   type OverviewOperationDeps,
   overviewOperations,
@@ -24,7 +21,13 @@ import {
   setupDb,
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { fresh, times } from "@/lib/readings/trace-signals/signals/test-fixtures";
+import { metricSeams } from "@/lib/synthesis/metrics/query";
+import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
+import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
+import { createRqlGate } from "@/lib/synthesis/rql/run";
+import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
 import { createDashboard, deleteDashboard } from "@/lib/views/dashboards/store";
+import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { loadFocusedOverview } from "@/lib/views/home/focused-load";
 import {
   changeOverviewLayout,
@@ -43,7 +46,7 @@ import {
   WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import { webLayoutReader } from "@/lib/views/overview-layout/readers";
-import { overviewLayoutChanges, overviewLayouts } from "@/lib/views/overview-layout/schema";
+import { overviewLayouts } from "@/lib/views/overview-layout/schema";
 
 /** The Overview over MCP, against a database: one person's layout and one set of numbers with the web. */
 
@@ -85,12 +88,15 @@ async function setup(over: Partial<OverviewOperationDeps> = {}) {
         ? { ...PROJECT, organizationId: ORGANIZATION_ID }
         : null) as unknown as OverviewOperationDeps["getProject"],
     getOrganization: async () => ORGANIZATION,
-    focusedConsole: async () => true,
     entitiesLinked: async () => true,
     loadOverview: (input) => loadFocusedOverview({ ...input, db }),
     layoutStore: store,
     offeredWidgets: async () => WIDGET_CATALOG,
-    dashboardsOn: async () => true,
+    needsYou: async () => async () => ({
+      cards: [],
+      settings: { showResolvedByOthers: true },
+      limit: { allowed: true },
+    }),
     dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref, db as never),
     restricted: async () => false,
     clientName: async () => "claude-code",
@@ -115,7 +121,7 @@ async function setup(over: Partial<OverviewOperationDeps> = {}) {
           id === PROJECT_ID ? { organizationId: ORGANIZATION_ID } : null,
       },
     );
-  return { db, call, web: webDeps(db, "user_ana"), store };
+  return { client, db, call, web: webDeps(db, "user_ana"), store };
 }
 
 /** A loaded Overview with no widget's data, without a database. */
@@ -134,6 +140,7 @@ const empty = ({ layout = DEFAULT_LAYOUT }: Parameters<typeof loadFocusedOvervie
   health: null,
   attention: null,
   alerts: null,
+  needs_you: null,
   dashboards: null,
   context: null,
 });
@@ -147,7 +154,6 @@ function webDeps(db: Db, externalId: string) {
     }),
     store: () => createDrizzleOverviewLayoutStore(db),
     offered: async () => WIDGET_CATALOG,
-    dashboardsOn: async () => true,
     dashboardWidget: (projectId: string, ref: DashboardItemRef) =>
       findDashboardWidget(projectId, ref, db as never),
     source: async () => ({ kind: "web" as const }),
@@ -592,62 +598,23 @@ test("a drawing that fails does not make a saved change look refused", async () 
   );
 });
 
-test("the flag off is off with the experimental features on", async () => {
-  const focused = (organization: { id: string }) =>
-    focusedConsoleEnabled(organization, {
-      flags: { focusedConsole: false },
-      experimentalFeatures: true,
-    } as never);
-  assert.equal(await focusedConsoleForCaller(ANA, focused), false);
-  const { call } = await setup({ focusedConsole: focused });
-  for (const widget of [undefined, ...OVERVIEW_WIDGETS])
-    assert.deepEqual(refusal(await call("get_overview", widget ? { widget } : {})), [
-      "forbidden",
-      "focused_console_off",
-    ]);
-});
-
-test("the flag off: neither operation is listed, and a project whose organization has it off refuses", async () => {
-  const ids = (focusedConsole: boolean) =>
-    assembleOperations({ focusedConsole }).map(({ id }) => id);
-  const calls = [
-    ["get_overview", {}],
-    ["change_overview_layout", { change: "reset" }],
-    ["list_overview_changes", {}],
-    ["undo_overview_change", { revision: "0.0" }],
-    ["restore_overview_layout", { changeId: 1, revision: "0.0" }],
-  ] as const;
-  for (const [id] of calls) {
-    assert.ok(!ids(false).includes(id));
-    assert.ok(ids(true).includes(id));
-  }
-  assert.ok(ids(false).includes("get_project_overview"), "it stays");
-  assert.equal(agentToolCount({ focusedConsole: true }), agentToolCount() + calls.length);
-
-  const { call, db } = await setup({ focusedConsole: async () => false });
-  for (const [id, params] of calls)
-    assert.deepEqual(refusal(await call(id, params)), ["forbidden", "focused_console_off"], id);
-  assert.deepEqual(await db.select().from(overviewLayoutChanges), [], "no row");
-});
-
-test("a connection lists the tools when one of its organizations has the flag", async () => {
-  const on = async ({ id }: { id: string }) => id === ORGANIZATION_ID;
-  assert.equal(await focusedConsoleForCaller(KEY, on), true);
-  assert.equal(await focusedConsoleForCaller(ANA, on), true);
-  assert.equal(await focusedConsoleForCaller({ ...KEY, organization: null }, on), false);
-  assert.equal(await focusedConsoleForCaller(ANA, async () => false), false);
-});
-
 const BOARD_WIDGET = {
+  ...formWidget(formOf(metricQuery("trace_count", "count")), "number"),
   id: "runs",
   title: "Runs",
-  query: metricQuery("trace_count", "count"),
-  chart: "number" as const,
   layout: { x: 0, y: 0, w: 6, h: 4 },
 };
 
 async function withBoard(over: Partial<OverviewOperationDeps> = {}) {
   const at = await setup(over);
+  // A metric widget is RQL: it reads through the RQL runner, on this test's database.
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: createPgRqlExecutor(pglitePoolOf(at.client)),
+      gate: createRqlGate(),
+      observe: async () => {},
+    },
+  });
   const made = await createDashboard(
     {
       projectId: PROJECT_ID,
@@ -707,7 +674,7 @@ test("a dashboard widget: the page and the widget alone have its numbers, and th
     assert.equal(widget.name, "Runs");
     assert.equal(widget.dashboard, "Board");
     assert.equal(widget.href, `/project/${PROJECT_ID}/dashboards/${id}`);
-    assert.equal(widget.result.kind, "metric");
+    assert.equal(widget.result.kind, "sql");
     assert.equal(typeof widget.summary, "string");
     assert.ok(viewed.ok && viewed.view);
     const { dashboards } = viewed.view.overview as {
@@ -772,19 +739,19 @@ test("a dashboard widget: the same refusals as the web", async () => {
   }
   assert.deepEqual(await at(on.call, add), ["conflict", "too_many"]);
 
-  const off = await withBoard({ dashboardsOn: async () => false });
-  assert.deepEqual(await at(off.call, { change: "add", ...off.ref }), [
-    "forbidden",
-    "dashboards_off",
-  ]);
-  assert.deepEqual(refusal(await off.call("get_overview", off.ref)), [
-    "forbidden",
-    "dashboards_off",
-  ]);
-  assert.deepEqual(dataOf(await off.call("get_overview")).dashboardWidgets, []);
   const support = await withBoard({ restricted: async () => true });
   assert.deepEqual(await at(support.call, { change: "add", ...support.ref }), [
     "forbidden",
     "support_session",
   ]);
+});
+
+test("the agent's cards are in the overview data, never a widget of its layout", async () => {
+  const { call } = await setup();
+  const page = dataOf(await call("get_overview"));
+  assert.equal(page.needsYou.count, 0);
+  assert.deepEqual(page.needsYou.cards, []);
+  assert.ok(!page.layout.widgets.some(({ id }: { id: string }) => id === "needs_you"));
+  const added = await call("change_overview_layout", { change: "add", widget: "needs_you" });
+  assert.equal(added.ok, false);
 });

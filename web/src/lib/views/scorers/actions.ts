@@ -1,5 +1,6 @@
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import { MAX_SCORERS, MAX_TASKS, parseScorerDraft, parseTaskId } from "./config";
+import { limitText } from "./format";
 import type { PreviewResult } from "./preview";
 import type { Scorer, ScorerDraft, ScorerKind } from "./types";
 
@@ -21,7 +22,6 @@ export interface ScorerAccessDeps {
     projectId: string,
     userId: string,
   ): Promise<{ project: { id: string }; organization: { id: string } } | null>;
-  enabled(subject: { projectId: string; organizationId: string; actor: string }): Promise<boolean>;
   /** An admin support session may look but not change. */
   isRestricted(): Promise<boolean>;
 }
@@ -50,7 +50,7 @@ export interface ScorerActionDeps extends ScorerAccessDeps {
   }): Promise<void>;
 }
 
-/** Check and apply one change to a project's scorers: membership and the flag come first. */
+/** Check and apply one change to a project's scorers: membership comes first. */
 export async function changeScorer(
   raw: unknown,
   deps: ScorerActionDeps,
@@ -65,8 +65,9 @@ export async function changeScorer(
   let scorerId: string;
   let kind: ScorerKind;
   if (change.action === "create") {
-    if ((await deps.count(projectId)) >= MAX_SCORERS)
-      return { ok: false, error: `A project can have ${MAX_SCORERS} scorers.` };
+    // Over the limit too: a project may hold more after the task scorers' conversion.
+    const limit = limitText(await deps.count(projectId), MAX_SCORERS);
+    if (limit.full) return { ok: false, error: limit.text };
     scorerId = await deps.create(projectId, change.draft, actor);
     kind = change.draft.kind;
   } else {
@@ -118,7 +119,7 @@ export async function testScorer(
   return { ok: true, results: await deps.preview(access.projectId, parsed.draft) };
 }
 
-/** Require a session, project membership and the project's flag, outside a support session. */
+/** Require a session and project membership, outside a support session. */
 export async function authorizeScorers(
   projectId: string,
   deps: ScorerAccessDeps,
@@ -135,8 +136,6 @@ export async function authorizeScorers(
     organizationId: scope.organization.id,
     actor: session.user.externalId,
   };
-  if (!(await deps.enabled(subject)))
-    return { ok: false, error: "Scorers are off for this project." };
   if (await deps.isRestricted())
     return { ok: false, error: "A support session cannot change scorers." };
   return { ok: true, ...subject };

@@ -16,7 +16,7 @@ import { WidgetLinkItems } from "@/components/console/dashboards/WidgetLinkItems
 import type { TraceFilterBarFacets } from "@/lib/synthesis/traces/v2/filters";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
 import { parseWidget } from "@/lib/views/dashboards/parse-widget";
-import type { DashboardFilters, ScorerOption, WidgetInput } from "@/lib/views/dashboards/types";
+import type { DashboardFilters, WidgetInput } from "@/lib/views/dashboards/types";
 import { isFilterable, widgetName } from "@/lib/views/dashboards/widget";
 import { STARTING_POINTS } from "@/lib/views/explore/starts";
 import type { RefusedChange } from "./use-explore-panels";
@@ -28,7 +28,6 @@ export function ExplorePanel({
   widget,
   refused,
   served,
-  scorers,
   facets,
   range,
   filters,
@@ -38,14 +37,16 @@ export function ExplorePanel({
   onDuplicate,
   onRemove,
   onSave,
+  anchor,
 }: {
   id: string;
+  /** The panel's name for the agent's page tools (`data-agent-anchor`), on the panel itself. */
+  anchor?: string;
   projectId: string;
   widget: WidgetInput;
   refused: RefusedChange | null;
   /** What the page came with, so that the first numbers need no request. */
   served: ServedResults;
-  scorers: readonly ScorerOption[] | null;
   facets: TraceFilterBarFacets;
   range: DashboardRange;
   filters: DashboardFilters;
@@ -58,7 +59,7 @@ export function ExplorePanel({
 }) {
   const { preview, pending } = useWidgetPreview(projectId, widget, range, filters, served);
   const name = widgetName(widget);
-  const complete = parseWidget(widget, { customMonitoring: scorers !== null }).ok;
+  const complete = parseWidget(widget).ok;
 
   async function copyQuery() {
     try {
@@ -71,6 +72,7 @@ export function ExplorePanel({
 
   return (
     <section
+      data-agent-anchor={anchor}
       aria-labelledby={`${id}-name`}
       className="flex min-w-0 flex-col gap-4 rounded-lg border border-line bg-app p-4"
     >
@@ -80,7 +82,9 @@ export function ExplorePanel({
         </h2>
         {Object.keys(filters).length > 0 &&
         !isFilterable(widget.query) &&
-        widget.query.kind !== "clusters" ? (
+        widget.query.kind !== "clusters" &&
+        // The page's filter applies to RQL text when it runs.
+        widget.query.kind !== "sql" ? (
           <p className="shrink-0 text-xs text-fg-subtle">Not filtered</p>
         ) : null}
         <Menu>
@@ -131,10 +135,10 @@ export function ExplorePanel({
       <WidgetFields
         widget={widget}
         onChange={onChange}
-        scorers={scorers}
         facets={facets}
         result={preview?.ok ? preview.result : null}
         refused={refused}
+        range={range}
       />
       <div
         aria-busy={pending || undefined}

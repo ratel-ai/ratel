@@ -106,10 +106,13 @@ export function TimeWindowMenu({
   timeWindow,
   onToday,
   onSelect,
+  anchor,
 }: {
   timeWindow: TimeWindow;
   onToday: () => void;
   onSelect: (preset: RangePreset) => void;
+  /** The menu's name for the agent's page tools (`data-agent-anchor`), on its button. */
+  anchor?: string;
 }) {
   const label = timeWindowLabel(timeWindow);
   const today = isToday(timeWindow);
@@ -117,7 +120,14 @@ export function TimeWindowMenu({
   return (
     <Menu>
       <MenuTrigger
-        render={<Button variant="secondary" size="sm" aria-label={`Time window: ${label}`} />}
+        render={
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={`Time window: ${label}`}
+            data-agent-anchor={anchor}
+          />
+        }
       >
         <CalendarRange className="size-3.5 text-fg-subtle" aria-hidden />
         <span className="tabular-nums">{label}</span>

@@ -1,4 +1,5 @@
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
+import { isOneLine, ONE_LINE_PROBLEM } from "@/lib/contracts/json-text";
 import {
   type AlertAccessDeps,
   type AlertSubject,
@@ -117,6 +118,7 @@ async function add(
   if (!name) return { ok: false, error: "Give the destination a name." };
   if (name.length > MAX_DESTINATION_NAME)
     return { ok: false, error: `A name can have ${MAX_DESTINATION_NAME} characters.` };
+  if (!isOneLine(name)) return { ok: false, error: ONE_LINE_PROBLEM };
   const url = parseSlackWebhook(input.url);
   if (!url)
     return {

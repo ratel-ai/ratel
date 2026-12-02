@@ -45,6 +45,9 @@ export type NavIconName =
   | "ship"
   | "self-corrections"
   | "apis"
+  | "evals"
+  | "datasets"
+  | "agent"
   | "edition";
 
 /** An organization page an edition adds: `/org/<slug>/<path>`. */

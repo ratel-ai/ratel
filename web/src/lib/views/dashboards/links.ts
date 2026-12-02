@@ -1,4 +1,4 @@
-import type { Dimension, FunnelQuery, StepFlowQuery } from "@/lib/contracts/query";
+import type { Dimension, FunnelQuery, MetricDimension, StepFlowQuery } from "@/lib/contracts/query";
 import { NO_GROUP, type StepFlowNodeCount } from "@/lib/synthesis/metrics/step-flow-columns";
 import { simplified, withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
@@ -15,21 +15,49 @@ export interface DashboardRange {
 
 export { EXACT_RANGE, searchFromTraceFilter };
 
+/** The instants of a range: a day runs to the end of the day, an instant is itself. */
+export function rangeWindow({ from, to }: Pick<DashboardRange, "from" | "to">): {
+  since: Date;
+  until: Date;
+} {
+  const day = (text: string) => text.length === 10;
+  const since = new Date(day(from) ? `${from}T00:00:00Z` : from);
+  const end = new Date(day(to) ? `${to}T00:00:00Z` : to);
+  return { since, until: day(to) ? new Date(end.getTime() + 86_400_000) : end };
+}
+
 /** A longer query string is packed: no person reads it. */
 export const MAX_PLAIN_CHARS = 2_800;
 
 export const ADD_SCORER_PARAM = "addScorer";
 
-const GROUP_FILTERS = {
+/** The dimensions the Traces filter can say. It has no scorer; a property is a clause of its own. */
+const GROUP_FILTERS: Partial<Record<Dimension, ListFilterKey>> = {
   model: "models",
   tool: "tools",
   service: "services",
   environment: "environments",
   agent: "agents",
-} as const satisfies Record<Exclude<Dimension, "scorer">, keyof TraceFilter>;
+  user: "users",
+  session: "sessions",
+};
+
+type ListFilterKey =
+  | "models"
+  | "tools"
+  | "services"
+  | "environments"
+  | "agents"
+  | "users"
+  | "sessions";
 
 export function dashboardsHref(projectId: string): string {
   return `/project/${encodeURIComponent(projectId)}/dashboards`;
+}
+
+/** The templates page (decision `templates-page`), with its URL query (`browse.ts`) when given. */
+export function dashboardTemplatesHref(projectId: string, query = ""): string {
+  return `${dashboardsHref(projectId)}/templates${query ? `?${query}` : ""}`;
 }
 
 export function dashboardHref(projectId: string, dashboardId: string): string {
@@ -51,14 +79,14 @@ export function widgetTracesHref(
   projectId: string,
   filter: TraceFilter,
   range: DashboardRange,
-  groups: readonly { by: Dimension; value: string }[] = [],
+  groups: readonly { by: MetricDimension; value: string }[] = [],
 ): string {
   // A group is a clause: its value says nothing of the filter's own values.
-  const all = groups.reduce<TraceFilter>(
-    (kept, { by, value }) =>
-      by === "scorer" ? kept : withClause(kept, { [GROUP_FILTERS[by]]: [value] }),
-    filter,
-  );
+  const all = groups.reduce<TraceFilter>((kept, { by, value }) => {
+    if (typeof by !== "string") return withClause(kept, { properties: { [by.property]: [value] } });
+    const key = GROUP_FILTERS[by];
+    return key ? withClause(kept, { [key]: [value] }) : kept;
+  }, filter);
   const params = new URLSearchParams(filterSearch(simplified(all)));
   if (range.preset === "custom" || range.preset === EXACT_RANGE) {
     params.set("range", range.preset);

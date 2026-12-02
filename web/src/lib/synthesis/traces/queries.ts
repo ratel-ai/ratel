@@ -24,6 +24,7 @@ import { events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/sc
 import { OTLP_RAW_PRUNE_BATCH_SIZE, otlpRawRetentionDays } from "@/lib/ingest/otlp-raw/domain";
 import { otlpRawExports } from "@/lib/ingest/otlp-raw/schema";
 import { getDb } from "@/lib/platform/db/client";
+import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import {
   type AgentDimension,
@@ -140,6 +141,8 @@ export interface TraceFacetOptions extends TraceFacetFilters, AgentDimensionFilt
 export interface TraceFacetValue {
   value: string;
   count: number;
+  /** What a person reads for an id (a task's name). The value when absent. */
+  label?: string;
 }
 
 export type TraceFacets = Record<TraceFacetKey, TraceFacetValue[]>;
@@ -1109,6 +1112,34 @@ export async function listOperations(
 }
 
 /**
+ * How many tool spans each tool has in the window: the tool calls that ran.
+ * The tool name and the window are those of {@link listOperations} by `tool`,
+ * so the two counts agree. This one has no row limit and no percentiles.
+ */
+export async function countToolCalls(
+  projectId: string,
+  since: Date,
+  until?: Date,
+  db: TraceQueriesDb = getDb(),
+): Promise<Map<string, number>> {
+  const tool = rolledUpToolName();
+  const rows = await db
+    .select({ tool, calls: sql<number>`count(*)::int` })
+    .from(otelSpans)
+    .where(
+      and(
+        eq(otelSpans.projectId, projectId),
+        gte(otelSpans.startedAt, since),
+        until ? lt(otelSpans.startedAt, until) : undefined,
+        isNotNull(tool),
+        sql`btrim(${tool}) <> ''`,
+      ),
+    )
+    .groupBy(tool);
+  return new Map(rows.flatMap((row) => (row.tool === null ? [] : [[row.tool, row.calls]])));
+}
+
+/**
  * Load one project-scoped trace in deterministic display order.
  *
  * Parent spans normally precede their children because they start first. The
@@ -1334,7 +1365,7 @@ export async function pruneExpiredOtelSpans(
   const expiredIds = db
     .select({ id: otelSpans.id })
     .from(otelSpans)
-    .where(lt(otelSpans.receivedAt, cutoff))
+    .where(and(lt(otelSpans.receivedAt, cutoff), notOnHold(otelSpans.projectId)))
     .orderBy(asc(otelSpans.receivedAt), asc(otelSpans.id))
     .limit(OTEL_SPAN_PRUNE_BATCH_SIZE);
   const deleted = await db
@@ -1362,7 +1393,7 @@ export async function pruneExpiredOtelLogs(
   const expiredIds = db
     .select({ id: otelLogs.id })
     .from(otelLogs)
-    .where(lt(otelLogs.receivedAt, cutoff))
+    .where(and(lt(otelLogs.receivedAt, cutoff), notOnHold(otelLogs.projectId)))
     .orderBy(asc(otelLogs.receivedAt), asc(otelLogs.id))
     .limit(OTEL_LOG_PRUNE_BATCH_SIZE);
   const deleted = await db
@@ -1390,7 +1421,7 @@ export async function pruneExpiredOtlpRawExports(
   const expiredIds = db
     .select({ id: otlpRawExports.id })
     .from(otlpRawExports)
-    .where(lt(otlpRawExports.receivedAt, cutoff))
+    .where(and(lt(otlpRawExports.receivedAt, cutoff), notOnHold(otlpRawExports.projectId)))
     .orderBy(asc(otlpRawExports.receivedAt), asc(otlpRawExports.id))
     .limit(options.batchSize ?? OTLP_RAW_PRUNE_BATCH_SIZE);
   const deleted = await db
@@ -1423,7 +1454,12 @@ export async function pruneExpiredTraceSummaries(
       traceId: otelTraceSummaries.traceId,
     })
     .from(otelTraceSummaries)
-    .where(lt(otelTraceSummaries.spansMaxReceivedAt, cutoff))
+    .where(
+      and(
+        lt(otelTraceSummaries.spansMaxReceivedAt, cutoff),
+        notOnHold(otelTraceSummaries.projectId),
+      ),
+    )
     .orderBy(
       asc(otelTraceSummaries.spansMaxReceivedAt),
       asc(otelTraceSummaries.projectId),

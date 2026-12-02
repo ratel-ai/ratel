@@ -33,7 +33,6 @@ import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-sto
 import type { AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { pageGap } from "@/lib/views/health/data-gaps-model";
 import { type IssueCategory, issueCategories } from "@/lib/views/health/issue-categories";
-import { pendingHealthModel } from "@/lib/views/health/page-model";
 import { alertsWidget, type FocusedAlerts } from "@/lib/views/home/alerting";
 import type { Attention } from "@/lib/views/home/attention";
 import {
@@ -51,12 +50,15 @@ import {
 } from "@/lib/views/home/glance";
 import {
   firstTryTile,
-  type OverviewData,
+  type OverviewDaily,
+  type OverviewHealth,
   type OverviewProject,
+  type OverviewSdk,
   overviewAttention,
   overviewDaily,
   overviewSdk,
 } from "@/lib/views/home/load";
+import type { NeedsYou, NeedsYouLoader } from "@/lib/views/home/needs-you";
 import {
   buildContextSplit,
   type ContextSplit,
@@ -98,7 +100,7 @@ import {
 import { readTopology, type Topology } from "@/lib/views/project-entities/topology";
 
 /**
- * The recap Overview's reads (`focusedConsole`): when telemetry last arrived, and what the widgets
+ * The recap Overview's reads: when telemetry last arrived, and what the widgets
  * a person keeps need. A removed widget reads nothing. Each read degrades on its own, and one that
  * several widgets share runs once. The context Panel's read runs only when the Panel is asked for.
  */
@@ -145,10 +147,22 @@ export interface FocusedHealth {
 }
 
 /** What the stat row draws from (`focusedStats`). */
-export type MetricsData = Pick<
-  OverviewData,
-  "root" | "window" | "rangeParam" | "previous" | "series" | "daily" | "sdk" | "health"
-> & { traces: TraceAggregateSummary };
+export interface MetricsData {
+  root: string;
+  window: OverviewWindow;
+  rangeParam: `${OverviewWindow}d`;
+  traces: TraceAggregateSummary;
+  /** Null without a comparison: no change figures. */
+  previous: TraceAggregateSummary | null;
+  /** Runs per day across the window, oldest first. */
+  series: number[];
+  /** The other stats' days; every day null when they could not be read. */
+  daily: OverviewDaily;
+  /** Null when it could not be read. */
+  sdk: OverviewSdk | null;
+  /** Read only for a project without runs. */
+  health: OverviewHealth | null;
+}
 
 export interface FocusedAttention extends Attention {
   healthHref: string;
@@ -159,10 +173,12 @@ export interface FocusedAttention extends Attention {
 }
 
 /**
- * `clear`: checked, and nothing needs a person. `early`: Agent health has no whole reading yet.
- * `no_data`: nothing arrived in the window. `locked`: the plan hides the issues there are.
+ * `clear`: checked, and nothing needs a person. `collecting`: Agent health is still locked
+ * (`healthUnlock`), so its issues wait for it. `early`: Agent health is open but has no whole
+ * reading to say "nothing" from. `no_data`: nothing arrived in the window. `locked`: the plan
+ * hides the issues there are.
  */
-export type AttentionState = "clear" | "early" | "no_data" | "locked";
+export type AttentionState = "clear" | "collecting" | "early" | "no_data" | "locked";
 
 export interface FocusedOverviewContext {
   split: ContextSplit | null;
@@ -194,6 +210,8 @@ export interface FocusedOverviewData {
   health: FocusedHealth | null;
   attention: FocusedAttention | null;
   alerts: FocusedAlerts | Failed | null;
+  /** The agent's cards for the viewer, for the panel above the grid; null without the `agents` flag. */
+  needs_you: NeedsYou | Failed | null;
   /** The dashboard widgets on the Overview, by entry. Null when there is none. */
   dashboards: DashboardItems | Failed | null;
   /** Null unless the Panel is open and its read came back. */
@@ -245,6 +263,7 @@ export async function loadFocusedOverview({
   reads = FOCUSED_READS,
   limits = getAgentHealthLimits(organization),
   db,
+  needsYou,
 }: {
   project: OverviewProject;
   organization: LimitOrganization;
@@ -258,6 +277,8 @@ export async function loadFocusedOverview({
   limits?: AgentHealthPlanLimits;
   /** Another database than the pool's, in tests. */
   db?: OverviewReadScope["db"];
+  /** The viewer's cards, with the `agents` flag on for them; absent, Needs you reads nothing. */
+  needsYou?: NeedsYouLoader;
 }): Promise<FocusedOverviewData> {
   const { range } = resolveTraceListView({ range: overviewRangeParam(window) }, now);
   const rangeParam = overviewRangeParam(window);
@@ -287,7 +308,8 @@ export async function loadFocusedOverview({
       return model === FAILED ? FAILED : applyPlanLimits(model, limits);
     }),
   };
-  // The gauge is Agent health's reading; the numbers and Needs attention are the old Overview's.
+  // The gauge and Needs attention are Agent health's reading, opened by its own rule (`healthUnlock`);
+  // the numbers keep the usual floor.
   const usualHealth = once(async () => {
     const model = await shared.health();
     return model === FAILED ? FAILED : withoutLowConfidence(model);
@@ -307,6 +329,7 @@ export async function loadFocusedOverview({
     health,
     attention,
     alerts,
+    needsYouCards,
     dashboards,
     context,
   ] = await Promise.all([
@@ -317,6 +340,8 @@ export async function loadFocusedOverview({
     ifVisible("health", healthWidget),
     ifVisible("attention", attentionWidget),
     ifVisible("alerts", alertsData),
+    // The cards are no widget: the panel above the grid shows them (plan decision overview-agent-panel).
+    needsYou ? readNeedsYou(needsYou) : null,
     items.length === 0
       ? null
       : read("dashboards", (run) =>
@@ -344,9 +369,20 @@ export async function loadFocusedOverview({
     health,
     attention,
     alerts,
+    needs_you: needsYouCards,
     dashboards: dashboards === FAILED ? "failed" : dashboards,
     context: context === FAILED ? null : context,
   };
+
+  async function readNeedsYou(load: NeedsYouLoader): Promise<NeedsYou | Failed> {
+    const cards = await loadOrFallback<NeedsYou | typeof FAILED>({
+      operation: "overview_focused_needs_you",
+      distinctId: `project:${project.id}`,
+      fallback: FAILED,
+      load,
+    });
+    return cards === FAILED ? "failed" : cards;
+  }
 
   async function metricsWidget(): Promise<MetricsData | Failed> {
     const [traces, previous, dailyTraces, sdkDays, sdkPrevious] = await Promise.all([
@@ -405,7 +441,7 @@ export async function loadFocusedOverview({
     const fixesRead = read("fixes", (run) => run(scope));
     const [traces, health, fixes, pendingRewrites, intents, tasks, aggregates] = await Promise.all([
       shared.traces(),
-      usualHealth(),
+      shared.health(),
       fixesRead,
       // Fixes counts them, when it could be read.
       fixesRead.then((fixes) =>
@@ -420,7 +456,8 @@ export async function loadFocusedOverview({
       projectId: project.id,
       window,
       traces: orNull(traces),
-      health: health === FAILED ? applyPlanLimits(pendingHealthModel(windowDays), limits) : health,
+      // Unread is not locked: the list says it is partial instead of showing progress.
+      health: orNull(health),
       healthWindow: windowDays,
       fixes: orNull(fixes),
       pendingRewrites: orNull(pendingRewrites),
@@ -558,12 +595,13 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
 }
 
 function attentionState(
-  { items, moreIssues }: Attention,
+  attention: Attention,
   health: HealthPageModel | null,
   arrived: boolean,
 ): AttentionState {
-  if (items.length === 0 && moreIssues > 0) return "locked";
+  if (attention.items.length === 0 && attention.moreIssues > 0) return "locked";
   if (!arrived && (health?.turns ?? 0) === 0) return "no_data";
+  if (attention.healthLock) return "collecting";
   const card = healthCard(health);
   return card.kind === "state" && card.reason !== "no_score" ? "early" : "clear";
 }

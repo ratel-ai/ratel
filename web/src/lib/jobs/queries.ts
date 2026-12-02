@@ -12,9 +12,11 @@ import {
   sql,
 } from "drizzle-orm";
 import { type Config, getConfig } from "@/config";
+import { LONG_JOB_KINDS } from "@/lib/jobs/kinds";
 import { jobTierSql, QUEUE_LAG_KINDS } from "@/lib/jobs/policy";
 import { type Job, jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
+import { notOnHold } from "@/lib/platform/org-hold/sql";
 
 /** The job queue's queries (owned port of the upstream query hub). */
 
@@ -168,6 +170,7 @@ export function oldestQueuedJobAgeQuery(): SQL {
     select floor(extract(epoch from now() - min(${jobs.createdAt})) * 1000) as age_ms
     from ${jobs}
     where ${jobs.status} = 'queued' and ${jobs.kind} = any(array[${kinds}]::text[])
+      and ${notOnHold(jobs.projectId)}
   `;
 }
 
@@ -228,13 +231,17 @@ export async function claimNextQueuedJob(
         )}]::text[])`
       : sql``;
   const cap = options.runningPerProject ?? jobsRunningPerProject();
-  // Imports (run_import, RC-40) have their own lane in the worker and can take many minutes. A
+  const longKinds = sql`(${sql.join(
+    LONG_JOB_KINDS.map((kind) => sql`${kind}`),
+    sql`, `,
+  )})`;
+  // Long jobs (imports, RC-40, and sandbox image builds) have their own lane in the worker and can take many minutes. A
   // running one does not count, or it would hold back the project's analysis (including the
   // build the import itself asks for), and the cap does not hold one back either: a project runs
   // one import at most.
   const capFilter =
     cap > 0
-      ? sql`and (q.kind = 'run_import' or (select count(*) from ${jobs} r where r.project_id = q.project_id and r.status = 'running' and r.kind <> 'run_import') < ${cap})`
+      ? sql`and (q.kind in ${longKinds} or (select count(*) from ${jobs} r where r.project_id = q.project_id and r.status = 'running' and r.kind not in ${longKinds}) < ${cap})`
       : sql``;
   const avoid = options.avoidProjects ?? [];
   const tier = jobTierSql(sql`q.kind`);
@@ -249,7 +256,7 @@ export async function claimNextQueuedJob(
     .update(jobs)
     .set({ status: "running", startedAt: new Date() })
     .where(
-      sql`${jobs.id} = (select q.id from ${jobs} q where q.status = 'queued' ${projectFilter} ${createdFilter} ${kindFilter} ${capFilter} ${order} for update of q skip locked limit 1)`,
+      sql`${jobs.id} = (select q.id from ${jobs} q where q.status = 'queued' and ${notOnHold(sql`q.project_id`)} ${projectFilter} ${createdFilter} ${kindFilter} ${capFilter} ${order} for update of q skip locked limit 1)`,
     )
     .returning({
       id: jobs.id,
@@ -265,18 +272,26 @@ export async function markJobDone(
   id: string,
   result: unknown,
   db: Pick<ReturnType<typeof getDb>, "update"> = getDb(),
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const rows = await db
     .update(jobs)
     .set({ status: "done", result: result ?? null, finishedAt: new Date() })
-    .where(eq(jobs.id, id));
+    .where(and(eq(jobs.id, id), eq(jobs.status, "running")))
+    .returning({ id: jobs.id });
+  return rows.length > 0;
 }
 
-export async function markJobError(id: string, error: string): Promise<void> {
-  await getDb()
+export async function markJobError(
+  id: string,
+  error: string,
+  db: Pick<ReturnType<typeof getDb>, "update"> = getDb(),
+): Promise<boolean> {
+  const rows = await db
     .update(jobs)
     .set({ status: "error", error, finishedAt: new Date() })
-    .where(eq(jobs.id, id));
+    .where(and(eq(jobs.id, id), eq(jobs.status, "running")))
+    .returning({ id: jobs.id });
+  return rows.length > 0;
 }
 
 /** One job scoped to the project that owns it, so an API-key caller can poll it. */

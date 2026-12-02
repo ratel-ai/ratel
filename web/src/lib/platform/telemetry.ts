@@ -107,6 +107,15 @@ export const SERVER_EVENT_NAMES = [
   "fix_experiment_created",
   "fix_shipped",
   "agent_override_updated",
+  "sandbox_version_pushed",
+  "sandbox_run_started",
+  "eval_case_created",
+  "eval_dataset_created",
+  "eval_created",
+  "eval_experiment_started",
+  "eval_experiment_finished",
+  "eval_baseline_pinned",
+  "eval_baseline_unpinned",
   "mcp_servers_viewed",
   "agents_viewed",
   "feature.scorers.changed",
@@ -116,11 +125,26 @@ export const SERVER_EVENT_NAMES = [
   "feature.alerts.destination_changed",
   "feature.slack.app_changed",
   "feature.slack.install_finished",
+  "feature.slack.link_finished",
   "feature.slack.disconnected",
   "feature.alerts.fired",
   "feature.alerts.recovered",
   "feature.alerts.delivery_failed",
   "feature.alerts.skipped",
+  "feature.rql.query_run",
+  "feature.repositories.linked",
+  "feature.repositories.unlinked",
+  "feature.repositories.code_agent_corrected",
+  "feature.repositories.code_agents_redetected",
+  "feature.repositories.before_after_posted",
+  "feature.repositories.sandbox_built",
+  "feature.repositories.sandbox_build_started",
+  "feature.repositories.sandbox_build_notify_set",
+  "feature.repositories.sandbox_path_set",
+  "feature.repositories.ratel_cloud_simulated_set",
+  "feature.repositories.ci_key_provisioned",
+  "feature.repositories.setup_pr_opened",
+  "feature.repositories.setup_completed",
   "dashboard_changed",
 ] as const;
 
@@ -204,7 +228,11 @@ export type ProductEventProperties = {
   organization_settings_updated: { name_changed: boolean; slug_changed: boolean };
   organization_deleted: { organization_slug: string };
   project_created: { project_slug: string };
-  project_settings_updated: { field: "name" | "geo_attributes" };
+  project_settings_updated: {
+    field: "name" | "geo_attributes" | "trace_properties";
+    // trace_properties: index, stop or erase (RTL-395).
+    action?: "index" | "stop" | "erase";
+  };
   project_deleted: { project_slug: string };
   api_key_created: { key_prefix: string; named: boolean; expires_in: string; access?: string };
   api_key_revoked: { key_prefix: string };

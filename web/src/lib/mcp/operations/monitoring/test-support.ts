@@ -1,5 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { isGrouped } from "@/lib/contracts/query";
+import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
 import type { McpOperation } from "@/lib/mcp/registry";
@@ -7,10 +9,16 @@ import { buildRegistry } from "@/lib/mcp/registry";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { runQuery } from "@/lib/synthesis/metrics/query";
+import { metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
+import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
+import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
+import { createRqlGate } from "@/lib/synthesis/rql/run";
+import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
 import type { SealedDestination } from "@/lib/views/alerts/destinations";
+import { loadWidget, runGroupedQuery } from "@/lib/views/dashboards/data";
 // What these modules own is read through what they register.
 import "@/lib/views/dashboards/data";
+import { scorePresetTraces } from "@/lib/views/scorers/preset";
 import { countLastWeek, previewScorer } from "@/lib/views/scorers/preview";
 import { countMatchingTraces, latestMatchingTraces } from "@/lib/views/scorers/traces";
 import type { MonitoringDeps } from "./deps";
@@ -51,7 +59,6 @@ export interface Monitoring {
   deps: MonitoringDeps;
   /** The state a test changes. */
   set: {
-    on: boolean;
     channels: Awaited<ReturnType<MonitoringDeps["slack"]["listChannels"]>>;
     access: Awaited<ReturnType<MonitoringDeps["slack"]["channelAccess"]>>;
     post: Awaited<ReturnType<MonitoringDeps["slack"]["post"]>>;
@@ -76,7 +83,6 @@ export async function monitoring(
   `);
   const db = drizzle(client, { schema }) as unknown as ReturnType<typeof getDb>;
   const set: Monitoring["set"] = {
-    on: true,
     channels: { ok: true, channels: [], partial: false },
     access: { ok: true, teamId: "T1", name: "alerts" },
     post: { ok: true },
@@ -89,14 +95,19 @@ export async function monitoring(
     count: (...[p, t, s]: Parameters<typeof countMatchingTraces>) =>
       countMatchingTraces(p, t, s, db),
     judge: async () => [],
+    preset: (...[p, c, t, k]: Parameters<typeof scorePresetTraces>) =>
+      scorePresetTraces(p, c, t, k, db),
   };
   const deps: MonitoringDeps = {
-    enabled: async () => set.on,
     db: () => db,
     previewScorer: (projectId, draft) => previewScorer(projectId, draft, preview),
     countLastWeek: (projectId, target) => countLastWeek(projectId, target, NOW, preview),
-    runQuery: (projectId, query, scope) => runQuery(projectId, query, scope, db),
-    loadWidget: (projectId, widget, scope) => runQuery(projectId, widget.query, scope, db),
+    runQuery: (projectId, query, scope) =>
+      isGrouped(query)
+        ? runGroupedQuery(projectId, query, scope, { db: db as never })
+        : runQuery(projectId, query, scope, db),
+    // The console's own read: it keeps a refusal of every kind.
+    loadWidget: (projectId, widget, scope) => loadWidget(projectId, widget, scope, db as never),
     canSeal: () => true,
     secretKey: SECRET_KEY,
     slack: {
@@ -114,6 +125,7 @@ export async function monitoring(
     },
     now: () => NOW,
   };
+  runRqlOn(client, db);
   const registry = buildRegistry(operationsOf(deps));
   const call: Monitoring["call"] = (id, params = {}, auth = KEY_AUTH) =>
     dispatchOperation(id, params, {
@@ -147,4 +159,16 @@ export function insertTrace(client: PGlite, traceId: string, durationMs = 100, f
      values ($1, $2, $3, $4, $5, 1, 1, 0, $3, $3)`,
     [PROJECT, traceId, at, durationMs, failed],
   );
+}
+
+/**
+ * Kind `sql` on this database: the RQL runner over the one PGlite connection.
+ */
+function runRqlOn(client: PGlite, db: ReturnType<typeof getDb>) {
+  // PGlite has one connection: an RQL transaction waits for the one before it.
+  const pool = pglitePoolOf(client);
+  metricSeams.sql = sqlQueryRunner({
+    run: { executor: createPgRqlExecutor(pool), gate: createRqlGate(), observe: async () => {} },
+    properties: (projectId) => loadStoredPropertyNames(projectId, db),
+  });
 }

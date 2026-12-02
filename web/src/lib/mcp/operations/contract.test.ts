@@ -13,7 +13,7 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({ focusedConsole: true });
+const operations = assembleOperations({ evals: true, repositories: true, agents: true });
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -62,8 +62,13 @@ test("every params schema converts to JSON Schema for discovery", () => {
   }
 });
 
+/** A feature domain keeps its reads and writes together; each write still declares `mutates`. */
+const FEATURE_DOMAINS = new Set(["sandboxes", "evals", "repositories"]);
+
 test("write operations are exactly those declaring mutates", () => {
-  const mutating = operations.filter((operation) => operation.mutates).map((o) => o.id);
+  const mutating = operations
+    .filter((operation) => operation.mutates && !FEATURE_DOMAINS.has(operation.domain))
+    .map((o) => o.id);
   const inWritesDomain = operations
     .filter((operation) => operation.domain === "writes")
     .map((o) => o.id);
@@ -71,7 +76,7 @@ test("write operations are exactly those declaring mutates", () => {
   assert.deepEqual(
     mutating.sort(),
     inWritesDomain.sort(),
-    "an operation that mutates must live in the writes domain, and vice versa",
+    "an operation that mutates must live in the writes domain or a feature domain, and every writes-domain operation mutates",
   );
 });
 
@@ -124,6 +129,9 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_match_quality_run", false],
   ["get_flag_status", false],
   ["get_quota_status", false],
+  ["get_ratel_cloud_status", false],
+  ["get_ratel_cloud_simulated", false],
+  ["set_ratel_cloud_simulated", true],
   ["get_job_status", false],
   ["get_improvement_signals", false],
   ["list_search_queries_for_skill", false],
@@ -172,6 +180,23 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_mcp_server", false],
   // The Agents page (RC-775).
   ["list_agents", false],
+  ["send_agent_message", true],
+  ["ask_agent_in_background", true],
+  ["ask_agent_interactively", true],
+  ["approve_agent_action", true],
+  ["deny_agent_action", true],
+  ["list_agent_threads", false],
+  ["get_agent_thread", false],
+  ["send_user_agent_message", true],
+  ["list_user_agent_threads", false],
+  ["get_user_agent_thread", false],
+  ["get_agent_usage", false],
+  ["list_agent_cards", false],
+  ["get_agent_card", false],
+  ["resolve_agent_card", true],
+  ["change_agent_card_settings", true],
+  ["get_agent_slack_channel", false],
+  ["set_agent_slack_channel", true],
   ["get_agent", false],
   // Writes the console offers: hide a slow signal, ask for a reading, review a
   // description rewrite, start a metered quality analysis.
@@ -182,6 +207,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // The improvement loop (RC-43). run_eval mutates: the
   // eval gate (RC-46) records each simulation it runs.
   ["list_tasks", false],
+  ["list_trace_properties", false],
   ["get_task", false],
   ["list_insights", false],
   ["list_fixes", false],
@@ -205,6 +231,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_scorer", false],
   ["test_scorer", true],
   ["change_scorer", true],
+  ["change_trace_property", true],
   ["list_alerts", false],
   ["get_alert", false],
   ["change_alert", true],
@@ -216,10 +243,82 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // Custom monitoring: dashboards and the query tool (RTL-212).
   ["describe_monitoring_schema", false],
   ["query_monitoring", false],
+  ["list_dashboard_templates", false],
   ["list_dashboards", false],
   ["get_dashboard", false],
   ["change_dashboard", true],
   ["import_dashboard", true],
+  // RQL over trace data (RTL-325).
+  ["describe_rql_schema", false],
+  // The attribute keys of the project's spans (RP-1118).
+  ["list_attribute_keys", false],
+  ["run_rql", false],
+  // Ask in words. A draft saves no widget, but it is a model call on the organization's
+  // budget and it stores the ask, so it mutates.
+  ["draft_widgets", true],
+  ["suggest_prompts", false],
+  // Linked GitHub repositories, behind `githubRepositories`. Linking and unlinking change links.
+  ["repository_list", false],
+  ["repository_link", true],
+  ["repository_unlink", true],
+  ["repository_setup_status", false],
+  ["repository_set_sandbox_path", true],
+  ["repository_provision_ci_key", true],
+  ["repository_open_setup_pr", true],
+  ["code_agent_list", false],
+  ["pull_request_check_list", false],
+  ["github_event_list", false],
+  ["github_commit_get", false],
+  ["code_agent_update", true],
+  ["code_agent_redetect", true],
+  // Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. sandbox_run starts a VM run.
+  ["sandbox_list", false],
+  ["sandbox_get_version", false],
+  ["sandbox_run", true],
+  ["sandbox_build_list", false],
+  ["sandbox_build_start", true],
+  ["sandbox_build_set_notify", true],
+  ["sandbox_get_run", false],
+  // Evals on Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. Evals own their
+  // scorers and a dataset (decision `eval-definitions`).
+  ["evals_list", false],
+  ["evals_get", false],
+  ["evals_create", true],
+  ["evals_list_cases", false],
+  ["evals_get_case", false],
+  ["evals_create_case", true],
+  ["evals_start_run", true],
+  ["evals_list_runs", false],
+  ["evals_get_run", false],
+  ["evals_get_trial", false],
+  ["evals_compare", false],
+  ["evals_pin_baseline", true],
+  // Datasets, the scorer library and the runs of an eval (decisions `datasets-first-class`,
+  // `scorer-library`, `runs-per-eval`).
+  ["evals_list_datasets", false],
+  ["evals_get_dataset", false],
+  ["evals_create_dataset", true],
+  ["evals_add_dataset_row", true],
+  ["evals_list_scorers", false],
+  ["evals_get_history", false],
+  // The Datasets and Evals pages (RP-460): remove a row, preview a query, edit an eval, unpin.
+  ["evals_remove_dataset_row", true],
+  ["evals_preview_dataset", false],
+  ["evals_edit", true],
+  ["evals_unpin_baseline", true],
+  // The agent's routines (RTL-459): list and run history read; the rest change a routine.
+  ["list_agent_routines", false],
+  ["create_agent_routine", true],
+  ["change_agent_routine", true],
+  ["enable_agent_routine", true],
+  ["disable_agent_routine", true],
+  ["run_agent_routine", true],
+  ["list_agent_routine_runs", false],
+  // The agents' memory (RTL-463): list reads; save, change and delete change an item.
+  ["list_agent_memory", false],
+  ["save_agent_memory", true],
+  ["change_agent_memory", true],
+  ["delete_agent_memory", true],
 ];
 
 test("the operation contract matches the reviewed snapshot", () => {
@@ -230,4 +329,46 @@ test("the operation contract matches the reviewed snapshot", () => {
     [...EXPECTED_CONTRACT].sort((a, b) => a[0].localeCompare(b[0])),
     "Operations changed. Update EXPECTED_CONTRACT, deciding explicitly whether each new operation mutates.",
   );
+});
+
+/**
+ * A key reaches over MCP only what it reaches over REST: each sandbox and eval tool asks the
+ * feature scope of its REST route too (`api-keys/routes.ts`).
+ */
+const EXPECTED_API_KEY_SCOPES: Readonly<Record<string, string>> = {
+  sandbox_list: "sandboxes:read",
+  sandbox_get_version: "sandboxes:read",
+  sandbox_run: "sandboxes:run",
+  sandbox_get_run: "sandboxes:read",
+  evals_list: "evals:read",
+  evals_get: "evals:read",
+  evals_create: "evals:write",
+  evals_list_cases: "evals:read",
+  evals_get_case: "evals:read",
+  evals_create_case: "evals:write",
+  evals_start_run: "evals:write",
+  evals_list_runs: "evals:read",
+  evals_get_run: "evals:read",
+  evals_get_trial: "evals:read",
+  evals_compare: "evals:read",
+  evals_pin_baseline: "evals:write",
+  evals_list_datasets: "evals:read",
+  evals_get_dataset: "evals:read",
+  evals_create_dataset: "evals:write",
+  evals_add_dataset_row: "evals:write",
+  evals_list_scorers: "evals:read",
+  evals_get_history: "evals:read",
+  evals_remove_dataset_row: "evals:write",
+  evals_preview_dataset: "evals:read",
+  evals_edit: "evals:write",
+  evals_unpin_baseline: "evals:write",
+};
+
+test("feature tools ask the API-key scope of their REST route", () => {
+  const actual = Object.fromEntries(
+    operations.flatMap((operation) =>
+      operation.apiKeyScope ? [[operation.id, operation.apiKeyScope]] : [],
+    ),
+  );
+  assert.deepEqual(actual, EXPECTED_API_KEY_SCOPES);
 });

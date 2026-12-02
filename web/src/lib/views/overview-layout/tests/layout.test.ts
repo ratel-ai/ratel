@@ -8,7 +8,6 @@ import {
   type OverviewLayout,
   type OverviewLayoutChange,
   type OverviewWidgetId,
-  offeredWidgets,
   onlyWidget,
   sameLayout,
   stepChange,
@@ -21,7 +20,7 @@ import {
   storeArrangement,
 } from "../domain/stored";
 
-/** The four that are always offered. */
+/** Four of the widgets: the fixture most cases read. */
 const WIDGET_CATALOG: OfferedWidgets = EVERY_WIDGET.filter(({ id }) => id !== "alerts");
 const DEFAULT_LAYOUT = defaultLayout(WIDGET_CATALOG);
 const OVERVIEW_WIDGETS = WIDGET_CATALOG.map(({ id }) => id);
@@ -178,15 +177,12 @@ test("a change from outside is checked", () => {
     );
 });
 
-test("the alerts are offered with customMonitoring, under the rest, and no widget is below its minimum", () => {
-  assert.deepEqual(offeredWidgets({ customMonitoring: false }), WIDGET_CATALOG);
-  const offered = offeredWidgets({ customMonitoring: true });
-  assert.deepEqual(offered, EVERY_WIDGET);
-  assert.deepEqual(places(defaultLayout(offered)), {
+test("the alerts are under the rest, and no widget is below its minimum", () => {
+  assert.deepEqual(places(defaultLayout(EVERY_WIDGET)), {
     ...places(DEFAULT_LAYOUT),
     alerts: [0, 16, 12, 4],
   });
-  for (const { min, place } of offered) assert.ok(place.w >= min.w && place.h >= min.h);
+  for (const { min, place } of EVERY_WIDGET) assert.ok(place.w >= min.w && place.h >= min.h);
 });
 
 /* A later widget, behind a flag. */
@@ -289,4 +285,23 @@ test("a change for a widget that is not offered is refused; an open page's place
   const drag = { kind: "arrange", places: [{ id: ALERTS, x: 0, y: 0, w: 6, h: 4 }] };
   assert.ok(schema.safeParse(drag).success);
   assert.ok(layoutChangeSchema(FIVE).safeParse({ kind: "add", widget: ALERTS }).success);
+});
+
+test("a stored layout that names the retired Needs you widget loads without it", () => {
+  const saved = storeLayout(DEFAULT_LAYOUT);
+  const stored = {
+    ...saved,
+    widgets: [...saved.widgets, { id: "needs_you", x: 0, y: 20, w: 12, h: 7, hidden: false }],
+  };
+  const layout = readLayout(stored);
+  assert.equal(
+    layout.some(({ id }) => (id as string) === "needs_you"),
+    false,
+  );
+  assert.deepEqual(layout.map(({ id }) => id).sort(), DEFAULT_LAYOUT.map(({ id }) => id).sort());
+  assert.equal(
+    layoutChangeSchema(EVERY_WIDGET).safeParse({ kind: "add", widget: "needs_you" }).success,
+    false,
+    "it cannot be added again",
+  );
 });

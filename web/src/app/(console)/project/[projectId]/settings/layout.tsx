@@ -1,18 +1,18 @@
 import { type ReactNode, Suspense } from "react";
-import { SettingsFrame, SettingsFrameSkeleton } from "@/components/console/settings/SettingsFrame";
+import { SettingsChrome } from "@/components/console/settings/SettingsChrome";
+import { SettingsFrameSkeleton } from "@/components/console/settings/SettingsFrame";
 import { PROJECT_SETTINGS_TAB_LABELS } from "@/components/console/settings/SettingsSkeleton";
-import { projectTabs } from "@/lib/console/settings/project-tabs";
+import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 import { isDbConfigured } from "@/lib/platform/db/client";
+import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 
 /**
- * Project settings share one header and its URL tabs, so a tab switch keeps
- * the header and loads only the tab. Without a database each tab says so on
+ * Project settings share one frame, so a section switch keeps it and loads only the section: with
+ * `githubRepositories` on, the shell (a section list and a panel), else the header and its URL tabs. Without a database each tab says so on
  * its own page.
  *
- * Synchronous, so a click into Settings draws the real header at once (its
- * tabs' labels, not yet links: the frame does not know which tab is shown, nor
- * whether Notifications joins them, until it knows the project) while the
- * frame waits on the request.
+ * Synchronous, so a click into Settings draws the real header at once (the tabs every project has,
+ * not yet links) while the frame learns whether the project has the repositories shell.
  */
 export default function ProjectSettingsLayout(props: Parameters<typeof ProjectSettingsFrame>[0]) {
   if (!isDbConfigured()) return props.children;
@@ -35,9 +35,14 @@ async function ProjectSettingsFrame({
   params: Promise<{ projectId: string }>;
 }) {
   const { projectId } = await params;
+  const repositories = await repositoriesEnabledForProject(projectId).catch(() => false);
   return (
-    <SettingsFrame label="Project settings" tabs={await projectTabs(projectId)}>
+    <SettingsChrome
+      shell={repositories}
+      label="Project settings"
+      sections={projectSettingsTabs(projectId, { repositories })}
+    >
       {children}
-    </SettingsFrame>
+    </SettingsChrome>
   );
 }

@@ -1,16 +1,21 @@
 import { notFound } from "next/navigation";
 import { AlertDetail } from "@/components/console/alerts/AlertDetail";
 import { AlertForm } from "@/components/console/alerts/AlertForm";
+import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
+import { ChangesBeforeAlert } from "@/components/console/repositories/ChangesBeforeAlert";
+import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
+import { changesBeforeAlert, lastFiredAt } from "@/lib/views/alerts/changes";
 import { getAlertRule, listAlertEvents } from "@/lib/views/alerts/store";
+import { listGithubEvents, repositoriesEnabledForProject } from "@/lib/views/repositories";
 import { resolveAlertsPage } from "../context";
 import { loadAlertForm } from "../form-data";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Alert" };
 
-/** One alert: its state, its form and its history. */
+/** One alert: its state, its form, the changes before it fired (with the flag) and its history. */
 export default async function AlertPage({
   params,
 }: {
@@ -27,19 +32,35 @@ export default async function AlertPage({
   const id = parseProjectUuid(ruleId);
   const rule = id ? await getAlertRule(page.projectId, id) : null;
   if (!rule) notFound();
-  const [{ form }, events] = await Promise.all([
+  const [{ scorers, properties, usage, form }, events] = await Promise.all([
     loadAlertForm(page),
     listAlertEvents(page.projectId, rule.id),
   ]);
   const { stateChangedAt, ...shown } = rule;
+  const firedAt = lastFiredAt(events);
+  const changes =
+    firedAt && (await repositoriesEnabledForProject(page.projectId))
+      ? await changesBeforeAlert(page.projectId, firedAt, (projectId, filter) =>
+          listGithubEvents(projectId, filter),
+        )
+      : null;
   return (
     <AlertDetail
       projectId={page.projectId}
       now={new Date().toISOString()}
       alert={{ ...shown, stateChangedAt: stateChangedAt?.toISOString() ?? null }}
       events={events.map((event) => ({ ...event, at: event.at.toISOString() }))}
+      changes={
+        firedAt && changes ? (
+          <ChangesBeforeAlert firedAt={firedAt.toISOString()} changes={changes} />
+        ) : null
+      }
     >
-      <AlertForm projectId={page.projectId} rule={rule} start={null} {...form} />
+      <ScorerPickerProvider projectId={page.projectId} data={scorers}>
+        <PropertyChoicesProvider projectId={page.projectId} choices={properties} usage={usage}>
+          <AlertForm projectId={page.projectId} rule={rule} start={null} {...form} />
+        </PropertyChoicesProvider>
+      </ScorerPickerProvider>
     </AlertDetail>
   );
 }

@@ -15,17 +15,39 @@ export const ACTION_FILES = {
     "lib/views/dashboards/*actions.ts",
     "lib/views/dashboards/data.ts",
     "lib/views/dashboards/document.ts",
+    "lib/views/dashboards/templates/index.ts",
+    "lib/views/dashboards/templates/data.ts",
+    "lib/views/dashboards/templates/browse.ts",
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
+  // The Ratel Cloud section of the organization settings reads this; it changes nothing.
+  ratelCloud: ["lib/views/sandboxes/ratel-cloud-status.ts"],
+  agents: [
+    "lib/agents/threads/actions.ts",
+    "lib/agents/threads/approval-actions.ts",
+    "lib/agents/page/actions.ts",
+    "lib/agents/usage/actions.ts",
+    "lib/agents/cards/actions.ts",
+    "lib/agents/routines/actions.ts",
+    "lib/agents/memory/actions.ts",
+    "lib/agents/slack/actions.ts",
+    "lib/agents/user-agent/actions.ts",
+  ],
+  properties: ["lib/ingest/properties/actions.ts"],
+  // The Datasets and Evals pages call session routes; these are their handlers.
+  evals: ["lib/views/evals/console-api.ts", "lib/views/evals/baseline-api.ts"],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
     "app/(console)/project/[projectId]/dashboards/*actions.ts",
     "app/(console)/project/[projectId]/overview-actions.ts",
+    "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
+    "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
+    "app/(repositories)/project/[projectId]/settings/repositories/actions.ts",
   ],
 } as const;
 
@@ -33,16 +55,136 @@ const CHECK: Covered = { none: "the access check the actions share; dispatch doe
 const CLIENT_SECRET: Covered = {
   none: "it takes the Slack app's client secret, which a person types in the browser",
 };
+const PAGE_CHANNEL: Covered = {
+  none: "the open page's UI command channel: only the member's browser runs the agent's page commands. an interactive ask through MCP sends no page on purpose (an MCP client has none), so its run gets no page tool",
+};
 const CONSENT: Covered = {
   none: "Slack's consent needs a browser; list_slack_channels returns the link",
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
+    "repository_link",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
+    "repository_unlink",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
+    "code_agent_update",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
+    "code_agent_redetect",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
+    "sandbox_build_start",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
+    "sandbox_build_set_notify",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setRatelCloudSimulatedAction":
+    "set_ratel_cloud_simulated",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
+    "repository_set_sandbox_path",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
+    "repository_set_sandbox_path",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
+    "repository_provision_ci_key",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
+    "repository_open_setup_pr",
+  "lib/views/evals/console-api.ts#handleCreateDatasetByMember": "evals_create_dataset",
+  "lib/views/evals/console-api.ts#handleAddDatasetRowsByMember": "evals_add_dataset_row",
+  "lib/views/evals/console-api.ts#handleRemoveDatasetRowByMember": "evals_remove_dataset_row",
+  "lib/views/evals/console-api.ts#handlePreviewDatasetByMember": "evals_preview_dataset",
+  "lib/views/evals/console-api.ts#handleRecentTurnsByMember": "list_traces",
+  "lib/views/evals/console-api.ts#handleCreateEvalByMember": "evals_create",
+  "lib/views/evals/console-api.ts#handleEditEvalByMember": "evals_edit",
+  "lib/views/evals/console-api.ts#handleStartRunByMember": "evals_start_run",
+  "lib/views/evals/baseline-api.ts#handlePinByKey": "evals_pin_baseline",
+  "lib/views/evals/baseline-api.ts#handleUnpinByKey": "evals_unpin_baseline",
+  "lib/views/evals/baseline-api.ts#handleGetBaselineByKey": "evals_list_runs",
+  "lib/views/evals/baseline-api.ts#handleCompareByKey": "evals_compare",
+  "lib/views/evals/baseline-api.ts#handlePinByMember": "evals_pin_baseline",
+  "lib/views/evals/baseline-api.ts#handleUnpinByMember": "evals_unpin_baseline",
+  "lib/views/evals/baseline-api.ts#handleCompareByMember": "evals_compare",
   "lib/views/scorers/actions.ts#changeScorer": "change_scorer",
   "lib/views/scorers/actions.ts#testScorer": "test_scorer",
   "lib/views/scorers/actions.ts#authorizeScorers": CHECK,
   "lib/views/scorers/preview.ts#previewScorer": "test_scorer",
   "lib/views/scorers/preview.ts#countLastWeek": "test_scorer",
+  "lib/agents/threads/actions.ts#sendAgentMessage": "send_agent_message",
+  "lib/agents/threads/actions.ts#askAgentInBackground": "ask_agent_in_background",
+  "lib/agents/threads/actions.ts#askAgentInteractively": "ask_agent_interactively",
+  "lib/agents/threads/actions.ts#visibleThread": CHECK,
+  "lib/agents/threads/approval-actions.ts#approveAgentAction": "approve_agent_action",
+  "lib/agents/threads/approval-actions.ts#denyAgentAction": "deny_agent_action",
+  "lib/agents/page/actions.ts#listPageCommands": PAGE_CHANNEL,
+  "lib/agents/page/actions.ts#finishPageCommand": PAGE_CHANNEL,
+  // The User Agent has no console page (D13): MCP and Slack are its surfaces.
+  "lib/agents/user-agent/actions.ts#sendUserAgentMessage": "send_user_agent_message",
+  "lib/agents/user-agent/actions.ts#listUserAgentThreads": "list_user_agent_threads",
+  "lib/agents/user-agent/actions.ts#readUserAgentThread": "get_user_agent_thread",
+  "lib/agents/threads/actions.ts#listAgentThreads": "list_agent_threads",
+  "lib/agents/threads/actions.ts#readAgentThread": "get_agent_thread",
+  "lib/agents/threads/actions.ts#authorizeAgent": CHECK,
+  "lib/agents/usage/actions.ts#readAgentUsage": "get_agent_usage",
+  "lib/agents/cards/actions.ts#listAgentCards": "list_agent_cards",
+  "lib/agents/cards/actions.ts#readAgentCard": "get_agent_card",
+  "lib/agents/cards/actions.ts#actOnAgentCard": "resolve_agent_card",
+  "lib/agents/cards/actions.ts#changeAgentCardSettings": "change_agent_card_settings",
+  "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
+  "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
+  "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":
+    "get_agent_slack_channel",
+  "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#setCardChannelAction":
+    "set_agent_slack_channel",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#listAgentCardsAction":
+    "list_agent_cards",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#readAgentCardAction": "get_agent_card",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#actOnAgentCardAction":
+    "resolve_agent_card",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#changeAgentCardSettingsAction":
+    "change_agent_card_settings",
+  "lib/agents/routines/actions.ts#listAgentRoutines": "list_agent_routines",
+  "lib/agents/routines/actions.ts#createAgentRoutine": "create_agent_routine",
+  "lib/agents/routines/actions.ts#writeNewRoutine": "create_agent_routine",
+  "lib/agents/routines/actions.ts#changeAgentRoutine": "change_agent_routine",
+  "lib/agents/routines/actions.ts#enableAgentRoutine": "enable_agent_routine",
+  "lib/agents/routines/actions.ts#disableAgentRoutine": "disable_agent_routine",
+  "lib/agents/routines/actions.ts#runAgentRoutine": "run_agent_routine",
+  "lib/agents/routines/actions.ts#listAgentRoutineRuns": "list_agent_routine_runs",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#listAgentRoutinesAction":
+    "list_agent_routines",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#createAgentRoutineAction":
+    "create_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#changeAgentRoutineAction":
+    "change_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#enableAgentRoutineAction":
+    "enable_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#disableAgentRoutineAction":
+    "disable_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#runAgentRoutineAction":
+    "run_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#listAgentRoutineRunsAction":
+    "list_agent_routine_runs",
+  "lib/agents/memory/actions.ts#listAgentMemory": "list_agent_memory",
+  "lib/agents/memory/actions.ts#saveAgentMemory": "save_agent_memory",
+  "lib/agents/memory/actions.ts#changeAgentMemory": "change_agent_memory",
+  "lib/agents/memory/actions.ts#deleteAgentMemory": "delete_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#listAgentMemoryAction":
+    "list_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#saveAgentMemoryAction":
+    "save_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#changeAgentMemoryAction":
+    "change_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#deleteAgentMemoryAction":
+    "delete_agent_memory",
+  "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
+  "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
+    "ask_agent_in_background",
+  "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
+  "app/(console)/project/[projectId]/agent/actions.ts#askAgentInteractivelyAction":
+    "ask_agent_interactively",
+  "app/(console)/project/[projectId]/agent/actions.ts#approveAgentActionAction":
+    "approve_agent_action",
+  "app/(console)/project/[projectId]/agent/actions.ts#denyAgentActionAction": "deny_agent_action",
+  "app/(console)/project/[projectId]/agent/actions.ts#takePageCommandsAction": PAGE_CHANNEL,
+  "app/(console)/project/[projectId]/agent/actions.ts#finishPageCommandAction": PAGE_CHANNEL,
+  "app/(console)/project/[projectId]/agent/actions.ts#readAgentThreadAction": "get_agent_thread",
   "lib/views/alerts/actions.ts#changeAlert": "change_alert",
   "lib/views/alerts/actions.ts#authorizeAlerts": CHECK,
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
@@ -50,8 +192,25 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
   "lib/views/dashboards/data.ts#loadWidget": "query_monitoring",
   "lib/views/dashboards/data.ts#loadWidgets": "get_dashboard",
+  "lib/views/dashboards/data.ts#runGroupedQuery": "query_monitoring",
   "lib/views/dashboards/document.ts#exportDashboard": "get_dashboard",
   "lib/views/dashboards/document.ts#importDashboard": "import_dashboard",
+  "lib/views/dashboards/templates/index.ts#getTemplate": "list_dashboard_templates",
+  "lib/views/dashboards/templates/index.ts#templateDashboard": "import_dashboard",
+  "lib/views/dashboards/templates/data.ts#templateData": "list_dashboard_templates",
+  "lib/views/dashboards/templates/data.ts#templateCards": "list_dashboard_templates",
+  "lib/views/dashboards/templates/data.ts#loadTemplateFacts": "list_dashboard_templates",
+  "lib/views/dashboards/templates/data.ts#loadDataProbes": "list_dashboard_templates",
+  "lib/views/dashboards/templates/browse.ts#browseTemplates": "list_dashboard_templates",
+  "lib/views/dashboards/templates/browse.ts#parseBrowseQuery": {
+    none: "it reads the URL of the templates page; an agent passes search and category as params",
+  },
+  "lib/views/dashboards/templates/browse.ts#browseSearchParams": {
+    none: "it writes the URL of the templates page, which an agent has no use for",
+  },
+  "lib/views/dashboards/templates/browse.ts#searchedUrlQuery": {
+    none: "it writes the URL of the templates page after typing, which an agent has no use for",
+  },
   "lib/views/slack/connection-actions.ts#readChannels": "list_slack_channels",
   "lib/views/slack/connection-actions.ts#disconnectSlack": "change_alert_destination",
   "lib/views/slack/app-actions.ts#changeSlackApp": CLIENT_SECRET,
@@ -60,12 +219,16 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/install.ts#finishInstall": CONSENT,
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
+  "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
+  "app/(console)/project/[projectId]/settings/property-actions.ts#changeTracePropertyAction":
+    "change_trace_property",
   "app/(console)/project/[projectId]/scorers/actions.ts#changeScorerAction": "change_scorer",
   "app/(console)/project/[projectId]/scorers/actions.ts#testScorerAction": "test_scorer",
   "app/(console)/project/[projectId]/scorers/actions.ts#countScorerTracesAction": "test_scorer",
+  "app/(console)/project/[projectId]/scorers/actions.ts#scorerFormAction": "get_scorer",
   "app/(console)/project/[projectId]/alerts/actions.ts#changeAlertAction": "change_alert",
   "app/(console)/project/[projectId]/alerts/actions.ts#changeDestinationAction":
     "change_alert_destination",
@@ -74,6 +237,15 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "change_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#exportDashboardAction": "get_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#previewWidgetAction": "query_monitoring",
+  "app/(console)/project/[projectId]/dashboards/ask-actions.ts#draftWidgetsAction": "draft_widgets",
+  "app/(console)/project/[projectId]/dashboards/ask-actions.ts#askSuggestionsAction":
+    "suggest_prompts",
+  "app/(console)/project/[projectId]/dashboards/ask-actions.ts#buildDashboardAction": {
+    none: "an agent drafts the widgets and imports the dashboard in two calls, which it can check between",
+  },
+  "app/(console)/project/[projectId]/dashboards/ask-actions.ts#setAskOutcomeAction": {
+    none: "the outcome is what a person did with a draft in a dialog of the console",
+  },
   "app/(console)/project/[projectId]/settings/notifications/actions.ts#slackChannelsAction":
     "list_slack_channels",
   "app/(console)/project/[projectId]/settings/notifications/actions.ts#disconnectSlackAction":
@@ -91,6 +263,19 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/overview-actions.ts#loadOverviewHistory":
     "list_overview_changes",
   "app/(console)/org/[orgSlug]/settings/slack/actions.ts#changeSlackAppAction": CLIENT_SECRET,
+};
+
+/**
+ * Operations that no console action has yet, and why. `parity.test.ts` checks that each one is an
+ * operation. When the console gets the page, its actions go in `ACTION_FILES` and `PARITY`, and the
+ * entry here goes.
+ */
+export const MCP_ONLY: Readonly<Record<string, string>> = {
+  describe_rql_schema: "the console has no RQL page yet",
+  github_commit_get:
+    "the console shows no commit page; the Project Agent reads a change through it",
+  list_attribute_keys: "the console has no RQL page yet",
+  run_rql: "the console has no RQL page yet",
 };
 
 /** Each change a module's action takes (its `action: "…"`), and the operation's own `action`, or the operation it is alone. */
@@ -111,6 +296,10 @@ export const CHANGES: Readonly<
       detach: "detach",
     },
   },
+  "lib/ingest/properties/actions.ts": {
+    operation: "change_trace_property",
+    actions: { index: "index", stop: "stop", erase: "erase" },
+  },
   "lib/views/alerts/actions.ts": {
     operation: "change_alert",
     actions: { create: "create", update: "update", set_enabled: "pause", delete: "delete" },
@@ -130,6 +319,7 @@ export const CHANGES: Readonly<
       create: "create",
       "create-starter": "create_starter",
       import: { operation: "import_dashboard" },
+      "create-template": { operation: "import_dashboard" },
       rename: "rename",
       delete: "delete",
       "save-defaults": "set_filters",
@@ -143,10 +333,17 @@ export const CHANGES: Readonly<
 
 /**
  * What a person does in Explore, which stores nothing, and the operation that does the same with
- * the same query object. `change` is the operation's own `action`.
+ * the same query object. `change` is the operation's own `action`; `as` its own `as`.
  */
-export const EXPLORE: Readonly<Record<string, { operation: string; change?: string }>> = {
+export const EXPLORE: Readonly<
+  Record<string, { operation: string; change?: string; as?: string }>
+> = {
   "run a panel": { operation: "query_monitoring" },
+  "run an RQL query in the SQL mode": { operation: "query_monitoring" },
+  "turn a metric panel into its RQL text (Edit as SQL)": {
+    operation: "query_monitoring",
+    as: "sql",
+  },
   "show two to four panels": { operation: "query_monitoring" },
   "share the page (the result's href)": { operation: "query_monitoring" },
   "open a widget or a trace filter in Explore": { operation: "query_monitoring" },
@@ -163,6 +360,7 @@ export const EXPLORE_FILES = [
   "components/console/explore/SaveToDashboard.tsx",
   "components/console/explore/use-explore-panels.ts",
   "components/console/dashboards/use-widget-preview.ts",
+  "components/console/dashboards/SqlFields.tsx",
 ] as const;
 
 /** The functions a source file exports. */

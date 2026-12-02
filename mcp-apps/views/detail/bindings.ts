@@ -11,6 +11,8 @@ import {
   SWITCH_TONES,
   TASK_LABELS,
   TASK_TONES,
+  THREAD_LABELS,
+  THREAD_TONES,
 } from "../list/bindings";
 
 export type DetailBinding = McpAppBinding & { config: DetailConfig };
@@ -117,7 +119,7 @@ export const detailBindings: DetailBinding[] = [
         { key: "finishRate", label: "Finish rate", format: "share" },
         { key: "medianMs", label: "Typical run", format: "duration" },
         { key: "callsPerRun", label: "Calls per run", format: "number" },
-        { key: "correctionsPer100", label: "Self-corrections per 100 runs", format: "per100" },
+        { key: "correctionsPer100", label: "Self-corrections per 100 turns", format: "per100" },
         { key: "cost", label: "Cost per run", format: "taskCost" },
       ],
       sections: [
@@ -387,6 +389,36 @@ export const detailBindings: DetailBinding[] = [
             { key: "traceId", label: "Trace", format: "id" },
             { key: "result", label: "Result", width: "6rem" },
             { key: "traceStartedAt", label: "Started", format: "relative", width: "8rem" },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    tool: "get_agent_thread",
+    config: {
+      root: "thread",
+      title: "title",
+      href: "thread.href",
+      fields: [
+        {
+          key: "status",
+          label: "State",
+          format: "badge",
+          tones: THREAD_TONES,
+          labels: THREAD_LABELS,
+        },
+        { key: "lastMessageAt", label: "Last message", format: "relative" },
+      ],
+      sections: [
+        {
+          title: "Messages",
+          kind: "table",
+          key: "messages",
+          columns: [
+            { key: "author", label: "From", width: "6rem" },
+            { key: "text", label: "Message" },
+            { key: "createdAt", label: "When", format: "relative", width: "7rem" },
           ],
         },
       ],

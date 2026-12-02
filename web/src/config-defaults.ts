@@ -1,4 +1,5 @@
 import type { Config } from "@/config";
+import { SANDBOX_DEFAULT_LIMITS } from "@/lib/contracts/usage-limits";
 import { WORKFLOW_THRESHOLDS as WF } from "@/lib/readings/trace-signals/workflows/detect";
 
 /**
@@ -44,6 +45,12 @@ export const CONFIG_DEFAULTS = {
   },
   selfTelemetry: {},
   ingest: {
+    queue: "direct",
+    kafka: {
+      security: "plaintext",
+      groupId: "ratel-ingest",
+      deadLetterTopic: "ratel-ingest-dead-letters",
+    },
     publishableKeyLimitPerMinute: 6_000,
     publishableSourceLimitPerMinute: 120,
     successSampleRate: 100,
@@ -58,7 +65,14 @@ export const CONFIG_DEFAULTS = {
   anthropic: {},
   openai: {},
   slack: { url: "https://slack.com" },
+  ratelCloud: { url: "https://app.ratel.sh" },
   models: {},
+  agents: {
+    runBudgetUsd: 0.5,
+    runMaxSteps: 16,
+    cardDailyCap: 20,
+    cardMinSeverity: "low",
+  },
   evalGate: {
     mockModel: false,
     replayBudgetUsd: 1,
@@ -200,6 +214,13 @@ export const CONFIG_DEFAULTS = {
     intentGroupRelevance: 0.4,
     maxSessions: 100_000,
     maxCallsPerSession: 500,
+  },
+  sandboxes: {
+    boatApiUrl: "https://boat.dev/api/v1",
+    boatVmType: "small",
+    vmIdleSeconds: 300,
+    keepVersions: 5,
+    limits: SANDBOX_DEFAULT_LIMITS,
   },
   topics: {
     maxTurns: 20_000,

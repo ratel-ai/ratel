@@ -1,8 +1,40 @@
-import type { MetricQuery, Query } from "@/lib/contracts/query";
+import { type MetricQuery, QUERY_KINDS, type Query, type SqlQuery } from "@/lib/contracts/query";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
+import type { GroupedResult } from "@/lib/synthesis/metrics/groups";
+import type { QueryResult } from "@/lib/synthesis/metrics/query";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 
-/** How a metric is drawn. Each other query kind has the one chart of its name. */
+/**
+ * What a widget can show: every kind but `metric`. A metric widget is RQL (kind `sql`), with the
+ * form's selection when the form wrote its text. A stored widget of kind `metric` is read as one
+ * (`parse-widget.ts`).
+ */
+export type WidgetQuery = Exclude<Query, MetricQuery>;
+export type WidgetKind = WidgetQuery["kind"];
+export const WIDGET_KINDS: readonly WidgetKind[] = [
+  "sql",
+  ...QUERY_KINDS.filter((kind): kind is WidgetKind => kind !== "metric" && kind !== "sql"),
+];
+
+/** Why RQL refused a query of kind sql: its message, its stable code and the fix. */
+export interface WidgetRefusal {
+  kind: "refused";
+  message: string;
+  code: string;
+  fix: string;
+  /** Where in the text the refusal is, when the compiler knows. */
+  at?: { start: number; end: number };
+  /** The trace property of a `property_not_indexed` refusal: the widget links to its settings. */
+  property?: string;
+}
+
+/** What a widget shows: its numbers, one small result per value of its group-by, or a refusal. */
+export type WidgetResult = QueryResult | GroupedResult | WidgetRefusal;
+
+/**
+ * How a metric widget (RQL) is drawn: the rows decide which ones fit (`sql-chart.ts`). Each other
+ * query kind has the one chart of its name.
+ */
 export const METRIC_CHARTS = ["line", "bar", "number", "table"] as const;
 export type MetricChartKind = (typeof METRIC_CHARTS)[number];
 export const WIDGET_CHARTS = [
@@ -14,6 +46,8 @@ export const WIDGET_CHARTS = [
   "geography",
 ] as const;
 export type WidgetChart = (typeof WIDGET_CHARTS)[number];
+/** What a stored widget or a document may hold: `sql` is the chart an older widget of kind sql has. */
+export const STORED_CHARTS = [...WIDGET_CHARTS, "sql"] as const;
 
 /** Cells of the 12-column grid, from its top left. */
 export interface GridPosition {
@@ -27,19 +61,12 @@ export interface GridPosition {
 export interface WidgetInput {
   /** Shown instead of the query's own name, or empty. */
   title: string;
-  query: Query;
+  query: WidgetQuery;
   chart: WidgetChart;
 }
 
-export type MetricWidget = WidgetInput & { query: MetricQuery };
-
-/** A scorer as the widget form offers it. */
-export interface ScorerOption {
-  id: string;
-  name: string;
-  /** Pass or fail; false: 1 to 5. */
-  verdict: boolean;
-}
+/** A metric widget: RQL text, drawn as a line, a bar, a number or a table. */
+export type MetricWidget = WidgetInput & { query: SqlQuery; chart: MetricChartKind };
 
 export type Widget = WidgetInput & {
   id: string;
@@ -49,7 +76,10 @@ export type Widget = WidgetInput & {
 };
 
 /** What every widget of a dashboard is narrowed by, on top of its own filters. */
-export type DashboardFilters = Pick<TraceFilter, "environments" | "services" | "models" | "agents">;
+export type DashboardFilters = Pick<
+  TraceFilter,
+  "environments" | "services" | "models" | "agents" | "properties"
+>;
 
 /** What a dashboard opens with. */
 export interface DashboardDefaults {

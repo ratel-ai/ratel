@@ -1,20 +1,26 @@
 import { z } from "zod";
-import { focusedConsoleEnabled } from "@/lib/console/focused-console";
+import { cardDto } from "@/lib/agents/cards/dto";
+import { memberCards } from "@/lib/agents/cards/list";
+import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { agentsEnabled } from "@/lib/agents/gate";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
+import { mcpActor } from "@/lib/mcp/operations/health";
 import { cappedResult, headline } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { mcpClientName, UNKNOWN_CLIENT } from "@/lib/mcp/telemetry/session";
 import { getDb } from "@/lib/platform/db/client";
+import { checkAgentBudget } from "@/lib/platform/entitlements";
 import type { Organization } from "@/lib/platform/organizations";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { healthUnlockLine } from "@/lib/views/health/unlock";
 import type { AttentionItem } from "@/lib/views/home/attention";
 import {
   type FocusedAlerts,
@@ -24,6 +30,7 @@ import {
   loadFocusedOverview,
   type MetricsData,
 } from "@/lib/views/home/focused-load";
+import type { NeedsYou, NeedsYouLoader } from "@/lib/views/home/needs-you";
 import {
   changeOverviewLayout,
   LAYOUT_REFUSALS,
@@ -56,33 +63,32 @@ import {
   visibleWidgets,
   WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
-import { projectDashboardsOn, projectWidgets } from "@/lib/views/overview-layout/offered";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 import type { Topology } from "@/lib/views/project-entities/topology";
 
 /**
- * The recap Overview over MCP (`focusedConsole`): `get_overview` reads what the person sees on the
+ * The Overview over MCP: `get_overview` reads what the person sees on the
  * web, through the page's own loader and layout, or one widget of it through the same loader, and
  * `change_overview_layout` arranges it through the web's own action. `list_overview_changes`,
  * `undo_overview_change` and `restore_overview_layout` are the web's History, Undo and Restore. All
  * draw the overview view.
- * A later widget needs an entry in `WIDGET_DATA`, and no operation. With the flag off none is
- * listed (`operations/index.ts`), and a caller that reaches a project whose organization has it off
- * is refused.
+ * A later widget needs an entry in `WIDGET_DATA`, and no operation.
  */
 
 export interface OverviewOperationDeps {
   getProject: typeof getProjectById;
   getOrganization: (projectId: string) => Promise<Organization | null>;
-  focusedConsole: (organization: Pick<Organization, "id">) => Promise<boolean>;
   loadOverview: typeof loadFocusedOverview;
   layoutStore: () => OverviewLayoutStore;
   /** Every widget there is, which the parameter lists. A project may be offered fewer. */
   widgets: OfferedWidgets;
-  offeredWidgets: (projectId: string) => Promise<OfferedWidgets>;
-  /** The project has dashboards, so their widgets can be on the Overview. */
-  dashboardsOn: LayoutDeps["dashboardsOn"];
+  offeredWidgets: (projectId: string, auth: McpAuthContext) => Promise<OfferedWidgets>;
+  /** The caller's cards for Needs you, with the `agents` flag on for them; undefined otherwise. */
+  needsYou: (
+    project: { id: string; organizationId: string },
+    auth: McpAuthContext,
+  ) => Promise<NeedsYouLoader | undefined>;
   dashboardWidget: LayoutDeps["dashboardWidget"];
   /** What an agent reads of each widget. */
   widgetData: Readonly<Record<OverviewWidgetId, WidgetData>>;
@@ -108,12 +114,12 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
 export const defaultOverviewDeps: OverviewOperationDeps = {
   getProject: getProjectById,
   getOrganization: getOrganizationByProjectId,
-  focusedConsole: (organization) => focusedConsoleEnabled(organization),
   loadOverview: loadFocusedOverview,
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
   widgets: WIDGET_CATALOG,
-  offeredWidgets: (projectId) => projectWidgets(projectId),
-  dashboardsOn: (projectId) => projectDashboardsOn(projectId),
+  offeredWidgets: async () => WIDGET_CATALOG,
+  needsYou: async (project, auth) =>
+    (await agentsForProjectCaller(project, auth)) ? mcpNeedsYou(project.id, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   widgetData: WIDGET_DATA,
   restricted: isRestrictedBySupportSession,
@@ -171,12 +177,12 @@ export function overviewOperations(
       }),
       async execute(ctx, params) {
         const { project, organization } = await requireOverview(deps, ctx.projectId);
-        const alone = await onlyLayout(deps, project.id, params);
+        const alone = await onlyLayout(deps, project.id, params, ctx.auth);
         const saved = alone
           ? { layout: alone, revision: "", undo: null }
           : await savedLayout(project.id, layoutDeps(deps, ctx.auth));
         const { layout } = saved;
-        const data = await load(deps, { project, organization }, layout, params.range);
+        const data = await load(deps, { project, organization }, layout, params.range, ctx.auth);
         const view = ctx.forView
           ? { view: await overviewView(deps, organization, data, alone?.[0].id) }
           : {};
@@ -201,7 +207,7 @@ export function overviewOperations(
             ...pageData(data),
             layout: {
               of:
-                ctx.auth.kind === "api-key" || (await deps.restricted())
+                isProjectBound(ctx.auth) || (await deps.restricted())
                   ? ("default" as const)
                   : ("person" as const),
               ...snapshotView(saved),
@@ -322,7 +328,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision ?? null,
         );
-        return changedResult(deps, overview, changed, ctx.forView);
+        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
       },
     }),
     defineOperation({
@@ -342,7 +348,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision,
         );
-        return changedResult(deps, overview, changed, ctx.forView);
+        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
       },
     }),
     defineOperation({
@@ -371,7 +377,7 @@ export function overviewWriteOperations(
           layoutDeps(deps, ctx.auth),
           params.revision,
         );
-        return changedResult(deps, overview, changed, ctx.forView);
+        return changedResult(deps, overview, changed, ctx.forView, ctx.auth);
       },
     }),
   ];
@@ -383,7 +389,7 @@ export function mcpLayoutReader(
   restricted: () => Promise<boolean>,
 ): LayoutDeps["reader"] {
   return async (projectId): Promise<LayoutReader> =>
-    auth.kind === "api-key"
+    isProjectBound(auth)
       ? { kind: "api-key" }
       : {
           kind: "person",
@@ -393,29 +399,49 @@ export function mcpLayoutReader(
         };
 }
 
-/** `focusedConsole` for the connection: an API key's organization, or any of a person's. */
-export async function focusedConsoleForCaller(
+// — Helpers ——————————————————————————————————————————————————————————————————
+
+/**
+ * The `agents` flag for this caller in this project, decided for the project's own organization;
+ * a failed decision hides Needs you.
+ */
+export async function agentsForProjectCaller(
+  project: { id: string; organizationId: string },
   auth: McpAuthContext,
-  focused: (organization: Pick<Organization, "id">) => Promise<boolean> = (organization) =>
-    focusedConsoleEnabled(organization),
+  enabled: typeof agentsEnabled = agentsEnabled,
 ): Promise<boolean> {
-  const ids =
-    auth.kind === "api-key"
-      ? auth.organization
-        ? [auth.organization.id]
-        : []
-      : auth.memberships.map(({ organizationId }) => organizationId);
-  return (await Promise.all(ids.map((id) => focused({ id })))).some(Boolean);
+  if (auth.kind === "project-agent") return false;
+  return enabled({
+    projectId: project.id,
+    organizationId: project.organizationId,
+    actor: mcpActor(auth, project.id),
+  }).catch(() => false);
 }
 
-// — Helpers ——————————————————————————————————————————————————————————————————
+/** The caller's cards, as the widget lists them. */
+function mcpNeedsYou(projectId: string, auth: McpAuthContext): NeedsYouLoader {
+  return async () => {
+    const actor = mcpActor(auth, projectId);
+    const [listed, organization] = await Promise.all([
+      memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date()),
+      getOrganizationByProjectId(projectId),
+    ]);
+    // A project key has no person: only the organization's cap applies to it.
+    const limit = organization
+      ? await checkAgentBudget({
+          organizationId: organization.id,
+          userId: auth.kind === "oauth" ? actor : null,
+        })
+      : ({ allowed: true } as const);
+    return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
+  };
+}
 
 function layoutDeps(deps: OverviewOperationDeps, auth: McpAuthContext): LayoutDeps {
   return {
     reader: mcpLayoutReader(auth, deps.restricted),
     store: deps.layoutStore,
-    offered: deps.offeredWidgets,
-    dashboardsOn: deps.dashboardsOn,
+    offered: (projectId) => deps.offeredWidgets(projectId, auth),
     dashboardWidget: deps.dashboardWidget,
     source: async () => ({ kind: "mcp", client: await deps.clientName() }),
   };
@@ -427,11 +453,6 @@ async function requireOverview(deps: OverviewOperationDeps, projectId: string) {
     deps.getOrganization(projectId),
   ]);
   if (!project || !organization) throw notFound("project");
-  if (!(await deps.focusedConsole(organization))) {
-    throw new McpOperationError("forbidden", "The Overview is not available for this project.", {
-      reason: "focused_console_off",
-    });
-  }
   return { project, organization };
 }
 
@@ -458,13 +479,16 @@ async function requestClientName(): Promise<string | null> {
 }
 
 /** The page's own loader: it reads only what the visible widgets of the layout need. */
-function load(
+async function load(
   deps: OverviewOperationDeps,
   { project, organization }: Awaited<ReturnType<typeof requireOverview>>,
   layout: OverviewLayout,
   range: "7d" | "30d",
+  auth: McpAuthContext,
 ): Promise<FocusedOverviewData> {
+  const needsYou = await deps.needsYou(project, auth);
   return deps.loadOverview({
+    ...(needsYou ? { needsYou } : {}),
     project: { id: project.id, name: project.name, slug: project.slug, isDemo: project.isDemo },
     organization,
     window: range === "30d" ? 30 : 7,
@@ -494,12 +518,12 @@ async function onlyLayout(
   deps: OverviewOperationDeps,
   projectId: string,
   params: WidgetParams,
+  auth: McpAuthContext,
 ): Promise<OverviewLayout | null> {
   const id = widgetOf(params);
   if (id === undefined) return null;
   if (!isDashboardItem(id))
-    return onlyWidget(requireWidget(id, await deps.offeredWidgets(projectId)));
-  if (!(await deps.dashboardsOn(projectId))) throw refused({ ok: false, reason: "dashboards_off" });
+    return onlyWidget(requireWidget(id, await deps.offeredWidgets(projectId, auth)));
   const ref = parseDashboardItem(id);
   const source = ref && (await deps.dashboardWidget(projectId, ref));
   if (!source) throw refused({ ok: false, reason: "no_source" });
@@ -559,6 +583,7 @@ async function changedResult(
   overview: Awaited<ReturnType<typeof requireOverview>>,
   changed: LayoutChangeResult,
   forView: boolean | undefined,
+  auth: McpAuthContext,
 ) {
   if (!changed.ok) throw refused(changed);
   // The layout is saved: a drawing that fails never makes the change look refused.
@@ -571,7 +596,7 @@ async function changedResult(
           overviewView(
             deps,
             overview.organization,
-            await load(deps, overview, changed.layout, "7d"),
+            await load(deps, overview, changed.layout, "7d", auth),
           ),
       })
     : null;
@@ -623,6 +648,8 @@ function pageData(data: FocusedOverviewData) {
     lastEventAt: data.lastEventAt?.toISOString() ?? null,
     hasTelemetry: data.hasTelemetry,
     traces: data.tracesSeen,
+    // The agent's cards sit above the widgets, not in the layout (plan decision overview-agent-panel).
+    ...(data.needs_you ? { needsYou: needsYouView(data.needs_you) } : {}),
   };
 }
 
@@ -693,7 +720,10 @@ function dashboardWidgetsView(data: FocusedOverviewData, tracker: TruncationTrac
         chart: widget.chart,
         filters,
         summary: headline(widget.query, result),
-        result: result && cappedResult(widget.query, result, ITEM_ROWS, tracker),
+        result:
+          result && result.kind !== "refused"
+            ? cappedResult(widget.query, result, ITEM_ROWS, tracker)
+            : result,
       },
     ];
   });
@@ -763,10 +793,44 @@ function healthView({ windowDays, href, card }: FocusedHealth) {
   };
 }
 
+/** The caller's cards, as list_agent_cards gives them, without their evidence and visuals. */
+function needsYouView(needsYou: NeedsYou | "failed") {
+  if (needsYou === "failed") return { failed: true };
+  return {
+    count: needsYou.cards.length,
+    cards: needsYou.cards.map((card) => ({
+      id: card.id,
+      kind: card.kind,
+      status: card.status,
+      severity: card.severity,
+      title: card.title,
+      summary: card.summary,
+      ...(card.action ? { action: card.action } : {}),
+      ...(card.resolution ? { resolution: card.resolution, outcome: card.outcome } : {}),
+      actions: card.actions,
+      threadHref: card.threadHref,
+    })),
+    limit: needsYou.limit,
+    hint: needsYou.limit.allowed
+      ? "Read one card with get_agent_card. Act on one with resolve_agent_card."
+      : "The agent stopped at its limit: it makes no new card until the reset. The cards here stay actionable: read one with get_agent_card, act on one with resolve_agent_card.",
+  };
+}
+
 function attentionView(attention: FocusedAttention, root: string) {
   return {
     rows: attention.items.map((item) => attentionRow(item, root)),
     moreIssues: attention.moreIssues,
+    // Agent health still locked: its issues are not listed until it opens (`healthUnlock`).
+    ...(attention.healthLock
+      ? {
+          healthLock: {
+            turns: attention.healthLock.turns,
+            floor: attention.healthLock.floor,
+            line: healthUnlockLine(attention.healthLock),
+          },
+        }
+      : {}),
     ...(attention.items.length === 0 && !attention.partial ? { state: attention.state } : {}),
     href: attention.healthHref,
     ...(attention.partial ? { partial: true } : {}),

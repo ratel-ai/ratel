@@ -54,6 +54,7 @@ test("the tab labels a settings skeleton draws are the ones every reader gets", 
   assert.deepEqual(PROJECT_SETTINGS_TAB_LABELS, [
     "General",
     "API keys",
+    "Notifications",
     "Developer",
     "Danger zone",
   ]);

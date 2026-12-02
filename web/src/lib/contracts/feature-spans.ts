@@ -20,7 +20,11 @@ export type FeatureName =
   | "hosted_apis"
   | "scorers"
   | "alerts"
-  | "explore";
+  | "explore"
+  | "rql"
+  | "sandboxes"
+  | "evals"
+  | "repositories";
 
 export type FeatureSpanOptions = {
   attributes?: Attributes;

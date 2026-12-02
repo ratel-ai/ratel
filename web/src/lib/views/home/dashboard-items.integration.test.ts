@@ -5,6 +5,11 @@ import { metricQuery } from "@/lib/contracts/query";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { metricSeams } from "@/lib/synthesis/metrics/query";
+import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
+import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
+import { createRqlGate } from "@/lib/synthesis/rql/run";
+import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
 import { resolveTraceRange } from "@/lib/synthesis/traces/view";
 import { loadWidget, loadWidgets } from "@/lib/views/dashboards/data";
 import {
@@ -12,19 +17,23 @@ import {
   createDashboard,
   deleteDashboard,
   getDashboard,
+  getDashboards,
 } from "@/lib/views/dashboards/store";
 import { isWidget } from "@/lib/views/dashboards/stored-widget";
-import type { Widget } from "@/lib/views/dashboards/types";
+import type { Widget, WidgetResult } from "@/lib/views/dashboards/types";
+import { formOf, formWidget, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
+import { readDashboardItems } from "@/lib/views/home/dashboard-items";
 import { FOCUSED_READS, loadFocusedOverview } from "@/lib/views/home/focused-load";
+import type { OverviewReadScope } from "@/lib/views/home/overview-reads";
 import {
   findDashboardWidget,
   offeredDashboardWidgets,
 } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
   changeLayout,
+  DEFAULT_LAYOUT,
   dashboardItemId,
   type OverviewLayout,
-  UNFLAGGED_LAYOUT,
 } from "@/lib/views/overview-layout/domain/layout";
 
 /** A dashboard widget on the Overview shows what its dashboard shows, as it is now. */
@@ -35,10 +44,9 @@ const OTHER = "33333333-3333-4333-8333-333333333333";
 const NOW = new Date("2026-11-24T10:00:00Z");
 const EDITOR = { updatedBy: "ana", updatedByName: "Ana" };
 const BY_MODEL: Widget = {
+  ...formWidget(formOf(metricQuery("trace_count", "count", { dimensions: ["model"] })), "table"),
   id: "models",
   title: "Runs by model",
-  query: metricQuery("trace_count", "count", { dimensions: ["model"] }),
-  chart: "table",
   layout: { x: 0, y: 0, w: 6, h: 5 },
 };
 
@@ -48,6 +56,14 @@ let db: ReturnType<typeof getDb>;
 before(async () => {
   client = await createMigratedPGlite();
   db = drizzle(client, { schema }) as unknown as ReturnType<typeof getDb>;
+  // A metric widget is RQL: it reads through the RQL runner.
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      gate: createRqlGate(),
+      observe: async () => {},
+    },
+  });
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values
@@ -106,7 +122,7 @@ async function overview(layout: OverviewLayout, window: 7 | 30 = 7) {
 
 /** Only the item: the others would read the pool. */
 function withItem(id: ReturnType<typeof dashboardItemId>): OverviewLayout {
-  const without = UNFLAGGED_LAYOUT.map((widget) => ({ ...widget, removed: true }));
+  const without = DEFAULT_LAYOUT.map((widget) => ({ ...widget, removed: true }));
   return changeLayout(without, {
     kind: "add",
     widget: id,
@@ -129,13 +145,12 @@ test("the same rows as on the dashboard, for the same range and filters", async 
       PROJECT,
       dashboard.widgets,
       { ...range, filter: dashboard.filters },
-      { customMonitoring: true },
       (project, widget, at) => loadWidget(project, widget, at, db),
     );
     assert.deepEqual(item.result, result);
-    assert.ok(result?.kind === "metric");
+    assert.ok(result?.kind === "sql");
     assert.deepEqual(
-      result.series.map(({ groups, total }) => [groups[0].value, total]),
+      result.rows.map(([model, traces]) => [model, Number(traces)]),
       [
         ["gpt-4o", window === 7 ? 2 : 3],
         ["claude-sonnet-4-6", 1],
@@ -158,9 +173,8 @@ test("it follows an edit of the source widget", async () => {
       change: (widgets) =>
         widgets.filter(isWidget).map((widget) => ({
           ...widget,
+          ...formWidget(formOf(metricQuery("trace_count", "count")), "number"),
           title: "Runs",
-          chart: "number",
-          query: metricQuery("trace_count", "count"),
         })),
       ...EDITOR,
     },
@@ -171,8 +185,11 @@ test("it follows an edit of the source widget", async () => {
   assert.ok(item && item.kind === "widget");
   assert.equal(item.title, "Runs");
   assert.equal(item.widget.chart, "number");
-  assert.ok(item.result?.kind === "metric");
-  assert.equal(item.result.series[0].total, 3);
+  assert.ok(item.result?.kind === "sql");
+  assert.deepEqual(
+    item.result.rows.map(([traces]) => Number(traces)),
+    [3],
+  );
 });
 
 test("a source that is gone, another project's, or a reference that cannot be read is broken", async () => {
@@ -199,7 +216,7 @@ test("a source that is gone, another project's, or a reference that cannot be re
 
 test("nothing is read without an entry, and a failed read is not an empty one", async () => {
   assert.equal(
-    await overview(UNFLAGGED_LAYOUT.map((widget) => ({ ...widget, removed: true }))),
+    await overview(DEFAULT_LAYOUT.map((widget) => ({ ...widget, removed: true }))),
     null,
   );
   const failed = await loadFocusedOverview({
@@ -217,6 +234,55 @@ test("nothing is read without an entry, and a failed read is not an empty one", 
     },
   });
   assert.equal(failed.dashboards, "failed");
+});
+
+test("an RQL widget shows its rows", async () => {
+  const made = await createDashboard(
+    {
+      projectId: PROJECT,
+      name: "RQL",
+      widgets: [
+        {
+          id: "rql",
+          title: "Traces",
+          query: sqlWidgetQuery("select count(*) as traces from traces"),
+          chart: "table",
+          layout: { x: 0, y: 0, w: 6, h: 5 },
+        },
+      ],
+      filters: {},
+      ...EDITOR,
+    },
+    db,
+  );
+  assert.ok(made);
+  const rows: WidgetResult = {
+    kind: "sql",
+    columns: [{ name: "traces", type: "integer" }],
+    rows: [[4]],
+    truncated: false,
+  };
+  const at = {
+    projectId: PROJECT,
+    organization: { id: ORG } as OverviewReadScope["organization"],
+    current: { since: new Date(NOW.getTime() - 7 * 86_400_000), until: NOW },
+    before: { since: new Date(NOW.getTime() - 14 * 86_400_000), until: NOW },
+    now: NOW,
+    db,
+  };
+  const id = dashboardItemId(made.id, "rql");
+  const read = () =>
+    readDashboardItems(
+      at,
+      [id],
+      { preset: "7d", from: "", to: "" },
+      {
+        dashboards: getDashboards,
+        widget: async () => rows,
+      },
+    );
+  const item = (await read())[id];
+  assert.equal(item?.kind === "widget" && item.result, rows);
 });
 
 test("the picker offers the project's own widgets, by dashboard", async () => {

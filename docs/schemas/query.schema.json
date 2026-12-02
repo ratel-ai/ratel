@@ -231,14 +231,36 @@
           "maxItems": 2,
           "type": "array",
           "items": {
-            "type": "string",
-            "enum": [
-              "model",
-              "service",
-              "environment",
-              "agent",
-              "tool",
-              "scorer"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "model",
+                  "service",
+                  "environment",
+                  "agent",
+                  "tool",
+                  "user",
+                  "session",
+                  "task",
+                  "scorer"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "property": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "property"
+                ],
+                "additionalProperties": false,
+                "description": "An indexed trace property, by name: list_trace_properties gives them."
+              }
             ]
           }
         },
@@ -301,6 +323,36 @@
                 "maxLength": 2000
               }
             },
+            "users": {
+              "description": "End users (user_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "sessions": {
+              "description": "Sessions (session_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "tasks": {
+              "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -315,6 +367,46 @@
             "minTokens": {
               "type": "number",
               "minimum": 0
+            },
+            "properties": {
+              "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            },
+            "withoutProperties": {
+              "description": "Indexed trace properties, by name, that the trace has no value of.",
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "without": {
+              "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "task",
+                  "user",
+                  "session"
+                ]
+              }
             },
             "and": {
               "description": "More clauses: a trace must match every one, also on the same property.",
@@ -376,6 +468,36 @@
                       "maxLength": 2000
                     }
                   },
+                  "users": {
+                    "description": "End users (user_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "sessions": {
+                    "description": "Sessions (session_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "tasks": {
+                    "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -390,6 +512,46 @@
                   "minTokens": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "properties": {
+                    "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "minItems": 1,
+                      "maxItems": 1000,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    }
+                  },
+                  "withoutProperties": {
+                    "description": "Indexed trace properties, by name, that the trace has no value of.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "without": {
+                    "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task",
+                        "user",
+                        "session"
+                      ]
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -532,6 +694,36 @@
                 "maxLength": 2000
               }
             },
+            "users": {
+              "description": "End users (user_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "sessions": {
+              "description": "Sessions (session_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "tasks": {
+              "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -546,6 +738,46 @@
             "minTokens": {
               "type": "number",
               "minimum": 0
+            },
+            "properties": {
+              "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            },
+            "withoutProperties": {
+              "description": "Indexed trace properties, by name, that the trace has no value of.",
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "without": {
+              "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "task",
+                  "user",
+                  "session"
+                ]
+              }
             },
             "and": {
               "description": "More clauses: a trace must match every one, also on the same property.",
@@ -607,6 +839,36 @@
                       "maxLength": 2000
                     }
                   },
+                  "users": {
+                    "description": "End users (user_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "sessions": {
+                    "description": "Sessions (session_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "tasks": {
+                    "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -621,6 +883,46 @@
                   "minTokens": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "properties": {
+                    "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "minItems": 1,
+                      "maxItems": 1000,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    }
+                  },
+                  "withoutProperties": {
+                    "description": "Indexed trace properties, by name, that the trace has no value of.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "without": {
+                    "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task",
+                        "user",
+                        "session"
+                      ]
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -628,6 +930,40 @@
             }
           },
           "additionalProperties": false
+        },
+        "groupBy": {
+          "description": "One small chart per value: the same query filtered by the value, for the values of the most traces. Traces without a value are one group.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "task",
+                "user",
+                "session"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "property": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "property"
+              ],
+              "additionalProperties": false,
+              "description": "An indexed trace property, by name: list_trace_properties gives them."
+            }
+          ]
+        },
+        "groupLimit": {
+          "description": "The values drawn with groupBy: 6 unless given.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
         }
       },
       "required": [
@@ -756,6 +1092,36 @@
                 "maxLength": 2000
               }
             },
+            "users": {
+              "description": "End users (user_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "sessions": {
+              "description": "Sessions (session_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "tasks": {
+              "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -770,6 +1136,46 @@
             "minTokens": {
               "type": "number",
               "minimum": 0
+            },
+            "properties": {
+              "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            },
+            "withoutProperties": {
+              "description": "Indexed trace properties, by name, that the trace has no value of.",
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "without": {
+              "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "task",
+                  "user",
+                  "session"
+                ]
+              }
             },
             "and": {
               "description": "More clauses: a trace must match every one, also on the same property.",
@@ -831,6 +1237,36 @@
                       "maxLength": 2000
                     }
                   },
+                  "users": {
+                    "description": "End users (user_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "sessions": {
+                    "description": "Sessions (session_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "tasks": {
+                    "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -845,6 +1281,46 @@
                   "minTokens": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "properties": {
+                    "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "minItems": 1,
+                      "maxItems": 1000,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    }
+                  },
+                  "withoutProperties": {
+                    "description": "Indexed trace properties, by name, that the trace has no value of.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "without": {
+                    "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task",
+                        "user",
+                        "session"
+                      ]
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -852,6 +1328,40 @@
             }
           },
           "additionalProperties": false
+        },
+        "groupBy": {
+          "description": "One small chart per value: the same query filtered by the value, for the values of the most traces. Traces without a value are one group.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "task",
+                "user",
+                "session"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "property": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "property"
+              ],
+              "additionalProperties": false,
+              "description": "An indexed trace property, by name: list_trace_properties gives them."
+            }
+          ]
+        },
+        "groupLimit": {
+          "description": "The values drawn with groupBy: 6 unless given.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
         }
       },
       "required": [
@@ -1102,6 +1612,36 @@
                 "maxLength": 2000
               }
             },
+            "users": {
+              "description": "End users (user_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "sessions": {
+              "description": "Sessions (session_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "tasks": {
+              "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -1116,6 +1656,46 @@
             "minTokens": {
               "type": "number",
               "minimum": 0
+            },
+            "properties": {
+              "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            },
+            "withoutProperties": {
+              "description": "Indexed trace properties, by name, that the trace has no value of.",
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "without": {
+              "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "task",
+                  "user",
+                  "session"
+                ]
+              }
             },
             "and": {
               "description": "More clauses: a trace must match every one, also on the same property.",
@@ -1177,6 +1757,36 @@
                       "maxLength": 2000
                     }
                   },
+                  "users": {
+                    "description": "End users (user_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "sessions": {
+                    "description": "Sessions (session_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "tasks": {
+                    "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -1191,6 +1801,46 @@
                   "minTokens": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "properties": {
+                    "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "minItems": 1,
+                      "maxItems": 1000,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    }
+                  },
+                  "withoutProperties": {
+                    "description": "Indexed trace properties, by name, that the trace has no value of.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "without": {
+                    "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task",
+                        "user",
+                        "session"
+                      ]
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -1198,6 +1848,40 @@
             }
           },
           "additionalProperties": false
+        },
+        "groupBy": {
+          "description": "One small chart per value: the same query filtered by the value, for the values of the most traces. Traces without a value are one group.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "task",
+                "user",
+                "session"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "property": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "property"
+              ],
+              "additionalProperties": false,
+              "description": "An indexed trace property, by name: list_trace_properties gives them."
+            }
+          ]
+        },
+        "groupLimit": {
+          "description": "The values drawn with groupBy: 6 unless given.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
         }
       },
       "required": [
@@ -1572,6 +2256,36 @@
                 "maxLength": 2000
               }
             },
+            "users": {
+              "description": "End users (user_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "sessions": {
+              "description": "Sessions (session_id): one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "tasks": {
+              "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
             "status": {
               "type": "string",
               "enum": [
@@ -1586,6 +2300,46 @@
             "minTokens": {
               "type": "number",
               "minimum": 0
+            },
+            "properties": {
+              "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            },
+            "withoutProperties": {
+              "description": "Indexed trace properties, by name, that the trace has no value of.",
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "without": {
+              "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "task",
+                  "user",
+                  "session"
+                ]
+              }
             },
             "and": {
               "description": "More clauses: a trace must match every one, also on the same property.",
@@ -1647,6 +2401,36 @@
                       "maxLength": 2000
                     }
                   },
+                  "users": {
+                    "description": "End users (user_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "sessions": {
+                    "description": "Sessions (session_id): one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "tasks": {
+                    "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": [
@@ -1661,6 +2445,46 @@
                   "minTokens": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "properties": {
+                    "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "minItems": 1,
+                      "maxItems": 1000,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    }
+                  },
+                  "withoutProperties": {
+                    "description": "Indexed trace properties, by name, that the trace has no value of.",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "without": {
+                    "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "task",
+                        "user",
+                        "session"
+                      ]
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -1682,12 +2506,657 @@
             }
           },
           "additionalProperties": false
+        },
+        "groupBy": {
+          "description": "One small chart per value: the same query filtered by the value, for the values of the most traces. Traces without a value are one group.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "task",
+                "user",
+                "session"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "property": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "property"
+              ],
+              "additionalProperties": false,
+              "description": "An indexed trace property, by name: list_trace_properties gives them."
+            }
+          ]
+        },
+        "groupLimit": {
+          "description": "The values drawn with groupBy: 6 unless given.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
         }
       },
       "required": [
         "version",
         "kind",
         "measures"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "sql"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "One RQL SELECT statement."
+        },
+        "rqlVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The RQL version the text was written in. A saved query is compiled again at load."
+        },
+        "form": {
+          "type": "object",
+          "properties": {
+            "measures": {
+              "minItems": 1,
+              "maxItems": 1,
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "trace_count"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "count"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "error_rate"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "rate"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "latency"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "p50",
+                          "p95"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "tokens"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "sum",
+                          "avg"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "cost"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "sum",
+                          "avg"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "context_tokens"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "sum"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "context_cost"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "sum"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "scorer_pass_rate"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "rate"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "scorer_average"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "avg"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "scorer_count"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "count"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "description": "One measure and its aggregation."
+            },
+            "dimensions": {
+              "default": [],
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "model",
+                      "service",
+                      "environment",
+                      "agent",
+                      "tool",
+                      "user",
+                      "session",
+                      "task",
+                      "scorer"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "property": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      }
+                    },
+                    "required": [
+                      "property"
+                    ],
+                    "additionalProperties": false,
+                    "description": "An indexed trace property, by name: list_trace_properties gives them."
+                  }
+                ]
+              }
+            },
+            "filters": {
+              "default": {},
+              "description": "All clauses together with the filters of the page or dashboard: 3,072 bytes of JSON at most.",
+              "type": "object",
+              "properties": {
+                "models": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "tools": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "services": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "environments": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "agents": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "mcpServers": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "users": {
+                  "description": "End users (user_id): one of them.",
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "sessions": {
+                  "description": "Sessions (session_id): one of them.",
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "tasks": {
+                  "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "failed",
+                    "ok"
+                  ]
+                },
+                "minCostUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "minTokens": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "properties": {
+                  "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "minItems": 1,
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "withoutProperties": {
+                  "description": "Indexed trace properties, by name, that the trace has no value of.",
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "without": {
+                  "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "task",
+                      "user",
+                      "session"
+                    ]
+                  }
+                },
+                "and": {
+                  "description": "More clauses: a trace must match every one, also on the same property.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "models": {
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "tools": {
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "services": {
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "environments": {
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "agents": {
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "mcpServers": {
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "users": {
+                        "description": "End users (user_id): one of them.",
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "sessions": {
+                        "description": "Sessions (session_id): one of them.",
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "tasks": {
+                        "description": "Tasks, by id (list_tasks): the trace ran in one of them.",
+                        "maxItems": 1000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "failed",
+                          "ok"
+                        ]
+                      },
+                      "minCostUsd": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "minTokens": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "properties": {
+                        "description": "Indexed trace properties, by name: a trace matches one of the values of each name. list_trace_properties gives the names.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "minItems": 1,
+                          "maxItems": 1000,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          }
+                        }
+                      },
+                      "withoutProperties": {
+                        "description": "Indexed trace properties, by name, that the trace has no value of.",
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "without": {
+                        "description": "The trace has no end user, no session or no task, as the group without a value of a groupBy. Not on a metric.",
+                        "maxItems": 3,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "task",
+                            "user",
+                            "session"
+                          ]
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "scorer": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "bucket": {
+              "description": "Chosen from the window when absent.",
+              "type": "string",
+              "enum": [
+                "hour",
+                "day"
+              ]
+            }
+          },
+          "required": [
+            "measures"
+          ],
+          "additionalProperties": false,
+          "description": "The metric form's selection that wrote the text. Absent: the text is Custom, written by hand."
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "text",
+        "rqlVersion"
       ],
       "additionalProperties": false
     }

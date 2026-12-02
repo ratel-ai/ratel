@@ -360,7 +360,9 @@ export type TurnShapeKind = (typeof TURN_SHAPE_KINDS)[number];
  * and "blind" would be wrong: `otel_direct` one call, `otel_chain` two or more
  * calls that all worked, `otel_retry` a failed call run again,
  * `otel_switched` a failed call and then a different tool, `otel_failed` the
- * last call failed. The last three are self-corrections after an error
+ * last call failed, `otel_aborted` the last model call was cut off and the
+ * agent gave no answer (`modelCallCutOff` in `signals/otel-facts.ts`). Retry,
+ * switched and failed are self-corrections after an error
  * (`self-corrections/detect.ts`). Prefixed so they never collide with the
  * SDK's `direct` and `retry`.
  */
@@ -370,11 +372,12 @@ export const OTEL_TURN_SHAPE_KINDS = [
   "otel_retry",
   "otel_switched",
   "otel_failed",
+  "otel_aborted",
 ] as const;
 
 export type OtelTurnShapeKind = (typeof OTEL_TURN_SHAPE_KINDS)[number];
 
-/** Any shape the page can draw: the SDK six or the OpenTelemetry five. */
+/** Any shape the page can draw: the SDK six or the OpenTelemetry six. */
 export type AnyTurnShapeKind = TurnShapeKind | OtelTurnShapeKind;
 
 export interface TurnShapeView {

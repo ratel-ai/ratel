@@ -19,18 +19,23 @@ import { type AlertItem, PauseSwitch, RuleState, StateBadge } from "./parts";
 
 export type AlertEventItem = Omit<AlertEvent, "at"> & { at: string };
 
-/** One alert: its state, its form (`children`) and each state change. */
+/**
+ * One alert: its state, its form (`children`), what changed before it fired (`changes`, with
+ * `githubRepositories` on) and each state change.
+ */
 export function AlertDetail({
   projectId,
   alert,
   events,
   now,
+  changes,
   children,
 }: {
   projectId: string;
   alert: AlertItem;
   events: readonly AlertEventItem[];
   now: string;
+  changes?: ReactNode;
   children: ReactNode;
 }) {
   const unit = unitOf(alert.query);
@@ -95,7 +100,12 @@ export function AlertDetail({
           <Callout tone="warning" title="This alert needs attention">
             {`${alert.problem} It is not checked. Pick what it measures and save it.`}
           </Callout>
+        ) : alert.lastError ? (
+          <Callout tone="danger" title="This alert is failing">
+            {`${alert.lastError} It does not fire until its query reads again.`}
+          </Callout>
         ) : null}
+        {changes}
         {children}
         <Section title="History" description="Each change of the state, newest first.">
           <DataTable

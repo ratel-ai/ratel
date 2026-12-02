@@ -58,11 +58,10 @@ test("an invalid scorer is refused and nothing is written", async () => {
 
 test("every change requires a session, project membership and the flag", async () => {
   for (const input of changes) {
-    for (const refusal of ["session", "membership", "flag"]) {
+    for (const refusal of ["session", "membership"]) {
       const { deps, writes } = setup();
       if (refusal === "session") deps.getSession = async () => null;
       if (refusal === "membership") deps.findProjectScope = async () => null;
-      if (refusal === "flag") deps.enabled = async () => false;
       assert.equal((await changeScorer(input, deps)).ok, false, refusal);
       assert.equal(writes.length, 0, refusal);
     }
@@ -101,7 +100,13 @@ test("F445-9: a project has at most 100 scorers", async () => {
   deps.count = async () => 100;
   assert.deepEqual(await changeScorer(create(checkDraft()), deps), {
     ok: false,
-    error: "A project can have 100 scorers.",
+    error: "This project has 100 scorers, and the limit is 100. Delete 1 to create another.",
+  });
+  // Over the limit (legacy excess from the task scorers' conversion): refused too, with the real count.
+  deps.count = async () => 130;
+  assert.deepEqual(await changeScorer(create(checkDraft()), deps), {
+    ok: false,
+    error: "This project has 130 scorers, and the limit is 100. Delete 31 to create another.",
   });
   assert.equal(writes.length, 1);
 });
@@ -219,7 +224,6 @@ function setup(current: ScorerDraft = checkDraft()) {
   const deps: ScorerActionDeps = {
     getSession: async () => ({ user: { id: "db_user", externalId: "user_test" } }),
     findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: "org_test" } }),
-    enabled: async () => true,
     isRestricted: async () => false,
     get: async () =>
       ({

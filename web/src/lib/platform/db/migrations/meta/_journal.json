@@ -386,6 +386,419 @@
       "when": 1795659636500,
       "tag": "0054_alert_events_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795669202494,
+      "tag": "0055_task_scorers_to_presets",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795669202495,
+      "tag": "0056_session_user_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1795669202496,
+      "tag": "0057_rql_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795678589859,
+      "tag": "0058_alert_rule_last_error",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795680186842,
+      "tag": "0059_org_holds",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795733815287,
+      "tag": "0060_rql_scores_project",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795734550420,
+      "tag": "0061_task_judges_sample_cap",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795742356011,
+      "tag": "0062_rql_metric_parity",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795752645635,
+      "tag": "0063_trace_properties",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795757588037,
+      "tag": "0064_rql_properties",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795761746569,
+      "tag": "0065_rql_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795831308354,
+      "tag": "0066_ask_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795835184509,
+      "tag": "0067_ask_request_widgets",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795839236996,
+      "tag": "0068_ask_request_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795858448101,
+      "tag": "0069_dashboard_template_uses",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1795897835064,
+      "tag": "0070_sandboxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1795897950315,
+      "tag": "0071_evals",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795898014625,
+      "tag": "0072_eval_baselines",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795898061664,
+      "tag": "0073_sandbox_instances",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795898176660,
+      "tag": "0074_sandbox_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795898215936,
+      "tag": "0075_eval_experiment_name_label",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795898332942,
+      "tag": "0076_eval_definitions",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795898334850,
+      "tag": "0077_rows_count_at_once",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1795898435619,
+      "tag": "0078_eval_datasets",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1795898437726,
+      "tag": "0079_eval_runs_per_eval",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795898498631,
+      "tag": "0080_sandbox_secret_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1795898500895,
+      "tag": "0081_eval_dataset_row_removal",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796020682380,
+      "tag": "0082_github_repositories",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796024118866,
+      "tag": "0083_github_deliveries",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796025811231,
+      "tag": "0084_github_installations",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796026453018,
+      "tag": "0085_code_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796026830732,
+      "tag": "0086_trace_commits",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796027391360,
+      "tag": "0087_code_agent_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796029078041,
+      "tag": "0088_pull_request_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796032913256,
+      "tag": "0089_simulated_sandboxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796037148191,
+      "tag": "0090_repository_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796038150554,
+      "tag": "0091_github_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796069719823,
+      "tag": "0092_sandbox_build_notify",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796115167306,
+      "tag": "0093_github_installations_push_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796115168306,
+      "tag": "0094_agent_threads",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796115169306,
+      "tag": "0095_agent_message_author_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796115170306,
+      "tag": "0096_agent_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796115171306,
+      "tag": "0097_agent_card_resolution",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796115172306,
+      "tag": "0098_agent_routines",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796115173306,
+      "tag": "0099_agent_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796115174306,
+      "tag": "0100_agent_routine_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796115175306,
+      "tag": "0101_agent_system_routines",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796115176306,
+      "tag": "0102_agent_memory",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796115177306,
+      "tag": "0103_slack_user_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796115178306,
+      "tag": "0104_agent_card_slack",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796115179306,
+      "tag": "0105_agent_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796115180306,
+      "tag": "0106_user_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796115181306,
+      "tag": "0107_agent_user_slack_dms",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1796115182306,
+      "tag": "0108_agent_private_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1796119708699,
+      "tag": "0109_agent_thread_reach",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796207050635,
+      "tag": "0110_ratel_cloud_remote",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796207800000,
+      "tag": "0111_agent_interactive_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1796207900000,
+      "tag": "0112_agent_ui_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1796208000000,
+      "tag": "0113_agent_event_cursors",
+      "breakpoints": true
     }
   ]
 }

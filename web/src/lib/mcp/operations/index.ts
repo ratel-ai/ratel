@@ -1,5 +1,10 @@
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
+import { agentApprovalOperations } from "@/lib/mcp/operations/agent-approvals";
+import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
+import { agentMemoryOperations } from "@/lib/mcp/operations/agent-memory";
+import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
+import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
 import { agentsOperations } from "@/lib/mcp/operations/agents";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
 import { catalogOperations } from "@/lib/mcp/operations/catalog";
@@ -9,6 +14,8 @@ import {
   editionRegistrations,
   placeEditionOperations,
 } from "@/lib/mcp/operations/edition";
+import { evalDatasetsOperations } from "@/lib/mcp/operations/eval-datasets";
+import { evalsOperations } from "@/lib/mcp/operations/evals";
 import { experimentOperations } from "@/lib/mcp/operations/experiments";
 import { healthOperations } from "@/lib/mcp/operations/health";
 import { improvementOperations } from "@/lib/mcp/operations/improvement";
@@ -22,8 +29,10 @@ import {
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
+import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
   dashboardReadOperations,
+  dashboardTemplateOperations,
   dashboardWriteOperations,
 } from "@/lib/mcp/operations/monitoring/dashboards";
 import {
@@ -31,15 +40,27 @@ import {
   locationWriteOperations,
 } from "@/lib/mcp/operations/monitoring/locations";
 import {
+  propertyReadOperations,
+  propertyWriteOperations,
+} from "@/lib/mcp/operations/monitoring/properties";
+import { rqlOperations } from "@/lib/mcp/operations/monitoring/rql";
+import {
   scorerReadOperations,
   scorerWriteOperations,
 } from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
+import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
+import {
+  ratelCloudOperations,
+  ratelCloudSimulatedOperations,
+} from "@/lib/mcp/operations/ratel-cloud";
+import { repositoryOperations } from "@/lib/mcp/operations/repositories";
 import { runsOperations } from "@/lib/mcp/operations/runs";
+import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
 import {
@@ -47,6 +68,7 @@ import {
   toolCrafterWriteOperations,
 } from "@/lib/mcp/operations/tool-crafter";
 import { toolExplorerOperations } from "@/lib/mcp/operations/tool-explorer";
+import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
@@ -54,8 +76,20 @@ import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/regis
 export interface AssembleOptions {
   /** Omit write operations, for a read-only deployment or a read-only test. */
   includeWrites?: boolean;
-  /** List the recap Overview's tools too (`focusedConsole`). Off, they do not exist. */
-  focusedConsole?: boolean;
+  /**
+   * List the Ratel sandbox tools and the eval tools (`evals` flag of the caller, one flag for
+   * both). Off, they do not exist.
+   */
+  evals?: boolean;
+  /** List the linked repository tools (`githubRepositories` of the caller). Off, they do not exist. */
+  repositories?: boolean;
+  /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
+  agents?: boolean;
+  /**
+   * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
+   * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
+   */
+  agentRoutines?: boolean;
 }
 
 /**
@@ -74,7 +108,7 @@ export function assembleOperations(
   const includeWrites = options.includeWrites ?? true;
   const core = [
     ...scopeOperations(),
-    ...(options.focusedConsole ? overviewOperations() : []),
+    ...overviewOperations(),
     ...catalogOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
@@ -90,19 +124,40 @@ export function assembleOperations(
     ...toolExplorerOperations(),
     ...toolCrafterOperations(),
     ...accountOperations(),
+    ...ratelCloudOperations(),
+    ...(options.repositories ? ratelCloudSimulatedOperations() : []),
     ...developerOperations(),
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
+    ...(options.repositories ? repositoryOperations() : []),
+    ...(options.evals
+      ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
+      : []),
+    ...(options.agents
+      ? [
+          ...projectAgentOperations(),
+          ...agentCardOperations(),
+          ...agentApprovalOperations(),
+          ...agentMemoryOperations(),
+          ...agentSlackOperations(),
+          ...userAgentOperations(),
+        ]
+      : []),
+    ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),
     ...scorerReadOperations(),
     ...alertReadOperations(),
     ...dashboardReadOperations(),
+    ...rqlOperations(),
+    ...askOperations(),
+    ...dashboardTemplateOperations(),
     ...locationReadOperations(),
+    ...propertyReadOperations(),
     ...writeOperations(),
-    ...(options.focusedConsole ? overviewWriteOperations() : []),
+    ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
@@ -112,6 +167,7 @@ export function assembleOperations(
     ...alertWriteOperations(),
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
+    ...propertyWriteOperations(),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);
@@ -123,8 +179,8 @@ export function assembleOperations(
  * `whoami`. The Integrations page states it; flag-off.test.ts pins it to the
  * server's own tools/list.
  */
-export function agentToolCount(options: AssembleOptions = {}): number {
-  return assembleOperations(options).filter((operation) => !operation.appOnly).length + 1;
+export function agentToolCount(): number {
+  return assembleOperations().filter((operation) => !operation.appOnly).length + 1;
 }
 
 /** Build a registry for one request. */

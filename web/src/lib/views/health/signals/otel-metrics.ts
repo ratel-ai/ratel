@@ -23,6 +23,11 @@ import { OTEL_TURN_SHAPE_KINDS, type OtelTurnShapeKind } from "@/lib/readings/tr
  * OpenTelemetry. There is no Ratel search to score, so first try, detours
  * and junk are not read; the band reads what OTel does carry: whether runs
  * finished, failed calls, repeats and retries, and model round trips.
+ *
+ * A run ends in one of three ways (`otel-day.ts`): **completed**, its last
+ * tool call failed, or **aborted** (its last model call was cut off, see
+ * `modelCallCutOff` in `otel-facts.ts`). The Completed tile counts the first;
+ * the Failed and Aborted shapes count the other two.
  */
 
 const fmt = (n: number): string => n.toLocaleString("en-US");
@@ -50,13 +55,18 @@ const ROUND_TRIPS: TileMeta = {
 function readOtelTile(key: HealthTile["key"], bucket: DayBucket): TileReading {
   const o = bucket.otel ?? emptyOtelDay();
   switch (key) {
-    case "completed":
+    case "completed": {
+      const aborted = o.aborted ?? 0;
       return {
         value: o.turns > 0 ? o.completed / o.turns : null,
         interval: wilson(o.completed, o.turns),
         n: o.turns,
-        sub: `${fmt(o.completed)} of ${fmt(o.turns)} runs ended without a failed call.`,
+        sub:
+          aborted > 0
+            ? `${fmt(o.completed)} of ${fmt(o.turns)} runs ended without a failed call; ${fmt(aborted)} aborted with no answer.`
+            : `${fmt(o.completed)} of ${fmt(o.turns)} runs ended without a failed call.`,
       };
+    }
     case "failed_calls":
       return {
         value: o.calls > 0 ? o.failedCalls / o.calls : null,
@@ -108,9 +118,13 @@ const OTEL_SHAPE_COPY: Record<OtelTurnShapeKind, { label: string; description: s
     description: "A tool failed, so the agent tried a different one.",
   },
   otel_failed: { label: "Failed", description: "The last tool call failed." },
+  otel_aborted: {
+    label: "Aborted",
+    description: "The last model call was cut off, so the agent gave no answer.",
+  },
 };
 
-/** The five OpenTelemetry shapes over a window's total, sorted by count (ties in catalog order). */
+/** The six OpenTelemetry shapes over a window's total, sorted by count (ties in catalog order). */
 export function otelShapesFor(total: DayBucket): TurnShapeView[] {
   const shapes = total.otel?.shapes;
   const shaped = OTEL_TURN_SHAPE_KINDS.reduce((sum, kind) => sum + (shapes?.[kind] ?? 0), 0);

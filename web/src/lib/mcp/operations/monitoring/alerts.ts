@@ -7,10 +7,10 @@ import {
   defaultMonitoringDeps,
   type MonitoringCaller,
   type MonitoringDeps,
+  monitoringCaller,
   observeChange,
   refusal,
   required,
-  requireMonitoring,
 } from "@/lib/mcp/operations/monitoring/deps";
 import { countOf } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
@@ -56,7 +56,7 @@ const ruleShape = z.strictObject({
   query: z
     .record(z.string(), z.unknown())
     .describe(
-      'A metric query object without dimensions: describe_monitoring_schema has its schema. Example: {"version":1,"kind":"metric","measures":[{"measure":"error_rate","aggregation":"rate"}]}.',
+      'A metric query object without dimensions: describe_monitoring_schema has its schema. Example: {"version":1,"kind":"metric","measures":[{"measure":"error_rate","aggregation":"rate"}]}. The rule keeps it as RQL: kind sql with the RQL text of the metric and the metric as its form. Or a query of kind sql: RQL text that gives one row with one number, such as {"version":1,"kind":"sql","rqlVersion":1,"text":"select count(*) from traces where has_error"}. Every rule runs its RQL text over the rule\'s window, by when traces became known.',
     ),
   operator: z.enum(ALERT_OPERATORS),
   threshold: z
@@ -84,7 +84,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       mutates: false,
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
-        const { projectId } = await requireMonitoring(deps, ctx);
+        const { projectId } = ctx;
         const rules = await store.listAlertRules(projectId, deps.db());
         const tracker = new TruncationTracker();
         return {
@@ -114,7 +114,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       mutates: false,
       params: z.object({ ...projectScoped, alertId: alertIdParam, limit: limitParam }),
       async execute(ctx, params) {
-        const { projectId } = await requireMonitoring(deps, ctx);
+        const { projectId } = ctx;
         const db = deps.db();
         const rule = await store.getAlertRule(projectId, params.alertId, db);
         if (!rule) throw notFound("alert");
@@ -162,7 +162,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        const caller = await requireMonitoring(deps, ctx);
+        const caller = monitoringCaller(ctx);
         const [destinations, slack] = await Promise.all([
           listDestinations(caller.projectId, deps.db()),
           slackStatus(deps, ctx, caller),
@@ -204,7 +204,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
         limit: limitParam,
       }),
       async execute(ctx, params) {
-        const caller = await requireMonitoring(deps, ctx);
+        const caller = monitoringCaller(ctx);
         const slack = await slackStatus(deps, ctx, caller);
         if (!slack.connected)
           return {
@@ -262,14 +262,13 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
           ),
       }),
       async execute(ctx, params) {
-        const caller = await requireMonitoring(deps, ctx);
+        const caller = monitoringCaller(ctx);
         const db = deps.db();
         const { projectId } = caller;
         const result = await changeAlert(
           { projectId, ...(await changeOf(params, projectId, deps)) },
           {
             ...callerAccess(ctx, caller),
-            features: async () => ({ customMonitoring: true }),
             store: {
               createAlertRule: (project, draft, actor) =>
                 store.createAlertRule(project, draft, actor, db),
@@ -328,7 +327,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
         destinationId: destinationIdParam.optional().describe("For send_test and delete."),
       }),
       async execute(ctx, params) {
-        const caller = await requireMonitoring(deps, ctx);
+        const caller = monitoringCaller(ctx);
         const { action } = params;
         if (action === "disconnect_slack") return disconnect(deps, ctx, caller);
         const db = deps.db();
@@ -499,10 +498,20 @@ function listed(rule: AlertRule) {
     threshold: rule.threshold,
     windowMinutes: rule.windowMinutes,
     unit,
+    /** The RQL text the rule runs, or null for a stored query that needs attention. */
+    rql: rule.query?.text ?? null,
     enabled: rule.enabled,
     state: rule.state,
-    status: rule.problem ? "Needs attention" : rule.enabled ? STATE_LABELS[rule.state] : "Paused",
+    status: rule.problem
+      ? "Needs attention"
+      : !rule.enabled
+        ? "Paused"
+        : rule.lastError
+          ? "Failing"
+          : STATE_LABELS[rule.state],
     problem: rule.problem,
+    /** Why the last evaluation of an RQL rule failed: it does not fire meanwhile. */
+    lastError: rule.lastError,
     lastValue: rule.lastValue,
     lastValueText: rule.lastValue === null ? null : measuredText(rule.lastValue, unit),
     stateChangedAt: rule.stateChangedAt?.toISOString() ?? null,

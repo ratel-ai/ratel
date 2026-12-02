@@ -5,7 +5,12 @@ import { metricQuery } from "@/lib/contracts/query";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { runQuery } from "@/lib/synthesis/metrics/query";
+import { metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
+import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
+import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
+import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/run";
+import { pglitePoolOf } from "@/lib/synthesis/rql/tests/test-support";
+import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 import { type AlertActionDeps, changeAlert } from "./actions";
 import { deliverAlerts, MAX_ATTEMPTS } from "./deliver";
 import {
@@ -17,8 +22,10 @@ import {
   sealedDestination,
   sealedDestinationsOfRule,
 } from "./destinations";
+import { evaluationWindow } from "./domain";
 import { evaluateAlerts } from "./evaluate";
 import { type AlertNotifier, memoryNotifier } from "./notifier";
+import { alertFormQuery } from "./parse-rule";
 import { alertsRegistration, alertsStep } from "./register";
 import { slackMessage } from "./slack-message";
 import * as store from "./store";
@@ -30,7 +37,7 @@ const OTHER = "33333333-3333-4333-8333-333333333333";
 const START = new Date("2026-11-24T10:00:00Z");
 const DRAFT: AlertDraft = {
   name: "Too many errors",
-  query: metricQuery("error_rate", "rate"),
+  query: metric("error_rate", "rate"),
   operator: "above",
   threshold: 0.5,
   windowMinutes: 5,
@@ -50,6 +57,7 @@ before(async () => {
     insert into projects (id, organization_id, name, slug) values
       ('${PROJECT}', '${ORG}', 'Agent', 'agent'), ('${OTHER}', '${ORG}', 'Other', 'other');
   `);
+  useRql();
 });
 beforeEach(async () => {
   now = START;
@@ -112,7 +120,7 @@ test("a rule fires once, stays alerting in silence, then recovers with one messa
 });
 
 test("F446-1: a trace longer than the window fires once, when its summary is known", async () => {
-  await rule({ query: metricQuery("latency", "p95"), threshold: 1000, windowMinutes: 5 });
+  await rule({ query: metric("latency", "p95"), threshold: 1000, windowMinutes: 5 });
   const { tick, notifier } = stepper();
   for (let minute = 0; minute <= 12; minute++) {
     // It started at minute 0 and ended at minute 6, as its summary was written.
@@ -139,7 +147,7 @@ test("F446-1: a result counts when it was stored, and a dashboard reads by the t
     [PROJECT],
   );
   const id = await rule({
-    query: metricQuery("scorer_count", "count"),
+    query: metric("scorer_count", "count"),
     operator: "above",
     threshold: 0,
   });
@@ -151,6 +159,7 @@ test("F446-1: a result counts when it was stored, and a dashboard reads by the t
   );
   await evaluate();
   assert.equal((await store.getAlertRule(PROJECT, id, db))?.state, "alerting");
+  // The dashboard reads the metric by the trace's start.
   const query = metricQuery("scorer_count", "count");
   const read = (since: Date) => runQuery(PROJECT, query, { since, until: now }, db);
   assert.equal((await read(new Date(now.getTime() - 300_000))).series[0]?.total, 0);
@@ -159,10 +168,10 @@ test("F446-1: a result counts when it was stored, and a dashboard reads by the t
 
 test("F446-2: a count or a sum of nothing is 0; an average of nothing is no data", async () => {
   const below = { operator: "below", threshold: 10 } as const;
-  const count = await rule({ query: metricQuery("trace_count", "count"), ...below });
-  const sum = await rule({ query: metricQuery("cost", "sum"), ...below });
-  const average = await rule({ query: metricQuery("cost", "avg"), ...below });
-  const p95 = await rule({ query: metricQuery("latency", "p95"), ...below });
+  const count = await rule({ query: metric("trace_count", "count"), ...below });
+  const sum = await rule({ query: metric("cost", "sum"), ...below });
+  const average = await rule({ query: metric("cost", "avg"), ...below });
+  const p95 = await rule({ query: metric("latency", "p95"), ...below });
   const { tick, notifier } = stepper();
   await tick();
   const states = await Promise.all(
@@ -178,6 +187,57 @@ test("F446-2: a count or a sum of nothing is 0; an average of nothing is no data
     ["no_data", null],
   ]);
   assert.deepEqual(notifier.notices.map(({ ruleId }) => ruleId).sort(), [count, sum].sort());
+});
+
+test("an old metric rule loads as RQL with its form, evaluates to the metric's value, and saves in the new shape", async () => {
+  const id = await rule();
+  const old = metricQuery("error_rate", "rate");
+  await client.query("update alert_rules set query = $1::jsonb where id = $2", [old, id]);
+  const loaded = await store.getAlertRule(PROJECT, id, db);
+  assert.deepEqual(loaded?.query, metric("error_rate", "rate"));
+  await trace(true);
+  await trace(false);
+  await evaluate();
+  // The value the metric form gives over the rule's window, by known time.
+  const expected = await runQuery(PROJECT, old, evaluationWindow(5, now), db);
+  assert.equal((await store.getAlertRule(PROJECT, id, db))?.lastValue, expected.series[0].total);
+  assert.equal(expected.series[0].total, 0.5);
+  const saved = await change({
+    action: "update",
+    ruleId: id,
+    draft: { ...DRAFT, query: old, threshold: 0.4 },
+  });
+  assert.ok(saved.ok, JSON.stringify(saved));
+  const { rows } = await client.query<{ query: { kind: string; form?: unknown } }>(
+    "select query from alert_rules where id = $1",
+    [id],
+  );
+  assert.equal(rows[0]?.query.kind, "sql");
+  assert.deepEqual(rows[0]?.query.form, formOf(old));
+});
+
+test("every rule reads on the alert path: the alert gate, never the interactive one", async () => {
+  await rule();
+  await trace(true);
+  const entered: string[] = [];
+  const spy = (name: string, gate = createRqlGate(1)): RqlGate => ({
+    enter: (project) => (entered.push(name), gate.enter(project)),
+    wait: (project, ms) => (entered.push(name), gate.wait(project, ms)),
+  });
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      gate: spy("interactive"),
+      observe: async () => {},
+    },
+    alertGate: spy("alert"),
+  });
+  try {
+    assert.equal((await evaluate()).evaluated, 1);
+    assert.deepEqual(entered, ["alert"]);
+  } finally {
+    useRql();
+  }
 });
 
 test("a rule is not evaluated twice in one tick, nor while it is paused", async () => {
@@ -228,7 +288,7 @@ test("a rule whose stored query is malformed needs attention, is skipped with on
   await client.query("update alert_rules set query = 'null' where id = $1", [fine]);
   await client.exec("update alert_events set delivery = 'pending' where notice is not null");
   const notifier = memoryNotifier();
-  await deliverAlerts(notifier, { now: () => now, flagOn: async () => true }, db);
+  await deliverAlerts(notifier, { now: () => now }, db);
   assert.match(slackMessage(notifier.notices[0], "https://x").text, /The value is above 0.5/);
 });
 
@@ -243,32 +303,14 @@ test("a scorer metric fires on that scorer's results", async () => {
     [scorer, PROJECT, new Date(now.getTime() - 1000)],
   );
   const id = await rule({
-    query: metricQuery("scorer_pass_rate", "rate", { filters: { scorer: { id: scorer } } }),
+    query: metric("scorer_pass_rate", "rate", { filters: { scorer: { id: scorer } } }),
     operator: "below",
   });
-  const result = await evaluateAlerts({ now: () => now, flagOn: async () => true }, db);
+  const result = await evaluateAlerts({ now: () => now }, db);
   assert.deepEqual(
     result.changes.map(({ ruleId, notice }) => [ruleId, notice]),
     [[id, "fire"]],
   );
-});
-
-test("with the flag off, nothing is read, changed or sent", async () => {
-  const id = await rule();
-  await trace(true);
-  const off = { now: () => now, flagOn: async () => false };
-  assert.deepEqual(await evaluateAlerts(off, db), {
-    evaluated: 0,
-    failed: 0,
-    skipped: [],
-    changes: [],
-    lockContended: false,
-  });
-  assert.equal((await store.getAlertRule(PROJECT, id, db))?.state, "no_data");
-  await evaluate();
-  const notifier = memoryNotifier();
-  assert.equal((await deliverAlerts(notifier, off, db)).sent, 0);
-  assert.deepEqual(notifier.notices, []);
 });
 
 test("a failed message is tried again, 3 times at most, and never in two ticks at once", async () => {
@@ -276,7 +318,7 @@ test("a failed message is tried again, 3 times at most, and never in two ticks a
   await trace(true);
   await evaluate();
   const notifier = memoryNotifier();
-  const on = { now: () => now, flagOn: async () => true };
+  const on = { now: () => now };
   notifier.fail = MAX_ATTEMPTS;
   for (let i = 1; i < MAX_ATTEMPTS; i++)
     assert.equal((await deliverAlerts(notifier, on, db)).retrying, 1);
@@ -306,28 +348,11 @@ test("a failed message is tried again, 3 times at most, and never in two ticks a
   );
 });
 
-test("F446-3: the pending messages of a project that is off never hold up another project's", async () => {
-  const off = await store.createAlertRule(OTHER, DRAFT, "u", db);
-  assert.ok(off);
-  await pending(off, 101, new Date(now.getTime() - 60_000));
-  const on = await rule();
-  await pending(on, 1, now);
-  const notifier = memoryNotifier();
-  const flagOn = async (projectId: string) => projectId === PROJECT;
-  const result = await deliverAlerts(notifier, { now: () => now, flagOn }, db);
-  assert.deepEqual([result.sent, notifier.notices.map(({ ruleId }) => ruleId)], [1, [on]]);
-  const { rows } = await client.query<{ delivery: string; n: number }>(
-    "select delivery, count(*)::int as n from alert_events where rule_id = $1 group by 1",
-    [off],
-  );
-  assert.deepEqual(rows, [{ delivery: "pending", n: 101 }], "kept for when the flag is on again");
-});
-
 test("F446-3: a message still pending after a day expires, with a log", async () => {
   const id = await rule();
   await pending(id, 1, new Date(now.getTime() - 25 * 3_600_000));
   const notifier = memoryNotifier();
-  const result = await deliverAlerts(notifier, { now: () => now, flagOn: async () => false }, db);
+  const result = await deliverAlerts(notifier, { now: () => now }, db);
   assert.equal(result.expired, 1);
   const [event] = await store.listAlertEvents(PROJECT, id, db);
   assert.deepEqual([event.delivery, event.error], ["failed", "The message expired unsent."]);
@@ -410,6 +435,85 @@ test("a channel destination is one per project, and keeps its last access", asyn
   await deleteDestination(OTHER, other, db);
 });
 
+test("an RQL rule fires over its threshold, resolves under it, and fails without firing on a refusal", async () => {
+  useRql();
+  const id = await rule({
+    name: "Failed traces",
+    query: sqlWidgetQuery("select count(*) as failed from traces where has_error"),
+    threshold: 1,
+  });
+  const { tick, notifier } = stepper();
+
+  await trace(true);
+  await trace(true);
+  await trace(false);
+  await tick();
+  assert.deepEqual(
+    notifier.notices.map(({ kind, ruleId, value }) => [kind, ruleId, value]),
+    [["fire", id, 2]],
+  );
+
+  // The window moves past the failed traces.
+  await later(10);
+  await trace(false);
+  await tick();
+  assert.deepEqual(
+    notifier.notices.map(({ kind, value }) => [kind, value]),
+    [
+      ["fire", 2],
+      ["recovery", 0],
+    ],
+  );
+
+  // A query RQL refuses at run time marks the rule as failing: no state change, no message.
+  await client.query("update alert_rules set query = $2 where id = $1", [
+    id,
+    sqlWidgetQuery("select count(*) from spans"),
+  ]);
+  await later(10);
+  await trace(true);
+  await trace(true);
+  const failing = await evaluate();
+  assert.equal(failing.failed, 1);
+  const stored = await store.getAlertRule(PROJECT, id, db);
+  assert.equal(stored?.state, "ok");
+  assert.match(stored?.lastError ?? "", /spans.*Fix: /);
+  await tick();
+  assert.equal(notifier.notices.length, 2);
+
+  // Fixed, it reads again and the error goes.
+  await client.query("update alert_rules set query = $2 where id = $1", [
+    id,
+    sqlWidgetQuery("select count(*) from traces where has_error"),
+  ]);
+  await later(10);
+  await trace(true);
+  await trace(true);
+  await tick();
+  const fixed = await store.getAlertRule(PROJECT, id, db);
+  assert.deepEqual([fixed?.state, fixed?.lastError, fixed?.lastValue], ["alerting", null, 2]);
+});
+
+test("an RQL rule must give one row with one number: anything else is refused at save", async () => {
+  const draft = (text: string) => ({ ...DRAFT, query: sqlWidgetQuery(text) });
+  const refusals: [string, RegExp][] = [
+    ["select count(*), avg(duration_ms) from traces", /gives 2 columns/],
+    ["select count(*) from traces group by service_name", /can give many rows/],
+    ["select duration_ms from traces", /can give many rows/],
+    ["select max(service_name) from traces", /is text/],
+    ["select count(*) from spans", /spans.*Fix: /],
+  ];
+  for (const [text, error] of refusals) {
+    const result = await change({ action: "create", draft: draft(text) });
+    assert.ok(!result.ok, text);
+    assert.match(result.error, error, text);
+  }
+  const created = await change({ action: "create", draft: draft("select count(*) from traces") });
+  assert.ok(created.ok, JSON.stringify(created));
+  const saved = await store.getAlertRule(PROJECT, created.ruleId, db);
+  assert.deepEqual(saved?.query, sqlWidgetQuery("select count(*) from traces"));
+});
+
 test("a person creates, edits, pauses and deletes a rule; others cannot", async () => {
   const created = await change({ action: "create", draft: DRAFT });
   assert.ok(created.ok);
@@ -420,10 +524,6 @@ test("a person creates, edits, pauses and deletes a rule; others cannot", async 
   assert.ok(!(await change({ action: "create", draft: { ...DRAFT, query: grouped } })).ok);
   const saved = await store.getAlertRule(PROJECT, ruleId, db);
   assert.deepEqual([saved?.threshold, saved?.enabled, saved?.query], [0.9, false, DRAFT.query]);
-  assert.equal(
-    (await change({ action: "create", draft: DRAFT }, { enabled: async () => false })).ok,
-    false,
-  );
   assert.equal(
     (await change({ action: "delete", ruleId }, { findProjectScope: async () => null })).ok,
     false,
@@ -471,7 +571,24 @@ async function later(minutes: number) {
 }
 
 function evaluate() {
-  return evaluateAlerts({ now: () => now, flagOn: async () => true }, db);
+  return evaluateAlerts({ now: () => now }, db);
+}
+
+/** Kind sql through the RQL runner on this database: every rule reads there, on the alert path. */
+function useRql() {
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: createPgRqlExecutor(pglitePoolOf(client)),
+      gate: createRqlGate(),
+      observe: async () => {},
+    },
+    alertGate: createRqlGate(1),
+  });
+}
+
+/** An ungrouped metric as a rule keeps it: RQL with the metric as its form. */
+function metric(...args: Parameters<typeof metricQuery>) {
+  return alertFormQuery(formOf(metricQuery(...args)));
 }
 
 function stepper() {
@@ -479,7 +596,7 @@ function stepper() {
   const tracked: string[] = [];
   const step = alertsStep({
     evaluate,
-    deliver: () => deliverAlerts(notifier, { now: () => now, flagOn: async () => true }, db),
+    deliver: () => deliverAlerts(notifier, { now: () => now }, db),
     track: async (event) => {
       tracked.push(event);
     },
@@ -499,9 +616,7 @@ function change(input: Record<string, unknown>, over: Partial<AlertActionDeps> =
     {
       getSession: async () => ({ user: { id: "u", externalId: "ext" } }),
       findProjectScope: async (id) => ({ project: { id }, organization: { id: ORG } }),
-      enabled: async () => true,
       isRestricted: async () => false,
-      features: async () => ({ customMonitoring: false }),
       store: bound,
       observe: async () => {},
       ...over,

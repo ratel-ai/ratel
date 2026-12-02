@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { changeAlertAction } from "@/app/(console)/project/[projectId]/alerts/actions";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
-import { type MetricQuery, metricQuery, parseQuery } from "@/lib/contracts/query";
+import { type MetricForm, metricQuery, parseQuery } from "@/lib/contracts/query";
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import type { TraceFilterBarFacets } from "@/lib/synthesis/traces/v2/filters";
 import {
@@ -30,17 +30,21 @@ import {
   type AlertDestination,
   type AlertDraft,
   type AlertOperator,
+  type AlertQuery,
   type AlertRule,
   type AlertWindow,
   MAX_ALERT_NAME,
 } from "@/lib/views/alerts/types";
-import type { ScorerOption } from "@/lib/views/dashboards/types";
-import { changeQuery, type QueryChange, queryName } from "@/lib/views/dashboards/widget";
+import { formQuery } from "@/lib/views/dashboards/metric-rql";
+import { formOf, queryName, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 import { slackErrorText } from "@/lib/views/slack/errors";
-import { Choice, MetricFields, MetricFilter } from "../dashboards/MetricFields";
+import { Choice } from "../dashboards/MetricFields";
+import { MetricRqlFields } from "../dashboards/MetricWidgetFields";
 import { AlertPreviewChart } from "./AlertPreviewChart";
 
-const DEFAULT_QUERY = metricQuery("error_rate", "rate");
+/** An alert's text is written for one number: no bucket, no group. */
+const ALERT_CHART = "number";
+const DEFAULT_QUERY = alertQuery(formOf(metricQuery("error_rate", "rate")));
 const OPERATORS: readonly { value: AlertOperator; label: string }[] = [
   { value: "above", label: "Above" },
   { value: "below", label: "Below" },
@@ -51,7 +55,6 @@ export function AlertForm({
   projectId,
   rule,
   start,
-  scorers,
   facets,
   destinations,
   slackLost,
@@ -60,18 +63,18 @@ export function AlertForm({
   /** Null: a new one. */
   rule: AlertRule | null;
   /** What a new one measures at first. */
-  start: MetricQuery | null;
-  scorers: readonly ScorerOption[] | null;
+  start: AlertQuery | null;
   facets: TraceFilterBarFacets;
   destinations: readonly AlertDestination[];
   /** Channels of a Slack workspace that is not connected any more are among them. */
   slackLost: boolean;
 }) {
   const router = useRouter();
-  const [query, setQuery] = useState<MetricQuery>(() => startQuery(rule?.query ?? start));
+  const [query, setQuery] = useState<AlertQuery>(() => startQuery(rule?.query ?? start));
   const [name, setName] = useState(rule?.name ?? "");
   const [operator, setOperator] = useState<AlertOperator>(rule?.operator ?? "above");
-  const unit = getMetric(query.measures[0].measure)?.unit ?? "count";
+  // The number of a Custom text has no unit: it is compared as it is.
+  const unit = (query.form && getMetric(query.form.measures[0].measure)?.unit) || "count";
   const [thresholdText, setThresholdText] = useState(
     // A threshold without its query has no unit.
     rule?.query ? thresholdInput(rule.threshold, unit) : "",
@@ -89,11 +92,10 @@ export function AlertForm({
   const threshold = thresholdFrom(thresholdText, unit);
   const defaultName = queryName(query);
 
-  function edit(change: QueryChange) {
-    const next = changeQuery(query, change, scorers ?? []);
+  function edit(form: MetricForm) {
     // A threshold in another unit is another threshold.
-    if (getMetric(next.measures[0].measure)?.unit !== unit) setThresholdText("");
-    setQuery(next);
+    if (getMetric(form.measures[0].measure)?.unit !== unit) setThresholdText("");
+    setQuery(alertQuery(form));
   }
 
   function save(event: FormEvent) {
@@ -131,15 +133,19 @@ export function AlertForm({
     <form noValidate onSubmit={save} className="flex max-w-3xl flex-col gap-8">
       <Section title="1. Metric">
         <div className="flex flex-col gap-4">
-          <MetricFields query={query} scorers={scorers} onChange={edit} />
-          <MetricFilter
+          <MetricRqlFields
             query={query}
+            chart={ALERT_CHART}
+            bucket={() => "hour"}
+            groupBy={false}
+            result={null}
             facets={facets}
-            onChange={(next) =>
-              setQuery((current) =>
-                changeQuery(current, { filter: next(current.filters) }, scorers ?? []),
-              )
-            }
+            window="The alert's window is its window."
+            onForm={edit}
+            onText={(text) => {
+              setThresholdText("");
+              setQuery(sqlWidgetQuery(text));
+            }}
           />
         </div>
       </Section>
@@ -189,7 +195,11 @@ export function AlertForm({
               )}
             </Field>
           </div>
-          <p className="text-xs text-fg-subtle">{alertWindowText(query.measures[0].aggregation)}</p>
+          <p className="text-xs text-fg-subtle">
+            {query.form
+              ? alertWindowText(query.form.measures[0].aggregation)
+              : "The query runs over the last window, on traces by when they became known. It must give one row with one number. An error marks the alert as failing: it does not fire."}
+          </p>
           <AlertPreviewChart
             projectId={projectId}
             query={query}
@@ -279,6 +289,11 @@ export function AlertForm({
 }
 
 /** A query the contract no longer allows cannot be edited: the form starts again. */
-function startQuery(query: MetricQuery | null): MetricQuery {
+function startQuery(query: AlertQuery | null): AlertQuery {
   return query && parseQuery(query).ok ? query : DEFAULT_QUERY;
+}
+
+/** The query of kind sql of an alert's selection: its text gives one row with one number. */
+function alertQuery(form: MetricForm): AlertQuery {
+  return formQuery(form, ALERT_CHART, "hour");
 }

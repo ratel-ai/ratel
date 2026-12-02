@@ -81,7 +81,8 @@ test("the project layout returns its page when no database is configured", () =>
 
 test("project home and onboarding build the ingest address with the same function", () => {
   const text =
-    source("components/console/home/OverviewPage.tsx") + source("app/onboarding/page.tsx");
+    source("components/console/home/focused/FocusedOverviewPage.tsx") +
+    source("app/onboarding/page.tsx");
   const builders = new Set(
     [...text.matchAll(/\b(\w+)\(\s*"\/(?:v1\/)?traces"\s*\)/g)].map((match) => match[1]),
   );
@@ -166,28 +167,10 @@ test("the shell hands the edition's overlays and palette actions to the frame, w
   assert.match(shell, /commandActions: ui\?\.commandActions \?\? \[\]/);
   const frame = source("components/console/shell/AppFrame.tsx");
   assert.match(frame, /edition: data\.commandActions/);
-  assert.match(frame, /<ShortcutsDialog [^\n]*\/>\s*\{data\.overlays\}\s*<Toaster \/>/);
-});
-
-test("the shell decides focusedConsole per organization and the rail reads it", () => {
+  // The floating agent may sit between them; the overlays still come after the shortcuts dialog.
   assert.match(
-    source("components/console/shell/ConsoleShell.tsx"),
-    /focusedConsoleOrganizationIds\(organizations\)/,
-  );
-  assert.match(
-    source("components/console/shell/AppFrame.tsx"),
-    /focusedConsoleOrganizations\?\.includes\(organization\.id\)[\s\S]*consoleNav\(\{[\s\S]*focusedConsole,/,
-  );
-});
-
-test("the shell decides customMonitoring per organization and the rail reads them", () => {
-  assert.match(
-    source("components/console/shell/ConsoleShell.tsx"),
-    /customMonitoringOrganizationIds\(organizations\)/,
-  );
-  assert.match(
-    source("components/console/shell/AppFrame.tsx"),
-    /customMonitoringOrganizations\?\.includes\(organization\.id\)[\s\S]*consoleNav\(\{[\s\S]*customMonitoring,/,
+    frame,
+    /<ShortcutsDialog [^\n]*\/>\s*(?:\{[^\n]*<FloatingAgent \/>[^\n]*\}\s*)?\{data\.overlays\}\s*<Toaster \/>/,
   );
 });
 

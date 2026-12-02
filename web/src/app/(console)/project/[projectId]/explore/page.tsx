@@ -1,4 +1,7 @@
+import { TaskNamesProvider } from "@/components/console/dashboards/TaskNamesProvider";
 import { ExploreView } from "@/components/console/explore/ExploreView";
+import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
+import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import type { TimeWindow } from "@/components/console/traces/TracesHeader";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -11,7 +14,6 @@ import { parseWidget } from "@/lib/views/dashboards/parse-widget";
 import { rangeProblem, resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { listDashboards } from "@/lib/views/dashboards/store";
 import { panelsOfAddress } from "@/lib/views/explore/state";
-import { metricFeatures } from "../dashboards/context";
 import { loadWidgetForm } from "../dashboards/form-data";
 import { resolveExplorePage } from "./context";
 
@@ -49,36 +51,42 @@ export default async function ScopedExplorePage({
       ? decoded.error
       : filtersProblem(decoded?.panels.map(({ query }) => query) ?? [], filters));
   const panels = decoded?.ok && !problem ? decoded.panels : [];
-  const features = await metricFeatures(page);
-  const [results, { facets, scorers }, dashboards] = await Promise.all([
-    loadWidgets(projectId, panels, { ...range, filter: filters }, features),
-    loadWidgetForm(projectId, range, features),
-    loadOrFallback({
-      operation: "explore_dashboards",
-      distinctId: `project:${projectId}`,
-      fallback: [],
-      load: () => listDashboards(projectId),
-    }),
-  ]);
+  const [results, { facets, scorers, properties, usage, taskNames }, dashboards] =
+    await Promise.all([
+      loadWidgets(projectId, panels, { ...range, filter: filters }),
+      loadWidgetForm(projectId, range),
+      loadOrFallback({
+        operation: "explore_dashboards",
+        distinctId: `project:${projectId}`,
+        fallback: [],
+        load: () => listDashboards(projectId),
+      }),
+    ]);
   return (
-    <ExploreView
-      projectId={projectId}
-      served={panels.map((widget, index) => ({
-        widget,
-        // One that is not complete has not been read.
-        result: parseWidget(widget, features).ok ? results[index] : undefined,
-      }))}
-      problem={problem}
-      filters={filters}
-      facets={facets}
-      scorers={scorers}
-      dashboards={dashboards.map(({ id, name }) => ({ id, name }))}
-      range={{ preset: range.preset, from: range.from, to: range.to }}
-      timeWindow={{
-        preset: range.preset === EXACT_RANGE ? "custom" : (range.preset as TimeWindow["preset"]),
-        ...days,
-        today: now.toISOString().slice(0, 10),
-      }}
-    />
+    <ScorerPickerProvider projectId={projectId} data={scorers}>
+      <PropertyChoicesProvider projectId={projectId} choices={properties} usage={usage}>
+        <TaskNamesProvider names={taskNames}>
+          <ExploreView
+            projectId={projectId}
+            served={panels.map((widget, index) => ({
+              widget,
+              // One that is not complete has not been read.
+              result: parseWidget(widget).ok ? results[index] : undefined,
+            }))}
+            problem={problem}
+            filters={filters}
+            facets={facets}
+            dashboards={dashboards.map(({ id, name }) => ({ id, name }))}
+            range={{ preset: range.preset, from: range.from, to: range.to }}
+            timeWindow={{
+              preset:
+                range.preset === EXACT_RANGE ? "custom" : (range.preset as TimeWindow["preset"]),
+              ...days,
+              today: now.toISOString().slice(0, 10),
+            }}
+          />
+        </TaskNamesProvider>
+      </PropertyChoicesProvider>
+    </ScorerPickerProvider>
   );
 }

@@ -7,22 +7,45 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ratel/
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
-import { ChartColumn, Copy, Download, Ellipsis, House, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ChartColumn,
+  Copy,
+  Download,
+  Ellipsis,
+  House,
+  Maximize2,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, startTransition, useCallback, useOptimistic, useState } from "react";
+import {
+  type ReactNode,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useOptimistic,
+  useRef,
+  useState,
+} from "react";
 import { exportDashboardAction } from "@/app/(console)/project/[projectId]/dashboards/actions";
 import { addDashboardWidgetToOverview } from "@/app/(console)/project/[projectId]/overview-actions";
+import { useAgentPageView } from "@/components/console/agent/PageContext";
+import { filterAction, timeRangeAction } from "@/components/console/agent/page-actions";
 import { type CardEdit, CardFrame, focusToolbar } from "@/components/console/grid/CardFrame";
 import { CardGrid } from "@/components/console/grid/CardGrid";
 import { EditModeBar, focusSoon, InertHeader } from "@/components/console/grid/EditBar";
+import { PropertyFilterFields } from "@/components/console/properties/PropertyFilterFields";
+import { useScorers } from "@/components/console/scorers/ScorerPickerProvider";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
+import { dashboardPageView, SAVING_PAGE_ACTIONS } from "@/lib/agents/page/context";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { type GridItem, type GridStep, stepped } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
-import { metricOffered } from "@/lib/synthesis/metrics/catalog";
-import type { QueryResult } from "@/lib/synthesis/metrics/query";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 import {
   filterChips,
@@ -31,11 +54,20 @@ import {
 } from "@/lib/synthesis/traces/v2/filters";
 import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
 import { DEFAULT_TRACE_RANGE } from "@/lib/synthesis/traces/view";
+import { BUILT_BY_ASK_PARAM } from "@/lib/views/ask/outcome";
+import {
+  collapseStep,
+  expandedOf,
+  expandsCard,
+  NEW_WIDGET_ID,
+  withExpanded,
+} from "@/lib/views/dashboards/expanded";
 import {
   barChange,
   barSearch,
   DASHBOARD_FILTER_FIELDS,
   sameDefaults,
+  withBarFilter,
   withoutOwnView,
 } from "@/lib/views/dashboards/filters";
 import { cardOf, layoutsOf, MIN_WIDGET } from "@/lib/views/dashboards/layout";
@@ -51,27 +83,32 @@ import type {
   DashboardFilters,
   DashboardWidget,
   GridPosition,
-  ScorerOption,
   Widget,
   WidgetInput,
+  WidgetResult,
 } from "@/lib/views/dashboards/types";
 import {
   isFilterable,
+  NEW_SQL_TEXT,
   queryFilter,
-  queryMetric,
   queryScorerId,
+  sqlWidgetQuery,
   widgetName,
 } from "@/lib/views/dashboards/widget";
 import { explorePanelHref } from "@/lib/views/explore/links";
+import { ExpandedWidget } from "./ExpandedWidget";
 import { NameDialog } from "./NameDialog";
+import { NewWidgetDialog } from "./NewWidgetDialog";
 import { useDashboardAction } from "./use-dashboard-action";
+import { previewKey } from "./use-widget-preview";
 import { BrokenWidgetBody, WidgetCardBody } from "./WidgetCardBody";
-import { WidgetEditor } from "./WidgetEditor";
 import { WidgetLinkItems } from "./WidgetLinkItems";
 
 const EDIT_ID = "dashboard-edit";
 const DONE_ID = "dashboard-done";
 const ADD_ID = "dashboard-add-widget";
+/** A new widget is a metric widget: a table of the newest traces, until a metric is picked. */
+const NEW_WIDGET: WidgetInput = { title: "", query: sqlWidgetQuery(NEW_SQL_TEXT), chart: "table" };
 
 /** One dashboard: its widgets on the shared card grid, over the time window in the URL. */
 export function DashboardView({
@@ -82,10 +119,10 @@ export function DashboardView({
   widgets,
   facets,
   timeWindow,
-  scorers,
-  alerts,
   draft,
-  overview = false,
+  ask = false,
+  leftOut = [],
+  readOnly = false,
   startEditing = false,
 }: {
   projectId: string;
@@ -94,27 +131,34 @@ export function DashboardView({
   filters: DashboardFilters;
   /** Why the filters of the address cannot be shown, or null. */
   problem: string | null;
-  widgets: readonly { widget: DashboardWidget; result: QueryResult | null }[];
+  widgets: readonly { widget: DashboardWidget; result: WidgetResult | null }[];
   facets: TraceFilterBarFacets;
   timeWindow: TimeWindow;
-  /** The project's scorers; null while scorers are off. */
-  scorers: readonly ScorerOption[] | null;
-  /** Alerts are on: a widget can start one. */
-  alerts: boolean;
   /** A widget to start adding as the page opens, from a scorer's page. */
   draft: WidgetInput | null;
-  /** The Overview takes widgets of dashboards (`focusedConsole`). */
-  overview?: boolean;
+  /** This deployment can draft widgets from words: the new widget dialog has its ask field. */
+  ask?: boolean;
+  /** The widgets that the ask which built this dashboard left out, with their reason. */
+  leftOut?: readonly { title: string; reason: string }[];
+  /** A support session: a widget opens with its properties, and nothing saves. */
+  readOnly?: boolean;
   /** Draws edit mode at first, in a test. */
   startEditing?: boolean;
 }) {
   const router = useRouter();
-  const { search, pending, go } = useTraceNavigation();
+  const scorers = useScorers();
+  const { pathname, search, pending, go } = useTraceNavigation();
   const { change, saving } = useDashboardAction(projectId);
-  // The editor's widget outlives `editing`, so the dialog keeps its content as it closes.
-  const [editing, setEditing] = useState(draft !== null);
+  // A scorer's page starts a new widget from it: taken once, so the next new one starts clean.
   const [start, setStart] = useState(draft);
-  const [edited, setEdited] = useState<{ id: string; widget: WidgetInput } | null>(null);
+  const [showLeftOut, setShowLeftOut] = useState(leftOut.length > 0);
+  // The new widget dialog: open from any state of the page, never in a support session.
+  const [adding, setAdding] = useState(draft !== null && !readOnly);
+  // The address this page pushed to expand a widget: Close goes Back to the grid while it is current.
+  const pushed = useRef<string | null>(null);
+  // The card to give the focus to once the grid is back.
+  const focusAfter = useRef<{ id: string | null } | null>(null);
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
   const [filtersRefused, setFiltersRefused] = useState<string | null>(null);
   // In this page only: a reload is view mode.
   const [arranging, setArranging] = useState(startEditing);
@@ -136,33 +180,145 @@ export function DashboardView({
     range: shownRange(timeWindow.preset, defaults.range),
   };
 
-  function openEditor(stored: Widget | null) {
-    if (stored) {
-      const { id, layout: _, missingScorer: __, ...widget } = stored;
-      setEdited({ id, widget });
-    } else {
-      setEdited(null);
-    }
-    setEditing(true);
+  /** A change of the page filter: in the address, unless a widget cannot take it. */
+  function changeBar(next: string | ((bar: string) => string)) {
+    // Together with each widget's own they are one filter of the traces.
+    const change = barChange(next, {
+      search,
+      saved: defaults.filters,
+      queries: widgets.flatMap(({ widget }) => (isBroken(widget) ? [] : [widget.query])),
+    });
+    setFiltersRefused(change.refused);
+    if (!change.refused) go(change.go);
   }
 
-  /** The draft is taken once: the address and the next "Add widget" start clean. */
-  function onEditorOpenChange(open: boolean) {
-    setEditing(open);
-    if (open || !start) return;
-    setStart(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete(ADD_SCORER_PARAM);
-    window.history.replaceState(null, "", url);
+  // The expanded widget is in the address: a link opens it, and Back closes it.
+  const expandedId = expandedOf(search);
+  const expandedStored =
+    expandedId && expandedId !== NEW_WIDGET_ID
+      ? placed.find((widget): widget is Widget => widget.id === expandedId && !isBroken(widget))
+      : undefined;
+  const expanded: { id: string; widget: WidgetInput } | null = expandedStored
+    ? { id: expandedStored.id, widget: inputOf(expandedStored) }
+    : null;
+
+  // The numbers the page came with, for the open widget: one Map while they stay the same, so its
+  // preview does not start again at each render.
+  // What the agent reads of this page and may do on it, as the member does. A change of the
+  // widgets saves through change_dashboard, behind the member's approval.
+  useAgentPageView(
+    dashboardPageView({
+      dashboard: { id: dashboardId, name: dashboard.name },
+      range: timeWindow,
+      filters,
+      widgets: placed.map((widget) =>
+        isBroken(widget)
+          ? { id: widget.id, title: widget.title, query: { kind: "broken" } }
+          : { ...widget, title: widgetName(widget) },
+      ),
+      selectedWidgetId: expanded?.id ?? null,
+    }),
+    {
+      set_time_range: timeRangeAction(go),
+      set_filter: filterAction((next) => changeBar(next)),
+      open_widget: {
+        title: "Open a widget",
+        description: "Expand one widget of this dashboard, as a click on it does.",
+        params: { widgetId: "The widget's id." },
+        run: (params) => {
+          const widget = placed.find(({ id }) => id === params.widgetId);
+          if (!widget) throw new Error("This dashboard has no such widget.");
+          expand(widget.id);
+          return `Opened the widget ${widget.title}.`;
+        },
+      },
+      change_widgets: {
+        title: "Change the widgets",
+        description:
+          "Add, change or remove a widget of this dashboard. It saves, so it waits for the member's approval.",
+        params: {
+          action: "add_widget, change_widget or remove_widget.",
+          dashboardId: `This dashboard: ${dashboardId}.`,
+          widgetId: "For change_widget and remove_widget.",
+          widget:
+            "For add_widget and change_widget: title, query and chart (describe_monitoring_schema).",
+          layout: "For add_widget: a place on 12 columns; absent, the first free place.",
+        },
+        operationId: SAVING_PAGE_ACTIONS.change_widgets,
+      },
+    },
+  );
+
+  const servedKey =
+    expandedStored && expanded ? previewKey(expanded.widget, timeWindow, filters) : null;
+  const servedResult = expandedStored ? (resultOf.get(expandedStored.id) ?? null) : null;
+  const served = useMemo(
+    () => (servedKey === null ? undefined : new Map([[servedKey, servedResult]])),
+    [servedKey, servedResult],
+  );
+
+  // A draft from a scorer's page opens in the new widget dialog; its parameter leaves the address.
+  // An older link to a new widget opens the dialog too.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const legacy = expandedOf(window.location.search) === NEW_WIDGET_ID;
+    if (!draft && !legacy) return;
+    params.delete(ADD_SCORER_PARAM);
+    if (legacy && !readOnly) setAdding(true);
+    window.history.replaceState(null, "", `${pathname}${withExpanded(`?${params}`, null)}`);
+  }, [draft, pathname, readOnly]);
+
+  /** Opens the new widget dialog. */
+  function add() {
+    if (!readOnly) setAdding(true);
   }
+
+  /** Expands a widget in place, or a new one: a new entry of the history, the page as it is. */
+  function expand(id: string) {
+    const href = `${pathname}${withExpanded(window.location.search, id)}`;
+    window.history.pushState(null, "", href);
+    pushed.current = href;
+  }
+
+  /** Back to the grid, with the focus on the card it was. */
+  function collapse() {
+    focusAfter.current = { id: expanded?.id ?? null };
+    setStart(null);
+    const current = `${window.location.pathname}${window.location.search}`;
+    const step = collapseStep(current, pushed.current);
+    pushed.current = null;
+    if (step === "back") window.history.back();
+    else
+      window.history.replaceState(
+        null,
+        "",
+        `${pathname}${withExpanded(window.location.search, null)}`,
+      );
+  }
+
+  // Once the grid is back, the focus goes to the card that was open, or to Add widget.
+  useEffect(() => {
+    if (expanded || !focusAfter.current) return;
+    const { id } = focusAfter.current;
+    focusAfter.current = null;
+    const target =
+      (id ? document.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"] button`) : null) ??
+      document.getElementById(ADD_ID) ??
+      document.querySelector<HTMLElement>("[data-add-widget]");
+    target?.focus();
+  });
 
   async function save(widget: WidgetInput) {
-    const saved = await change(
-      edited
-        ? { action: "edit-widget", dashboardId, widgetId: edited.id, widget }
-        : { action: "add-widget", dashboardId, widget },
-    );
-    if (saved) onEditorOpenChange(false);
+    const id = expanded?.id;
+    if (!id) return;
+    if (await change({ action: "edit-widget", dashboardId, widgetId: id, widget })) collapse();
+  }
+
+  /** The dialog's widget, at the end of the grid. */
+  async function addWidget(widget: WidgetInput): Promise<boolean> {
+    const added = await change({ action: "add-widget", dashboardId, widget });
+    if (added) setStart(null);
+    return Boolean(added);
   }
 
   /** The new places show at once; a refused one goes back. */
@@ -265,11 +421,6 @@ export function DashboardView({
     }
   }
 
-  function available(widget: Widget) {
-    const metric = queryMetric(widget.query);
-    return !metric || metricOffered(metric, { customMonitoring: scorers !== null });
-  }
-
   const cards = placed.map((widget) => ({ ...cardOf(widget), min: MIN_WIDGET, ownHeight: true }));
 
   return (
@@ -281,16 +432,12 @@ export function DashboardView({
         doneId={DONE_ID}
         onLeave={leave}
       >
-        <Button
-          id={ADD_ID}
-          aria-label="Add widget"
-          aria-haspopup="dialog"
-          size="sm"
-          onClick={() => openEditor(null)}
-        >
-          <Plus aria-hidden />
-          <span className="max-sm:hidden">Add widget</span>
-        </Button>
+        {readOnly ? null : (
+          <Button id={ADD_ID} aria-label="Add widget" size="sm" onClick={add}>
+            <Plus aria-hidden />
+            <span className="max-sm:hidden">Widget</span>
+          </Button>
+        )}
       </EditModeBar>
       <InertHeader editing={arranging}>
         <PageHeader
@@ -299,6 +446,7 @@ export function DashboardView({
           actions={
             <>
               <TimeWindowMenu
+                anchor="time-range"
                 timeWindow={timeWindow}
                 onToday={() =>
                   go((current) =>
@@ -328,6 +476,12 @@ export function DashboardView({
                   </MenuItem>
                 </MenuContent>
               </Menu>
+              {readOnly ? null : (
+                <Button data-add-widget="" aria-label="Add widget" size="sm" onClick={add}>
+                  <Plus aria-hidden />
+                  Widget
+                </Button>
+              )}
               {widgets.length > 0 ? (
                 <Button
                   id={EDIT_ID}
@@ -349,6 +503,7 @@ export function DashboardView({
       </InertHeader>
       <PageBody wide>
         <TraceFilterBar
+          anchor="filters"
           tab="rollup"
           entities
           searchable={false}
@@ -356,16 +511,14 @@ export function DashboardView({
           pending={pending}
           facets={facets}
           search={barSearch(search, defaults.filters)}
-          onSearchChange={(next) => {
-            // Together with each widget's own they are one filter of the traces.
-            const change = barChange(next, {
-              search,
-              saved: defaults.filters,
-              queries: widgets.flatMap(({ widget }) => (isBroken(widget) ? [] : [widget.query])),
-            });
-            setFiltersRefused(change.refused);
-            if (!change.refused) go(change.go);
-          }}
+          onSearchChange={changeBar}
+          more={
+            <PropertyFilterFields
+              filter={filters}
+              chips={false}
+              onChange={(edit) => changeBar((bar) => withBarFilter(bar, edit))}
+            />
+          }
           end={
             sameDefaults(shown, defaults) ? null : (
               <>
@@ -387,6 +540,18 @@ export function DashboardView({
             )
           }
         />
+        {showLeftOut ? (
+          <LeftOutNote
+            leftOut={leftOut}
+            onDismiss={() => {
+              setShowLeftOut(false);
+              const params = new URLSearchParams(window.location.search);
+              params.delete(BUILT_BY_ASK_PARAM);
+              const rest = params.toString();
+              window.history.replaceState(null, "", `${pathname}${rest ? `?${rest}` : ""}`);
+            }}
+          />
+        ) : null}
         {filtersRefused ? (
           <p role="alert" className="text-xs text-danger">
             {filtersRefused}
@@ -403,16 +568,34 @@ export function DashboardView({
               </Button>
             }
           />
+        ) : expanded ? (
+          <ExpandedWidget
+            // A new open starts from the stored widget.
+            key={expanded.id}
+            projectId={projectId}
+            initial={expanded.widget}
+            served={served}
+            facets={facets}
+            range={timeWindow}
+            filters={filters}
+            saving={saving}
+            readOnly={readOnly}
+            onSave={(widget) => void save(widget)}
+            onClose={collapse}
+          />
         ) : widgets.length === 0 ? (
           <EmptyState
             icon={ChartColumn}
             title="No widgets yet"
             description="Add a chart of any metric, a flow, a step flow, a funnel, a cluster view or a map."
             action={
-              <Button variant="primary" size="sm" onClick={() => openEditor(null)}>
-                <Plus className="size-3.5" aria-hidden />
-                Add widget
-              </Button>
+              // A support session reads the dashboard and adds nothing.
+              readOnly ? undefined : (
+                <Button variant="primary" size="sm" onClick={add}>
+                  <Plus className="size-3.5" aria-hidden />
+                  Add widget
+                </Button>
+              )
             }
           />
         ) : (
@@ -436,45 +619,59 @@ export function DashboardView({
                   );
                 const title = widgetName(widget);
                 const editItem = (
-                  <MenuItem
-                    icon={<Pencil />}
-                    disabled={!available(widget)}
-                    onClick={() => openEditor(widget)}
-                  >
-                    Edit widget
+                  <MenuItem icon={<Maximize2 />} onClick={() => expand(widget.id)}>
+                    {readOnly ? "Open widget" : "Edit widget"}
                   </MenuItem>
                 );
                 return (
-                  <CardFrame
-                    id={widget.id}
-                    title={title}
-                    edit={cardEdit(widget, title, editItem)}
-                    titleRow={
-                      <>
-                        {Object.keys(filters).length > 0 &&
-                        !isFilterable(widget.query) &&
-                        widget.query.kind !== "clusters" ? (
-                          <p className="shrink-0 text-xs text-fg-subtle">Not filtered</p>
-                        ) : null}
-                        <FilterNote
-                          filter={queryFilter(widget.query)}
-                          scorer={
-                            scorers?.find(({ id }) => id === queryScorerId(widget.query))?.name
-                          }
-                        />
-                        <Menu>
-                          <MenuTrigger
-                            render={
-                              <IconButton
-                                label={`${title} actions`}
-                                size="icon-sm"
-                                icon={<Ellipsis />}
-                              />
+                  // A click on the card opens it; a drag, a link or a menu in it keeps its own.
+                  // biome-ignore lint/a11y/noStaticElementInteractions: the keyboard opens it from the card's menu.
+                  // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard opens it from the card's menu.
+                  <div
+                    className={cn("h-full", !arranging && "cursor-pointer")}
+                    onPointerDown={(event) => {
+                      pressedAt.current = { x: event.clientX, y: event.clientY };
+                    }}
+                    onClick={(event) => {
+                      const from = pressedAt.current;
+                      pressedAt.current = null;
+                      if (arranging || !from) return;
+                      const target = event.target as Element;
+                      if (expandsCard(from, { x: event.clientX, y: event.clientY }, target))
+                        expand(widget.id);
+                    }}
+                  >
+                    <CardFrame
+                      id={widget.id}
+                      title={title}
+                      edit={cardEdit(widget, title, editItem)}
+                      titleRow={
+                        <>
+                          {Object.keys(filters).length > 0 &&
+                          !isFilterable(widget.query) &&
+                          widget.query.kind !== "clusters" &&
+                          // The page's filter applies to RQL text when it runs.
+                          widget.query.kind !== "sql" ? (
+                            <p className="shrink-0 text-xs text-fg-subtle">Not filtered</p>
+                          ) : null}
+                          <FilterNote
+                            filter={queryFilter(widget.query)}
+                            scorer={
+                              scorers?.find(({ id }) => id === queryScorerId(widget.query))?.name
                             }
                           />
-                          <MenuContent align="end">
-                            {editItem}
-                            {overview ? (
+                          <Menu>
+                            <MenuTrigger
+                              render={
+                                <IconButton
+                                  label={`${title} actions`}
+                                  size="icon-sm"
+                                  icon={<Ellipsis />}
+                                />
+                              }
+                            />
+                            <MenuContent align="end">
+                              {editItem}
                               <MenuItem
                                 icon={<House />}
                                 disabled={pinning}
@@ -482,60 +679,63 @@ export function DashboardView({
                               >
                                 Add to Overview
                               </MenuItem>
-                            ) : null}
-                            <MenuSeparator />
-                            <WidgetLinkItems
-                              projectId={projectId}
-                              widget={widget}
-                              filters={filters}
-                              range={timeWindow}
-                              exploreHref={
-                                available(widget) && !widget.missingScorer
-                                  ? explorePanelHref(projectId, widget, {
-                                      filters,
-                                      range: timeWindow,
-                                    })
-                                  : null
-                              }
-                              alerts={alerts && available(widget) && !widget.missingScorer}
-                            />
-                          </MenuContent>
-                        </Menu>
-                      </>
-                    }
-                  >
-                    <WidgetCardBody
-                      projectId={projectId}
-                      widget={widget}
-                      result={resultOf.get(widget.id) ?? null}
-                      range={timeWindow}
-                      filters={filters}
-                      available={available(widget)}
-                      missingScorer={widget.missingScorer}
-                    />
-                  </CardFrame>
+                              <MenuSeparator />
+                              <WidgetLinkItems
+                                projectId={projectId}
+                                widget={widget}
+                                filters={filters}
+                                range={timeWindow}
+                                exploreHref={
+                                  !widget.missingScorer
+                                    ? explorePanelHref(projectId, widget, {
+                                        filters,
+                                        range: timeWindow,
+                                      })
+                                    : null
+                                }
+                                alerts={!widget.missingScorer}
+                              />
+                            </MenuContent>
+                          </Menu>
+                        </>
+                      }
+                    >
+                      <WidgetCardBody
+                        projectId={projectId}
+                        widget={widget}
+                        result={resultOf.get(widget.id) ?? null}
+                        range={timeWindow}
+                        filters={filters}
+                        missingScorer={widget.missingScorer}
+                      />
+                    </CardFrame>
+                  </div>
                 );
               }}
             </CardGrid>
           </div>
         )}
       </PageBody>
-      <WidgetEditor
-        open={editing}
-        onOpenChange={onEditorOpenChange}
+      <span className="sr-only" aria-live="polite">
+        {said}
+      </span>
+      <NewWidgetDialog
+        open={adding}
+        onOpenChange={(open) => {
+          setAdding(open);
+          if (!open) setStart(null);
+        }}
         projectId={projectId}
-        initial={edited?.widget ?? null}
-        start={start}
-        scorers={scorers}
+        dashboardId={dashboardId}
+        start={start ?? NEW_WIDGET}
+        startChosen={start !== null}
+        ask={ask}
         facets={facets}
         range={timeWindow}
         filters={filters}
         saving={saving}
-        onSave={(widget) => void save(widget)}
+        onSave={addWidget}
       />
-      <span className="sr-only" aria-live="polite">
-        {said}
-      </span>
       <NameDialog
         open={renaming}
         onOpenChange={setRenaming}
@@ -561,6 +761,43 @@ export function DashboardView({
       />
     </Page>
   );
+}
+
+/** The widgets the ask that built this dashboard left out, each with its reason, until dismissed. */
+function LeftOutNote({
+  leftOut,
+  onDismiss,
+}: {
+  leftOut: readonly { title: string; reason: string }[];
+  onDismiss: () => void;
+}) {
+  return (
+    <section
+      aria-label="Widgets left out"
+      className="flex items-start gap-3 rounded-lg border border-line bg-app p-3 text-sm"
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="text-fg">
+          Built from your words. {leftOut.length} drafted widget
+          {leftOut.length === 1 ? " was" : "s were"} left out: the RQL check refused{" "}
+          {leftOut.length === 1 ? "it" : "them"}.
+        </p>
+        <ul className="flex flex-col gap-0.5 text-xs text-fg-muted">
+          {leftOut.map(({ title, reason }) => (
+            <li key={`${title}\n${reason}`}>
+              <span className="text-fg">{title || "Untitled"}</span>: {reason}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <IconButton label="Dismiss" size="icon-sm" icon={<X />} onClick={onDismiss} />
+    </section>
+  );
+}
+
+/** What a stored widget is, without its place on the grid. */
+function inputOf({ id: _, layout: __, missingScorer: ___, ...widget }: Widget): WidgetInput {
+  return widget;
 }
 
 /** The default range reads as no choice of its own. */
