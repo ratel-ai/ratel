@@ -1,6 +1,6 @@
 import { parsePageContext } from "@/lib/agents/page/context";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
-import type { AgentApproval, ApprovalStore } from "./approvals";
+import { type AgentApproval, type ApprovalStore, approvalLapsed } from "./approvals";
 import type { ThreadStore } from "./store";
 import { ThreadNotFoundError } from "./store";
 import { type AgentMessage, type AgentThread, type ThreadSummary, threadSummary } from "./types";
@@ -138,7 +138,7 @@ export async function askAgentInBackground(
 }
 
 /**
- * Work with the project's agent on a page (plan decision floating-agent-interactive): a message in
+ * Work with the project's agent on a page: a message in
  * an interactive thread that only the member sees, a new one without `threadId`. The run answers
  * in the thread and makes no card; a change it wants waits for the member's approval there. The
  * message carries the page in view (`page`, `page/context.ts`), kept with it for the run and the
@@ -200,7 +200,10 @@ export async function listAgentThreads(raw: unknown, deps: AgentActionDeps): Pro
   return { ok: true, threads };
 }
 
-/** One thread with its messages, oldest first. */
+/**
+ * One thread with its messages, oldest first. A pending approval whose run no longer waits for it
+ * reads as expired: nobody can decide it any more.
+ */
 export async function readAgentThread(raw: unknown, deps: AgentActionDeps): Promise<ReadResult> {
   const input = record(raw);
   const access = await authorizeAgent(input.projectId, deps);
@@ -209,6 +212,7 @@ export async function readAgentThread(raw: unknown, deps: AgentActionDeps): Prom
   if (!threadId) return INVALID;
   const thread = await visibleThread(deps, threadId, access.subject);
   if (!thread) return MISSING;
+  const now = new Date();
   const [messages, approvals] = await Promise.all([
     deps.store.listMessages(threadId),
     deps.approvals.listForThread(threadId),
@@ -217,7 +221,11 @@ export async function readAgentThread(raw: unknown, deps: AgentActionDeps): Prom
     ok: true,
     thread: { ...threadSummary(thread), traceId: thread.traceId },
     messages,
-    approvals,
+    approvals: approvals.map((approval) =>
+      approval.status === "pending" && approvalLapsed(approval, thread, now)
+        ? { ...approval, status: "expired" as const }
+        : approval,
+    ),
   };
 }
 

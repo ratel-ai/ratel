@@ -55,6 +55,7 @@ export { GITHUB_EVENT_TYPES, type GithubEventType } from "./events/normalize";
 export {
   DEFAULT_EVENT_LIMIT,
   type GithubEventFilter,
+  type GithubEventPosition,
   type GithubEventView,
   type LinkedGithubEvent,
   listGithubEvents,

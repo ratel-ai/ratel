@@ -10,7 +10,7 @@ import {
 import { createMemoryApprovalStore, createMemoryThreadStore } from "./test-support";
 
 /**
- * Approve and deny of an inline approval (plan decision interactive-acts-directly): approve runs
+ * Approve and deny of an inline approval: approve runs
  * exactly the stored call as the Project Agent with the member as approver and the surface
  * `interactive` in the audit; deny and a refused approver run nothing.
  */
@@ -20,7 +20,7 @@ const ORG = "22222222-2222-4222-8222-222222222222";
 
 async function setup(options: { actor?: string; refuse?: string } = {}) {
   const threads = createMemoryThreadStore();
-  const approvals = createMemoryApprovalStore();
+  const approvals = createMemoryApprovalStore(() => new Date("2026-12-01T09:59:00Z"));
   const audit: AuditEntryInput[] = [];
   const applied: unknown[] = [];
   const posted = await threads.store.postMessage({
@@ -139,4 +139,69 @@ test("a failed operation is audited as failed and the approval ends failed", asy
   assert.equal(approved.approval.status, "failed");
   assert.equal(audit[0]?.outcome, "failed");
   assert.equal(audit[0]?.error, "alert not found");
+});
+
+test("approve of an approval whose run died runs nothing and expires it", async () => {
+  const { deps, input, applied, audit, approvals, threads, threadId } = await setup();
+  const first = approvals.rows[0]?.runJobId ?? "";
+  threads.endJob(first, "error");
+  // A follow-up starts a second run of the same thread.
+  const next = await threads.store.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    threadId,
+    authorId: "user_ana",
+    text: "Are you there?",
+  });
+  assert.ok(next.runJobId && next.runJobId !== first);
+  const approved = await approveAgentAction(input, deps);
+  assert.equal(approved.ok, false);
+  assert.match(approved.ok ? "" : approved.error, /expired/);
+  assert.equal(applied.length, 0);
+  assert.equal(audit.length, 0);
+  assert.equal(approvals.rows[0]?.status, "expired");
+});
+
+test("approve of an approval whose run ended runs nothing, also with no later run", async () => {
+  const { deps, input, applied, approvals, threads } = await setup();
+  threads.endJob(approvals.rows[0]?.runJobId ?? "", "error");
+  const approved = await approveAgentAction(input, deps);
+  assert.equal(approved.ok, false);
+  assert.match(approved.ok ? "" : approved.error, /expired/);
+  assert.equal(applied.length, 0);
+  assert.equal(approvals.rows[0]?.status, "expired");
+});
+
+test("approve of an approval older than the wait of its run runs nothing", async () => {
+  const { deps, input, applied, approvals } = await setup();
+  const late = new Date((approvals.rows[0]?.createdAt.getTime() ?? 0) + 11 * 60_000);
+  const approved = await approveAgentAction(input, { ...deps, now: () => late });
+  assert.equal(approved.ok, false);
+  assert.match(approved.ok ? "" : approved.error, /expired/);
+  assert.equal(applied.length, 0);
+  assert.equal(approvals.rows[0]?.status, "expired");
+});
+
+test("deny of an approval whose run ended answers that it expired", async () => {
+  const { deps, input, approvals, threads } = await setup();
+  threads.endJob(approvals.rows[0]?.runJobId ?? "", "error");
+  const denied = await denyAgentAction(input, deps);
+  assert.equal(denied.ok, false);
+  assert.match(denied.ok ? "" : denied.error, /expired/);
+  assert.equal(approvals.rows[0]?.status, "expired");
+});
+
+test("an approve whose run gave up on it while it applied still audits what ran", async () => {
+  const { deps, input, audit, approvals } = await setup();
+  const approved = await approveAgentAction(input, {
+    ...deps,
+    applyOperation: async () => {
+      await approvals.failStale(approvals.rows[0]?.id ?? "", "Its result is unknown.");
+      return { ok: true, data: { deleted: true } };
+    },
+  });
+  assert.ok(approved.ok);
+  assert.equal(approved.approval.status, "failed");
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0]?.outcome, "ok");
 });

@@ -116,18 +116,36 @@ export function AgentAsksProvider({
     return listed.ok ? listed.cards : [];
   }, [projectId]);
 
-  // The cards now, then at the shell's rhythm; the questions still running.
+  // The cards now, then at the shell's rhythm; the questions still running; and the member's
+  // open interactive thread, so a reload (or a second tab) keeps the session and its approvals.
   useEffect(() => {
+    let stopped = false;
     void loadCards();
-    void listAgentThreadsAction({ projectId, status: "open" }).then((listed) => {
-      if (!listed.ok) return;
-      const asks = listed.threads
+    void (async () => {
+      const listed = await listAgentThreadsAction({ projectId, status: "open" });
+      if (!listed.ok || stopped) return;
+      const mine = listed.threads.filter((thread) => thread.private);
+      const asks = mine
         // An interactive thread is not a background ask: it gives no card.
-        .filter((thread) => thread.private && thread.mode !== "interactive")
+        .filter((thread) => thread.mode !== "interactive")
         .map((thread) => ({ threadId: thread.id, question: thread.title, status: null }));
-      if (asks.length) dispatch({ type: "resume", asks });
-    });
-    return whileVisible(() => void loadCards(), CARDS_POLL_MS);
+      // The list is newest first: the member's latest interactive thread that still works.
+      const live = mine.find((thread) => thread.mode === "interactive");
+      const read = live ? await readAgentThreadAction({ projectId, threadId: live.id }) : null;
+      if (stopped || (!asks.length && !live)) return;
+      dispatch({
+        type: "resume",
+        asks,
+        session: live ? { threadId: live.id, question: live.title, working: true } : null,
+        // A thread read shows an approval as pending only while its run still waits for it.
+        awaiting: read?.ok === true && read.approvals.some((a) => a.status === "pending"),
+      });
+    })();
+    const stop = whileVisible(() => void loadCards(), CARDS_POLL_MS);
+    return () => {
+      stopped = true;
+      stop();
+    };
   }, [projectId, loadCards]);
 
   // Each running question: its latest step, and its private card once it ends.
@@ -178,7 +196,12 @@ export function AgentAsksProvider({
     void readSession();
     return whileVisible(() => void readSession(), SESSION_POLL_MS);
   }, [sessionId, watching, readSession]);
-  usePageCommandRunner(projectId, sessionId, sessionWorking);
+  // While the run waits for the member's approval it sends no page command: the page asks for
+  // none then.
+  const awaitingApproval =
+    session?.threadId === sessionId &&
+    session.approvals.some((approval) => approval.status === "pending");
+  usePageCommandRunner(projectId, sessionId, sessionWorking && !awaitingApproval);
 
   const ask = useCallback(
     async (text: string, how: "background" | "interactive") => {

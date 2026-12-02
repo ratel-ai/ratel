@@ -3,7 +3,7 @@ import type { ApplyResult } from "@/lib/agents/cards/actions";
 import type { ApprovedCall } from "@/lib/agents/cards/rights";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import { type AgentAccessDeps, type AgentSubject, authorizeAgent, visibleThread } from "./actions";
-import type { AgentApproval, ApprovalStore } from "./approvals";
+import { type AgentApproval, type ApprovalStore, approvalLapsed } from "./approvals";
 import type { ThreadStore } from "./store";
 
 /**
@@ -13,6 +13,10 @@ import type { ThreadStore } from "./store";
  * decision wins), runs exactly the stored call as the Project Agent, and writes an audit entry
  * with the approver and the surface `interactive`. Deny runs nothing. Each decision is a line in
  * the thread; the waiting run reads the outcome and goes on.
+ *
+ * An approval is valid only while its run waits for it. When that run ended or died, when a later
+ * run works on the thread, or when the approval is older than the run's wait, a decision expires
+ * it and runs nothing.
  */
 
 export interface ApprovalActionDeps extends AgentAccessDeps {
@@ -30,6 +34,10 @@ export type ApprovalResult = { ok: true; approval: AgentApproval } | { ok: false
 
 const INVALID = { ok: false, error: "The approval request is invalid." } as const;
 const MISSING = { ok: false, error: "This approval does not exist." } as const;
+const EXPIRED = {
+  ok: false,
+  error: "This approval expired: the run that asked for it is over. Nothing ran.",
+} as const;
 export const APPROVE_REFUSAL_PREFIX = "You cannot approve this:";
 
 /** Approve a pending call: it runs as the Project Agent, with the member as the approver. */
@@ -59,10 +67,8 @@ export async function approveAgentAction(
       message: error instanceof Error ? error.message : "The operation failed.",
     };
   }
-  const finished = await deps.approvals.finish(
-    approval.id,
-    applied.ok ? { ok: true, result: applied.data } : { ok: false, error: applied.message },
-  );
+  const finished = await finishOrRead(deps, approval.id, applied);
+  if (!finished) return MISSING;
   await deps.audit.record({
     projectId: approval.projectId,
     organizationId: approval.organizationId,
@@ -75,7 +81,7 @@ export async function approveAgentAction(
     operationId: approval.operationId,
     params: approval.params,
     before: { status: "pending" },
-    after: { status: finished.status, ...(applied.ok ? { result: finished.result } : {}) },
+    after: { status: finished.status, ...(applied.ok ? { result: applied.data } : {}) },
     outcome: applied.ok ? "ok" : "failed",
     ...(applied.ok ? {} : { error: applied.message }),
   });
@@ -87,6 +93,26 @@ export async function approveAgentAction(
       : `${subject.name} approved ${approval.operationId}, but it failed: ${applied.message}`,
   );
   return { ok: true, approval: finished };
+}
+
+/**
+ * Write the operation's outcome on the approval. When the waiting run stopped waiting for it in
+ * the meantime (it failed the approval with an unknown result), the approval stays as the run left
+ * it; the audit entry still says what ran.
+ */
+async function finishOrRead(
+  deps: ApprovalActionDeps,
+  id: string,
+  applied: ApplyResult,
+): Promise<AgentApproval | null> {
+  try {
+    return await deps.approvals.finish(
+      id,
+      applied.ok ? { ok: true, result: applied.data } : { ok: false, error: applied.message },
+    );
+  } catch {
+    return deps.approvals.get(id);
+  }
 }
 
 /** Deny a pending call: nothing runs, and the agent goes on without it. */
@@ -103,7 +129,7 @@ export async function denyAgentAction(
   return { ok: true, approval: denied };
 }
 
-/** The approval, when it is pending in a thread that the member sees. */
+/** The approval, when it is pending in a thread that the member sees and its run still waits. */
 async function pendingApproval(
   raw: unknown,
   deps: ApprovalActionDeps,
@@ -121,6 +147,10 @@ async function pendingApproval(
   const approval = await deps.approvals.get(approvalId);
   if (!approval || approval.threadId !== thread.id) return MISSING;
   if (approval.status !== "pending") return decided(approval);
+  if (approvalLapsed(approval, thread, deps.now())) {
+    const expired = await deps.approvals.claim(approval.id, "expired");
+    return expired ? EXPIRED : decided(await deps.approvals.get(approval.id));
+  }
   return { ok: true, subject: access.subject, approval };
 }
 

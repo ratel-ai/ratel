@@ -20,7 +20,7 @@ import { NeedsYouCards } from "./NeedsYouCards";
  * page. Cmd+E (Ctrl+E outside macOS) opens the waiting cards as a compact stack, a second press
  * the compact composer. Enter asks in the background: the composer closes, the pill shows the
  * run's latest step, and the answer arrives as a private card on top of the stack. Cmd+Enter works
- * with the member here (plan decision floating-agent-interactive): the composer closes, the route
+ * with the member here: the composer closes, the route
  * stays, the agent works on this page, and a click on the pill opens the small chat with its
  * answer. On the Overview the pill fades out while the page's own composer is on screen, and
  * Cmd+E goes to that composer. The state is `AgentAsks`'s.

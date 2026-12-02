@@ -42,7 +42,7 @@ import { useScorers } from "@/components/console/scorers/ScorerPickerProvider";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
-import { dashboardPageView } from "@/lib/agents/page/context";
+import { dashboardPageView, SAVING_PAGE_ACTIONS } from "@/lib/agents/page/context";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { type GridItem, type GridStep, stepped } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
@@ -244,7 +244,7 @@ export function DashboardView({
             "For add_widget and change_widget: title, query and chart (describe_monitoring_schema).",
           layout: "For add_widget: a place on 12 columns; absent, the first free place.",
         },
-        operationId: "change_dashboard",
+        operationId: SAVING_PAGE_ACTIONS.change_widgets,
       },
     },
   );
@@ -445,17 +445,16 @@ export function DashboardView({
           crumbs={[{ label: "Dashboards", href: dashboardsHref(projectId) }]}
           actions={
             <>
-              <span data-agent-anchor="time-range" className="contents">
-                <TimeWindowMenu
-                  timeWindow={timeWindow}
-                  onToday={() =>
-                    go((current) =>
-                      withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
-                    )
-                  }
-                  onSelect={(preset) => go((current) => withRangePreset(current, preset))}
-                />
-              </span>
+              <TimeWindowMenu
+                anchor="time-range"
+                timeWindow={timeWindow}
+                onToday={() =>
+                  go((current) =>
+                    withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
+                  )
+                }
+                onSelect={(preset) => go((current) => withRangePreset(current, preset))}
+              />
               <Menu>
                 <MenuTrigger
                   render={
@@ -503,45 +502,44 @@ export function DashboardView({
         />
       </InertHeader>
       <PageBody wide>
-        <div data-agent-anchor="filters">
-          <TraceFilterBar
-            tab="rollup"
-            entities
-            searchable={false}
-            only={DASHBOARD_FILTER_FIELDS}
-            pending={pending}
-            facets={facets}
-            search={barSearch(search, defaults.filters)}
-            onSearchChange={changeBar}
-            more={
-              <PropertyFilterFields
-                filter={filters}
-                chips={false}
-                onChange={(edit) => changeBar((bar) => withBarFilter(bar, edit))}
-              />
-            }
-            end={
-              sameDefaults(shown, defaults) ? null : (
-                <>
-                  <Button variant="ghost" size="sm" onClick={() => go(withoutOwnView)}>
-                    Reset
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={saving}
-                    onClick={async () => {
-                      if (await change({ action: "save-defaults", dashboardId, defaults: shown }))
-                        toast({ title: "Saved as the dashboard's default", tone: "success" });
-                    }}
-                  >
-                    Save as default
-                  </Button>
-                </>
-              )
-            }
-          />
-        </div>
+        <TraceFilterBar
+          anchor="filters"
+          tab="rollup"
+          entities
+          searchable={false}
+          only={DASHBOARD_FILTER_FIELDS}
+          pending={pending}
+          facets={facets}
+          search={barSearch(search, defaults.filters)}
+          onSearchChange={changeBar}
+          more={
+            <PropertyFilterFields
+              filter={filters}
+              chips={false}
+              onChange={(edit) => changeBar((bar) => withBarFilter(bar, edit))}
+            />
+          }
+          end={
+            sameDefaults(shown, defaults) ? null : (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => go(withoutOwnView)}>
+                  Reset
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={saving}
+                  onClick={async () => {
+                    if (await change({ action: "save-defaults", dashboardId, defaults: shown }))
+                      toast({ title: "Saved as the dashboard's default", tone: "success" });
+                  }}
+                >
+                  Save as default
+                </Button>
+              </>
+            )
+          }
+        />
         {showLeftOut ? (
           <LeftOutNote
             leftOut={leftOut}

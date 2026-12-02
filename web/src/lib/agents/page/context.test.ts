@@ -146,3 +146,26 @@ test("the model reads the page, the time range, the filters and what is in view"
   assert.match(text, /In view, widget w1: Errors \[select 1\]/);
   assert.match(text, /Selected widget: Errors/);
 });
+
+test("a page context keeps a saving operation only as the server declares it", () => {
+  const parsed = parsePageContext(
+    {
+      projectId: PROJECT,
+      page: { id: "dashboards/:id", title: "Dashboards", path: `/project/${PROJECT}/dashboards` },
+      actions: [
+        { id: "change_widgets", title: "t", description: "d", operationId: "delete_alert" },
+        { id: "tidy_up", title: "t", description: "d", operationId: "delete_alert" },
+        { id: "set_time_range", title: "t", description: "d" },
+      ],
+    },
+    PROJECT,
+  );
+  assert.deepEqual(
+    parsed?.actions?.map((action) => [action.id, action.operationId]),
+    [
+      ["change_widgets", "change_dashboard"],
+      ["tidy_up", undefined],
+      ["set_time_range", undefined],
+    ],
+  );
+});

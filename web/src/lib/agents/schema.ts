@@ -344,7 +344,7 @@ export const agentApprovals = pgTable(
 );
 
 /**
- * A UI command of an interactive run (plan decision page-context-and-ui-tools): the agent's page
+ * A UI command of an interactive run: the agent's page
  * tools write one, the member's browser takes it through its polling, runs it on the page and
  * writes the result. `kind`: `read_page`, `go_to_page`, `focus_element`, `pin_comment` or
  * `run_page_action`. `status`: `pending`, then `done` or `failed` (by the browser) or `expired`
@@ -512,6 +512,17 @@ export const agentEvents = pgTable(
     index("agent_events_created_idx").on(t.createdAt),
   ],
 );
+
+/**
+ * Where an event source that reads a growing table stopped: one row per source, with the source's
+ * own position (the `github` source: the received time and id of the last delivery it wrote to
+ * the outbox). The source moves it only after its events are in the outbox.
+ */
+export const agentEventCursors = pgTable("agent_event_cursors", {
+  source: text("source").primaryKey(),
+  position: text("position").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /**
  * The scorers the scorer watch knows (spec 6.4), per project: the scorer events source compares

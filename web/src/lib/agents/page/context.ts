@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * What the member sees, as the agent reads it (plan decision page-context-and-ui-tools). Each
+ * What the member sees, as the agent reads it. Each
  * interactive message carries the page context of the moment it was sent: which page of the
  * project it is, and what is in view (the time range, the filters, the dashboard, its widgets or
  * Explore's panels, the selected one), plus the actions that the page declares. It is small and
@@ -22,7 +22,7 @@ export type PageItem = {
   query?: string;
 };
 
-/** An action the page declares, which the agent may ask the page to run (`RTL-842`). */
+/** An action the page declares, which the agent may ask the page to run. */
 export type PageActionDeclaration = {
   id: string;
   title: string;
@@ -35,6 +35,22 @@ export type PageActionDeclaration = {
    */
   operationId?: string;
 };
+
+/**
+ * The page actions that save data, each with the MCP operation it saves through. This list is the
+ * server's: the operation of a saving action comes from here, never from the context that the
+ * browser sends, so a page cannot send the agent's call to another operation.
+ */
+export const SAVING_PAGE_ACTIONS = {
+  change_widgets: "change_dashboard",
+} as const;
+
+/** The operation a page action saves through, or undefined for an action that runs on the page. */
+export function savingOperationOf(actionId: string | null): string | undefined {
+  return actionId !== null && Object.hasOwn(SAVING_PAGE_ACTIONS, actionId)
+    ? (SAVING_PAGE_ACTIONS as Readonly<Record<string, string>>)[actionId]
+    : undefined;
+}
 
 export type PageContext = {
   projectId: string;
@@ -146,6 +162,36 @@ export function pageIdentity(
   return { id, title, path: pathname };
 }
 
+/**
+ * The path that `go_to_page` may open, or null: a path of this project's console, with its query
+ * and fragment. The server checks it before it writes the command and the browser checks it again
+ * before it navigates; both navigate to the returned, normalized path.
+ *
+ * The check is on the path as the URL parser resolves it, not on the raw text: a dot segment in
+ * any form (`..`, `%2e%2e`, `.%2E`), an encoded slash or backslash, a double encoding (`%25`), a
+ * backslash and a control character are refused, so no path resolves outside `/project/<id>/`.
+ */
+export function projectPagePath(raw: string, projectId: string): string | null {
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  // The URL parser drops tabs and line breaks and reads a backslash as a slash.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point.
+  if (/[\\\s\u0000-\u001f\u007f]/.test(raw)) return null;
+  const rawPathname = raw.split(/[?#]/)[0] ?? "";
+  if (/%(2e|2f|5c|25)/i.test(rawPathname)) return null;
+  let url: URL;
+  try {
+    url = new URL(raw, PARSE_ORIGIN);
+  } catch {
+    return null;
+  }
+  // A dot segment or anything else the parser rewrote: the path is not what the text says.
+  if (url.origin !== PARSE_ORIGIN || url.pathname !== rawPathname) return null;
+  if (!pageIdentity(url.pathname, projectId)) return null;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+const PARSE_ORIGIN = "https://console.invalid";
+
 const pageFilterSchema = z.object({
   field: z.string().max(MAX_TEXT),
   values: z.array(z.string().max(MAX_TEXT)).max(MAX_LIST),
@@ -211,13 +257,23 @@ const pageContextSchema = z.object({
 
 /**
  * The page context a message may carry, or null. It must be of the member's project, on one of
- * its pages; every field is capped, and anything else is dropped (zod strips unknown keys).
+ * its pages; every field is capped, and anything else is dropped (zod strips unknown keys). An
+ * action's saving operation is set from the server's list.
  */
 export function parsePageContext(raw: unknown, projectId: string): PageContext | null {
   const parsed = pageContextSchema.safeParse(raw);
   if (!parsed.success || parsed.data.projectId !== projectId) return null;
   if (!pageIdentity(parsed.data.page.path, projectId)) return null;
-  return parsed.data;
+  const { actions, ...context } = parsed.data;
+  if (!actions) return context;
+  return {
+    ...context,
+    // The saving operation is the server's (`SAVING_PAGE_ACTIONS`), whatever the browser named.
+    actions: actions.map(({ operationId: _fromBrowser, ...action }) => {
+      const operationId = savingOperationOf(action.id);
+      return operationId ? { ...action, operationId } : action;
+    }),
+  };
 }
 
 /** The page context as the model reads it: one short line per fact. */

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type ApprovalWaitDeps, waitForApproval } from "./approvals";
+import { jobBudgetMs } from "@/lib/jobs/policy";
+import {
+  APPROVAL_APPLYING_TIMEOUT_MS,
+  APPROVAL_TIMEOUT_MS,
+  type ApprovalWaitDeps,
+  WAIT_HEARTBEAT_MS,
+  waitForApproval,
+} from "./approvals";
 import { createMemoryApprovalStore, createMemoryThreadStore } from "./test-support";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -103,4 +110,54 @@ test("the run's end expires its approvals that are still pending", async () => {
   });
   assert.equal(await approvals.expireRun(thread.id, deps.runJobId), 1);
   assert.equal(approvals.rows[0]?.status, "expired");
+});
+
+test("an approval stuck in applying ends the wait with an unknown result", async () => {
+  const { approvals, deps } = await setup(async (poll, id) => {
+    if (poll === 1) {
+      await approvals.claim(id, "applying", { id: "user_ana", name: "Ana", at: new Date() });
+    }
+    assert.ok(poll < 200, "the wait must end");
+  });
+  const outcome = await waitForApproval(CALL, { ...deps, applyingTimeoutMs: 5_000 });
+  assert.ok("isError" in outcome);
+  assert.equal(outcome.error, "unknown");
+  assert.match(outcome.message, /result is unknown/);
+  assert.equal(approvals.rows[0]?.status, "failed");
+  assert.match(approvals.rows[0]?.error ?? "", /unknown/);
+});
+
+test("an approval that finishes while it applies is read, not failed", async () => {
+  const { approvals, deps } = await setup(async (poll, id) => {
+    if (poll === 1) {
+      await approvals.claim(id, "applying", { id: "user_ana", name: "Ana", at: new Date() });
+    }
+    if (poll === 4) await approvals.finish(id, { ok: true, result: { deleted: true } });
+  });
+  const outcome = await waitForApproval(CALL, { ...deps, applyingTimeoutMs: 5_000 });
+  assert.deepEqual(outcome, { ok: true, approved: true, data: { deleted: true } });
+});
+
+test("the wait writes at most one heartbeat per 30 s", async () => {
+  const { threads, deps } = await setup();
+  let beats = 0;
+  await waitForApproval(CALL, {
+    ...deps,
+    timeoutMs: 120_000,
+    pollMs: 1_500,
+    threads: {
+      ...threads.store,
+      heartbeat: async () => {
+        beats += 1;
+      },
+    },
+  });
+  // 120 s of wait: one beat at the start, then one each 30 s.
+  assert.ok(beats >= 4 && beats <= 5, `${beats} heartbeats`);
+});
+
+test("the waits for an approval end inside the budget of a run's job", () => {
+  assert.ok(APPROVAL_TIMEOUT_MS + APPROVAL_APPLYING_TIMEOUT_MS < jobBudgetMs("agent_run"));
+  // The reaper spares a run with a heartbeat in the last 3 minutes.
+  assert.ok(WAIT_HEARTBEAT_MS <= 60_000, "a waiting run still counts as alive");
 });

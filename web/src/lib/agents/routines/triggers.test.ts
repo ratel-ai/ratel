@@ -159,3 +159,32 @@ test("a settle time holds an event until that many minutes after it reached the 
   assert.equal(trigger().settleMinutes, undefined, "no settle time by default");
   assert.equal(triggerSchema.safeParse({ ...settled, settleMinutes: 121 }).success, false);
 });
+
+test("dedupe: an event without the dedupe field is never dropped as a duplicate", () => {
+  const events = [
+    event({ createdAt: at("09:00:10"), payload: {} }),
+    event({ createdAt: at("09:01:00"), payload: {} }),
+  ];
+  const plan = planTriggeredRuns(
+    [trigger({ dedupeField: "payload.deploymentKey" })],
+    events,
+    0,
+    at("09:06:00"),
+  );
+  assert.equal(plan.runs[0]?.events.length, 2);
+});
+
+test("a settle time holds the whole window, so its events start one run together", () => {
+  const settled = trigger({ windowMinutes: 5, settleMinutes: 15 });
+  const events = [event({ createdAt: at("09:00:10") }), event({ createdAt: at("09:04:50") })];
+  // 09:15:30: the first event settled, the second did not. A run now would leave the second out,
+  // and its window can start one run only.
+  assert.deepEqual(planTriggeredRuns([settled], events, 0, at("09:15:30")), {
+    runs: [],
+    cursor: 0,
+  });
+  const plan = planTriggeredRuns([settled], events, 0, at("09:20:00"));
+  assert.equal(plan.runs.length, 1);
+  assert.equal(plan.runs[0]?.events.length, 2);
+  assert.equal(plan.cursor, events[1]?.seq);
+});

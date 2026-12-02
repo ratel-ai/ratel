@@ -18,7 +18,7 @@ import {
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 
 /**
- * The inline approvals of an interactive thread over MCP (plan decision interactive-acts-directly):
+ * The inline approvals of an interactive thread over MCP:
  * approve a call that the agent waits on (it runs as the Project Agent, with the caller as the
  * approver and the surface `interactive` in the audit), or deny it (nothing runs). Each calls the
  * same action as the console's small chat. Listed with the other agent operations.

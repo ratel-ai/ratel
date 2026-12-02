@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type UiCommandInput, uiCommandRefusal, waitForUiResult } from "./commands";
-import type { PageContext } from "./context";
+import { type PageContext, projectPagePath } from "./context";
 import { createMemoryUiCommandStore } from "./test-support";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -137,4 +137,49 @@ test("a command the page could not run is a failure with the page's reason", asy
     error: "failed",
     message: "No element panel:3 on the page.",
   });
+});
+
+test("go_to_page refuses an encoded path that leaves the project", () => {
+  for (const path of [
+    `/project/${PROJECT}/%2e%2e/%2e%2e/settings`,
+    `/project/${PROJECT}/%2E%2E/${OTHER}/explore`,
+    `/project/${PROJECT}/.%2e/x`,
+    `/project/${PROJECT}/%2e./x`,
+    `/project/${PROJECT}/%252e%252e/${OTHER}/explore`,
+    `/project/${PROJECT}/..%2f..%2fsettings`,
+    `/project/${PROJECT}/..%5c..%5csettings`,
+    `/project/${PROJECT}/..\\..\\settings`,
+    `/project/${PROJECT}/./../settings`,
+    `/project/${PROJECT}/explore\t/../../settings`,
+    `/\\evil.test/project/${PROJECT}`,
+  ]) {
+    assert.ok(uiCommandRefusal(go(path), page, PROJECT), path);
+    assert.equal(projectPagePath(path, PROJECT), null, path);
+  }
+});
+
+test("go_to_page accepts a query with a colon, such as an ISO time or a filter value", () => {
+  for (const path of [
+    `/project/${PROJECT}/explore?from=2026-12-01T10:00:00Z&to=2026-12-01T12:00:00Z`,
+    `/project/${PROJECT}/explore?filter=prop.tier:gold`,
+    `/project/${PROJECT}/explore?q=a%2e%2eb#top`,
+  ]) {
+    assert.equal(uiCommandRefusal(go(path), page, PROJECT), null, path);
+    assert.equal(projectPagePath(path, PROJECT), path, path);
+  }
+});
+
+test("the wait for the page writes one heartbeat, not one per poll", async () => {
+  const store = createMemoryUiCommandStore();
+  const command = await newCommand(store);
+  let beats = 0;
+  await waitForUiResult(command, PROJECT, {
+    ...waitDeps(store),
+    timeoutMs: 20_000,
+    pollMs: 400,
+    heartbeat: async () => {
+      beats += 1;
+    },
+  });
+  assert.equal(beats, 1);
 });

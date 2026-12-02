@@ -32,9 +32,8 @@ import type { AgentModel, StepResult } from "./model";
 import { type RunDeps, runAgentTurn } from "./run";
 
 /**
- * An interactive run end to end on Postgres, with a fake model (plan decisions
- * floating-agent-interactive and interactive-acts-directly): the answer is in the thread and no
- * card is made; an `act` call waits for the member's approval and runs only once approved.
+ * An interactive run end to end on Postgres, with a fake model: the answer is in the thread and
+ * no card is made; an `act` call waits for the member's approval and runs only once approved.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";

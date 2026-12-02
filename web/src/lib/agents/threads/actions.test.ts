@@ -236,3 +236,26 @@ test("an interactive follow-up goes only to an interactive thread the member see
   );
   assert.deepEqual(refused, { ok: false, error: "This thread is not an interactive one." });
 });
+
+test("a thread read shows a pending approval of a dead run as expired", async () => {
+  const { deps: d, memory } = deps();
+  const sent = await askAgentInteractively({ projectId: PROJECT, text: "delete the alert" }, d);
+  assert.ok(sent.ok);
+  const runJobId = [...memory.jobs.keys()][0] ?? "";
+  const approvals = d.approvals as ReturnType<typeof createMemoryApprovalStore>;
+  await approvals.create({
+    threadId: sent.threadId,
+    projectId: PROJECT,
+    organizationId: ORG,
+    runJobId,
+    operationId: "delete_alert",
+    params: {},
+  });
+  const live = await readAgentThread({ projectId: PROJECT, threadId: sent.threadId }, d);
+  assert.ok(live.ok);
+  assert.equal(live.approvals[0]?.status, "pending");
+  memory.endJob(runJobId, "error");
+  const dead = await readAgentThread({ projectId: PROJECT, threadId: sent.threadId }, d);
+  assert.ok(dead.ok);
+  assert.equal(dead.approvals[0]?.status, "expired");
+});

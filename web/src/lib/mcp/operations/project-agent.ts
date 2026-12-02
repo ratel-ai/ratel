@@ -161,7 +161,7 @@ export function projectAgentOperations(
             started: asked.started,
             href: agentHref(ctx.projectId, asked.threadId),
           },
-          hint: "The agent works on it now. Call get_agent_thread with this threadId in a few seconds; approve or deny a pending approval there.",
+          hint: "The agent works on it now. It sees no console page here, so say in the message what you look at. Call get_agent_thread with this threadId in a few seconds; approve or deny a pending approval there.",
         };
       },
     }),

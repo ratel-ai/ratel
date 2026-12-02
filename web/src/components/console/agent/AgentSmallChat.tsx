@@ -13,7 +13,7 @@ import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
 
 /**
- * The small chat of the floating agent (plan decision floating-agent-interactive): the member's
+ * The small chat of the floating agent: the member's
  * interactive session on this page. It shows their message, the agent's steps folded into one
  * "Ran N tools" row, the answer, and a change that waits for their approval with Approve and
  * Deny. Enter in its composer goes on in the same thread. "Open full thread" is its one way to
