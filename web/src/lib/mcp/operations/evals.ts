@@ -312,8 +312,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "List evals",
       description:
-        "Use this tool to see the evals of the project. An eval has a dataset of cases and the scorers that score each case. It returns each eval with its id, name, task id, version number, sandbox, trials, scorer names, and the number of cases.",
-      keywords: ["evals", "eval definitions", "suite"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to see the evals of the project. An eval runs a pushed sandbox version on a dataset of cases, scores each case and compares with a pinned baseline. It returns each eval with its id, name, task id, version number, sandbox, trials, scorer names, and the number of cases.",
+      keywords: ["evals", "eval definitions", "suite", "sandbox evals"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -354,7 +354,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Read an eval",
       description:
-        "Use this tool to read one eval by its name or id. It returns its newest version: the sandbox, the default params, the trials, and each scorer with its check or its judge question. It also returns the cases of its dataset with the number of the version that counts.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one eval by its name or id. It returns its newest version: the sandbox, the default params, the trials, and each scorer with its check or its judge question. It also returns the cases of its dataset with the number of the version that counts.",
       keywords: ["evals", "eval definition"],
       scope: "project",
       mutates: false,
@@ -402,8 +402,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Create an eval",
       description:
-        "Use this tool to create an eval: a name, a task, a runtime (a sandbox, pinned or not), a dataset or a new query, params, a matrix, trials and scorers. This tool changes data. With no dataset the eval gets an empty one. It returns the eval id and the version number.",
-      keywords: ["evals", "new eval", "scorers"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to create an eval: a name, a task, a runtime (a sandbox, pinned or not), a dataset or a new query, params, a matrix, trials and scorers. This tool changes data. With no dataset the eval gets an empty one. It returns the eval id and the version number.",
+      keywords: ["evals", "new eval", "scorers", "dataset"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
@@ -496,7 +496,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Edit an eval",
       description:
-        "Use this tool to change an eval: its name, task, runtime, dataset, params, matrix, trials or scorers. This tool changes data: a change of content adds a version, and a started run keeps its own. A field that you omit keeps its value. It returns the eval id and the version number.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to change an eval: its name, task, runtime, dataset, params, matrix, trials or scorers. This tool changes data: a change of content adds a version, and a started run keeps its own. A field that you omit keeps its value. It returns the eval id and the version number.",
       keywords: ["evals", "edit eval", "change eval", "matrix"],
       scope: "project",
       mutates: true,
@@ -582,7 +582,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "List eval cases",
       description:
-        "Use this tool to see the cases of the datasets of the project, or of one eval. It returns each case with its id, name, eval id, labels and the number of the version that counts. Each case counts in an eval run: the newest version of each.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to see the cases of the datasets of the project, or of one eval. It returns each case with its id, name, eval id, labels and the number of the version that counts. Each case counts in an eval run: the newest version of each.",
       keywords: ["evals", "eval cases"],
       scope: "project",
       mutates: false,
@@ -619,7 +619,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Read an eval case",
       description:
-        "Use this tool to read one eval case. It returns the eval id and the version that counts in an eval run (the newest): its number, input and expected output. The scorers are the eval's: evals_get returns them.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one eval case. It returns the eval id and the version that counts in an eval run (the newest): its number, input and expected output. The scorers are the eval's: evals_get returns them.",
       keywords: ["evals", "case detail", "expected output"],
       scope: "project",
       mutates: false,
@@ -649,7 +649,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Create an eval case",
       description:
-        "Use this tool to save a trace turn, a sandbox run or an input as a case of an eval. This tool changes data. The case counts at once. With no eval, it goes into the eval of each task in task, or of the one task. A task with more evals needs eval. confirmNewEval true creates a missing task eval. It returns each case with its id, eval and version number.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to save a trace turn, a sandbox run or an input as a case of an eval. This tool changes data. The case counts at once. With no eval, it goes into the eval of each task in task, or of the one task. A task with more evals needs eval. confirmNewEval true creates a missing task eval. It returns each case with its id, eval and version number.",
       keywords: ["evals", "save as case", "new case", "trace to eval"],
       scope: "project",
       mutates: true,
@@ -751,8 +751,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Start eval runs",
       description:
-        "Use this tool to start a run of one eval (eval), or one run for each eval. This tool changes data: it starts VM runs. A run can change, for itself only, the dataset, added rows, the scorers, the runtime version, the params, a matrix and the trials. It returns each run id and its state.",
-      keywords: ["evals", "start eval run", "matrix"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to start a run of one eval (eval), or one run for each eval. This tool changes data: it starts VM runs. A run can change, for itself only, the dataset, added rows, the scorers, the runtime version, the params, a matrix and the trials. It returns each run id and its state.",
+      keywords: ["evals", "start eval run", "matrix", "sandbox version", "dataset"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
@@ -906,8 +906,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "List eval runs",
       description:
-        "Use this tool to find the eval runs of the project, newest first. It returns each run with its state, sandbox version and raw counts. It also says which run is the pinned baseline.",
-      keywords: ["evals", "eval runs"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to find the eval runs of the project, newest first. It returns each run with its state, sandbox version and raw counts. It also says which run is the pinned baseline.",
+      keywords: ["evals", "eval runs", "baseline"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -949,8 +949,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Read an eval run",
       description:
-        "Use this tool to read an eval run. It waits up to 20 seconds for a running run. It returns the state, the raw counts, the verdict, and each eval with its score, its scorer pass rates and its delta against the pinned baseline (or the reason for no delta). For each case, it returns the input and the output and result of each trial.",
-      keywords: ["evals", "eval results", "raw counts"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to read an eval run. It waits up to 20 seconds for a running run. It returns the state, the raw counts, the verdict, and each eval with its score, its scorer pass rates and its delta against the pinned baseline (or the reason for no delta). For each case, it returns the input and the output and result of each trial.",
+      keywords: ["evals", "eval results", "raw counts", "baseline"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -990,7 +990,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Read an eval trial",
       description:
-        "Use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id.",
       keywords: ["evals", "trial detail", "scorer reason"],
       scope: "project",
       mutates: false,
@@ -1040,8 +1040,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Compare two eval runs",
       description:
-        "Use this tool to compare the cases of an eval run with the pinned baseline, or with baselineRunId. It returns the verdict, its rule, and the changed cases with the outputs of both runs. It leaves out the cases of an eval whose scorers differ, and says why. For the score and the delta of each eval, use evals_get_run.",
-      keywords: ["evals", "regression", "verdict"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to compare the cases of an eval run with the pinned baseline, or with baselineRunId. It returns the verdict, its rule, and the changed cases with the outputs of both runs. It leaves out the cases of an eval whose scorers differ, and says why. For the score and the delta of each eval, use evals_get_run.",
+      keywords: ["evals", "regression", "verdict", "baseline", "compare with baseline"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -1074,8 +1074,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Pin the eval baseline",
       description:
-        "Use this tool to make a completed eval run the baseline of its eval. This tool changes data: it replaces the pinned baseline of that eval. It returns the baseline run id and the time of the pin. evals_compare uses this baseline when you give no baselineRunId.",
-      keywords: ["evals", "pin baseline"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to make a completed eval run the baseline of its eval. This tool changes data: it replaces the pinned baseline of that eval. It returns the baseline run id and the time of the pin. evals_compare uses this baseline when you give no baselineRunId.",
+      keywords: ["evals", "pin baseline", "baseline"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
@@ -1101,8 +1101,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
       domain: "evals",
       title: "Unpin the eval baseline",
       description:
-        "Use this tool to remove the pin of a baseline run. This tool changes data: the eval of the run has no baseline until another run is pinned, and its runs show no delta. It returns the run id that was the baseline.",
-      keywords: ["evals", "unpin baseline"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to remove the pin of a baseline run. This tool changes data: the eval of the run has no baseline until another run is pinned, and its runs show no delta. It returns the run id that was the baseline.",
+      keywords: ["evals", "unpin baseline", "baseline"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",

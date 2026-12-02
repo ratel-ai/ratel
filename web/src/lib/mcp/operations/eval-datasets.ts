@@ -124,8 +124,8 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       domain: "evals",
       title: "List datasets",
       description:
-        "Use this tool to see the datasets of the project. A dataset is a set of inputs for an eval. It returns each dataset with its id, name and kind, the number of rows or the query, the time of the last change, and the evals that use it.",
-      keywords: ["evals", "datasets", "rows"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to see the datasets of the project. A dataset is a set of inputs for an eval. It returns each dataset with its id, name and kind, the number of rows or the query, the time of the last change, and the evals that use it.",
+      keywords: ["evals", "datasets", "rows", "dataset"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -150,7 +150,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       domain: "evals",
       title: "Read a dataset",
       description:
-        "Use this tool to read one dataset by its name or id. It returns its kind and its query, and each row with its id, name, kind (trace or values), turn id and version number. A row shows its input only when the key and the project allow captured text.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one dataset by its name or id. It returns its kind and its query, and each row with its id, name, kind (trace or values), turn id and version number. A row shows its input only when the key and the project allow captured text.",
       keywords: ["evals", "dataset", "rows"],
       scope: "project",
       mutates: false,
@@ -198,8 +198,8 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       domain: "evals",
       title: "Create a dataset",
       description:
-        "Use this tool to create a dataset. This tool changes data. Kind fixed holds rows. Kind last_traces, task_traces, rql or auto holds a query that each run resolves. It returns the dataset id, its name and its kind.",
-      keywords: ["evals", "new dataset", "rql dataset"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to create a dataset. This tool changes data. Kind fixed holds rows. Kind last_traces, task_traces, rql or auto holds a query that each run resolves. It returns the dataset id, its name and its kind.",
+      keywords: ["evals", "new dataset", "rql dataset", "dataset"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
@@ -272,8 +272,8 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       domain: "evals",
       title: "Add a row to a dataset",
       description:
-        "Use this tool to add one row to a fixed dataset: a trace turn (turnId), a sandbox run of the Playground (sandboxRunId), or typed values. This tool changes data. The row counts at once. It returns the row id and its name.",
-      keywords: ["evals", "dataset row", "trace to eval", "playground run"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to add one row to a fixed dataset: a trace turn (turnId), a sandbox run of the Playground (sandboxRunId), or typed values. This tool changes data. The row counts at once. It returns the row id and its name.",
+      keywords: ["evals", "dataset row", "trace to eval", "playground run", "dataset"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
@@ -320,8 +320,8 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       domain: "evals",
       title: "Remove a row from a dataset",
       description:
-        "Use this tool to remove one row from a fixed dataset. This tool changes data: the next runs do not read the row. The runs that read it keep their copy. It returns the removed row id.",
-      keywords: ["evals", "dataset row", "remove row"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to remove one row from a fixed dataset. This tool changes data: the next runs do not read the row. The runs that read it keep their copy. It returns the removed row id.",
+      keywords: ["evals", "dataset row", "remove row", "dataset"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
@@ -353,8 +353,8 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       domain: "evals",
       title: "Preview a query dataset",
       description:
-        "Use this tool to see what a query dataset reads now, before a run freezes it. Give a dataset, or a kind with its settings. Nothing is saved. It returns the number of turns found and the first rows with their input, which is captured text: the key and the project must allow it.",
-      keywords: ["evals", "dataset preview", "rql dataset", "last traces"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to see what a query dataset reads now, before a run freezes it. Give a dataset, or a kind with its settings. Nothing is saved. It returns the number of turns found and the first rows with their input, which is captured text: the key and the project must allow it.",
+      keywords: ["evals", "dataset preview", "rql dataset", "last traces", "dataset"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -409,7 +409,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       domain: "evals",
       title: "List the scorer library",
       description:
-        "Use this tool to see the scorers that an eval can use. A scorer is a check or a judge. It returns the scorers of the project, the pre-defined scorers with their settings, and the scorers that an eval holds. Each one says if an eval trial can run it, and why not.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to see the scorers that an eval can use. A scorer is a check or a judge. It returns the scorers of the project, the pre-defined scorers with their settings, and the scorers that an eval holds. Each one says if an eval trial can run it, and why not.",
       keywords: ["evals", "scorer library", "pre-defined scorers"],
       scope: "project",
       mutates: false,
@@ -432,8 +432,8 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       domain: "evals",
       title: "Read the runs of an eval",
       description:
-        "Use this tool to see how the score of one eval changed over its runs. It returns each run, the newest first, with its dataset, runtime version, scorers, params, score and delta against the baseline of the eval. It also returns the pass rate of each scorer in each run, the oldest first.",
-      keywords: ["evals", "score history", "runs of an eval", "trend"],
+        "Sandbox evals, not the run_eval fix gate: use this tool to see how the score of one eval changed over its runs. It returns each run, the newest first, with its dataset, runtime version, scorers, params, score and delta against the baseline of the eval. It also returns the pass rate of each scorer in each run, the oldest first.",
+      keywords: ["evals", "score history", "runs of an eval", "trend", "baseline"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
