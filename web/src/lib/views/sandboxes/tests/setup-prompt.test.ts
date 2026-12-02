@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "../framework-adapters";
 import {
   buildSandboxPrompt,
   SANDBOX_ADAPTERS_URL,
@@ -51,16 +52,31 @@ test("it never carries a key or a secret value, and says where they go", () => {
 
 test("it covers every framework that has an adapter, and the safe default for tools", () => {
   const prompt = buildSandboxPrompt(target);
-  for (const framework of [
-    "eve",
-    "Vercel AI SDK",
-    "Mastra",
-    "OpenAI Agents",
-    "LangGraph",
-    "Python",
-  ]) {
-    assert.ok(prompt.includes(framework), framework);
+  for (const adapter of FRAMEWORK_ADAPTERS) {
+    assert.ok(prompt.includes(adapter.name), adapter.name);
+    if (adapter.kind !== "eve") assert.ok(prompt.includes(adapter.package), adapter.package);
+    if (adapter.module) assert.ok(prompt.includes(adapter.module), adapter.module);
   }
+  for (const other of OTHER_AGENTS) assert.ok(prompt.includes(other.name), other.name);
+  for (const name of [
+    "Claude Agent SDK (@ratel-ai/claude-agent-sdk)",
+    "Pydantic AI (ratel-ai-pydantic-ai, module ratel_ai_pydantic_ai)",
+    "LangGraph (Python) (ratel-ai-langgraph, module ratel_ai_langgraph)",
+    "OpenAI Agents (Python) (ratel-ai-openai-agents, module ratel_ai_openai_agents)",
+    "Claude Agent SDK (Python) (ratel-ai-claude-agent-sdk, module ratel_claude_agent_sdk)",
+  ]) {
+    assert.ok(prompt.includes(name), name);
+  }
+  assert.match(prompt, /`serve\(createAgent\(\), \{ fakes \}\)` from the package of the adapter/);
+  assert.match(
+    prompt,
+    /`serve\(create_agent\(\), fakes=\[\.\.\.\]\)` from the module of the adapter/,
+  );
+  assert.doesNotMatch(
+    prompt,
+    /sandboxTools|@ratel-ai\/(vercel-ai-sdk|mastra|openai-agents|langgraph)\/serve/,
+    "no adapter API that is gone",
+  );
   assert.match(prompt, /live only for tools that are safe to run for real/);
 });
 

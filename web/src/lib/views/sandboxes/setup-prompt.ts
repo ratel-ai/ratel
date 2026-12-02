@@ -8,7 +8,8 @@
  *   folder, adds the workflow that pushes each commit, and opens a pull request.
  *
  * Both share the same steps: `ratel init`, the adapter of the framework, the fakes, ratel.yaml and
- * `ratel doctor`. Only the start and the end differ.
+ * `ratel doctor`. Only the start and the end differ. The adapters come from framework-adapters.ts,
+ * the list the dialog links.
  *
  * Pure, so what we tell someone's agent is reviewable and tested (setup-prompt.test.ts). It never
  * carries a key or a secret value: the agent reads `RATEL_API_KEY` from the environment (or the
@@ -16,8 +17,9 @@
  * the sandbox on Ratel.
  */
 
-/** The adapters of ratel-sdk: one per framework, each applies the tool modes of a run. */
-export const SANDBOX_ADAPTERS_URL = "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters";
+import { adaptersOf, SANDBOX_ADAPTERS_URL } from "./framework-adapters";
+
+export { SANDBOX_ADAPTERS_URL };
 /** The reference of the CLI: init, doctor, push, run. */
 export const RATEL_CLI_URL = "https://github.com/ratel-ai/ratel-sdk/tree/main/src/cli/ts";
 
@@ -53,15 +55,30 @@ function contractLines(): string[] {
   ];
 }
 
+/** "A (pkg), B (pkg) or C (pkg)". */
+function listed(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names.join("");
+}
+
+/** The lines of step 2, one per kind of adapter, from the list the dialog links too. */
+function adapterLines(): string[] {
+  const ts = adaptersOf("ts").map((a) => `${a.name} (${a.package})`);
+  const python = adaptersOf("python").map((a) => `${a.name} (${a.package}, module ${a.module})`);
+  return [
+    '   - eve: add `ratelSandbox()` from "@ratel-ai/eve/auth" first in the `auth` of agent/channels/eve.ts. The image runs `ratel-eve`. Put the fake answer of each tool in ratel.fakes.json.',
+    `   - ${listed(ts)}: ratel.serve.ts calls \`serve(createAgent(), { fakes })\` from the package of the adapter, with one \`fake(tool, fn)\` per tool. createAgent is the function that builds the agent: it reads no secret and opens no connection at import.`,
+    `   - ${listed(python)}: ratel_entry.py calls \`serve(create_agent(), fakes=[...])\` from the module of the adapter, with one \`fake("tool", fn)\` per tool. create_agent builds the agent the same way.`,
+    '   - Any other Node.js agent: `serve(run)` and `tool(name, { execute, fake })` from "@ratel-ai/sdk/serve".',
+    '   - Any other Python agent: a command-mode agent reads one run on stdin and writes {"output": ...} on stdout.',
+  ];
+}
+
 /** Steps 1 to 5, the same in both variants: init, adapter, fakes, ratel.yaml, doctor. */
 function sharedSteps(folder: string): string[] {
   return [
-    `1. Run \`npx @ratel-ai/cli init\` in ${folder}. It reads the project and writes what is missing: ratel.yaml, a Dockerfile, ratel.fakes.json for eve, and an entry (ratel.serve.ts) for frameworks that need one. For eve the entry is the ratel-eve command of the Dockerfile. It keeps the files that already exist. Read what it prints under Next, and do each step.`,
+    `1. Run \`npx @ratel-ai/cli init\` in ${folder}. It reads the project and writes what is missing: ratel.yaml, a Dockerfile, ratel.fakes.json for eve, and an entry (ratel.serve.ts or ratel_entry.py) for frameworks that need one. For eve the entry is the ratel-eve command of the Dockerfile. It keeps the files that already exist. Read what it prints under Next, and do each step.`,
     "2. Plug in the adapter of the framework:",
-    '   - eve: add `ratelSandbox()` from "@ratel-ai/eve/auth" first in the `auth` of agent/channels/eve.ts. The image runs `ratel-eve`. Put the fake answer of each tool in ratel.fakes.json.',
-    '   - Vercel AI SDK, Mastra, OpenAI Agents, LangGraph: in ratel.serve.ts, call the agent with its tools wrapped by `sandboxTools(tools, { fakes })` from "@ratel-ai/vercel-ai-sdk/serve", "@ratel-ai/mastra/serve", "@ratel-ai/openai-agents/serve" or "@ratel-ai/langgraph/serve".',
-    '   - Any other Node.js agent: `serve(run)` and `tool(name, { execute, fake })` from "@ratel-ai/sdk/serve".',
-    '   - Python: a command-mode agent reads one run on stdin and writes {"output": ...} on stdout.',
+    ...adapterLines(),
     "3. Give each tool with a side effect or a cost (payments, messages, writes, paid APIs) a fake that returns what the real tool would, in the same shape: in ratel.fakes.json for eve (replace each null that init wrote), in `fakes` elsewhere. In ratel.yaml, set a tool to live only for tools that are safe to run for real (read-only ones), and keep the rest simulated.",
     "4. In ratel.yaml, make input.example a real request for this agent (init writes a generic one). List under secrets the names of the variables the agent needs (model keys, API keys), never their values. I set the values on Ratel, in the Secrets of the sandbox.",
     "5. Check it with `npx @ratel-ai/cli doctor`: it runs input.example with every tool simulated, as Ratel's smoke check does. Fix each ✗. Fix each ! too, unless you can say why it is fine: a tool call that fails with no_fake needs a fake. A secret that is not set on this machine is fine: tell me which ones Ratel needs.",

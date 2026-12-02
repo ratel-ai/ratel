@@ -7,6 +7,7 @@ import { SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
+import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "@/lib/views/sandboxes/framework-adapters";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { sandboxOrganizationIds } from "../gate";
 import type { RunRow, SandboxDetailModel, SandboxListModel, VersionRow } from "../page-model";
@@ -246,19 +247,31 @@ test("the New sandbox dialog starts with ratel init and points to the adapter of
   assert.ok(text.indexOf("ratel init") < text.indexOf("ratel push"), "init comes first");
   // The first framework sample is the one the page renders: eve's one auth line.
   assert.match(text, /ratelSandbox\(\)/);
-  for (const framework of ["eve", "Vercel AI SDK", "Node.js", "Python"]) {
-    assert.ok(text.includes(framework), framework);
+  // Every adapter of the list the setup prompt names too, each to its README.
+  for (const framework of [...FRAMEWORK_ADAPTERS, ...OTHER_AGENTS]) {
+    assert.ok(text.includes(framework.name), framework.name);
+    assert.ok(page.includes(`href="${framework.href}"`), framework.href);
   }
   for (const href of [
     "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-eve",
-    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-vercel-ai-sdk#ratel-sandboxes-sandboxtools-ratel-aivercel-ai-sdkserve",
-    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-mastra#ratel-sandboxes-sandboxtools-ratel-aimastraserve",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-vercel-ai-sdk",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-mastra",
     "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-openai-agents",
     "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-langgraph",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-claude-agent-sdk",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-pydantic-ai",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-langgraph",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-openai-agents",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-claude-agent-sdk",
     "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters",
   ]) {
     assert.ok(page.includes(`href="${href}"`), href);
   }
+  // ratel init reads each of them.
+  assert.match(
+    text,
+    /It reads the agent \(eve, Vercel AI SDK, .*Pydantic AI, .*Node\.js or Python\)/,
+  );
   // Each adapter link opens outside the console.
   assert.match(page, /target="_blank" rel="noreferrer"/);
   for (const mode of ["simulated", "recorded", "live"]) assert.ok(text.includes(mode), mode);
