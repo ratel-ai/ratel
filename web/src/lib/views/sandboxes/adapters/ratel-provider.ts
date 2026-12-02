@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  CLOUD_VMS_SCOPE,
   type CloudRemoteEndpointName,
+  type CloudRemoteErrorCode,
   type ExecResponse,
   CLOUD_REMOTE_LIMITS as L,
   type Quota,
@@ -52,8 +54,22 @@ export type RatelProviderOptions = {
 
 /** The quota of the VMs at the same time: it frees itself, so it is "at capacity", not a refusal. */
 const CONCURRENT_QUOTA = "concurrent_vms";
-const SERVICE_OFF_REASON =
-  "Ratel Cloud refused the request: its VM service is not on for the organization of RATEL_CLOUD_API_KEY.";
+/**
+ * The reason of each refusal that the same call gets again until an operator acts. Each names
+ * Ratel Cloud, and none says to try again.
+ */
+const REFUSAL_REASONS: Readonly<Partial<Record<CloudRemoteErrorCode, string>>> = {
+  unauthorized:
+    "Ratel Cloud refused RATEL_CLOUD_API_KEY: the key is not valid. An operator sets a valid key on the server.",
+  forbidden_scope: `Ratel Cloud refused the request: RATEL_CLOUD_API_KEY lacks the scope ${CLOUD_VMS_SCOPE}.`,
+  budget_exceeded:
+    "Ratel Cloud refused the request: the organization of RATEL_CLOUD_API_KEY reached its spend budget.",
+  service_off:
+    "Ratel Cloud refused the request: its VM service is not on for the organization of RATEL_CLOUD_API_KEY.",
+  too_large:
+    "Ratel Cloud refused the request: it is larger than the limits of Ratel Cloud allow. The same request gets the same refusal.",
+  invalid: "Ratel Cloud refused the request as not valid. The same request gets the same refusal.",
+};
 /** The time of an answer beyond the time of the command. */
 const EXEC_SLACK_S = 60;
 /** The time that a job needs beyond its own timeout. */
@@ -246,9 +262,10 @@ export function createRatelProvider(options: RatelProviderOptions): SandboxProvi
 }
 
 /**
- * The error of the port for an error of the client. A quota of the organization and a service
- * that is off are refusals of the account, with a reason that names Ratel Cloud, so the sandbox
- * pages show them as a setup notice. The quota of VMs at the same time is "at capacity".
+ * The error of the port for an error of the client. A quota of the organization and each code of
+ * `REFUSAL_REASONS` are refusals with a reason that names Ratel Cloud, so the sandbox pages show
+ * them as a setup notice and do not say to try again. The quota of VMs at the same time is "at
+ * capacity". `not_found` stays a plain refusal: a VM that is gone.
  */
 function portError(error: unknown): unknown {
   if (error instanceof RatelCloudUnavailable)
@@ -264,13 +281,11 @@ function portError(error: unknown): unknown {
       quotaReason(error.quota),
     );
   }
-  if (code === "service_off")
-    return new ProviderRefused(
-      `The sandbox service refused the call (${detail}).`,
-      status,
-      SERVICE_OFF_REASON,
-    );
-  return new ProviderRefused(`The sandbox service refused the call (${detail}).`, status);
+  return new ProviderRefused(
+    `The sandbox service refused the call (${detail}).`,
+    status,
+    REFUSAL_REASONS[code],
+  );
 }
 
 function quotaReason(quota: Quota | null): string {
