@@ -44,6 +44,7 @@ export type NavIconName =
   | "tool-picker"
   | "ship"
   | "self-corrections"
+  | "hallucinations"
   | "apis"
   | "evals"
   | "datasets"

@@ -568,7 +568,7 @@ function hallucinationsItem(root: string): NavItem {
     id: "health-hallucinations",
     label: "Hallucinations",
     href: `${root}/health/hallucinations`,
-    icon: "health",
+    icon: "hallucinations",
     keywords: [
       "hallucination",
       "made up",
