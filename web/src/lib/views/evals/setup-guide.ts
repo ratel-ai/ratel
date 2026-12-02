@@ -16,7 +16,7 @@ ${LIFT_RECIPE_STEPS}
 
 ## 2. Run \`ratel init\`
 
-Run it in the agent's folder. It writes \`ratel.yaml\`: the entry, the input example, the params, the tools and the names of the secrets the agent reads.
+Run it in the agent's folder. It writes \`ratel.yaml\` (the entry, the input example, the params, the tools and the names of the secrets the agent reads) and, when there is none, the eval entry of step 1: \`serve(agent, { fakes })\` from the agent's framework package.
 
 ## 3. Run \`ratel doctor\`
 
