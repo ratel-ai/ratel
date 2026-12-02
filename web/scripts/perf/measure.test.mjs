@@ -145,4 +145,10 @@ test("a PR body's table has each span's median and the lookups per page load", (
     { pages: [page({ "flag.enabled": [1, 1, 1] })] },
   );
   assert.match(noLoads, /`flag\.enabled` per load \| – \| – \| – \|/);
+  // A ref from before the timing spans printed none: no count, not zero.
+  const before = compareTable(
+    { pages: [page({}, 2)] },
+    { pages: [page({ "flag.enabled": [1, 1] }, 2)] },
+  );
+  assert.match(before, /`flag\.enabled` per load \| – \| 1 \| – \|/);
 });

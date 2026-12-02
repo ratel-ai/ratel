@@ -9,7 +9,9 @@ from the repository root (or with `--filter @ratel/platform`).
 ```sh
 docker compose up db             # or any local Postgres in web/.env.local's DATABASE_URL
 pnpm perf:seed                   # the database ratel_perf: the sample project and a dashboard
+pnpm perf:seed --cloud           # the same in the Cloud edition's dev user's organization
 pnpm perf:baseline               # build, time the four pages, write docs/perf/console-baseline.md
+pnpm perf:baseline --oss         # the same for the open-source edition
 pnpm perf:compare main HEAD      # the same on two refs, as a table for a pull request's body
 pnpm perf:analyze                # first-load JavaScript of the four pages
 ```
@@ -18,14 +20,21 @@ pnpm perf:analyze                # first-load JavaScript of the four pages
 `PERF_DATABASE_URL`), migrates it and seeds the onboarding's sample project (Site Copilot, 400
 turns) in the open-source operator's organization, drains its jobs so Agent health has a reading,
 and adds a dashboard of eight widgets from the Cost template. A rerun replaces the project. The ids
-go to `web/.perf/seed.json`. `--project <id>` only adds the dashboard to a project that exists.
+go to `web/.perf/seed.json`. `--cloud` seeds the same into the organization of the Cloud edition's
+`DEV_AUTH_BYPASS` user, whose ids go under `cloud` in that file. That user exists once the Cloud
+edition has served the database a page (see [Spans in development](#spans-in-development)).
+`--project <id>` only adds the dashboard to a project that exists.
 
 `perf:baseline` builds `web/` as `pnpm build` does and starts it with `next start` on port 3210
-(`PERF_PORT`), in the open-source composition, against `ratel_perf`, with the cron ticks off and
-`RATEL_PERF_LOG=1`. It asks each page once to warm up, then 10 times (`--runs`), and runs
+(`PERF_PORT`), against `ratel_perf`, with the cron ticks off and `RATEL_PERF_LOG=1`. With
+ratel-platform checked out at `ee/src` it measures the Cloud edition: it applies ratel-platform's
+migrations to `ratel_perf`, runs with `PERF_COMPOSITION=cloud` and the `DEV_AUTH_BYPASS` session of
+`web/.env.local`, and opens the project of `perf:seed --cloud`. `--oss`, or no `ee/src`, measures
+the open-source edition. It asks each page once to warm up, then 10 times (`--runs`), and runs
 `perf:analyze`. `--no-build` reuses the last build, `--no-analyze` skips the analyzer, and
-`--no-write` prints without touching the Markdown. Everything it measured is in
-`web/.perf/baseline.json`.
+`--no-write` prints without touching the Markdown. `console-baseline.md` has a section per
+edition: a run replaces its own and keeps the other. Everything it measured is in
+`web/.perf/baseline-<edition>.json`.
 
 `perf:compare <base> <head>` checks each ref out in a worktree under the system's temp folder
 (`ratel-perf-*/`), installs and builds it, then times both on the same port and database, one
@@ -33,7 +42,7 @@ after the other. It measures the Cloud edition by default: each worktree gets a 
 ratel-platform at `ee/src`, linked with `scripts/link-ee.mjs`, whose own migrations are applied to
 the perf database, and the server signs in with the `DEV_AUTH_BYPASS` session of `web/.env.local`.
 The ratel-platform ref is `--ee-ref <ref>` (once for both, or twice: base, then head), else the
-branch of the same name in ratel-platform, else its `main`. `--oss` measures the open-source
+branch of the same name in ratel-platform, else its `origin/main` (then `main`). `--oss` measures the open-source
 edition, without `ee/src`. The table has, per page, the median TTFB, shell and stream end, the
 median of each timing span the server printed, and how many times each lookup (`flag.enabled`,
 `flag.organizations`, the session) ran per page load. `--rounds 2` alternates the refs,

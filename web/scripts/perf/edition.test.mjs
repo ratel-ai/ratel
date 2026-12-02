@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { branchName, eeRefFor, givenEeRefs, seededTarget } from "./edition.mjs";
+import { branchName, eeRefFor, givenEeRefs, seededTarget, withEditionSection } from "./edition.mjs";
 
 test("--ee-ref once is for both refs, twice is base then head", () => {
   assert.deepEqual(givenEeRefs(), [undefined, undefined]);
@@ -32,9 +32,9 @@ test("the ratel-platform ref: the given one, else the same-name branch, else mai
   assert.equal(choose("HEAD", has("beluga/perf", "main")), "beluga/perf");
   assert.equal(choose("HEAD", has("origin/beluga/perf", "main")), "origin/beluga/perf");
   assert.equal(choose("feat/x", has("feat/x", "main")), "feat/x");
-  // No such branch, or a commit: main, else origin's main.
-  assert.equal(choose("HEAD", has("main", "origin/main")), "main");
-  assert.equal(choose("a8739a0b", has("beluga/perf", "origin/main")), "origin/main");
+  // No such branch, or a commit: origin's main, else the local one.
+  assert.equal(choose("HEAD", has("main", "origin/main")), "origin/main");
+  assert.equal(choose("a8739a0b", has("beluga/perf", "main")), "main");
   assert.throws(() => choose("HEAD", has()), /give --ee-ref/);
 });
 
@@ -54,4 +54,21 @@ test("the seeded project of each edition; the environment's ids win", () => {
     () => seededTarget({ projectId: "oss-p", dashboardId: "oss-d" }, "cloud"),
     /perf:seed --cloud/,
   );
+});
+
+test("the baseline document: one edition's section replaced, the other kept, Cloud first", () => {
+  const header = "# Baseline\n\nHow it is made.";
+  const oss = withEditionSection(null, "oss", "OSS numbers v1", { header });
+  assert.equal(
+    oss,
+    "# Baseline\n\nHow it is made.\n\n## Open-source edition\n\n<!-- perf:baseline oss -->\n\nOSS numbers v1\n\n<!-- /perf:baseline oss -->\n",
+  );
+  const both = withEditionSection(oss, "cloud", "Cloud numbers", { header });
+  assert.ok(both.indexOf("## Cloud edition") < both.indexOf("## Open-source edition"));
+  assert.match(both, /perf:baseline oss -->\n\nOSS numbers v1\n\n<!--/);
+  const again = withEditionSection(both, "cloud", "Cloud numbers v2", { header: "# New header" });
+  assert.match(again, /^# New header\n/);
+  assert.match(again, /Cloud numbers v2/);
+  assert.doesNotMatch(again, /Cloud numbers\n/);
+  assert.match(again, /OSS numbers v1/);
 });

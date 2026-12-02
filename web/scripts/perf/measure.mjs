@@ -159,8 +159,8 @@ export function compareTable(base, head, { baseLabel, headLabel, firstLoad } = {
       );
     }
     for (const name of COUNTED_SPANS.filter((counted) => names.includes(counted))) {
-      const a = perLoad(spansA[name], page.requests);
-      const b = perLoad(spansB[name], other.requests);
+      const a = perLoad(spansA, name, page.requests);
+      const b = perLoad(spansB, name, other.requests);
       rows.push(
         `| ${page.label} | \`${name}\` per load | ${count(a)} | ${count(b)} | ${delta(a, b, "")} |`,
       );
@@ -179,10 +179,13 @@ export function compareTable(base, head, { baseLabel, headLabel, firstLoad } = {
   ].join("\n");
 }
 
-/** How many times a span ran per page load; null without the number of loads. */
-function perLoad(values, requests) {
-  if (!requests) return null;
-  return (values?.length ?? 0) / requests;
+/**
+ * How many times a span ran per page load; null without the number of loads, or when the server
+ * printed no span at all for the page (a ref from before the timing spans).
+ */
+function perLoad(spans, name, requests) {
+  if (!requests || Object.keys(spans).length === 0) return null;
+  return (spans[name]?.length ?? 0) / requests;
 }
 
 function count(value) {

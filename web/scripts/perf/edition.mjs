@@ -20,14 +20,15 @@ export function branchName(ref, currentBranch) {
 
 /**
  * The ratel-platform ref to build with a ref of this repository: the one given, else the branch
- * of the same name (local, then origin's), else main. `exists` says whether ratel-platform has a
- * ref of that name.
+ * of the same name (local, which may hold work not pushed yet, then origin's), else main (origin's,
+ * as a local main is often behind, then the local one). `exists` says whether ratel-platform has
+ * a ref of that name.
  */
 export function eeRefFor(ref, { given, currentBranch, exists }) {
   if (given) return given;
   const branch = branchName(ref, currentBranch);
   const candidates = branch ? [branch, `origin/${branch}`] : [];
-  candidates.push("main", "origin/main");
+  candidates.push("origin/main", "main");
   const found = candidates.find((candidate) => exists(candidate));
   if (!found) throw new Error("ratel-platform has no main branch: give --ee-ref");
   return found;
@@ -46,4 +47,43 @@ export function seededTarget(seed, composition, env = {}) {
       `no ${composition === "cloud" ? "Cloud " : ""}project to measure: run pnpm perf:seed${composition === "cloud" ? " --cloud" : ""}, or set PERF_PROJECT_ID and PERF_DASHBOARD_ID`,
     );
   return { projectId, dashboardId };
+}
+
+/** The editions the recorded baseline has a section for, in the document's order. */
+export const EDITIONS = [
+  { composition: "cloud", title: "Cloud edition" },
+  { composition: "oss", title: "Open-source edition" },
+];
+
+/**
+ * The baseline document with one edition's section replaced, the other edition's kept as it is:
+ * each section sits between `<!-- perf:baseline <composition> -->` and
+ * `<!-- /perf:baseline <composition> -->`, under its `##` title.
+ */
+export function withEditionSection(document, composition, body, { header }) {
+  const sections = new Map(
+    EDITIONS.map((edition) => [
+      edition.composition,
+      sectionOf(document ?? "", edition.composition),
+    ]),
+  );
+  sections.set(composition, body.trim());
+  return [
+    header.trim(),
+    ...EDITIONS.filter((edition) => sections.get(edition.composition)).map(
+      ({ composition: name, title }) =>
+        `## ${title}\n\n<!-- perf:baseline ${name} -->\n\n${sections.get(name)}\n\n<!-- /perf:baseline ${name} -->`,
+    ),
+  ]
+    .join("\n\n")
+    .concat("\n");
+}
+
+function sectionOf(document, composition) {
+  const start = `<!-- perf:baseline ${composition} -->`;
+  const end = `<!-- /perf:baseline ${composition} -->`;
+  const from = document.indexOf(start);
+  const to = document.indexOf(end);
+  if (from === -1 || to < from) return null;
+  return document.slice(from + start.length, to).trim();
 }
