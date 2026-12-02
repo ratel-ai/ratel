@@ -365,6 +365,7 @@ const PARAMS: Record<string, Record<string, unknown>> = {
   evals_pin_baseline: { runId: RUN },
   evals_unpin_baseline: { runId: RUN },
   evals_edit: { eval: "Refunds" },
+  evals_setup_guide: {},
 };
 const IDS = Object.keys(PARAMS);
 

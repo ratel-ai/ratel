@@ -22,13 +22,22 @@ import {
 import type { Experiment } from "./domain/experiment";
 import { type EachRunPart, type EvalRunChanges, startEachEvalRun, startEvalRun } from "./eval-runs";
 import type { StartRefusal } from "./experiments";
-import { forKey, type KeyDeps, mayCopyContent, notFound, readJson, urlOf } from "./experiments-api";
+import {
+  forKey,
+  type KeyAccess,
+  type KeyDeps,
+  mayCopyContent,
+  notFound,
+  readJson,
+  urlOf,
+} from "./experiments-api";
 import { datasetsView, evalHistory, evalsOverview, withPinnedRuns } from "./history-view";
 import type { BaselineStore } from "./ports/baseline-store";
 import type { DatasetStore, NewRow } from "./ports/dataset-store";
 import type { EvalStore } from "./ports/eval-store";
 import { rowOfSandboxRun } from "./sandbox-rows";
 import { scorerFromRef } from "./scorer-library";
+import { EVALS_SETUP_GUIDE } from "./setup-guide";
 
 /**
  * The evals, their runs and the datasets, with a project key (`protocol/evals/v1`, decision
@@ -502,4 +511,20 @@ function invalid(error: z.ZodError): Response {
 
 function datasetNotFound(): Response {
   return refuse(404, "dataset_not_found", "There is no such dataset.");
+}
+
+/**
+ * GET /api/v1/evals/setup-guide: the steps from an agent to a pinned baseline, as Markdown. The
+ * same text as the `evals_setup_guide` tool.
+ */
+export function handleSetupGuideByKey(deps: KeyAccess): Promise<Response> {
+  return forKey(
+    deps,
+    "setup_guide",
+    async () =>
+      new Response(EVALS_SETUP_GUIDE, {
+        status: 200,
+        headers: { "content-type": "text/markdown; charset=utf-8" },
+      }),
+  );
 }

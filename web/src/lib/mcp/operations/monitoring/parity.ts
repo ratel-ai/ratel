@@ -140,6 +140,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/evals/runs-api.ts#handleDatasetByKey": "evals_get_dataset",
   "lib/views/evals/runs-api.ts#handleCreateDatasetByKey": "evals_create_dataset",
   "lib/views/evals/runs-api.ts#handleAddRowsByKey": "evals_add_dataset_row",
+  "lib/views/evals/runs-api.ts#handleSetupGuideByKey": "evals_setup_guide",
   // An experiment is an eval run: the same record under its older name.
   "lib/views/evals/experiments-api.ts#handleStartByKey": "evals_start_run",
   "lib/views/evals/experiments-api.ts#handleGetByKey": "evals_get_run",

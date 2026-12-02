@@ -91,6 +91,7 @@ import type { CaseStore, NewCase } from "@/lib/views/evals/ports/case-store";
 import type { EvalStore, NewEval } from "@/lib/views/evals/ports/eval-store";
 import { rowOfSandboxRun } from "@/lib/views/evals/sandbox-rows";
 import { type SaveOptions, type SaveSource, saveOptions } from "@/lib/views/evals/save-target";
+import { EVALS_SETUP_GUIDE } from "@/lib/views/evals/setup-guide";
 import { suiteTable } from "@/lib/views/evals/suite-view";
 import { loadTurnContent } from "@/lib/views/evals/turn-content";
 import { getRun, type SandboxRun } from "@/lib/views/sandboxes";
@@ -316,6 +317,25 @@ const matrixParam = z
 
 export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOperation[] {
   return [
+    defineOperation({
+      id: "evals_setup_guide",
+      domain: "evals",
+      title: "Read the evals setup guide",
+      description:
+        "Sandbox evals, not the run_eval fix gate: use this tool to read the ordered steps that set up evals for an agent, from serve() to a pinned baseline. It returns the guide as Markdown. Each step names the tool or the CLI command. A person sets secret values: the guide names the variables only.",
+      keywords: ["evals", "setup guide", "set up evals", "baseline"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({ ...projectScoped }),
+      async execute(ctx) {
+        await requireEvals(deps, ctx.projectId);
+        return {
+          data: { guide: EVALS_SETUP_GUIDE },
+          hint: "Follow the steps in order. Ask the person before step 1 changes their code, and never ask them for a secret value.",
+        };
+      },
+    }),
     defineOperation({
       id: "evals_list",
       domain: "evals",
