@@ -79,7 +79,7 @@ export interface TraceViewProps {
   session?: TraceSession | null;
   /** The scorers' results of this trace, under its numbers. */
   scores?: ReactNode;
-  /** The commit that produced this trace, under its numbers (`githubRepositories`). */
+  /** The commit that produced this trace, under its numbers. */
   commit?: ReactNode;
   /**
    * Read the run's raw spans from the app's raw route (views redesign). Off in

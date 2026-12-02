@@ -38,7 +38,7 @@ export const defaultCollectDeps: CollectDeps = {
 
 /**
  * The sources: alerts, scorer windows, scorer definitions, traces, and the GitHub events of
- * linked repositories (only where `githubRepositories` is on).
+ * linked repositories.
  */
 export function defaultEventSources(): EventSource[] {
   return [

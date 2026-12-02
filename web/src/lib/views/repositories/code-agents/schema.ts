@@ -4,8 +4,7 @@ import type { CodeAgentPrompt, CodeAgentTool } from "./domain/facts";
 import type { ManualFields } from "./domain/merge";
 
 /**
- * The agents a linked repository's code holds, one row per folder and language (behind
- * `githubRepositories`). The detection (`detect.ts`) writes them at a commit, `detected_at_sha`.
+ * The agents a linked repository's code holds, one row per folder and language. The detection (`detect.ts`) writes them at a commit, `detected_at_sha`.
  * `manual` holds the fields the customer fixed, with their values: a detection never overwrites
  * them. An agent the last detection did not find stays, `missing`. Unlinking keeps the rows.
  */

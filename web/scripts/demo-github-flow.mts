@@ -22,8 +22,8 @@
  * `DEMO_STEP_PAUSE_MS=<ms>` after each step, for a recording.
  *
  * `DEMO_DATABASE_URL=<postgres url>` runs the demo on that Postgres instead of PGlite, so a local
- * open-source console on the same database (`DATABASE_URL`, `FF_AGENTS=1`,
- * `FF_GITHUB_REPOSITORIES=1`) shows its project and the agent's card. The database must be
+ * open-source console on the same database (`DATABASE_URL`, `FF_AGENTS=1`) shows its project and
+ * the agent's card. The database must be
  * migrated (`pnpm --dir web migrate`) and hold no demo project yet. The project belongs to the
  * open-source edition's organization, and the Project Agent gets its real toolset. With
  * `DEMO_MCP_URL=<console origin>/api/mcp` too, step 11 reads the card from that console's MCP
@@ -259,7 +259,6 @@ async function openDatabase(): Promise<{ client: DemoClient; db: unknown }> {
   // The services that read `getDb()` (the agent's MCP tools) reach the same database.
   process.env.DATABASE_URL = DEMO_DATABASE_URL;
   process.env.FF_AGENTS ??= "1";
-  process.env.FF_GITHUB_REPOSITORIES ??= "1";
   resetConfigForTests();
   const pool = new Pool({ connectionString: DEMO_DATABASE_URL });
   const shared: DemoClient = {
@@ -355,9 +354,7 @@ async function deliver(event: string, payload: unknown) {
 function receiveDeps(): ReceiveDeps {
   return {
     secret: WEBHOOK_SECRET,
-    offForAll: () => false,
     linksForRepository: (id) => store.linksForRepository(id, db),
-    enabled: async () => true,
     deliveries: {
       claim: (delivery, event) => store.claimDelivery(delivery, event, db),
       release: (delivery) => store.releaseDelivery(delivery, db),
@@ -722,7 +719,6 @@ function buildDrainDeps(): BuildDrainDeps {
     saveToolNotes: toolNotesWriter(db),
     recordVersion: commitVersionWriter(db),
     observeReady: async () => {},
-    enabled: async () => true,
     now: () => new Date(),
   };
 }
@@ -841,7 +837,6 @@ const post = (checkId: string) =>
 
 function checkDeps(): BeforeAfterDeps {
   return {
-    enabled: async () => true,
     link: async (projectId, repositoryId) =>
       (await store.listRepositoryLinks(projectId, db)).find(
         (one) => one.repositoryId === repositoryId,
@@ -877,7 +872,6 @@ function drainChecks(now = new Date()) {
     },
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post,
-    enabled: async () => true,
     now: () => now,
   });
 }
@@ -1097,7 +1091,6 @@ async function connect() {
     {
       secret: OAUTH_SECRET,
       app: github,
-      enabled: async () => true,
       isMember: async (userId) => userId === USER,
       grantInstallation: (input) => store.grantInstallation(input, db),
     },
@@ -1149,7 +1142,6 @@ async function detect() {
   for (const job of await takeJobs(REPOSITORY_DETECT_JOB)) {
     const result = await runDetectJob(PROJECT_ID, job.payload, {
       app: github,
-      enabled: async () => true,
       link: async (projectId, repositoryId) =>
         (await store.listRepositoryLinks(projectId, db)).find(
           (one) => one.repositoryId === repositoryId,
@@ -1583,7 +1575,6 @@ async function inferredCommit() {
   section(10, "Inferred commit of a trace (deployments and pushes)");
   const result = await recordTraceCommits({
     ...traceCommitStore(db),
-    enabled: async () => true,
     now: () => new Date(),
   });
   fact("drain step trace_commits", result);
@@ -1784,7 +1775,7 @@ const WINDOW_MS =
   )?.fields.triggers.find((trigger) => trigger.type === "github.push")?.windowMinutes ?? 15) *
   60_000;
 
-/** The demo turns `githubRepositories` and `agents` on for every organization. */
+/** The demo turns `agents` on for every organization. */
 const allowAll = async (ids: string[]) => ids;
 
 /**
@@ -1797,7 +1788,7 @@ async function collectOutbox(since: Date, now: Date) {
   await client.query("update github_events set received_at = occurred_at where project_id = $1", [
     PROJECT_ID,
   ]);
-  const events = await githubEventSource(() => db, { allowed: allowAll }).collect({
+  const events = await githubEventSource(() => db).collect({
     projects: [{ projectId: PROJECT_ID, organizationId: ORGANIZATION }],
     since,
     now,
@@ -1936,7 +1927,6 @@ async function runWatch(started: StartedRun, now: Date, model: DemoModel) {
               : {
                   operations: () => [],
                   evalsEnabled: async () => false,
-                  repositoriesEnabled: async () => true,
                 },
           ),
           {

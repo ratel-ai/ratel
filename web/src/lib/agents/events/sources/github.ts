@@ -10,12 +10,11 @@ import {
   type LinkedGithubEvent,
   listLinkedGithubEvents,
 } from "@/lib/views/repositories/events/store";
-import { repositoryOrganizationIds } from "@/lib/views/repositories/gate";
 import type { AgentEventInput, EventSource, EventSubject } from "../types";
 
 /**
  * GitHub as events: one event per stored delivery (`github_events`, written by the webhook) of a
- * repository the project links, in the projects whose organization has `githubRepositories` on.
+ * repository the project links.
  * A push is `github.push`, a pull request `github.pull_request`, a deployment
  * `github.deployment`, its status `github.deployment_status`, and a check suite or a workflow run
  * that failed `github.check`. A check that passed or is still running gives no event (a busy
@@ -32,8 +31,6 @@ import type { AgentEventInput, EventSource, EventSubject } from "../types";
 type Db = ReturnType<typeof getDb>;
 
 export type GithubSourceDeps = {
-  /** The organizations, of those given, with `githubRepositories` on. */
-  allowed: (organizationIds: string[]) => Promise<string[]>;
   /** The most deliveries one pass reads. */
   limit?: number;
 };
@@ -56,11 +53,7 @@ export const GITHUB_PASS_LIMIT = 500;
 const SETTLE_MS = 10_000;
 const CURSOR = "github";
 
-const defaultDeps: GithubSourceDeps = {
-  allowed: (organizationIds) => repositoryOrganizationIds(organizationIds.map((id) => ({ id }))),
-};
-
-export function githubEventSource(db: () => Db, deps: GithubSourceDeps = defaultDeps): EventSource {
+export function githubEventSource(db: () => Db, deps: GithubSourceDeps = {}): EventSource {
   // The last row of the latest collect: `commit` remembers it.
   let reached: GithubEventPosition | null = null;
   return {
@@ -68,15 +61,9 @@ export function githubEventSource(db: () => Db, deps: GithubSourceDeps = default
     async collect({ projects, since, now }) {
       reached = null;
       if (projects.length === 0) return [];
-      const allowed = new Set(
-        await deps.allowed([...new Set(projects.map((project) => project.organizationId))]),
-      );
       const organizationOf = new Map(
-        projects
-          .filter((project) => allowed.has(project.organizationId))
-          .map((project) => [project.projectId, project.organizationId]),
+        projects.map((project) => [project.projectId, project.organizationId]),
       );
-      if (organizationOf.size === 0) return [];
       const events = await listLinkedGithubEvents(
         [...organizationOf.keys()],
         {

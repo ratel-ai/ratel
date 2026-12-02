@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 
 /**
  * POST /api/v1/sandbox-runs/[id]/simulate: the answer of one simulated tool call of a running
- * sandbox run, with the run token as the bearer token (`githubRepositories`).
+ * sandbox run, with the run token as the bearer token.
  */
 export const POST = withRequestLog(
   async (req: Request, { params }: { params: Promise<{ id: string }> }) =>

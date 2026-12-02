@@ -379,20 +379,6 @@ test("an edition that supplies the app decides alone", async () => {
   assert.equal(await slackSigningSecretOf(ORG, port), SIGNING);
 });
 
-test("the create-app link asks only the four scopes without the DM option (githubRepositories off)", () => {
-  const url = new URL(slackManifestUrl("Ratel", { agents: false, origin: "https://ratel.test" }));
-  const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
-  assert.deepEqual(manifest.oauth_config.scopes, { bot: [...SLACK_BOT_SCOPES] });
-});
-
-test("a consent without the DM option asks only the four scopes: no email access for alerts only", async () => {
-  await saveApp();
-  const started = await startInstall(PROJECT, deps({ directMessages: async () => false }));
-  assert.ok(started.ok);
-  const consent = new URL(started.location);
-  assert.deepEqual(consent.searchParams.get("scope")?.split(","), [...SLACK_BOT_SCOPES]);
-});
-
 test("with the agents flag off, the app saves with its Client ID and Secret alone, as before the agents", async () => {
   const saved = await change({ action: "save", clientId: CLIENT_ID, clientSecret: SECRET });
   assert.deepEqual(saved, { ok: true });
@@ -403,9 +389,9 @@ test("with the agents flag off, the app saves with its Client ID and Secret alon
   assert.equal(await store.readSlackSigningSecret(ORG, db, KEY), null);
 });
 
-test("with the agents flag off, an install asks for the four alert scopes only, and they are enough", async () => {
+test("with the agents flag off, an install asks for the four alert scopes and the optional DM scopes, and the four are enough", async () => {
   await saveApp();
-  const started = await startInstall(PROJECT, deps({ directMessages: async () => false }));
+  const started = await startInstall(PROJECT, deps());
   assert.ok(started.ok);
   const consent = new URL(started.location);
   assert.deepEqual(consent.searchParams.get("scope")?.split(","), [
@@ -413,6 +399,8 @@ test("with the agents flag off, an install asks for the four alert scopes only, 
     "chat:write.public",
     "channels:read",
     "groups:read",
+    "users:read",
+    "users:read.email",
   ]);
   slack.json({ ...GRANTED, scope: "chat:write,chat:write.public,channels:read,groups:read" });
   const finished = await finishInstall(
@@ -448,7 +436,10 @@ test("with the agents flag off, the create-app link is the alert app's", () => {
     features: { bot_user: { display_name: "Ratel", always_online: false } },
     oauth_config: {
       redirect_urls: [REDIRECT],
-      scopes: { bot: ["chat:write", "chat:write.public", "channels:read", "groups:read"] },
+      scopes: {
+        bot: [...SLACK_BOT_SCOPES, ...SLACK_DM_SCOPES],
+        bot_optional: ["users:read", "users:read.email"],
+      },
     },
     settings: {
       org_deploy_enabled: false,
@@ -459,13 +450,7 @@ test("with the agents flag off, the create-app link is the alert app's", () => {
 });
 
 test("with the agents flag off, the create-app link has the four scopes and the two optional DM scopes and this instance's callback", () => {
-  const url = new URL(
-    slackManifestUrl("Ratel", {
-      agents: false,
-      directMessages: true,
-      origin: "https://ratel.test",
-    }),
-  );
+  const url = new URL(slackManifestUrl("Ratel", { agents: false, origin: "https://ratel.test" }));
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
   assert.deepEqual(manifest.oauth_config, {
     redirect_urls: [REDIRECT],
@@ -477,9 +462,7 @@ test("with the agents flag off, the create-app link has the four scopes and the 
 });
 
 test("with the agents flag on, the create-app link has the scopes, the two optional DM scopes, this instance's callbacks, its interactions and its DM events", () => {
-  const url = new URL(
-    slackManifestUrl("Ratel", { agents: true, directMessages: true, origin: "https://ratel.test" }),
-  );
+  const url = new URL(slackManifestUrl("Ratel", { agents: true, origin: "https://ratel.test" }));
   assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
   assert.deepEqual(manifest.oauth_config, {
@@ -551,7 +534,6 @@ function deps(over: Partial<InstallDeps> = {}): InstallDeps {
     slackUrl: slack.url,
     now: () => now,
     key: KEY,
-    directMessages: async () => true,
     ...over,
   };
 }

@@ -25,7 +25,6 @@ import {
   listProjectRepositories,
   listPullRequestChecks,
   listSandboxBuilds,
-  repositoriesEnabledForProject,
   repositoryLinkDeps,
   simulatedOffer,
 } from "@/lib/views/repositories";
@@ -119,7 +118,6 @@ export async function sandboxSectionPage(
     model.versions.map((version) => version.id),
     !canEdit,
   );
-  if (section === "pull-requests" && !github) notFound();
   return (
     <SandboxView
       github={github}
@@ -137,16 +135,15 @@ export async function sandboxSectionPage(
 const CHECKS_READ = 20;
 
 /**
- * With `githubRepositories` on: the pull request checks that ran on this sandbox's versions, and
- * the simulated code agent whose active version is this sandbox, with its build.
+ * The pull request checks that ran on this sandbox's versions, and the simulated code agent whose
+ * active version is this sandbox, with its build.
  */
 async function sandboxGitHub(
   projectId: string,
   name: string,
   versionIds: readonly string[],
   restricted: boolean,
-): Promise<SandboxGitHub | null> {
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return null;
+): Promise<SandboxGitHub> {
   const [repositories, simulated, codeAgents] = await Promise.all([
     listProjectRepositories(projectId, repositoryLinkDeps()),
     listSandboxBuilds(projectId),
@@ -182,7 +179,6 @@ async function sandboxGitHub(
 
 /** The simulated agents in creation, as rows that open their build page. With a builder only. */
 async function pendingRows(projectId: string): Promise<PendingRow[]> {
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return [];
   const builds = await listPendingSandboxBuilds(projectId);
   return builds.map((build) => ({
     buildId: build.buildId,
@@ -195,11 +191,10 @@ async function pendingRows(projectId: string): Promise<PendingRow[]> {
 }
 
 /**
- * The list's way into the wizard that adds an agent from GitHub (`githubRepositories` on): the wizard
- * once GitHub is connected, else the GitHub connection, which comes back to the wizard.
+ * The list's way into the wizard that adds an agent from GitHub: the wizard once GitHub is
+ * connected, else the GitHub connection, which comes back to the wizard.
  */
 async function createEntry(projectId: string, userId: string): Promise<SandboxCreateEntry> {
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return null;
   const repositories = await listProjectRepositories(projectId, repositoryLinkDeps());
   if (repositories.installations.length > 0 || repositories.linked.length > 0) {
     return { kind: "wizard", href: wizardHref(projectId, "repository") };

@@ -18,9 +18,6 @@ export const CORE_FLAGS = [
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
-  // Owner: marcelloghiozzi (RTL-408). A project links its GitHub repository: each new commit is a
-  // version, and only the evals a change touches run. See docs/github-repositories.md.
-  "githubRepositories",
   // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
   // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
   "agents",

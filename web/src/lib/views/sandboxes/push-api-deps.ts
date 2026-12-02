@@ -5,7 +5,6 @@ import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import type { ApiKeyScope } from "@/lib/platform/api-keys/scopes";
 import { getDb } from "@/lib/platform/db/client";
-import { featureEnabled } from "@/lib/platform/experimental-features";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { trackServerEvent } from "@/lib/platform/telemetry";
@@ -41,7 +40,6 @@ export function pushApiDeps(req: Request, scope: ApiKeyScope): PushApiDeps {
     publicOrigin: () => getConfig().app.publicUrl || null,
     recordCommit: async (commit) => {
       await recordPush(commit, {
-        enabled: (subject) => featureEnabled("githubRepositories", subject),
         recordPushedCommit: (row) => recordPushedCommit(row),
         resumeChecks: (commit) => resumeWaitingChecks(commit),
         log: (fields, message) => logger.warn(fields, message),

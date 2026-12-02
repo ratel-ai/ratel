@@ -28,8 +28,6 @@ export type SetupDeps = {
   /** The App's OAuth client secret. */
   secret: string | undefined;
   app: GitHubApp | null;
-  /** `githubRepositories` for the project. Off, the setup answers as if it did not exist. */
-  enabled(projectId: string): Promise<boolean>;
   isMember(userId: string, projectId: string): Promise<boolean>;
   grantInstallation(input: {
     projectId: string;
@@ -66,7 +64,6 @@ export async function completeSetup(input: SetupInput, deps: SetupDeps): Promise
   if (!deps.secret || !deps.app) return refuse("not_configured", 404);
   const state = verifySetupState(input.state, deps.secret, deps.now?.() ?? Date.now());
   if (!state) return refuse("bad_state", 400);
-  if (!(await deps.enabled(state.projectId).catch(() => false))) return refuse("not_found", 404);
   if (!input.sessionUserId) return refuse("not_signed_in", 401);
   if (input.sessionUserId !== state.userId) return refuse("other_user", 403);
   if (!(await deps.isMember(state.userId, state.projectId))) return refuse("not_member", 403);

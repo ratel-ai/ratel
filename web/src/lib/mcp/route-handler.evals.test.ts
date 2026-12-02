@@ -52,6 +52,8 @@ async function listedTools(evals: boolean): Promise<string[]> {
   return body.result.tools.map((tool) => tool.name);
 }
 
+/** `sandbox_build_*` are the repository tools of simulated sandboxes: `evals` does not gate them. */
 function isGated(name: string): boolean {
+  if (name.startsWith("sandbox_build_")) return false;
   return name.startsWith("sandbox_") || name.startsWith("evals_");
 }

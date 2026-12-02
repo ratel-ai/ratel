@@ -96,7 +96,7 @@ async function deliver(
       ],
     );
   }
-  const events = await githubEventSource(db, { allowed: allowAll }).collect({
+  const events = await githubEventSource(db).collect({
     projects: [{ projectId: PROJECT, organizationId: ORG }],
     since: new Date(now.getTime() - 2 * 3_600_000),
     now,
@@ -199,7 +199,6 @@ async function runOf(started: StartedRun, agentModel: AgentModel, now: Date) {
             {
               operations: () => [],
               evalsEnabled: async () => false,
-              repositoriesEnabled: async () => true,
             },
           ),
           {

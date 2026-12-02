@@ -28,21 +28,9 @@ export function slackBotScopes(agents: boolean): readonly string[] {
   return agents ? SLACK_AGENT_BOT_SCOPES : SLACK_BOT_SCOPES;
 }
 
-/**
- * What the consent and the manifest ask for: the required scopes (`slackBotScopes`), then the
- * optional DM ones only when direct messages are on (`githubRepositories` for the organization).
- * An organization that connects Slack only for alerts gives no access to its workspace's emails.
- */
-export function requestedScopes({
-  agents,
-  directMessages,
-}: {
-  agents: boolean;
-  directMessages: boolean;
-}): readonly string[] {
-  return directMessages
-    ? [...slackBotScopes(agents), ...SLACK_DM_SCOPES]
-    : [...slackBotScopes(agents)];
+/** What the consent and the manifest ask for: the required scopes, then the optional DM ones. */
+export function requestedScopes(agents: boolean): readonly string[] {
+  return [...slackBotScopes(agents), ...SLACK_DM_SCOPES];
 }
 
 /** Sign in with Slack: a person proves which Slack user they are, to link them to Ratel. */
@@ -114,21 +102,16 @@ export function slackLinkStartUrl(organizationId: string, origin: string = deplo
 
 /**
  * Slack's create-app page, with everything filled in. With the agents off it is the alert app:
- * the four bot scopes and the install callback. With them on, also the bot's DM, Sign in with
- * Slack, the card buttons and the DM events. With direct messages on, also the optional DM scopes.
+ * the four bot scopes, the optional DM scopes and the install callback. With them on, also the
+ * bot's DM, Sign in with Slack, the card buttons and the DM events.
  */
 export function slackManifestUrl(
   appName: string,
-  {
-    agents,
-    directMessages = false,
-    origin = deploymentOrigin(),
-  }: { agents: boolean; directMessages?: boolean; origin?: string },
+  { agents, origin = deploymentOrigin() }: { agents: boolean; origin?: string },
 ): string {
   const name = appName.slice(0, MAX_APP_NAME);
-  const bot = requestedScopes({ agents, directMessages });
   // Slack's optional scopes: an installer can decline the DM scopes and still install.
-  const botScopes = directMessages ? { bot, bot_optional: [...SLACK_DM_SCOPES] } : { bot };
+  const botScopes = { bot: requestedScopes(agents), bot_optional: [...SLACK_DM_SCOPES] };
   const settings = {
     org_deploy_enabled: false,
     socket_mode_enabled: false,

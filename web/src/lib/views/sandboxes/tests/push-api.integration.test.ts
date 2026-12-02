@@ -572,7 +572,6 @@ test("with the repository record wired, the commit row points at the pushed vers
     {
       recordCommit: async (commit) => {
         await recordPush(commit, {
-          enabled: async () => true,
           recordPushedCommit: (row) => store.recordPushedCommit(row, t.db),
         });
       },

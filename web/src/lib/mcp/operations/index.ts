@@ -85,8 +85,6 @@ export interface AssembleOptions {
    * both). Off, they do not exist.
    */
   evals?: boolean;
-  /** List the linked repository tools (`githubRepositories` of the caller). Off, they do not exist. */
-  repositories?: boolean;
   /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
   agents?: boolean;
   /**
@@ -129,12 +127,12 @@ export function assembleOperations(
     ...toolCrafterOperations(),
     ...accountOperations(),
     ...ratelCloudOperations(),
-    ...(options.repositories ? ratelCloudSimulatedOperations() : []),
+    ...ratelCloudSimulatedOperations(),
     ...developerOperations(),
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
-    ...(options.repositories ? repositoryOperations() : []),
+    ...repositoryOperations(),
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),

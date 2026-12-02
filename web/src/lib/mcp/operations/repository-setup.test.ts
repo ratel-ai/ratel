@@ -137,7 +137,6 @@ function setupDeps(access: { role: RepositorySetupDeps["role"] }): RepositorySet
 function call(id: string, params: Record<string, unknown> = {}, auth = fullAccess) {
   setupPullRequestUrl ??= null;
   const deps = {
-    enabled: async () => true,
     keysActAsAdmin: async () => keysActAsAdmin,
     setup: {
       status: async () =>

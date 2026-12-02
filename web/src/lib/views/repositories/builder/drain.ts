@@ -32,7 +32,6 @@ export async function advanceBuilds(
   const counts = { queued: 0, ready: 0, failed: 0 };
   for (const build of await deps.builds.open(MAX_OPEN)) {
     try {
-      if (!(await deps.enabled(build.projectId))) continue;
       const moved = await advance(build, deps);
       if (moved) counts[moved] += 1;
     } catch (error) {

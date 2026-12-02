@@ -13,7 +13,7 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({ evals: true, repositories: true, agents: true });
+const operations = assembleOperations({ evals: true, agents: true });
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -259,7 +259,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // budget and it stores the ask, so it mutates.
   ["draft_widgets", true],
   ["suggest_prompts", false],
-  // Linked GitHub repositories, behind `githubRepositories`. Linking and unlinking change links.
+  // Linked GitHub repositories. Linking and unlinking change links.
   ["repository_list", false],
   ["repository_link", true],
   ["repository_unlink", true],

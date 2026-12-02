@@ -12,7 +12,6 @@ import {
   loadRatelCloudSimulated,
   RATEL_CLOUD_SIMULATED_DISCLOSURE,
   RATEL_CLOUD_SIMULATED_TITLE,
-  repositoriesEnabledForProject,
 } from "@/lib/views/repositories";
 import { ratelCloudStatus } from "@/lib/views/sandboxes/ratel-cloud-status";
 
@@ -51,12 +50,11 @@ export default async function OrganizationRatelCloudPage({
   );
 }
 
-/** The projects that link repositories, each with its setting. */
+/** The organization's projects, each with its setting. */
 async function projectRows(organizationId: string, role: string): Promise<RatelCloudProjectRow[]> {
   const restricted = await isRestrictedBySupportSession();
-  const rows = await Promise.all(
+  return Promise.all(
     (await listProjectsForOrganization(organizationId)).map(async (project) => {
-      if (!(await repositoriesEnabledForProject(project.id).catch(() => false))) return null;
       const view = await loadRatelCloudSimulated(project.id);
       return {
         id: project.id,
@@ -66,5 +64,4 @@ async function projectRows(organizationId: string, role: string): Promise<RatelC
       };
     }),
   );
-  return rows.filter((row): row is RatelCloudProjectRow => row !== null);
 }

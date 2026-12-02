@@ -49,8 +49,7 @@ after(async () => {
   await client.close();
 });
 
-const flagOn = async (organizationIds: string[]) => organizationIds;
-const source = (allowed = flagOn) => githubEventSource(db, { allowed });
+const source = () => githubEventSource(db);
 
 eventSourceContract("github", {
   source: () => source(),
@@ -128,16 +127,6 @@ test("github: collecting twice writes each delivery once", async () => {
   assert.equal(rows.rows[0]?.n, 5);
 });
 
-test("github: with githubRepositories off, the source reads and writes nothing", async () => {
-  let asked: string[] = [];
-  const off = async (organizationIds: string[]) => {
-    asked = organizationIds;
-    return [];
-  };
-  assert.deepEqual(await source(off).collect(window()), []);
-  assert.deepEqual(asked, [ORG]);
-});
-
 test("github: a repository the project no longer links gives no event", async () => {
   await client.exec(`delete from project_repositories where project_id = '${PROJECT}'`);
   try {
@@ -196,7 +185,7 @@ test("github: a delivery received in the last seconds waits for the next pass", 
 test("github: a pass reads at most its row limit, and the next pass goes on after it", async () => {
   await client.exec("delete from agent_event_cursors");
   const store = createDrizzleEventStore(db());
-  const limited = githubEventSource(db, { allowed: flagOn, limit: 2 });
+  const limited = githubEventSource(db, { limit: 2 });
   const seen: string[] = [];
   try {
     for (let pass = 0; pass < 4; pass++) {

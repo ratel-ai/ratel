@@ -20,8 +20,8 @@ import { type AlertItem, PauseSwitch, RuleState, StateBadge } from "./parts";
 export type AlertEventItem = Omit<AlertEvent, "at"> & { at: string };
 
 /**
- * One alert: its state, its form (`children`), what changed before it fired (`changes`, with
- * `githubRepositories` on) and each state change.
+ * One alert: its state, its form (`children`), what changed before it fired (`changes`) and each
+ * state change.
  */
 export function AlertDetail({
   projectId,

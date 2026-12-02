@@ -65,7 +65,6 @@ function fakeDeps(dispatched: Dispatched[] = []): Partial<AgentToolsetDeps> {
   return {
     operations: () => [listFailures, createAlert, orgWide, appOnly],
     evalsEnabled: async () => false,
-    repositoriesEnabled: async () => false,
     dispatch: async (operationId, args): Promise<DispatchResult> => {
       dispatched.push({ operationId, args });
       return { ok: true, operation_id: operationId, data: { rows: [] } };
@@ -204,19 +203,8 @@ const REPOSITORY_READS = [
   "repository_setup_status",
 ];
 
-test("with `githubRepositories` on, the toolset holds the repository reads; off, no repository tool", async () => {
-  const repositoryTools = assembleOperations({ repositories: true })
-    .map(({ id }) => id)
-    .filter((id) => !assembleOperations({ repositories: false }).some((op) => op.id === id));
-  const off = await buildAgentToolset(
-    { auth },
-    { evalsEnabled: async () => false, repositoriesEnabled: async () => false },
-  );
-  for (const id of repositoryTools) assert.equal(off.registry.has(id), false, id);
-  const on = await buildAgentToolset(
-    { auth },
-    { evalsEnabled: async () => false, repositoriesEnabled: async () => true },
-  );
+test("the toolset holds the repository reads, and the repository changes as `act`", async () => {
+  const on = await buildAgentToolset({ auth }, { evalsEnabled: async () => false });
   for (const id of REPOSITORY_READS) assert.equal(on.riskOf(id), "read", id);
   assert.equal(on.riskOf("repository_link"), "act");
   assert.equal(on.riskOf("sandbox_build_start"), "act");
@@ -228,7 +216,6 @@ test("a mutating repository tool without consent is refused and does not dispatc
     { auth },
     {
       evalsEnabled: async () => false,
-      repositoriesEnabled: async () => true,
       dispatch: async (operationId, args) => {
         dispatched.push({ operationId, args });
         return { ok: true, operation_id: operationId, data: {} };

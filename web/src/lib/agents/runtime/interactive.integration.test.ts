@@ -184,7 +184,6 @@ async function interactiveRun(steps: Step[], whileWaiting?: (threadId: string) =
         {
           operations: () => [deleteAlert],
           evalsEnabled: async () => false,
-          repositoriesEnabled: async () => false,
         },
       );
       return toolset;
@@ -210,7 +209,6 @@ function approvalDeps(name: string, actor: string, role: string): ApprovalAction
         {
           operations: () => [deleteAlert],
           evalsEnabled: async () => false,
-          repositoriesEnabled: async () => false,
         },
       );
       return approverRefusal(call, { kind: "member", role }, { registry, organization: null });
@@ -221,7 +219,6 @@ function approvalDeps(name: string, actor: string, role: string): ApprovalAction
         {
           operations: () => [deleteAlert],
           evalsEnabled: async () => false,
-          repositoriesEnabled: async () => false,
         },
       );
       const action = call.action as { operationId: string; params: Record<string, unknown> };

@@ -148,7 +148,6 @@ export function fakeDeps(
 ): BeforeAfterDeps & { checks: ReturnType<typeof fakeCheckStore>; runs: FakeRuns } {
   const now = () => new Date("2026-11-30T10:00:00Z");
   return {
-    enabled: async () => true,
     link: async () => ({
       fullName: "acme/agents",
       installationId: 77,

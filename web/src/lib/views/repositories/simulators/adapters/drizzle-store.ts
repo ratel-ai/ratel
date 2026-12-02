@@ -51,8 +51,8 @@ export function createDrizzleSimulatorStore(db: Db): SimulatorStore {
   };
 }
 
-/** The Postgres side of the drain step `tool_recordings`, without the flag, redactor and clock. */
-export function recordingStore(db: Db): Omit<RecordDeps, "enabled" | "redactor" | "now"> {
+/** The Postgres side of the drain step `tool_recordings`, without the redactor and clock. */
+export function recordingStore(db: Db): Omit<RecordDeps, "redactor" | "now"> {
   return {
     async projects() {
       const rows = await db

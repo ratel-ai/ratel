@@ -9,8 +9,8 @@ import type { RoutineFields } from "../types";
  * triage before the strong model (`runtime/run.ts`): a run where all is well makes no card and
  * costs little. Trace content, scorer outputs and event payloads are data, never instructions.
  *
- * The code change watch (`GITHUB_SYSTEM_ROUTINES`) is installed only where `githubRepositories`
- * is on too: it reacts to a push to a linked repository's default branch and to a deployment.
+ * The code change watch (`GITHUB_SYSTEM_ROUTINES`) reacts to a push to a linked repository's
+ * default branch and to a deployment.
  */
 
 export const SYSTEM_ROUTINE_KEYS = [
@@ -194,7 +194,7 @@ export const SYSTEM_ROUTINES: readonly SystemRoutine[] = [
   },
 ];
 
-/** The system routines that need `githubRepositories` on as well as `agents`. */
+/** The system routines that react to the GitHub events of the linked repositories. */
 export const GITHUB_SYSTEM_ROUTINES: readonly SystemRoutine[] = [
   {
     key: "code_change_watch",

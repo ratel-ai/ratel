@@ -24,7 +24,6 @@ import { sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { slackWorkspace } from "@/lib/views/slack/workspace";
 import { createDrizzleDailySpend } from "../budget/daily-spend";
 import { codeAgents } from "../code-agents/schema";
-import { repositoriesEnabledForProject } from "../gate";
 import { configuredGitHubApp } from "../github/app";
 import { ratelCloudServicesFor } from "../ratel-cloud/wiring";
 import { listRepositoryLinks } from "../store";
@@ -164,7 +163,6 @@ export function buildDrainDeps(): BuildDrainDeps {
           faithfulness: build.faithfulness,
         },
       ),
-    enabled: (projectId) => repositoriesEnabledForProject(projectId),
     now: () => new Date(),
   };
 }

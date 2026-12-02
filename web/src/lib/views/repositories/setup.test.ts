@@ -20,7 +20,6 @@ function setup(over: Partial<SetupDeps> = {}) {
   const deps: SetupDeps = {
     secret: SECRET,
     app,
-    enabled: async (projectId) => projectId === PROJECT,
     isMember: async (userId, projectId) => userId === "user_ana" && projectId === PROJECT,
     grantInstallation: async (input) => {
       grants.push(input);
@@ -125,14 +124,4 @@ test("without the OAuth client or the App, setup does not exist", async () => {
     reason: "not_configured",
     status: 404,
   });
-});
-
-test("with the flag off for the project, setup answers 404", async () => {
-  const { deps, grants } = setup({ enabled: async () => false });
-  assert.deepEqual(await completeSetup(call(), deps), {
-    ok: false,
-    reason: "not_found",
-    status: 404,
-  });
-  assert.equal(grants.length, 0);
 });

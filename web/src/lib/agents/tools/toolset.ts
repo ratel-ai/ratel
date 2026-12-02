@@ -12,7 +12,6 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { evalsForCaller } from "@/lib/mcp/operations/evals";
-import { repositoriesForCaller } from "@/lib/mcp/operations/repositories";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
 import { type ConsentToken, type RiskClass, riskClass } from "./risk";
 
@@ -36,11 +35,9 @@ export type AgentToolCall = { operationId: string; args: Record<string, unknown>
 
 export type AgentToolsetDeps = {
   /** Every operation, before the caller's filters; the assembled registry by default. */
-  operations: (options: { evals: boolean; repositories: boolean }) => readonly McpOperation[];
+  operations: (options: { evals: boolean }) => readonly McpOperation[];
   /** Whether the eval tools exist for this caller (the `evals` flag). */
   evalsEnabled: (auth: McpAuthContext) => Promise<boolean>;
-  /** Whether the repository tools exist for this caller (the `githubRepositories` flag). */
-  repositoriesEnabled: (auth: McpAuthContext) => Promise<boolean>;
   dispatch: (
     operationId: string,
     args: Record<string, unknown>,
@@ -89,10 +86,8 @@ const SECRET = "[secret]";
 
 export const defaultToolsetDeps: AgentToolsetDeps = {
   // The routine tools are the agent's too: it reads the routines and proposes new ones.
-  operations: ({ evals, repositories }) =>
-    assembleOperations({ evals, repositories, agentRoutines: true }),
+  operations: ({ evals }) => assembleOperations({ evals, agentRoutines: true }),
   evalsEnabled: evalsForCaller,
-  repositoriesEnabled: repositoriesForCaller,
   dispatch: (operationId, args, { registry, auth }) =>
     dispatchOperation(operationId, args, { registry, auth }),
 };
@@ -105,11 +100,8 @@ export async function buildAgentToolset(
   const { auth } = options;
   const operations = deps.operations ?? defaultToolsetDeps.operations;
   const evalsEnabled = deps.evalsEnabled ?? defaultToolsetDeps.evalsEnabled;
-  const repositoriesEnabled = deps.repositoriesEnabled ?? defaultToolsetDeps.repositoriesEnabled;
-  const [evals, repositories] = await Promise.all([evalsEnabled(auth), repositoriesEnabled(auth)]);
-  const allowed = operations({ evals, repositories }).filter((operation) =>
-    allowedFor(auth, operation),
-  );
+  const evals = await evalsEnabled(auth);
+  const allowed = operations({ evals }).filter((operation) => allowedFor(auth, operation));
   const registry = buildRegistry(allowed);
   const dispatch = deps.dispatch ?? defaultToolsetDeps.dispatch;
 

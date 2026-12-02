@@ -4,7 +4,7 @@ import { Switch } from "@ratel/design-system/checkbox";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { setRatelCloudSimulatedAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import { setRatelCloudSimulatedAction } from "@/app/(console)/project/[projectId]/settings/repositories/actions";
 
 /** One project's `Use Ratel Cloud for simulated sandboxes`, as a switch that saves at once. */
 export function RatelCloudProjectSwitch({

@@ -12,7 +12,7 @@ import { codeAgents } from "../code-agents/schema";
 import type { LinkSource } from "./score";
 
 /**
- * The commit that produced each trace (behind `githubRepositories`). `attribute`: the SDK sent it
+ * The commit that produced each trace. `attribute`: the SDK sent it
  * as `vcs.ref.head.revision` (confidence 1). `inferred`: Ratel guessed it from the time and the
  * deployments. `manual`: the customer set it, and nothing replaces it. `repository_id` is the
  * linked repository the commit belongs to, when Ratel knows it.
@@ -37,7 +37,7 @@ export type TraceCommitSource = "attribute" | "inferred" | "manual";
 export type TraceCommitRow = typeof traceCommits.$inferSelect;
 
 /**
- * The Ratel agent key of each code agent (behind `githubRepositories`): one per code agent. The
+ * The Ratel agent key of each code agent: one per code agent. The
  * scoring (`score.ts`) writes it from the name, the tools, the model or the prompt it matched on,
  * with its confidence; `manual` is the customer's choice, and no scoring replaces it.
  */

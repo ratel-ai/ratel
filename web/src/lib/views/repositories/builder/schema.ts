@@ -17,7 +17,7 @@ import type { BuildNotify, NotifyError } from "./domain/notify";
 import type { BuildPhase, BuildReason, BuildState, ReplayCase } from "./domain/state";
 
 /**
- * One build of the simulated sandbox of a code agent at a commit (behind `githubRepositories`).
+ * One build of the simulated sandbox of a code agent at a commit.
  * `state`: `waiting_for_traces` (fewer than 20 traces of its agent key), `queued`, `building`
  * (`phase`: `builder` while the builder works, `image` while the pushed version prepares,
  * `replay` while the real traces replay), `ready` or `failed` with `reason`. A ready build links

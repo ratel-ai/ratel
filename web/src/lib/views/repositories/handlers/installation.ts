@@ -40,7 +40,7 @@ const GONE = new Set(["deleted", "suspend"]);
  * `installation` (deleted, suspend) and `installation_repositories` (removed): the customer took
  * the App's access away, so the links made through it go, in every project. Deleted or
  * suspended, the installation is no longer granted to any project either. Commits stay. Both run
- * whatever the flag and the payload's repository list: removing access is never skipped.
+ * whatever the payload's repository list: removing access is never skipped.
  */
 export function installationHandler(deps: InstallationHandlerDeps = defaultDeps): WebhookHandler {
   return {

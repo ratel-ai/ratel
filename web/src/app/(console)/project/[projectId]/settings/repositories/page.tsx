@@ -23,7 +23,6 @@ export const metadata = { title: "Repositories" };
  * Settings > Repositories: connect GitHub, then the linked repositories with their code agents,
  * which a person corrects here, and the GitHub connection. The URL holds the open pane. Builds and
  * pull request checks live in Sandboxes; this page only offers the wizard before the first build.
- * The layout answers 404 with `githubRepositories` off.
  */
 export default async function RepositoriesSettingsPage({
   params,

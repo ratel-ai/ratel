@@ -12,7 +12,7 @@ import {
 import { projects } from "@/lib/platform/projects/schema";
 
 /**
- * The before/after of one pull request at one head commit (RTL-413, behind `githubRepositories`):
+ * The before/after of one pull request at one head commit (RTL-413):
  * which evals the change touches (`selection`), the version before and after, and one pair of eval
  * runs per selected eval (`runs`). A newer head commit of the same pull request supersedes it.
  * `comment_id` is the PR comment that shows it.

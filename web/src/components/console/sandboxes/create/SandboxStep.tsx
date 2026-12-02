@@ -12,7 +12,7 @@ import {
   provisionCiKeyAction,
   setRatelCloudSimulatedAction,
   setSandboxPathAction,
-} from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+} from "@/app/(console)/project/[projectId]/settings/repositories/actions";
 import {
   type SandboxChoice,
   sandboxOptions,

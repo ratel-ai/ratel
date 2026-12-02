@@ -5,13 +5,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { withRequestLog } from "@/lib/platform/request-log";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import {
-  completeSetup,
-  configuredGitHubApp,
-  repositoriesEnabledForProject,
-  repositoriesOffForAll,
-  setupLanding,
-} from "@/lib/views/repositories";
+import { completeSetup, configuredGitHubApp, setupLanding } from "@/lib/views/repositories";
 import { grantInstallation } from "@/lib/views/repositories/store";
 
 export const runtime = "nodejs";
@@ -31,10 +25,10 @@ const REFUSALS: Record<number, string> = {
  * with `installation_id`, an OAuth `code` and the signed `state` of the install link
  * (`lib/views/repositories/setup.ts` checks them). Granted, the person goes back to the state's
  * `returnTo` when `safeReturnTo` passes it (the sandbox wizard), else to the project's Repositories
- * page to pick repositories. 404 with `githubRepositories` off.
+ * page to pick repositories. 404 without a database.
  */
 export const GET = withRequestLog(async (request: Request) => {
-  if (!isDbConfigured() || repositoriesOffForAll()) return respond(404, REFUSALS[404]);
+  if (!isDbConfigured()) return respond(404, REFUSALS[404]);
   try {
     if (await isRestrictedBySupportSession()) return respond(403, REFUSALS[403]);
     const query = new URL(request.url).searchParams;
@@ -49,7 +43,6 @@ export const GET = withRequestLog(async (request: Request) => {
       {
         secret: getConfig().github.clientSecret,
         app: configuredGitHubApp(),
-        enabled: (projectId) => repositoriesEnabledForProject(projectId),
         isMember: async (userId, projectId) => {
           const scope = await findProjectScope(projectId);
           return scope !== null && scope.user.id === userId;

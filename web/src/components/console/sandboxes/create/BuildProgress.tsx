@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import {
   buildAgainAction,
   setBuildNotifyAction,
-} from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+} from "@/app/(console)/project/[projectId]/settings/repositories/actions";
 import { buildPageHref } from "@/lib/console/sandboxes/create-wizard";
 import type {
   BuildStagesView,

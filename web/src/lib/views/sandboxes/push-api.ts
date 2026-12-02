@@ -31,8 +31,8 @@ export type PushApiDeps = {
   publicOrigin: () => string | null;
   /**
    * The commit a version was built from, as `ratel push --ci` describes it in `git` (RTL-414):
-   * `lib/views/repositories/push.ts`, behind `githubRepositories`. It gets the body's whole `git`,
-   * since the version keeps only `commit` and `dirty`. A failure is logged and never fails the push.
+   * `lib/views/repositories/push.ts`. It gets the body's whole `git`, since the version keeps only
+   * `commit` and `dirty`. A failure is logged and never fails the push.
    */
   recordCommit: (commit: {
     organizationId: string;

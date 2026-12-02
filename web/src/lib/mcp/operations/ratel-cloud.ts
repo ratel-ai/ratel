@@ -13,7 +13,6 @@ import { trackServerEvent } from "@/lib/platform/telemetry";
 import {
   loadRatelCloudSimulated,
   type RatelCloudSimulatedView,
-  repositoriesEnabledForProject,
   type SetRatelCloudSimulatedResult,
   setRatelCloudSimulatedFor,
 } from "@/lib/views/repositories";
@@ -21,7 +20,6 @@ import { ratelCloudStatus } from "@/lib/views/sandboxes/ratel-cloud-status";
 
 /** What the tools of the project's setting `Use Ratel Cloud for simulated sandboxes` call. */
 export type RatelCloudSimulatedDeps = {
-  enabled(projectId: string): Promise<boolean>;
   keysActAsAdmin: KeysActAsAdmin;
   load(projectId: string): Promise<RatelCloudSimulatedView>;
   set(input: { projectId: string; on: boolean; by: string }): Promise<SetRatelCloudSimulatedResult>;
@@ -29,7 +27,6 @@ export type RatelCloudSimulatedDeps = {
 };
 
 const defaultSimulatedDeps: RatelCloudSimulatedDeps = {
-  enabled: (projectId) => repositoriesEnabledForProject(projectId),
   keysActAsAdmin: editionKeysActAsAdmin,
   load: (projectId) => loadRatelCloudSimulated(projectId),
   set: (input) => setRatelCloudSimulatedFor(input),
@@ -75,8 +72,7 @@ export function ratelCloudOperations(
 /**
  * `get_ratel_cloud_simulated` and `set_ratel_cloud_simulated`: the project's setting `Use Ratel
  * Cloud for simulated sandboxes`, as the wizard's Sandbox step and the settings section show and
- * change it (`setRatelCloudSimulatedAction`), behind the same flag and the same admin check. Like
- * the repository tools, they are listed only when the caller has `githubRepositories`.
+ * change it (`setRatelCloudSimulatedAction`), behind the same admin check.
  */
 export function ratelCloudSimulatedOperations(
   simulated: RatelCloudSimulatedDeps = defaultSimulatedDeps,
@@ -93,7 +89,6 @@ export function ratelCloudSimulatedOperations(
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        await requireRepositories(simulated, ctx.projectId);
         const view = await simulated.load(ctx.projectId);
         return { data: view, hint: `${view.message} ${view.setting.disclosure}` };
       },
@@ -112,7 +107,6 @@ export function ratelCloudSimulatedOperations(
         on: z.boolean().describe("true turns it on, false turns it off."),
       }),
       async execute(ctx, params) {
-        await requireRepositories(simulated, ctx.projectId);
         if ((await callerRole(ctx, simulated.keysActAsAdmin)) !== "admin") {
           throw new McpOperationError("forbidden", "Only a project admin can do this.", {
             reason: "not_admin",
@@ -142,11 +136,4 @@ export function ratelCloudSimulatedOperations(
       },
     }),
   ];
-}
-
-async function requireRepositories(deps: RatelCloudSimulatedDeps, projectId: string) {
-  if (await deps.enabled(projectId)) return;
-  throw new McpOperationError("forbidden", "Linked repositories are not on for this project.", {
-    reason: "repositories_off",
-  });
 }

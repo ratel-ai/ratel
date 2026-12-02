@@ -93,7 +93,6 @@ async function setup(
     {
       operations: () => [changeDashboard, deleteAlert],
       evalsEnabled: async () => false,
-      repositoriesEnabled: async () => false,
     },
   );
   let clock = 0;
