@@ -103,6 +103,18 @@ the call's error, with the status it names.
 answer, a tool call, a decision and, with `EMBEDDING_*` set, embeddings, against whatever the
 environment selects.
 
+## Checking that every feature works on a vendor
+
+`pnpm --filter @ratel/platform models:features` runs every feature that calls a model through its
+own prompt and its own answer reader, on one small example a working model gets right
+(`lib/console/model-features`), against every vendor the environment has a key for, and prints a
+table: a row per feature, a column per vendor, with what the feature read out of each answer and
+what the run cost (about $0.10 to $0.15 a vendor). No database. A failure is told in the words the
+log and Settings › Models use. `--vendors=vercel,openai` picks vendors, `--model=id` names one
+model, `--skip=analyst` leaves the costly row out, `--max-usd=1` stops a vendor at that spend, and
+`--out=report.md` writes the table to a file. A server is checked when it is named in
+`--vendors` (or `MODEL_PROVIDER`) and `MODEL_BASE_URL` is set.
+
 ## Tests that hold it
 
 `call-sites.test.ts` runs the features on a model that is not Claude, and

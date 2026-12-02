@@ -23,6 +23,7 @@
     "seed:task-loop": "tsx scripts/seed-task-loop.mts",
     "bedrock:smoke": "ANTHROPIC_BACKEND=bedrock tsx scripts/bedrock-smoke.mts",
     "models:smoke": "tsx scripts/model-smoke.mts",
+    "models:features": "tsx scripts/model-features.mts",
     "otlp-raw:keys": "tsx scripts/otlp-raw-keys.ts",
     "otlp-raw:reprocess": "tsx scripts/reprocess-otlp-raw.ts",
     "backfill:costs": "tsx scripts/backfill-costs.ts",

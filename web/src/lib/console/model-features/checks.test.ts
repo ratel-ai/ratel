@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { resolveConfig } from "@/config";
+import type { ChatModel, TextModel, TextRequest } from "@/lib/contracts/models";
+import { type ModelContext, withProviders } from "@/lib/readings/models";
+import { ModelHttpError } from "@/lib/readings/models/providers/http";
+import { CHECKS, runCheck, type Target } from "./checks";
+
+/** The checks on canned answers: a good answer passes each, a bad one fails it, an error is told. */
+
+const ENV = {
+  MODEL_PROVIDER: "custom",
+  MODEL_BASE_URL: "http://llm.test/v1",
+  MODEL: "served-model",
+  DECISION_PROVIDER: "custom",
+  DECISION_BASE_URL: "http://decide.test",
+  DECISION_MODEL: "decider",
+  DECISION_MIN_CONFIDENCE: "0.5",
+};
+
+const ANALYST = JSON.stringify({
+  diagnosis: { headline: "Refunds are buried under invoices", points: ["Two misses"] },
+  proposals: [
+    {
+      entryId: "refund_payment",
+      searchableDescription:
+        "Refund a payment: give the money back for a charge, or undo a double charge.",
+      rationale: "Adds the words people use.",
+      reasoning: "The misses ask for the money back.",
+    },
+  ],
+});
+
+/** What a model that serves every feature answers. */
+const GOOD: Record<string, string> = {
+  workflow_label:
+    '{"name":"Close out a release","description":"Links the PR and tells the team.","icon":"rocket"}',
+  intent_names:
+    '{"names":[{"id":"c1","name":"Create a task"},{"id":"c2","name":"Refund an order"}]}',
+  topics_names:
+    '{"topics":[{"name":"Invoice payments","description":"Whether an invoice is paid.","groups":[1]},{"name":"Equipment rental","description":"Renting machines.","groups":[2]}]}',
+  match_quality_analyst: ANALYST,
+  eval_gate_fix_draft: ANALYST,
+  eval_gate_stand_in: '{"booking":"ABC123","seat":"14C"}',
+  eval_gate_judge: '{"pass":true}',
+  eval_gate_task_judge: '{"pass":true}',
+  eval_gate_task_test_draft:
+    '```json\n{"name":"Window seat request","ask":"Can I get a window seat on booking ABC123?","expected":{"tool":"change_seat","maxToolCalls":3,"maxSelfCorrections":0,"maxLatencyMs":null,"maxCostUsd":null},"criteria":"Finds the booking, then changes the seat."}\n```',
+};
+
+/** What a model that does not serve them answers. */
+const BAD: Record<string, string> = {
+  workflow_label: '{"name":""}',
+  intent_names: '{"names":[{"id":"c1","name":"Create a task"}]}',
+  topics_names: '{"topics":[]}',
+  match_quality_analyst: '{"diagnosis":{"headline":"","points":[]},"proposals":[]}',
+  eval_gate_fix_draft: '{"diagnosis":{"headline":"x","points":[]},"proposals":[]}',
+  eval_gate_stand_in: " ",
+  eval_gate_judge: '{"pass":false}',
+  eval_gate_task_judge: '{"pass":false}',
+  eval_gate_task_test_draft: "I cannot draft that.",
+};
+
+function textModel(answers: Record<string, string>, context: ModelContext): TextModel {
+  return {
+    provider: "custom",
+    model: context.model,
+    async complete(_request: TextRequest) {
+      const text = answers[context.feature] ?? "";
+      return {
+        text,
+        usage: { inputTokens: 10, outputTokens: 5 },
+        model: context.model,
+        stop: "end",
+      };
+    },
+  };
+}
+
+function chatModel(call: string, context: ModelContext): ChatModel {
+  return {
+    provider: "custom",
+    model: context.model,
+    async next() {
+      return {
+        text: "",
+        calls: [{ id: "c1", name: call, args: { reference: "ABC123" } }],
+        raw: [],
+        usage: { inputTokens: 10, outputTokens: 5 },
+        model: context.model,
+        stop: "end",
+      };
+    },
+  };
+}
+
+/** A System One server that picks the option whose words the ask names, or the first one. */
+function decisionServer(pick: "right" | "wrong"): typeof fetch {
+  const hints: Array<[RegExp, RegExp]> = [
+    [/money back/i, /Refund a payment/],
+    [/release/i, /release/i],
+    [/delivery/i, /delivery/i],
+    [/still wrong/i, /frustrated/],
+  ];
+  return (async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    const question = body.questions.tool;
+    const keys = Object.keys(question.criteria);
+    const state = JSON.stringify(body.state);
+    const hint = hints.find(([ask]) => ask.test(state))?.[1];
+    const right = keys.find((key) => hint?.test(question.criteria[key])) ?? keys[0];
+    const chosen = pick === "right" ? right : keys.find((key) => key !== right);
+    const probabilities = Object.fromEntries(
+      keys.map((key) => [key, key === chosen ? 0.95 : 0.01]),
+    );
+    return new Response(
+      JSON.stringify({
+        answers: { tool: { type: "choice", probabilities } },
+        usage: { input_tokens: 40 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+}
+
+async function runAll(
+  answers: Record<string, string>,
+  call: string,
+  pick: "right" | "wrong",
+): Promise<Map<string, { ok: boolean; answer: string }>> {
+  const restore = withProviders({
+    custom: {
+      text: (context) => textModel(answers, context),
+      chat: (context) => chatModel(call, context),
+    },
+  });
+  try {
+    const target: Target = {
+      config: resolveConfig({ env: ENV }),
+      environment: "production",
+      fetch: decisionServer(pick),
+    };
+    const results = new Map<string, { ok: boolean; answer: string }>();
+    for (const check of CHECKS) results.set(check.id, await runCheck(check, target));
+    return results;
+  } finally {
+    restore();
+  }
+}
+
+test("every feature that calls a model has a check, under its own feature name", () => {
+  const ids = CHECKS.map((check) => check.id);
+  for (const feature of [
+    "workflow_label",
+    "intent_names",
+    "topics_names",
+    "match_quality_analyst",
+    "eval_gate_fix_draft",
+    "eval_gate_replay",
+    "eval_gate_what_if",
+    "eval_gate_stand_in",
+    "eval_gate_judge",
+    "eval_gate_task_judge",
+    "eval_gate_task_test_draft",
+    "match_quality_judge",
+    "workflow_decide",
+    "topics_place",
+    "topics_sentiment",
+  ])
+    assert.ok(ids.includes(feature), feature);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("a model that serves every feature passes every check, and each says what it read", async () => {
+  const results = await runAll(GOOD, "find_booking", "right");
+  for (const [id, result] of results) assert.equal(result.ok, true, `${id}: ${result.answer}`);
+  assert.equal(results.get("workflow_label")?.answer, "Close out a release");
+  assert.equal(results.get("intent_names")?.answer, "Create a task · Refund an order");
+  assert.match(results.get("eval_gate_replay")?.answer ?? "", /find_booking/);
+  assert.equal(results.get("eval_gate_task_test_draft")?.answer, "Window seat request");
+  assert.match(results.get("topics_sentiment")?.answer ?? "", /^negative/);
+  assert.match(results.get("workflow_decide")?.answer ?? "", /^wf-release/);
+});
+
+test("a model that does not serve them fails every check, with what went wrong", async () => {
+  const results = await runAll(BAD, "change_seat", "wrong");
+  for (const [id, result] of results) assert.equal(result.ok, false, `${id}: ${result.answer}`);
+  assert.match(results.get("intent_names")?.answer ?? "", /named 1 of 2/);
+  assert.match(results.get("eval_gate_replay")?.answer ?? "", /called change_seat/);
+  assert.match(results.get("eval_gate_judge")?.answer ?? "", /fail, on a run that meets/);
+  assert.match(results.get("topics_place")?.answer ?? "", /not t_delivery/);
+});
+
+test("a call that fails is told in the words of the error messages", async () => {
+  const restore = withProviders({
+    custom: {
+      text: (context) => ({
+        provider: "custom",
+        model: context.model,
+        complete: async () => {
+          throw new ModelHttpError(401, "nope");
+        },
+      }),
+    },
+  });
+  try {
+    const check = CHECKS.find((candidate) => candidate.id === "workflow_label");
+    assert.ok(check);
+    const result = await runCheck(check, {
+      config: resolveConfig({ env: { ...ENV, MODEL_API_KEY: "k" } }),
+      environment: "production",
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.answer, /refused the key in MODEL_API_KEY \(401\)/);
+    // The eval gate's own refusal still tells the vendor's error.
+    const judge = CHECKS.find((candidate) => candidate.id === "eval_gate_judge");
+    assert.ok(judge);
+    const refused = await runCheck(judge, {
+      config: resolveConfig({ env: { ...ENV, MODEL_API_KEY: "k" } }),
+      environment: "production",
+    });
+    assert.match(refused.answer, /refused the key in MODEL_API_KEY \(401\)/);
+  } finally {
+    restore();
+  }
+});
+
+test("a vendor with no model for a feature says so, and nothing is called", async () => {
+  const check = CHECKS.find((candidate) => candidate.id === "topics_names");
+  assert.ok(check);
+  const result = await runCheck(check, {
+    config: resolveConfig({ env: { MODEL_PROVIDER: "custom", MODEL_BASE_URL: "http://x/v1" } }),
+    environment: "production",
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.answer, /no model for topics_names/);
+});

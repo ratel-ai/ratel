@@ -492,8 +492,9 @@ function textOf(message: Anthropic.Message): string {
 
 /** The key was refused (or lacks access): no further call can succeed, so the caller stops. */
 export class ModelRefused extends Error {
-  constructor() {
-    super("the model key was refused");
+  /** `cause`: the vendor's own error, so the message that names the setting to fix can read it. */
+  constructor(cause?: unknown) {
+    super("the model key was refused", cause === undefined ? undefined : { cause });
     this.name = "ModelRefused";
   }
 }
@@ -507,8 +508,9 @@ export class ModelNotEnabled extends ModelRefused {
   constructor(
     readonly model: string,
     readonly bedrockProfile: string,
+    cause?: unknown,
   ) {
-    super();
+    super(cause);
     this.message = `${model} is not enabled on Bedrock (${bedrockProfile})`;
     this.name = "ModelNotEnabled";
   }
@@ -598,12 +600,12 @@ async function guarded<T>(call: () => Promise<T>): Promise<T> {
     return await call();
   } catch (err) {
     if (err instanceof ModelNotEnabledError)
-      throw new ModelNotEnabled(err.model, err.bedrockProfile);
+      throw new ModelNotEnabled(err.model, err.bedrockProfile, err);
     if (
       err instanceof Anthropic.AuthenticationError ||
       err instanceof Anthropic.PermissionDeniedError
     )
-      throw new ModelRefused();
+      throw new ModelRefused(err);
     throw err;
   }
 }
