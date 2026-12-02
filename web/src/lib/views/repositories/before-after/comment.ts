@@ -35,6 +35,12 @@ export function renderComment(check: Check, comparisons: Comparisons, links: Com
 function body(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
   switch (check.state) {
     case "waiting_image":
+      if (check.sourceBuildId) {
+        return [
+          `⏳ Ratel builds the image of \`${short(check.headSha)}\`. It runs the evals when the build is ready: [build](${buildUrl(check, links)}).`,
+          ...selected(check),
+        ];
+      }
       return [
         `⏳ Ratel waits for the image of \`${short(check.headSha)}\`. It runs the evals when \`ratel push --ci\` sends that commit.`,
         ...selected(check),
@@ -55,6 +61,11 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
         `Make your CI run \`ratel push --ci\` on each commit: [set it up](${settingsUrl(check, links)}).`,
       ];
     case "failed":
+      if (check.sourceBuildId) {
+        return [
+          `❌ The build on Ratel of \`${short(check.headSha)}\` failed: ${sentence(check.reason ?? "unknown error")} [Read the build](${buildUrl(check, links)}).`,
+        ];
+      }
       return [
         `❌ Ratel could not run the before/after: ${sentence(check.reason ?? "unknown error")}`,
       ];
@@ -180,6 +191,11 @@ function footer(check: Check): string {
 
 export function compareUrl(check: Pick<Check, "projectId">, run: CheckRun, links: CommentLinks) {
   return `${links.origin}/project/${check.projectId}/evals/experiments/${run.after}/compare?against=${run.before}`;
+}
+
+/** The build page of the check's source build (`buildPageHref` of the console). */
+function buildUrl(check: Check, links: CommentLinks) {
+  return `${links.origin}/project/${check.projectId}/sandbox-builds/${encodeURIComponent(check.sourceBuildId ?? "")}`;
 }
 
 function settingsUrl(check: Check, links: CommentLinks) {

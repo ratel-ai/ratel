@@ -51,6 +51,11 @@ export type SourceBuildDeps = {
   buildImage(projectId: string, versionId: string): Promise<void>;
   /** Queues the job of a source build. */
   queue(projectId: string, buildId: string): Promise<void>;
+  /**
+   * Called once the build ended (ready or failed): it queues again the pull request checks that
+   * wait for the image of its commit. A failure is logged.
+   */
+  onEnd?(build: SandboxBuild): Promise<unknown>;
   /** `githubRepositories` for the project: off, a build fails `not_configured`. */
   enabled(projectId: string): Promise<boolean>;
   now(): Date;
@@ -109,6 +114,22 @@ export async function runSourceBuild(
   const build = await deps.builds.get(payload.buildId);
   if (!build || build.projectId !== projectId) return { status: "skipped" };
   await deps.builds.patch(build.id, { phase: "image", phaseAt: deps.now() });
+  try {
+    return await run(build, deps);
+  } finally {
+    const ended = await deps.builds.get(build.id).catch(() => null);
+    if (ended && deps.onEnd && (ended.state === "ready" || ended.state === "failed")) {
+      await deps
+        .onEnd(ended)
+        .catch((error: unknown) =>
+          logger.warn({ build_id: build.id, err: error }, "checks of the source build not queued"),
+        );
+    }
+  }
+}
+
+async function run(build: SandboxBuild, deps: SourceBuildDeps): Promise<{ status: string }> {
+  const { projectId } = build;
   try {
     return await withFeatureSpan(
       "repositories",

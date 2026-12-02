@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { REPOSITORY_SOURCE_BUILD_JOB } from "@/lib/jobs/kinds";
 import { enqueueJob } from "@/lib/jobs/queries";
 import { getDb } from "@/lib/platform/db/client";
@@ -7,13 +8,19 @@ import { bundleStore } from "@/lib/views/sandboxes/adapters/bundle-store-from-en
 import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzle-version-store";
 import { runImageBuild } from "@/lib/views/sandboxes/image-build-job";
 import { imageBuildDeps } from "@/lib/views/sandboxes/register";
+import { resumeWaitingChecks } from "../before-after/store";
 import { createDrizzleBuildStore } from "../builder/adapters/drizzle";
+import type { RebuildLink } from "../builder/rebuild";
+import { rebuildDeps } from "../builder/wiring";
+import { codeAgents } from "../code-agents/schema";
 import { repositoriesEnabledForProject } from "../gate";
 import { configuredGitHubApp } from "../github/app";
 import { recordPushedCommit } from "../store";
-import { sourceBuildReads } from "./adapters/drizzle";
-import type { SourceBuildDeps } from "./build";
+import type { CommitEvent } from "../webhook";
+import { ratelBuildAgents, sourceBuildReads } from "./adapters/drizzle";
+import { type SourceBuildDeps, startSourceBuild } from "./build";
 import type { SourceDrainDeps } from "./drain";
+import { type SourceTriggerOutcome, sourceBuildOnChange } from "./triggers";
 
 /** Queues the job of a source build. */
 export async function queueSourceBuild(projectId: string, buildId: string): Promise<void> {
@@ -52,8 +59,32 @@ export function sourceBuildDeps(): SourceBuildDeps {
     },
     queue: queueSourceBuild,
     enabled: (projectId) => repositoriesEnabledForProject(projectId),
+    onEnd: async (build) => {
+      const [agent] = await db
+        .select({ repositoryId: codeAgents.repositoryId })
+        .from(codeAgents)
+        .where(eq(codeAgents.id, build.codeAgentId));
+      if (!agent) return;
+      await resumeWaitingChecks(
+        { projectId: build.projectId, repositoryId: agent.repositoryId, sha: build.commitSha },
+        db,
+      );
+    },
     now: () => new Date(),
   };
+}
+
+/** Starts the source builds a pushed or proposed change needs, for one linked project. */
+export function sourceBuildTrigger(
+  link: RebuildLink,
+  event: CommitEvent,
+): Promise<SourceTriggerOutcome> {
+  const db = getDb();
+  return sourceBuildOnChange(link, event, {
+    agents: ratelBuildAgents(db),
+    compare: rebuildDeps().compare,
+    start: (input) => startSourceBuild(input, sourceBuildDeps()),
+  });
 }
 
 /** The drain step's part of source builds. */

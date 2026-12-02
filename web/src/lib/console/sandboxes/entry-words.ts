@@ -53,6 +53,19 @@ export const SANDBOX_STEP_WORDS = {
   updateWorkflow: "Update the pull request",
 } as const;
 
+/**
+ * The two sources of the image of an agent with a Dockerfile (decision build-on-ratel). `Build on
+ * Ratel` is the default: no secret and no workflow. `Build in your CI` keeps the CI block above.
+ */
+export const IMAGE_SOURCE_WORDS = {
+  heading: "Image source",
+  ratelBuild: "Build on Ratel",
+  ratelBuildLine: (dockerfile: string) => `Ratel builds ${dockerfile} at each commit. No CI setup.`,
+  ci: "Build in your CI",
+  ciLine: "Your CI runs ratel push --ci. Use it for private dependencies.",
+  startBuild: "Build the image",
+} as const;
+
 export function sandboxEntryWords(builderAvailable: boolean): SandboxEntryWords {
   return builderAvailable ? WITH_BUILDER : WITHOUT_BUILDER;
 }

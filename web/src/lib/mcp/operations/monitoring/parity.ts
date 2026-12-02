@@ -62,6 +62,10 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "repository_set_sandbox_path",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
     "repository_set_sandbox_path",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setImageSourceAction":
+    "repository_set_image_source",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#startSourceBuildAction":
+    "repository_start_source_build",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
     "repository_provision_ci_key",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":

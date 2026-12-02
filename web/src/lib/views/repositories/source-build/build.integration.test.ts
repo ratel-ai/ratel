@@ -55,6 +55,7 @@ let t: {
   app: FakeGitHubApp;
   vms: FakeProvider;
   queued: string[];
+  ended: string[];
 };
 
 beforeEach(async () => {
@@ -76,6 +77,7 @@ beforeEach(async () => {
     }),
     vms: createFakeProvider(),
     queued: [],
+    ended: [],
   };
   t.codeAgentId = await seedAgent("agents/support/ratel.yaml");
 });
@@ -182,6 +184,9 @@ function deps(
       t.queued.push(buildId);
     },
     enabled: async () => true,
+    onEnd: async (build) => {
+      t.ended.push(`${build.id}:${build.state}`);
+    },
     now: () => new Date(),
   };
 }
@@ -238,6 +243,7 @@ test("a source build makes a ready version from the commit through docker build,
   assert.deepEqual(rows, [
     { source: "ratel_build", sandbox_version_id: version?.id, branch: "main" },
   ]);
+  assert.deepEqual(t.ended, [`${row.id}:ready`], "the end queues the waiting checks again");
   const usage = d.limits.records.find((record) => record.kind === "sandbox_source_build");
   assert.equal(usage?.reference, row.id);
   assert.equal(typeof usage?.seconds, "number");

@@ -58,7 +58,7 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
   const builderAvailable = sandboxBuilderAvailable();
   const [create, pending] = await Promise.all([
     createEntry(project.id, context.userId),
-    builderAvailable ? pendingRows(project.id) : [],
+    pendingRows(project.id),
   ]);
   const model = await withFeatureSpan(
     "sandboxes",

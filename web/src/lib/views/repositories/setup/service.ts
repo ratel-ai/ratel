@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import type { GitHubApp, PullRequest, RepositoryRef } from "../github/port";
+import { IMAGE_SOURCES, type ImageSource } from "../source-build/image-source";
 import { isSafeConfigPath, WORKFLOW_PATH, workflowFor } from "./templates";
 
 /**
@@ -75,6 +76,8 @@ export type CodeAgentForSetup = {
   configPath: string | null;
   dockerfilePath: string | null;
   sandboxPath: string | null;
+  /** Where its image comes from (`ratel_build` or `ci`); null is `ci`. */
+  imageSource?: ImageSource | null;
   status: string;
 };
 
@@ -133,6 +136,13 @@ export interface RepositorySetupDeps {
   builderAvailable(): boolean;
   /** Queues the build of a simulated environment. */
   queueSimulatedBuild(projectId: string, codeAgentId: string): Promise<void>;
+  /** Stores where the image of an `image` agent comes from, and sets its path to `image`. */
+  setImageSource(projectId: string, codeAgentId: string, source: ImageSource): Promise<void>;
+  /**
+   * Starts the source build of the agent at the head of the repository's default branch, or gives
+   * the one of that commit (`source-build/build.ts`).
+   */
+  startSourceBuild(projectId: string, codeAgentId: string): Promise<{ buildId: string }>;
   log(fields: Record<string, unknown>, message: string): void;
 }
 
@@ -249,7 +259,10 @@ export async function openSetupPullRequest(
   if (link.defaultBranch === SETUP_BRANCH) return { ok: false, reason: "bad_request" };
 
   const agents = (await deps.codeAgents(input.projectId, input.repositoryId)).filter(
-    (agent) => agent.sandboxPath === "image" && agent.status !== "missing",
+    (agent) =>
+      agent.sandboxPath === "image" &&
+      agent.imageSource !== "ratel_build" &&
+      agent.status !== "missing",
   );
   const workflows = setupWorkflows(link, agents);
   // GitHub reads `${{` in a workflow as an expression: such a path never goes into one.
@@ -413,6 +426,86 @@ export async function setSandboxPath(
     "sandbox path set",
   );
   return { ok: true, path: input.path, buildQueued };
+}
+
+export type ImageSourceResult = { ok: true; source: ImageSource; buildId: string | null } | Refused;
+
+/**
+ * Stores where the image of a code agent comes from (decision build-on-ratel): `ratel_build`, Ratel
+ * builds its Dockerfile at each commit, with no repository secret and no workflow; or `ci`, the
+ * customer's CI runs `ratel push --ci`. Both set the path `image`. `ratel_build` needs the
+ * Dockerfile that detection found, and starts the first build at the default branch's head.
+ */
+export async function setImageSource(
+  input: { projectId: string; codeAgentId: string; source: ImageSource; userId: string },
+  deps: RepositorySetupDeps,
+): Promise<ImageSourceResult> {
+  const denied = await authorize(input.projectId, input.userId, deps);
+  if (denied) return denied;
+  if (!IMAGE_SOURCES.includes(input.source)) return { ok: false, reason: "bad_request" };
+  const agent = await deps.codeAgent(input.projectId, input.codeAgentId);
+  if (!agent) return { ok: false, reason: "not_found" };
+  if (input.source === "ratel_build" && !agent.dockerfilePath) {
+    return {
+      ok: false,
+      reason: "bad_request",
+      message: "Ratel found no Dockerfile for this agent.",
+    };
+  }
+  await deps.setImageSource(input.projectId, input.codeAgentId, input.source);
+  const buildId = input.source === "ratel_build" ? await startFirstBuild(input, deps) : null;
+  deps.log(
+    {
+      project_id: input.projectId,
+      code_agent_id: input.codeAgentId,
+      image_source: input.source,
+      build_id: buildId,
+      user_id: input.userId,
+    },
+    "image source set",
+  );
+  return { ok: true, source: input.source, buildId };
+}
+
+export type SourceBuildStartResult = { ok: true; buildId: string } | Refused;
+
+/**
+ * Starts the source build of a `Build on Ratel` agent at the head of its default branch, or gives
+ * the build of that commit. An agent on another source is refused with `bad_request`.
+ */
+export async function startSourceBuildFor(
+  input: { projectId: string; codeAgentId: string; userId: string },
+  deps: RepositorySetupDeps,
+): Promise<SourceBuildStartResult> {
+  const denied = await authorize(input.projectId, input.userId, deps);
+  if (denied) return denied;
+  const agent = await deps.codeAgent(input.projectId, input.codeAgentId);
+  if (!agent) return { ok: false, reason: "not_found" };
+  if (agent.sandboxPath !== "image" || agent.imageSource !== "ratel_build") {
+    return {
+      ok: false,
+      reason: "bad_request",
+      message: "Ratel does not build this agent's image.",
+    };
+  }
+  const buildId = await startFirstBuild(input, deps);
+  return buildId ? { ok: true, buildId } : { ok: false, reason: "github_failed" };
+}
+
+/** The first build of a `Build on Ratel` agent; null when it did not start (logged). */
+async function startFirstBuild(
+  input: { projectId: string; codeAgentId: string },
+  deps: RepositorySetupDeps,
+): Promise<string | null> {
+  try {
+    return (await deps.startSourceBuild(input.projectId, input.codeAgentId)).buildId;
+  } catch (error) {
+    deps.log(
+      { project_id: input.projectId, code_agent_id: input.codeAgentId, err: errorName(error) },
+      "source build not started",
+    );
+    return null;
+  }
 }
 
 async function authorize(
