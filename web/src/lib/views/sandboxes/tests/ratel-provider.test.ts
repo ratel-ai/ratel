@@ -182,14 +182,28 @@ test("the quota of VMs at the same time is at capacity, and other errors map to 
   server.intercept = () => fail("quota_exceeded", { quota: concurrent });
   assert.ok((await refusal(provider().startVm(RUN))) instanceof ProviderAtCapacity);
 
-  server.intercept = () => fail("unauthorized");
-  const unauthorized = await refusal(provider().startVm(RUN));
-  assert.ok(unauthorized instanceof ProviderRefused);
-  assert.equal(unauthorized.status, 401);
-  assert.doesNotMatch(accountRefusedReason(unauthorized) ?? "", /Ratel/);
-
   server.intercept = () => ({ status: 503, body: { message: "down" } });
   assert.ok((await refusal(provider().startVm(RUN))) instanceof ProviderUnavailable);
+});
+
+test("each refusal of Ratel Cloud has a reason that names Ratel Cloud and says no try again", async () => {
+  const cases = [
+    ["unauthorized", 401, /RATEL_CLOUD_API_KEY/],
+    ["forbidden_scope", 403, /scope cloud:vms/],
+    ["budget_exceeded", 402, /budget/],
+    ["too_large", 413, /larger than/],
+    ["invalid", 400, /not valid/],
+  ] as const;
+  for (const [code, status, words] of cases) {
+    server.intercept = () => fail(code);
+    const error = await refusal(provider().startVm(RUN));
+    assert.ok(error instanceof ProviderRefused, code);
+    assert.equal(error.status, status, code);
+    const reason = accountRefusedReason(error) ?? "";
+    assert.match(reason, /^Ratel Cloud refused/, code);
+    assert.match(reason, words, code);
+    assert.doesNotMatch(reason, /again|later|retry/i, code);
+  }
 });
 
 test("the key is in no log line of the adapter and its client", async () => {
