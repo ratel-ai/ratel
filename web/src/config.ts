@@ -632,6 +632,11 @@ const CONFIG_SCHEMA = schema({
         atMost(HARD.sandbox_account_vm_starts_per_day),
         D.sandboxes.limits.sandbox_account_vm_starts_per_day,
       ),
+      sandbox_org_source_builds_per_day: setting(
+        "SANDBOX_ORG_SOURCE_BUILDS_PER_DAY",
+        atMost(HARD.sandbox_org_source_builds_per_day),
+        D.sandboxes.limits.sandbox_org_source_builds_per_day,
+      ),
     },
     /** A run VM with no run for this time is deleted. */
     vmIdleSeconds: setting("SANDBOX_VM_IDLE_SECONDS", positiveCount, D.sandboxes.vmIdleSeconds),

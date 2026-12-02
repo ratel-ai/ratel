@@ -6,6 +6,9 @@ export const BUILDER_UNAVAILABLE_MESSAGE = "Simulated sandboxes are part of Rate
 /** The states of a build: see `sandbox_builds`. */
 export type BuildState = "waiting_for_traces" | "queued" | "building" | "ready" | "failed";
 
+/** What a build makes: a simulated sandbox, or the customer's image from the source. */
+export type BuildKind = "simulated" | "source";
+
 /** The steps of `building`: the builder, the pushed version's image, the replay. */
 export type BuildPhase = "builder" | "image" | "replay";
 
@@ -15,7 +18,9 @@ export type BuildPhase = "builder" | "image" | "replay";
  * `builder_failed`: the builder ended with an error; `no_version`: it pushed no version;
  * `version_failed`: the pushed version did not get ready; `replay_failed`: no replay case ran;
  * `superseded`: a newer commit took its place; `not_configured`: no builder or no VM provider;
- * `error`: an error of Ratel.
+ * `error`: an error of Ratel. A source build (decision source-build-limits): `build_failed`: the
+ * Dockerfile or the smoke check failed; `timeout`: it passed 20 minutes; `build_limit_reached`:
+ * the organization's source builds for today are used.
  */
 export type BuildReason =
   | "budget_reached"
@@ -26,7 +31,10 @@ export type BuildReason =
   | "replay_failed"
   | "superseded"
   | "not_configured"
-  | "error";
+  | "error"
+  | "build_failed"
+  | "timeout"
+  | "build_limit_reached";
 
 /** Why a build failed, for a person. */
 export const REASON_TEXT: Readonly<Record<BuildReason, string>> = {
@@ -40,6 +48,10 @@ export const REASON_TEXT: Readonly<Record<BuildReason, string>> = {
   superseded: "A newer commit took its place.",
   not_configured: "This deployment has no builder or no sandbox provider.",
   error: "The build stopped on an error of Ratel. Build again.",
+  build_failed: "The image did not build or did not pass its smoke check. Read the log.",
+  timeout: "The build passed its limit of 20 minutes. The last good version stays active.",
+  build_limit_reached:
+    "The organization's builds on Ratel for today are used. The last good version stays active.",
 };
 
 /** One real trace that the replay runs again on the new version. */

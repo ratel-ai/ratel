@@ -1,8 +1,15 @@
 import type { UsageCheck, UsageRefusal } from "@/lib/contracts/usage-limits";
 import type { CreateVersionInput } from "../domain/config";
-import type { SandboxVersion } from "../domain/version";
+import type { SandboxVersion, VersionSource } from "../domain/version";
 
-export type NewVersion = CreateVersionInput & { projectId: string; apiKeyId: string | null };
+/** A source build (`ratel_build`) has no image yet: Docker builds it in the prepare VM. */
+export type NewVersion = Omit<CreateVersionInput, "image"> & {
+  image: CreateVersionInput["image"] | null;
+  projectId: string;
+  apiKeyId: string | null;
+  /** `push` when not set. */
+  source?: VersionSource;
+};
 
 /** The versions of a project. Every read and write names the project. */
 export interface VersionStore {

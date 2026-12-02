@@ -12,6 +12,12 @@ export const VERSION_STATUSES = [
 ] as const;
 export type VersionStatus = (typeof VERSION_STATUSES)[number];
 
+/**
+ * How the image of a version came: `push`, a tarball of `ratel push` (`docker save`), or
+ * `ratel_build`, a tarball of the repository at the commit that Ratel builds (`Build on Ratel`).
+ */
+export type VersionSource = "push" | "ratel_build";
+
 /** One pushed version. Only its preparation state and its retirement change after the push. */
 export type SandboxVersion = {
   id: string;
@@ -24,8 +30,10 @@ export type SandboxVersion = {
   image: { digest: string; platform: string | null } | null;
   /** Null when the push had no git information. */
   git: { commit: string; dirty: boolean } | null;
-  /** The tarball of the image (gzip of `docker save`). */
+  /** The tarball: of the image (gzip of `docker save`), or of the source for `ratel_build`. */
   bundle: { sha256: string; bytes: number };
+  /** `push` when not set. */
+  source?: VersionSource;
   status: VersionStatus;
   /** Why the preparation failed or did not start. */
   reason: string | null;

@@ -14,7 +14,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import { sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { codeAgents } from "../code-agents/schema";
 import type { BuildNotify, NotifyError } from "./domain/notify";
-import type { BuildPhase, BuildReason, BuildState, ReplayCase } from "./domain/state";
+import type { BuildKind, BuildPhase, BuildReason, BuildState, ReplayCase } from "./domain/state";
 
 /**
  * One build of the simulated sandbox of a code agent at a commit (behind `githubRepositories`).
@@ -34,6 +34,11 @@ export const sandboxBuilds = pgTable(
       .notNull()
       .references(() => codeAgents.id, { onDelete: "cascade" }),
     commitSha: text("commit_sha").notNull(),
+    /**
+     * `simulated`: the builder makes a simulated sandbox. `source`: Ratel builds the Dockerfile of
+     * the agent at the commit (`Build on Ratel`, `source-build/`).
+     */
+    kind: text("kind").$type<BuildKind>().notNull().default("simulated"),
     /** What asked for it: `push`, `pull_request`, `manual`, `traces`. */
     trigger: text("trigger").notNull(),
     /** The pull request of a `pull_request` build. */

@@ -23,6 +23,7 @@ import { createDrizzleDailySpend } from "../budget/daily-spend";
 import { codeAgents } from "../code-agents/schema";
 import { repositoriesEnabledForProject } from "../gate";
 import { configuredGitHubApp } from "../github/app";
+import { sourceDrainDeps } from "../source-build/wiring";
 import { listRepositoryLinks } from "../store";
 import type { CommitEvent } from "../webhook";
 import {
@@ -118,6 +119,7 @@ export function buildJobDeps(): BuildJobDeps {
 export function buildDrainDeps(): BuildDrainDeps {
   const db = getDb();
   return {
+    sourceBuilds: sourceDrainDeps(),
     builds: createDrizzleBuildStore(db),
     agentKeyOf: agentKeyOf(db),
     traces: spanTraceSource(db),

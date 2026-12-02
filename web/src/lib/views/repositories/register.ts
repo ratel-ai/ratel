@@ -3,6 +3,7 @@ import {
   REPOSITORY_BEFORE_AFTER_JOB,
   REPOSITORY_DETECT_JOB,
   REPOSITORY_SANDBOX_BUILD_JOB,
+  REPOSITORY_SOURCE_BUILD_JOB,
 } from "@/lib/jobs/kinds";
 import { drainProjectJobs } from "@/lib/jobs/store";
 import { getDb } from "@/lib/platform/db/client";
@@ -25,6 +26,10 @@ import { codeAgentLinkStore, traceCommitStore } from "./links/store";
 import { recordTraceCommits } from "./links/trace-commits";
 import { recordToolCalls } from "./simulators/record";
 import { recordDeps } from "./simulators/wiring";
+import { liveSourceBuildJobIds } from "./source-build/adapters/drizzle";
+import { runSourceBuild, type SourceBuildJobPayload } from "./source-build/build";
+import { SOURCE_BUILD_BACKSTOP_MS } from "./source-build/drain";
+import { sourceBuildDeps } from "./source-build/wiring";
 import { listRepositoryLinks } from "./store";
 
 /** The linking of code agents with no link runs at most once an hour per process. */
@@ -69,9 +74,15 @@ export const repositoriesRegistration: Registration = {
       runBeforeAfter(job.projectId, job.payload, beforeAfterDeps()),
     [REPOSITORY_SANDBOX_BUILD_JOB]: (job) =>
       runSandboxBuild(job.projectId, job.payload as BuildJobPayload, buildJobDeps()),
+    [REPOSITORY_SOURCE_BUILD_JOB]: (job) =>
+      runSourceBuild(job.projectId, job.payload as SourceBuildJobPayload, sourceBuildDeps()),
   },
-  // A build job runs for up to 25 minutes: the reaper spares it while its builder phase is in time.
-  liveJobs: () => liveBuildJobIds(getDb(), new Date(Date.now() - BUILDER_PHASE_BACKSTOP_MS)),
+  // A build job runs for up to 25 minutes, a source build for up to 20: the reaper spares each while
+  // it is in time.
+  liveJobs: async () => [
+    ...(await liveBuildJobIds(getDb(), new Date(Date.now() - BUILDER_PHASE_BACKSTOP_MS))),
+    ...(await liveSourceBuildJobIds(getDb(), new Date(Date.now() - SOURCE_BUILD_BACKSTOP_MS))),
+  ],
   // A build runs `ratel push`, which waits for the image build on the builds lane: a lane of its own,
   // so the two never wait for each other.
   workerLanes: () => [
@@ -80,6 +91,13 @@ export const repositoriesRegistration: Registration = {
       concurrency: 1,
       step: () =>
         drainProjectJobs(undefined, undefined, { kinds: { only: [REPOSITORY_SANDBOX_BUILD_JOB] } }),
+    },
+    // A source build runs the image build in its own job (`docker build`, snapshot, smoke check).
+    {
+      name: "repository_source_builds",
+      concurrency: 2,
+      step: () =>
+        drainProjectJobs(undefined, undefined, { kinds: { only: [REPOSITORY_SOURCE_BUILD_JOB] } }),
     },
   ],
   drainSteps: [
