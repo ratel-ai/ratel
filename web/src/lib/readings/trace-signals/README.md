@@ -32,7 +32,11 @@ do this" check need `OPENAI_API_KEY` through `readings/decisions` (OpenAI is the
 engine in this edition; `TRACE_WORKFLOW_MAX_JEV_TOKENS`, upstream's name, caps a job's spend,
 and `TRACE_WORKFLOW_MAX_JUDGE_TOKENS` is read as an alias). With no key the
 run completes, workflows keep their tool-order names, and the label job reports `no_model` and
-`no_judge`; nothing leaves the process (`readings/no-outbound-without-key.test.ts`).
+`no_judge`; nothing leaves the process (`readings/no-outbound-without-key.test.ts`). Each workflow the
+decision model chooses between leads with its model-written name (`decide.ts`,
+`decisionOptions`), so an ask in the user's own words ("close out release 4.2") meets it; without
+the name, decision vendors other than OpenAI answered "none" for most asks. Changing that text
+bumps `FRAMING_VERSION`, so cached verdicts are asked again once.
 
 **Seams.** `register.ts` fills the ledger's `ledgerSeams` (`enqueueReading`,
 `onBacklogDrained`) when the registry loads. `signals/compute-job.ts` exports `computeSeams`:
