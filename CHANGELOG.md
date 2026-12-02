@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.0](https://github.com/ratel-ai/ratel/compare/v0.10.0...v0.11.0) (2026-12-02)
+
+
+### Features
+
+* **platform:** record the Ratel client version of API requests; ADR 0014 on editions ([#573](https://github.com/ratel-ai/ratel/issues/573)) ([7b1d8ea](https://github.com/ratel-ai/ratel/commit/7b1d8ea03e86109c8441fa03cbd243e381a2f8c9))
+* **sandboxes:** run and build self-hosted sandboxes on Ratel Cloud ([#577](https://github.com/ratel-ai/ratel/issues/577)) ([a19d136](https://github.com/ratel-ai/ratel/commit/a19d13610db20c8dd59c0f8ba6953d9d82042270))
+* **web:** agents backbone (project agent, user agent, cards, routines, Slack, MCP) ([#557](https://github.com/ratel-ai/ratel/issues/557)) ([4eb3bd5](https://github.com/ratel-ai/ratel/commit/4eb3bd5f3b45b93003e44cd77af7f7f795184e2e))
+
 ## [0.10.0](https://github.com/ratel-ai/ratel/compare/v0.9.0...v0.10.0) (2026-12-02)
 
 
