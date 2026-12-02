@@ -9,18 +9,21 @@ import { Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { agentHref } from "@/lib/agents/paths";
-import { isToggleKey, ownsShortcut, pillPhase } from "@/lib/views/agent-widget/machine";
-import { useAgentAsks } from "./AgentAsks";
+import { askStatus, isToggleKey, ownsShortcut, pillPhase } from "@/lib/views/agent-widget/machine";
+import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { AgentComposer, useIsMac } from "./AgentComposer";
+import { AgentSmallChat } from "./AgentSmallChat";
 import { NeedsYouCards } from "./NeedsYouCards";
 
 /**
  * The floating agent (plan decision floating-agent): a small pill at the bottom of each project
  * page. Cmd+E (Ctrl+E outside macOS) opens the waiting cards as a compact stack, a second press
  * the compact composer. Enter asks in the background: the composer closes, the pill shows the
- * run's latest step, and the answer arrives as a private card on top of the stack. Cmd+Enter sends
- * and opens the thread on the Agent page. On the Overview the pill fades out while the page's own
- * composer is on screen, and Cmd+E goes to that composer. The state is `AgentAsks`'s.
+ * run's latest step, and the answer arrives as a private card on top of the stack. Cmd+Enter works
+ * with the member here (plan decision floating-agent-interactive): the composer closes, the route
+ * stays, the agent works on this page, and a click on the pill opens the small chat with its
+ * answer. On the Overview the pill fades out while the page's own composer is on screen, and
+ * Cmd+E goes to that composer. The state is `AgentAsks`'s.
  */
 export function FloatingAgent() {
   const mac = useIsMac();
@@ -29,7 +32,8 @@ export function FloatingAgent() {
   const pill = useRef<HTMLButtonElement>(null);
   const view = asks?.state.view ?? "closed";
   const count = asks?.waiting.length ?? 0;
-  const hidden = asks?.overviewComposer === true;
+  // An interactive session shows on the Overview too: its answer is in the small chat.
+  const hidden = asks?.overviewComposer === true && !asks.state.session;
   const dispatch = asks?.dispatch;
 
   // Cmd+E toggles; Escape closes. A text field of the page keeps its own keys.
@@ -118,11 +122,24 @@ export function FloatingAgent() {
             sending={sending}
             error={error}
             onSend={(text) => asks.ask(text, "background")}
-            onSendAndOpen={(text) => asks.ask(text, "open")}
-            hint={{ send: "in the background", open: "open the thread" }}
+            onSendHere={(text) => asks.ask(text, "interactive")}
+            hint={{ send: "in the background", here: "work with me here" }}
             className="surface-glass p-2"
           />
         </section>
+      ) : null}
+      {state.view === "chat" && state.session ? (
+        <AgentSmallChat
+          projectId={projectId}
+          session={asks.session}
+          question={state.session.question}
+          working={state.session.working}
+          sending={sending}
+          error={error}
+          onSend={(text) => asks.ask(text, "interactive")}
+          onDecide={asks.decide}
+          onClose={() => asks.dispatch({ type: "escape" })}
+        />
       ) : null}
       {state.view === "expanded" ? (
         <section
@@ -157,7 +174,9 @@ export function FloatingAgent() {
           <>
             <Spinner />
             <span className="truncate" aria-live="polite">
-              {latest?.status ?? "Starting…"}
+              {state.session?.working
+                ? sessionStatus(asks.session)
+                : (latest?.status ?? "Starting…")}
             </span>
             {state.asks.length > 1 ? <Badge>{state.asks.length}</Badge> : null}
           </>
@@ -167,7 +186,7 @@ export function FloatingAgent() {
               aria-hidden
               className={cn("size-4", phase === "cards" ? "text-accent-mark" : "text-fg-subtle")}
             />
-            <span>Ask the agent</span>
+            <span>{state.session ? "Ask the agent · open the chat" : "Ask the agent"}</span>
             {phase === "cards" ? <Badge tone="accent">{waiting.length}</Badge> : null}
             <Kbd>{modKey}E</Kbd>
           </>
@@ -175,6 +194,15 @@ export function FloatingAgent() {
       </button>
     </div>
   );
+}
+
+/** The interactive run's latest step, or that it waits for the member's approval. */
+function sessionStatus(session: SessionThread | null): string {
+  if (!session) return "Starting…";
+  if (session.approvals.some((approval) => approval.status === "pending")) {
+    return "Waits for your approval";
+  }
+  return askStatus(session.messages);
 }
 
 function pillLabel(phase: string, cards: number, asks: number): string {

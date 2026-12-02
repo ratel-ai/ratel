@@ -1,4 +1,6 @@
+import { parsePageContext } from "@/lib/agents/page/context";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
+import type { AgentApproval, ApprovalStore } from "./approvals";
 import type { ThreadStore } from "./store";
 import { ThreadNotFoundError } from "./store";
 import { type AgentMessage, type AgentThread, type ThreadSummary, threadSummary } from "./types";
@@ -37,6 +39,8 @@ export interface AgentSubject {
 
 export interface AgentActionDeps extends AgentAccessDeps {
   store: Pick<ThreadStore, "postMessage" | "getThread" | "listThreads" | "listMessages">;
+  /** The inline approvals of interactive threads, read with their thread. */
+  approvals: Pick<ApprovalStore, "listForThread">;
   /** Start the run now where this process runs jobs; the worker takes it otherwise. */
   scheduleRun(projectId: string): void;
 }
@@ -50,7 +54,12 @@ export type SendResult =
 export type ListResult = { ok: true; threads: ThreadSummary[] } | { ok: false; error: string };
 
 export type ReadResult =
-  | { ok: true; thread: ThreadSummary & { traceId: string | null }; messages: AgentMessage[] }
+  | {
+      ok: true;
+      thread: ThreadSummary & { traceId: string | null };
+      messages: AgentMessage[];
+      approvals: AgentApproval[];
+    }
   | { ok: false; error: string };
 
 const INVALID = { ok: false, error: "The agent request is invalid." } as const;
@@ -128,6 +137,55 @@ export async function askAgentInBackground(
   };
 }
 
+/**
+ * Work with the project's agent on a page (plan decision floating-agent-interactive): a message in
+ * an interactive thread that only the member sees, a new one without `threadId`. The run answers
+ * in the thread and makes no card; a change it wants waits for the member's approval there. The
+ * message carries the page in view (`page`, `page/context.ts`), kept with it for the run and the
+ * thread's readers.
+ */
+export async function askAgentInteractively(
+  raw: unknown,
+  deps: AgentActionDeps,
+): Promise<SendResult> {
+  const input = record(raw);
+  const access = await authorizeAgent(input.projectId, deps, { write: true });
+  if (!access.ok) return access;
+  const text = typeof input.text === "string" ? input.text.trim() : "";
+  if (!text) return { ok: false, error: "Write a message first." };
+  if (text.length > MAX_MESSAGE_LENGTH) {
+    return { ok: false, error: `A message can have ${MAX_MESSAGE_LENGTH} characters.` };
+  }
+  const threadId = input.threadId === undefined ? undefined : uuidOf(input.threadId);
+  if (threadId === null) return INVALID;
+  const { subject } = access;
+  if (threadId) {
+    const thread = await visibleThread(deps, threadId, subject);
+    if (!thread) return MISSING;
+    if (thread.mode !== "interactive") {
+      return { ok: false, error: "This thread is not an interactive one." };
+    }
+  }
+  // The page in view as the member sent it; a context that is not of this project is dropped.
+  const page = input.page === undefined ? null : parsePageContext(input.page, subject.projectId);
+  const posted = await deps.store.postMessage({
+    projectId: subject.projectId,
+    organizationId: subject.organizationId,
+    authorId: subject.actor,
+    authorName: subject.name,
+    text,
+    ...(page ? { parts: [{ type: "page" as const, context: page }] } : {}),
+    ...(threadId ? { threadId } : { privateTo: subject.actor, mode: "interactive" as const }),
+  });
+  if (posted.runJobId) deps.scheduleRun(subject.projectId);
+  return {
+    ok: true,
+    threadId: posted.threadId,
+    messageId: posted.messageId,
+    started: posted.runJobId !== null,
+  };
+}
+
 /** The project's threads that the member sees, open and closed; the newest message first. */
 export async function listAgentThreads(raw: unknown, deps: AgentActionDeps): Promise<ListResult> {
   const input = record(raw);
@@ -151,8 +209,16 @@ export async function readAgentThread(raw: unknown, deps: AgentActionDeps): Prom
   if (!threadId) return INVALID;
   const thread = await visibleThread(deps, threadId, access.subject);
   if (!thread) return MISSING;
-  const messages = await deps.store.listMessages(threadId);
-  return { ok: true, thread: { ...threadSummary(thread), traceId: thread.traceId }, messages };
+  const [messages, approvals] = await Promise.all([
+    deps.store.listMessages(threadId),
+    deps.approvals.listForThread(threadId),
+  ]);
+  return {
+    ok: true,
+    thread: { ...threadSummary(thread), traceId: thread.traceId },
+    messages,
+    approvals,
+  };
 }
 
 /** Require a session, project membership, the `agents` flag, and no support session to write. */
@@ -185,8 +251,8 @@ export async function authorizeAgent(
  * member's. A User Agent's thread is never reached here: its user reaches it through their own
  * agent's actions (`user-agent/actions.ts`), with their own identity.
  */
-async function visibleThread(
-  deps: Pick<AgentActionDeps, "store">,
+export async function visibleThread(
+  deps: { store: Pick<ThreadStore, "getThread"> },
   threadId: string,
   subject: AgentSubject,
 ): Promise<AgentThread | null> {

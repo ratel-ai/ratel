@@ -65,6 +65,13 @@ export const agentThreads = pgTable(
      * its user (MCP).
      */
     reachOrganizationId: uuid("reach_organization_id"),
+    /**
+     * `chat`: the agent answers in the thread, and a change goes through a proposal card.
+     * `interactive`: a member works with the agent on a console page; it answers in the thread,
+     * makes no card, and an `act` call waits for the member's approval in the thread
+     * (`agent_approvals`).
+     */
+    mode: text("mode").notNull().default("chat"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -280,9 +287,9 @@ export const agentAuditEntries = pgTable(
     agent: text("agent").notNull(),
     approverId: text("approver_id").notNull(),
     approverName: text("approver_name"),
-    // "ui" | "slack" | "mcp" | "agent" (a command a member wrote in a thread)
+    // "ui" | "slack" | "mcp" | "agent" (a command a member wrote in a thread) | "interactive"
     surface: text("surface").notNull(),
-    // "proposal" | "command" | "member" (a member's own change of a routine)
+    // "proposal" | "command" | "member" (a member's own change of a routine) | "approval" (inline)
     consent: text("consent").notNull(),
     cardId: uuid("card_id").references(() => agentCards.id, { onDelete: "set null" }),
     threadId: uuid("thread_id").references(() => agentThreads.id, { onDelete: "set null" }),
@@ -302,6 +309,68 @@ export const agentAuditEntries = pgTable(
     index("agent_audit_entries_project_created_idx").on(t.projectId, t.createdAt),
     index("agent_audit_entries_card_idx").on(t.cardId),
   ],
+);
+
+/**
+ * An `act` call of an interactive run, waiting for the member's approval in its thread. The call
+ * (`operationId`, `params`) is fixed once created; secrets are never in it. `status`: `pending`
+ * until the member decides; `applying` while an approval runs it as the Project Agent, then
+ * `approved` or `failed`; `denied`; `expired` when the run ended or stopped waiting first.
+ */
+export const agentApprovals = pgTable(
+  "agent_approvals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => agentThreads.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    runJobId: uuid("run_job_id"),
+    operationId: text("operation_id").notNull(),
+    params: jsonb("params").notNull(),
+    status: text("status").notNull().default("pending"),
+    decidedBy: text("decided_by"),
+    decidedName: text("decided_name"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /** The operation's result after an approval, as dispatch returned it. */
+    result: jsonb("result"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("agent_approvals_thread_idx").on(t.threadId, t.createdAt)],
+);
+
+/**
+ * A UI command of an interactive run (plan decision page-context-and-ui-tools): the agent's page
+ * tools write one, the member's browser takes it through its polling, runs it on the page and
+ * writes the result. `kind`: `read_page`, `go_to_page`, `focus_element`, `pin_comment` or
+ * `run_page_action`. `status`: `pending`, then `done` or `failed` (by the browser) or `expired`
+ * (no browser answered in time). `result` holds the page context after the command.
+ */
+export const agentUiCommands = pgTable(
+  "agent_ui_commands",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => agentThreads.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    runJobId: uuid("run_job_id"),
+    kind: text("kind").notNull(),
+    target: text("target"),
+    params: jsonb("params").notNull(),
+    status: text("status").notNull().default("pending"),
+    result: jsonb("result"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+  },
+  (t) => [index("agent_ui_commands_thread_status_idx").on(t.threadId, t.status)],
 );
 
 /**

@@ -29,16 +29,22 @@ export interface ApproverCheckDeps {
 
 const NOT_A_MEMBER = "you are not a member of this organization.";
 
+/** A call that an approver lets the Project Agent make: a card's, or an inline approval's. */
+export type ApprovedCall = Pick<Card, "projectId" | "organizationId" | "action">;
+
 /**
  * Why the approver may not accept this card, or null when they may. The words start with
  * "You cannot accept this card:" and name the missing right.
  */
 export async function approverRefusal(
-  card: Card,
+  card: ApprovedCall,
   approver: ApproverRights | null,
   deps: ApproverCheckDeps,
+  /** The words' start: a card's by default. */
+  prefix = "You cannot accept this card:",
 ): Promise<string | null> {
   if (!card.action) return null;
+  const refused = (why: string) => `${prefix} ${why}`;
   if (!approver) return refused(NOT_A_MEMBER);
   const operation = deps.registry.get(card.action.operationId);
   if (!operation) {
@@ -67,13 +73,9 @@ export async function approverRefusal(
   }
 }
 
-function refused(why: string): string {
-  return `You cannot accept this card: ${why}`;
-}
-
 /** The approver as a direct caller of the card's operation would be. */
 function approverAuth(
-  card: Card,
+  card: ApprovedCall,
   approver: ApproverRights,
   organization: McpOrganization | null,
 ): McpAuthContext {

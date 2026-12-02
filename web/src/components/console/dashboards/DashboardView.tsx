@@ -32,6 +32,8 @@ import {
 } from "react";
 import { exportDashboardAction } from "@/app/(console)/project/[projectId]/dashboards/actions";
 import { addDashboardWidgetToOverview } from "@/app/(console)/project/[projectId]/overview-actions";
+import { useAgentPageView } from "@/components/console/agent/PageContext";
+import { filterAction, timeRangeAction } from "@/components/console/agent/page-actions";
 import { type CardEdit, CardFrame, focusToolbar } from "@/components/console/grid/CardFrame";
 import { CardGrid } from "@/components/console/grid/CardGrid";
 import { EditModeBar, focusSoon, InertHeader } from "@/components/console/grid/EditBar";
@@ -40,6 +42,7 @@ import { useScorers } from "@/components/console/scorers/ScorerPickerProvider";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
+import { dashboardPageView } from "@/lib/agents/page/context";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { type GridItem, type GridStep, stepped } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
@@ -201,6 +204,51 @@ export function DashboardView({
 
   // The numbers the page came with, for the open widget: one Map while they stay the same, so its
   // preview does not start again at each render.
+  // What the agent reads of this page and may do on it, as the member does. A change of the
+  // widgets saves through change_dashboard, behind the member's approval.
+  useAgentPageView(
+    dashboardPageView({
+      dashboard: { id: dashboardId, name: dashboard.name },
+      range: timeWindow,
+      filters,
+      widgets: placed.map((widget) =>
+        isBroken(widget)
+          ? { id: widget.id, title: widget.title, query: { kind: "broken" } }
+          : { ...widget, title: widgetName(widget) },
+      ),
+      selectedWidgetId: expanded?.id ?? null,
+    }),
+    {
+      set_time_range: timeRangeAction(go),
+      set_filter: filterAction((next) => changeBar(next)),
+      open_widget: {
+        title: "Open a widget",
+        description: "Expand one widget of this dashboard, as a click on it does.",
+        params: { widgetId: "The widget's id." },
+        run: (params) => {
+          const widget = placed.find(({ id }) => id === params.widgetId);
+          if (!widget) throw new Error("This dashboard has no such widget.");
+          expand(widget.id);
+          return `Opened the widget ${widget.title}.`;
+        },
+      },
+      change_widgets: {
+        title: "Change the widgets",
+        description:
+          "Add, change or remove a widget of this dashboard. It saves, so it waits for the member's approval.",
+        params: {
+          action: "add_widget, change_widget or remove_widget.",
+          dashboardId: `This dashboard: ${dashboardId}.`,
+          widgetId: "For change_widget and remove_widget.",
+          widget:
+            "For add_widget and change_widget: title, query and chart (describe_monitoring_schema).",
+          layout: "For add_widget: a place on 12 columns; absent, the first free place.",
+        },
+        operationId: "change_dashboard",
+      },
+    },
+  );
+
   const servedKey =
     expandedStored && expanded ? previewKey(expanded.widget, timeWindow, filters) : null;
   const servedResult = expandedStored ? (resultOf.get(expandedStored.id) ?? null) : null;
@@ -397,15 +445,17 @@ export function DashboardView({
           crumbs={[{ label: "Dashboards", href: dashboardsHref(projectId) }]}
           actions={
             <>
-              <TimeWindowMenu
-                timeWindow={timeWindow}
-                onToday={() =>
-                  go((current) =>
-                    withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
-                  )
-                }
-                onSelect={(preset) => go((current) => withRangePreset(current, preset))}
-              />
+              <span data-agent-anchor="time-range" className="contents">
+                <TimeWindowMenu
+                  timeWindow={timeWindow}
+                  onToday={() =>
+                    go((current) =>
+                      withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
+                    )
+                  }
+                  onSelect={(preset) => go((current) => withRangePreset(current, preset))}
+                />
+              </span>
               <Menu>
                 <MenuTrigger
                   render={
@@ -453,43 +503,45 @@ export function DashboardView({
         />
       </InertHeader>
       <PageBody wide>
-        <TraceFilterBar
-          tab="rollup"
-          entities
-          searchable={false}
-          only={DASHBOARD_FILTER_FIELDS}
-          pending={pending}
-          facets={facets}
-          search={barSearch(search, defaults.filters)}
-          onSearchChange={changeBar}
-          more={
-            <PropertyFilterFields
-              filter={filters}
-              chips={false}
-              onChange={(edit) => changeBar((bar) => withBarFilter(bar, edit))}
-            />
-          }
-          end={
-            sameDefaults(shown, defaults) ? null : (
-              <>
-                <Button variant="ghost" size="sm" onClick={() => go(withoutOwnView)}>
-                  Reset
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={saving}
-                  onClick={async () => {
-                    if (await change({ action: "save-defaults", dashboardId, defaults: shown }))
-                      toast({ title: "Saved as the dashboard's default", tone: "success" });
-                  }}
-                >
-                  Save as default
-                </Button>
-              </>
-            )
-          }
-        />
+        <div data-agent-anchor="filters">
+          <TraceFilterBar
+            tab="rollup"
+            entities
+            searchable={false}
+            only={DASHBOARD_FILTER_FIELDS}
+            pending={pending}
+            facets={facets}
+            search={barSearch(search, defaults.filters)}
+            onSearchChange={changeBar}
+            more={
+              <PropertyFilterFields
+                filter={filters}
+                chips={false}
+                onChange={(edit) => changeBar((bar) => withBarFilter(bar, edit))}
+              />
+            }
+            end={
+              sameDefaults(shown, defaults) ? null : (
+                <>
+                  <Button variant="ghost" size="sm" onClick={() => go(withoutOwnView)}>
+                    Reset
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={saving}
+                    onClick={async () => {
+                      if (await change({ action: "save-defaults", dashboardId, defaults: shown }))
+                        toast({ title: "Saved as the dashboard's default", tone: "success" });
+                    }}
+                  >
+                    Save as default
+                  </Button>
+                </>
+              )
+            }
+          />
+        </div>
         {showLeftOut ? (
           <LeftOutNote
             leftOut={leftOut}

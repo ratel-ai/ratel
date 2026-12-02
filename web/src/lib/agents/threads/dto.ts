@@ -1,3 +1,4 @@
+import type { AgentApproval, ApprovalStatus } from "./approvals";
 import type { AgentMessage, MessagePart, ThreadSummary } from "./types";
 
 /** A thread as the browser gets it: dates as ISO strings. */
@@ -34,5 +35,30 @@ export function messageDto(message: AgentMessage): MessageDto {
     parts: message.parts,
     createdAt: message.createdAt.toISOString(),
     seen: message.handledAt !== null,
+  };
+}
+
+/** An inline approval as the browser and MCP get it: the call, its state, who decided. */
+export type ApprovalDto = {
+  id: string;
+  operationId: string;
+  params: Record<string, unknown>;
+  status: ApprovalStatus;
+  decidedName: string | null;
+  decidedAt: string | null;
+  error: string | null;
+  createdAt: string;
+};
+
+export function approvalDto(approval: AgentApproval): ApprovalDto {
+  return {
+    id: approval.id,
+    operationId: approval.operationId,
+    params: approval.params,
+    status: approval.status,
+    decidedName: approval.decidedName,
+    decidedAt: approval.decidedAt?.toISOString() ?? null,
+    error: approval.error,
+    createdAt: approval.createdAt.toISOString(),
   };
 }

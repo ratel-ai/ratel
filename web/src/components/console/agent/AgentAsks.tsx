@@ -14,16 +14,18 @@ import {
   useState,
 } from "react";
 import {
+  approveAgentActionAction,
   askAgentInBackgroundAction,
+  askAgentInteractivelyAction,
+  denyAgentActionAction,
   listAgentThreadsAction,
   readAgentThreadAction,
-  sendAgentMessageAction,
 } from "@/app/(console)/project/[projectId]/agent/actions";
 import {
   actOnAgentCardAction,
   listAgentCardsAction,
 } from "@/app/(console)/project/[projectId]/agent/card-actions";
-import { agentHref } from "@/lib/agents/paths";
+import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
 import {
   askStatus,
   CLOSED,
@@ -33,11 +35,23 @@ import {
 } from "@/lib/views/agent-widget/machine";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { CardActInput, CardActResult } from "./NeedsYouCards";
+import { useAgentPageContext, usePageCommandRunner } from "./PageContext";
 
 /** The rhythm of the shell's other reads (the analysis freshness): the waiting cards. */
 const CARDS_POLL_MS = 30_000;
 /** While a question works: its status line and its end. */
 const ASK_POLL_MS = 3_000;
+/** The interactive thread, while it works or its small chat shows: the member watches it. */
+const SESSION_POLL_MS = 1_500;
+
+/** The interactive thread as the small chat shows it. */
+export type SessionThread = {
+  threadId: string;
+  messages: MessageDto[];
+  approvals: ApprovalDto[];
+  open: boolean;
+  failure: string | null;
+};
 
 export type AgentAsks = {
   projectId: string;
@@ -49,8 +63,15 @@ export type AgentAsks = {
   loaded: boolean;
   sending: boolean;
   error: string | null;
-  /** Enter: a private background ask. Cmd+Enter: a chat in a thread, opened on the Agent page. */
-  ask(text: string, how: "background" | "open"): Promise<boolean>;
+  /**
+   * Enter: a private background ask, answered with a card. Cmd+Enter: work with the member on
+   * this page, in the interactive session (a follow-up from the small chat goes to the same one).
+   */
+  ask(text: string, how: "background" | "interactive"): Promise<boolean>;
+  /** The interactive session's thread, as last read. */
+  session: SessionThread | null;
+  /** Approve or deny a change that the session's run waits on. */
+  decide(approvalId: string, decision: "approve" | "deny"): Promise<string | null>;
   act(cardId: string, input: CardActInput): Promise<CardActResult>;
   /** The Overview's composer is on screen (the pill hides); null on any other page. */
   overviewComposer: boolean | null;
@@ -79,7 +100,9 @@ export function AgentAsksProvider({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const pageContext = useAgentPageContext();
   const [state, dispatch] = useReducer(widgetReducer, CLOSED);
+  const [session, setSession] = useState<SessionThread | null>(null);
   const [cards, setCards] = useState<NeedsYouCard[] | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +122,8 @@ export function AgentAsksProvider({
     void listAgentThreadsAction({ projectId, status: "open" }).then((listed) => {
       if (!listed.ok) return;
       const asks = listed.threads
-        .filter((thread) => thread.private)
+        // An interactive thread is not a background ask: it gives no card.
+        .filter((thread) => thread.private && thread.mode !== "interactive")
         .map((thread) => ({ threadId: thread.id, question: thread.title, status: null }));
       if (asks.length) dispatch({ type: "resume", asks });
     });
@@ -131,24 +155,71 @@ export function AgentAsksProvider({
     return whileVisible(() => void check(), ASK_POLL_MS);
   }, [running, projectId, loadCards]);
 
+  // The interactive session: its thread while it works or its chat shows, and the agent's page
+  // commands run on this page while it works.
+  const sessionId = state.session?.threadId ?? null;
+  const sessionWorking = state.session?.working === true;
+  const watching = sessionWorking || state.view === "chat";
+  const readSession = useCallback(async () => {
+    if (!sessionId) return;
+    const read = await readAgentThreadAction({ projectId, threadId: sessionId });
+    if (!read.ok) return;
+    setSession({
+      threadId: sessionId,
+      messages: read.messages,
+      approvals: read.approvals,
+      open: read.thread.open,
+      failure: read.thread.lastError,
+    });
+    dispatch({ type: "session", threadId: sessionId, working: read.thread.open });
+  }, [projectId, sessionId]);
+  useEffect(() => {
+    if (!sessionId || !watching) return;
+    void readSession();
+    return whileVisible(() => void readSession(), SESSION_POLL_MS);
+  }, [sessionId, watching, readSession]);
+  usePageCommandRunner(projectId, sessionId, sessionWorking);
+
   const ask = useCallback(
-    async (text: string, how: "background" | "open") => {
+    async (text: string, how: "background" | "interactive") => {
       setSending(true);
       setError(null);
+      // A follow-up from the small chat goes on in the session's thread.
+      const followUp = how === "interactive" && state.view === "chat" ? sessionId : null;
       const sent =
         how === "background"
           ? await askAgentInBackgroundAction({ projectId, text })
-          : await sendAgentMessageAction({ projectId, text });
+          : await askAgentInteractivelyAction({
+              projectId,
+              text,
+              ...(followUp ? { threadId: followUp } : {}),
+              page: pageContext(),
+            });
       setSending(false);
       if (!sent.ok) {
         setError(sent.error);
         return false;
       }
       dispatch({ type: "sent", how, threadId: sent.threadId, question: text });
-      if (how === "open") router.push(agentHref(projectId, sent.threadId));
       return true;
     },
-    [projectId, router],
+    [projectId, pageContext, state.view, sessionId],
+  );
+
+  const decide = useCallback(
+    async (approvalId: string, decision: "approve" | "deny") => {
+      if (!sessionId) return "No session.";
+      const input = { projectId, threadId: sessionId, approvalId };
+      const decided =
+        decision === "approve"
+          ? await approveAgentActionAction(input)
+          : await denyAgentActionAction(input);
+      await readSession();
+      // An approved change may be on this page: show it.
+      if (decided.ok && decision === "approve") router.refresh();
+      return decided.ok ? null : decided.error;
+    },
+    [projectId, sessionId, readSession, router],
   );
 
   const act = useCallback(
@@ -176,11 +247,26 @@ export function AgentAsksProvider({
       sending,
       error,
       ask,
+      session: session && session.threadId === sessionId ? session : null,
+      decide,
       act,
       overviewComposer,
       setOverviewComposer,
     }),
-    [projectId, state, waiting, cards, sending, error, ask, act, overviewComposer],
+    [
+      projectId,
+      state,
+      waiting,
+      cards,
+      sending,
+      error,
+      ask,
+      session,
+      sessionId,
+      decide,
+      act,
+      overviewComposer,
+    ],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -2,14 +2,17 @@ import { INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk";
 import type { ModelMessage, ToolSet } from "ai";
 import { memoryPromptBlock } from "@/lib/agents/memory/domain";
 import type { MemoryItem } from "@/lib/agents/memory/types";
+import { pageContextText } from "@/lib/agents/page/context";
 import type { AgentRunPayload, ThreadStore } from "@/lib/agents/threads/store";
 import {
   type AgentMessage,
   type AgentThread,
   type MessagePart,
+  messagePage,
   messageText,
   type ToolCallPart,
 } from "@/lib/agents/threads/types";
+import { PAGE_TOOL_IDS } from "@/lib/agents/tools/page";
 import type { AgentToolset } from "@/lib/agents/tools/toolset";
 import { getLogger } from "@/lib/platform/logger";
 import {
@@ -440,10 +443,15 @@ class Run {
       type: "tool",
       toolCallId: call.toolCallId,
       name: call.toolName,
-      args: {},
+      // A page tool's args are a path, an anchor or a page action: no secret, and worth showing.
+      args: (PAGE_TOOL_IDS as readonly string[]).includes(call.toolName) ? input : {},
       ...(risk ? { risk } : {}),
       status: call.error ? "error" : output.isError === true ? "refused" : "ok",
-      ...(typeof output.summary === "string" ? { summary: output.summary } : {}),
+      ...(typeof output.summary === "string"
+        ? { summary: output.summary }
+        : typeof output.message === "string"
+          ? { summary: output.message.slice(0, 200) }
+          : {}),
     };
   }
 
@@ -513,11 +521,16 @@ function userMessage(message: AgentMessage): ModelMessage {
   return { role: "user", content: framed(message, messageText(message)) };
 }
 
-/** Another agent's message names its sender: it is a request or an answer, not a member's words. */
+/**
+ * Another agent's message names its sender: it is a request or an answer, not a member's words.
+ * A member's interactive message brings the page they looked at when they sent it.
+ */
 function framed(message: AgentMessage, text: string): string {
-  return message.author === "request"
-    ? `(From ${message.authorName ?? "another agent"}, an agent:) ${text}`
-    : text;
+  if (message.author === "request") {
+    return `(From ${message.authorName ?? "another agent"}, an agent:) ${text}`;
+  }
+  const page = messagePage(message);
+  return page ? `${text}\n\n(The page in view as I sent this:\n${pageContextText(page)})` : text;
 }
 
 /** A high estimate of the tokens a model reads in these parts (text, or values as JSON). */
@@ -555,6 +568,13 @@ function invokeOutcome(
   if (call.error || !isRecord(output)) return { status: "error", summary: "The tool failed." };
   if (output.error === "needs_proposal") {
     return { status: "refused", summary: "Needs a proposal: it changes state." };
+  }
+  // An interactive run's call that the member denied, or that nobody approved in time.
+  if (output.error === "denied" || output.error === "expired") {
+    return {
+      status: "refused",
+      summary: output.error === "denied" ? "Denied by the member." : "Not approved in time.",
+    };
   }
   if (output.isError === true) {
     return { status: "error", summary: typeof output.error === "string" ? output.error : "error" };

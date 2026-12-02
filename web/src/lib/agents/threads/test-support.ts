@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AgentApproval, ApprovalStore } from "./approvals";
 import {
   type AppendMessageInput,
   type PostMessageInput,
@@ -62,6 +63,7 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
           createdBy: input.authorId,
           privateTo: input.privateTo ?? null,
           reachOrganizationId: input.owner?.reachOrganizationId ?? null,
+          mode: input.mode ?? "chat",
           createdAt: at,
           lastMessageAt: at,
           heartbeatAt: null,
@@ -199,6 +201,66 @@ export function createMemoryThreadStore(now: () => Date = () => new Date()) {
     startJob(runJobId: string) {
       const job = jobs.get(runJobId);
       if (job) job.status = "running";
+    },
+  };
+}
+
+/** An `ApprovalStore` in memory, with the Postgres store's rule: the first claim wins. */
+export function createMemoryApprovalStore(now: () => Date = () => new Date()): ApprovalStore & {
+  rows: AgentApproval[];
+} {
+  const rows: AgentApproval[] = [];
+  const find = (id: string) => rows.find((row) => row.id === id) ?? null;
+  return {
+    rows,
+    async create(input) {
+      const row: AgentApproval = {
+        ...input,
+        id: randomUUID(),
+        status: "pending",
+        decidedBy: null,
+        decidedName: null,
+        decidedAt: null,
+        result: null,
+        error: null,
+        createdAt: now(),
+      };
+      rows.push(row);
+      return { ...row };
+    },
+    async get(id) {
+      const row = find(id);
+      return row ? { ...row } : null;
+    },
+    async listForThread(threadId) {
+      return rows.filter((row) => row.threadId === threadId).map((row) => ({ ...row }));
+    },
+    async claim(id, to, by) {
+      const row = find(id);
+      if (!row || row.status !== "pending") return null;
+      Object.assign(row, {
+        status: to,
+        ...(by ? { decidedBy: by.id, decidedName: by.name, decidedAt: by.at } : {}),
+      });
+      return { ...row };
+    },
+    async finish(id, outcome) {
+      const row = find(id);
+      if (!row || row.status !== "applying") throw new Error("The approval is not being applied.");
+      Object.assign(
+        row,
+        outcome.ok
+          ? { status: "approved", result: outcome.result }
+          : { status: "failed", error: outcome.error },
+      );
+      return { ...row };
+    },
+    async expireRun(threadId, runJobId) {
+      const pending = rows.filter(
+        (row) => row.threadId === threadId && row.runJobId === runJobId && row.status === "pending",
+      );
+      for (const row of pending) row.status = "expired";
+      return pending.length;
     },
   };
 }
