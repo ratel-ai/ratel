@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { composition } from "@/lib/composition/ports";
 import {
   authOrganizationId,
   isProjectBound,
@@ -57,12 +58,17 @@ import {
   updateCodeAgent,
 } from "@/lib/views/repositories";
 
+/** Whether a full-access key of the organization acts as its admin. */
+export type KeysActAsAdmin = (organizationId: string) => Promise<boolean>;
+
 /**
  * The linked GitHub repositories of a project, as Settings > Repositories shows and changes them.
  * Installing the Ratel GitHub App needs a browser: the console's Install button. A repository can
  * be linked only from an installation the project was granted there.
  */
 export interface RepositoryOperationDeps {
+  /** Whether a full-access key acts as an admin of the organization (`SessionPort.keysActAsAdmin`). */
+  keysActAsAdmin: KeysActAsAdmin;
   links(): LinkDeps;
   codeAgents: {
     list(projectId: string, repositoryId?: number): Promise<CodeAgentList>;
@@ -116,6 +122,7 @@ export interface RepositoryOperationDeps {
 }
 
 const defaultDeps: RepositoryOperationDeps = {
+  keysActAsAdmin: editionKeysActAsAdmin,
   links: repositoryLinkDeps,
   codeAgents: {
     list: (projectId, repositoryId) => listCodeAgents(projectId, { repositoryId }),
@@ -726,7 +733,7 @@ async function setupWrite<T extends { ok: true }>(
   }
   const setup = deps.setup.deps({
     organizationId,
-    role: async () => callerRole(ctx),
+    role: () => callerRole(ctx, deps.keysActAsAdmin),
     restricted: async () => false,
   });
   const before = await deps.setup.status(ctx.projectId);
@@ -745,13 +752,26 @@ async function setupWrite<T extends { ok: true }>(
 
 /**
  * The caller's role in the project: a person's role in its organization, or, for a project key,
- * `admin` when the key has full access (a person who could make that key made it).
+ * `admin` only when the key has full access and the edition says that only an admin can make
+ * such a key (`keysActAsAdmin`). Where a member can make a full key, a key is a `member`.
  */
-function callerRole(ctx: OperationContext): "admin" | "member" | null {
-  if (ctx.auth.kind === "api-key") return ctx.auth.scopes.includes("*") ? "admin" : "member";
+export async function callerRole(
+  ctx: OperationContext,
+  keysActAsAdmin: KeysActAsAdmin,
+): Promise<"admin" | "member" | null> {
+  if (ctx.auth.kind === "api-key") {
+    const organizationId = ctx.organizationId ?? authOrganizationId(ctx.auth);
+    if (!ctx.auth.scopes.includes("*") || !organizationId) return "member";
+    return (await keysActAsAdmin(organizationId)) ? "admin" : "member";
+  }
   const membership = ctx.organizationId ? membershipFor(ctx.auth, ctx.organizationId) : null;
   if (!membership) return null;
   return membership.role === "admin" ? "admin" : "member";
+}
+
+/** The edition's answer (`SessionPort.keysActAsAdmin`); absent, no key acts as an admin. */
+export async function editionKeysActAsAdmin(organizationId: string): Promise<boolean> {
+  return (await composition.session.keysActAsAdmin?.(organizationId)) ?? false;
 }
 
 /** Only flags and ids go to the event: never a key, a prompt or a path. */
@@ -807,7 +827,7 @@ function personOf(ctx: OperationContext): string | null {
   return ctx.auth.kind === "oauth" ? ctx.auth.externalUserId : null;
 }
 
-function actor(auth: McpAuthContext): string {
+export function actor(auth: McpAuthContext): string {
   if (auth.kind === "project-agent") return `mcp:agent:${auth.projectId}`;
   return auth.kind === "api-key" ? `mcp:key:${auth.apiKeyId}` : auth.userId;
 }

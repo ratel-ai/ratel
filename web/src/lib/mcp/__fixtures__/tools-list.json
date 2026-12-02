@@ -3153,6 +3153,87 @@
     }
   },
   {
+    "name": "get_ratel_cloud_status",
+    "title": "Ratel Cloud connection",
+    "description": "Whether this self-hosted install is connected to Ratel Cloud (RATEL_CLOUD_API_KEY), which Ratel Cloud services are on, their quotas, what leaves the install for each service, and which provider runs the sandboxes now.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Ratel Cloud connection",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_ratel_cloud_simulated",
+    "title": "Ratel Cloud for simulated sandboxes",
+    "description": "Use this tool to read the project's setting Use Ratel Cloud for simulated sandboxes: whether it is on, who turned it on and when, what goes to Ratel Cloud while it is on, and whether Ratel Cloud builds and simulates for the project now. state is none (no RATEL_CLOUD_API_KEY: only Your image), consent (the setting is off) or on.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Ratel Cloud for simulated sandboxes",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_ratel_cloud_simulated",
+    "title": "Turn Ratel Cloud on or off for simulated sandboxes",
+    "description": "Use this tool to turn the project's setting Use Ratel Cloud for simulated sandboxes on or off. While it is on, the repository at the commit (no secret files, up to 200 MiB, else the agent's folder only), redacted trace examples and the tool calls go to Ratel Cloud. Off by default. Turning it on needs RATEL_CLOUD_API_KEY. Ratel records who turned it on and when. Needs a project admin. Changes data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "on": {
+          "type": "boolean",
+          "description": "true turns it on, false turns it off."
+        }
+      },
+      "required": [
+        "on"
+      ]
+    },
+    "annotations": {
+      "title": "Turn Ratel Cloud on or off for simulated sandboxes",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "list_sdk_events",
     "title": "SDK events",
     "description": "What Settings › Developer shows: SDK events received over 24h, 7d or 30d with received, dropped and rejected counts, type and source facets, and the newest rows. view rejects lists events Ratel refused (reason, size); view drops lists what the SDK dropped before sending. get_sdk_event returns one event's payload.",

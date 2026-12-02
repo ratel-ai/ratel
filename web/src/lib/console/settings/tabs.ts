@@ -23,7 +23,8 @@ export type SettingsIcon =
   | "repositories"
   | "danger"
   | "organization"
-  | "slack";
+  | "slack"
+  | "cloud";
 
 /**
  * A settings section: its URL tab, plus the icon and the one line that the shell shows.

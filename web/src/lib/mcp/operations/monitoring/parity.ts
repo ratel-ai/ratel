@@ -21,6 +21,8 @@ export const ACTION_FILES = {
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
+  // The Ratel Cloud section of the organization settings reads this; it changes nothing.
+  ratelCloud: ["lib/views/sandboxes/ratel-cloud-status.ts"],
   agents: [
     "lib/agents/threads/actions.ts",
     "lib/agents/usage/actions.ts",
@@ -56,6 +58,7 @@ const CONSENT: Covered = {
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
   "app/(console)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",
   "app/(console)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
@@ -68,6 +71,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "sandbox_build_start",
   "app/(console)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
     "sandbox_build_set_notify",
+  "app/(console)/project/[projectId]/settings/repositories/actions.ts#setRatelCloudSimulatedAction":
+    "set_ratel_cloud_simulated",
   "app/(console)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
     "repository_set_sandbox_path",
   "app/(console)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":

@@ -23,16 +23,19 @@ import {
   installLink,
   listProjectRepositories,
   loadSetupStatus,
+  RATEL_CLOUD_SIMULATED_DISCLOSURE,
   repositoryLinkDeps,
-  sandboxBuilderAvailable,
+  simulatedOffer,
   slackNotifyOptions,
 } from "@/lib/views/repositories";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 
 export const dynamic = "force-dynamic";
-/** The title follows the edition's builder: without one no page offers a simulated agent. */
-export function generateMetadata() {
-  return { title: `${sandboxEntryWords(sandboxBuilderAvailable()).wizardTitle} · Sandboxes` };
+/** The title follows the project's builder: without one no page offers a simulated agent. */
+export async function generateMetadata({ params }: { params: Promise<{ projectId: string }> }) {
+  const { projectId } = await params;
+  const offer = await simulatedOffer(projectId).catch(() => "none" as const);
+  return { title: `${sandboxEntryWords(offer !== "none").wizardTitle} · Sandboxes` };
 }
 
 /**
@@ -73,7 +76,8 @@ export default async function CreateSimulatedAgentPage({
     redirect(sandboxesHref(id));
   }
   const canWrite = scope.role === "admin" && !restricted;
-  const builderAvailable = sandboxBuilderAvailable();
+  const offer = await simulatedOffer(id);
+  const builderAvailable = offer === "builder";
   const trail = wizardTrail(id, step, choices);
   const repository = status.repositories.find((r) => r.repositoryId === choices.repo);
   const agent = repository?.agents.find((a) => a.id === choices.agent);
@@ -116,6 +120,7 @@ export default async function CreateSimulatedAgentPage({
         repository={repository}
         canWrite={canWrite}
         builderAvailable={builderAvailable}
+        ratelCloud={offer === "consent" ? { disclosure: RATEL_CLOUD_SIMULATED_DISCLOSURE } : null}
       />
     );
   } else {
@@ -142,7 +147,7 @@ export default async function CreateSimulatedAgentPage({
   return (
     <Page>
       <PageHeader
-        title={sandboxEntryWords(builderAvailable).wizardTitle}
+        title={sandboxEntryWords(offer !== "none").wizardTitle}
         crumbs={[{ label: "Sandboxes", href: sandboxesHref(id) }]}
       />
       {body}

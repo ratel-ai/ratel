@@ -20,12 +20,14 @@ import {
   type NotifyChoice,
   openSetupPullRequest,
   provisionCiKey,
+  type RatelCloudSimulatedSetting,
   type RepositorySetupDeps,
   redetectRepository,
   repositoryLinkDeps,
   repositorySetupDeps,
   type SandboxPath,
   type SetupRefusal,
+  setRatelCloudSimulatedFor,
   setSandboxBuildNotify,
   setSandboxPath,
   slackNotifyOptions,
@@ -279,6 +281,37 @@ export type SetupActionResult =
       buildQueued?: boolean;
     }
   | { ok: false; error: string; code?: SetupRefusal };
+
+/**
+ * Turns `Use Ratel Cloud for simulated sandboxes` on or off for the project, and records who
+ * turned it on (MCP: `set_ratel_cloud_simulated`). Needs a project admin, and the Ratel Cloud key
+ * on the server to turn it on.
+ */
+export async function setRatelCloudSimulatedAction(
+  projectId: string,
+  on: boolean,
+): Promise<{ ok: true; setting: RatelCloudSimulatedSetting } | { ok: false; error: string }> {
+  const scope = await writableScope(projectId);
+  if ("error" in scope) return scope;
+  if (scope.role !== "admin") return { ok: false, error: SETUP_REFUSALS.not_admin };
+  const result = await setRatelCloudSimulatedFor({
+    projectId: scope.project.id,
+    on: on === true,
+    by: scope.user.email ?? scope.user.name ?? scope.user.externalId,
+  });
+  if (!result.ok) return { ok: false, error: result.message };
+  await trackServerEvent(
+    "feature.repositories.ratel_cloud_simulated_set",
+    {
+      externalId: scope.user.externalId,
+      orgId: scope.organization.id,
+      projectId: scope.project.id,
+    },
+    { on: result.setting.on, surface: "console" },
+  );
+  revalidatePath(`/project/${scope.project.id}`, "layout");
+  return { ok: true, setting: result.setting };
+}
 
 /** Sets how a code agent's sandbox runs: `image` or `simulated` (MCP: `repository_set_sandbox_path`). */
 export async function setSandboxPathAction(

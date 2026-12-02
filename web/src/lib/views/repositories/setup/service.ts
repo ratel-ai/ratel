@@ -130,7 +130,7 @@ export interface RepositorySetupDeps {
    * Whether this deployment builds simulated sandboxes (`sandboxBuilderAvailable`). Without a
    * builder (the open-source edition) the `simulated` path is refused.
    */
-  builderAvailable(): boolean;
+  builderAvailable(projectId: string): boolean | Promise<boolean>;
   /** Queues the build of a simulated environment. */
   queueSimulatedBuild(projectId: string, codeAgentId: string): Promise<void>;
   log(fields: Record<string, unknown>, message: string): void;
@@ -385,7 +385,7 @@ export async function setSandboxPath(
   if (!SANDBOX_PATHS.includes(input.path)) return { ok: false, reason: "bad_request" };
   const agent = await deps.codeAgent(input.projectId, input.codeAgentId);
   if (!agent) return { ok: false, reason: "not_found" };
-  if (input.path === "simulated" && !deps.builderAvailable()) {
+  if (input.path === "simulated" && !(await deps.builderAvailable(input.projectId))) {
     return { ok: false, reason: "builder_unavailable" };
   }
 

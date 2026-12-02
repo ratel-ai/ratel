@@ -8,13 +8,15 @@ import {
   type AgentRunPayload,
   createDrizzleThreadStore,
 } from "@/lib/agents/threads/store";
-import type { Registration } from "@/lib/contracts/registry";
+import type { DrainStep, Registration } from "@/lib/contracts/registry";
 import { JOB_ASKS, jobAskFor } from "@/lib/jobs/job-ask";
 import { inProjectLogContext } from "@/lib/jobs/project-context";
 import { getDb } from "@/lib/platform/db/client";
 
 /** A run whose heartbeat is this recent is alive, however long it has run: the reaper spares it. */
 export const RUN_HEARTBEAT_MS = 3 * 60_000;
+
+let steps: DrainStep[] | undefined;
 
 /**
  * The agents' registration (ADR-0016): the `agent_run` job, in its project's log context and as
@@ -30,13 +32,18 @@ export const agentsRegistration: Registration = {
       agentRunJob(job),
     ),
   },
-  drainSteps: onlyWhenAgentsCanRun([
-    systemRoutinesInstallStep(),
-    eventsCollectStep(),
-    routinesDueStep(),
-    routinesTriggeredStep(),
-    eventsPruneStep(),
-  ]),
+  // Made at the first read, not while this module loads: a module of a step that is imported first
+  // reaches this file through the registry's import cycle, before that module has run.
+  get drainSteps() {
+    steps ??= onlyWhenAgentsCanRun([
+      systemRoutinesInstallStep(),
+      eventsCollectStep(),
+      routinesDueStep(),
+      routinesTriggeredStep(),
+      eventsPruneStep(),
+    ]);
+    return steps;
+  },
   liveJobs: async () =>
     agentsCanRun()
       ? createDrizzleThreadStore(getDb()).liveRunJobIds(new Date(Date.now() - RUN_HEARTBEAT_MS))

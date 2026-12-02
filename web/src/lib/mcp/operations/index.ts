@@ -53,6 +53,10 @@ import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
+import {
+  ratelCloudOperations,
+  ratelCloudSimulatedOperations,
+} from "@/lib/mcp/operations/ratel-cloud";
 import { repositoryOperations } from "@/lib/mcp/operations/repositories";
 import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
@@ -117,6 +121,8 @@ export function assembleOperations(
     ...toolExplorerOperations(),
     ...toolCrafterOperations(),
     ...accountOperations(),
+    ...ratelCloudOperations(),
+    ...ratelCloudSimulatedOperations(),
     ...developerOperations(),
     ...joinsOperations(),
     ...playgroundOperations(),

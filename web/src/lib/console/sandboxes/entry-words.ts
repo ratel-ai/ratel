@@ -48,9 +48,21 @@ export function sandboxEntryWords(builderAvailable: boolean): SandboxEntryWords 
   return builderAvailable ? WITH_BUILDER : WITHOUT_BUILDER;
 }
 
-/** The line under `Simulated`: with a builder what it is, without one where it is. */
-export function simulatedOptionLine(builderAvailable: boolean): string {
-  return builderAvailable
-    ? "Ratel builds it from the code and the traces."
-    : "Ratel builds it from your code and traces. Part of Ratel Cloud.";
+/**
+ * The line under `Simulated`: with a builder what it is; with a Ratel Cloud key and the setting
+ * off, what turns it on; without either, where it is.
+ */
+export function simulatedOptionLine(builderAvailable: boolean, consentNeeded = false): string {
+  if (builderAvailable) return "Ratel builds it from the code and the traces.";
+  if (consentNeeded) {
+    return "Ratel Cloud builds it from your code and traces. Turn on Ratel Cloud for this project first.";
+  }
+  return "Ratel builds it from your code and traces. Part of Ratel Cloud.";
 }
+
+/** The words of the Ratel Cloud block under `Simulated` when the project's setting is off. */
+export const RATEL_CLOUD_CONSENT_WORDS = {
+  heading: "Ratel Cloud",
+  turnOn: "Turn on Ratel Cloud for this project",
+  on: "Ratel Cloud is on for this project.",
+} as const;

@@ -1,0 +1,24 @@
+{
+  "organization": {
+    "name": "Acme"
+  },
+  "services": {
+    "vms": true,
+    "builds": false,
+    "simulate": false
+  },
+  "quotas": [
+    {
+      "name": "vm_seconds_per_month",
+      "max": 360000,
+      "used": 1200,
+      "resetsAt": "2027-01-01T00:00:00Z"
+    },
+    {
+      "name": "concurrent_vms",
+      "max": 4,
+      "used": 1,
+      "resetsAt": null
+    }
+  ]
+}

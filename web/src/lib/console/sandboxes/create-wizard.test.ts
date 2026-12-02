@@ -89,7 +89,19 @@ test("with a builder the Sandbox step offers both paths and keeps the proposed o
     paths: ["simulated", "image"],
     proposed: "simulated",
     disabled: [],
+    needsConsent: [],
   });
+});
+
+test("with a Ratel Cloud key and the project setting off, Simulated is a choice that needs the setting first", () => {
+  assert.deepEqual(sandboxOptions("image", false, true), {
+    paths: ["simulated", "image"],
+    proposed: "image",
+    disabled: [],
+    needsConsent: ["simulated"],
+  });
+  // A builder of its own needs no setting.
+  assert.deepEqual(sandboxOptions("simulated", true, true).needsConsent, []);
 });
 
 test("without a builder the Sandbox step offers only Your image, and shows Simulated disabled", () => {
@@ -98,6 +110,7 @@ test("without a builder the Sandbox step offers only Your image, and shows Simul
       paths: ["image"],
       proposed: "image",
       disabled: ["simulated"],
+      needsConsent: [],
     });
   }
 });

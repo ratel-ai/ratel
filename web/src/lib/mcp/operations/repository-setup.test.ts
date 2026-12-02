@@ -87,6 +87,7 @@ beforeEach(() => {
 let setupPullRequestUrl: string | null = null;
 let builderAvailable = true;
 let heldElsewhere = false;
+let keysActAsAdmin = true;
 
 function setupDeps(access: { role: RepositorySetupDeps["role"] }): RepositorySetupDeps {
   return {
@@ -136,6 +137,7 @@ function setupDeps(access: { role: RepositorySetupDeps["role"] }): RepositorySet
 function call(id: string, params: Record<string, unknown> = {}, auth = fullAccess) {
   setupPullRequestUrl ??= null;
   const deps = {
+    keysActAsAdmin: async () => keysActAsAdmin,
     setup: {
       status: async () =>
         setupStatus({
@@ -198,6 +200,21 @@ test("the setup tools take a project from paths to done, and setup_completed fir
     "feature.repositories.setup_completed",
   ]);
   for (const line of logs) assert.equal(line.includes(issued[0] as string), false);
+});
+
+test("a full-access key is refused where the edition has members, since any member can make one", async () => {
+  keysActAsAdmin = false;
+  try {
+    const result = await call("repository_provision_ci_key", { repositoryId: 4242 });
+    assert.deepEqual(
+      { ok: result.ok, reason: (result as { reason?: string }).reason },
+      { ok: false, reason: "not_admin" },
+      JSON.stringify(result),
+    );
+    assert.equal(keys.length, 0);
+  } finally {
+    keysActAsAdmin = true;
+  }
 });
 
 test("a key without full access and a person who is not an admin are refused", async () => {

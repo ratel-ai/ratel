@@ -6,6 +6,7 @@ import {
   firstState,
   isEnd,
   MIN_TRACES,
+  REASON_TEXT,
   reasonOfBuilder,
   waitingReason,
 } from "./state";
@@ -40,6 +41,16 @@ test("the builder's time and USD limits both end as budget_reached", () => {
   assert.equal(reasonOfBuilder("over_budget"), "budget_reached");
   assert.equal(reasonOfBuilder("timed_out"), "budget_reached");
   assert.equal(reasonOfBuilder("failed"), "builder_failed");
+});
+
+test("a build that the builder's service refused has a reason of its own, whose text names Ratel Cloud and the code", () => {
+  assert.equal(reasonOfBuilder("failed", "service_off"), "service_off");
+  assert.equal(reasonOfBuilder("failed", "quota_exceeded"), "quota_exceeded");
+  // Ratel Cloud's budget_exceeded comes as over_budget.
+  assert.equal(reasonOfBuilder("over_budget", undefined), "budget_reached");
+  assert.match(REASON_TEXT.service_off, /Ratel Cloud.*\(service_off\)/);
+  assert.match(REASON_TEXT.quota_exceeded, /Ratel Cloud.*\(quota_exceeded\)/);
+  assert.match(REASON_TEXT.budget_reached, /Ratel Cloud.*\(budget_exceeded\)/);
 });
 
 test("faithfulness: the share of cases whose tool calls equal production, in order", () => {

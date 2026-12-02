@@ -15,7 +15,8 @@ export type RebuildLink = {
 
 export type RebuildDeps = {
   /** Whether this deployment builds simulated sandboxes (`sandboxBuilderAvailable`). */
-  available(): boolean;
+  /** Whether the project's builds have a builder (`sandboxBuilderAvailable`). */
+  available(projectId: string): boolean | Promise<boolean>;
   /** The code agents of the repository on the `simulated` path. */
   simulatedAgents(
     projectId: string,
@@ -46,7 +47,8 @@ export async function rebuildOnChange(
   deps: RebuildDeps,
 ): Promise<RebuildOutcome> {
   const outcome: RebuildOutcome = { started: [], skipped: [] };
-  if (!deps.available()) return { ...outcome, refused: "builder_unavailable" };
+  if (!(await deps.available(link.projectId)))
+    return { ...outcome, refused: "builder_unavailable" };
   if (event.kind === "push" && event.branch !== link.defaultBranch) return outcome;
   if (
     event.kind === "pull_request" &&

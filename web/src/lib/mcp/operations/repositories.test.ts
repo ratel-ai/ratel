@@ -64,6 +64,7 @@ function fakes() {
   const eventCalls: unknown[] = [];
   const commitCalls: unknown[] = [];
   const deps: RepositoryOperationDeps = {
+    keysActAsAdmin: async () => true,
     codeAgents: {
       list: async (_projectId, repositoryId) => ({
         agents: agents.filter(

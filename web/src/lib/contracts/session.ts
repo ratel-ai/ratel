@@ -73,6 +73,14 @@ export type SessionPort = {
    */
   memberEmail?(organizationId: string, externalId: string): Promise<string | null>;
   /**
+   * Whether a project API key with full access (`*`) acts as an admin of its organization in MCP
+   * tools that need an admin (the repository setup, `Use Ratel Cloud for simulated sandboxes`).
+   * True only when no one but an admin can make such a key: the open-source edition has one person,
+   * its admin. Absent (an edition where a member can make a full key), no key acts as an admin and
+   * a person signs in instead.
+   */
+  keysActAsAdmin?(organizationId: string): Promise<boolean>;
+  /**
    * Every organization one user belongs to, by the user's `externalId` (the agents key people on
    * it, as their threads, cards and Slack links do), for work with no session: the agents'
    * requests and the User Agent's background runs. Absent, a user has none, so nothing reaches
