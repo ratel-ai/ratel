@@ -46,6 +46,8 @@ export const githubEvents = pgTable(
     uniqueIndex("github_events_delivery_idx").on(t.projectId, t.deliveryId),
     index("github_events_project_occurred_idx").on(t.projectId, t.occurredAt),
     index("github_events_occurred_idx").on(t.occurredAt),
+    // The agents' event source reads the deliveries in the order they came.
+    index("github_events_received_idx").on(t.receivedAt, t.id),
   ],
 );
 

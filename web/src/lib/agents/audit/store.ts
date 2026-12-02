@@ -10,8 +10,11 @@ import type { getDb } from "@/lib/platform/db/client";
  * an agent's routine (D24) is an entry too: its consent is `member`, its approver the member.
  */
 
-/** Where the consent came from: a surface, or `agent` for a command a member wrote in a thread. */
-export type AuditSurface = CardSurface | "agent";
+/**
+ * Where the consent came from: a surface, `agent` for a command a member wrote in a thread, or
+ * `interactive` for an inline approval in an interactive thread.
+ */
+export type AuditSurface = CardSurface | "agent" | "interactive";
 
 export type AuditEntryInput = {
   projectId: string;
@@ -20,7 +23,7 @@ export type AuditEntryInput = {
   approverId: string;
   approverName: string | null;
   surface: AuditSurface;
-  consent: "proposal" | "command" | "member" | "agent";
+  consent: "proposal" | "command" | "member" | "agent" | "approval";
   cardId?: string;
   threadId?: string;
   messageId?: string;

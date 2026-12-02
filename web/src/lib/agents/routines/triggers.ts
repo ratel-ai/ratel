@@ -8,9 +8,9 @@ import type { AgentEvent } from "@/lib/agents/events/types";
  * fields, all true), a batching window, and an optional dedupe field. The matcher reads the
  * outbox after the routine's cursor, in order. The matching events of one trigger and one closed
  * window start one run that receives all of them; in that input, events with the same value of
- * the dedupe field count once. An event in a window that is still open waits: the cursor stops
+ * the dedupe field count once (an event without that field is always kept). An event in a window that is still open waits: the cursor stops
  * before it. So does an event whose trigger's settle time has not passed since it reached the
- * outbox.
+ * outbox, and with it the other events of its window: a window starts one run, with all of them.
  */
 
 export const TRIGGER_OPERATORS = ["eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"] as const;
@@ -87,18 +87,28 @@ export function planTriggeredRuns(
   now: Date,
 ): TriggerPlan {
   const groups = new Map<string, PlannedRun & { seen: Set<string> }>();
-  let next = cursor;
-  for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
-    const matched = triggers.flatMap((trigger, index) =>
-      matchesTrigger(trigger, event) ? [index] : [],
-    );
-    const open = matched.some((index) => {
+  const sorted = [...events].sort((a, b) => a.seq - b.seq);
+  const matches = sorted.map((event) =>
+    triggers.flatMap((trigger, index) => (matchesTrigger(trigger, event) ? [index] : [])),
+  );
+  // When each window may start its run: once it is closed and the settle time of its newest
+  // event is over. A window starts one run only, so its events wait for each other.
+  const readyAt = new Map<string, number>();
+  sorted.forEach((event, position) => {
+    for (const index of matches[position] ?? []) {
       const size = triggers[index].windowMinutes * 60_000;
       const settle = (triggers[index].settleMinutes ?? 0) * 60_000;
-      return (
-        windowOf(event, size) + size > now.getTime() ||
-        event.createdAt.getTime() + settle > now.getTime()
-      );
+      const key = `${index}:${windowOf(event, size)}`;
+      const ready = Math.max(windowOf(event, size) + size, event.createdAt.getTime() + settle);
+      readyAt.set(key, Math.max(readyAt.get(key) ?? 0, ready));
+    }
+  });
+  let next = cursor;
+  for (const [position, event] of sorted.entries()) {
+    const matched = matches[position] ?? [];
+    const open = matched.some((index) => {
+      const size = triggers[index].windowMinutes * 60_000;
+      return (readyAt.get(`${index}:${windowOf(event, size)}`) ?? 0) > now.getTime();
     });
     if (open) break;
     for (const index of matched) {
@@ -113,7 +123,7 @@ export function planTriggeredRuns(
         seen: new Set<string>(),
       };
       groups.set(key, group);
-      const dedupe = trigger.dedupeField ? String(valuesAt(event, trigger.dedupeField)[0]) : null;
+      const dedupe = trigger.dedupeField ? dedupeValue(event, trigger.dedupeField) : null;
       if (dedupe !== null && group.seen.has(dedupe)) continue;
       if (dedupe !== null) group.seen.add(dedupe);
       if (group.events.length < MAX_RUN_EVENTS) group.events.push(event);
@@ -123,6 +133,12 @@ export function planTriggeredRuns(
   }
   const runs = [...groups.values()].map(({ seen: _seen, ...run }) => run);
   return { runs, cursor: next };
+}
+
+/** The event's value of the dedupe field; null when it has none, so it is never a duplicate. */
+function dedupeValue(event: AgentEvent, field: string): string | null {
+  const value = valuesAt(event, field)[0];
+  return value === undefined || value === null ? null : String(value);
 }
 
 /**

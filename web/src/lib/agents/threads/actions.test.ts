@@ -3,11 +3,12 @@ import { test } from "node:test";
 import {
   type AgentActionDeps,
   askAgentInBackground,
+  askAgentInteractively,
   listAgentThreads,
   readAgentThread,
   sendAgentMessage,
 } from "./actions";
-import { createMemoryThreadStore } from "./test-support";
+import { createMemoryApprovalStore, createMemoryThreadStore } from "./test-support";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "33333333-3333-4333-8333-333333333333";
@@ -25,6 +26,7 @@ function deps(overrides: Partial<AgentActionDeps> = {}) {
     enabled: async () => true,
     isRestricted: async () => false,
     store: memory.store,
+    approvals: createMemoryApprovalStore(),
     scheduleRun: (projectId) => scheduled.push(projectId),
     ...overrides,
   };
@@ -184,4 +186,76 @@ test("a User Agent thread is its user's only: another member and a project key c
   );
   assert.equal(self.ok, false);
   assert.equal((await memory.store.listMessages(own.threadId)).length, 1, "nothing was written");
+});
+
+test("an interactive message keeps the page in view, and drops one of another project", async () => {
+  const { deps: d, memory } = deps();
+  const page = {
+    projectId: PROJECT,
+    page: { id: "explore", title: "Explore", path: `/project/${PROJECT}/explore` },
+    timeRange: { preset: "7d" },
+    filters: [{ field: "environment", values: ["production"] }],
+  };
+  const asked = await askAgentInteractively(
+    { projectId: PROJECT, text: "What am I looking at?", page },
+    d,
+  );
+  assert.ok(asked.ok);
+  const [message] = await memory.store.listMessages(asked.threadId);
+  assert.deepEqual(message?.parts[0], { type: "page", context: page });
+  assert.equal((await memory.store.getThread(asked.threadId))?.mode, "interactive");
+
+  const foreign = await askAgentInteractively(
+    {
+      projectId: PROJECT,
+      threadId: asked.threadId,
+      text: "And now?",
+      page: {
+        ...page,
+        projectId: OTHER,
+        page: { ...page.page, path: `/project/${OTHER}/explore` },
+      },
+    },
+    d,
+  );
+  assert.ok(foreign.ok);
+  const last = (await memory.store.listMessages(asked.threadId)).at(-1);
+  assert.equal(
+    last?.parts.some((part) => part.type === "page"),
+    false,
+  );
+});
+
+test("an interactive follow-up goes only to an interactive thread the member sees", async () => {
+  const { deps: d } = deps();
+  const chat = await sendAgentMessage({ projectId: PROJECT, text: "hi" }, d);
+  assert.ok(chat.ok);
+  const refused = await askAgentInteractively(
+    { projectId: PROJECT, threadId: chat.threadId, text: "here?" },
+    d,
+  );
+  assert.deepEqual(refused, { ok: false, error: "This thread is not an interactive one." });
+});
+
+test("a thread read shows a pending approval of a dead run as expired", async () => {
+  const { deps: d, memory } = deps();
+  const sent = await askAgentInteractively({ projectId: PROJECT, text: "delete the alert" }, d);
+  assert.ok(sent.ok);
+  const runJobId = [...memory.jobs.keys()][0] ?? "";
+  const approvals = d.approvals as ReturnType<typeof createMemoryApprovalStore>;
+  await approvals.create({
+    threadId: sent.threadId,
+    projectId: PROJECT,
+    organizationId: ORG,
+    runJobId,
+    operationId: "delete_alert",
+    params: {},
+  });
+  const live = await readAgentThread({ projectId: PROJECT, threadId: sent.threadId }, d);
+  assert.ok(live.ok);
+  assert.equal(live.approvals[0]?.status, "pending");
+  memory.endJob(runJobId, "error");
+  const dead = await readAgentThread({ projectId: PROJECT, threadId: sent.threadId }, d);
+  assert.ok(dead.ok);
+  assert.equal(dead.approvals[0]?.status, "expired");
 });

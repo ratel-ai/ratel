@@ -57,6 +57,7 @@ export function TraceFilterBar({
   entities = false,
   only,
   more,
+  anchor,
 }: {
   tab: TraceTab;
   /** The current query string, with its `?`. */
@@ -75,6 +76,8 @@ export function TraceFilterBar({
   only?: readonly FilterField["id"][];
   /** More ways to add a filter, after "Filter": the trace property pickers of a console form. */
   more?: ReactNode;
+  /** The bar's name for the agent's page tools (`data-agent-anchor`), on the bar itself. */
+  anchor?: string;
 }) {
   const taskNames = useMemo(
     () =>
@@ -119,6 +122,7 @@ export function TraceFilterBar({
 
   return (
     <FilterBar
+      data-agent-anchor={anchor}
       search={
         searchable ? (
           <NameSearch
