@@ -45,7 +45,7 @@ const RULES = [
   "Write a number with digits and at most one point: 1000, 0.5. There is no exponent (1e3), no _ between digits and no 0x number.",
   "Read a span attribute with attributes['key']: the value is text. Test a list with contains(list, 'value'). Group by each value of a list with each(list).",
   "Read an indexed trace property with properties['name'] on traces, events or scores: the value is text. A property that is not indexed is refused. user, session, environment, model and service are columns: user_id, session_id, environment, models, service_name.",
-  "A share is rate(condition). coalesce(sum(x), 0) gives 0 for a sum of no rows.",
+  "A share is rate(condition). The number of rows where a condition is true is count_if(condition). Do not multiply rate by a count: use count_if. coalesce(sum(x), 0) gives 0 for a sum of no rows.",
   "GROUP BY and ORDER BY can name a select alias or a position. HAVING can name an alias. WHERE cannot.",
 ];
 
@@ -65,6 +65,10 @@ const EXAMPLES: { question: string; rql: string }[] = [
   {
     question: "Which tools fail most often?",
     rql: "select attributes['gen_ai.tool.name'] as tool, count(*) as failures from events where type = 'tool_call' and status = 'error' group by tool order by failures desc",
+  },
+  {
+    question: "Which traces had 5 or more failed tool calls?",
+    rql: "select trace_id, count_if(status = 'error') as failed, count(*) as calls from events where type = 'tool_call' group by trace_id having failed >= 5 order by failed desc",
   },
   {
     question: "What is the pass rate of each scorer?",
