@@ -29,6 +29,8 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
 import { getLogger } from "@/lib/platform/logger";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import { buildToolUsage } from "@/lib/synthesis/dashboard";
 import { AGENT_DIMENSIONS } from "@/lib/synthesis/traces/agent-dimensions";
 import {
@@ -46,6 +48,7 @@ import {
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
 import { runStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
+import { profileLabel } from "@/lib/views/project-profile/copy";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 import type { TraceViewProps } from "@/lib/views/traces/trace-view-types";
 import { withoutCapturedText } from "@/lib/views/traces/without-captured-text";
@@ -120,7 +123,43 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
    * The console trace page's TraceView props (lib/traces/v2/trace-view-props.ts),
    * for get_trace's view; null when the read fails (the call answers without them).
    */
-  loadTraceViewProps: (projectId: string, traceId: string) => Promise<TraceViewProps | null>;
+  loadTraceViewProps: (
+    projectId: string,
+    traceId: string,
+    profile?: ResolvedProfile | null,
+  ) => Promise<TraceViewProps | null>;
+  /**
+   * What the project is (RTL-410), as the console reads it: null when
+   * unreadable. Optional, so a stub without it reads none.
+   */
+  projectProfile?: (
+    projectId: string,
+    organizationId: string | null,
+  ) => Promise<ResolvedProfile | null>;
+}
+
+/** The profile's one line for a tool's hint, or null without one. */
+function profileHint(profile: ResolvedProfile | null): string | null {
+  return profile ? `Project read as ${profileLabel(profile)}.` : null;
+}
+
+/** get_trace's hint, by whether content may be read. */
+function getTraceHint(content: boolean): string | undefined {
+  return content
+    ? "get_span opens one span with its attributes and tool payloads; get_run_summary tells the run as a conversation; get_trace_conversation shows its messages; get_trace_ranking lists its experiment records."
+    : contentHint(
+        false,
+        "Search queries are left out here. get_span opens one span's timing, model, tokens, status and error type, without its attributes or tool payloads; get_run_summary lists the run's steps; get_trace_ranking lists its experiment records.",
+      );
+}
+
+function withProfileHint(
+  profile: ResolvedProfile | null,
+  hint: string | undefined,
+): string | undefined {
+  const line = profileHint(profile);
+  if (!line) return hint;
+  return hint ? `${line} ${hint}` : line;
 }
 
 const logger = getLogger("mcp/observability");
@@ -128,10 +167,12 @@ const logger = getLogger("mcp/observability");
 async function readTraceViewProps(
   projectId: string,
   traceId: string,
+  profile?: ResolvedProfile | null,
 ): Promise<TraceViewProps | null> {
   const tracesPath = `/project/${encodeURIComponent(projectId)}/traces`;
   try {
     return await loadTraceViewProps(projectId, traceId, {
+      profile: profile ?? null,
       listHref: tracesPath,
       compareHref: `${tracesPath}?compare=${encodeURIComponent(traceId)}`,
       tab: undefined,
@@ -161,6 +202,7 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   listRunTools,
   listRunAsks,
   loadTraceViewProps: readTraceViewProps,
+  projectProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
   contentOptIn: readContentOptIn,
 };
 
@@ -256,7 +298,7 @@ export function observabilityOperations(
         const { window, token } = resolvePagedWindow(params, WINDOW_PRESETS.traces);
         const query = resolveRunListQuery(ctx.projectId, params, window);
         const cursor = requireCursor(token, (raw) => parseTraceCursor(raw, query.filters));
-        const [page, facets] = await Promise.all([
+        const [page, facets, profile] = await Promise.all([
           deps.listTraces(ctx.projectId, {
             ...query.queryOptions,
             ...(cursor ? { cursor } : {}),
@@ -265,6 +307,7 @@ export function observabilityOperations(
           params.includeFacets
             ? deps.getTraceFacets(ctx.projectId, query.facetOptions)
             : Promise.resolve(undefined),
+          deps.projectProfile?.(ctx.projectId, ctx.organizationId) ?? Promise.resolve(null),
         ]);
 
         // The Runs page's two extra columns, read for this page's runs only.
@@ -315,14 +358,19 @@ export function observabilityOperations(
             })),
             ...(facets ? { facets: capFacets(facets, tracker) } : {}),
             ...withheldMarker(content),
+            // RTL-410: what the project is; null when unreadable.
+            ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
           window: window.toJSON(),
-          hint: contentHint(
-            content,
-            page.hasMore
-              ? "Pass nextCursor as cursor, with the same filters, for the next page. get_run_summary opens one run."
-              : "get_run_summary tells one run as a conversation; get_trace lists its spans. list_span_groups aggregates across runs.",
+          hint: withProfileHint(
+            profile,
+            contentHint(
+              content,
+              page.hasMore
+                ? "Pass nextCursor as cursor, with the same filters, for the next page. get_run_summary opens one run."
+                : "get_run_summary tells one run as a conversation; get_trace lists its spans. list_span_groups aggregates across runs.",
+            ),
           ),
         };
       },
@@ -347,12 +395,15 @@ export function observabilityOperations(
         const load = await deps.getTraceSpansWithTruncation(ctx.projectId, traceId);
         if (load.spans.length === 0) throw notFound("trace");
         const content = await mayReadContent(ctx, deps);
+        const profile = (await deps.projectProfile?.(ctx.projectId, ctx.organizationId)) ?? null;
 
         const tracker = new TruncationTracker();
         tracker.mark(load.truncated);
         const spans = tracker.take(capRows(load.spans, params.limit));
         // The view renders the console's TraceView from the trace page's own props, text withheld as here.
-        const props = ctx.forView ? await deps.loadTraceViewProps(ctx.projectId, traceId) : null;
+        const props = ctx.forView
+          ? await deps.loadTraceViewProps(ctx.projectId, traceId, profile)
+          : null;
         const root = load.spans.find((span) => span.parentSpanId === null) ?? load.spans[0]!;
 
         return {
@@ -381,14 +432,11 @@ export function observabilityOperations(
               ...spanFacts(span, tracker, content),
             })),
             ...withheldMarker(content),
+            // RTL-410: what the project is; null when unreadable.
+            ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
-          hint: content
-            ? "get_span opens one span with its attributes and tool payloads; get_run_summary tells the run as a conversation; get_trace_conversation shows its messages; get_trace_ranking lists its experiment records."
-            : contentHint(
-                false,
-                "Search queries are left out here. get_span opens one span's timing, model, tokens, status and error type, without its attributes or tool payloads; get_run_summary lists the run's steps; get_trace_ranking lists its experiment records.",
-              ),
+          hint: withProfileHint(profile, getTraceHint(content)),
         };
       },
     }),

@@ -23,7 +23,9 @@ import {
   healthScore,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
+import { type StoredProfile, storedProfileOf } from "@/lib/readings/trace-signals/project-profile";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
+import { foldFailureCards } from "@/lib/readings/trace-signals/self-corrections/fold";
 import type {
   SelfCorrectionRunInput,
   SelfCorrectionRunResult,
@@ -377,13 +379,15 @@ export async function computeProjectTraceSignals(
     // A reading of the fixed runs says what is sent since the fix, not what the older runs lacked.
     const since = basis?.basis === "exact" && basis.since ? new Date(basis.since) : null;
     const setupWindow = since && since > window.start ? { ...window, start: since } : window;
-    const setup = await setupFor(
+    const read = await setupFor(
       projectId,
       setupWindow,
       deps,
       result.linking,
       basis?.blocked === "mixed_runs",
     );
+    const setup = read?.setup ?? null;
+    const profile = read?.profile ?? null;
     // Each run's task first: the self-corrections read it from the runs, and the jobs this
     // run queues (names, the tool reading) read every run's task.
     const placement = await writePlacementFor(projectId, window, result.placement, deps);
@@ -407,7 +411,10 @@ export async function computeProjectTraceSignals(
     const persisted = await deps.persist({
       runId: run.id,
       projectId,
-      signals: corrections ? [...result.signals, ...corrections.signals] : result.signals,
+      // One failure, one card: self-corrections that only repeat an error_loop fold into it.
+      signals: corrections
+        ? foldFailureCards([...result.signals, ...corrections.signals])
+        : result.signals,
       measured: corrections
         ? new Set([...result.measured, ...corrections.measured])
         : result.measured,
@@ -415,6 +422,7 @@ export async function computeProjectTraceSignals(
         ...result.summary,
         ...(windowShrunk ? { windowShrunk } : {}),
         ...(setup ? { setup } : {}),
+        ...(profile ? { profile } : {}),
         ...(partial ? { unbuiltAtStart } : {}),
         ...(earlyReading ? { earlyReading } : {}),
         ...(corrections ? { selfCorrections: corrections.stored } : {}),
@@ -599,9 +607,14 @@ async function setupFor(
   deps: Pick<ComputeJobDeps, "loadSetupCounts">,
   linking?: SetupLinking,
   mixedRuns = false,
-): Promise<StoredSetup | null> {
+): Promise<{ setup: StoredSetup; profile: StoredProfile | null } | null> {
   try {
-    return buildSetupFacts(await deps.loadSetupCounts(projectId, window), linking, { mixedRuns });
+    const counts = await deps.loadSetupCounts(projectId, window);
+    // What the project is (RTL-410), read from the same counts.
+    return {
+      setup: buildSetupFacts(counts, linking, { mixedRuns }),
+      profile: storedProfileOf(counts),
+    };
   } catch (err) {
     logger.error({ err, project_id: projectId }, "setup facts unreadable for trace signals");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_setup_facts" });

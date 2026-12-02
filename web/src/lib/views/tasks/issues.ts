@@ -61,6 +61,12 @@ const FAMILY: Readonly<Record<SignalKind, IssueFamily>> = {
   workflow_slow: "slow",
   self_correcting: "correcting",
   fragmented_intents: "other",
+  release_failing: "failing",
+  caller_misuse: "failing",
+  tool_mostly_failing: "failing",
+  gave_up_after_failure: "failing",
+  stalled_calls: "slow",
+  telemetry_gap: "other",
 };
 
 export function issueFamily(kind: string): IssueFamily {

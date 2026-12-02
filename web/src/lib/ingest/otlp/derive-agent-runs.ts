@@ -62,7 +62,8 @@ function agentRunRow(
 ): ParsedTraceEvent {
   const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
-  const errorType = runErrorType(span);
+  const reported = reportedOutcomeOf(span);
+  const errorType = runErrorType(span, reported);
   const ask = promptOf(span.attributes);
   const agent = firstString(span.attributes, AGENT_KEYS)?.slice(0, MAX_ID);
   return {
@@ -102,14 +103,48 @@ function agentRunRow(
       ...(agent ? { agent } : {}),
       ...(ask ? { prompt: ask } : {}),
       ...(errorType ? { error_type: errorType } : {}),
+      ...(reported ? { reported_outcome: reported } : {}),
       ...(tookMs !== null ? { took_ms: tookMs } : {}),
     },
     hits: [],
   };
 }
 
-function runErrorType(span: DecodedSpan): string | null {
+function runErrorType(span: DecodedSpan, reported: ReportedOutcome | null): string | null {
   const named = attrString(span.attributes, "error.type")?.trim();
   if (named) return named.slice(0, MAX_ID);
-  return span.statusCode === STATUS_ERROR ? "error" : null;
+  if (span.statusCode === STATUS_ERROR) return "error";
+  return reported === "failed" ? "failed" : null;
+}
+
+/** How the customer's own code said a run ended (`ratel.run.outcome`, `agent.turn.outcome`). */
+export type ReportedOutcome = "completed" | "failed" | "stopped";
+
+/** Attributes a customer sets on the run's root span to say how it ended, first wins. */
+const OUTCOME_KEYS = ["ratel.run.outcome", "agent.turn.outcome"] as const;
+const REPORTED: ReadonlyMap<string, ReportedOutcome> = new Map([
+  ["completed", "completed"],
+  ["complete", "completed"],
+  ["success", "completed"],
+  ["succeeded", "completed"],
+  ["ok", "completed"],
+  ["failed", "failed"],
+  ["failure", "failed"],
+  ["error", "failed"],
+  ["errored", "failed"],
+  ["stopped", "stopped"],
+  ["cancelled", "stopped"],
+  ["canceled", "stopped"],
+  ["aborted", "stopped"],
+  ["interrupted", "stopped"],
+]);
+
+/** The run's reported outcome, or null when none (or an unknown word) was sent. */
+export function reportedOutcomeOf(span: Pick<DecodedSpan, "attributes">): ReportedOutcome | null {
+  for (const key of OUTCOME_KEYS) {
+    const value = attrString(span.attributes, key)?.trim().toLowerCase();
+    const outcome = value ? REPORTED.get(value) : undefined;
+    if (outcome) return outcome;
+  }
+  return null;
 }

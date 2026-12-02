@@ -18,7 +18,10 @@ import type { AnalysisContext, DetectedSignal } from "@/lib/readings/trace-signa
  *   from the trace's captured tool menu. An error type like `TaskNotFound`
  *   also matches, and is the tool reporting a missing record rather than being
  *   missing itself, so error-type matches only count for a name that never
- *   succeeded in the window; menu misses always count. Fires at `minCalls`
+ *   succeeded in the window. A menu miss counts only for a call that failed,
+ *   had an unknown outcome or said the tool does not exist, and not after a
+ *   loader call in its turn (`otel-accumulators.ts`): a call that ran and
+ *   returned is not of a missing tool. Fires at `minCalls`
  *   such calls; severity is the Wilson lower bound of their share of the
  *   name's calls. Measured whenever the window has OTel turns. `okCalls` is
  *   stored beside them: `calls` cannot tell it, since every call of a tool that

@@ -105,7 +105,7 @@ test("seed-shaped JSON-string content → full 5-way split lands in the metric r
 
   // The context split reconciles to input_tokens and every source is populated.
   const t = metric.tokensByCategory;
-  const sum = t.skills + t.tools + t.history + t.memory + t.user_input;
+  const sum = t.skills + t.tools + t.history + t.memory + t.user_input + t.unattributed;
   assert.equal(sum, 12000);
   assert.ok(t.skills > 0, "skill block detected in the system prompt");
   assert.ok(t.tools > 0, "offered tool catalog attributed");
