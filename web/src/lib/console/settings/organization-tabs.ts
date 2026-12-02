@@ -17,3 +17,11 @@ export function organizationSettingsTabsFor(
   if (!reader.slackApp) return [general, ...rest];
   return [general, { href: `${organizationSettingsRoot(slug)}/slack`, label: "Slack" }, ...rest];
 }
+
+/**
+ * The tabs every reader gets (General), as the settings layout draws them before it knows the
+ * reader's role: Slack and Danger zone join them once it does.
+ */
+export const ORGANIZATION_SETTINGS_TAB_LABELS = organizationSettingsTabs("", { danger: false }).map(
+  (tab) => tab.label,
+);

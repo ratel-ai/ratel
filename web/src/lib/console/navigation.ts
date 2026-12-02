@@ -29,8 +29,6 @@ export interface NavItem {
   shortcut?: string;
   /** Other words ⌘K finds it by. */
   keywords?: readonly string[];
-  /** The rail item to select when this destination matches. Defaults to this item's id. */
-  activeId?: string;
   /**
    * The rail section it sits in; the rail leaves a gap between sections. Absent means `main`.
    * `footer` items leave the scrolling list: they are pinned at the rail's foot, above the account.
@@ -194,6 +192,7 @@ export function consoleNav({
               href: `${root}/health`,
               icon: "health",
               exact: true,
+              also: [`${root}/improvement/health`],
               keywords: ["readings", "issues", "turn shapes", "flow map"],
             },
             {
@@ -426,7 +425,7 @@ export function consoleNav({
 
 /**
  * Group the project rail by stage (upstream's `stageRailNav`, in this flat model: a stage is a
- * labelled section). Monitor contains Agent health, without its Tasks child and lit as one item;
+ * labelled section). Monitor contains Agent health, without its Tasks child;
  * Insights contains Tasks, a top-level page (`/tasks`) that absorbs the Agent health Tasks pages.
  * Ship is new. With `customMonitoring`, Monitor also has Dashboards, Explore, Scorers and Alerts. With `focusedConsole`, Agent health has no sub-page and Self-corrections is an
  * Insights page (`/self-corrections`) that absorbs its Agent health path. Catalog, the edition's setup rows and Settings close the list, unlabelled; MCP sits in the footer.
@@ -454,11 +453,11 @@ function stageRailNav(
     }));
   const classicHealth = pick("health");
   const healthPages = (classicHealth.children ?? []).filter((item) => item.id !== "health-tasks");
+  // Like every group, the sub-page the reader is on (Summary, Self-corrections) is the current
+  // item, so the rail keeps it lit; Tasks has its own place under Insights.
   const health: NavItem = {
     ...classicHealth,
-    children: focusedConsole
-      ? undefined
-      : healthPages.map((item) => ({ ...item, activeId: classicHealth.id })),
+    children: focusedConsole ? undefined : healthPages,
   };
   const selfCorrections: NavItem[] = focusedConsole
     ? healthPages
@@ -499,7 +498,6 @@ function stageRailNav(
             label: "All traces",
             href: classicTraces.href,
             icon: "traces",
-            activeId: classicTraces.id,
           },
           {
             id: "agents",
@@ -703,7 +701,7 @@ export function activeNavItemId(pathname: string, items: readonly NavItem[]): st
     // All intents), and the child is the page the reader is on.
     for (const path of candidates) {
       if (!best || path.length >= best.length) {
-        best = { id: item.activeId ?? item.id, length: path.length };
+        best = { id: item.id, length: path.length };
       }
     }
   }

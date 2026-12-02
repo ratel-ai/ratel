@@ -1,20 +1,36 @@
+import { PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
+import { catalogCrumbs } from "@/lib/console/crumbs";
+
+/** The Catalog's one line, the same in the page and its skeleton. */
+export const CATALOG_DESCRIPTION =
+  "Every tool and skill your agent can use, and how each one is found.";
+
+/** The header each Catalog page draws while it loads: its own, its buttons' places held. */
+const HEADERS = {
+  home: { title: "Catalog", crumbs: undefined, description: CATALOG_DESCRIPTION, buttons: 2 },
+  tools: { title: "Tools", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
+  skills: { title: "Skills", crumbs: catalogCrumbs(), description: undefined, buttons: 2 },
+} as const;
 
 /**
- * Catalog while it loads, in its own shape: the tree beside the detail, or the
- * numbers above a table.
+ * Catalog while it loads, in its own shape: the page's real header (nothing in it waits on data;
+ * its buttons' places are held), then the tree beside the detail, or the numbers above a table.
  */
-export function CatalogSkeleton({ variant }: { variant: "explorer" | "table" }) {
+export function CatalogSkeleton({ page }: { page: "home" | "tools" | "skills" }) {
+  const variant = page === "home" ? "explorer" : "table";
+  const header = HEADERS[page];
   return (
     <div data-page="v2" role="status" aria-busy="true" className="flex min-h-full flex-col">
       <span className="sr-only">Loading catalog…</span>
-      <div
-        aria-hidden
-        className="flex min-h-13 items-center gap-4 border-b border-line px-6 lg:px-8"
-      >
-        <Skeleton className="h-5 w-32" />
-        <Skeleton className="ml-auto h-7 w-28" />
-      </div>
+      <PageHeader
+        title={header.title}
+        crumbs={header.crumbs}
+        description={header.description}
+        actions={Array.from({ length: header.buttons }, (_, index) => (
+          <Skeleton key={index} className="h-8 w-28" />
+        ))}
+      />
       {variant === "explorer" ? (
         <div aria-hidden className="flex min-h-0 flex-1">
           <div className="flex w-80 shrink-0 flex-col gap-2 border-r border-line p-3 max-md:hidden">

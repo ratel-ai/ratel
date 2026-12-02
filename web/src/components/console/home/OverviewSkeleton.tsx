@@ -1,6 +1,7 @@
 "use client";
 
-import { Skeleton } from "@ratel/design-system/states";
+import { PageHeader } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import type { ReactNode } from "react";
 import { GridCells } from "@/components/console/grid/GridCells";
 import { useFocusedConsole } from "@/components/console/shell/focused-console-context";
@@ -10,7 +11,9 @@ import { UNFLAGGED_LAYOUT, visibleWidgets } from "@/lib/views/overview-layout/do
  * Overview while it loads: the same header, stat row, product tiles, list
  * and narrow runs column, so nothing moves when the data lands (DESIGN.md,
  * Every state is designed). With `focusedConsole`, the recap's
- * widgets where the default layout has them.
+ * widgets where the default layout has them. The header is the page's own:
+ * its title is the project's name and its actions say how data arrives, so
+ * those are held by placeholders of their size; there is no description.
  */
 export function OverviewSkeleton() {
   const focused = useFocusedConsole();
@@ -18,13 +21,21 @@ export function OverviewSkeleton() {
     <div data-page="v2" role="status" aria-busy="true" className="flex min-h-full flex-col">
       {/* Also the fallback for project pages without their own skeleton. */}
       <span className="sr-only">Loading page…</span>
-      <div
-        aria-hidden
-        className="flex min-h-13 items-center gap-4 border-b border-line px-6 lg:px-8"
-      >
-        <Skeleton className="h-5 w-40" />
-        <Skeleton className="ml-auto h-7 w-36" />
-      </div>
+      <PageHeader
+        title={<TextPlaceholder className="w-40" />}
+        actions={
+          <>
+            {/* The telemetry status: a dot and a few words. */}
+            <span aria-hidden className="inline-flex items-center gap-1.5 text-ui">
+              <span className="size-1.5 shrink-0 rounded-full bg-hover" />
+              <TextPlaceholder className="w-24" />
+            </span>
+            {/* The 7 / 30 days switch, then Take the tour (hidden below md, as on the page). */}
+            <Skeleton className="h-7.5 w-28" />
+            <Skeleton className="h-7 w-28 max-md:hidden" />
+          </>
+        }
+      />
       <div aria-hidden className="flex max-w-[75rem] flex-col gap-8 px-6 py-6 lg:px-8">
         {focused ? <FocusedCards /> : <OverviewCards />}
       </div>

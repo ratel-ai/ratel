@@ -63,6 +63,22 @@ export function Skeleton({ className }: { className?: string }) {
   );
 }
 
+/**
+ * A skeleton inside text (a title, a crumb, a headline): phrasing content, one line of its parent's
+ * size. The page's own words stay in place around it; only the data waits.
+ */
+export function TextPlaceholder({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-block h-[1em] w-32 max-w-full animate-pulse rounded-md bg-hover align-middle motion-reduce:animate-none",
+        className,
+      )}
+    />
+  );
+}
+
 const CALLOUT_TONE = {
   info: { icon: Info, className: "border-line bg-raised", iconClass: "text-info" },
   success: { icon: CircleCheck, className: "border-line bg-raised", iconClass: "text-success" },

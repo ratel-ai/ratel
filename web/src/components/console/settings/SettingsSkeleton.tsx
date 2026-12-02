@@ -1,21 +1,36 @@
 import { Skeleton } from "@ratel/design-system/states";
+import { SettingsFrameSkeleton } from "@/components/console/settings/SettingsFrame";
 import {
   SkeletonBody,
   SkeletonCode,
   SkeletonField,
-  SkeletonHeader,
   SkeletonRoot,
   SkeletonSection,
   SkeletonStats,
   SkeletonTable,
 } from "@/components/console/settings/skeleton-parts";
+import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 
 export type SettingsSkeletonVariant = "general" | "api-keys" | "developer" | "danger";
 
 /**
+ * The project settings tabs' labels, in order: General, API keys, Developer, Danger zone (the
+ * ones every reader gets; Notifications joins them once the layout knows the project's flags).
+ */
+export const PROJECT_SETTINGS_TAB_LABELS = projectSettingsTabs("").map((tab) => tab.label);
+
+/** Each variant's tab, as its index in PROJECT_SETTINGS_TAB_LABELS. */
+const VARIANT_TAB: Record<SettingsSkeletonVariant, number> = {
+  general: 0,
+  "api-keys": 1,
+  developer: 2,
+  danger: 3,
+};
+
+/**
  * A project settings tab while it loads. Inside the settings layout only the
- * tab's body shows (the header stays); `withHeader` draws the header and tabs
- * too, for routes outside the layout. Hidden unless the console runs v2.
+ * tab's body shows (the header stays); `withHeader` draws the real header and
+ * tabs too (its own tab selected), for routes outside the layout.
  */
 export function SettingsSkeleton({
   variant,
@@ -24,13 +39,22 @@ export function SettingsSkeleton({
   variant: SettingsSkeletonVariant;
   withHeader?: boolean;
 }) {
-  return (
-    <SkeletonRoot label="Loading settings…" page={withHeader}>
-      {withHeader ? <SkeletonHeader tabs={4} /> : null}
+  const body = (
+    <SkeletonRoot label="Loading settings…">
       <SkeletonBody wide={variant === "developer"}>
         <SettingsSkeletonBody variant={variant} />
       </SkeletonBody>
     </SkeletonRoot>
+  );
+  if (!withHeader) return body;
+  return (
+    <SettingsFrameSkeleton
+      labels={PROJECT_SETTINGS_TAB_LABELS}
+      label="Project settings"
+      active={VARIANT_TAB[variant]}
+    >
+      {body}
+    </SettingsFrameSkeleton>
   );
 }
 

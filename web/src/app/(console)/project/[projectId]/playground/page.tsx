@@ -1,8 +1,13 @@
 import { Page, PageHeader } from "@ratel/design-system/page-header";
 import { notFound } from "next/navigation";
+import {
+  PLAYGROUND_DESCRIPTION,
+  PLAYGROUND_TITLE,
+} from "@/components/console/playground/PlaygroundSkeleton";
 import { PlaygroundWorkbench } from "@/components/console/playground/PlaygroundWorkbench";
 import { requireProjectScope } from "@/components/console/settings/project-scope";
 import { composition } from "@/lib/composition/ports";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -106,13 +111,12 @@ export default async function TestSearchPage({
   const recordedQuery = selection ? (selectionQuery(selection.records) ?? "") : "";
   const carriedQuery = first(query.q) ?? recordedQuery;
   const view = first(query.view);
-  const root = `/project/${encodeURIComponent(project.id)}`;
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "Catalog", href: `${root}/catalogs` }]}
-        title="Test a search"
-        description="See which tools your agent finds for an ask, and why."
+        crumbs={catalogCrumbs(project.id)}
+        title={PLAYGROUND_TITLE}
+        description={PLAYGROUND_DESCRIPTION}
       />
       <PlaygroundWorkbench
         // Remount when the experiment changes: the workbench seeds its ask, its experiment and its

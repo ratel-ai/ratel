@@ -425,8 +425,8 @@ test("the active item matches exact index pages and nested paths", () => {
   assert.equal(activeNavItemId(`/project/${P1}/settings`, items), "settings");
   assert.equal(activeNavItemId(`/project/${P1}/settings/general`, items), "settings");
   assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces");
-  // Agent health is lit as one item in the stage rail, and Tasks has absorbed its Tasks pages.
-  assert.equal(activeNavItemId(`/project/${P1}/health`, items), "health");
+  // Agent health's sub-page is the current item, like any group's; Tasks has absorbed its Tasks pages.
+  assert.equal(activeNavItemId(`/project/${P1}/health`, items), "health-summary");
   assert.equal(activeNavItemId(`/project/${P1}/health/tasks/t1`, items), "tasks");
   assert.equal(activeNavItemId(`/project/${P1}/intents/map`, items), "intents-map");
   assert.equal(activeNavItemId(`/project/${P1}/catalogs`, items), "catalog");
@@ -443,7 +443,7 @@ test("an item is lit on every path it has absorbed, old URLs included", () => {
   const active = (path: string) => activeNavItemId(`/project/${P1}${path}`, items);
   assert.equal(active("/dashboards"), "overview");
   assert.equal(active("/insights"), "overview");
-  assert.equal(active("/improvement/health"), "health");
+  assert.equal(active("/improvement/health"), "health-summary", "the old address lights Summary");
   assert.equal(active("/improvement/tool-explorer"), "tasks");
   // The longer absorbed path wins over the shorter one above it.
   assert.equal(active("/improvement/tool-explorer/suggestions"), "fixes");
@@ -787,9 +787,12 @@ test("the project rail groups into Monitor, Insights, Improve and Ship, then set
     items.find(({ id }) => id === "health")?.children?.map(({ id }) => id),
     ["health-summary", "health-self-corrections"],
   );
-  // Agent health is lit as one item, wherever inside it the reader is.
-  assert.equal(activeNavItemId(`/project/${P1}/health`, items), "health");
-  assert.equal(activeNavItemId(`/project/${P1}/health/self-corrections`, items), "health");
+  // Like every group, the sub-page the reader is on is the current item, so the rail keeps it lit.
+  assert.equal(activeNavItemId(`/project/${P1}/health`, items), "health-summary");
+  assert.equal(
+    activeNavItemId(`/project/${P1}/health/self-corrections`, items),
+    "health-self-corrections",
+  );
   // Tasks has absorbed the Agent health Tasks pages.
   assert.equal(activeNavItemId(`/project/${P1}/health/tasks`, items), "tasks");
   assert.equal(activeNavItemId(`/project/${P1}/health/tasks/sessions/s-1`, items), "tasks");
@@ -947,4 +950,15 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
       ({ href }) => href === `/project/${P1}/mcp-setup`,
     ),
   );
+});
+
+test("with entity pages, All traces is the current item on the Traces list, like any group's first page", () => {
+  const items = consoleNav({ projectId: P1, additions: [], entityPages: true });
+  assert.deepEqual(
+    items.find(({ id }) => id === "traces")?.children?.map(({ id }) => id),
+    ["traces-all", "agents", "mcp-servers"],
+  );
+  assert.equal(activeNavItemId(`/project/${P1}/traces`, items), "traces-all");
+  assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces-all");
+  assert.equal(activeNavItemId(`/project/${P1}/agents/a1`, items), "agents");
 });

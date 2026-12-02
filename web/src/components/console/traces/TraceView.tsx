@@ -10,6 +10,7 @@ import { Tabs } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { tracesCrumbs } from "@/lib/console/crumbs";
 import type { RawSpanView, TraceRawRouteResponse } from "@/lib/ingest/otlp-raw/trace-raw-route";
 import {
   buildTraceContentView,
@@ -40,6 +41,7 @@ import { TraceConversation } from "./TraceConversation";
 import { type LifecycleRecord, TraceRanking } from "./TraceRanking";
 import { TraceRunMetrics } from "./TraceRunMetrics";
 import { TraceSessionBar } from "./TraceSessionBar";
+import { TRACE_TAB_LABELS } from "./TracesSkeletons";
 import { TraceTimeline } from "./TraceTimeline";
 
 export type TraceTab = "timeline" | "conversation" | "details" | "ranking";
@@ -266,7 +268,7 @@ export function TraceView(props: TraceViewProps) {
         items={[
           {
             value: "timeline",
-            label: "Timeline",
+            label: TRACE_TAB_LABELS[0],
             content: (
               <div className="flex flex-col gap-6">
                 {runMetrics ? <TraceRunMetrics metrics={runMetrics} onSelect={selectSpan} /> : null}
@@ -321,12 +323,12 @@ export function TraceView(props: TraceViewProps) {
           },
           {
             value: "conversation",
-            label: "Conversation",
+            label: TRACE_TAB_LABELS[1],
             content: <TraceConversation content={content} />,
           },
           {
             value: "details",
-            label: "Details",
+            label: TRACE_TAB_LABELS[2],
             content: selectedRow ? (
               <div className="flex max-w-5xl flex-col gap-4">
                 <p className="text-ui text-fg-muted">
@@ -370,7 +372,8 @@ export function TraceView(props: TraceViewProps) {
   return (
     <Page>
       <PageHeader
-        crumbs={[{ label: "Traces", href: props.listHref }]}
+        // The words are the shared crumb's; the link keeps the list's window and filters.
+        crumbs={tracesCrumbs().map((crumb) => ({ ...crumb, href: props.listHref }))}
         title={props.title}
         description={description}
         actions={actions}

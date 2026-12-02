@@ -9,9 +9,9 @@ import type { ReactNode } from "react";
 import { RANGE_PRESETS, type RangePreset } from "@/lib/synthesis/dashboard";
 import { tabSearch, withRangePreset } from "@/lib/synthesis/traces/v2/filters";
 import { formatDayRange } from "@/lib/synthesis/traces/v2/format";
-import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
 import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
 import type { SearchUpdate } from "./navigation";
+import { TRACES_TAB_LABELS, TRACES_TITLE } from "./TracesSkeletons";
 
 export interface TimeWindow {
   preset: RangePreset | "custom";
@@ -46,12 +46,12 @@ export function TracesHeader({
   const carried = tabSearch(search);
   // RC-503: Sessions is the first tab and Turns the second.
   const first = [
-    { href: `${root}${carried}`, label: "Sessions", exact: true },
-    { href: `${root}/turns${carried}`, label: noun.many },
+    { href: `${root}${carried}`, label: TRACES_TAB_LABELS.sessions, exact: true },
+    { href: `${root}/turns${carried}`, label: TRACES_TAB_LABELS.turns },
   ];
   return (
     <PageHeader
-      title="Traces"
+      title={TRACES_TITLE}
       actions={
         <>
           {actions}
@@ -73,8 +73,8 @@ export function TracesHeader({
           label="Traces sections"
           tabs={[
             ...first,
-            { href: `${root}/spans${carried}`, label: "Spans" },
-            { href: `${root}/logs${carried}`, label: "Logs" },
+            { href: `${root}/spans${carried}`, label: TRACES_TAB_LABELS.spans },
+            { href: `${root}/logs${carried}`, label: TRACES_TAB_LABELS.logs },
           ]}
         />
       }

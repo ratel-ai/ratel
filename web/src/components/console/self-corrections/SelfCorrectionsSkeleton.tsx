@@ -5,25 +5,24 @@ import { Skeleton } from "@ratel/design-system/states";
 import { useParams } from "next/navigation";
 import { SELF_CORRECTIONS_DESCRIPTION } from "@/components/console/self-corrections/copy";
 import { useFocusedConsole } from "@/components/console/shell/focused-console-context";
-import { agentHealthHref } from "@/lib/readings/trace-signals/view";
+import { agentHealthCrumbs } from "@/lib/console/crumbs";
 
 /**
- * The page's layout while it loads: the same header (crumb included, so the
- * title does not move when the data lands), the hero, the three short lists
- * of where it happens, and the phrases beside their examples.
+ * The page's layout while it loads: the same header (crumb included, plain
+ * text until the project is known, so the title does not move when the data
+ * lands), the hero, the three short lists of where it happens, and the
+ * phrases beside their examples.
  */
 export function SelfCorrectionsSkeleton() {
   const params = useParams<{ projectId?: string }>();
   // A page of its own with `focusedConsole`: no crumb.
   const topLevel = useFocusedConsole();
-  const projectId = !topLevel && typeof params?.projectId === "string" ? params.projectId : null;
+  const projectId = typeof params?.projectId === "string" ? params.projectId : undefined;
   return (
     <Page>
       <PageHeader
         title="Self-corrections"
-        crumbs={
-          projectId ? [{ label: "Agent health", href: agentHealthHref(projectId) }] : undefined
-        }
+        crumbs={topLevel ? undefined : agentHealthCrumbs(projectId)}
         description={SELF_CORRECTIONS_DESCRIPTION}
       />
       <PageBody>

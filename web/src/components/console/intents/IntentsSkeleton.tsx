@@ -2,11 +2,13 @@ import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
 import type { ReactNode } from "react";
+import { intentsCrumbs } from "@/lib/console/crumbs";
 
 /**
- * The Intents pages' loading state: the final layout's header and the list or
- * canvas below, so nothing shifts when the reading lands. A list row has the
- * intent and its example ask on two lines, then its numbers.
+ * The Intents pages' loading state: the page's own header (the Intents crumb,
+ * as text until the page knows its project, the title and its line) and the
+ * list or canvas below, so nothing shifts when the reading lands. A list row
+ * has the intent and its example ask on two lines, then its numbers.
  */
 export function IntentsSkeleton({
   title,
@@ -19,7 +21,7 @@ export function IntentsSkeleton({
 }) {
   return (
     <Page>
-      <PageHeader crumbs={[]} title={title} description={description} />
+      <PageHeader crumbs={intentsCrumbs()} title={title} description={description} />
       <PageBody wide>
         {canvas ? (
           <div className="flex h-[min(640px,72dvh)] min-h-[420px] items-center justify-center rounded-lg border border-line bg-app dot-grid">

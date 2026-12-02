@@ -10,7 +10,8 @@ import {
 } from "@/components/console/intents/IntentsStates";
 import type { ReadingRequest } from "@/components/console/intents/ReadNow";
 import type { ExamplesLoad } from "@/components/console/intents/TopicExamples";
-import { intentsCrumbs, ReadingAge } from "@/components/console/intents/TopicsView";
+import { ReadingAge } from "@/components/console/intents/TopicsView";
+import { intentsCrumbs } from "@/lib/console/crumbs";
 import { flowTaskKey } from "@/lib/readings/topics/types";
 import { flowsGap, flowsNote } from "@/lib/views/intents/topics-explain";
 import type { IntentsReading } from "@/lib/views/intents/topics-view";

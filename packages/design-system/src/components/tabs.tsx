@@ -48,12 +48,40 @@ export function TabNav({
             className={cn(TAB, active && TAB_ACTIVE)}
           >
             {tab.label}
+            {/* empty:hidden: a count still streaming, or none to show, takes no gap. */}
             {tab.meta !== undefined ? (
-              <span className="text-xs text-fg-subtle tabular-nums">{tab.meta}</span>
+              <span className="text-xs text-fg-subtle tabular-nums empty:hidden">{tab.meta}</span>
             ) : null}
           </Link>
         );
       })}
+    </nav>
+  );
+}
+
+/**
+ * A TabNav before the page knows its project (a skeleton): the same row and the same labels,
+ * `active` selected, not yet links, so nothing moves when the real tabs land.
+ */
+export function TabNavSkeleton({
+  labels,
+  active = 0,
+  label,
+  className,
+}: {
+  labels: readonly ReactNode[];
+  active?: number;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <nav aria-label={label} className={cn("flex items-center gap-1 overflow-x-auto", className)}>
+      {labels.map((text, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed row of labels, in order.
+        <span key={index} className={cn(TAB, index === active && TAB_ACTIVE)}>
+          {text}
+        </span>
+      ))}
     </nav>
   );
 }
