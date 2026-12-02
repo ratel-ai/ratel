@@ -41,14 +41,9 @@ const defaultSimulatedDeps: RatelCloudSimulatedDeps = {
  * calls the same read as the page (`ratelCloudStatus`), sends no request to Ratel Cloud when no
  * key is set, and never gives the key. In the Cloud composition, where the page is a 404, it gives
  * only that Cloud does not connect to itself: no provider and no choice.
- *
- * `get_ratel_cloud_simulated` and `set_ratel_cloud_simulated`: the project's setting `Use Ratel
- * Cloud for simulated sandboxes`, as the wizard's Sandbox step and the settings section show and
- * change it (`setRatelCloudSimulatedAction`), behind the same flag and the same admin check.
  */
 export function ratelCloudOperations(
   read: typeof ratelCloudStatus = ratelCloudStatus,
-  simulated: RatelCloudSimulatedDeps = defaultSimulatedDeps,
 ): McpOperation[] {
   return [
     defineOperation({
@@ -74,13 +69,26 @@ export function ratelCloudOperations(
         };
       },
     }),
+  ];
+}
+
+/**
+ * `get_ratel_cloud_simulated` and `set_ratel_cloud_simulated`: the project's setting `Use Ratel
+ * Cloud for simulated sandboxes`, as the wizard's Sandbox step and the settings section show and
+ * change it (`setRatelCloudSimulatedAction`), behind the same flag and the same admin check. Like
+ * the repository tools, they are listed only when the caller has `githubRepositories`.
+ */
+export function ratelCloudSimulatedOperations(
+  simulated: RatelCloudSimulatedDeps = defaultSimulatedDeps,
+): McpOperation[] {
+  return [
     defineOperation({
       id: "get_ratel_cloud_simulated",
       domain: "repositories",
       title: "Ratel Cloud for simulated sandboxes",
       description:
         "Use this tool to read the project's setting Use Ratel Cloud for simulated sandboxes: whether it is on, who turned it on and when, what goes to Ratel Cloud while it is on, and whether Ratel Cloud builds and simulates for the project now. state is none (no RATEL_CLOUD_API_KEY: only Your image), consent (the setting is off) or on.",
-      keywords: ["ratel cloud", "simulated sandbox", "consent", "builder", "simulator"],
+      keywords: ["ratel cloud", "cloud simulated sandboxes", "consent", "builder", "simulator"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped }),
@@ -96,7 +104,7 @@ export function ratelCloudOperations(
       title: "Turn Ratel Cloud on or off for simulated sandboxes",
       description:
         "Use this tool to turn the project's setting Use Ratel Cloud for simulated sandboxes on or off. While it is on, the agent's repository code, redacted trace examples and the tool calls go to Ratel Cloud. Off by default. Turning it on needs RATEL_CLOUD_API_KEY. Ratel records who turned it on and when. Needs a project admin. Changes data.",
-      keywords: ["ratel cloud", "simulated sandbox", "consent", "turn on"],
+      keywords: ["use ratel cloud", "cloud simulated sandboxes", "consent", "turn on"],
       scope: "project",
       mutates: true,
       params: z.object({

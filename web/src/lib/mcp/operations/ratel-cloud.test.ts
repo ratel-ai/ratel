@@ -5,7 +5,11 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { ratelCloudStatus } from "@/lib/views/sandboxes/ratel-cloud-status";
-import { type RatelCloudSimulatedDeps, ratelCloudOperations } from "./ratel-cloud";
+import {
+  type RatelCloudSimulatedDeps,
+  ratelCloudOperations,
+  ratelCloudSimulatedOperations,
+} from "./ratel-cloud";
 
 /**
  * `get_ratel_cloud_status` gives what the console page gives. In the Cloud composition the page
@@ -87,7 +91,7 @@ function simulated(enabled = true, keysActAsAdmin = true) {
       id,
       { projectId: PROJECT, ...params },
       {
-        registry: buildRegistry(ratelCloudOperations(ratelCloudStatus, deps)),
+        registry: buildRegistry(ratelCloudSimulatedOperations(deps)),
         auth,
         projectOwner: async () => ({ organizationId: "org-1" }),
       },
