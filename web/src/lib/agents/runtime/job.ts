@@ -17,6 +17,7 @@ import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
 import type { Routine, RunEvent } from "@/lib/agents/routines/types";
 import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
+import { createDrizzleApprovalStore, waitForApproval } from "@/lib/agents/threads/approvals";
 import {
   type AgentRunPayload,
   createDrizzleThreadStore,
@@ -27,7 +28,7 @@ import { withCardTools } from "@/lib/agents/tools/cards";
 import { withMemoryTools } from "@/lib/agents/tools/memory";
 import { withRequestTools } from "@/lib/agents/tools/requests";
 import { withRoutineTools } from "@/lib/agents/tools/routines";
-import { buildAgentToolset } from "@/lib/agents/tools/toolset";
+import { type AgentToolset, buildAgentToolset } from "@/lib/agents/tools/toolset";
 import { agentBudgetGate } from "@/lib/agents/usage/gate";
 import { userAgentRunDeps } from "@/lib/agents/user-agent/wiring";
 import type { JobRecord } from "@/lib/contracts/registry";
@@ -38,6 +39,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
+import { approvalWaitDeps, interactiveRunDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { projectAgentSystemPrompt } from "./prompt";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
@@ -50,7 +52,9 @@ import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
  * A routine's run (`routineRunId` in the payload) spends the routine's budget and has its tool
  * classes: without `propose`, it makes no card. A system routine's run triages first. Each run
  * gets the relevant memory items in its prompt, and the memory tools. A member's background ask
- * (`answerAsCard`) is told to end with one card for them, and gets one when it made none.
+ * (`answerAsCard`) is told to end with one card for them, and gets one when it made none. An
+ * interactive thread's run (`interactive.ts`) makes no card, and its `act` calls wait for the
+ * member's approval in the thread.
  */
 
 export const NO_MODEL_TEXT =
@@ -78,9 +82,14 @@ export async function agentRunJob(
   }
   // A member's background ask ends with one card for them (plan decision private-cards).
   const cards = countingCardStore(slackSyncedCardStore(getDb()));
+  // A member who works with the agent on a page gets no card: the answer is in the thread, and a
+  // change waits for their approval there (plan decision interactive-acts-directly).
+  const interactive = runThread?.mode === "interactive";
+  const approvals = createDrizzleApprovalStore(getDb());
   const deps: RunDeps = {
     ...shared,
-    ...(answerAsCard
+    ...(interactive ? interactiveRunDeps(shared, approvals) : {}),
+    ...(answerAsCard && !interactive
       ? {
           systemPrompt: (memoryBlock: string) =>
             `${projectAgentSystemPrompt(memoryBlock)}\n${ANSWER_AS_CARD_PROMPT}`,
@@ -98,19 +107,30 @@ export async function agentRunJob(
       const db = getDb();
       const audit = createDrizzleAuditStore(db);
       const memory = createDrizzleMemoryStore(db);
-      const withRoutines = withRoutineTools(
-        await buildAgentToolset({ auth: await projectAgentAuth(thread.projectId) }),
-        {
-          thread,
-          threads: store,
-          routines: {
-            store: createDrizzleRoutineStore(db),
-            audit,
-            defaultBudgetUsd: settings.runBudgetUsd,
-            now: () => new Date(),
-          },
+      const toolset: AgentToolset = await buildAgentToolset({
+        auth: await projectAgentAuth(thread.projectId),
+        ...(interactive
+          ? {
+              awaitApproval: (call) =>
+                waitForApproval(
+                  { operationId: call.operationId, args: call.args },
+                  approvalWaitDeps(thread, job.id, store, approvals, (id, args) =>
+                    toolset.redactArgs(id, args),
+                  ),
+                ),
+            }
+          : {}),
+      });
+      const withRoutines = withRoutineTools(toolset, {
+        thread,
+        threads: store,
+        routines: {
+          store: createDrizzleRoutineStore(db),
+          audit,
+          defaultBudgetUsd: settings.runBudgetUsd,
+          now: () => new Date(),
         },
-      );
+      });
       const withMemory = withMemoryTools(withRoutines, {
         thread,
         threads: store,
@@ -124,7 +144,7 @@ export async function agentRunJob(
         { thread, sender: () => projectAgentSender(thread, store), deps: requestDeps(db) },
         "project",
       );
-      if (routine && !routine.toolClasses.includes("propose")) return base;
+      if (interactive || (routine && !routine.toolClasses.includes("propose"))) return base;
       return withCardTools(base, {
         thread,
         // A new card goes to the project's Slack channel at once (a private one never does).

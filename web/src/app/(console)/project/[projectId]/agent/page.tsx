@@ -6,6 +6,7 @@ import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { listAgentThreads, readAgentThread } from "@/lib/agents/threads/actions";
+import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
 import { messageDto, threadDto } from "@/lib/agents/threads/dto";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -47,6 +48,7 @@ export default async function AgentPage({
     enabled: async () => true,
     isRestricted: async () => false,
     store: createDrizzleThreadStore(getDb()),
+    approvals: createDrizzleApprovalStore(getDb()),
     scheduleRun: () => {},
   };
   const [listed, opened, cards] = await Promise.all([

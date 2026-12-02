@@ -11,7 +11,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import type { ApplyResult, CardActionDeps } from "./actions";
 import type { CardSurface } from "./domain";
-import { type ApproverRights, approverRefusal } from "./rights";
+import { type ApprovedCall, type ApproverRights, approverRefusal } from "./rights";
 import type { Card } from "./types";
 
 const logger = getLogger("agents/cards");
@@ -41,14 +41,7 @@ export function cardActionDeps(
     // Each change reaches the card's Slack message (spec 9.3).
     store: slackSyncedCardStore(db),
     audit,
-    checkApprover: async (card, subject) => {
-      const auth = await projectAgentAuth(card.projectId);
-      const { registry } = await buildAgentToolset({ auth });
-      return approverRefusal(card, await approver(subject), {
-        registry,
-        organization: auth.kind === "project-agent" ? auth.organization : null,
-      });
-    },
+    checkApprover: approverCheck(approver),
     applyOperation: applyAsProjectAgent,
     postToThread: async (card, text) => {
       await threads.appendMessage({
@@ -76,11 +69,33 @@ export function cardActionDeps(
 }
 
 /**
+ * Why the approver may not let the Project Agent make this call, or null when they may: the same
+ * check for a card's accept and an inline approval (`threads/approval-actions.ts`).
+ */
+export function approverCheck(
+  approver: ApproverLookup,
+  prefix?: string,
+): (call: ApprovedCall, subject: AgentSubject) => Promise<string | null> {
+  return async (call, subject) => {
+    const auth = await projectAgentAuth(call.projectId);
+    const { registry } = await buildAgentToolset({ auth });
+    return approverRefusal(
+      call,
+      await approver(subject),
+      { registry, organization: auth.kind === "project-agent" ? auth.organization : null },
+      prefix,
+    );
+  };
+}
+
+/**
  * Run an accepted card's operation as the Project Agent (D10): the toolset of the project's
  * service identity decides whether the operation exists now (flags, scope), and `dispatchOperation`
  * checks the params as for any MCP call.
  */
-export async function applyAsProjectAgent(card: Card): Promise<ApplyResult> {
+export async function applyAsProjectAgent(
+  card: Pick<Card, "projectId" | "action">,
+): Promise<ApplyResult> {
   if (!card.action) return { ok: false, message: "The card has no action." };
   const { operationId, params } = card.action;
   const auth = await projectAgentAuth(card.projectId);

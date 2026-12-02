@@ -556,6 +556,13 @@ function invokeOutcome(
   if (output.error === "needs_proposal") {
     return { status: "refused", summary: "Needs a proposal: it changes state." };
   }
+  // An interactive run's call that the member denied, or that nobody approved in time.
+  if (output.error === "denied" || output.error === "expired") {
+    return {
+      status: "refused",
+      summary: output.error === "denied" ? "Denied by the member." : "Not approved in time.",
+    };
+  }
   if (output.isError === true) {
     return { status: "error", summary: typeof output.error === "string" ? output.error : "error" };
   }

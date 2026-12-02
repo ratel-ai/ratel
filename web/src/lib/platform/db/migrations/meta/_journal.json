@@ -778,6 +778,13 @@
       "when": 1796207050635,
       "tag": "0110_ratel_cloud_remote",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796207800000,
+      "tag": "0111_agent_interactive_mode",
+      "breakpoints": true
     }
   ]
 }

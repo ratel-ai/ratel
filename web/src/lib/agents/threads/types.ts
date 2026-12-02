@@ -5,6 +5,12 @@
 export type ThreadStatus = "idle" | "running" | "failed" | "stopped";
 
 /**
+ * `chat`: answers in the thread, a change goes through a proposal card. `interactive`: a member
+ * works with the agent on a page; no card, and an `act` call waits for their approval inline.
+ */
+export type ThreadMode = "chat" | "interactive";
+
+/**
  * `routine`: the first message of a routine's run, with its instructions. `request`: a message
  * from another agent (spec 3.3): a request it sends, or the answer to one this thread sent.
  */
@@ -28,7 +34,20 @@ export type MessagePart =
   | ToolCallPart
   /** The agent saw a message that arrived while it worked, and what it does with it. */
   | { type: "ack"; messageId: string; decision: "steer" | "queue" }
-  | RequestPart;
+  | RequestPart
+  | ApprovalPart;
+
+/**
+ * An `act` call of an interactive run that waits for the member's approval (`approvals.ts`). Its
+ * state lives in the approval; readers join it by `approvalId`.
+ */
+export type ApprovalPart = {
+  type: "approval";
+  approvalId: string;
+  operationId: string;
+  /** The call's args, secrets redacted. */
+  args: Record<string, unknown>;
+};
 
 /**
  * An agent-to-agent request in a thread (`requests/`): `sent` in its origin thread, `received` in
@@ -60,6 +79,7 @@ export type AgentThread = {
   privateTo: string | null;
   /** The one organization this User Agent thread reaches (a Slack DM's); null: all of its user's. */
   reachOrganizationId: string | null;
+  mode: ThreadMode;
   createdAt: Date;
   lastMessageAt: Date;
 };
@@ -79,7 +99,7 @@ export type AgentMessage = {
 /** A thread in a list: open while a run works on it. */
 export type ThreadSummary = Pick<
   AgentThread,
-  "id" | "title" | "status" | "lastError" | "createdBy" | "createdAt" | "lastMessageAt"
+  "id" | "title" | "status" | "lastError" | "createdBy" | "createdAt" | "lastMessageAt" | "mode"
 > & {
   open: boolean;
   /** Only its member sees it (a background ask). */
@@ -120,6 +140,7 @@ export function threadSummary(thread: AgentThread): ThreadSummary {
     status: thread.status,
     lastError: thread.lastError,
     createdBy: thread.createdBy,
+    mode: thread.mode,
     private: thread.privateTo !== null,
     createdAt: thread.createdAt,
     lastMessageAt: thread.lastMessageAt,

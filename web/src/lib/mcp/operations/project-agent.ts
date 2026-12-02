@@ -5,10 +5,13 @@ import {
   type AgentAccessDeps,
   type AgentActionDeps,
   askAgentInBackground,
+  askAgentInteractively,
   listAgentThreads,
   readAgentThread,
   sendAgentMessage,
 } from "@/lib/agents/threads/actions";
+import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
+import { approvalDto } from "@/lib/agents/threads/dto";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { type AgentMessage, messageText, type ThreadSummary } from "@/lib/agents/threads/types";
 import { readAgentUsage } from "@/lib/agents/usage/actions";
@@ -26,13 +29,15 @@ import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 
 /**
- * The project's agent over MCP (ADR-0016): send it a message, list its threads, read one. Each
+ * The project's agent over MCP (ADR-0016): send it a message (in the background, or in
+ * interactive mode), list its threads, read one. Each
  * calls the same action as the Agent tab, behind the same `agents` flag and access check. Listed
  * only with the flag on for the caller (`agentsForCaller`); off, they do not exist.
  */
 
 export interface ProjectAgentOperationDeps {
   store(): AgentActionDeps["store"];
+  approvals(): AgentActionDeps["approvals"];
   enabled: AgentActionDeps["enabled"];
   scheduleRun(projectId: string): void;
   usageByAgent(organizationId: string, since: Date): Promise<AgentUsageRow[]>;
@@ -42,6 +47,7 @@ export interface ProjectAgentOperationDeps {
 
 export const defaultProjectAgentDeps: ProjectAgentOperationDeps = {
   store: () => createDrizzleThreadStore(getDb()),
+  approvals: () => createDrizzleApprovalStore(getDb()),
   enabled: ({ projectId, organizationId, actor }) =>
     agentsEnabled({ projectId, organizationId, actor }),
   scheduleRun: (projectId) => scheduleProjectDrain(projectId),
@@ -118,6 +124,39 @@ export function projectAgentOperations(
             href: agentHref(ctx.projectId, asked.threadId),
           },
           hint: "The agent works on it in the background and ends with one card for you. Call list_agent_cards in a few seconds, or get_agent_thread with this threadId to follow the work.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "ask_agent_interactively",
+      domain: "writes",
+      title: "Work with the project agent directly",
+      description:
+        "Send a message to the project's agent in interactive mode: it answers in a thread that only you see and makes no card. A change it wants waits for your approval in the thread: read the approvals with get_agent_thread, then call approve_agent_action or deny_agent_action. Pass threadId to go on in the same interactive thread.",
+      keywords: ["project agent", "interactive", "direct answer", "agent approval"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        text: z.string().min(1).max(8_000).describe("The message."),
+        threadId: threadIdParam
+          .optional()
+          .describe("An interactive thread to go on in; omit to open a new one."),
+      }),
+      async execute(ctx, params) {
+        const asked = await askAgentInteractively(
+          { projectId: ctx.projectId, threadId: params.threadId, text: params.text },
+          actionDeps(ctx, deps),
+        );
+        if (!asked.ok) throw agentRefusal(asked.error);
+        return {
+          data: {
+            threadId: asked.threadId,
+            messageId: asked.messageId,
+            started: asked.started,
+            href: agentHref(ctx.projectId, asked.threadId),
+          },
+          hint: "The agent works on it now. Call get_agent_thread with this threadId in a few seconds; approve or deny a pending approval there.",
         };
       },
     }),
@@ -221,7 +260,10 @@ export function projectAgentOperations(
         );
         if (!read.ok) throw agentRefusal(read.error);
         return {
-          data: threadView(ctx.projectId, read.thread, read.messages),
+          data: {
+            ...threadView(ctx.projectId, read.thread, read.messages),
+            ...(read.approvals.length > 0 ? { approvals: read.approvals.map(approvalDto) } : {}),
+          },
           ...(read.thread.open
             ? { hint: "The agent still works. Read again in a few seconds." }
             : {}),
@@ -258,6 +300,7 @@ function actionDeps(ctx: OperationContext, deps: ProjectAgentOperationDeps): Age
   return {
     ...mcpAgentAccess(ctx, deps.enabled),
     store: deps.store(),
+    approvals: deps.approvals(),
     scheduleRun: deps.scheduleRun,
   };
 }
@@ -292,6 +335,7 @@ function threadRow(projectId: string, thread: ThreadSummary) {
     status: thread.status,
     open: thread.open,
     ...(thread.private ? { private: true } : {}),
+    ...(thread.mode === "interactive" ? { mode: thread.mode } : {}),
     ...(thread.lastError ? { lastError: thread.lastError } : {}),
     lastMessageAt: thread.lastMessageAt.toISOString(),
     createdAt: thread.createdAt.toISOString(),
