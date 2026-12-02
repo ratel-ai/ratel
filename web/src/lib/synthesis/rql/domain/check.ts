@@ -39,6 +39,7 @@ export type CheckedNode =
   | { kind: "time_bucket"; interval: CheckedExpr; arg: CheckedExpr }
   | { kind: "contains"; list: CheckedExpr; value: CheckedExpr }
   | { kind: "rate"; arg: CheckedExpr }
+  | { kind: "count_if"; arg: CheckedExpr }
   | { kind: "coalesce"; args: CheckedExpr[] }
   /** One value of a list column per row: `rewrite.ts` reads the list once per value. */
   | { kind: "each"; column: string }
@@ -114,8 +115,7 @@ const POSTGRES_FUNCTIONS: Readonly<Record<string, string>> = {
   unnest: "Use each(models) to read a row once per value of a list.",
   array_join: "Use each(models) to read a row once per value of a list.",
   arrayjoin: "Use each(models) to read a row once per value of a list.",
-  count_if: "Use rate(condition) for a share, or count(*) with the condition in WHERE.",
-  countif: "Use rate(condition) for a share, or count(*) with the condition in WHERE.",
+  countif: "Use count_if(condition).",
   ifnull: "Use coalesce(x, y).",
   nvl: "Use coalesce(x, y).",
   array_position: "Use contains(models, 'value').",
@@ -619,6 +619,8 @@ function checkBinary(parsed: Extract<ParsedExpr, { kind: "binary" }>, scope: Sco
     case "/": {
       expectType(left, NUMERIC, parsed.op, parsed.left);
       expectType(right, NUMERIC, parsed.op, parsed.right);
+      const matches = parsed.op === "*" ? rateTimesCount(left, right) : undefined;
+      if (matches) return matches;
       const integer = left.type === "integer" && right.type === "integer" && parsed.op !== "/";
       return node(left, right, integer ? "integer" : "number");
     }
@@ -647,6 +649,16 @@ function checkBinary(parsed: Extract<ParsedExpr, { kind: "binary" }>, scope: Sco
       return node(l, r, "boolean");
     }
   }
+}
+
+/**
+ * `rate(c) * count(*)` is the number of rows where c is true. The product of the share is not a
+ * whole number for most counts, so the check gives the exact count: `count_if(c)`.
+ */
+function rateTimesCount(left: CheckedExpr, right: CheckedExpr): CheckedExpr | undefined {
+  const [rate, count] = left.kind === "rate" ? [left, right] : [right, left];
+  if (rate.kind !== "rate" || count.kind !== "count_star") return undefined;
+  return { kind: "count_if", arg: rate.arg, type: "integer", aggregate: true };
 }
 
 function checkUnary(parsed: Extract<ParsedExpr, { kind: "unary" }>, scope: Scope): CheckedExpr {
@@ -889,6 +901,11 @@ function checkCall(parsed: Extract<ParsedExpr, { kind: "call" }>, scope: Scope):
       const checked = plain(expectType(checkExpr(arg, inner), ["boolean"], name, arg));
       return { kind: "rate", arg: checked, type: "number", aggregate: true };
     }
+    case "count_if": {
+      const [arg] = args(1);
+      const checked = plain(expectType(checkExpr(arg, inner), ["boolean"], name, arg));
+      return { kind: "count_if", arg: checked, type: "integer", aggregate: true };
+    }
     case "coalesce": {
       if (parsed.args.length < 2 || parsed.args.length > RQL_LIMITS.maxListItems) {
         fail(
@@ -1052,6 +1069,7 @@ function ungroupedColumn(expr: CheckedExpr, keys: ReadonlySet<string>): string |
     case "contains":
       return ungroupedColumn(expr.list, keys) ?? ungroupedColumn(expr.value, keys);
     case "rate":
+    case "count_if":
       return undefined;
     case "coalesce":
       return expr.args.map((arg) => ungroupedColumn(arg, keys)).find(Boolean);

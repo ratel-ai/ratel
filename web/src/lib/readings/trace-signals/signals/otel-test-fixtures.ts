@@ -48,6 +48,20 @@ export interface OtelTraceSpec {
   stepMs?: number;
   /** Who started the turn, as its model calls' captured prompt says. */
   startedBy?: "system" | "person";
+  /**
+   * How each model call ended, in order. Sets `modelCalls` when that is
+   * omitted. A call without an entry reports 10 output tokens and no finish
+   * reason.
+   */
+  endings?: readonly OtelModelEnding[];
+}
+
+export interface OtelModelEnding {
+  finishReason?: string;
+  /** Null when the call reported no usage. */
+  outputTokens?: number | null;
+  /** The error type; the model call fails. */
+  error?: string;
 }
 
 export function call(tool: string, opts: Omit<OtelCall, "tool"> = {}): OtelCall {
@@ -116,19 +130,23 @@ function stepRows(spec: OtelTraceSpec, t: SignalTurn): OtelFactRow[] {
 }
 
 function modelRows(spec: OtelTraceSpec, traceId: string): OtelFactRow[] {
-  const n = spec.modelCalls ?? 0;
-  return Array.from({ length: n }, (_, i) => ({
-    id: `${traceId}:model:${i}`,
-    type: OTLP_MODEL_CALL_TYPE,
-    traceId,
-    errorType: null,
-    resultEmpty: null,
-    argHash: null,
-    inputTokens: Math.round((spec.inputTokens ?? 0) / n),
-    outputTokens: 10,
-    menu: spec.menu ? [...spec.menu] : null,
-    startedBy: spec.startedBy ?? null,
-  }));
+  const n = spec.modelCalls ?? spec.endings?.length ?? 0;
+  return Array.from({ length: n }, (_, i) => {
+    const ending = spec.endings?.[i];
+    return {
+      id: `${traceId}:model:${i}`,
+      type: OTLP_MODEL_CALL_TYPE,
+      traceId,
+      errorType: ending?.error ?? null,
+      resultEmpty: null,
+      argHash: null,
+      inputTokens: Math.round((spec.inputTokens ?? 0) / n),
+      outputTokens: ending ? (ending.outputTokens ?? null) : 10,
+      menu: spec.menu ? [...spec.menu] : null,
+      startedBy: spec.startedBy ?? null,
+      finishReason: ending?.finishReason ?? null,
+    };
+  });
 }
 
 /** OTLP-lane turns for the specs, in order, with the facts ingest would record for them. */
