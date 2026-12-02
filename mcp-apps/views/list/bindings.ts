@@ -59,6 +59,35 @@ export const MEMORY_SCOPE_TONES = { project: "accent", user: "neutral" } as cons
 export const MEMORY_SCOPE_LABELS = { project: "Project", user: "Only you" };
 export const MEMORY_SOURCE_LABELS = { card: "Card", thread: "Thread", user: "Member" };
 
+/** Evals: a dataset's kind (lib/views/evals/datasets-page.ts), a run's state, a library scorer's source. */
+export const DATASET_KINDS = {
+  fixed: "Fixed rows",
+  last_traces: "Last traces",
+  task_traces: "Traces of a task",
+  rql: "RQL query",
+  auto: "Ratel chooses",
+};
+export const RUN_STATE_TONES = { running: "info", completed: "success" } as const;
+export const RUN_STATE_LABELS = { running: "Running", completed: "Completed" };
+const SCORER_SOURCE_LABELS = { project: "Project", predefined: "Pre-defined", eval: "An eval" };
+/** A sandbox version's status (components/console/sandboxes/sandbox-status.tsx VERSION_STATUS). */
+export const VERSION_STATUS_TONES = {
+  uploading: "neutral",
+  uploaded: "neutral",
+  preparing: "info",
+  ready: "success",
+  failed: "danger",
+  retired: "neutral",
+} as const;
+export const VERSION_STATUS_LABELS = {
+  uploading: "Uploading",
+  uploaded: "Waiting",
+  preparing: "Preparing",
+  ready: "Ready",
+  failed: "Failed",
+  retired: "Retired",
+};
+
 export const ALERT_TONES = {
   OK: "success",
   Alerting: "danger",
@@ -953,6 +982,211 @@ export const listBindings: ListBinding[] = [
       empty: {
         title: "No dashboards yet",
         description: "Ask the agent to make one from a description of what it shows.",
+      },
+    },
+  },
+  // Evals (components/console/evals): the Evals and Datasets pages, the run list, the cases.
+  {
+    tool: "evals_list",
+    config: {
+      rows: "evals",
+      rowKey: "evalId",
+      title: "name",
+      noun: { one: "eval", many: "evals" },
+      columns: [
+        { key: "name", label: "Name" },
+        { key: "cases", label: "Cases", format: "number", width: "5.5rem" },
+        { key: "trials", label: "Trials", format: "number", width: "5rem", hiddenBelow: "sm" },
+        { key: "sandboxName", label: "Sandbox", width: "9rem", hiddenBelow: "md" },
+        { key: "version", label: "Version", format: "number", width: "5rem", hiddenBelow: "sm" },
+      ],
+      search: ["name", "sandboxName", "taskId"],
+      filters: [{ key: "sandboxName", label: "Sandbox", kind: "values" }],
+      defaultSort: { key: "name", direction: "asc" },
+      detail: { tool: "evals_get", args: { eval: "evalId" } },
+      empty: {
+        title: "No eval yet",
+        description:
+          "Ask the agent to create one with evals_create, or to save a trace turn as a case.",
+      },
+    },
+  },
+  {
+    tool: "evals_list_datasets",
+    config: {
+      rows: "datasets",
+      rowKey: "datasetId",
+      title: "name",
+      noun: { one: "dataset", many: "datasets" },
+      // components/console/evals/DatasetsList.tsx: name, kind, cases or query, updated.
+      columns: [
+        { key: "name", label: "Name" },
+        { key: "kind", label: "Kind", format: "badge", width: "9rem", labels: DATASET_KINDS },
+        { key: "rows", label: "Cases", format: "number", width: "5.5rem" },
+        { key: "query", label: "Query", hiddenBelow: "md" },
+        { key: "updatedAt", label: "Updated", format: "relative", width: "7rem" },
+      ],
+      search: ["name", "query"],
+      filters: [{ key: "kind", label: "Kind", kind: "values", badgeLabels: DATASET_KINDS }],
+      defaultSort: { key: "updatedAt", direction: "desc" },
+      detail: { tool: "evals_get_dataset", args: { dataset: "datasetId" } },
+      empty: {
+        title: "No dataset yet",
+        description: "Ask the agent to create one with evals_create_dataset.",
+      },
+    },
+  },
+  {
+    // Newest first, as the tool returns them. A run opens in its own view (evals_get_run).
+    tool: "evals_list_runs",
+    config: {
+      rows: "runs",
+      rowKey: "runId",
+      title: "createdAt",
+      noun: { one: "eval run", many: "eval runs" },
+      columns: [
+        {
+          key: "state",
+          label: "State",
+          format: "status",
+          width: "7rem",
+          tones: RUN_STATE_TONES,
+          labels: RUN_STATE_LABELS,
+        },
+        { key: "createdAt", label: "Started", format: "relative", width: "8rem" },
+        { key: "sandboxName", label: "Sandbox", hiddenBelow: "sm" },
+        { key: "counts.pass", label: "Pass", format: "number", width: "4.5rem" },
+        { key: "counts.fail", label: "Fail", format: "number", width: "4.5rem" },
+        {
+          key: "counts.invalid",
+          label: "Invalid",
+          format: "number",
+          width: "5rem",
+          hiddenBelow: "sm",
+        },
+        {
+          key: "baseline",
+          label: "Baseline",
+          format: "badge",
+          width: "6rem",
+          tones: { true: "accent", false: "neutral" },
+          labels: { true: "Baseline", false: "No" },
+        },
+      ],
+      search: ["sandboxName", "runId", "evalId"],
+      filters: [
+        { key: "state", label: "State", kind: "values", badgeLabels: RUN_STATE_LABELS },
+        { key: "baseline", label: "Baseline", kind: "flag" },
+      ],
+      defaultSort: { key: "createdAt", direction: "desc" },
+      empty: {
+        title: "No eval run yet",
+        description: "Ask the agent to start one with evals_start_run.",
+      },
+    },
+  },
+  {
+    tool: "evals_list_cases",
+    config: {
+      rows: "cases",
+      rowKey: "caseId",
+      title: "name",
+      noun: { one: "case", many: "cases" },
+      columns: [
+        { key: "name", label: "Case" },
+        { key: "labels", label: "Labels", format: "tools", sortable: false, hiddenBelow: "sm" },
+        { key: "version", label: "Version", format: "number", width: "5rem" },
+        { key: "createdAt", label: "Created", format: "relative", width: "7rem" },
+      ],
+      search: ["name", "caseId"],
+      defaultSort: { key: "createdAt", direction: "desc" },
+      detail: { tool: "evals_get_case", args: { caseId: "caseId" } },
+      empty: {
+        title: "No case yet",
+        description: "Ask the agent to add one with evals_create_case, from a trace turn or typed.",
+      },
+    },
+  },
+  {
+    // The scorer library: the project's, the pre-defined, and those an eval holds.
+    // No detail: a library entry has no read tool of its own.
+    tool: "evals_list_scorers",
+    config: {
+      rows: "scorers",
+      rowKey: "id",
+      title: "name",
+      noun: { one: "scorer", many: "scorers" },
+      columns: [
+        { key: "name", label: "Scorer" },
+        {
+          key: "source",
+          label: "From",
+          format: "badge",
+          width: "7rem",
+          labels: SCORER_SOURCE_LABELS,
+        },
+        {
+          key: "kind",
+          label: "Kind",
+          format: "badge",
+          width: "6rem",
+          labels: { check: "Check", judge: "Judged", preset: "Preset" },
+        },
+        {
+          key: "usable",
+          label: "In a trial",
+          format: "badge",
+          width: "7rem",
+          tones: { true: "success", false: "warning" },
+          labels: { true: "Runs", false: "Cannot run" },
+        },
+        { key: "why", label: "Why not", hiddenBelow: "md" },
+      ],
+      search: ["name", "description", "evalName"],
+      filters: [
+        { key: "source", label: "From", kind: "values", badgeLabels: SCORER_SOURCE_LABELS },
+        { key: "usable", label: "Runs in a trial", kind: "flag" },
+      ],
+      empty: {
+        title: "No scorer",
+        description: "The pre-defined scorers are always here; this list is empty only on error.",
+      },
+    },
+  },
+  {
+    // components/console/sandboxes/SandboxesList.tsx: one row per sandbox; opening one reads
+    // its newest ready version.
+    tool: "sandbox_list",
+    config: {
+      rows: "sandboxes",
+      rowKey: "name",
+      title: "name",
+      noun: { one: "sandbox", many: "sandboxes" },
+      columns: [
+        { key: "name", label: "Name" },
+        {
+          key: "versions.0.status",
+          label: "Newest version",
+          format: "badge",
+          width: "8rem",
+          tones: VERSION_STATUS_TONES,
+          labels: VERSION_STATUS_LABELS,
+        },
+        { key: "versions.0.commit", label: "Commit", format: "id", width: "8rem" },
+        { key: "versions.0.createdAt", label: "Last push", format: "relative", width: "7rem" },
+        {
+          key: "versionCount",
+          label: "Versions",
+          format: "number",
+          width: "5.5rem",
+          hiddenBelow: "sm",
+        },
+      ],
+      search: ["name"],
+      detail: { tool: "sandbox_get_version", args: { versionId: "newestReadyVersionId" } },
+      empty: {
+        title: "No sandbox yet",
+        description: "Push an agent image with `ratel push`: it shows up here.",
       },
     },
   },
