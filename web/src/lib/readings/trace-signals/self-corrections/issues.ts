@@ -51,6 +51,18 @@ export interface IssueEvent {
   traceEventId: string | null;
 }
 
+/**
+ * The events a turn's issues read: all of them for live traffic; for a turn
+ * from imported history (`SignalTurn.imported`), all but its failures, which
+ * open no `self_correcting` card (they are history, not what the agent does now).
+ */
+export function issueEventsOf(
+  turn: { imported?: true },
+  events: readonly IssueEvent[],
+): IssueEvent[] {
+  return turn.imported ? events.filter((event) => event.pattern !== "failed") : [...events];
+}
+
 /** One read turn: what it called, where it belongs, and its self-corrections. */
 export interface IssueTurn {
   turnId: string;
@@ -135,6 +147,15 @@ function count(stats: SubjectStats, turn: IssueTurn, events: readonly IssueEvent
     eventId: events[0]!.traceEventId,
     at: turn.endedAt.getTime(),
   });
+}
+
+/** A subject's self-corrections by the tool they came after, over every pattern. */
+function eventsByTool(stats: SubjectStats): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const tools of stats.patternTools.values()) {
+    for (const [tool, n] of tools) bump(out, tool, n);
+  }
+  return out;
 }
 
 /** The most counted key, ties to the smaller key so the answer is stable. */
@@ -251,6 +272,9 @@ function taskSignal(
   const fixTool =
     pattern === "unanswered" ? null : top(stats.patternTools.get(pattern) ?? new Map());
   const topicId = pattern === "unanswered" ? top(stats.unansweredTopics) : null;
+  const byTool = eventsByTool(stats);
+  const topTool = top(byTool);
+  const toolEvents = [...byTool.values()].reduce((sum, n) => sum + n, 0);
   return {
     kind: SELF_CORRECTING_KIND,
     subjectKind: "workflow",
@@ -262,10 +286,15 @@ function taskSignal(
     impact: PLAIN_KINDS.reduce((sum, kind) => sum + stats.kinds[kind], 0),
     n: stats.turns,
     route: ROUTES[pattern],
-    metrics: metricsOf(stats, pattern, fixTool, {
-      id: topicId,
-      name: topicId ? (topics.get(topicId) ?? null) : null,
-    }),
+    metrics: {
+      ...metricsOf(stats, pattern, fixTool, {
+        id: topicId,
+        name: topicId ? (topics.get(topicId) ?? null) : null,
+      }),
+      // The tool most of the task's self-corrections came after, and its share (`fold.ts`).
+      topTool,
+      topToolShare: topTool ? round4((byTool.get(topTool) ?? 0) / toolEvents) : 0,
+    },
     evidence: evidence(stats),
     subjectDetail: { typicalOrder: [...order] },
   };

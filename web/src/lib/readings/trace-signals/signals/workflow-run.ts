@@ -181,6 +181,7 @@ export function compactTurn(turn: SignalTurn): WorkflowTurn | null {
     steps,
     ...(model ? { model } : {}),
     ...(corrections.length > 0 ? { corrections } : {}),
+    ...(turn.imported ? { imported: true as const } : {}),
   };
 }
 
