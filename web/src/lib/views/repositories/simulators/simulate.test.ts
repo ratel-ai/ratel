@@ -138,6 +138,29 @@ test("with no budget (the core) nothing is held", async () => {
   assert.equal(spend.usd.size, 0);
 });
 
+test("a refusal of the model's service answers its own code and settles at no cost", async () => {
+  const cases = [
+    ["budget_exceeded", "ratel_cloud_budget"],
+    ["quota_exceeded", "ratel_cloud_quota"],
+    ["service_off", "ratel_cloud_off"],
+  ] as const;
+  for (const [refusal, code] of cases) {
+    const spend = inMemorySpend();
+    const model = {
+      ...createFakeSimulatorModel(),
+      async answer(): Promise<never> {
+        throw Object.assign(new Error("refused"), { refusal, usd: 0 });
+      },
+    };
+    const deps = fakeSimulateDeps({ model, spend, budgetUsd: 1 });
+    const answer = await simulateToolCall(SUBJECT, { tool: "t", args: {} }, deps);
+    assert.ok(!answer.ok && answer.code === code, refusal);
+    assert.match(answer.message, /Ratel Cloud/, refusal);
+    assert.equal(spend.usd.get("org-1:2026-11-30"), 0, refusal);
+    assert.equal(deps.calls.at(-1)?.outcome, "error", refusal);
+  }
+});
+
 test("a failed model call keeps what it held and answers model_failed", async () => {
   const spend = inMemorySpend();
   const model = {

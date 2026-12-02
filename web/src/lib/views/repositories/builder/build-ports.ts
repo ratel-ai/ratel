@@ -2,6 +2,7 @@ import type {
   SandboxBuildAgent,
   SandboxBuildCase,
   SandboxBuilderPort,
+  SandboxPushedVersion,
   SandboxToolNote,
 } from "@/lib/contracts/sandbox-builder";
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
@@ -137,6 +138,12 @@ export interface BuildVersions {
   /** The newest version pushed with this key. */
   pushedWith(projectId: string, keyId: string): Promise<{ id: string; status: string } | null>;
   status(projectId: string, versionId: string): Promise<string | null>;
+  /** The name of the sandbox of a version, or null. */
+  sandboxOf(projectId: string, versionId: string): Promise<string | null>;
+  /** The sandbox of the newest version that a build of the code agent linked, or null. */
+  agentSandbox(projectId: string, codeAgentId: string): Promise<string | null>;
+  /** Whether a build of a code agent other than `codeAgentId` linked a version of the sandbox `name`. */
+  sandboxOfOtherAgent(projectId: string, name: string, codeAgentId: string): Promise<boolean>;
   /** Marks a version of a failed build `failed`, so the last good version stays the newest ready. */
   withdraw(projectId: string, versionId: string, reason: string): Promise<void>;
 }
@@ -160,8 +167,16 @@ export type BuildJobDeps = {
   traces: TraceSource;
   /** The edition's builder; null in the open-source edition. */
   builder: SandboxBuilderPort | null;
-  /** The core's sandbox provider, whose VMs a build is lent; null without one. */
+  /**
+   * The core's sandbox provider, whose VMs a build is lent; null without one. A builder that uses
+   * no VM (`SandboxBuilderPort.uses`) builds without it.
+   */
   vms: Pick<SandboxProvider, "startVm" | "exec" | "writeFile" | "deleteVm"> | null;
+  /**
+   * The push pipeline of the core with no key (`pushVersionInProcess`), lent as
+   * `tools.pushVersion`. Absent: the builder can push only with its key.
+   */
+  pushVersion?(projectId: string, version: SandboxPushedVersion): Promise<{ versionId: string }>;
   keys: BuildKeys;
   versions: BuildVersions;
   limits: Pick<UsageLimitsPort, "dailyBudgetUsd">;

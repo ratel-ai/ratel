@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { describe, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import {
@@ -6,6 +7,7 @@ import {
   type SandboxBuilderPort,
   type SandboxBuildRequest,
   type SandboxBuildTools,
+  type SandboxPushedVersion,
 } from "./sandbox-builder";
 
 /** The push key the contract lends: it must never reach the log. */
@@ -46,21 +48,26 @@ export type FakeBuildTools = SandboxBuildTools & {
   readonly deleted: string[];
   readonly commands: string[];
   readonly pushKeys: number;
+  /** Each version pushed with `pushVersion`, with the bytes of its body. */
+  readonly pushed: Array<SandboxPushedVersion & { bytes: Buffer }>;
 };
 
 /**
  * The tools a build is lent, in memory: each command ends with 0 and prints nothing. With
- * `vmStarts: false` no VM starts.
+ * `vmStarts: false` no VM starts. `pushVersion` keeps the version when its body has the size and
+ * the SHA-256 it names, and refuses it otherwise.
  */
 export function fakeBuildTools(options: { vmStarts?: boolean } = {}): FakeBuildTools {
   const started: string[] = [];
   const deleted: string[] = [];
   const commands: string[] = [];
+  const pushed: FakeBuildTools["pushed"] = [];
   let pushKeys = 0;
   return {
     started,
     deleted,
     commands,
+    pushed,
     get pushKeys() {
       return pushKeys;
     },
@@ -84,6 +91,17 @@ export function fakeBuildTools(options: { vmStarts?: boolean } = {}): FakeBuildT
     async pushKey() {
       pushKeys += 1;
       return CONTRACT_PUSH_KEY;
+    },
+    async pushVersion(version) {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of version.body) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      if (bytes.length !== version.bundle.bytes || sha256 !== version.bundle.sha256) {
+        throw new Error("The pushed tarball does not match its SHA-256 and size.");
+      }
+      pushed.push({ ...version, bytes });
+      return { versionId: `version-${pushed.length}` };
     },
   };
 }
@@ -129,7 +147,21 @@ export function sandboxBuilderContract(
     test("a VM that does not start ends the build failed: it does not throw", async () => {
       const builder = await make();
       const result = await builder.build(BUILD_REQUEST, fakeBuildTools({ vmStarts: false }));
-      assert.equal(result.status, "failed");
+      // A builder that uses no VM does not depend on one.
+      if (builder.uses?.vm === false) assert.ok(SANDBOX_BUILD_STATUSES.includes(result.status));
+      else assert.equal(result.status, "failed");
+    });
+
+    test("it never asks for a tool that it says it does not use", async () => {
+      const builder = await make();
+      const tools = fakeBuildTools();
+      const result = await builder.build(BUILD_REQUEST, tools);
+      if (builder.uses?.vm === false) assert.deepEqual(tools.started, []);
+      if (builder.uses?.pushKey === false) {
+        assert.equal(tools.pushKeys, 0);
+        // With no key, a build that succeeds pushed its version in the process of the core.
+        if (result.status === "succeeded") assert.equal(tools.pushed.length, 1);
+      }
     });
   });
 }

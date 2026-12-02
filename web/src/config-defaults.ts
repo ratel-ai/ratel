@@ -65,6 +65,7 @@ export const CONFIG_DEFAULTS = {
   anthropic: {},
   openai: {},
   slack: { url: "https://slack.com" },
+  ratelCloud: { url: "https://app.ratel.sh" },
   models: {},
   agents: {
     runBudgetUsd: 0.5,

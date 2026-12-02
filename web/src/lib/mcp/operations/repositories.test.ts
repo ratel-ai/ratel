@@ -66,6 +66,7 @@ function fakes(enabled = true) {
   const commitCalls: unknown[] = [];
   const deps: RepositoryOperationDeps = {
     enabled: async () => enabled,
+    keysActAsAdmin: async () => true,
     codeAgents: {
       list: async (_projectId, repositoryId) => ({
         agents: agents.filter(
@@ -327,6 +328,10 @@ test("without the flag for the caller, the tools do not exist", () => {
     assembleOperations({ repositories }).map((operation) => operation.id);
   assert.ok(!ids(false).some((id) => id.startsWith("repository_")));
   assert.ok(ids(true).includes("repository_link"));
+  for (const id of ["get_ratel_cloud_simulated", "set_ratel_cloud_simulated"]) {
+    assert.ok(!ids(false).includes(id), id);
+    assert.ok(ids(true).includes(id), id);
+  }
 });
 
 test("code_agent_list, code_agent_update and code_agent_redetect read, correct and detect again", async () => {

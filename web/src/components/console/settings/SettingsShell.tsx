@@ -6,6 +6,7 @@ import { isCurrentTab } from "@ratel/design-system/tab-model";
 import {
   Bell,
   Building2,
+  Cloud,
   Code,
   FolderGit2,
   KeyRound,
@@ -27,6 +28,7 @@ const ICONS: Record<SettingsIcon, LucideIcon> = {
   danger: TriangleAlert,
   organization: Building2,
   slack: MessageSquare,
+  cloud: Cloud,
 };
 
 /**

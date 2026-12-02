@@ -34,23 +34,36 @@ export function wizardRoot(projectId: string): string {
 }
 
 /**
- * The paths the Sandbox step offers, the one it selects first, and the paths it shows as disabled
- * rows (the edition does not have them).
+ * The paths the Sandbox step offers, the one it selects first, the paths it shows as disabled
+ * rows (the edition does not have them), and the paths that need the project's setting
+ * `Use Ratel Cloud for simulated sandboxes` first.
  */
 export type SandboxOptions = {
   paths: SandboxChoice[];
   proposed: SandboxChoice;
   disabled: SandboxChoice[];
+  needsConsent: SandboxChoice[];
 };
 
 /**
  * What the Sandbox step offers. With a builder (`sandboxBuilderAvailable`) both paths and the
- * proposed one; without one (the open-source edition) only `Your image`, and `Simulated` as a
- * disabled row that says it is part of Ratel Cloud.
+ * proposed one. With a Ratel Cloud key and the project's setting off (`consentNeeded`), both
+ * paths too, and `Simulated` asks to turn Ratel Cloud on for the project. Without either (the
+ * open-source edition with no key) only `Your image`, and `Simulated` as a disabled row that says
+ * it is part of Ratel Cloud.
  */
-export function sandboxOptions(proposed: SandboxChoice, builderAvailable: boolean): SandboxOptions {
-  if (builderAvailable) return { paths: ["simulated", "image"], proposed, disabled: [] };
-  return { paths: ["image"], proposed: "image", disabled: ["simulated"] };
+export function sandboxOptions(
+  proposed: SandboxChoice,
+  builderAvailable: boolean,
+  consentNeeded = false,
+): SandboxOptions {
+  if (builderAvailable) {
+    return { paths: ["simulated", "image"], proposed, disabled: [], needsConsent: [] };
+  }
+  if (consentNeeded) {
+    return { paths: ["simulated", "image"], proposed, disabled: [], needsConsent: ["simulated"] };
+  }
+  return { paths: ["image"], proposed: "image", disabled: ["simulated"], needsConsent: [] };
 }
 
 /** The address of one step with the choices made, in step order. */

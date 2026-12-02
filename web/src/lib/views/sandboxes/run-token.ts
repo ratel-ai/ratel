@@ -1,5 +1,6 @@
 import { getDb } from "@/lib/platform/db/client";
 import type { ApiKey } from "@/lib/platform/projects/schema";
+import { createDrizzleBuildStore } from "./adapters/drizzle-build-store";
 import { createDrizzleRunStore } from "./adapters/drizzle-run-store";
 import { sandboxesEnabledForProject, sandboxesOffForAll } from "./gate";
 import type { RunStore } from "./ports/run-store";
@@ -43,4 +44,16 @@ export function withRunTokens(findKey: FindKey, deps: RunTokenDeps = defaultDeps
       rateLimitPerMinute: null,
     };
   };
+}
+
+/**
+ * The run of a token for the simulated tool calls of a container (`/sandbox-runs/<id>/simulate`):
+ * an active run, or a version in its smoke check, whose run id is the version's id.
+ */
+export function runOfToken(
+  db: ReturnType<typeof getDb>,
+): (tokenHash: string) => Promise<{ id: string; projectId: string } | null> {
+  return async (tokenHash) =>
+    (await createDrizzleRunStore(db).findByTokenHash(tokenHash)) ??
+    (await createDrizzleBuildStore(db).smokeOfToken(tokenHash));
 }

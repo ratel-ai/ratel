@@ -40,6 +40,11 @@ describe("oss session", () => {
     assert.equal(await ossSession.getOrganization("00000000-0000-4000-8000-000000000999"), null);
     assert.equal(await ossSession.countMembers(LOCAL_ORGANIZATION_ID), 1);
   });
+
+  it("lets a full-access key act as the admin of its own organization only: the operator made it", async () => {
+    assert.equal(await ossSession.keysActAsAdmin?.(LOCAL_ORGANIZATION_ID), true);
+    assert.equal(await ossSession.keysActAsAdmin?.("00000000-0000-4000-8000-000000000999"), false);
+  });
 });
 
 describe("oss entitlements", () => {

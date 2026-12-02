@@ -1,5 +1,5 @@
 {
-  "id": "6799ac59-3014-4979-8f81-a3644cc18fec",
+  "id": "da10d02e-f33a-4deb-880f-f43392371e0d",
   "prevId": "4bc31469-d2ae-41fd-bf75-11c7ad9f2880",
   "version": "7",
   "dialect": "postgresql",
@@ -16468,12 +16468,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source_build_id": {
-          "name": "source_build_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16635,13 +16629,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'simulated'"
-        },
         "trigger": {
           "name": "trigger",
           "type": "text",
@@ -16777,28 +16764,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sandbox_builds_source_commit_idx": {
-          "name": "sandbox_builds_source_commit_idx",
-          "columns": [
-            {
-              "expression": "code_agent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "commit_sha",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"sandbox_builds\".\"kind\" = 'source' and \"sandbox_builds\".\"state\" <> 'failed'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -16960,12 +16925,6 @@
         },
         "sandbox_path": {
           "name": "sandbox_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image_source": {
-          "name": "image_source",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -17389,6 +17348,71 @@
           ]
         }
       },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ratel_cloud_project_settings": {
+      "name": "ratel_cloud_project_settings",
+      "schema": "",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "simulated": {
+          "name": "simulated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "turned_on_by": {
+          "name": "turned_on_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turned_on_at": {
+          "name": "turned_on_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ratel_cloud_project_settings_project_id_projects_id_fk": {
+          "name": "ratel_cloud_project_settings_project_id_projects_id_fk",
+          "tableFrom": "ratel_cloud_project_settings",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -18625,13 +18649,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'push'"
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -18678,6 +18695,12 @@
         "build_finished_at": {
           "name": "build_finished_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "smoke_token_hash": {
+          "name": "smoke_token_hash",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -18728,6 +18751,21 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sandbox_versions_smoke_token_hash_idx": {
+          "name": "sandbox_versions_smoke_token_hash_idx",
+          "columns": [
+            {
+              "expression": "smoke_token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { BundleStore } from "@/lib/contracts/bundle-store";
+import type { BundleInfo, BundleStore } from "@/lib/contracts/bundle-store";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import type { UsageLimitsPort, UsageRefusal } from "@/lib/contracts/usage-limits";
 import type { ResolvedApiKeyProject } from "@/lib/platform/api-key-bearer";
@@ -7,7 +7,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { createVersionSchema } from "./domain/config";
 import { bundleKey, type SandboxVersion, versionView } from "./domain/version";
 import { sandboxHref } from "./paths";
-import type { VersionStore } from "./ports/version-store";
+import type { NewVersion, VersionStore } from "./ports/version-store";
 
 /**
  * The push API (`protocol/sandbox/v1`): create a version from an image tarball and its parsed
@@ -42,10 +42,33 @@ export type PushApiDeps = {
   }) => Promise<void>;
 };
 
+/** What the push takes besides the request: the routes add the key and the public origin. */
+export type PushPipelineDeps = Omit<PushApiDeps, "authenticate" | "publicOrigin" | "recordCommit">;
+
+/**
+ * An in-process push that failed after its version was made: the caller takes `versionId` out of
+ * use (a build withdraws it), so no orphan version waits for its image.
+ */
+export class InProcessPushError extends Error {
+  constructor(
+    message: string,
+    readonly versionId: string,
+  ) {
+    super(message);
+    this.name = "InProcessPushError";
+  }
+}
+
+type Created =
+  | { ok: true; version: SandboxVersion; organizationId: string }
+  | { ok: false; status: number; body: Record<string, unknown> };
+
 type Project = { projectId: string; apiKeyId: string };
 
 const MAX_JSON_BYTES = 1024 * 1024;
 const LIST_LIMIT = 100;
+/** A version a builder pushes in process: no image id, since only the tarball names it. */
+const IN_PROCESS_VERSION = createVersionSchema.omit({ image: true, git: true });
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export const NOT_CONFIGURED_MESSAGE =
   "Sandboxes are not configured on this deployment. An operator must set it up.";
@@ -59,28 +82,9 @@ export function handleCreateVersion(req: Request, deps: PushApiDeps): Promise<Re
     const body = await readJson(req);
     const input = createVersionSchema.safeParse(body);
     if (!input.success) return json(400, refusal("invalid", issueText(input.error.issues[0])));
-    const organizationId = await deps.organizationIdOf(projectId);
-    if (!organizationId) return notFound();
-    const subject = { organizationId, projectId };
-    const limits = deps.limits();
-    const size = await limits.check(subject, "sandbox_bundle_bytes", {
-      current: 0,
-      amount: input.data.bundle.bytes,
-    });
-    if (!size.ok) return limitReached(size, 413);
-
-    const created = await deps
-      .versions()
-      .create({ ...input.data, projectId, apiKeyId }, (current) =>
-        limits.check(subject, "sandbox_versions_per_day", { current }),
-      );
-    if (!created.ok) return limitReached(created, 429);
-    const { version } = created;
-    await limits.record(subject, { kind: "sandbox_version", reference: version.id });
-    logger.info(
-      { project_id: projectId, version_id: version.id, bundle_bytes: version.bundle.bytes },
-      "sandbox version created",
-    );
+    const created = await createVersion(projectId, apiKeyId, input.data, deps);
+    if (!created.ok) return json(created.status, created.body);
+    const { version, organizationId } = created;
     const git = body && typeof body === "object" && "git" in body ? body.git : undefined;
     if (git !== undefined) {
       await deps
@@ -103,6 +107,84 @@ export function handleCreateVersion(req: Request, deps: PushApiDeps): Promise<Re
       upload: { method: "PUT", ...upload, authorize: target === null },
     });
   });
+}
+
+/**
+ * The push of one version in the process of the core, with no key and no HTTP request: the same
+ * create, upload and finalize as the routes, for a builder that runs elsewhere (Ratel Cloud's
+ * builder of an open-source install). The version has no API key. It throws with the text of the
+ * refusal when the pipeline refuses the version, and with `InProcessPushError` when a step fails
+ * after the version was made.
+ */
+export async function pushVersionInProcess(
+  projectId: string,
+  version: { config: unknown; bundle: BundleInfo; body: AsyncIterable<Uint8Array> },
+  deps: PushPipelineDeps,
+): Promise<{ versionId: string }> {
+  if (deps.offForAll() || !(await deps.enabled(projectId))) {
+    throw new Error("Sandboxes are off for this project.");
+  }
+  if (!deps.providerConfigured()) throw new Error(NOT_CONFIGURED_MESSAGE);
+  const input = IN_PROCESS_VERSION.safeParse({ config: version.config, bundle: version.bundle });
+  if (!input.success) {
+    throw new Error(`The version does not match ratel.yaml: ${issueText(input.error.issues[0])}`);
+  }
+  return withFeatureSpan(
+    "sandboxes",
+    "push_in_process",
+    async () => {
+      const created = await createVersion(projectId, null, input.data, deps);
+      if (!created.ok) throw new Error(String(created.body.message));
+      const versionId = created.version.id;
+      try {
+        const stored = await deps
+          .bundles()
+          .put(bundleKey(created.version), version.body, version.bundle);
+        if (!stored.ok) {
+          throw new Error("The image tarball does not match its SHA-256 and size.");
+        }
+        if (await deps.versions().markUploaded(projectId, versionId)) {
+          await deps.onUploaded({ ...created.version, status: "uploaded" });
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new InProcessPushError(message, versionId);
+      }
+      return { versionId };
+    },
+    { attributes: { "project.id": projectId } },
+  );
+}
+
+/** Adds a version within the size and daily limits of the project, and records its use. */
+async function createVersion(
+  projectId: string,
+  apiKeyId: string | null,
+  input: Omit<NewVersion, "projectId" | "apiKeyId">,
+  deps: Pick<PushApiDeps, "organizationIdOf" | "versions" | "limits">,
+): Promise<Created> {
+  const organizationId = await deps.organizationIdOf(projectId);
+  if (!organizationId) return { ok: false, status: 404, body: refusal("not_found", "Not found.") };
+  const subject = { organizationId, projectId };
+  const limits = deps.limits();
+  const size = await limits.check(subject, "sandbox_bundle_bytes", {
+    current: 0,
+    amount: input.bundle.bytes,
+  });
+  if (!size.ok) return { ok: false, status: 413, body: limitBody(size) };
+  const created = await deps
+    .versions()
+    .create({ ...input, projectId, apiKeyId }, (current) =>
+      limits.check(subject, "sandbox_versions_per_day", { current }),
+    );
+  if (!created.ok) return { ok: false, status: 429, body: limitBody(created) };
+  const { version } = created;
+  await limits.record(subject, { kind: "sandbox_version", reference: version.id });
+  logger.info(
+    { project_id: projectId, version_id: version.id, bundle_bytes: version.bundle.bytes },
+    "sandbox version created",
+  );
+  return { ok: true, version, organizationId };
 }
 
 export function handleUploadBundle(req: Request, versionId: string, deps: PushApiDeps) {
@@ -231,8 +313,8 @@ function issueText(issue: z.core.$ZodIssue | undefined): string {
   return `${where ? `${where}: ` : ""}${message}`;
 }
 
-function limitReached({ limit, max, current, message }: UsageRefusal, status: number): Response {
-  return json(status, { error: "limit_reached", message, limit, max, current });
+function limitBody({ limit, max, current, message }: UsageRefusal) {
+  return { error: "limit_reached", message, limit, max, current };
 }
 
 function alreadyStored(): Response {

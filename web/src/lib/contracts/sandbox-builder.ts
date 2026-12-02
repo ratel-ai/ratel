@@ -4,16 +4,28 @@
  * build pushes one sandbox version with the push key it is lent. The core keeps the state machine,
  * the trace gate, the limits, the daily budget `repo_builder`, the push key, the replay and the
  * Slack message. Absent (the open-source edition), simulated sandboxes are off: the console offers
- * only the image path and a simulated build is refused with `builder_unavailable`.
+ * only the image path and a simulated build is refused with `builder_unavailable`. An open-source
+ * install with a Ratel Cloud key may get Ratel Cloud's builder for a project that turned it on
+ * (`lib/adapters/oss/remote-sandbox-builder.ts`).
  */
 export type SandboxBuilderPort = {
   /**
+   * The tools of {@link SandboxBuildTools} that the builder uses. Absent: all of them. With
+   * `vm: false` the core lends no VM and needs no sandbox provider for the build. With
+   * `pushKey: false` the core makes no push key: the builder pushes with `tools.pushVersion`.
+   * A builder that runs elsewhere (Ratel Cloud's builder, for an open-source install) uses
+   * neither.
+   */
+  uses?: SandboxBuilderUses;
+  /**
    * Builds the simulated sandbox of one code agent within `request.limits`, and pushes its version
-   * with `tools.pushKey()`. A build that cannot work ends `failed`; it throws only on a fault of
-   * its own, which the core records as an error of the build.
+   * with `tools.pushKey()` or `tools.pushVersion`. A build that cannot work ends `failed`; it
+   * throws only on a fault of its own, which the core records as an error of the build.
    */
   build(request: SandboxBuildRequest, tools: SandboxBuildTools): Promise<SandboxBuildResult>;
 };
+
+export type SandboxBuilderUses = { vm: boolean; pushKey: boolean };
 
 /** What one build is about: plain data only. */
 export type SandboxBuildRequest = {
@@ -32,6 +44,12 @@ export type SandboxBuildRequest = {
   toolNames: string[];
   /** The address of Ratel's API as a VM of the build reaches it, for `ratel push`. */
   ratelApiUrl: string;
+  /**
+   * The sandbox name the version must have in its `ratel.yaml`. The core sets this name on a
+   * version pushed with `tools.pushVersion`. A version pushed with the key under another name fails
+   * the build when the name is not the code agent's. Absent from an older core.
+   */
+  sandboxName?: string;
 };
 
 export type SandboxBuildAgent = {
@@ -67,6 +85,22 @@ export type SandboxBuildTools = {
    * It is a secret: never put it on a command line, in a file of a snapshot or in the log.
    */
   pushKey(): Promise<string>;
+  /**
+   * Pushes one sandbox version of this project in the process of the core, with no key and no
+   * HTTP request: the push pipeline of the core takes the parsed `ratel.yaml` and the image
+   * tarball (a gzip of `docker save`), checks its SHA-256 and size, and builds its image. The
+   * version is the version of this build. Optional: absent in a core that does not lend it.
+   */
+  pushVersion?(version: SandboxPushedVersion): Promise<{ versionId: string }>;
+};
+
+/** A version that a builder pushes with `tools.pushVersion`. */
+export type SandboxPushedVersion = {
+  /** The `ratel.yaml` of the version, as JSON. */
+  config: Record<string, unknown>;
+  bundle: { sha256: string; bytes: number };
+  /** The image tarball: exactly `bundle.bytes` bytes with the SHA-256 `bundle.sha256`. */
+  body: AsyncIterable<Uint8Array>;
 };
 
 /**
@@ -113,7 +147,15 @@ export type SandboxBuildResult = {
   spendUsd: number;
   /** What answers each of the agent's tools in the pushed version. */
   toolNotes: SandboxToolNote[];
+  /**
+   * Set when the service that builds refused the build for its organization: `service_off` (it
+   * does not build for it now) or `quota_exceeded` (a quota of the organization is reached). The
+   * status is then `failed`, and the core gives the build a reason of its own for it.
+   */
+  refused?: SandboxBuildRefusal;
 };
+
+export type SandboxBuildRefusal = "service_off" | "quota_exceeded";
 
 /**
  * `source` is what answers the tool in the sandbox: `code` (a simulator in code), `recorded`

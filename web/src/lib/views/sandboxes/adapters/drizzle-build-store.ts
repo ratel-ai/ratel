@@ -35,6 +35,26 @@ export function createDrizzleBuildStore(db: Db): BuildStore {
       await db.update(sandboxVersions).set({ buildHeartbeatAt: now }).where(preparing(versionId));
     },
 
+    async setSmokeToken(versionId, tokenHash) {
+      await db
+        .update(sandboxVersions)
+        .set({ smokeTokenHash: tokenHash })
+        .where(tokenHash ? preparing(versionId) : eq(sandboxVersions.id, versionId));
+    },
+
+    async smokeOfToken(tokenHash) {
+      const [row] = await db
+        .select({ id: sandboxVersions.id, projectId: sandboxVersions.projectId })
+        .from(sandboxVersions)
+        .where(
+          and(
+            eq(sandboxVersions.smokeTokenHash, tokenHash),
+            eq(sandboxVersions.status, "preparing"),
+          ),
+        );
+      return row ?? null;
+    },
+
     async finish(versionId, outcome, now) {
       const rows = await db
         .update(sandboxVersions)

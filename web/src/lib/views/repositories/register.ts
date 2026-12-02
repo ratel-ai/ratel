@@ -72,8 +72,12 @@ export const repositoriesRegistration: Registration = {
       }),
     [REPOSITORY_BEFORE_AFTER_JOB]: (job) =>
       runBeforeAfter(job.projectId, job.payload, beforeAfterDeps()),
-    [REPOSITORY_SANDBOX_BUILD_JOB]: (job) =>
-      runSandboxBuild(job.projectId, job.payload as BuildJobPayload, buildJobDeps()),
+    [REPOSITORY_SANDBOX_BUILD_JOB]: async (job) =>
+      runSandboxBuild(
+        job.projectId,
+        job.payload as BuildJobPayload,
+        await buildJobDeps(job.projectId),
+      ),
     [REPOSITORY_SOURCE_BUILD_JOB]: (job) =>
       runSourceBuild(job.projectId, job.payload as SourceBuildJobPayload, sourceBuildDeps()),
   },

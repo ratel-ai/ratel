@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getConfig } from "@/config";
 import { composition } from "@/lib/composition/ports";
+import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
 import { REPOSITORY_SANDBOX_BUILD_JOB } from "@/lib/jobs/kinds";
 import { enqueueJob } from "@/lib/jobs/queries";
 import { getDb } from "@/lib/platform/db/client";
@@ -15,6 +16,8 @@ import {
   sandboxProvider,
   sandboxProviderConfigured,
 } from "@/lib/views/sandboxes/adapters/provider-from-env";
+import { pushVersionInProcess } from "@/lib/views/sandboxes/push-api";
+import { pushPipelineDeps } from "@/lib/views/sandboxes/push-api-deps";
 import { runDeps } from "@/lib/views/sandboxes/run-deps";
 import { startRun } from "@/lib/views/sandboxes/runs";
 import { sandboxVersions } from "@/lib/views/sandboxes/schema";
@@ -23,6 +26,7 @@ import { createDrizzleDailySpend } from "../budget/daily-spend";
 import { codeAgents } from "../code-agents/schema";
 import { repositoriesEnabledForProject } from "../gate";
 import { configuredGitHubApp } from "../github/app";
+import { ratelCloudServicesFor } from "../ratel-cloud/wiring";
 import { sourceDrainDeps } from "../source-build/wiring";
 import { listRepositoryLinks } from "../store";
 import type { CommitEvent } from "../webhook";
@@ -51,13 +55,34 @@ import {
 import { type RequestBuildDeps, requestBuild } from "./service";
 
 /**
- * Whether this deployment builds simulated sandboxes: the edition supplies a builder
- * (`SandboxBuilderPort`) and the deployment has a sandbox provider for its VMs. False in the
- * open-source edition: the console offers only the image path, and a simulated build is refused
- * with `builder_unavailable`.
+ * Whether the project builds simulated sandboxes: it has a builder ({@link sandboxBuilderFor})
+ * and the deployment has a sandbox provider to run their versions. False in the open-source
+ * edition, unless the project uses Ratel Cloud's builder: then the console offers only the image
+ * path, and a simulated build is refused with `builder_unavailable`.
  */
-export function sandboxBuilderAvailable(): boolean {
-  return composition.sandboxBuilder !== undefined && sandboxProviderConfigured();
+export async function sandboxBuilderAvailable(projectId: string): Promise<boolean> {
+  return sandboxProviderConfigured() && (await sandboxBuilderFor(projectId)) !== null;
+}
+
+/**
+ * What the console offers for a simulated sandbox of the project: `builder` (it builds them),
+ * `consent` (an open-source install with a Ratel Cloud key, where the project has not turned Ratel
+ * Cloud on: the button `Turn on Ratel Cloud for this project`), or `none` (only `Your image`).
+ */
+export async function simulatedOffer(projectId: string): Promise<"builder" | "consent" | "none"> {
+  if (!sandboxProviderConfigured()) return "none";
+  if (composition.sandboxBuilder) return "builder";
+  const cloud = await ratelCloudServicesFor(projectId);
+  if (cloud.builder) return "builder";
+  return cloud.state === "consent" ? "consent" : "none";
+}
+
+/**
+ * The builder of the project's builds: the edition's, else Ratel Cloud's for a project of an
+ * open-source install that turned it on (`ratel-cloud/services.ts`), else null.
+ */
+export async function sandboxBuilderFor(projectId: string): Promise<SandboxBuilderPort | null> {
+  return composition.sandboxBuilder ?? (await ratelCloudServicesFor(projectId)).builder;
 }
 
 function queue(projectId: string, buildId: string): Promise<void> {
@@ -76,7 +101,7 @@ export function requestBuildDeps(): RequestBuildDeps {
   };
 }
 
-export function buildJobDeps(): BuildJobDeps {
+export async function buildJobDeps(projectId: string): Promise<BuildJobDeps> {
   const db = getDb();
   const app = configuredGitHubApp();
   return {
@@ -93,8 +118,9 @@ export function buildJobDeps(): BuildJobDeps {
       );
     },
     traces: spanTraceSource(db),
-    builder: composition.sandboxBuilder ?? null,
+    builder: await sandboxBuilderFor(projectId),
     vms: sandboxProvider(),
+    pushVersion: (id, version) => pushVersionInProcess(id, version, pushPipelineDeps()),
     keys: buildKeys(db),
     versions: buildVersions(db),
     limits: usageLimits(),

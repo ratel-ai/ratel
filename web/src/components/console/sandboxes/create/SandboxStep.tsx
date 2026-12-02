@@ -4,13 +4,14 @@ import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { CodeBlock } from "@ratel/design-system/code";
 import { toast } from "@ratel/design-system/toast";
-import { Box, Container, GitPullRequest, Hammer, KeyRound, Workflow } from "lucide-react";
+import { Box, Cloud, Container, GitPullRequest, Hammer, KeyRound, Workflow } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   openSetupPullRequestAction,
   provisionCiKeyAction,
   setImageSourceAction,
+  setRatelCloudSimulatedAction,
   setSandboxPathAction,
 } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
 import {
@@ -22,6 +23,7 @@ import {
   type wizardTrail,
 } from "@/lib/console/sandboxes/create-wizard";
 import {
+  RATEL_CLOUD_CONSENT_WORDS as CLOUD_WORDS,
   IMAGE_SOURCE_WORDS,
   simulatedOptionLine,
   SANDBOX_STEP_WORDS as WORDS,
@@ -56,7 +58,9 @@ export type WizardSandboxRepository = {
  * no secret, no workflow, the first build starts on Continue and its page opens) and `Build in
  * your CI` (the CI block). With no Dockerfile the step has only the CI block, as before.
  * Without a builder (`builderAvailable` false) only `Your image` can be picked: `Simulated` is a
- * disabled row that says it is part of Ratel Cloud, with no action of its own.
+ * disabled row that says it is part of Ratel Cloud, with no action of its own. An open-source
+ * install with a Ratel Cloud key whose project has not turned it on (`ratelCloud`) offers
+ * `Simulated` with what goes to Ratel Cloud and one button, `Turn on Ratel Cloud for this project`.
  */
 export function SandboxStep({
   projectId,
@@ -66,6 +70,7 @@ export function SandboxStep({
   repository,
   canWrite,
   builderAvailable,
+  ratelCloud = null,
 }: {
   projectId: string;
   trail: ReturnType<typeof wizardTrail>;
@@ -74,12 +79,16 @@ export function SandboxStep({
   repository: WizardSandboxRepository;
   canWrite: boolean;
   builderAvailable: boolean;
+  /** Set when the project must turn Ratel Cloud on before a simulated build: what goes there. */
+  ratelCloud?: { disclosure: string } | null;
 }) {
   const router = useRouter();
-  const options = sandboxOptions(agent.proposedPath, builderAvailable);
-  const [path, setPath] = useState<SandboxChoice>(
+  const options = sandboxOptions(agent.proposedPath, builderAvailable, ratelCloud !== null);
+  const [picked, setPath] = useState<SandboxChoice>(
     choices.path && options.paths.includes(choices.path) ? choices.path : options.proposed,
   );
+  // After a refresh (Ratel Cloud turned on) a path may no longer be offered.
+  const path = options.paths.includes(picked) ? picked : options.proposed;
   const [pending, setPending] = useState<string | null>(null);
   const [keySet, setKeySet] = useState(repository.ciKeySet);
   const [pullRequest, setPullRequest] = useState(repository.setupPullRequestUrl);
@@ -107,6 +116,13 @@ export function SandboxStep({
     if (result.ok) setKeySet(true);
   }
 
+  async function turnOnRatelCloud() {
+    const result = await run("cloud", () => setRatelCloudSimulatedAction(projectId, true));
+    if (result.ok) router.refresh();
+  }
+
+  const needsConsent = options.needsConsent.includes(path);
+
   async function next() {
     if (path === "image" && agent.dockerfilePath) {
       const result = await run("path", () => setImageSourceAction(projectId, agent.id, source));
@@ -129,7 +145,12 @@ export function SandboxStep({
       title={`Choose the sandbox of ${agent.name}`}
       line="Ratel proposes one from the code."
       footer={
-        <Button variant="primary" disabled={!canWrite} loading={pending === "path"} onClick={next}>
+        <Button
+          variant="primary"
+          disabled={!canWrite || needsConsent}
+          loading={pending === "path"}
+          onClick={next}
+        >
           {ratelBuild ? IMAGE_SOURCE_WORDS.startBuild : "Continue"}
         </Button>
       }
@@ -143,7 +164,7 @@ export function SandboxStep({
             value: "simulated" as const,
             icon: <Box aria-hidden strokeWidth={1.5} />,
             title: "Simulated",
-            meta: simulatedOptionLine(builderAvailable),
+            meta: simulatedOptionLine(builderAvailable, ratelCloud !== null),
             aside: options.proposed === "simulated" ? proposed : null,
             disabled: options.disabled.includes("simulated"),
           },
@@ -161,6 +182,27 @@ export function SandboxStep({
             options.paths.includes(choice.value) || options.disabled.includes(choice.value),
         )}
       />
+      {needsConsent && ratelCloud ? (
+        <section aria-labelledby="sandbox-cloud" className="flex flex-col gap-3">
+          <div className="flex flex-col gap-0.5">
+            <h3 id="sandbox-cloud" className="text-ui font-medium text-fg">
+              {CLOUD_WORDS.heading}
+            </h3>
+            <p className="text-ui text-fg-muted">{ratelCloud.disclosure}</p>
+          </div>
+          <div>
+            <Button
+              size="sm"
+              disabled={!canWrite}
+              loading={pending === "cloud"}
+              onClick={turnOnRatelCloud}
+            >
+              <Cloud aria-hidden />
+              {CLOUD_WORDS.turnOn}
+            </Button>
+          </div>
+        </section>
+      ) : null}
       {path === "image" && agent.dockerfilePath ? (
         <section aria-labelledby="sandbox-source" className="flex flex-col gap-3">
           <h3 id="sandbox-source" className="text-ui font-medium text-fg">

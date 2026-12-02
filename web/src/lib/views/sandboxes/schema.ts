@@ -73,11 +73,14 @@ export const sandboxVersions = pgTable(
     buildStartedAt: timestamp("build_started_at", { withTimezone: true }),
     buildHeartbeatAt: timestamp("build_heartbeat_at", { withTimezone: true }),
     buildFinishedAt: timestamp("build_finished_at", { withTimezone: true }),
+    // SHA-256 of the run token of the smoke check, while it runs: its simulated tool calls use it.
+    smokeTokenHash: text("smoke_token_hash"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("sandbox_versions_project_created_idx").on(t.projectId, t.createdAt),
     index("sandbox_versions_sandbox_created_idx").on(t.sandboxId, t.createdAt),
+    uniqueIndex("sandbox_versions_smoke_token_hash_idx").on(t.smokeTokenHash),
   ],
 );
 

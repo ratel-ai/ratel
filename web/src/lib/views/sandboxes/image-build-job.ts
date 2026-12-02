@@ -1,8 +1,9 @@
-import { createHash, type Hash } from "node:crypto";
+import { createHash, type Hash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { BundleStore } from "@/lib/contracts/bundle-store";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
+import { hashApiKey } from "@/lib/platform/api-keys";
 import { getLogger } from "@/lib/platform/logger";
 import { shellQuote } from "./container-run";
 import { secretNamesOf } from "./domain/config";
@@ -355,15 +356,24 @@ async function smokeCheck(
     network: agentVmNetwork(version.config, deps.callbackUrl()),
     keepSnapshots: false,
   });
+  // The token of the check's simulated tool calls: valid while the version prepares, removed after.
+  const token = `rtl_run_${randomBytes(32).toString("base64url")}`;
   try {
+    await deps.builds.setSmokeToken(version.id, hashApiKey(token));
     return await runSmokeCheck(vm, {
       versionId: version.id,
       config: version.config,
       tag: imageTag(version.id),
       secrets,
+      run: {
+        id: version.id,
+        token,
+        ratelApiUrl: `${deps.callbackUrl().replace(/\/+$/, "")}/api/v1`,
+      },
       log,
     });
   } finally {
+    await deps.builds.setSmokeToken(version.id, null);
     await vm.end();
   }
 }
