@@ -4,7 +4,7 @@ import type { getDb } from "@/lib/platform/db/client";
 import { type PageContext, pageIdentity, parsePageContext, projectPagePath } from "./context";
 
 /**
- * The UI command channel of an interactive thread (plan decision page-context-and-ui-tools). The
+ * The UI command channel of an interactive thread. The
  * run is a server job and the page is in the browser: the agent's page tools write a command, the
  * member's browser takes it through its polling, runs it on the page and writes the result with
  * the page context after it. The run waits for the result, a short time only: with no browser

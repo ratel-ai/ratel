@@ -13,7 +13,7 @@ import type { AgentThread } from "@/lib/agents/threads/types";
 import type { AgentToolCall, AgentToolset } from "./toolset";
 
 /**
- * The agent's page tools (plan decision page-context-and-ui-tools), offered only in an interactive
+ * The agent's page tools, offered only in an interactive
  * thread: read the page now, go to a page of the project, focus an element, pin a comment on one,
  * and run an action that the page declared. Each one is a UI command (`page/commands.ts`) that the
  * member's browser runs; the tool answers what came of it and the page after it. They change only

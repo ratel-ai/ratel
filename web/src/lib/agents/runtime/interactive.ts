@@ -13,11 +13,10 @@ import { projectAgentSystemPrompt } from "./prompt";
 import type { RunDeps } from "./run";
 
 /**
- * The run of an interactive thread (plan decisions floating-agent-interactive and
- * interactive-acts-directly): a member works with the agent on a console page. The agent answers
- * in the thread, short and direct, and makes no card. An `act` call waits for the member's
- * approval in the thread (`threads/approvals.ts`); the approvals still pending when the run ends
- * expire.
+ * The run of an interactive thread: a member works with the agent, on a console page or through
+ * MCP. The agent answers in the thread, short and direct, and makes no card. An `act` call waits
+ * for the member's approval in the thread (`threads/approvals.ts`); the approvals still pending
+ * when the run ends expire.
  */
 
 const log = getLogger("agents.interactive");

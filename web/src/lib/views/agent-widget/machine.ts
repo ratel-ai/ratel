@@ -1,5 +1,5 @@
 /**
- * The floating agent's states (plan decisions floating-agent and floating-agent-interactive), as
+ * The floating agent's states (plan decision floating-agent), as
  * plain data: the pill is closed, shows the card stack, the composer, the expanded working state,
  * or the small chat. Questions sent in the background (Enter) work while the pill is closed; a
  * finished one brings its private card forward. Cmd+Enter works with the member here: one

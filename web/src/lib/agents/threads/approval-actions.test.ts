@@ -10,7 +10,7 @@ import {
 import { createMemoryApprovalStore, createMemoryThreadStore } from "./test-support";
 
 /**
- * Approve and deny of an inline approval (plan decision interactive-acts-directly): approve runs
+ * Approve and deny of an inline approval: approve runs
  * exactly the stored call as the Project Agent with the member as approver and the surface
  * `interactive` in the audit; deny and a refused approver run nothing.
  */

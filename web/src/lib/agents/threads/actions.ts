@@ -138,7 +138,7 @@ export async function askAgentInBackground(
 }
 
 /**
- * Work with the project's agent on a page (plan decision floating-agent-interactive): a message in
+ * Work with the project's agent on a page: a message in
  * an interactive thread that only the member sees, a new one without `threadId`. The run answers
  * in the thread and makes no card; a change it wants waits for the member's approval there. The
  * message carries the page in view (`page`, `page/context.ts`), kept with it for the run and the

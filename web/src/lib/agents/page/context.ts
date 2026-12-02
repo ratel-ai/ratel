@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * What the member sees, as the agent reads it (plan decision page-context-and-ui-tools). Each
+ * What the member sees, as the agent reads it. Each
  * interactive message carries the page context of the moment it was sent: which page of the
  * project it is, and what is in view (the time range, the filters, the dashboard, its widgets or
  * Explore's panels, the selected one), plus the actions that the page declares. It is small and
@@ -22,7 +22,7 @@ export type PageItem = {
   query?: string;
 };
 
-/** An action the page declares, which the agent may ask the page to run (`RTL-842`). */
+/** An action the page declares, which the agent may ask the page to run. */
 export type PageActionDeclaration = {
   id: string;
   title: string;

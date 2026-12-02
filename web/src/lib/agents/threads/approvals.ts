@@ -5,7 +5,7 @@ import type { ThreadStore } from "./store";
 import type { AgentThread } from "./types";
 
 /**
- * The inline approvals of interactive mode (plan decision interactive-acts-directly). An `act`
+ * The inline approvals of interactive mode. An `act`
  * call of an interactive run does not run and does not become a proposal card: it becomes a
  * pending approval in its thread, and the run waits for the member. The member approves (the call
  * runs as the Project Agent, `approval-actions.ts`) or denies (nothing runs); the run reads the

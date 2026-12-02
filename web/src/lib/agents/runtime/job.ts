@@ -89,7 +89,7 @@ export async function agentRunJob(
   // A member's background ask ends with one card for them (plan decision private-cards).
   const cards = countingCardStore(slackSyncedCardStore(getDb()));
   // A member who works with the agent on a page gets no card: the answer is in the thread, and a
-  // change waits for their approval there (plan decision interactive-acts-directly).
+  // change waits for their approval there.
   const interactive = runThread?.mode === "interactive";
   const approvals = createDrizzleApprovalStore(getDb());
   // An ask through MCP brings no page: the run then gets no page tool and no word of a page.

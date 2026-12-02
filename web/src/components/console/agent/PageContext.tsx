@@ -29,7 +29,7 @@ import {
 import { pagePollDelay } from "@/lib/agents/page/poll";
 
 /**
- * The page in view, for the agent (plan decision page-context-and-ui-tools). The project frame
+ * The page in view, for the agent. The project frame
  * gives every page its identity from the address; a page that knows more (Explore, a dashboard)
  * registers its view and its actions with `useAgentPageView`. The elements the agent may focus or
  * pin a comment on carry `data-agent-anchor`. `useAgentPageContext` reads the context at the

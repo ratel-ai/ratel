@@ -344,7 +344,7 @@ export const agentApprovals = pgTable(
 );
 
 /**
- * A UI command of an interactive run (plan decision page-context-and-ui-tools): the agent's page
+ * A UI command of an interactive run: the agent's page
  * tools write one, the member's browser takes it through its polling, runs it on the page and
  * writes the result. `kind`: `read_page`, `go_to_page`, `focus_element`, `pin_comment` or
  * `run_page_action`. `status`: `pending`, then `done` or `failed` (by the browser) or `expired`

@@ -124,17 +124,16 @@ export function ExploreView({
         title="Explore"
         actions={
           <>
-            <span data-agent-anchor="time-range" className="contents">
-              <TimeWindowMenu
-                timeWindow={timeWindow}
-                onToday={() =>
-                  go((current) =>
-                    withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
-                  )
-                }
-                onSelect={(next) => go((current) => withRangePreset(current, next))}
-              />
-            </span>
+            <TimeWindowMenu
+              anchor="time-range"
+              timeWindow={timeWindow}
+              onToday={() =>
+                go((current) =>
+                  withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
+                )
+              }
+              onSelect={(next) => go((current) => withRangePreset(current, next))}
+            />
             {explore.problem === null ? (
               <Menu>
                 <MenuTrigger
@@ -167,25 +166,24 @@ export function ExploreView({
         }
       />
       <PageBody wide>
-        <div data-agent-anchor="filters">
-          <TraceFilterBar
-            tab="rollup"
-            entities
-            searchable={false}
-            only={DASHBOARD_FILTER_FIELDS}
-            pending={pending}
-            facets={facets}
-            search={barSearch(search, {})}
-            onSearchChange={changeBar}
-            more={
-              <PropertyFilterFields
-                filter={filters}
-                chips={false}
-                onChange={(edit) => changeBar((bar) => withBarFilter(bar, edit))}
-              />
-            }
-          />
-        </div>
+        <TraceFilterBar
+          anchor="filters"
+          tab="rollup"
+          entities
+          searchable={false}
+          only={DASHBOARD_FILTER_FIELDS}
+          pending={pending}
+          facets={facets}
+          search={barSearch(search, {})}
+          onSearchChange={changeBar}
+          more={
+            <PropertyFilterFields
+              filter={filters}
+              chips={false}
+              onChange={(edit) => changeBar((bar) => withBarFilter(bar, edit))}
+            />
+          }
+        />
         {filtersRefused ? (
           <p role="alert" className="text-xs text-danger">
             Not changed. {filtersRefused}
@@ -222,40 +220,38 @@ export function ExploreView({
             )}
           >
             {panels.map(({ id, widget }, index) => (
-              <div key={id} data-agent-anchor={`panel:${index + 1}`} className="min-w-0">
-                <ExplorePanel
-                  id={id}
-                  projectId={projectId}
-                  widget={widget}
-                  refused={explore.refused?.panelId === id ? explore.refused : null}
-                  served={servedResults}
-                  facets={facets}
-                  range={range}
-                  filters={filters}
-                  canDuplicate={!full}
-                  canRemove={panels.length > 1}
-                  onChange={(change) =>
-                    setPanels((current) =>
-                      current.map((panel) =>
-                        panel.id === id ? { id, widget: change(panel.widget) } : panel,
-                      ),
-                    )
-                  }
-                  onDuplicate={() =>
-                    setPanels((current) => {
-                      const index = current.findIndex((panel) => panel.id === id);
-                      return current.toSpliced(index + 1, 0, newPanel(current[index].widget));
-                    })
-                  }
-                  onRemove={() =>
-                    setPanels((current) => current.filter((panel) => panel.id !== id))
-                  }
-                  onSave={() => {
-                    setSaved(widget);
-                    setSaving(true);
-                  }}
-                />
-              </div>
+              <ExplorePanel
+                key={id}
+                anchor={`panel:${index + 1}`}
+                id={id}
+                projectId={projectId}
+                widget={widget}
+                refused={explore.refused?.panelId === id ? explore.refused : null}
+                served={servedResults}
+                facets={facets}
+                range={range}
+                filters={filters}
+                canDuplicate={!full}
+                canRemove={panels.length > 1}
+                onChange={(change) =>
+                  setPanels((current) =>
+                    current.map((panel) =>
+                      panel.id === id ? { id, widget: change(panel.widget) } : panel,
+                    ),
+                  )
+                }
+                onDuplicate={() =>
+                  setPanels((current) => {
+                    const index = current.findIndex((panel) => panel.id === id);
+                    return current.toSpliced(index + 1, 0, newPanel(current[index].widget));
+                  })
+                }
+                onRemove={() => setPanels((current) => current.filter((panel) => panel.id !== id))}
+                onSave={() => {
+                  setSaved(widget);
+                  setSaving(true);
+                }}
+              />
             ))}
           </div>
         )}

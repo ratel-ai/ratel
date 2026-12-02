@@ -5,7 +5,7 @@ import { withBarFilter } from "@/lib/views/dashboards/filters";
 import type { PageAction } from "./PageContext";
 
 /**
- * The page actions that Explore and a dashboard share (plan decision page-context-and-ui-tools):
+ * The page actions that Explore and a dashboard share:
  * set the time range and set a filter, the way the member does it with the time menu and the
  * filter bar. Each changes the address only, so it needs no approval.
  */
