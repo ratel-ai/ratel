@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { authOrganizationId, type McpAuthContext, membershipFor } from "@/lib/mcp/auth";
+import {
+  authOrganizationId,
+  isProjectBound,
+  type McpAuthContext,
+  membershipFor,
+} from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import { mcpEventContext } from "@/lib/mcp/operations/health";
 import { projectScoped } from "@/lib/mcp/operations/params";
@@ -642,7 +647,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
 /** `githubRepositories` for this caller: whether the repository tools exist. */
 export async function repositoriesForCaller(auth: McpAuthContext): Promise<boolean> {
   try {
-    if (auth.kind === "api-key") return await repositoriesEnabledForProject(auth.projectId);
+    if (isProjectBound(auth)) return await repositoriesEnabledForProject(auth.projectId);
     const organizations = auth.memberships.map(({ organizationId }) => ({ id: organizationId }));
     return (await repositoryOrganizationIds(organizations)).length > 0;
   } catch {
@@ -798,5 +803,6 @@ function personOf(ctx: OperationContext): string | null {
 }
 
 function actor(auth: McpAuthContext): string {
+  if (auth.kind === "project-agent") return `mcp:agent:${auth.projectId}`;
   return auth.kind === "api-key" ? `mcp:key:${auth.apiKeyId}` : auth.userId;
 }

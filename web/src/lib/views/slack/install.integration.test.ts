@@ -460,7 +460,11 @@ test("with the agents flag off, the create-app link is the alert app's", () => {
 
 test("with the agents flag off, the create-app link has the four scopes and the two optional DM scopes and this instance's callback", () => {
   const url = new URL(
-    slackManifestUrl("Ratel", { agents: false, directMessages: true, origin: "https://ratel.test" }),
+    slackManifestUrl("Ratel", {
+      agents: false,
+      directMessages: true,
+      origin: "https://ratel.test",
+    }),
   );
   const manifest = JSON.parse(url.searchParams.get("manifest_json") ?? "");
   assert.deepEqual(manifest.oauth_config, {

@@ -75,6 +75,7 @@ beforeEach(async () => {
     teamName: "Acme",
     lost: false,
     sealedToken: sealSecret(TOKEN, `slack_connections:${ORG}`, KEY),
+    scopes: null,
   };
   slack.received = [];
   slack.json({ ok: true, ts: "1700000000.000100" });
