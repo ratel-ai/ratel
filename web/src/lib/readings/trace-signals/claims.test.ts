@@ -120,6 +120,11 @@ test("segments join back into the claim, and subjects become chips", () => {
 
   const pair = claimFor("sequence_chain", FACTS.sequence_chain);
   assert.equal(pair.claim, "find_task precedes assign_task 78% of the time.");
+  assert.equal(
+    claimFor("sequence_chain", { ...FACTS.sequence_chain, share: 0.94, strongSide: "after_a" })
+      .claim,
+    "After find_task, the agent runs assign_task in 94% of turns.",
+  );
   assert.equal(pair.claimSegments.filter((segment) => segment.kind === "subject").length, 2);
 
   assert.equal(

@@ -56,6 +56,8 @@
   --color-ctx-history: #9b8cff;
   --color-ctx-memory: #5b9bd5;
   --color-ctx-user-input: #239452;
+  /* Input the telemetry does not show (no tool definitions, results or files sent). */
+  --color-ctx-unattributed: #9e9788;
 
   /* Sub-split shades — same hue as the parent source, paler for the reclaimable
      half (unused tools, uncached history) so the split reads as one group. */
