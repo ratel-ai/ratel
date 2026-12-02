@@ -34,7 +34,11 @@ export type CloudRemoteEndpoint = {
   path: string;
   /** The scope that the key must have; null: any key of the organization. */
   scope: string | null;
-  /** True: the request must have an `Idempotency-Key` header. */
+  /**
+   * True: the request must have an `Idempotency-Key` header. Cloud keeps a key 24 hours, for each
+   * organization. The same key and the same body give the first answer again (only a 2xx is
+   * kept). The same key with another body, or while the first request still runs, gets `invalid`.
+   */
   idempotent: boolean;
   /** The status of a success. */
   status: 200 | 202 | 204;

@@ -13,6 +13,7 @@ import {
   RatelCloudError,
   RatelCloudUnavailable,
   ratelCloudClient,
+  uploadDeadlineMs,
 } from "./client";
 
 const KEY = "rck_test_secret_9137";
@@ -130,6 +131,27 @@ test("an upload target gets no Ratel key, only its own headers", async () => {
   assert.ok(!upload?.url.includes(KEY));
 });
 
+test("an http upload target is refused unless RATEL_CLOUD_URL is itself on a loopback host", async () => {
+  const { target } = vector("createUpload.response.http-loopback-dev.json");
+  await assert.rejects(
+    client("https://cloud.example.com").upload(target, new Uint8Array(1), 1),
+    (error: unknown) =>
+      error instanceof RatelCloudUnavailable && /http upload target/.test(error.message),
+  );
+  assert.equal(sent.length, 0, "no byte leaves the install");
+
+  answers.push(() => new Response(null, { status: 200 }));
+  await client("http://localhost:3100").upload(target, new Uint8Array(1), 1);
+  assert.equal(sent[0]?.url, target.url);
+});
+
+test("the deadline of an upload grows with its size: 10 minutes plus one second a MB", () => {
+  assert.equal(uploadDeadlineMs(0, 30_000), 10 * 60_000);
+  assert.equal(uploadDeadlineMs(1_000_000, 30_000), 10 * 60_000 + 1_000);
+  assert.equal(uploadDeadlineMs(4_000_000_000, 30_000), 10 * 60_000 + 4_000_000);
+  assert.equal(uploadDeadlineMs(1, 20 * 60_000), 20 * 60_000 + 1_000);
+});
+
 test("each endpoint with idempotent: true gets an Idempotency-Key, kept on each try", async () => {
   answers.push(json(503, { message: "down" }));
   answers.push(json(202, vector("createVm.response.starting.json")));
@@ -194,6 +216,41 @@ test("a call that does not answer ends at its deadline", async () => {
   await client().call("getAccount", { timeoutMs: 20 });
   assert.ok(Date.now() - started < 5_000);
   assert.equal(sent.length, 2);
+});
+
+test("a repeat after a lost try that Cloud refuses as invalid (the first still runs) is not a second run", async () => {
+  answers.push(
+    ({ init }) =>
+      new Promise((_, reject) =>
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+      ),
+  );
+  answers.push(json(400, { error: { code: "invalid", message: "The key is in use." } }));
+  const failure = await client()
+    .call("execVm", {
+      ids: { vmId: "vm_1" },
+      body: vector("execVm.body.short.json"),
+      timeoutMs: 20,
+    })
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+  assert.ok(failure instanceof RatelCloudUnavailable, String(failure));
+  assert.equal(failure.transient, false);
+  assert.match(failure.message, /may still run/);
+  assert.equal(sent.length, 2, "no third try");
+  const [first, second] = sent.map((call) => headersOf(call).get("idempotency-key"));
+  assert.equal(second, first);
+});
+
+test("an invalid answer with no lost try before it stays a typed invalid", async () => {
+  answers.push(json(503, { message: "down" }));
+  answers.push(json(400, { error: { code: "invalid", message: "The body is wrong." } }));
+  await assert.rejects(
+    client().call("execVm", { ids: { vmId: "vm_1" }, body: vector("execVm.body.short.json") }),
+    (error: unknown) => error instanceof RatelCloudError && error.code === "invalid",
+  );
 });
 
 test("the key is in no log line, also when calls fail", async () => {
