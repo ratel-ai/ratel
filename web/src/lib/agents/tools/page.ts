@@ -8,7 +8,7 @@ import {
   uiCommandRefusal,
   waitForUiResult,
 } from "@/lib/agents/page/commands";
-import { type PageContext, projectPagePath } from "@/lib/agents/page/context";
+import { type PageContext, projectPagePath, savingOperationOf } from "@/lib/agents/page/context";
 import type { AgentThread } from "@/lib/agents/threads/types";
 import type { AgentToolCall, AgentToolset } from "./toolset";
 
@@ -18,8 +18,9 @@ import type { AgentToolCall, AgentToolset } from "./toolset";
  * and run an action that the page declared. Each one is a UI command (`page/commands.ts`) that the
  * member's browser runs; the tool answers what came of it and the page after it. They change only
  * what the member sees, so they are `read` class and need no approval. A page action that saves
- * data never runs in the browser: it goes to its MCP operation behind the member's inline
- * approval, as any `act` call of the run.
+ * data never runs in the browser: it goes to its MCP operation (the one the server's list names
+ * for it, `SAVING_PAGE_ACTIONS`) behind the member's inline approval, as any `act` call of the
+ * run.
  */
 
 export const PAGE_TOOL_IDS = [
@@ -41,9 +42,17 @@ export type PageToolsContext = {
   awaitApproval(call: AgentToolCall): Promise<unknown>;
 };
 
-/** The toolset with the page tools beside the others; unchanged outside an interactive thread. */
-export function withPageTools(toolset: AgentToolset, context: PageToolsContext): AgentToolset {
+/**
+ * The toolset with the page tools beside the others. It is unchanged outside an interactive
+ * thread, and in an interactive thread whose member sent no page (an ask through MCP has no
+ * browser): a page tool there could only wait for a page that is not there.
+ */
+export async function withPageTools(
+  toolset: AgentToolset,
+  context: PageToolsContext,
+): Promise<AgentToolset> {
   if (context.thread.mode !== "interactive") return toolset;
+  if (!(await context.latestPage())) return toolset;
   return {
     ...toolset,
     tools: { ...toolset.tools, ...buildPageTools(toolset, context) },
@@ -63,9 +72,8 @@ function buildPageTools(toolset: AgentToolset, context: PageToolsContext): ToolS
     const refused = uiCommandRefusal(input, current, thread.projectId);
     if (refused) return { isError: true, error: "refused", message: refused };
     if (input.kind === "run_page_action") {
-      const operationId = current?.actions?.find(
-        (action) => action.id === input.target,
-      )?.operationId;
+      // The server's list says which action saves and through which operation, not the browser.
+      const operationId = savingOperationOf(input.target);
       if (operationId) return saveThrough(operationId, input.params);
     }
     const created = await context.store.create({
@@ -82,7 +90,10 @@ function buildPageTools(toolset: AgentToolset, context: PageToolsContext): ToolS
     return outcome;
   }
 
-  /** A saving page action: its MCP operation, behind the member's approval. */
+  /**
+   * A saving page action: its MCP operation, behind the member's approval. The call passes the
+   * same secret filter as an `invoke_tool` call, so no secret is kept with the approval.
+   */
   async function saveThrough(operationId: string, params: Record<string, unknown>) {
     if (!toolset.registry.get(operationId)) {
       return {
@@ -91,7 +102,7 @@ function buildPageTools(toolset: AgentToolset, context: PageToolsContext): ToolS
         message: `${operationId} is not available to the agent in this project.`,
       };
     }
-    return context.awaitApproval({ operationId, args: params });
+    return context.awaitApproval({ operationId, args: toolset.dropSecrets(operationId, params) });
   }
 
   return {

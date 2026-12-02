@@ -36,6 +36,22 @@ export type PageActionDeclaration = {
   operationId?: string;
 };
 
+/**
+ * The page actions that save data, each with the MCP operation it saves through. This list is the
+ * server's: the operation of a saving action comes from here, never from the context that the
+ * browser sends, so a page cannot send the agent's call to another operation.
+ */
+export const SAVING_PAGE_ACTIONS = {
+  change_widgets: "change_dashboard",
+} as const;
+
+/** The operation a page action saves through, or undefined for an action that runs on the page. */
+export function savingOperationOf(actionId: string | null): string | undefined {
+  return actionId !== null && Object.hasOwn(SAVING_PAGE_ACTIONS, actionId)
+    ? (SAVING_PAGE_ACTIONS as Readonly<Record<string, string>>)[actionId]
+    : undefined;
+}
+
 export type PageContext = {
   projectId: string;
   page: { id: string; title: string; path: string };
@@ -241,13 +257,23 @@ const pageContextSchema = z.object({
 
 /**
  * The page context a message may carry, or null. It must be of the member's project, on one of
- * its pages; every field is capped, and anything else is dropped (zod strips unknown keys).
+ * its pages; every field is capped, and anything else is dropped (zod strips unknown keys). An
+ * action's saving operation is set from the server's list.
  */
 export function parsePageContext(raw: unknown, projectId: string): PageContext | null {
   const parsed = pageContextSchema.safeParse(raw);
   if (!parsed.success || parsed.data.projectId !== projectId) return null;
   if (!pageIdentity(parsed.data.page.path, projectId)) return null;
-  return parsed.data;
+  const { actions, ...context } = parsed.data;
+  if (!actions) return context;
+  return {
+    ...context,
+    // The saving operation is the server's (`SAVING_PAGE_ACTIONS`), whatever the browser named.
+    actions: actions.map(({ operationId: _fromBrowser, ...action }) => {
+      const operationId = savingOperationOf(action.id);
+      return operationId ? { ...action, operationId } : action;
+    }),
+  };
 }
 
 /** The page context as the model reads it: one short line per fact. */

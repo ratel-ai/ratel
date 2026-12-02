@@ -56,7 +56,7 @@ const CLIENT_SECRET: Covered = {
   none: "it takes the Slack app's client secret, which a person types in the browser",
 };
 const PAGE_CHANNEL: Covered = {
-  none: "the open page's UI command channel: only the member's browser runs the agent's page commands",
+  none: "the open page's UI command channel: only the member's browser runs the agent's page commands. an interactive ask through MCP sends no page on purpose (an MCP client has none), so its run gets no page tool",
 };
 const CONSENT: Covered = {
   none: "Slack's consent needs a browser; list_slack_channels returns the link",

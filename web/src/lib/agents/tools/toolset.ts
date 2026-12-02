@@ -67,6 +67,11 @@ export type AgentToolset = {
   /** The operations in the catalog, by id. */
   registry: Registry;
   riskOf(operationId: string): RiskClass | undefined;
+  /**
+   * A call's args without the operation's secret params: the form of a call that waits for an
+   * approval or is dispatched. `invoke_tool` applies it to each call.
+   */
+  dropSecrets(operationId: string, args: Record<string, unknown>): Record<string, unknown>;
   /** A call's args with each secret param replaced by `[secret]`: the form that may be stored. */
   redactArgs(operationId: string, args: Record<string, unknown>): Record<string, unknown>;
 };
@@ -131,6 +136,10 @@ export async function buildAgentToolset(
     riskOf: (operationId) => {
       const operation = registry.get(operationId);
       return operation ? riskClass(operation) : undefined;
+    },
+    dropSecrets: (operationId, args) => {
+      const operation = registry.get(operationId);
+      return operation ? withoutSecrets(operation, args) : args;
     },
     redactArgs: (operationId, args) => {
       const secrets = registry.get(operationId)?.secretParams ?? [];

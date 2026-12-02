@@ -92,9 +92,11 @@ export async function agentRunJob(
   // change waits for their approval there (plan decision interactive-acts-directly).
   const interactive = runThread?.mode === "interactive";
   const approvals = createDrizzleApprovalStore(getDb());
+  // An ask through MCP brings no page: the run then gets no page tool and no word of a page.
+  const hasPage = interactive && runThread ? (await latestPage(runThread, store)) !== null : false;
   const deps: RunDeps = {
     ...shared,
-    ...(interactive ? interactiveRunDeps(shared, approvals) : {}),
+    ...(interactive ? interactiveRunDeps(shared, approvals, { page: hasPage }) : {}),
     ...(answerAsCard && !interactive
       ? {
           systemPrompt: (memoryBlock: string) =>
@@ -148,7 +150,8 @@ export async function agentRunJob(
         { thread, sender: () => projectAgentSender(thread, store), deps: requestDeps(db) },
         "project",
       );
-      // It works on the member's page, with no card (plan decision page-context-and-ui-tools).
+      // It works on the member's page, with no card. The page tools are there only when the
+      // member's message brought a page (`withPageTools`).
       if (interactive) {
         return withPageTools(base, {
           thread,

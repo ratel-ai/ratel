@@ -42,7 +42,7 @@ import { useScorers } from "@/components/console/scorers/ScorerPickerProvider";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
-import { dashboardPageView } from "@/lib/agents/page/context";
+import { dashboardPageView, SAVING_PAGE_ACTIONS } from "@/lib/agents/page/context";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { type GridItem, type GridStep, stepped } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
@@ -244,7 +244,7 @@ export function DashboardView({
             "For add_widget and change_widget: title, query and chart (describe_monitoring_schema).",
           layout: "For add_widget: a place on 12 columns; absent, the first free place.",
         },
-        operationId: "change_dashboard",
+        operationId: SAVING_PAGE_ACTIONS.change_widgets,
       },
     },
   );
