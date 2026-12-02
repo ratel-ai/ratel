@@ -82,6 +82,7 @@ const FLAG_ENV = {
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   evals: "FF_EVALS",
   githubRepositories: "FF_GITHUB_REPOSITORIES",
+  agents: "FF_AGENTS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -375,6 +376,28 @@ const CONFIG_SCHEMA = schema({
     traceWorkflowLabel: optional("TRACE_WORKFLOW_LABEL_MODEL", trimmed),
     topicsLabel: optional("TOPICS_LABEL_MODEL", trimmed),
     intentEngineName: optional("INTENT_ENGINE_NAME_MODEL", trimmed),
+    /** The agents' model for routine steps (`lib/agents/config.ts`). */
+    agentCheap: optional("AGENTS_CHEAP_MODEL", trimmed),
+    /** The agents' model for the steps that need judgment. */
+    agentStrong: optional("AGENTS_STRONG_MODEL", trimmed),
+  },
+  agents: {
+    /** What one agent run may spend on model calls, in USD; the run stops with a message there. */
+    runBudgetUsd: setting("AGENTS_RUN_BUDGET_USD", nonNegative, D.agents.runBudgetUsd),
+    /** Model steps one agent run may take. */
+    runMaxSteps: setting(
+      "AGENTS_RUN_MAX_STEPS",
+      z.number().finite().min(1).transform(Math.floor),
+      D.agents.runMaxSteps,
+    ),
+    /** New cards one project's agent may open per day; a finding that updates a card is free. */
+    cardDailyCap: setting("AGENTS_CARD_DAILY_CAP", nonNegativeInt, D.agents.cardDailyCap),
+    /** The lowest severity of a new card; a finding below it opens none. */
+    cardMinSeverity: setting(
+      "AGENTS_CARD_MIN_SEVERITY",
+      z.enum(["info", "low", "medium", "high", "critical"]),
+      D.agents.cardMinSeverity,
+    ),
   },
   evalGate: {
     /** Local environments only: stand-in models instead of Claude. */

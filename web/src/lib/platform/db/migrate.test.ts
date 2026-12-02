@@ -97,18 +97,28 @@ test("an index on an existing table can be built CONCURRENTLY before the deploy"
   const problems: string[] = [];
   const files = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"));
   const read = (file: string) => readFileSync(join(DEFAULT_MIGRATIONS_DIR, file), "utf8");
-  // The eval-core stack (ratel #462 to #524) ships 0070 to 0081 in one deploy: a table that one of
-  // them creates is new, and empty, for the others too. Later migrations are checked as usual.
-  const inStack = (file: string) => file >= "0070" && file < "0082";
-  const stackTables = new Set(
-    files.filter(inStack).flatMap((file) => [...read(file).matchAll(created)].map((m) => m[1])),
-  );
+  // A stack that ships in one deploy: a table that one of its migrations creates is new, and
+  // empty, for the others too. The eval-core stack (ratel #462 to #524) is 0070 to 0081; the agents
+  // stack (ADR-0016, plan/ratel-agents-backbone) is 0094 to 0107. Later migrations are checked as
+  // usual.
+  const stacks = [
+    ["0070", "0082"],
+    ["0094", "0108"],
+  ] as const;
+  const stackOf = (file: string) => stacks.find(([from, to]) => file >= from && file < to);
+  const inStack = (file: string) => stackOf(file) !== undefined;
+  const stackTables = (file: string) =>
+    new Set(
+      files
+        .filter((other) => stackOf(other) === stackOf(file))
+        .flatMap((other) => [...read(other).matchAll(created)].map((m) => m[1])),
+    );
   for (const file of files) {
     if (file < "0054") continue;
     const text = read(file);
     const newTables = new Set([...text.matchAll(created)].map((match) => match[1]));
     for (const [, unique, ifNotExists, name, table] of text.matchAll(index)) {
-      if (newTables.has(table) || (inStack(file) && stackTables.has(table))) continue;
+      if (newTables.has(table) || (inStack(file) && stackTables(file).has(table))) continue;
       if (!ifNotExists) problems.push(`${file}: ${name} is not IF NOT EXISTS`);
       const concurrently = `CREATE ${unique ? "UNIQUE " : ""}INDEX CONCURRENTLY IF NOT EXISTS "${name}"`;
       if (!text.includes(concurrently))

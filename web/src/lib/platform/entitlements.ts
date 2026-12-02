@@ -1,5 +1,7 @@
 import { composition } from "@/lib/composition/ports";
 import type {
+  AgentBudgetAnswer,
+  AgentBudgetRequest,
   EventQuotaResult,
   FeatureAccess,
   MeteredFeatureKey,
@@ -16,6 +18,8 @@ import type {
  * in open source, the plan tables in Cloud.
  */
 export type {
+  AgentBudgetAnswer,
+  AgentBudgetRequest,
   EventQuotaResult,
   FeatureAccess,
   MeteredFeatureKey,
@@ -155,4 +159,23 @@ export function checkEventQuota(org: OrgLimitView): Promise<EventQuotaResult> {
  */
 export function incrementEventUsage(organizationId: string, stored: number): Promise<void> {
   return composition.entitlements.recordEventUsage({ id: organizationId }, stored);
+}
+
+/**
+ * Whether an agent may make one more model call, from the edition (ADR-0016). Without the port's
+ * method every call is allowed. A failed decision refuses: a cap must pass before a call starts.
+ */
+export async function checkAgentBudget(request: AgentBudgetRequest): Promise<AgentBudgetAnswer> {
+  const check = composition.entitlements.checkAgentBudget;
+  if (!check) return { allowed: true };
+  try {
+    return await check.call(composition.entitlements, request);
+  } catch {
+    return {
+      allowed: false,
+      cap: "organization",
+      resetsAt: null,
+      message: "The agent budget could not be checked. Try again in a moment.",
+    };
+  }
 }

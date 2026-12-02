@@ -1,6 +1,6 @@
 {
   "name": "@ratel/platform",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -34,8 +34,11 @@
     "traces:backfill-filters": "tsx scripts/backfill-trace-summary-filters.ts"
   },
   "dependencies": {
+    "@ai-sdk/amazon-bedrock": "^5.0.151",
+    "@ai-sdk/anthropic": "^4.0.112",
     "@anthropic-ai/bedrock-sdk": "^0.36.0",
     "@anthropic-ai/sdk": "^0.137.0",
+    "@aws-sdk/credential-providers": "^3.1170.0",
     "@base-ui/react": "^1.6.0",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.2",
@@ -67,10 +70,12 @@
     "@ratel/brand": "workspace:*",
     "@ratel/design-system": "workspace:*",
     "@ratel/mcp-apps": "workspace:*",
+    "ai": "^7.0.185",
     "aws-msk-iam-sasl-signer-js": "^1.0.3",
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "croner": "^9.1.0",
     "d3-force": "3.0.1",
     "d3-geo": "3.1.2",
     "d3-hierarchy": "3.1.3",

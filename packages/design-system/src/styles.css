@@ -210,3 +210,56 @@ button:not(:disabled),
     mask-image: radial-gradient(ellipse at center, transparent 30%, black 60%, transparent 100%);
   }
 }
+
+/*
+ * The soft glass of the agent's cards: a translucent surface
+ * with a light blur, a thin light border, large corners and a soft shadow. The colors mix the
+ * theme's own tokens, so text keeps the contrast it has on `raised`. With reduced transparency,
+ * or where backdrop blur is not supported, it is the solid `raised` surface.
+ */
+@utility surface-glass {
+  border: 1px solid color-mix(in oklab, var(--ds-fg) 14%, transparent);
+  border-radius: 1rem;
+  background-color: var(--ds-hover);
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in oklab, var(--ds-fg) 6%, transparent),
+    0 12px 32px -12px rgb(0 0 0 / 0.45);
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: color-mix(in oklab, var(--ds-hover) 80%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    backdrop-filter: blur(16px) saturate(1.2);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--ds-hover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* The more opaque panel inside a glass surface, for the visual. */
+@utility surface-glass-inner {
+  border: 1px solid color-mix(in oklab, var(--ds-fg) 8%, transparent);
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklab, var(--ds-app) 88%, transparent);
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--ds-app);
+  }
+}
+/*
+ * A soft tinted backdrop for a region that holds glass surfaces (the Overview's agent panel), so
+ * the glass has something to show through. It mixes the theme's accent and info tokens.
+ */
+@utility surface-soft {
+  border-radius: 1.25rem;
+  background-color: var(--ds-app);
+  background-image:
+    radial-gradient(
+      120% 80% at 50% 0%,
+      color-mix(in oklab, var(--ds-accent-mark) 14%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      80% 70% at 100% 100%,
+      color-mix(in oklab, var(--ds-info) 10%, transparent),
+      transparent 70%
+    );
+}
