@@ -188,6 +188,7 @@ function Ready({
         kinds={model.byKind}
         computedAt={model.computedAt}
         now={now}
+        wordsNotMeasured={!!model.phrases.notMeasured}
       />
     </>
   );

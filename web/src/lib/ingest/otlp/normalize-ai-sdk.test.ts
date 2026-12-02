@@ -509,7 +509,8 @@ test("ai.*-only content → the same full 5-way split a gen_ai.* body produces",
   assert.ok(event.costUsd != null);
 
   const t = metric.tokensByCategory;
-  assert.equal(t.skills + t.tools + t.history + t.memory + t.user_input, 12000);
+  // The parts reconcile to input_tokens; what the fixture's short text does not show is unattributed.
+  assert.equal(t.skills + t.tools + t.history + t.memory + t.user_input + t.unattributed, 12000);
   assert.ok(t.skills > 0, "skill block detected in the system prompt");
   assert.ok(t.tools > 0, "offered tool catalog attributed");
   assert.ok(t.history > 0, "prior turns attributed to history");
@@ -534,6 +535,6 @@ test("without normalization the same body degrades to a totals-only, tool-less e
   const { event, metric } = rows[0];
   assert.equal(event.provider, "unknown");
   assert.equal(event.cachedTokens, null);
-  assert.equal(metric.tokensByCategory.user_input, 12000);
+  assert.equal(metric.tokensByCategory.unattributed, 12000, "no content: nothing to attribute");
   assert.equal(metric.toolsTotalCount, 0);
 });

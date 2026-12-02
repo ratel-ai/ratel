@@ -1,5 +1,5 @@
 {
-  "id": "041c0ebe-ea25-45e7-af4b-8cddb766ab4b",
+  "id": "868d13af-25d8-4068-b527-60779c55ec16",
   "prevId": "03cdbeb2-bc5c-434e-852e-e6d459ef64ca",
   "version": "7",
   "dialect": "postgresql",
@@ -10375,6 +10375,58 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.project_profile_overrides": {
+      "name": "project_profile_overrides",
+      "schema": "",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "watch": {
+          "name": "watch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "project_profile_overrides_project_id_projects_id_fk": {
+          "name": "project_profile_overrides_project_id_projects_id_fk",
+          "tableFrom": "project_profile_overrides",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.trace_self_corrections": {
       "name": "trace_self_corrections",
       "schema": "",
@@ -16793,12 +16845,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source_build_id": {
-          "name": "source_build_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16960,13 +17006,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'simulated'"
-        },
         "trigger": {
           "name": "trigger",
           "type": "text",
@@ -17102,28 +17141,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "sandbox_builds_source_commit_idx": {
-          "name": "sandbox_builds_source_commit_idx",
-          "columns": [
-            {
-              "expression": "code_agent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "commit_sha",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"sandbox_builds\".\"kind\" = 'source' and \"sandbox_builds\".\"state\" <> 'failed'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -17285,12 +17302,6 @@
         },
         "sandbox_path": {
           "name": "sandbox_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image_source": {
-          "name": "image_source",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -19035,13 +19046,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'push'"
         },
         "status": {
           "name": "status",
