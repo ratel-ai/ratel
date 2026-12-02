@@ -10,8 +10,8 @@ A self-hosted install needs VMs for its sandboxes. Today it needs its own Boat a
 (`BOAT_API_KEY`) or a local Docker host. The simulated sandbox builder and the tool simulator
 are Cloud-only: their instructions, their prompt and their model key live in the private
 checkout ([ADR-0003](0003-two-editions-one-application.md)).
-[ADR-0014](0014-editions-ports-and-client-versions.md) states how the two editions depend on each
-other through ports, and how the server records the client version.
+ADR-0014 ([ratel#573](https://github.com/ratel-ai/ratel/pull/573)) states how the two editions
+depend on each other through ports, and how the server records the client version.
 
 ## Decision
 
