@@ -4,10 +4,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { resolveConfig } from "@/config";
 import {
+  type AppliedMigration,
   DEFAULT_MIGRATIONS_DIR,
+  findMigrationDrift,
+  guardedMigrate,
+  type JournalMigration,
   type LockClient,
   MIGRATION_LOCK_KEY,
+  type MigrationsClient,
   migrateOnBootEnabled,
+  readAppliedMigrations,
+  readJournalMigrations,
   withMigrationLock,
 } from "./migrate";
 
@@ -108,4 +115,106 @@ test("an index on an existing table can be built CONCURRENTLY before the deploy"
     }
   }
   assert.deepEqual(problems, []);
+});
+
+const journal: JournalMigration[] = [
+  { tag: "0080_a", hash: "a".repeat(64), when: 100 },
+  { tag: "0081_b", hash: "b".repeat(64), when: 200 },
+  { tag: "0082_c", hash: "c".repeat(64), when: 300 },
+];
+const applied = (...rows: Array<[number, string, number]>): AppliedMigration[] =>
+  rows.map(([id, hash, createdAt]) => ({ id, hash, createdAt }));
+
+test("drift: an empty database has none, every migration is pending", () => {
+  assert.deepEqual(findMigrationDrift(journal, []), { skipped: [], unknown: [] });
+});
+
+test("drift: pending migrations newer than the newest applied one are not drift", () => {
+  const rows = applied([1, "a".repeat(64), 100]);
+  assert.deepEqual(findMigrationDrift(journal, rows), { skipped: [], unknown: [] });
+});
+
+test("drift: a pending migration older than the newest applied one is skipped", () => {
+  const rows = applied([1, "a".repeat(64), 100], [2, "c".repeat(64), 300]);
+  assert.deepEqual(findMigrationDrift(journal, rows), { skipped: [journal[1]], unknown: [] });
+});
+
+test("drift: an applied migration that is not in the journal is unknown, and hides older pending ones", () => {
+  const rows = applied([1, "a".repeat(64), 100], [7, "f".repeat(64), 999]);
+  assert.deepEqual(findMigrationDrift(journal, rows), {
+    skipped: [journal[1], journal[2]],
+    unknown: [rows[1]],
+  });
+});
+
+test("drift: the real journal matches its own files when fully applied", () => {
+  const real = readJournalMigrations(DEFAULT_MIGRATIONS_DIR);
+  assert.ok(real.length > 90);
+  assert.equal(real[0].tag, "0000_identity");
+  assert.match(real[0].hash, /^[0-9a-f]{64}$/);
+  const rows = real.map((m, i) => ({ id: i + 1, hash: m.hash, createdAt: m.when }));
+  assert.deepEqual(findMigrationDrift(real, rows), { skipped: [], unknown: [] });
+});
+
+/** Answers the applied-migrations queries from `rows`; `null` is a database without the table. */
+function migrationsClient(rows: Array<{ id: number; hash: string; created_at: string }> | null) {
+  const calls: string[] = [];
+  const client: MigrationsClient = {
+    async query(text) {
+      calls.push(text);
+      if (text.includes("to_regclass")) return { rows: [{ present: rows !== null }] };
+      if (text.includes("__drizzle_migrations")) return { rows: rows ?? [] };
+      return { rows: [] };
+    },
+  };
+  return { client, calls };
+}
+
+test("applied migrations: a database without the drizzle table has none", async () => {
+  const { client, calls } = migrationsClient(null);
+  assert.deepEqual(await readAppliedMigrations(client), []);
+  assert.equal(calls.length, 1, "does not query a missing table");
+});
+
+test("applied migrations: rows are read with created_at as a number", async () => {
+  const { client } = migrationsClient([{ id: 3, hash: "abc", created_at: "1796069784047" }]);
+  assert.deepEqual(await readAppliedMigrations(client), [
+    { id: 3, hash: "abc", createdAt: 1796069784047 },
+  ]);
+});
+
+test("guarded migrate: drift throws under the lock, before anything is applied", async () => {
+  const real = readJournalMigrations(DEFAULT_MIGRATIONS_DIR);
+  const last = real[real.length - 1];
+  const foreign = "0123456789abcdef".repeat(4);
+  const { client, calls } = migrationsClient([
+    { id: 1, hash: real[0].hash, created_at: String(real[0].when) },
+    { id: 2, hash: foreign, created_at: String(last.when + 1) },
+  ]);
+  let applied = false;
+  await assert.rejects(
+    guardedMigrate(client, DEFAULT_MIGRATIONS_DIR, async () => {
+      applied = true;
+    }),
+    (err: Error) => {
+      assert.match(err.message, new RegExp(`- ${real[1].tag} `));
+      assert.match(err.message, new RegExp(`- ${last.tag} `));
+      assert.match(err.message, /id 2, hash 0123456789ab, created_at \d+/);
+      assert.match(err.message, /another branch/);
+      assert.match(err.message, /edited/);
+      return true;
+    },
+  );
+  assert.equal(applied, false);
+  assert.match(calls[0], /pg_advisory_lock/);
+  assert.match(calls[calls.length - 1], /pg_advisory_unlock/);
+});
+
+test("guarded migrate: a database without drift migrates", async () => {
+  const { client } = migrationsClient(null);
+  let applied = false;
+  await guardedMigrate(client, DEFAULT_MIGRATIONS_DIR, async () => {
+    applied = true;
+  });
+  assert.equal(applied, true);
 });
