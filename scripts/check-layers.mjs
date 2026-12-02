@@ -31,6 +31,8 @@ export const LAYERS = Object.freeze({
   views: 6,
   console: 6,
   mcp: 7,
+  // The agents run on the MCP operations, and the agent operations call the agents' actions.
+  agents: 7,
 });
 
 /** Files allowed to import any layer: the composition root that wires every module's register.ts. */

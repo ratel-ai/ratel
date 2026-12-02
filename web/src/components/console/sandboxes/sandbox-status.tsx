@@ -11,11 +11,14 @@ export const VERSION_STATUS: Record<VersionRow["status"], { label: string; tone:
   retired: { label: "Retired", tone: "neutral" },
 };
 
-/** Each setting of the server that is missing or wrong, by its name. Nothing when all is set. */
+/**
+ * Each setting of the server that is missing or wrong, by its name. With no provider, also the
+ * ways to run sandboxes, as equal choices (none in Cloud). Nothing when all is set.
+ */
 export function ProblemsCallout({
   model,
 }: {
-  model: Pick<SandboxListModel, "problems" | "configured">;
+  model: Pick<SandboxListModel, "problems" | "configured" | "choices">;
 }) {
   if (model.problems.length === 0) return null;
   return (
@@ -34,6 +37,19 @@ export function ProblemsCallout({
           </li>
         ))}
       </ul>
+      {model.configured || model.choices.length === 0 ? null : (
+        <div className="mt-3 flex flex-col gap-1">
+          <p>Set one of these on the server:</p>
+          <ul className="flex flex-col gap-1">
+            {model.choices.map((choice) => (
+              <li key={choice.setting}>
+                <code className="font-mono text-xs font-medium">{choice.setting}</code>
+                {` (${choice.title}): ${choice.text}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </Callout>
   );
 }

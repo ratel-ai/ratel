@@ -351,6 +351,7 @@ function writeAggregate(row: Scope, depth: number): string {
     () => `${random.pick(["p50", "p90", "p95", "p99"])}(${amount()})`,
     () => `percentile(${amount()}, ${random.pick(["0", "0.25", "0.999", "1"])})`,
     () => `rate(${write(row, "boolean", depth)})`,
+    () => `count_if(${write(row, "boolean", depth)})`,
     () => `coalesce(sum(${amount()}), 0)`,
   ])();
 }

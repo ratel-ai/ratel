@@ -98,3 +98,17 @@ test("the reported outcome is read from ratel.run.outcome, then agent.turn.outco
   assert.equal(reportedOutcomeOf(span({ "ratel.run.outcome": "maybe" })), null);
   assert.equal(reportedOutcomeOf(span({})), null);
 });
+
+test("a cut-off run is aborted unless the customer reported how it ended", () => {
+  const turn = runTurn([call("search")], "ok");
+  const cut = otelDayOf(turn, { ...NO_OTEL_EXTRAS, aborted: true });
+  assert.equal(cut.completed, 0);
+  assert.equal(cut.aborted, 1);
+  const reported = otelDayOf(turn, {
+    ...NO_OTEL_EXTRAS,
+    aborted: true,
+    reportedOutcome: "completed",
+  });
+  assert.equal(reported.completed, 1, "the customer's word wins");
+  assert.equal(reported.aborted, 0);
+});

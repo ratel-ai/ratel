@@ -21,6 +21,19 @@ export const ACTION_FILES = {
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
+  // The Ratel Cloud section of the organization settings reads this; it changes nothing.
+  ratelCloud: ["lib/views/sandboxes/ratel-cloud-status.ts"],
+  agents: [
+    "lib/agents/threads/actions.ts",
+    "lib/agents/threads/approval-actions.ts",
+    "lib/agents/page/actions.ts",
+    "lib/agents/usage/actions.ts",
+    "lib/agents/cards/actions.ts",
+    "lib/agents/routines/actions.ts",
+    "lib/agents/memory/actions.ts",
+    "lib/agents/slack/actions.ts",
+    "lib/agents/user-agent/actions.ts",
+  ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
   evals: ["lib/views/evals/console-api.ts", "lib/views/evals/baseline-api.ts"],
@@ -29,10 +42,12 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/alerts/*actions.ts",
     "app/(console)/project/[projectId]/dashboards/*actions.ts",
     "app/(console)/project/[projectId]/overview-actions.ts",
+    "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
+    "app/(repositories)/project/[projectId]/settings/repositories/actions.ts",
   ],
 } as const;
 
@@ -40,11 +55,37 @@ const CHECK: Covered = { none: "the access check the actions share; dispatch doe
 const CLIENT_SECRET: Covered = {
   none: "it takes the Slack app's client secret, which a person types in the browser",
 };
+const PAGE_CHANNEL: Covered = {
+  none: "the open page's UI command channel: only the member's browser runs the agent's page commands. an interactive ask through MCP sends no page on purpose (an MCP client has none), so its run gets no page tool",
+};
 const CONSENT: Covered = {
   none: "Slack's consent needs a browser; list_slack_channels returns the link",
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
+    "repository_link",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#unlinkRepositoryAction":
+    "repository_unlink",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#updateCodeAgentAction":
+    "code_agent_update",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
+    "code_agent_redetect",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
+    "sandbox_build_start",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
+    "sandbox_build_set_notify",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setRatelCloudSimulatedAction":
+    "set_ratel_cloud_simulated",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
+    "repository_set_sandbox_path",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":
+    "repository_set_sandbox_path",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#provisionCiKeyAction":
+    "repository_provision_ci_key",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
+    "repository_open_setup_pr",
   "lib/views/evals/console-api.ts#handleCreateDatasetByMember": "evals_create_dataset",
   "lib/views/evals/console-api.ts#handleAddDatasetRowsByMember": "evals_add_dataset_row",
   "lib/views/evals/console-api.ts#handleRemoveDatasetRowByMember": "evals_remove_dataset_row",
@@ -65,6 +106,85 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/scorers/actions.ts#authorizeScorers": CHECK,
   "lib/views/scorers/preview.ts#previewScorer": "test_scorer",
   "lib/views/scorers/preview.ts#countLastWeek": "test_scorer",
+  "lib/agents/threads/actions.ts#sendAgentMessage": "send_agent_message",
+  "lib/agents/threads/actions.ts#askAgentInBackground": "ask_agent_in_background",
+  "lib/agents/threads/actions.ts#askAgentInteractively": "ask_agent_interactively",
+  "lib/agents/threads/actions.ts#visibleThread": CHECK,
+  "lib/agents/threads/approval-actions.ts#approveAgentAction": "approve_agent_action",
+  "lib/agents/threads/approval-actions.ts#denyAgentAction": "deny_agent_action",
+  "lib/agents/page/actions.ts#listPageCommands": PAGE_CHANNEL,
+  "lib/agents/page/actions.ts#finishPageCommand": PAGE_CHANNEL,
+  // The User Agent has no console page (D13): MCP and Slack are its surfaces.
+  "lib/agents/user-agent/actions.ts#sendUserAgentMessage": "send_user_agent_message",
+  "lib/agents/user-agent/actions.ts#listUserAgentThreads": "list_user_agent_threads",
+  "lib/agents/user-agent/actions.ts#readUserAgentThread": "get_user_agent_thread",
+  "lib/agents/threads/actions.ts#listAgentThreads": "list_agent_threads",
+  "lib/agents/threads/actions.ts#readAgentThread": "get_agent_thread",
+  "lib/agents/threads/actions.ts#authorizeAgent": CHECK,
+  "lib/agents/usage/actions.ts#readAgentUsage": "get_agent_usage",
+  "lib/agents/cards/actions.ts#listAgentCards": "list_agent_cards",
+  "lib/agents/cards/actions.ts#readAgentCard": "get_agent_card",
+  "lib/agents/cards/actions.ts#actOnAgentCard": "resolve_agent_card",
+  "lib/agents/cards/actions.ts#changeAgentCardSettings": "change_agent_card_settings",
+  "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
+  "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
+  "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":
+    "get_agent_slack_channel",
+  "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#setCardChannelAction":
+    "set_agent_slack_channel",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#listAgentCardsAction":
+    "list_agent_cards",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#readAgentCardAction": "get_agent_card",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#actOnAgentCardAction":
+    "resolve_agent_card",
+  "app/(console)/project/[projectId]/agent/card-actions.ts#changeAgentCardSettingsAction":
+    "change_agent_card_settings",
+  "lib/agents/routines/actions.ts#listAgentRoutines": "list_agent_routines",
+  "lib/agents/routines/actions.ts#createAgentRoutine": "create_agent_routine",
+  "lib/agents/routines/actions.ts#writeNewRoutine": "create_agent_routine",
+  "lib/agents/routines/actions.ts#changeAgentRoutine": "change_agent_routine",
+  "lib/agents/routines/actions.ts#enableAgentRoutine": "enable_agent_routine",
+  "lib/agents/routines/actions.ts#disableAgentRoutine": "disable_agent_routine",
+  "lib/agents/routines/actions.ts#runAgentRoutine": "run_agent_routine",
+  "lib/agents/routines/actions.ts#listAgentRoutineRuns": "list_agent_routine_runs",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#listAgentRoutinesAction":
+    "list_agent_routines",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#createAgentRoutineAction":
+    "create_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#changeAgentRoutineAction":
+    "change_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#enableAgentRoutineAction":
+    "enable_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#disableAgentRoutineAction":
+    "disable_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#runAgentRoutineAction":
+    "run_agent_routine",
+  "app/(console)/project/[projectId]/agent/routine-actions.ts#listAgentRoutineRunsAction":
+    "list_agent_routine_runs",
+  "lib/agents/memory/actions.ts#listAgentMemory": "list_agent_memory",
+  "lib/agents/memory/actions.ts#saveAgentMemory": "save_agent_memory",
+  "lib/agents/memory/actions.ts#changeAgentMemory": "change_agent_memory",
+  "lib/agents/memory/actions.ts#deleteAgentMemory": "delete_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#listAgentMemoryAction":
+    "list_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#saveAgentMemoryAction":
+    "save_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#changeAgentMemoryAction":
+    "change_agent_memory",
+  "app/(console)/project/[projectId]/agent/memory-actions.ts#deleteAgentMemoryAction":
+    "delete_agent_memory",
+  "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
+  "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
+    "ask_agent_in_background",
+  "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
+  "app/(console)/project/[projectId]/agent/actions.ts#askAgentInteractivelyAction":
+    "ask_agent_interactively",
+  "app/(console)/project/[projectId]/agent/actions.ts#approveAgentActionAction":
+    "approve_agent_action",
+  "app/(console)/project/[projectId]/agent/actions.ts#denyAgentActionAction": "deny_agent_action",
+  "app/(console)/project/[projectId]/agent/actions.ts#takePageCommandsAction": PAGE_CHANNEL,
+  "app/(console)/project/[projectId]/agent/actions.ts#finishPageCommandAction": PAGE_CHANNEL,
+  "app/(console)/project/[projectId]/agent/actions.ts#readAgentThreadAction": "get_agent_thread",
   "lib/views/alerts/actions.ts#changeAlert": "change_alert",
   "lib/views/alerts/actions.ts#authorizeAlerts": CHECK,
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
@@ -152,6 +272,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
  */
 export const MCP_ONLY: Readonly<Record<string, string>> = {
   describe_rql_schema: "the console has no RQL page yet",
+  github_commit_get:
+    "the console shows no commit page; the Project Agent reads a change through it",
+  list_attribute_keys: "the console has no RQL page yet",
   run_rql: "the console has no RQL page yet",
 };
 

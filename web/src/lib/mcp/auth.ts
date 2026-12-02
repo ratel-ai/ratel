@@ -66,7 +66,20 @@ export type McpAuthContext =
         role: string;
         organization: McpOrganization;
       }>;
+    }
+  | {
+      /**
+       * A project's own agent (ADR-0016), acting as the project's service identity. It is bound
+       * to one project, as a key is, and never reaches an organization-scope operation. Nothing
+       * authenticates it from a request: the agent runtime builds it in-process.
+       */
+      kind: "project-agent";
+      projectId: string;
+      organization: McpOrganization | null;
     };
+
+/** A credential bound to one project: a project key or the project's agent. */
+export type ProjectBoundAuth = Extract<McpAuthContext, { kind: "api-key" | "project-agent" }>;
 
 export const API_KEY_PREFIX = "rtl_";
 
@@ -232,14 +245,19 @@ export async function authenticateMcpRequest(
   };
 }
 
-/** Stable analytics identity for the caller. */
+/** Whether the caller is bound to one project: a project key or the project's agent. */
+export function isProjectBound(auth: McpAuthContext): auth is ProjectBoundAuth {
+  return auth.kind === "api-key" || auth.kind === "project-agent";
+}
+
+/** Stable analytics identity for the caller; also the flag actor: `project:<id>` for a project-bound one. */
 export function authDistinctId(auth: McpAuthContext): string {
-  return auth.kind === "api-key" ? `project:${auth.projectId}` : auth.externalUserId;
+  return isProjectBound(auth) ? `project:${auth.projectId}` : auth.externalUserId;
 }
 
 /** The organization id used for org-scoped operations. */
 export function authOrganizationId(auth: McpAuthContext): string | null {
-  return auth.kind === "api-key" ? (auth.organization?.id ?? null) : null;
+  return isProjectBound(auth) ? (auth.organization?.id ?? null) : null;
 }
 
 /** Whether an OAuth caller belongs to the organization owning a resource. */

@@ -11,7 +11,7 @@ import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
  * `otlp_model_call` per model round trip (never a step). The step rows carry a
  * few facts the ledger has no column for (the error type, whether a captured
  * result was empty, an argument hash); the model-call rows carry the round
- * trips, tokens and, when captured, the tool menu. This module folds both into
+ * trips, tokens, how each call ended and, when captured, the tool menu. This module folds both into
  * {@link OtelFacts}, keyed the way the detectors look them up: by the step's
  * `trace_events` id, and by the turn's trace id (an OTLP-lane turn is one trace,
  * `turn_key = otlp:<traceId>`).
@@ -53,6 +53,23 @@ export interface OtelTraceFact {
    * Preferred over what the calls suggest (`otel-day.ts`).
    */
   reportedOutcome?: ReportedOutcome | null;
+  /** The trace's last model call was cut off ({@link modelCallCutOff}). */
+  aborted?: boolean;
+  /**
+   * A model call of the trace reported a finish reason and output tokens: the
+   * export carries both, so a later call with neither is not an SDK gap.
+   */
+  reportsEndings?: boolean;
+}
+
+/** How one model call ended, as much as the cut-off rule reads. */
+export interface ModelCallEnding {
+  /** As the span wrote it; null when it reported none. */
+  finishReason: string | null;
+  /** Null when the call reported no usage. */
+  outputTokens: number | null;
+  /** The span ended with an error status. */
+  failed: boolean;
 }
 
 export type StartedBy = "system" | "person";
@@ -82,6 +99,8 @@ export interface OtelFactRow {
   startedBy?: StartedBy | null;
   /** On an agent run: the outcome the customer reported for it. */
   reportedOutcome?: ReportedOutcome | null;
+  /** On a model call: its finish reason. Absent on rows ingested before it was kept. */
+  finishReason?: string | null;
 }
 
 export const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
@@ -92,6 +111,13 @@ export const OTEL_FACT_TYPES = [
   OTLP_MODEL_CALL_TYPE,
 ] as const;
 const OTLP_TURN_KEY_PREFIX = "otlp:";
+/** Finish reasons that say the caller stopped the model call (lower case). */
+const ABORT_FINISH_REASONS: ReadonlySet<string> = new Set([
+  "aborted",
+  "abort",
+  "cancelled",
+  "canceled",
+]);
 
 export function emptyOtelFacts(): OtelFacts {
   return { stepFacts: new Map(), traces: new Map() };
@@ -128,6 +154,34 @@ export function createOtelFactsBuilder(): OtelFactsBuilder {
   };
 }
 
+/**
+ * Whether a model call was cut off: the caller stopped it (a client timeout,
+ * an abort signal) before the model answered. The span of such a call ends
+ * with an OK status, so nothing else reads it as a failure. A run whose last
+ * model call was cut off is **aborted**: the agent gave no answer.
+ *
+ * A call with an error status is never cut off: it is a failure of its own.
+ * Otherwise the call is cut off when one of these is true:
+ *
+ * 1. Its finish reason says so ({@link ABORT_FINISH_REASONS}). This is enough
+ *    alone: the SDK names the abort.
+ * 2. It reports no finish reason and no output tokens, and `reportsEndings`
+ *    is true: an earlier model call of the same trace reported both. The two
+ *    gaps alone prove nothing, because some SDKs and streaming setups never
+ *    report a finish reason or usage. The earlier call shows that this export
+ *    does, so the gaps on this call mean the call did not end.
+ *
+ * Any other finish reason means a complete call. A run that ends on a
+ * terminal tool has a last model call that asked for the tool (`tool-calls`):
+ * it is complete. No duration is read: a timeout value differs per customer.
+ */
+export function modelCallCutOff(call: ModelCallEnding, reportsEndings: boolean): boolean {
+  if (call.failed) return false;
+  const reason = call.finishReason?.trim().toLowerCase() ?? "";
+  if (reason.length > 0) return ABORT_FINISH_REASONS.has(reason);
+  return reportsEndings && (call.outputTokens ?? 0) === 0;
+}
+
 function addStepFact(facts: OtelFacts, row: OtelFactRow): void {
   const errorType = row.type === "invoke_error" ? (row.errorType ?? "error") : null;
   const agent = row.agent ?? null;
@@ -157,6 +211,8 @@ function traceOf(facts: OtelFacts, traceId: string): OtelTraceFact {
       menus: new Set<string>(),
       menuCalls: 0,
       startedBy: null,
+      aborted: false,
+      reportsEndings: false,
     }
   );
 }
@@ -174,6 +230,15 @@ function addModelCall(facts: OtelFacts, row: OtelFactRow, intern: (name: string)
   const trace = traceOf(facts, row.traceId);
   // Rows arrive in time order: the first call that captured a prompt says who started the turn.
   if (!trace.startedBy && row.startedBy) trace.startedBy = row.startedBy;
+  // In time order too: each call replaces the reading, so the last call decides.
+  const ending: ModelCallEnding = {
+    finishReason: row.finishReason ?? null,
+    outputTokens: row.outputTokens,
+    failed: row.errorType !== null,
+  };
+  trace.aborted = modelCallCutOff(ending, trace.reportsEndings ?? false);
+  trace.reportsEndings ||=
+    !ending.failed && (ending.finishReason?.trim() ?? "") !== "" && (ending.outputTokens ?? 0) > 0;
   trace.modelCalls += 1;
   trace.inputTokens += row.inputTokens ?? 0;
   trace.outputTokens += row.outputTokens ?? 0;

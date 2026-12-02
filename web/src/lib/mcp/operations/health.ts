@@ -2,7 +2,7 @@ import { z } from "zod";
 import { composition } from "@/lib/composition/ports";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
@@ -196,13 +196,13 @@ export const defaultHealthDeps: HealthOperationDeps = {
 
 /** Who acted, as stored rows and events name them: `project:<id>` for a key, the Clerk id for OAuth. */
 export function mcpActor(auth: McpAuthContext, projectId: string): string {
-  return auth.kind === "api-key" ? `project:${projectId}` : auth.externalUserId;
+  return isProjectBound(auth) ? `project:${projectId}` : auth.externalUserId;
 }
 
 /** The analytics context of an MCP write, as `loop/index.ts` builds it. */
 export function mcpEventContext(ctx: OperationContext) {
   const orgId = ctx.organizationId ? { orgId: ctx.organizationId } : {};
-  return ctx.auth.kind === "api-key"
+  return isProjectBound(ctx.auth)
     ? { projectId: ctx.projectId, ...orgId }
     : { externalId: ctx.auth.externalUserId, projectId: ctx.projectId, ...orgId };
 }
@@ -707,10 +707,11 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       domain: "observability",
       title: "Get agent health",
       description:
-        "Agent health for a 7, 30 or 90 day window: tiles, turn shapes, flow map, capture level and what more capture unlocks, setup, page state, open issues (cut to the plan) and hidden ones, recent imports. Call list_issue_examples for an issue's turns.",
+        "Use this tool to read Agent health over 7, 30 or 90 days. It returns the tiles, the turn shapes, the flow map, the capture level, the setup, the page state, the issues and the recent imports. The plan limits the open issues. The Aborted shape counts the runs whose last model call was cut off before an answer. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
       keywords: [
         "health summary",
         "turn shapes",
+        "aborted runs",
         "flow map",
         "capture level",
         "too early to call",
@@ -776,6 +777,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             shapes: model.shapes.map((shape) => ({
               shape: shape.shape,
               label: shape.label,
+              description: shape.description,
               share: round(shape.share),
               count: shape.count,
             })),

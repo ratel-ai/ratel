@@ -1,0 +1,165 @@
+import { z } from "zod";
+import {
+  actOnAgentCard,
+  type CardActionDeps,
+  changeAgentCardSettings,
+  listAgentCards,
+  readAgentCard,
+} from "@/lib/agents/cards/actions";
+import { DEFER_PRESETS } from "@/lib/agents/cards/defer";
+import { cardDto } from "@/lib/agents/cards/dto";
+import { type ApproverLookup, cardActionDeps } from "@/lib/agents/cards/wiring";
+import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
+import { McpOperationError } from "@/lib/mcp/errors";
+import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
+import { projectScoped } from "@/lib/mcp/operations/params";
+import {
+  agentRefusal,
+  defaultProjectAgentDeps,
+  mcpAgentAccess,
+} from "@/lib/mcp/operations/project-agent";
+import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+
+/**
+ * The cards of "Needs you" over MCP (spec 8.3 to 8.5, D8): list them in the console's order, read
+ * one, act on one (accept, reject with feedback, ack, skip, defer), and choose whether cards that
+ * others resolved stay listed. Each calls the same action as the Overview widget, with the surface
+ * `mcp` in the audit. Listed only with the `agents` flag on for the caller, as the other agent
+ * operations (`agentsForCaller`).
+ */
+
+export interface AgentCardOperationDeps {
+  enabled: AgentAccessDeps["enabled"];
+  cardDeps(access: AgentAccessDeps, approver: ApproverLookup): CardActionDeps;
+}
+
+export const defaultAgentCardDeps: AgentCardOperationDeps = {
+  enabled: defaultProjectAgentDeps.enabled,
+  cardDeps: (access, approver) => cardActionDeps(access, "mcp", approver),
+};
+
+const cardIdParam = z.string().uuid().describe("The card id, as list_agent_cards returns it.");
+
+export function agentCardOperations(
+  deps: AgentCardOperationDeps = defaultAgentCardDeps,
+): McpOperation[] {
+  return [
+    defineOperation({
+      id: "list_agent_cards",
+      domain: "observability",
+      title: "List the Needs you cards",
+      description:
+        "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply.",
+      keywords: ["needs you", "agent cards", "agent proposals", "notifications", "inbox"],
+      scope: "project",
+      mutates: false,
+      params: z.object({ ...projectScoped }),
+      async execute(ctx) {
+        const listed = await listAgentCards(
+          { projectId: ctx.projectId },
+          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+        );
+        if (!listed.ok) throw agentRefusal(listed.error);
+        return {
+          data: {
+            count: listed.cards.length,
+            cards: listed.cards.map(cardDto),
+            settings: listed.settings,
+          },
+          ...(listed.cards.length === 0 ? { hint: "Nothing needs you now." } : {}),
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_agent_card",
+      domain: "observability",
+      title: "Read a Needs you card",
+      description:
+        "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until).",
+      keywords: ["agent card", "proposal"],
+      scope: "project",
+      mutates: false,
+      params: z.object({ ...projectScoped, cardId: cardIdParam }),
+      async execute(ctx, params) {
+        const read = await readAgentCard(
+          { projectId: ctx.projectId, cardId: params.cardId },
+          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+        );
+        if (!read.ok) throw agentRefusal(read.error);
+        return { data: cardDto(read.card) };
+      },
+    }),
+    defineOperation({
+      id: "resolve_agent_card",
+      domain: "writes",
+      title: "Act on a Needs you card",
+      description:
+        "Accept a proposal (its operation runs now as the Project Agent, audited with you as the approver), reject it with feedback, ack a notification or a card someone else resolved, or skip or defer a card for yourself only. The first resolution wins: a second one answers who resolved it first.",
+      keywords: ["accept proposal", "reject proposal", "ack", "skip", "defer", "snooze"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        cardId: cardIdParam,
+        action: z.enum(["accept", "reject", "ack", "skip", "defer"]),
+        feedback: z.string().max(2_000).optional().describe("For reject: why, in a few words."),
+        defer: z
+          .object({
+            preset: z.enum(DEFER_PRESETS as [string, ...string[]]),
+            until: z.string().datetime({ offset: true }).optional().describe("For custom: when."),
+            timeZone: z
+              .string()
+              .optional()
+              .describe("An IANA time zone for 09:00; UTC by default."),
+          })
+          .optional()
+          .describe("For defer: 1h, tomorrow_9, next_monday_9 or custom."),
+      }),
+      async execute(ctx, params) {
+        const acted = await actOnAgentCard(
+          { ...params, projectId: ctx.projectId },
+          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+        );
+        if (!acted.ok) {
+          if (acted.error.startsWith("Already resolved by")) {
+            throw new McpOperationError("conflict", acted.error);
+          }
+          throw agentRefusal(acted.error);
+        }
+        return { data: cardDto(acted.card) };
+      },
+    }),
+    defineOperation({
+      id: "change_agent_card_settings",
+      domain: "writes",
+      title: "Needs you settings",
+      description:
+        "Choose whether list_agent_cards and the Needs you widget show the cards that other members resolved, for you to ack (on by default).",
+      keywords: ["hide resolved cards", "needs you settings"],
+      scope: "project",
+      mutates: true,
+      params: z.object({ ...projectScoped, showResolvedByOthers: z.boolean() }),
+      async execute(ctx, params) {
+        const changed = await changeAgentCardSettings(
+          { projectId: ctx.projectId, showResolvedByOthers: params.showResolvedByOthers },
+          deps.cardDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+        );
+        if (!changed.ok) throw agentRefusal(changed.error);
+        return { data: changed.settings };
+      },
+    }),
+  ];
+}
+
+/**
+ * The MCP caller's rights as a card's approver: a project key's scopes, or a member's role in the
+ * project's organization. The project's own agent never approves its cards.
+ */
+export function mcpApprover(ctx: OperationContext): ApproverLookup {
+  return async () => {
+    if (ctx.auth.kind === "api-key") return { kind: "api-key", scopes: ctx.auth.scopes };
+    if (ctx.auth.kind !== "oauth") return null;
+    const role = callerRole(ctx);
+    return role ? { kind: "member", role } : null;
+  };
+}

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { CompositionPorts } from "@/lib/contracts/composition";
+import { createFakeSandboxBuilder } from "@/lib/contracts/sandbox-builder.fake";
+import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
 
 process.env.RATEL_COMPOSITION = "oss";
 const { createComposition } = await import("@/lib/composition");
@@ -185,6 +187,19 @@ describe("createComposition", () => {
     assert.equal(createComposition("oss", { eeComposition: null }).mcpOAuth, undefined);
   });
 
+  it("hands the edition's sandbox builder and simulator model over, and the open-source edition has neither", () => {
+    const sandboxBuilder = createFakeSandboxBuilder();
+    const simulatorModel = createFakeSimulatorModel();
+    const cloud = createComposition("cloud", {
+      eeComposition: { ...cloudPorts, sandboxBuilder, simulatorModel },
+    });
+    assert.equal(cloud.sandboxBuilder, sandboxBuilder);
+    assert.equal(cloud.simulatorModel, simulatorModel);
+    const oss = createComposition("oss", { eeComposition: null });
+    assert.equal(oss.sandboxBuilder, undefined);
+    assert.equal(oss.simulatorModel, undefined);
+  });
+
   it("throws when a port is missing or the edition key is unknown", () => {
     assert.throws(
       () => createComposition("oss", { ports: { telemetry: undefined } }),
@@ -260,6 +275,7 @@ describe("registry root", () => {
 
   it("the core modules landed so far register their jobs and steps in layer order", () => {
     assert.deepEqual(Object.keys(jobHandlers()).sort(), [
+      "agent_run",
       "assign_topics",
       "build_trace_turns",
       "categorize_queries",
@@ -273,6 +289,9 @@ describe("registry root", () => {
       "label_workflows",
       "match_quality_run",
       "refresh_task_eval_set",
+      "repository_before_after",
+      "repository_detect",
+      "repository_sandbox_build",
       "sandbox_image_build",
       "score_tasks",
       "simulate_fix_eval",
@@ -296,6 +315,10 @@ describe("registry root", () => {
         "before:query_categorizations_enqueue",
         "before:intent_graph_fold_enqueue",
         "before:intent_engine_enqueue",
+        "before:agent_system_routines_install",
+        "before:agent_events_collect",
+        "before:agent_routines_due",
+        "before:agent_routines_triggered",
         "before:task_scores_enqueue",
         "before:sandbox_builds",
         "before:sandbox_runs",
@@ -317,7 +340,14 @@ describe("registry root", () => {
         "after:trace_summary_prune:retention",
         "after:quality_snapshot_refresh",
         "after:match_quality_sweep",
+        "after:agent_events_prune",
         "after:what_if_prune",
+        "after:code_agent_links",
+        "after:trace_commits",
+        "after:pull_request_checks",
+        "after:simulated_sandbox_builds",
+        "after:tool_recordings",
+        "after:github_events_sweep",
         "after:scorers_sweep",
         "after:alert_events_prune",
       ],

@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { composition } from "@/lib/composition/ports";
-import type { Organization } from "@/lib/contracts/session";
+import type { Organization, SessionMembership } from "@/lib/contracts/session";
 import { getProjectById } from "@/lib/platform/projects/queries";
 
 /**
@@ -17,4 +17,9 @@ export const getOrganizationById = cache(
 export async function getOrganizationByProjectId(projectId: string): Promise<Organization | null> {
   const project = await getProjectById(projectId);
   return project ? getOrganizationById(project.organizationId) : null;
+}
+
+/** Every organization one user belongs to, for work with no session; none when the edition cannot say. */
+export async function getUserMemberships(userId: string): Promise<SessionMembership[]> {
+  return (await composition.session.userMemberships?.(userId)) ?? [];
 }

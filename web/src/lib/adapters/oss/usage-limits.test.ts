@@ -60,4 +60,6 @@ test("the account budgets default to the paid plan, and an operator may raise th
 
 test("the core has no daily budget: the operator pays its own model calls", async () => {
   assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "eval_judge"), null);
+  assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "tool_simulator"), null);
+  assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "repo_builder"), null);
 });

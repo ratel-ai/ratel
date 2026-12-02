@@ -29,6 +29,12 @@ export interface OtelDay {
    * so out of the Completed tile's base. Absent on days stored before it.
    */
   stopped?: number;
+  /**
+   * ...whose last model call was cut off (`modelCallCutOff`), so the agent
+   * gave no answer, and the customer reported no outcome. Absent on days
+   * stored before it was counted.
+   */
+  aborted?: number;
   calls: number;
   failedCalls: number;
   /** Repeats and retries of the same tool (the "Wasted calls" tile). */
@@ -54,6 +60,8 @@ export interface OtelTurnExtras {
   hasSession: boolean;
   /** How the customer's code said the run ended, when it said (`OtelTraceFact.reportedOutcome`). */
   reportedOutcome?: ReportedOutcome | null;
+  /** The turn's last model call was cut off; false when its model calls were not sent. */
+  aborted: boolean;
 }
 
 export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
@@ -61,32 +69,44 @@ export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
   resultsCaptured: false,
   menuCaptured: false,
   hasSession: false,
+  aborted: false,
 });
 
 /**
  * How a run ended for the Completed tile. The customer's own word wins when
  * sent (`ratel.run.outcome`, `agent.turn.outcome`): `stopped` is neither
- * completed nor failed. Else the run failed when its agent run (the
- * `invoke_agent` root span) ended in error, or its last tool call failed.
+ * completed nor failed. Else a run whose last model call was cut off is
+ * `aborted` (no answer, so not completed); else the run failed when its agent
+ * run (the `invoke_agent` root span) ended in error, or its last tool call failed.
  */
 export function completedOf(
   turn: Pick<SignalTurn, "steps">,
   reported: ReportedOutcome | null | undefined,
-): "completed" | "failed" | "stopped" {
+  aborted = false,
+): "completed" | "failed" | "stopped" | "aborted" {
   if (reported) return reported;
+  if (aborted) return "aborted";
   const runFailed = turn.steps.some((step) => step.kind === "agent" && step.outcome === "error");
   const lastFailed = turn.steps.filter(isInvoke).at(-1)?.outcome === "error";
   return runFailed || lastFailed ? "failed" : "completed";
 }
 
 export function emptyOtelShapes(): OtelShapeCounts {
-  return { otel_direct: 0, otel_chain: 0, otel_retry: 0, otel_switched: 0, otel_failed: 0 };
+  return {
+    otel_direct: 0,
+    otel_chain: 0,
+    otel_retry: 0,
+    otel_switched: 0,
+    otel_failed: 0,
+    otel_aborted: 0,
+  };
 }
 
 export function emptyOtelDay(): OtelDay {
   return {
     turns: 0,
     completed: 0,
+    aborted: 0,
     calls: 0,
     failedCalls: 0,
     wasted: 0,
@@ -117,6 +137,7 @@ export function otelTurnExtras(
     menuCaptured: (trace?.menuCalls ?? 0) > 0,
     hasSession,
     ...(trace?.reportedOutcome ? { reportedOutcome: trace.reportedOutcome } : {}),
+    aborted: trace?.aborted ?? false,
   };
 }
 
@@ -126,14 +147,15 @@ export function otelDayOf(
   extras: OtelTurnExtras = NO_OTEL_EXTRAS,
 ): OtelDay {
   const calls = turn.steps.filter(isInvoke);
-  const shape = classifyOtelTurnShape(turn);
+  const shape = classifyOtelTurnShape(turn, extras.aborted);
   const waste = turnWaste(turn, 0);
   const failed = calls.filter((call) => call.outcome === "error").length;
-  const ended = completedOf(turn, extras.reportedOutcome);
+  const ended = completedOf(turn, extras.reportedOutcome, extras.aborted);
   return {
     turns: 1,
     completed: ended === "completed" ? 1 : 0,
     ...(ended === "stopped" ? { stopped: 1 } : {}),
+    aborted: ended === "aborted" ? 1 : 0,
     calls: calls.length,
     failedCalls: failed,
     wasted: waste.repeats + waste.retries,
@@ -165,6 +187,7 @@ export function addOtelDays(
     ...((left.stopped ?? 0) + (right.stopped ?? 0) > 0
       ? { stopped: (left.stopped ?? 0) + (right.stopped ?? 0) }
       : {}),
+    aborted: (left.aborted ?? 0) + (right.aborted ?? 0),
     calls: left.calls + right.calls,
     failedCalls: left.failedCalls + right.failedCalls,
     wasted: left.wasted + right.wasted,

@@ -21,6 +21,11 @@ export type InputDraft = { kind: "text" | "json"; text: string };
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/** The version and the params that a Playground address chooses (`playgroundHref`). */
+export type PlaygroundPreset = { versionId: string | null; params: Record<string, unknown> };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** The editor text of the input example of a version. */
 export function inputDraftOf(example: unknown): InputDraft {
   if (typeof example === "string") return { kind: "text", text: example };
@@ -37,14 +42,35 @@ export function inputOfDraft(draft: InputDraft): Parsed<unknown> {
   }
 }
 
-/** The form values at the defaults of the version. */
-export function paramDraftOf(params: readonly ParamSpec[]): ParamDraft {
+/**
+ * The form values at the defaults of the version. A given value that the version accepts replaces
+ * the default of its param.
+ */
+export function paramDraftOf(
+  params: readonly ParamSpec[],
+  given: Record<string, unknown> = {},
+): ParamDraft {
   return Object.fromEntries(
-    params.map((param) => [
-      param.name,
-      param.type === "boolean" ? param.default === true : String(param.default ?? ""),
-    ]),
+    params.map((param) => {
+      const value = Object.hasOwn(given, param.name) ? given[param.name] : undefined;
+      const accepted =
+        value !== undefined && refusedParam([param], { [param.name]: value }) === null;
+      const chosen = accepted ? value : param.default;
+      return [param.name, param.type === "boolean" ? chosen === true : String(chosen ?? "")];
+    }),
   );
+}
+
+/** The version and the params of a Playground address. A value that does not parse is dropped. */
+export function playgroundPreset(query: {
+  version?: string | string[];
+  params?: string | string[];
+}): PlaygroundPreset {
+  const { version, params } = query;
+  return {
+    versionId: typeof version === "string" && UUID.test(version) ? version : null,
+    params: typeof params === "string" ? jsonObject(params) : {},
+  };
 }
 
 /**
@@ -113,4 +139,16 @@ export function refusedParam(
     }
   }
   return null;
+}
+
+/** A JSON object, or an empty one when the text is not one. */
+function jsonObject(text: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
 }

@@ -164,3 +164,19 @@ test("a model call records the agent that made it and whether a system started i
     "a person's turn carries its prompt and no system mark",
   );
 });
+
+test("a model call keeps its first finish reason, and none when the span reports none", () => {
+  const chat = { "gen_ai.operation.name": "chat", "gen_ai.request.model": "m" };
+  const [aborted, silent, long] = deriveModelCalls([
+    span("chat m", { ...chat, "gen_ai.response.finish_reasons": ["aborted"] }),
+    span("chat m", chat, { spanId: "2".repeat(16) }),
+    span(
+      "chat m",
+      { ...chat, "gen_ai.response.finish_reasons": [` ${"x".repeat(200)}`] },
+      { spanId: "3".repeat(16) },
+    ),
+  ]);
+  assert.equal(aborted.payload.finish_reason, "aborted");
+  assert.equal("finish_reason" in silent.payload, false);
+  assert.equal(String(long.payload.finish_reason).length, 64, "capped");
+});

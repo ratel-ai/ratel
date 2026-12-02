@@ -10,6 +10,7 @@ import type { RunStore } from "./ports/run-store";
 import type { SandboxIndex } from "./ports/sandbox-index";
 import type { SecretStore } from "./ports/secret-store";
 import type { VersionStore } from "./ports/version-store";
+import type { SandboxProviderChoice } from "./provider-choices";
 import type { ParamSpec } from "./run-form";
 import { type SecretSource, secretSources } from "./secret-values";
 
@@ -23,6 +24,8 @@ type ServerState = {
   configured: boolean;
   /** Each setting of the server that is missing or wrong. Empty when all is set. */
   problems: ConfigProblem[];
+  /** The ways to run sandboxes that the notice "not configured" lists. Empty in Cloud. */
+  choices: readonly SandboxProviderChoice[];
   canEdit: boolean;
 };
 
@@ -100,7 +103,11 @@ export type ConfigProblem = { setting: string; message: string };
 
 export type RunRow = ReturnType<typeof runView>;
 
-type ServerDeps = { configured: () => boolean; problems: () => ConfigProblem[] };
+type ServerDeps = {
+  configured: () => boolean;
+  problems: () => ConfigProblem[];
+  choices: () => readonly SandboxProviderChoice[];
+};
 
 const VERSIONS = 20;
 const RUNS = 10;
@@ -268,5 +275,11 @@ export function projectSecretRows(
 }
 
 function serverState(projectId: string, canEdit: boolean, deps: ServerDeps): ServerState {
-  return { projectId, configured: deps.configured(), problems: deps.problems(), canEdit };
+  return {
+    projectId,
+    configured: deps.configured(),
+    problems: deps.problems(),
+    choices: deps.choices(),
+    canEdit,
+  };
 }

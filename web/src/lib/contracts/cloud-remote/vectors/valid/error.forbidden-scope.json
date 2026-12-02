@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "forbidden_scope",
+    "message": "The API key lacks the scope cloud:vms."
+  }
+}

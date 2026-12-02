@@ -149,6 +149,11 @@ function euBedrockClient(options: AnthropicClientOptions): AnthropicClient {
   return { messages: { create, stream } as unknown as AnthropicClient["messages"] };
 }
 
+/** The EU Bedrock profile of a model id, for a caller with its own Bedrock client (the agents). */
+export function euBedrockProfile(model: string): string {
+  return euProfile(model);
+}
+
 /**
  * The EU profile of a model id, a dated snapshot included. A model without one
  * is "not found": the answer call sites already handle for a retired model.

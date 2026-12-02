@@ -12,6 +12,7 @@ import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
 import {
+  countToolCalls,
   EMPTY_TRACE_KPIS,
   getSpanAggregates,
   getTraceAggregates,
@@ -904,6 +905,73 @@ test("getTraceAggregates keeps trace grain while filtering on matching child spa
     totalTokens: 20,
     volume: [{ day: "2026-07-29", count: 1, errorCount: 0 }],
   });
+});
+
+test("countToolCalls counts the tool spans of a window per tool, as listOperations by tool does", async () => {
+  const { db } = await readOnlySetup();
+  const toolSpan = (
+    index: number,
+    tool: string,
+    overrides: Partial<NewOtelSpan> = {},
+  ): NewOtelSpan =>
+    span({
+      id: uuid(700 + index),
+      traceId: traceId(700),
+      spanId: spanId(700 + index),
+      parentSpanId: spanId(699),
+      name: `execute_tool ${tool}`,
+      attributes: { "gen_ai.tool.name": tool },
+      ...overrides,
+    });
+  await insertOtelSpans(
+    PROJECT_ID,
+    [
+      // The model call of the run: no tool name, so it is not a tool call.
+      span({ id: uuid(699), traceId: traceId(700), spanId: spanId(699), name: "chat" }),
+      toolSpan(1, "classify_docs"),
+      toolSpan(2, "classify_docs"),
+      toolSpan(3, "classify_docs", { statusCode: 2 }),
+      toolSpan(4, "save_docs"),
+      // A per-command tool counts under its base name.
+      toolSpan(5, "Bash:git", {
+        attributes: {
+          "gen_ai.tool.name": "Bash:git",
+          "ratel.tool.command": "git",
+          "ratel.tool.base_name": "Bash",
+        },
+      }),
+      toolSpan(6, "Bash"),
+      toolSpan(7, " "),
+      toolSpan(8, "save_docs", { startedAt: new Date("2026-07-29T23:59:59.999Z") }),
+      toolSpan(9, "save_docs", { startedAt: new Date("2026-07-31T00:00:00.000Z") }),
+    ],
+    db,
+  );
+  await insertOtelSpans(
+    OTHER_PROJECT_ID,
+    [toolSpan(10, "save_docs", { projectId: OTHER_PROJECT_ID })],
+    db,
+  );
+  const since = new Date("2026-07-30T00:00:00.000Z");
+  const until = new Date("2026-07-31T00:00:00.000Z");
+
+  const counts = await countToolCalls(PROJECT_ID, since, until, db);
+
+  assert.deepEqual(
+    [...counts].sort(([a], [b]) => a.localeCompare(b)),
+    [
+      ["Bash", 2],
+      ["classify_docs", 3],
+      ["save_docs", 1],
+    ],
+  );
+  const grouped = await listOperations(PROJECT_ID, { since, until, groupBy: "tool" }, db);
+  assert.deepEqual(
+    new Map(grouped.map(({ key, count }) => [key, count])),
+    counts,
+    "the same figures as list_span_groups by tool",
+  );
+  assert.equal((await countToolCalls(PROJECT_ID, until, undefined, db)).get("save_docs"), 1);
 });
 
 test("listOperations calculates continuous percentiles and sortable span aggregates", async () => {
