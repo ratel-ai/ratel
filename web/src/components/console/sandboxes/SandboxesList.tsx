@@ -1,28 +1,24 @@
 "use client";
 
 import { Badge, type Tone } from "@ratel/design-system/badge";
-import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
-import { Box, GitFork, Plus } from "lucide-react";
+import { Box } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { SandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
+import {
+  NEW_SANDBOX_WORDS,
+  type SandboxCreateEntry,
+  type SandboxEntryWords,
+} from "@/lib/console/sandboxes/entry-words";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { SandboxListModel, SandboxListRow } from "@/lib/views/sandboxes/page-model";
 import { NewSandboxDialog } from "./NewSandboxDialog";
 import { ProjectSecrets } from "./SandboxSecrets";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
 
-/**
- * How the list starts an agent from GitHub (`githubRepositories` on): the wizard, or the GitHub
- * connection first. Null without the flag or without a GitHub App.
- */
-export type SandboxCreateEntry =
-  | { kind: "wizard"; href: string }
-  | { kind: "connect"; url: string }
-  | null;
+export type { SandboxCreateEntry };
 
 /** A code agent whose simulated sandbox is still in creation: it opens its build page. */
 export type PendingRow = {
@@ -43,7 +39,10 @@ const PENDING_STATE: Record<PendingRow["state"], { label: string; tone: Tone }> 
   failed: { label: "Failed", tone: "danger" },
 };
 
-/** The Sandboxes page: one row a sandbox, the "New sandbox" dialog, and the project secrets. */
+/**
+ * The Sandboxes page: one row a sandbox, the "New sandbox" dialog, and the project secrets. With
+ * `create` (the flag on) the header and the empty state each show one `New sandbox` button.
+ */
 export function SandboxesList({
   model,
   projectName,
@@ -66,6 +65,15 @@ export function SandboxesList({
   words: SandboxEntryWords;
 }) {
   const router = useRouter();
+  const newSandbox = (
+    <NewSandboxDialog
+      projectId={model.projectId}
+      projectName={projectName}
+      ratelUrl={ratelUrl}
+      create={create}
+      words={words}
+    />
+  );
   const columns: Column<Row>[] = [
     {
       id: "name",
@@ -140,16 +148,7 @@ export function SandboxesList({
       <PageHeader
         title="Sandboxes"
         description="The agents you pushed. Open one to try it in its Playground."
-        actions={
-          <>
-            <NewSandboxDialog
-              projectId={model.projectId}
-              projectName={projectName}
-              ratelUrl={ratelUrl}
-            />
-            <CreateButton create={create} label={words.create} />
-          </>
-        }
+        actions={newSandbox}
       />
       <PageBody>
         <ProblemsCallout model={model} />
@@ -168,10 +167,10 @@ export function SandboxesList({
               title="No sandbox yet"
               description={
                 create
-                  ? words.emptyState
+                  ? NEW_SANDBOX_WORDS.emptyState
                   : "Push your agent with ratel push. New sandbox shows the three steps."
               }
-              action={create ? <CreateButton create={create} label={words.create} /> : undefined}
+              action={create ? newSandbox : undefined}
             />
           }
         />
@@ -183,24 +182,5 @@ export function SandboxesList({
         />
       </PageBody>
     </Page>
-  );
-}
-
-/** The wizard's button (`label`), or `Connect GitHub first` when no GitHub account is connected. */
-function CreateButton({ create, label }: { create: SandboxCreateEntry; label: string }) {
-  if (!create) return null;
-  if (create.kind === "connect") {
-    return (
-      <a href={create.url} className={buttonVariants({ variant: "primary" })}>
-        <GitFork aria-hidden />
-        Connect GitHub first
-      </a>
-    );
-  }
-  return (
-    <Link href={create.href} className={buttonVariants({ variant: "primary" })}>
-      <Plus aria-hidden />
-      {label}
-    </Link>
   );
 }

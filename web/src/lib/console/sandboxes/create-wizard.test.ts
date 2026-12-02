@@ -79,7 +79,7 @@ test("the wizard and the build page never take the address of a sandbox named ne
   }
 });
 
-test("after the GitHub setup callback, Connect GitHub first lands on the Repository step", () => {
+test("after the GitHub setup callback, the connect of the Repository step lands on that step", () => {
   const landing = setupLanding("p1", 42, wizardHref("p1", "repository"));
   assert.equal(landing, "/project/p1/sandbox-builds/new/repository?installed=42");
 });

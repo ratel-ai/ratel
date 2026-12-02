@@ -3,7 +3,7 @@
 import { Button } from "@ratel/design-system/button";
 import { Input } from "@ratel/design-system/input";
 import { toast } from "@ratel/design-system/toast";
-import { ExternalLink, FolderGit2, GitBranch } from "lucide-react";
+import { ExternalLink, FolderGit2, GitBranch, GitFork } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { linkRepositoryAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
@@ -20,9 +20,48 @@ export type WizardRepository = {
 
 /**
  * Step 1: pick the repository that holds the agent. `Find agents` links it first when the project
- * does not link it yet (the link queues the detection), then opens the Agent step.
+ * does not link it yet (the link queues the detection), then opens the Agent step. With no GitHub
+ * connection (`connectUrl`), the step connects GitHub first, and GitHub comes back to this step.
  */
-export function RepositoryStep({
+export function RepositoryStep(props: {
+  projectId: string;
+  trail: ReturnType<typeof wizardTrail>;
+  repositories: readonly WizardRepository[];
+  selected: number | null;
+  /** The App's install page, where the person changes which repositories it reaches. */
+  manageUrl: string | null;
+  /** The App's install page that returns to this step, or null: GitHub is connected. */
+  connectUrl?: string | null;
+  canWrite: boolean;
+}) {
+  const { connectUrl = null, trail, canWrite } = props;
+  if (connectUrl) {
+    return (
+      <WizardFrame
+        trail={trail}
+        title="Connect GitHub"
+        line="Install the Ratel GitHub App on the repositories that hold your agents."
+        footer={
+          <Button
+            variant="primary"
+            disabled={!canWrite}
+            onClick={() => window.location.assign(connectUrl)}
+          >
+            <GitFork aria-hidden />
+            Connect GitHub
+          </Button>
+        }
+      >
+        <p className="rounded-lg border border-line px-4 py-3 text-ui text-fg-muted">
+          GitHub brings you back to this step. Then pick the repository of your agent.
+        </p>
+      </WizardFrame>
+    );
+  }
+  return <RepositoryChoice {...props} />;
+}
+
+function RepositoryChoice({
   projectId,
   trail,
   repositories,
