@@ -1,0 +1,139 @@
+import { currentVersion as currentCase } from "@/lib/views/evals/domain/case";
+import { type CompareRefusal, type Comparison, compare } from "@/lib/views/evals/domain/compare";
+import { currentVersion, datasetOf, type EvalScorer } from "@/lib/views/evals/domain/eval";
+import { startEachEvalRun } from "@/lib/views/evals/eval-runs";
+import type { ExperimentDeps } from "@/lib/views/evals/experiments";
+import type { EvalTarget } from "../selection/select";
+import type { CheckRun, EvalRuns } from "./check";
+
+/**
+ * The evals of a project as the selection reads them, and their runs, over the eval core. A run of
+ * a check starts as `github`, with the eval's own rows and params, on one version.
+ */
+
+/** How far back a finished run on the before version is looked for. */
+const REUSE_WINDOW = 200;
+
+/** Each eval with the tools its rows and scorers name, and its rows. */
+export async function evalTargets(
+  projectId: string,
+  deps: Pick<ExperimentDeps, "evals" | "datasets">,
+): Promise<EvalTarget[]> {
+  const targets: EvalTarget[] = [];
+  for (const definition of await deps.evals.list(projectId)) {
+    const rows = (await deps.datasets.rows(projectId, datasetOf(definition))).map((row) => ({
+      id: row.id,
+      tools: [...new Set((currentCase(row)?.toolFixtures ?? []).map((one) => one.tool))],
+    }));
+    const tools = new Set([
+      ...rows.flatMap((row) => row.tools),
+      ...currentVersion(definition).scorers.flatMap(scorerTools),
+    ]);
+    targets.push({ id: definition.id, name: definition.name, tools: [...tools], rows });
+  }
+  return targets;
+}
+
+/** The runs of the evals, on the eval core. */
+export function evalRuns(
+  deps: ExperimentDeps,
+  context: {
+    organizationOf(projectId: string): Promise<string | null>;
+    mayCopyContent(projectId: string): Promise<boolean>;
+  },
+): EvalRuns {
+  return {
+    async finished(projectId, evalId, versionId) {
+      const found = (await deps.experiments.list(projectId, REUSE_WINDOW)).find(
+        (one) =>
+          one.evalId === evalId && one.sandboxVersionId === versionId && one.state === "completed",
+      );
+      return found?.id ?? null;
+    },
+    async start(projectId, evalIds, versionId, name) {
+      const organizationId = await context.organizationOf(projectId);
+      if (!organizationId) {
+        return evalIds.map((evalId) => ({ evalId, experimentId: null, error: "no organization" }));
+      }
+      // An eval of another sandbox would run on its own runtime on both sides: paid runs that
+      // compare nothing. It starts no run.
+      const version = await deps.sandboxes.getVersion(projectId, versionId);
+      const definitions = await deps.evals.list(projectId);
+      const sandboxOf = (evalId: string) => {
+        const found = definitions.find((one) => one.id === evalId);
+        return found ? currentVersion(found).sandboxName : null;
+      };
+      const other = evalIds.filter((evalId) => {
+        const own = sandboxOf(evalId);
+        return version !== null && own !== null && own !== version.name;
+      });
+      const runnable = evalIds.filter((evalId) => !other.includes(evalId));
+      const skipped = other.map((evalId) => ({
+        evalId,
+        experimentId: null,
+        error: `the eval runs on the sandbox ${sandboxOf(evalId)}`,
+      }));
+      if (runnable.length === 0) return skipped;
+      const result = await startEachEvalRun(
+        { organizationId, projectId },
+        {
+          evals: runnable,
+          startedBy: "github",
+          mayCopyContent: await context.mayCopyContent(projectId),
+          name,
+          changes: { sandboxVersion: versionId },
+        },
+        deps,
+      );
+      if (!result.ok) {
+        return [
+          ...runnable.map((evalId) => ({ evalId, experimentId: null, error: result.message })),
+          ...skipped,
+        ];
+      }
+      return [
+        ...result.runs.map((run) =>
+          run.ok
+            ? { evalId: run.evalId, experimentId: run.experiment.id, error: null }
+            : { evalId: run.evalId, experimentId: null, error: run.message },
+        ),
+        ...skipped,
+      ];
+    },
+    async state(projectId, experimentId) {
+      return (await deps.experiments.get(projectId, experimentId))?.state ?? null;
+    },
+  };
+}
+
+/** The comparison of a run's before and after experiments; null while one of them runs. */
+export function compareRun(deps: Pick<ExperimentDeps, "experiments">) {
+  return async (projectId: string, run: CheckRun): Promise<Comparison | CompareRefusal | null> => {
+    if (!run.before || !run.after) return null;
+    const [before, after] = await Promise.all([
+      deps.experiments.get(projectId, run.before),
+      deps.experiments.get(projectId, run.after),
+    ]);
+    if (!before || !after) return null;
+    if (before.state !== "completed" || after.state !== "completed") return null;
+    const [beforeTrials, afterTrials] = await Promise.all([
+      deps.experiments.trials(before.id),
+      deps.experiments.trials(after.id),
+    ]);
+    return compare(
+      { experiment: before, trials: beforeTrials },
+      { experiment: after, trials: afterTrials },
+    );
+  };
+}
+
+/** The tools a scorer names: an expected tool, or a check on the tools called. */
+function scorerTools(scorer: EvalScorer): string[] {
+  const tool = scorer.ref?.source === "predefined" ? scorer.ref.settings.tool : undefined;
+  const definition = scorer.definition as { kind: string; config?: Record<string, unknown> };
+  const checked =
+    definition.kind === "check" && definition.config?.path === "tools"
+      ? definition.config.value
+      : undefined;
+  return [tool, checked].filter((one): one is string => typeof one === "string");
+}

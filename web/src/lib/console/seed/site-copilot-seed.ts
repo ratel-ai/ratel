@@ -74,9 +74,13 @@ export interface SeededSiteCopilot {
 type SeedDb = ReturnType<typeof getDb>;
 
 /** The seed's own key, created fresh with the project. */
-async function createSeedKey(projectId: string, db: SeedDb): Promise<string> {
+export async function createSeedKey(
+  projectId: string,
+  db: SeedDb,
+  name: string = KEY_NAME,
+): Promise<string> {
   const key = generateApiKey();
-  await createApiKey({ projectId, name: KEY_NAME, keyHash: key.hash, keyPrefix: key.prefix }, db);
+  await createApiKey({ projectId, name, keyHash: key.hash, keyPrefix: key.prefix }, db);
   return key.plaintext;
 }
 
@@ -86,7 +90,11 @@ async function createSeedKey(projectId: string, db: SeedDb): Promise<string> {
  * customer traffic) and the post-response drain (the caller drains, or schedules one, once
  * everything is sent).
  */
-async function send(apiKey: string, body: object, db: SeedDb): Promise<Record<string, number>> {
+export async function sendSeedTraces(
+  apiKey: string,
+  body: object,
+  db: SeedDb,
+): Promise<Record<string, number>> {
   const request = new Request("http://seed.local/v1/traces", {
     method: "POST",
     headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
@@ -155,7 +163,7 @@ export async function seedSiteCopilot(
   const rendered = renderSiteCopilotOtlp(plan, { anchorMs, days: SITE_COPILOT_DAYS });
   const accepted: Record<string, number> = {};
   for (const body of rendered.batches) {
-    for (const [key, n] of Object.entries(await send(apiKey, body, db))) {
+    for (const [key, n] of Object.entries(await sendSeedTraces(apiKey, body, db))) {
       accepted[key] = (accepted[key] ?? 0) + n;
     }
   }

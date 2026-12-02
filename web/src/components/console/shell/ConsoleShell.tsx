@@ -1,8 +1,8 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
+import { agentsOrganizationIds } from "@/lib/agents/gate";
 import { composition } from "@/lib/composition";
-import { focusedConsoleOrganizationIds } from "@/lib/console/focused-console";
 import { getConsoleScope } from "@/lib/console/shell-data";
 import {
   parseSidebarCollapsedCookie,
@@ -11,7 +11,9 @@ import {
 import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
+import { evalsOrganizationIds } from "@/lib/views/evals/gate";
 import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
+import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
 /** The console's rail and page, with its data resolved on the server. */
 export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children: ReactNode }) {
@@ -29,12 +31,19 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
   const projects = scope?.memberProjects ?? [];
   const organizations = scope?.organizations ?? [];
   // Decided per organization: a flag read that fails keeps the item out of the rail.
-  const [entityPagesOrganizations, focusedConsoleOrganizations, sentimentOrganizations] =
-    await Promise.all([
-      entityPagesOrganizationIds(organizations),
-      focusedConsoleOrganizationIds(organizations),
-      sentimentOrganizationIds(organizations).catch(() => []),
-    ]);
+  const [
+    entityPagesOrganizations,
+    sandboxOrganizations,
+    evalsOrganizations,
+    agentOrganizations,
+    sentimentOrganizations,
+  ] = await Promise.all([
+    entityPagesOrganizationIds(organizations),
+    sandboxOrganizationIds(organizations),
+    evalsOrganizationIds(organizations),
+    agentsOrganizationIds(organizations),
+    sentimentOrganizationIds(organizations).catch(() => []),
+  ]);
   const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
   const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
     ? Object.fromEntries(
@@ -64,7 +73,9 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
           projectNav: composition.projectNav,
           entityPagesOrganizations,
           sentimentOrganizations,
-          focusedConsoleOrganizations,
+          sandboxOrganizations,
+          evalsOrganizations,
+          agentOrganizations,
           productName: productName(),
           scopeSwitcher: ScopeSwitcher
             ? {

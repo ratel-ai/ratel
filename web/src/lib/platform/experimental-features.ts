@@ -36,19 +36,6 @@ export async function featureEnabled(
   }
 }
 
-/** The organizations a per-organization decision is on for. A failed decision counts as off. */
-export async function organizationIdsWith<O extends { id: string }>(
-  organizations: readonly O[],
-  enabled: (organization: O) => Promise<boolean>,
-): Promise<string[]> {
-  const decided = await Promise.all(
-    organizations.map(async (organization) =>
-      (await enabled(organization).catch(() => false)) ? [organization.id] : [],
-    ),
-  );
-  return decided.flat();
-}
-
 /**
  * Whether an experimental feature is on: its own flag, or, in the open-source edition,
  * `experimentalFeatures`, the one switch for all of them. Cloud ignores the switch and keeps
@@ -61,4 +48,26 @@ export function experimentalFeatureEnabled(
 ): boolean {
   if (config.flags[flag] === true) return true;
   return edition === "Ratel OSS" && config.experimentalFeatures;
+}
+
+/** Whether the switch is off for every project, known with no project: a route can answer 404 first. */
+export function featureOffForAll(flag: CoreFlag, deps: Partial<FeatureFlagDeps> = {}): boolean {
+  const config = deps.config ?? getConfig();
+  if (config.flags[flag] === false) return true;
+  const port = "port" in deps ? deps.port : composition.featureFlags;
+  return !port && !experimentalFeatureEnabled(flag, config, deps.edition);
+}
+
+/** The organizations that have the switch on. A failed decision is off. */
+export async function organizationIdsWithFeature(
+  flag: CoreFlag,
+  organizations: ReadonlyArray<{ id: string }>,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<string[]> {
+  const decided = await Promise.all(
+    organizations.map(async ({ id }) =>
+      (await featureEnabled(flag, { organizationId: id }, deps)) ? [id] : [],
+    ),
+  );
+  return decided.flat();
 }

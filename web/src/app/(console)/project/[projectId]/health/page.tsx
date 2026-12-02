@@ -3,11 +3,9 @@ import {
   type SummaryImports,
   SummaryNoDatabase,
   type SummaryShare,
-  SummaryView,
-  type SummaryViewProps,
 } from "@/components/console/health/v2/SummaryView";
 import { composition } from "@/lib/composition";
-import { focusedConsoleEnabled } from "@/lib/console/focused-console";
+import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { isDbConfigured } from "@/lib/platform/db/client";
@@ -30,6 +28,7 @@ import {
 import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { type PartialReading, partialReading } from "@/lib/readings/trace-signals/partial-reading";
 import { loadPartialFacts } from "@/lib/readings/trace-signals/partial-reading-query";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { toolRunInsightsEnabled } from "@/lib/readings/trace-signals/tool-run-insights";
 import {
   applyPlanLimits,
@@ -48,10 +47,6 @@ import {
   loadTaskCompletionCard,
   type TaskCompletionCard,
 } from "@/lib/views/health/root-causes/completion-card";
-import {
-  loadSelfCorrectionsCard,
-  unavailableSelfCorrectionsCard,
-} from "@/lib/views/health/self-corrections/card";
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
 import { loadTasksInputs } from "@/lib/views/tasks/page-model";
@@ -60,15 +55,14 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent health" };
 
 /**
- * Agent health's Summary: what the agent gets wrong and what to change. The
- * reading (without example turns: an issue reads its own when it is opened),
- * the decided state of the window, and its neighbours: the tasks, the fixes
- * the issues open, and self-corrections. Each read degrades on its own.
+ * Agent health: the Health score and what costs its points. The reading (without
+ * example turns: an issue reads its own when it is opened), the decided state of
+ * the window, the tasks the issues name and the fixes they open. Each read
+ * degrades on its own.
  *
  * Owned (ADR-0004): the project comes from the console scope (the session's
  * organization, a 404 otherwise); the limits and plans from the entitlements port.
- * The importer and the share dialog are the edition's. With `focusedConsole`, the score and its
- * categories only (`FocusedHealthView`).
+ * The importer and the share dialog are the edition's.
  */
 export default async function AgentHealthPage({
   params,
@@ -89,12 +83,13 @@ export default async function AgentHealthPage({
   const billingEnabled = billingSelfServe(organization);
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
-  const focused = await focusedConsoleEnabled(organization);
+  // What the project is (RTL-410); null with an unreadable profile, and the page reads as a chat.
+  const profile = await projectProfileFor(project.id, organization.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
   const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))
     ? LOW_CONFIDENCE_FLOOR
     : undefined;
-  const [loaded, imports, share, inSupportSession, tasks, fixes, corrections, taskCompletion] =
+  const [loaded, imports, share, inSupportSession, tasks, fixes, taskCompletion] =
     await Promise.all([
       loadOrFallback({
         operation: "agent_health_model",
@@ -103,7 +98,7 @@ export default async function AgentHealthPage({
         // Example turns are not read with the page: an issue reads its own when opened.
         load: () =>
           loadHealthPageModel(
-            { projectId: project.id, windowDays, lowConfidenceFloor },
+            { projectId: project.id, windowDays, lowConfidenceFloor, profile },
             process.env.NODE_ENV,
             {
               getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
@@ -125,27 +120,16 @@ export default async function AgentHealthPage({
         fallback: null,
         load: () => loadFixes({ projectId: project.id, organization, topics: false }),
       }),
-      focused
-        ? null
-        : loadOrFallback({
-            operation: "agent_health_self_corrections_card",
-            distinctId,
-            fallback: unavailableSelfCorrectionsCard(project.id, windowDays),
-            load: () => loadSelfCorrectionsCard(project.id, windowDays),
-          }),
-      // Behind `sentimentAnalysis`, with Root cause analysis it leads to; on the classic Summary only. A
-      // failed read hides the row.
-      focused
-        ? null
-        : loadOrFallback<TaskCompletionCard | null>({
-            operation: "agent_health_task_completion",
-            distinctId,
-            fallback: null,
-            load: async () =>
-              (await sentimentAnalysisEnabled(organization))
-                ? loadTaskCompletionCard(project.id, windowDays)
-                : null,
-          }),
+      // Behind `sentimentAnalysis`, with the Root cause analysis it leads to. A failed read hides the row.
+      loadOrFallback<TaskCompletionCard | null>({
+        operation: "agent_health_task_completion",
+        distinctId,
+        fallback: null,
+        load: async () =>
+          (await sentimentAnalysisEnabled(organization))
+            ? loadTaskCompletionCard(project.id, windowDays)
+            : null,
+      }),
     ]);
   // The example allowance, kept for when an issue is opened (the model carries none).
   const model = {
@@ -164,6 +148,9 @@ export default async function AgentHealthPage({
     // An operator's view queues no reading.
     readOnly: inSupportSession,
   });
+
+  // Before a reading, the state block points at the key onboarding made, or asks for one.
+  const hasApiKey = state !== null && state.kind !== "ready" && (await hasUsableApiKey(project.id));
 
   // Imported runs with no tool calls: read what their spans still say.
   const partial =
@@ -212,26 +199,25 @@ export default async function AgentHealthPage({
     ),
   );
 
-  const view: Omit<SummaryViewProps, "corrections"> = {
-    projectId: project.id,
-    projectName: project.name,
-    model,
-    state,
-    windowOptions: windowOptionsForPlan(limits.agentHealthWindowDays),
-    billingHref: billingEnabled ? `/org/${encodeURIComponent(organization.slug)}/billing` : null,
-    lockedPlan: fullAgentHealthPlanName(),
-    tasks,
-    fixes,
-    reportHref: healthReportHref(project.id, windowDays),
-    imports,
-    share,
-    partial,
-    inferredTools,
-  };
-  return focused ? (
-    <FocusedHealthView {...view} />
-  ) : (
-    <SummaryView {...view} corrections={corrections} taskCompletion={taskCompletion} />
+  return (
+    <FocusedHealthView
+      projectId={project.id}
+      projectName={project.name}
+      model={model}
+      state={state}
+      windowOptions={windowOptionsForPlan(limits.agentHealthWindowDays)}
+      billingHref={billingEnabled ? `/org/${encodeURIComponent(organization.slug)}/billing` : null}
+      lockedPlan={fullAgentHealthPlanName()}
+      tasks={tasks}
+      fixes={fixes}
+      reportHref={healthReportHref(project.id, windowDays)}
+      imports={imports}
+      share={share}
+      partial={partial}
+      inferredTools={inferredTools}
+      hasApiKey={hasApiKey}
+      taskCompletion={taskCompletion}
+    />
   );
 }
 

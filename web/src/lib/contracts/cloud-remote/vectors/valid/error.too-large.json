@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "too_large",
+    "message": "The file is more than 5 MiB. Use an upload."
+  }
+}

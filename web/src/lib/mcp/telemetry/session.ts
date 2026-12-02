@@ -50,5 +50,6 @@ export function mcpClientName(headers: Pick<Headers, "get"> | null): string {
 
 /** The credential behind a call: the key or the user, by id, never the secret. */
 export function mcpCredentialId(auth: McpAuthContext): string {
+  if (auth.kind === "project-agent") return `agent:${auth.projectId}`;
   return auth.kind === "api-key" ? `key:${auth.apiKeyId}` : `user:${auth.userId}`;
 }

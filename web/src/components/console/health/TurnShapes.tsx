@@ -30,7 +30,7 @@ import {
 } from "@/lib/views/health/tiles";
 
 export interface TurnShapesProps {
-  /** Six shapes (five from OpenTelemetry), sorted by share descending. */
+  /** Six shapes, sorted by share descending. */
   shapes: readonly TurnShapeView[];
   /** Turns in the window, for the section's caption. */
   turns: number;

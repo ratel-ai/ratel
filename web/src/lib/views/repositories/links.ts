@@ -1,0 +1,176 @@
+import type { GitHubApp, InstallationRepository } from "./github/port";
+import type { ProjectGithubInstallationRow, ProjectRepositoryRow } from "./schema";
+import type { LinkInput } from "./store";
+
+/**
+ * The repositories of a project as the console and MCP show and change them. A project links a
+ * repository only from an installation it was granted (`setup.ts`), and the name and the default
+ * branch come from GitHub, never from the caller.
+ */
+export type LinkDeps = {
+  app: GitHubApp | null;
+  installations(projectId: string): Promise<ProjectGithubInstallationRow[]>;
+  links(projectId: string): Promise<ProjectRepositoryRow[]>;
+  link(input: LinkInput): Promise<void>;
+  unlink(projectId: string, repositoryId: number): Promise<boolean>;
+  /** Queues the detection of the repository's code agents. A failure never fails the link. */
+  detect?(projectId: string, repositoryId: number): Promise<void>;
+};
+
+export type LinkedRepository = {
+  repositoryId: number;
+  fullName: string;
+  installationId: number | null;
+  defaultBranch: string;
+  linkedAt: string;
+};
+
+export type AvailableRepository = {
+  repositoryId: number;
+  fullName: string;
+  installationId: number;
+  defaultBranch: string;
+  private: boolean;
+};
+
+export type ProjectRepositories = {
+  /** The GitHub App is set up on this deployment. */
+  configured: boolean;
+  installations: Array<{ installationId: number; account: string; reachable: boolean }>;
+  linked: LinkedRepository[];
+  /** The repositories of the granted installations that the project has not linked. */
+  available: AvailableRepository[];
+};
+
+export type LinkResult =
+  | { ok: true; repository: LinkedRepository; created: boolean }
+  | { ok: false; reason: "not_configured" | "not_available" };
+
+export async function listProjectRepositories(
+  projectId: string,
+  deps: LinkDeps,
+): Promise<ProjectRepositories> {
+  const [grants, rows] = await Promise.all([deps.installations(projectId), deps.links(projectId)]);
+  const linked = rows.map(toLinked);
+  const linkedIds = new Set(linked.map((link) => link.repositoryId));
+  const reachable = await reachableRepositories(grants, deps.app);
+  return {
+    configured: deps.app !== null,
+    installations: grants.map((grant) => ({
+      installationId: grant.installationId,
+      account: grant.account,
+      reachable: reachable.has(grant.installationId),
+    })),
+    linked,
+    available: [...reachable.values()]
+      .flat()
+      .filter((repository) => !linkedIds.has(repository.repositoryId))
+      .sort((a, b) => a.fullName.localeCompare(b.fullName)),
+  };
+}
+
+/** Links a repository of a granted installation, with its name and default branch from GitHub. */
+export async function linkProjectRepository(
+  input: { projectId: string; repositoryId: number; linkedBy: string },
+  deps: LinkDeps,
+): Promise<LinkResult> {
+  if (!deps.app) return { ok: false, reason: "not_configured" };
+  const [grants, rows] = await Promise.all([
+    deps.installations(input.projectId),
+    deps.links(input.projectId),
+  ]);
+  const reachable = await reachableRepositories(grants, deps.app);
+  const repository = [...reachable.values()]
+    .flat()
+    .find((candidate) => candidate.repositoryId === input.repositoryId);
+  if (!repository) return { ok: false, reason: "not_available" };
+  const existing = rows.find((row) => row.repositoryId === input.repositoryId);
+  await deps.link({
+    projectId: input.projectId,
+    repositoryId: repository.repositoryId,
+    fullName: repository.fullName,
+    installationId: repository.installationId,
+    defaultBranch: repository.defaultBranch,
+    linkedBy: input.linkedBy,
+    // A link made again keeps its settings.
+    ...(existing
+      ? {
+          versionBranches: existing.versionBranches,
+          pullRequests: existing.pullRequests,
+          configPath: existing.configPath,
+        }
+      : {}),
+  });
+  await deps.detect?.(input.projectId, repository.repositoryId).catch(() => undefined);
+  return {
+    ok: true,
+    created: !existing,
+    repository: {
+      repositoryId: repository.repositoryId,
+      fullName: repository.fullName,
+      installationId: repository.installationId,
+      defaultBranch: repository.defaultBranch,
+      linkedAt: (existing?.linkedAt ?? new Date()).toISOString(),
+    },
+  };
+}
+
+/** Unlinks a repository. False when the project did not link it. */
+export function unlinkProjectRepository(
+  input: { projectId: string; repositoryId: number },
+  deps: LinkDeps,
+): Promise<boolean> {
+  return deps.unlink(input.projectId, input.repositoryId);
+}
+
+/**
+ * The repositories of each granted installation that GitHub answers for and that the grant holds
+ * (the ones the person who granted it reaches). An installation GitHub refuses (removed,
+ * suspended) is left out: the webhook removes it soon.
+ */
+async function reachableRepositories(
+  grants: readonly ProjectGithubInstallationRow[],
+  app: GitHubApp | null,
+): Promise<Map<number, AvailableRepository[]>> {
+  const reachable = new Map<number, AvailableRepository[]>();
+  if (!app) return reachable;
+  await Promise.all(
+    grants.map(async (grant) => {
+      const repositories = await app
+        .listInstallationRepositories(grant.installationId)
+        .catch(() => null);
+      if (!repositories) return;
+      const granted = new Set(grant.repositoryIds);
+      reachable.set(
+        grant.installationId,
+        repositories
+          .filter((repository) => granted.has(repository.id))
+          .map((repository) => toAvailable(grant.installationId, repository)),
+      );
+    }),
+  );
+  return reachable;
+}
+
+function toAvailable(
+  installationId: number,
+  repository: InstallationRepository,
+): AvailableRepository {
+  return {
+    repositoryId: repository.id,
+    fullName: repository.fullName,
+    installationId,
+    defaultBranch: repository.defaultBranch,
+    private: repository.private,
+  };
+}
+
+function toLinked(row: ProjectRepositoryRow): LinkedRepository {
+  return {
+    repositoryId: row.repositoryId,
+    fullName: row.fullName,
+    installationId: row.installationId,
+    defaultBranch: row.defaultBranch,
+    linkedAt: row.linkedAt.toISOString(),
+  };
+}

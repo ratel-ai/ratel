@@ -1,0 +1,10 @@
+{
+  "target": {
+    "url": "http://localhost.example.com/o",
+    "method": "PUT",
+    "headers": {
+      "content-type": "application/octet-stream"
+    },
+    "expiresAt": "2026-12-01T22:00:00Z"
+  }
+}

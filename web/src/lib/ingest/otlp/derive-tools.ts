@@ -193,7 +193,16 @@ function resultSaysNoSuchTool(span: DecodedSpan): boolean {
   return false;
 }
 
+/**
+ * A hash the emitter computed itself (RTL-410): a host that never sends a
+ * tool's arguments can still say two calls were the same call.
+ */
+export const ARG_HASH_KEY = "ratel.tool.arg_hash";
+const MAX_ARG_HASH = 64;
+
 function argumentHash(span: DecodedSpan): string | null {
+  const sent = attrString(span.attributes, ARG_HASH_KEY)?.trim();
+  if (sent) return sent.slice(0, MAX_ARG_HASH);
   for (const key of ARGUMENT_KEYS) {
     const raw = span.attributes[key];
     if (raw === undefined || raw === null) continue;
@@ -291,6 +300,7 @@ function importedAsk(span: DecodedSpan, byId: ReadonlyMap<string, DecodedSpan>):
 export function deriveToolInvocations(
   spans: readonly DecodedSpan[],
   dimensions: SpanDimensionsById = NO_SPAN_DIMENSIONS,
+  receivedAt?: Date,
 ): ParsedTraceEvent[] {
   const byId = indexSpans(spans);
   const childrenOf = childrenIndex(spans);
@@ -312,6 +322,7 @@ export function deriveToolInvocations(
       callSpan,
       namedAgentOf(span, byId)?.name ?? null,
       server,
+      receivedAt,
     );
     out.push({
       ...row,
@@ -330,6 +341,7 @@ function toolRow(
   callSpan: string,
   agent: string | null,
   server: string | null,
+  receivedAt: Date | undefined,
 ): ParsedTraceEvent {
   // A call can fail without saying so on the span: its result says it instead.
   const errorType = toolErrorType(span) ?? resultFailure(span);
@@ -342,7 +354,7 @@ function toolRow(
   const callId =
     firstString(span.attributes, CALL_ID_KEYS) ??
     (dialect === "mcp" ? attrString(span.attributes, "jsonrpc.request.id") : undefined);
-  const startOk = plausibleOccurredAt(span.startUnixMs);
+  const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
   const empty = errorType ? null : resultEmpty(span);
   const argHash = argumentHash(span);
@@ -359,7 +371,7 @@ function toolRow(
     type,
     schemaVersion: 1,
     sessionId: (session ?? span.traceId).slice(0, MAX_ID),
-    occurredAt: startOk ?? new Date(),
+    occurredAt: startOk ?? receivedAt ?? new Date(),
     toolId,
     skillId: null,
     query: null,

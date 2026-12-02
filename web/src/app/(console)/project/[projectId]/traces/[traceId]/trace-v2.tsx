@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { TraceCommit } from "@/components/console/repositories/TraceCommit";
+import { TraceScores } from "@/components/console/scorers/TraceScores";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { TraceView } from "@/components/console/traces/TraceView";
 import { isDbConfigured } from "@/lib/platform/db/client";
@@ -7,8 +9,11 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { firstParam, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath } from "@/lib/synthesis/traces/v2/run-noun";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
+import { repositoriesEnabledForProject, traceCommitOf } from "@/lib/views/repositories";
+import { scoresOfTrace } from "@/lib/views/scorers/store";
 import { loadTraceSession } from "@/lib/views/session-chat/trace-session";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
+import { traceProfileFor } from "@/lib/views/traces/trace-profile";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 
 /**
@@ -36,7 +41,10 @@ export async function TracePageV2({
   const requestedTab = firstParam(tab);
   const tracesPath = `/project/${encodeURIComponent(project.id)}/traces`;
   const id = traceId.toLowerCase();
+  // RTL-410: what the project is, for the reader's organization; null when unreadable.
+  const profile = await traceProfileFor(project.id);
   const props = await loadTraceViewProps(project.id, id, {
+    profile,
     listHref: `${tracesPath}${searchFromParams({ ...listParams, peek: undefined, compare: undefined, project: undefined })}`,
     compareHref: `${tracesPath}${searchFromParams({ ...listParams, peek: undefined, project: undefined, compare: id })}`,
     tab: requestedTab,
@@ -59,7 +67,27 @@ export async function TracePageV2({
         { operation: "trace_session" },
       ),
   });
-  return <TraceView {...props} session={traceSession} />;
+  const scores = await loadOrFallback({
+    operation: "trace_scores",
+    distinctId: `project:${project.id}`,
+    fallback: [],
+    load: () => scoresOfTrace(project.id, id),
+  });
+  const commit = await loadOrFallback({
+    operation: "trace_commit",
+    distinctId: `project:${project.id}`,
+    fallback: null,
+    load: async () =>
+      (await repositoriesEnabledForProject(project.id)) ? traceCommitOf(project.id, id) : null,
+  });
+  return (
+    <TraceView
+      {...props}
+      session={traceSession}
+      commit={<TraceCommit commit={commit} />}
+      scores={<TraceScores projectId={project.id} scores={scores} />}
+    />
+  );
 }
 
 // Moved to lib so get_trace's MCP view reads a run the same way; the session replay page imports it from here.

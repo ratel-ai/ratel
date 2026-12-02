@@ -5,6 +5,7 @@ import {
   createIssueStats,
   type IssueEvent,
   type IssueTurn,
+  issueEventsOf,
   SELF_CORRECTING_KIND,
 } from "@/lib/readings/trace-signals/self-corrections/issues";
 import { EVIDENCE_TURNS_STORED } from "@/lib/readings/trace-signals/signals/catalog";
@@ -220,4 +221,15 @@ test("issues come worst first", () => {
     run(all).signals.map((s) => s.subjectKey),
     ["bad", "mild"],
   );
+});
+
+test("failures only in imported history open no self_correcting card; the same failures live do", () => {
+  const events = () => [failedAfter("plan_gate"), failedAfter("plan_gate", "gave_up")];
+  const asRead = (imported: boolean) =>
+    turns(40, 12, { tools: ["plan_gate"] }, events).map((turn) => ({
+      ...turn,
+      events: issueEventsOf(imported ? { imported: true } : {}, turn.events),
+    }));
+  assert.equal(run(asRead(false)).signals.length, 1);
+  assert.equal(run(asRead(true)).signals.length, 0);
 });

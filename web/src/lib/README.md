@@ -14,9 +14,10 @@ never a higher one; nothing here imports the UI (`@/components`, `@/app`) outsid
 | L2 | `ingest/`, `catalog/` | OTLP and runtime-event ingest, catalogs; the catalog contract and skills |
 | L3 | `ledger/` | turns, steps, the closed-turn reader |
 | L4 | `readings/` | intent engine, intent graph, topics, signals, workflows, self-corrections, tool explorer, decisions |
-| L5 | `synthesis/` | match quality, quality, experiments, playground, traces, tool crafter |
+| L5 | `synthesis/` | match quality, quality, experiments, playground, traces, tool crafter, the RQL compiler and runner |
 | L6 | `views/`, `console/` | the page read models (Agent health, Tasks, Fixes, Intents, the Traces turn page) and the improvement loop beside them (lineage, a fix's experiments and shipments, the eval gate and its `simulate_fix_eval` job, fix drafts and their `draft_fix` job, the task loop (live task scores and eval sets, `score_tasks` and `refresh_task_eval_set`) over the scorer core, with their tables); scope, navigation, settings, projects, onboarding, seeds, the popover placement the date-range control uses (`console/popover-position.ts`) |
 | L7 | `mcp/` | the MCP server behind `POST /api/mcp`: auth, dispatch, the operations, and the connect page's snippets (`mcp/connect/`); its owned files are listed in `mcp/README.md` |
+| L7 | `agents/` | the Project Agent and the User Agent: their model config, toolset, runs and threads (ADR-0016); beside `mcp/`, so each may import the other |
 
 Each module owns its `schema.ts` (tables), `queries.ts` and `register.ts` (job handlers and drain
 steps). `platform/db` holds no table; it composes the fragments.

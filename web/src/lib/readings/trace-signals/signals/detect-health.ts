@@ -24,7 +24,11 @@ import type { SignalKind } from "@/lib/readings/trace-signals/view";
  * - `latency_outlier`: a tool whose p95 (over a reservoir of its durations)
  *   exceeds both the absolute floor and a multiple of the project's median
  *   call. Severity is the Wilson lower bound of the sample's share above that
- *   bar; impact is seconds of waiting, calls times (p95 - median).
+ *   bar; impact is the seconds really spent in the tool (calls times its mean
+ *   sampled duration), and the card compares the slow calls with the tool's
+ *   own typical call (`toolMedianMs`), not the project's. Tools built to wait
+ *   (a long-poll by name, or calls piling up at a timeout cap) are left out:
+ *   their slowness is their job ({@link builtToWait}).
  * - `dead_tool`: catalog tools never listed and never run in the window, when
  *   the ledger is old and busy enough to say so and `tool_usage_counters`
  *   agrees. One project-level signal naming them all, not one card per tool.
@@ -64,10 +68,12 @@ type Entry = ReturnType<typeof sortedEntries>[number];
 
 function errorLoop(entry: Entry, floors: Floors): DetectedSignal[] {
   const f = floors.error_loop;
-  const low = wilsonLow(entry.errors, entry.invocations);
+  // Live calls only: imported history's failures were never counted (`accumulators.ts`).
+  const invocations = entry.invocations - entry.importedInvocations;
+  const low = wilsonLow(entry.errors, invocations);
   if (entry.errors < f.minErrors) return [];
   if (entry.loopTurns < f.minLoopTurns && low < f.minLow) return [];
-  const interval = wilson(entry.errors, entry.invocations);
+  const interval = wilson(entry.errors, invocations);
   return [
     {
       kind: "error_loop",
@@ -75,21 +81,108 @@ function errorLoop(entry: Entry, floors: Floors): DetectedSignal[] {
       lane: laneOf(entry.mix),
       severity: round4(low),
       impact: entry.errors + entry.loopTurns,
-      n: entry.invocations,
+      n: invocations,
       route: "show_turns",
       metrics: {
         errors: entry.errors,
-        invocations: entry.invocations,
+        invocations,
         errorTurns: entry.errorTurns,
         loopTurns: entry.loopTurns,
         retries: entry.retries,
-        errorShare: round4(entry.errors / Math.max(1, entry.invocations)),
+        errorShare: round4(entry.errors / Math.max(1, invocations)),
         low: round4(interval?.low ?? 0),
         high: round4(interval?.high ?? 1),
       },
       evidence: evidenceOf(entry.evidence.errorLoop.values(), entry.errorTurns),
     },
   ];
+}
+
+/**
+ * Words of a tool id that name a wait: for time (`wait_for_chat`,
+ * `poll_status`), or for a person, in the languages agents are built in
+ * (`attendi_utente`, `esperar_respuesta`), or for their approval.
+ */
+const WAIT_WORDS: ReadonlySet<string> = new Set([
+  "wait",
+  "waits",
+  "waiting",
+  "poll",
+  "polling",
+  "sleep",
+  // Italian, Spanish and Portuguese, French, German.
+  "attendi",
+  "attendere",
+  "aspetta",
+  "aspettare",
+  "espera",
+  "esperar",
+  "aguarda",
+  "aguardar",
+  "attendre",
+  "warte",
+  "warten",
+  // A person's answer or sign-off.
+  "approval",
+  "approve",
+  "confirm",
+  "confirmation",
+  "human",
+]);
+/** Word pairs that ask a person: `ask_user`, `AskUserQuestion`. */
+const ASK_WORDS: ReadonlySet<string> = new Set(["user", "question", "human"]);
+/** Tools that hand the work to a sub-agent: its time is the sub-agent working, not a tool being slow. */
+const DELEGATION_NAMES: ReadonlySet<string> = new Set(["Agent", "Task"]);
+const DELEGATION_WORDS: ReadonlySet<string> = new Set(["subagent", "delegate", "delegation"]);
+
+/** A tool id's lower-case words, split on separators and camelCase. */
+function wordsOf(toolId: string): string[] {
+  return toolId
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word !== "");
+}
+
+/** Whether a tool id names a wait for time or a person, or a hand-off to a sub-agent. */
+export function waitsByName(toolId: string): boolean {
+  if (DELEGATION_NAMES.has(toolId)) return true;
+  const words = wordsOf(toolId);
+  return words.some(
+    (word, i) =>
+      WAIT_WORDS.has(word) ||
+      DELEGATION_WORDS.has(word) ||
+      (word === "ask" && ASK_WORDS.has(words[i + 1] ?? "")) ||
+      (word === "sub" && words[i + 1] === "agent") ||
+      (word === "invoke" && words[i + 1] === "agent"),
+  );
+}
+
+/** Share of a tool's sampled calls at its ceiling that marks a timeout cap. */
+const CAP_SHARE = 0.05;
+const CAP_MIN_CALLS = 3;
+/** A wait's shape: a typical call this long, and a p95 this many times it (someone answering). */
+const WAIT_TYPICAL_MS = 30_000;
+const WAIT_TAIL_MULTIPLE = 10;
+
+/**
+ * Whether a tool's calls look like a deliberate wait rather than slowness:
+ * a waiting name ({@link waitsByName}); a wait's shape, a typical call over
+ * {@link WAIT_TYPICAL_MS} with a p95 over {@link WAIT_TAIL_MULTIPLE} times
+ * it; or at least {@link CAP_SHARE} of its sampled calls ending within 1% of
+ * the slowest one while that ceiling is at least twice the typical call (a
+ * timeout cap, as a long-poll returns at).
+ */
+export function builtToWait(toolId: string, sample: readonly number[]): boolean {
+  if (waitsByName(toolId)) return true;
+  if (sample.length === 0) return false;
+  const max = Math.max(...sample);
+  const typical = quantile(sample, 0.5) ?? 0;
+  const p95 = quantile(sample, 0.95) ?? 0;
+  if (typical > WAIT_TYPICAL_MS && p95 > WAIT_TAIL_MULTIPLE * typical) return true;
+  if (max < 2 * typical) return false;
+  const atCap = sample.filter((ms) => ms >= max * 0.99).length;
+  return atCap >= CAP_MIN_CALLS && atCap / sample.length >= CAP_SHARE;
 }
 
 function latencyOutlier(
@@ -104,20 +197,23 @@ function latencyOutlier(
   const p95 = quantile(sample, 0.95);
   const bar = Math.max(f.minP95Ms, f.medianMultiple * projectMedian);
   if (p95 === null || p95 <= bar) return [];
+  if (builtToWait(entrySubject(entry).subjectKey, sample)) return [];
   const slow = sample.filter((ms) => ms > bar).length;
   const slowCalls = entry.slowCalls.values().filter((call) => call.tookMs > bar);
+  const meanMs = sample.reduce((sum, ms) => sum + ms, 0) / Math.max(1, sample.length);
   return [
     {
       kind: "latency_outlier",
       ...entrySubject(entry),
       lane: laneOf(entry.mix),
       severity: round4(wilsonLow(slow, sample.length)),
-      impact: Math.round((n * Math.max(0, p95 - projectMedian)) / 1_000),
+      impact: Math.round((n * meanMs) / 1_000),
       n,
       route: "none",
       metrics: {
         p95Ms: Math.round(p95),
         medianMs: Math.round(projectMedian),
+        toolMedianMs: Math.round(quantile(sample, 0.5) ?? 0),
         barMs: Math.round(bar),
         calls: n,
         sampled: sample.length,

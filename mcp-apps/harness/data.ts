@@ -446,7 +446,6 @@ export function taskDetail(
         ][index],
       })),
       scorers: [],
-      scoreSeries: [],
       evalSet: null,
       shipments: null,
     },
@@ -1011,4 +1010,372 @@ export function declaredToolsResult(rows: ReturnType<typeof declaredTools>) {
     undescribedTools: undescribed.slice(0, 25),
     tools: rows,
   };
+}
+
+/* - Custom monitoring (lib/mcp/operations/monitoring) ------------------------ */
+
+const SCORER_NAMES = ["Fast enough", "Polite", "Cites a source", "No refund promised", "Short"];
+
+export function scorers(count: number, seed = 31) {
+  const random = seeded(seed);
+  return Array.from({ length: count }, (_, index) => {
+    const kind = index % 2 === 0 ? ("check" as const) : ("judge" as const);
+    const scored = Math.round(random() * 900);
+    const passRate = Math.round(random() * 1000) / 1000;
+    const name = `${SCORER_NAMES[index % SCORER_NAMES.length]}${index < 5 ? "" : ` ${index}`}`;
+    return {
+      id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      name,
+      kind,
+      summary:
+        kind === "check"
+          ? "Duration (ms) is at most 2000"
+          : "Is the answer polite to the customer?",
+      answers: "pass_or_fail",
+      traces: index % 3 === 0 ? "Every trace" : "2 tasks",
+      tasks: index % 3 === 0 ? null : ["t1", "t2"],
+      sampleRate: kind === "check" ? 100 : 25,
+      enabled: index % 4 !== 3,
+      status: index % 4 === 3 ? "off" : "on",
+      last7Days: { scored, passRate, average: passRate },
+      result: `${Math.round(passRate * 100)}% passed, ${scored} results`,
+      href: `/project/p1/scorers/${index}`,
+    };
+  });
+}
+
+export function scorerDetail(scorer: ReturnType<typeof scorers>[number], days = 14) {
+  const random = seeded(scorer.name.length + days);
+  return {
+    summary: `${scorer.name} (${scorer.kind}, ${scorer.status}): ${scorer.result} in 7 days.`,
+    scorer: {
+      ...scorer,
+      config: { path: "duration_ms", op: "lte", value: 2000 },
+      filter: {},
+      createdAt: "2026-11-01T09:00:00.000Z",
+      updatedAt: "2026-11-09T09:00:00.000Z",
+    },
+    trend: Array.from({ length: days }, (_, index) => {
+      const passRate = Math.round(random() * 1000) / 1000;
+      return {
+        day: new Date(NOW - (days - 1 - index) * 86_400_000).toISOString().slice(0, 10),
+        scored: Math.round(random() * 90),
+        passRate,
+        average: passRate,
+      };
+    }),
+    latest: traces(days, 41).map((trace, index) => ({
+      traceId: trace.traceId,
+      traceStartedAt: trace.startedAt,
+      scoredAt: trace.startedAt,
+      result: index % 5 === 0 ? "Fail" : "Pass",
+      value: index % 5 === 0 ? 0 : 1,
+      passed: index % 5 !== 0,
+      confidence: null,
+      href: `/project/p1/traces/${trace.traceId}`,
+    })),
+  };
+}
+
+const ALERT_STATES = [
+  { state: "alerting", status: "Alerting" },
+  { state: "ok", status: "OK" },
+  { state: "no_data", status: "No data" },
+  { state: "ok", status: "Paused" },
+  { state: "ok", status: "Needs attention" },
+] as const;
+
+export function alerts(count: number) {
+  return Array.from({ length: count }, (_, index) => {
+    const { state, status } = ALERT_STATES[index % ALERT_STATES.length];
+    return {
+      id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      name: index === 0 ? "Too many errors" : `Slow answers ${index}`,
+      condition:
+        index % 2 === 0
+          ? "Error rate is above 5% over 15 minutes"
+          : "Latency p95 is above 4 s over 1 hour",
+      operator: "above",
+      threshold: index % 2 === 0 ? 0.05 : 4000,
+      windowMinutes: index % 2 === 0 ? 15 : 60,
+      unit: index % 2 === 0 ? "ratio" : "ms",
+      enabled: status !== "Paused",
+      state,
+      status,
+      problem: status === "Needs attention" ? "The query is invalid." : null,
+      lastValue: state === "no_data" ? null : index % 2 === 0 ? 0.072 : 5200,
+      lastValueText: state === "no_data" ? null : index % 2 === 0 ? "7.2%" : "5.2 s",
+      stateChangedAt: new Date(NOW - index * 3_600_000).toISOString(),
+      destinationCount: 1,
+      href: `/project/p1/alerts/${index}`,
+    };
+  });
+}
+
+export function alertDetail(alert: ReturnType<typeof alerts>[number], changes = 4) {
+  return {
+    summary: `${alert.name} (${alert.status}): ${alert.condition}.`,
+    alert: {
+      ...alert,
+      query: {
+        version: 1,
+        kind: "metric",
+        measures: [{ measure: "error_rate", aggregation: "rate" }],
+        dimensions: [],
+        filters: {},
+      },
+      destinations: changes === 0 ? [] : [{ id: "d1", name: "#agent-alerts" }],
+    },
+    history: Array.from({ length: changes }, (_, index) => ({
+      at: new Date(NOW - index * 5_400_000).toISOString(),
+      from: index % 2 === 0 ? "ok" : "alerting",
+      to: index % 2 === 0 ? "alerting" : "ok",
+      value: index % 2 === 0 ? 0.072 : 0.02,
+      valueText: index % 2 === 0 ? "7.2%" : "2%",
+      condition: alert.condition,
+      message: index % 2 === 0 ? "fire" : "recovery",
+      delivery: "sent",
+      sentTo: ["#agent-alerts"],
+      error: null,
+    })),
+  };
+}
+
+export function alertDestinations(count: number) {
+  return Array.from({ length: count }, (_, index) =>
+    index % 3 === 1
+      ? { id: `d${index}`, name: `Ops webhook ${index}`, kind: "webhook", lastFour: "a1b2" }
+      : {
+          id: `d${index}`,
+          name: index === 0 ? "#agent-alerts" : `#team-${index}`,
+          kind: "slack_channel",
+          channelId: `C${String(index).padStart(10, "0")}`,
+          warning: index % 3 === 2 ? "Invite the app to this channel." : null,
+        },
+  );
+}
+
+export function slackChannels(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `C${String(index).padStart(10, "0")}`,
+    name: index === 0 ? "agent-alerts" : `team-${index}`,
+    isPrivate: index % 4 === 3,
+  }));
+}
+
+/** A project has five; more `copies` only fill a dense list. */
+export function locationAttributes(prefix = "", copies = 1) {
+  const five = [
+    { key: "address", holds: "IP address, resolved and never stored", attribute: "client.address" },
+    { key: "country", holds: "Country code (ISO 3166-1)", attribute: "geo.country.iso_code" },
+    { key: "region", holds: "Region code (ISO 3166-2)", attribute: "geo.region.iso_code" },
+    { key: "latitude", holds: "Latitude in degrees", attribute: "geo.location.lat" },
+    { key: "longitude", holds: "Longitude in degrees", attribute: "geo.location.lon" },
+  ];
+  const rows = Array.from({ length: copies }, (_, copy) =>
+    five.map((row) => ({
+      ...row,
+      key: copy ? `${row.key}_${copy}` : row.key,
+      attribute: `${prefix}${row.attribute}`,
+      source: prefix ? "custom" : "default",
+    })),
+  ).flat();
+  return {
+    rows,
+    attributes: Object.fromEntries(rows.map(({ key, attribute }) => [key, attribute])),
+    href: "/project/p1/settings/general",
+  };
+}
+
+export function traceProperties(count: number) {
+  const standard = [
+    { name: "organization", column: null },
+    { name: "release", column: null },
+    { name: "user", column: "end_user_id" },
+    { name: "session", column: "session_id" },
+  ];
+  const rows = Array.from({ length: count }, (_, index) => {
+    const own = index >= standard.length;
+    const state = own && index % 3 !== 0 ? "detected" : "indexed";
+    return {
+      name: own ? `app.key_${index}` : standard[index]!.name,
+      state,
+      source: own ? "user" : "standard",
+      sourceMeans: own
+        ? "your own: indexing it is a paid-plan feature"
+        : "standard: Ratel indexes it on every plan",
+      column: own ? null : standard[index]!.column,
+      lastSeenAt: new Date(Date.UTC(2026, 10, 24, 12) - index * 3_600_000).toISOString(),
+      seenCount: 1_000 - index * 7,
+      valuesStored: state === "indexed" && (own || !standard[index]!.column),
+    };
+  });
+  return {
+    summary: `${rows.length} trace properties`,
+    count: rows.length,
+    rows,
+    href: "/project/p1/settings",
+  };
+}
+
+export function dashboards(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    name: index === 0 ? "Support agent" : `Board ${index}`,
+    widgetCount: 8 - (index % 7),
+    filters: {},
+    range: null,
+    updatedAt: new Date(NOW - index * 7_200_000).toISOString(),
+    updatedBy: index % 2 === 0 ? "An agent (MCP)" : "Ann Example",
+    href: `/project/p1/dashboards/${index}`,
+  }));
+}
+
+/** The project agent's threads (`list_agent_threads`) and one thread (`get_agent_thread`). */
+export function agentThreads(count: number) {
+  const states = ["idle", "running", "idle", "failed", "stopped"] as const;
+  return Array.from({ length: count }, (_, index) => {
+    const id = `7a1c2a40-8b7e-4c1d-9a51-${String(index).padStart(12, "0")}`;
+    const status = states[index % states.length] ?? "idle";
+    return {
+      id,
+      title:
+        [
+          "Which traces failed today?",
+          "What did the agent cost this week?",
+          "Why is checkout slow?",
+        ][index % 3] ?? "Thread",
+      status,
+      open: status === "running",
+      ...(status === "failed" ? { lastError: "The run failed. Send a message to try again." } : {}),
+      lastMessageAt: new Date(NOW - index * 3_600_000).toISOString(),
+      createdAt: new Date(NOW - index * 3_600_000 - 60_000).toISOString(),
+      href: `/project/p1/agent?thread=${id}`,
+    };
+  });
+}
+
+export function agentThreadDetail(thread: ReturnType<typeof agentThreads>[number], turns = 2) {
+  const messages = Array.from({ length: turns }, (_, index) => [
+    {
+      id: `${thread.id}-h${index}`,
+      author: "human",
+      authorName: "Ada",
+      createdAt: new Date(NOW - (turns - index) * 120_000).toISOString(),
+      text: index === 0 ? thread.title : "Only the checkout agent.",
+      tools: [],
+    },
+    {
+      id: `${thread.id}-a${index}`,
+      author: "agent",
+      createdAt: new Date(NOW - (turns - index) * 120_000 + 20_000).toISOString(),
+      text: "3 traces failed today, all in the checkout agent: a timeout of the payments tool.",
+      tools: [
+        { name: "search_capabilities", status: "ok", summary: "Found list_traces, get_trace" },
+        { name: "list_traces", status: "ok", risk: "read" },
+      ],
+    },
+  ]).flat();
+  return { thread, messages };
+}
+
+/** What the project agent remembers (`list_agent_memory`): the team's items and the caller's own. */
+export function agentMemory(count: number) {
+  const contents = [
+    'Ana rejected the card "Add a refunds scorer" (change_scorer): the support team scores refunds by hand. Do not propose it again unless the facts change.',
+    "Errors above 2% in the checkout agent need the team the same day.",
+    "Answer me in short bullet points.",
+    'Ben accepted the card "Raise the p95 alert to 6s" (change_alert): the team wants this kind of change.',
+    "The support agent is the main agent of this project.",
+  ];
+  const sources = ["card", "user", "user", "card", "thread"] as const;
+  const authors = ["Ana", "Ben", "Ana", "Ben", "Project Agent"];
+  return Array.from({ length: count }, (_, index) => {
+    const source = sources[index % sources.length] ?? "user";
+    const scope = index % 5 === 2 ? "user" : "project";
+    return {
+      id: `7c1d2e30-4a5b-4c6d-8e7f-${String(index).padStart(12, "0")}`,
+      scope,
+      kind: source === "card" ? "feedback" : "fact",
+      content: `${contents[index % contents.length]}${index >= contents.length ? ` (${index})` : ""}`,
+      source,
+      sourceId:
+        source === "user" ? null : `9d8e7f60-1a2b-4c3d-8e4f-${String(index).padStart(12, "0")}`,
+      sourceHref: source === "user" ? null : `/project/p1/agent?thread=t${index}`,
+      findingKey: source === "card" ? `finding-${index}` : null,
+      signal: source === "card" ? (index % 2 === 0 ? "reject" : "accept") : null,
+      confidence: source === "card" ? (index % 2 === 0 ? 0.9 : 0.5) : source === "thread" ? 0.7 : 1,
+      authorId: `user_${index}`,
+      authorName: authors[index % authors.length] ?? null,
+      author: authors[index % authors.length] ?? `user_${index}`,
+      expiresAt: source === "user" ? null : new Date(NOW + (index + 30) * 86_400_000).toISOString(),
+      expiresOn:
+        source === "user"
+          ? null
+          : new Date(NOW + (index + 30) * 86_400_000).toISOString().slice(0, 10),
+      createdAt: new Date(NOW - index * 86_400_000).toISOString(),
+      updatedAt: new Date(NOW - index * 86_400_000).toISOString(),
+    };
+  });
+}
+
+/** The project agent's routines (`list_agent_routines`) and one routine's runs (`list_agent_routine_runs`). */
+export function agentRoutines(count: number) {
+  const names = [
+    "Trace sweep",
+    "Scorer watch",
+    "Event triage",
+    "Error rate check",
+    "Refund review",
+  ];
+  const kinds = ["periodic", "triggered", "triggered", "periodic", "manual"] as const;
+  return Array.from({ length: count }, (_, index) => {
+    const kind = kinds[index % kinds.length] ?? "manual";
+    const enabled = index % 4 !== 3;
+    return {
+      id: `5b2e9c10-1d4f-4a6b-8c3e-${String(index).padStart(12, "0")}`,
+      name: `${names[index % names.length]}${index >= names.length ? ` ${index}` : ""}`,
+      description: "Looks at the recent traces and reports what needs the team.",
+      kind,
+      schedule: kind === "periodic" ? "0 */6 * * *" : null,
+      timeZone: "UTC",
+      scope: "project",
+      origin: index < 3 ? "system" : "user",
+      enabled,
+      state: enabled ? "on" : "paused",
+      budgetUsd: 0.5,
+      nextRunAt:
+        kind === "periodic" && enabled
+          ? new Date(NOW + (index + 1) * 3_600_000).toISOString()
+          : null,
+      lastRunAt: new Date(NOW - index * 3_600_000).toISOString(),
+    };
+  });
+}
+
+export function agentRoutineRuns(count: number) {
+  const states = ["succeeded", "succeeded", "stopped", "failed", "running"] as const;
+  const triggers = ["schedule", "manual", "event"] as const;
+  return Array.from({ length: count }, (_, index) => {
+    const id = `9d3f1b20-2e5a-4b7c-9d4f-${String(index).padStart(12, "0")}`;
+    return {
+      id,
+      trigger: triggers[index % triggers.length] ?? "schedule",
+      status: states[index % states.length] ?? "succeeded",
+      steps: 3 + (index % 5),
+      modelCalls: 3 + (index % 5),
+      costUsd: Math.round((0.05 + (index % 7) * 0.06) * 10_000) / 10_000,
+      cards: index % 3 === 0 ? 1 : 0,
+      eventCount: 0,
+      threadId: id,
+      threadHref: `/project/p1/agent?thread=${id}`,
+      traceId:
+        index % 5 === 4 ? null : `4bf92f3577b34da6a3ce929d0e0e${String(index).padStart(4, "0")}`,
+      traceHref:
+        index % 5 === 4
+          ? null
+          : `/project/self/traces/4bf92f3577b34da6a3ce929d0e0e${String(index).padStart(4, "0")}`,
+      createdAt: new Date(NOW - index * 6 * 3_600_000).toISOString(),
+    };
+  });
 }

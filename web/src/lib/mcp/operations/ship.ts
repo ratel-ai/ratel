@@ -17,6 +17,8 @@ import {
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId, type Organization } from "@/lib/platform/organizations";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { loadAnalysisFreshness, loadSectionProgress } from "@/lib/views/freshness/load";
@@ -35,6 +37,7 @@ import { chainOf, sourceOf } from "@/lib/views/lineage/resolve";
 import { loadShipments, type ShipmentRow } from "@/lib/views/lineage/shipments";
 import { shipmentTrail } from "@/lib/views/lineage/trail";
 import { LINEAGE_KINDS, type LineageRef, stageOfKind } from "@/lib/views/lineage/types";
+import { askCopy, profileLabel, readsAsRuns } from "@/lib/views/project-profile/copy";
 import {
   loadStepContent,
   MAX_STEP_CALLS,
@@ -43,6 +46,8 @@ import {
 } from "@/lib/views/session-chat/inspect-load";
 import { loadSessionChat } from "@/lib/views/session-chat/load";
 import type { SessionChat } from "@/lib/views/session-chat/model";
+import { loadSessionRuns } from "@/lib/views/session-chat/runs-load";
+import type { SessionRuns } from "@/lib/views/session-chat/runs-model";
 import { loadSessionLens } from "@/lib/views/session-replay/annotations-load";
 import { loadSessionTimeline } from "@/lib/views/session-replay/load";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
@@ -134,6 +139,13 @@ export interface ShipOperationDeps {
     projectId: string,
     request: StepContentRequest,
   ) => Promise<{ readContent: boolean; content: StepContent | null }>;
+  /**
+   * The project's profile as the replay page reads it (RTL-410, `projectProfileFor`): null with
+   * an unreadable profile. Optional, so a caller without it reads as before.
+   */
+  loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
+  /** An agent host's or a tool server's conversation as its runs, as the replay page reads it. */
+  loadSessionRuns?: (projectId: string, sessionId: string) => Promise<SessionRuns>;
   now: () => Date;
 }
 
@@ -257,6 +269,11 @@ export const defaultShipDeps: ShipOperationDeps = {
       },
       { operation: "session_step_content" },
     ),
+  loadProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  loadSessionRuns: (projectId, sessionId) =>
+    withStatementTimeout((db) => loadSessionRuns(projectId, sessionId, db), {
+      operation: "session_runs_page",
+    }),
   now: () => new Date(),
 };
 
@@ -270,6 +287,48 @@ const MESSAGES_SHOWN = 3;
 const WHAT_IF_FIXES = 20;
 const WHAT_IF_TOOLS = 20;
 const WHAT_IF_RUNS = 10;
+
+/** An agent host's runs for the result: who called, how each ended, and its calls. */
+function sessionRunsData(runs: SessionRuns) {
+  return {
+    failedRuns: runs.failedRuns,
+    totalCalls: runs.totalCalls,
+    hiddenRuns: runs.hiddenRuns,
+    items: runs.runs.slice(0, WHAT_IF_RUNS * 5).map((run) => ({
+      index: run.index,
+      traceId: run.traceId,
+      caller: run.caller,
+      failed: run.failed,
+      errorType: run.errorType,
+      version: run.version,
+      startedAt: run.startedAt,
+      durationMs: Math.round(run.durationMs),
+      toolShare: round(run.toolShare, 4),
+      calls: run.calls.map((call) => ({
+        tool: call.tool,
+        startOffsetMs: Math.round(call.startOffsetMs),
+        durationMs: Math.round(call.durationMs),
+        failed: call.failed,
+        errorType: call.errorType,
+      })),
+    })),
+  };
+}
+
+/** The one line that says how the session reads for this kind of project (RTL-410). */
+function profileHint(
+  profile: ResolvedProfile | null,
+  runs: SessionRuns | null,
+): string | undefined {
+  if (!profile) return undefined;
+  const label = profileLabel(profile);
+  const note = askCopy(profile);
+  if (runs)
+    return `This project reads as ${label}: ${runs.runs.length + runs.hiddenRuns} runs, ${runs.failedRuns} failed. ${note?.detail ?? ""} get_trace opens a run.`.trim();
+  return note
+    ? `This project reads as ${label}. ${note.detail}`
+    : `This project reads as ${label}.`;
+}
 
 async function requireOrganization(
   deps: ShipOperationDeps,
@@ -520,6 +579,12 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
         const organization = await requireOrganization(deps, ctx.projectId);
         // The key's own content scope first (RC-585), then the page's opt-in rule.
         const credentialText = credentialMayReadContent(ctx.auth);
+        // RTL-410: what the project is, as the page reads it; null when unreadable.
+        const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
+        const runs =
+          readsAsRuns(profile) && deps.loadSessionRuns
+            ? await deps.loadSessionRuns(ctx.projectId, params.sessionId)
+            : null;
         const loaded = await deps.loadSession(
           ctx.projectId,
           params.sessionId,
@@ -527,6 +592,18 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
             ? { offset: params.offset, steps: params.steps }
             : null,
         );
+        if (!loaded && runs && runs.runs.length > 0) {
+          return {
+            data: {
+              sessionId: params.sessionId,
+              profile,
+              runs: sessionRunsData(runs),
+              href: sessionReplayHref(ctx.projectId, params.sessionId),
+            },
+            truncated: runs.hiddenRuns > 0,
+            hint: profileHint(profile, runs),
+          };
+        }
         if (!loaded) throw notFound("session");
         // The view plays the session with the console's own components, from the console's own model.
         // The view's own read: when it fails, the agent still gets its answer, without the view's data.
@@ -572,11 +649,14 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
               runs: tracker.take(capRows(loaded.runs, WHAT_IF_RUNS)),
             },
             href: sessionReplayHref(ctx.projectId, view.sessionId),
+            ...(profile ? { profile } : {}),
+            ...(runs ? { runs: sessionRunsData(runs) } : {}),
           },
           ...(chat ? { view: sessionChatView(ctx.projectId, chat) } : {}),
           truncated: tracker.value,
-          hint:
-            params.offset + window.length < view.rows.length
+          hint: profile
+            ? profileHint(profile, runs)
+            : params.offset + window.length < view.rows.length
               ? `More steps follow: call get_session again with offset ${params.offset + window.length}.`
               : loaded.readContent
                 ? "get_trace opens a model call's trace."

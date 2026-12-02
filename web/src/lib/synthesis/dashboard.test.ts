@@ -17,7 +17,7 @@ const DAY = "2026-06-24";
 function row(over: Partial<DailyAggregateRow> = {}): DailyAggregateRow {
   return {
     day: DAY,
-    spend: { skills: 100, tools: 400, history: 800, memory: 50, user_input: 200 },
+    spend: { skills: 100, tools: 400, history: 800, memory: 50, user_input: 200, unattributed: 0 },
     splits: {
       tools_used: 100,
       tools_unused: 300,

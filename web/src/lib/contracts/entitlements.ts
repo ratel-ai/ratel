@@ -17,6 +17,12 @@ export interface PlanLimits {
   agentHealthEvidenceTurns: number;
   agentHealthWindowDays: number;
   toolPickerMonthlyAllowanceUsd: number;
+  /**
+   * How many trace properties of its own (not standard ones) a project may index (RTL-395). Zero:
+   * indexing is not on the plan. Optional so an edition built against an older core still
+   * type-checks; absent, it reads as zero. Core caps it at 20 whatever the plan answers.
+   */
+  maxIndexedPropertiesPerProject?: number;
 }
 
 /**
@@ -88,6 +94,32 @@ export type PlanCatalog = {
   name(planId: string): string;
 };
 
+/** Who an agent's model call is billed to (ADR-0016): the organization, and the person if any. */
+export type AgentBudgetRequest = {
+  organizationId: string;
+  /** The person who started the work; null for the agent's own work, which counts to the organization only. */
+  userId: string | null;
+  /**
+   * The worst-case cost in USD of the model call about to start: a cap refuses it when it may pass
+   * the budget, so no cap is ever passed. Absent when the caller only reads the limit's state.
+   */
+  reserveUsd?: number;
+};
+
+/** The cap an answer is about: the organization's, or the person's across their organizations. */
+export type AgentBudgetCap = "organization" | "user";
+
+/**
+ * Whether an agent may make one more model call. Allowed may carry a warning near a cap; refused
+ * names the cap that is full and when it resets, so the console can offer the right upgrade.
+ */
+export type AgentBudgetAnswer =
+  | {
+      allowed: true;
+      warning?: { cap: AgentBudgetCap; usedShare: number; resetsAt: string | null };
+    }
+  | { allowed: false; cap: AgentBudgetCap; resetsAt: string | null; message: string };
+
 export type EntitlementsPort = {
   /**
    * The edition's plans, when it sells them. Absent in the open-source edition: no plan is
@@ -120,4 +152,11 @@ export type EntitlementsPort = {
    * does, or make it) and is never negative.
    */
   recordEventUsage(org: OrgLimitView, stored: number): Promise<void>;
+  /**
+   * Before each agent model call: whether the caps that apply leave room. The core keeps no limit
+   * logic: the open-source edition always allows (a self-hosted deployment has no usage limit),
+   * and an edition with plans answers from its own usage windows. Optional so an edition built
+   * against an older core still type-checks; absent, every call is allowed.
+   */
+  checkAgentBudget?(request: AgentBudgetRequest): Promise<AgentBudgetAnswer>;
 };

@@ -247,6 +247,19 @@ test("get_agent_health returns the page's summary and never asks for a reading",
   assert.equal(calls.pageState[0]!.readOnly, true);
 });
 
+test("get_agent_health says what each turn shape means, so an aborted run reads as one", async () => {
+  const aborted = {
+    shape: "otel_aborted" as const,
+    label: "Aborted",
+    description: "The last model call was cut off, so the agent gave no answer.",
+    count: 12,
+    share: 0.03,
+  };
+  const { run } = harness({ loadHealthModel: async () => ({ ...model([]), shapes: [aborted] }) });
+  const out = data<{ shapes: unknown[] }>(await run("get_agent_health", {}));
+  assert.deepEqual(out.shapes, [aborted]);
+});
+
 test("get_agent_health cuts issues and the window to the plan, as the page does", async () => {
   const { run } = harness({}, freeOrg);
   const result = await run("get_agent_health", { windowDays: 90 });

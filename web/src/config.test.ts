@@ -36,6 +36,7 @@ test("defaults when nothing is set", () => {
   assert.equal(config.database.poolMax, 10);
   assert.equal(config.database.readTimeoutMs, 15_000);
   assert.equal(config.jobs.runningPerProject, 1);
+  assert.equal(config.ingest.queue, "direct");
   assert.equal(config.traceTurns.stepCap, 40);
   assert.equal(config.traceSignals.floors.magnet.minTop3Low, 0.05);
   assert.equal(config.experimentalFeatures, false);
@@ -56,6 +57,17 @@ test("env only", () => {
   assert.equal(config.traceSignals.floors.magnet.minImpressions, 80);
 });
 
+test("INGEST_QUEUE names a known queue, from the environment or the file", () => {
+  const queue = (value: string) => resolveConfig({ env: { INGEST_QUEUE: value } }).ingest.queue;
+  assert.equal(queue(" Kafka "), "kafka");
+  assert.equal(queue("  "), "direct");
+  const configPath = configFile("ingest-queue.json", { ingest: { queue: "kafka" } });
+  assert.equal(resolveConfig({ configPath }).ingest.queue, "kafka");
+  for (const value of ["memory", "postgres"]) {
+    assert.match(configErrorOf(() => queue(value)).message, /INGEST_QUEUE/);
+  }
+});
+
 test("file only", () => {
   const configPath = configFile("file-only.json", {
     database: { url: "postgres://file@localhost/ratel", poolMax: 4 },
@@ -67,6 +79,13 @@ test("file only", () => {
   assert.equal(config.database.poolMax, 4);
   assert.equal(config.app.name, "Ratel Staging");
   assert.equal(config.flags.evalGate, true);
+});
+
+test("RQL_DATABASE_URL is the RQL database, unset by default", () => {
+  assert.equal(resolveConfig().database.rqlUrl, undefined);
+  const config = resolveConfig({ env: { RQL_DATABASE_URL: " postgres://rql@replica/ratel " } });
+  assert.equal(config.database.rqlUrl, "postgres://rql@replica/ratel");
+  assert.equal(resolveConfig({ env: { RQL_DATABASE_URL: "" } }).database.rqlUrl, undefined);
 });
 
 test("CONFIG_PATH in the environment names the file", () => {
@@ -151,7 +170,9 @@ test("each flag has its own env var and file key", () => {
     FF_AGENTS_PAGES: "1",
     FF_TOOL_RUN_INSIGHTS: "1",
     FF_SENTIMENT_ANALYSIS: "1",
-    FF_FOCUSED_CONSOLE: "1",
+    FF_EVALS: "1",
+    FF_GITHUB_REPOSITORIES: "1",
+    FF_AGENTS: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -163,6 +184,26 @@ test("each flag has its own env var and file key", () => {
     assert.equal(fromEnv[flag], true, flag);
     assert.equal(fromFile[flag], false, flag);
   }
+});
+
+test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs", () => {
+  assert.deepEqual(
+    [...CORE_FLAGS],
+    [
+      "evalGate",
+      "rankingCatalogDrift",
+      "mcpApps",
+      "agentsPages",
+      "toolRunInsights",
+      "evals",
+      // Linked GitHub repositories (RTL-408): commits recorded on top of evals' versions, not a
+      // switch for sandboxes or evals themselves.
+      "githubRepositories",
+      "agents",
+      "sentimentAnalysis",
+    ],
+  );
+  assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());
 });
 
 test("any other flag value fails with a clear ConfigError", () => {

@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk";
+import { z } from "zod";
+import type { McpAuthContext } from "@/lib/mcp/auth";
+import type { DispatchResult } from "@/lib/mcp/dispatch";
+import { assembleOperations } from "@/lib/mcp/operations";
+import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
+import { riskClass } from "./risk";
+import { type AgentToolsetDeps, buildAgentToolset } from "./toolset";
+
+const PROJECT = "11111111-1111-4111-8111-111111111111";
+const auth: McpAuthContext = {
+  kind: "project-agent",
+  projectId: PROJECT,
+  organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
+};
+
+const listFailures = defineOperation({
+  id: "list_failed_traces",
+  domain: "observability",
+  title: "Failed traces",
+  description: "List the traces that failed with an error in a time window.",
+  keywords: ["errors", "failures"],
+  scope: "project",
+  mutates: false,
+  params: z.object({ since: z.string().optional() }),
+  async execute() {
+    return { data: [] };
+  },
+});
+
+const createAlert = defineOperation({
+  id: "create_alert_rule",
+  domain: "writes",
+  title: "Create alert",
+  description: "Create an alert rule that posts to a webhook.",
+  scope: "project",
+  mutates: true,
+  secretParams: ["webhookUrl"],
+  params: z.object({ name: z.string(), webhookUrl: z.string() }),
+  async execute() {
+    return { data: { id: "a1" } };
+  },
+});
+
+const orgWide = defineOperation({
+  id: "list_org_members",
+  domain: "account",
+  title: "Members",
+  description: "List the members of the organization.",
+  scope: "organization",
+  mutates: false,
+  params: z.object({}),
+  async execute() {
+    return { data: [] };
+  },
+});
+
+const appOnly: McpOperation = { ...listFailures, id: "view_only_step", appOnly: true };
+
+type Dispatched = { operationId: string; args: Record<string, unknown> };
+
+function fakeDeps(dispatched: Dispatched[] = []): Partial<AgentToolsetDeps> {
+  return {
+    operations: () => [listFailures, createAlert, orgWide, appOnly],
+    evalsEnabled: async () => false,
+    repositoriesEnabled: async () => false,
+    dispatch: async (operationId, args): Promise<DispatchResult> => {
+      dispatched.push({ operationId, args });
+      return { ok: true, operation_id: operationId, data: { rows: [] } };
+    },
+  };
+}
+
+async function invoke(
+  toolset: Awaited<ReturnType<typeof buildAgentToolset>>,
+  toolId: string,
+  args: Record<string, unknown>,
+) {
+  const invokeTool = toolset.tools[INVOKE_TOOL_ID];
+  assert.ok(invokeTool?.execute);
+  return invokeTool.execute({ toolId, args }, { toolCallId: "c1", messages: [], context: {} });
+}
+
+test("the toolset holds only what the identity may use: no app-only or organization-wide tool", async () => {
+  const toolset = await buildAgentToolset({ auth }, fakeDeps());
+  assert.deepEqual([...toolset.registry.keys()].sort(), [
+    "create_alert_rule",
+    "list_failed_traces",
+  ]);
+  assert.deepEqual(
+    Object.keys(toolset.tools).sort(),
+    [INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID].sort(),
+  );
+});
+
+test("a flag-off operation is absent: with `evals` off, no sandbox or eval tool is in the toolset", async () => {
+  const deps = { evalsEnabled: async () => false };
+  const off = await buildAgentToolset({ auth }, deps);
+  const on = await buildAgentToolset({ auth }, { evalsEnabled: async () => true });
+  const evalTools = assembleOperations({ evals: true })
+    .map(({ id }) => id)
+    .filter((id) => !assembleOperations({ evals: false }).some((op) => op.id === id));
+  assert.ok(evalTools.length > 0);
+  for (const id of evalTools) {
+    assert.equal(off.registry.has(id), false, id);
+    assert.equal(off.catalog.getExecutable(id), undefined, id);
+  }
+  assert.ok(evalTools.some((id) => on.registry.has(id)));
+});
+
+test("each tool's risk class comes from mutates", async () => {
+  assert.equal(riskClass(listFailures), "read");
+  assert.equal(riskClass(createAlert), "act");
+  const toolset = await buildAgentToolset({ auth }, fakeDeps());
+  assert.equal(toolset.riskOf("list_failed_traces"), "read");
+  assert.equal(toolset.riskOf("create_alert_rule"), "act");
+});
+
+test("a read call dispatches", async () => {
+  const dispatched: Dispatched[] = [];
+  const toolset = await buildAgentToolset({ auth }, fakeDeps(dispatched));
+  const result = await invoke(toolset, "list_failed_traces", { since: "today" });
+  assert.deepEqual(dispatched, [{ operationId: "list_failed_traces", args: { since: "today" } }]);
+  assert.deepEqual(result, { ok: true, operation_id: "list_failed_traces", data: { rows: [] } });
+});
+
+test("an act call without consent returns a structured refusal and does not dispatch", async () => {
+  const dispatched: Dispatched[] = [];
+  const toolset = await buildAgentToolset({ auth }, fakeDeps(dispatched));
+  const result = await invoke(toolset, "create_alert_rule", { name: "errors" });
+  assert.deepEqual(dispatched, []);
+  assert.equal((result as { error: string }).error, "needs_proposal");
+  assert.equal((result as { isError: boolean }).isError, true);
+  assert.equal((result as { risk: string }).risk, "act");
+});
+
+test("an act call with consent dispatches", async () => {
+  const dispatched: Dispatched[] = [];
+  const toolset = await buildAgentToolset(
+    {
+      auth,
+      consentFor: ({ operationId }) =>
+        operationId === "create_alert_rule"
+          ? { kind: "command", messageId: "m1", authorId: "u1" }
+          : undefined,
+    },
+    fakeDeps(dispatched),
+  );
+  await invoke(toolset, "create_alert_rule", { name: "errors" });
+  assert.deepEqual(dispatched, [{ operationId: "create_alert_rule", args: { name: "errors" } }]);
+});
+
+test("secret params never reach the model: absent from the schema, dropped from the call, redacted when stored", async () => {
+  const dispatched: Dispatched[] = [];
+  const toolset = await buildAgentToolset(
+    { auth, consentFor: () => ({ kind: "command", messageId: "m1", authorId: "u1" }) },
+    fakeDeps(dispatched),
+  );
+  const schema = toolset.catalog.getExecutable("create_alert_rule")?.inputSchema;
+  assert.ok(schema);
+  assert.equal(JSON.stringify(schema).includes("webhookUrl"), false);
+  await invoke(toolset, "create_alert_rule", { name: "e", webhookUrl: "https://hooks/x" });
+  assert.deepEqual(dispatched[0]?.args, { name: "e" });
+  assert.deepEqual(
+    toolset.redactArgs("create_alert_rule", { name: "e", webhookUrl: "https://x" }),
+    {
+      name: "e",
+      webhookUrl: "[secret]",
+    },
+  );
+});
+
+test("the toolset is a Ratel SDK catalog: a search query finds the named operation", async () => {
+  const toolset = await buildAgentToolset({ auth }, fakeDeps());
+  const search = toolset.tools[SEARCH_CAPABILITIES_ID];
+  assert.ok(search?.execute);
+  const result = (await search.execute(
+    { query: "which traces failed with errors" },
+    { toolCallId: "c0", messages: [], context: {} },
+  )) as { tools: { groups: Array<{ hits: Array<{ toolId: string }> }> } };
+  const ids = result.tools.groups.flatMap((group) => group.hits.map((hit) => hit.toolId));
+  assert.equal(ids[0], "list_failed_traces");
+});
+
+test("over the real operations, a search for failed traces finds a trace read operation", async () => {
+  const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => false });
+  const hits = toolset.catalog.search("list traces that failed with errors", 5);
+  assert.ok(
+    hits.some((hit) => hit.toolId === "list_traces"),
+    hits.map((hit) => hit.toolId).join(","),
+  );
+  assert.equal(toolset.riskOf("list_traces"), "read");
+});
+
+const REPOSITORY_READS = [
+  "repository_list",
+  "code_agent_list",
+  "pull_request_check_list",
+  "github_event_list",
+  "github_commit_get",
+  "sandbox_build_list",
+  "repository_setup_status",
+];
+
+test("with `githubRepositories` on, the toolset holds the repository reads; off, no repository tool", async () => {
+  const repositoryTools = assembleOperations({ repositories: true })
+    .map(({ id }) => id)
+    .filter((id) => !assembleOperations({ repositories: false }).some((op) => op.id === id));
+  const off = await buildAgentToolset(
+    { auth },
+    { evalsEnabled: async () => false, repositoriesEnabled: async () => false },
+  );
+  for (const id of repositoryTools) assert.equal(off.registry.has(id), false, id);
+  const on = await buildAgentToolset(
+    { auth },
+    { evalsEnabled: async () => false, repositoriesEnabled: async () => true },
+  );
+  for (const id of REPOSITORY_READS) assert.equal(on.riskOf(id), "read", id);
+  assert.equal(on.riskOf("repository_link"), "act");
+  assert.equal(on.riskOf("sandbox_build_start"), "act");
+});
+
+test("a mutating repository tool without consent is refused and does not dispatch", async () => {
+  const dispatched: Dispatched[] = [];
+  const toolset = await buildAgentToolset(
+    { auth },
+    {
+      evalsEnabled: async () => false,
+      repositoriesEnabled: async () => true,
+      dispatch: async (operationId, args) => {
+        dispatched.push({ operationId, args });
+        return { ok: true, operation_id: operationId, data: {} };
+      },
+    },
+  );
+  for (const [id, args] of [
+    ["repository_link", { repositoryId: 4242 }],
+    ["repository_open_setup_pr", { repositoryId: 4242 }],
+    ["sandbox_build_start", { codeAgentId: "99999999-9999-4999-8999-999999999999" }],
+  ] as const) {
+    const result = await invoke(toolset, id, { ...args });
+    assert.equal((result as { error: string }).error, "needs_proposal", id);
+  }
+  assert.deepEqual(dispatched, []);
+  await invoke(toolset, "github_event_list", { types: ["push"] });
+  assert.deepEqual(
+    dispatched.map((call: Dispatched) => call.operationId),
+    ["github_event_list"],
+  );
+});

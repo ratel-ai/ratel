@@ -138,9 +138,9 @@ test("cached tokens spill past the prefix into history", () => {
   assert.equal(m.splits.history_cached + m.splits.history_uncached, m.tokensByCategory.history);
 });
 
-test("empty message content with real usage still reconciles to input_tokens", () => {
-  // Every segment estimates to zero (empty content) but the model reports input
-  // tokens — they must be attributed (to the current turn), not silently dropped.
+test("nothing visible: the reported input is all unattributed, not user input", () => {
+  // Every segment estimates to zero (empty content, a coding agent that captures no
+  // text) but the model reports input tokens: they reconcile, as unattributed.
   const ev = parse({
     provider: "openai",
     model: "gpt-5.5",
@@ -150,7 +150,46 @@ test("empty message content with real usage still reconciles to input_tokens", (
   });
   const m = categorize(ev);
   assert.equal(sumCategories(m.tokensByCategory), 7);
-  assert.equal(m.tokensByCategory.user_input, 7);
+  assert.equal(m.tokensByCategory.unattributed, 7);
+  assert.equal(m.tokensByCategory.user_input, 0);
+});
+
+test("a partial export is not scaled up: what the text does not show is unattributed", () => {
+  // About 5k tokens of system prompt and 2k of messages visible, 42k reported: the
+  // export left out tool definitions, tool results and photos.
+  const ev = parse({
+    provider: "openai",
+    model: "gpt-5.5",
+    ts: "2026-06-30T12:00:00Z",
+    system: "s".repeat(20_000),
+    messages: [
+      { role: "user", content: "u".repeat(4_000) },
+      { role: "assistant", content: "a".repeat(2_000) },
+      { role: "user", content: "q".repeat(2_000) },
+    ],
+    usage: { input_tokens: 42_000, output_tokens: 10 },
+  });
+  const m = categorize(ev);
+  assert.equal(sumCategories(m.tokensByCategory), 42_000);
+  assert.equal(m.tokensByCategory.skills, 5_000);
+  assert.equal(m.tokensByCategory.history, 1_500);
+  assert.equal(m.tokensByCategory.user_input, 500);
+  assert.equal(m.tokensByCategory.unattributed, 35_000);
+});
+
+test("estimates that overshoot the report scale down, and nothing is unattributed", () => {
+  const ev = parse({
+    provider: "openai",
+    model: "gpt-5.5",
+    ts: "2026-06-30T12:00:00Z",
+    system: "s".repeat(4_000),
+    messages: [{ role: "user", content: "u".repeat(4_000) }],
+    usage: { input_tokens: 1_000, output_tokens: 10 },
+  });
+  const m = categorize(ev);
+  assert.equal(m.tokensByCategory.unattributed, 0);
+  assert.equal(m.tokensByCategory.skills, 500);
+  assert.equal(m.tokensByCategory.user_input, 500);
 });
 
 test("a tool defined twice counts once in the total/used tool counts", () => {

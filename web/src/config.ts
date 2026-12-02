@@ -19,6 +19,7 @@ import { ConfigError, field, type InferSchema, resolve, schema } from "zfig";
 import { z } from "zod";
 import { CONFIG_DEFAULTS as D } from "@/config-defaults";
 import type { CoreFlag } from "@/lib/contracts/feature-flags";
+import { SANDBOX_HARD_LIMITS as HARD } from "@/lib/contracts/usage-limits";
 
 type Env = Readonly<Record<string, string | undefined>>;
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -67,6 +68,8 @@ const flagValue = z.preprocess(
   },
   z.boolean({ error: FLAG_VALUES }),
 );
+/** A whole number of 0 or more, lowered to `max`. */
+const atMost = (max: number) => nonNegativeInt.transform((value) => Math.min(value, max));
 const trimmed = z.string().trim();
 const configured = trimmed.transform((value) => (value === SECRET_PLACEHOLDER ? undefined : value));
 
@@ -78,7 +81,9 @@ const FLAG_ENV = {
   agentsPages: "FF_AGENTS_PAGES",
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   sentimentAnalysis: "FF_SENTIMENT_ANALYSIS",
-  focusedConsole: "FF_FOCUSED_CONSOLE",
+  evals: "FF_EVALS",
+  githubRepositories: "FF_GITHUB_REPOSITORIES",
+  agents: "FF_AGENTS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -90,6 +95,7 @@ const SHARE_FLOORS: ReadonlySet<string> = new Set([
   "sequence_chain.minConditional",
   "sequence_chain.dependencyShare",
   "sequence_chain.workflowViaSearch",
+  "sequence_chain.alwaysShare",
   "sibling_confusion.minCoHitShare",
   "sibling_confusion.minSplit",
   "error_loop.minLow",
@@ -113,6 +119,11 @@ const SHARE_FLOORS: ReadonlySet<string> = new Set([
   "workflow_failing.minFailureLow",
   "workflow_fixed_chain.minOrderStability",
   "self_correcting.minLow",
+  "release_failing.minLow",
+  "caller_misuse.minLow",
+  "tool_mostly_failing.minLow",
+  "gave_up_after_failure.minLow",
+  "telemetry_gap.minShare",
 ]);
 
 const CONFIG_SCHEMA = schema({
@@ -126,7 +137,11 @@ const CONFIG_SCHEMA = schema({
     publicUrl: optional("APP_PUBLIC_URL", trimmed),
     environment: setting("APP_ENV", trimmed, D.app.environment),
     organizationName: optional("RATEL_ORG_NAME", trimmed),
-    role: setting("APP_ROLE", z.preprocess(lower, z.enum(["all", "api", "worker"])), D.app.role),
+    role: setting(
+      "APP_ROLE",
+      z.preprocess(lower, z.enum(["all", "api", "worker", "ingest", "persist"])),
+      D.app.role,
+    ),
   },
   /** Open-source edition only: every experimental flag on. */
   experimentalFeatures: setting("RATEL_EXPERIMENTAL_FEATURES", flagValue, D.experimentalFeatures),
@@ -155,6 +170,13 @@ const CONFIG_SCHEMA = schema({
     /** Unset: on for the open-source edition, off for the others. */
     migrateOnBoot: optional("DATABASE_MIGRATE_ON_BOOT", flagValue),
     migrationsDir: optional("MIGRATIONS_DIR", trimmed),
+    /**
+     * The database RQL queries run on (a read replica, or a user of its own); unset, `url`. RQL
+     * always has a small pool of its own, so it never takes a connection of the primary pool. A
+     * login of its own, a member of `ratel_rql` only, makes the database a second wall around the
+     * RQL views (the RQL README, "The login of RQL").
+     */
+    rqlUrl: optional("RQL_DATABASE_URL", trimmed, { sensitive: true }),
   },
   jobs: {
     /** Unset: in process for the open-source edition, external for the others. */
@@ -169,6 +191,48 @@ const CONFIG_SCHEMA = schema({
     ),
     importsRunInWorker: setting("IMPORTS_RUN_IN_WORKER", one, D.jobs.importsRunInWorker),
     dataRetention: setting("DATA_RETENTION_ENABLED", one, D.jobs.dataRetention),
+  },
+  secrets: {
+    /** Seals the secrets the app reads back (`lib/platform/secret-box.ts`); unset, none is stored. */
+    key: optional("RATEL_SECRET_KEY", configured.pipe(z.string().min(32).optional()), {
+      sensitive: true,
+    }),
+  },
+  slack: {
+    /** Where Slack's consent page and API are: another address for GovSlack. */
+    url: setting("SLACK_URL", trimmed.pipe(z.url({ protocol: /^https?$/ })), D.slack.url),
+  },
+  ratelCloud: {
+    /**
+     * A Ratel Cloud API key (ADR-0015). With it, this install can run its sandboxes on the VMs of
+     * Ratel Cloud (`SANDBOX_PROVIDER=ratel`). Unset, the console sends no request to Ratel Cloud.
+     */
+    apiKey: optional("RATEL_CLOUD_API_KEY", configured, { sensitive: true }),
+    /** The address of Ratel Cloud: https, or http on localhost only. Only its origin is used. */
+    url: setting("RATEL_CLOUD_URL", trimmed.pipe(cloudUrl()), D.ratelCloud.url),
+  },
+  github: {
+    /**
+     * The secret GitHub signs each webhook delivery with (`githubRepositories`). Unset, the
+     * webhook route answers 404: nothing from GitHub is read.
+     */
+    webhookSecret: optional("GITHUB_WEBHOOK_SECRET", configured, { sensitive: true }),
+    /**
+     * The Ratel GitHub App's id. With `privateKey`, Ratel mints installation tokens to read a
+     * linked repository (`lib/views/repositories/github`). Unset, nothing calls GitHub.
+     */
+    appId: optional("GITHUB_APP_ID", configured),
+    /** The App's URL name: the install link is `https://github.com/apps/<slug>/installations/new`. */
+    appSlug: optional("GITHUB_APP_SLUG", configured),
+    /** The App's private key (PEM; escaped `\n` are read as new lines). Never logged. */
+    privateKey: optional("GITHUB_APP_PRIVATE_KEY", configured, { sensitive: true }),
+    /**
+     * The App's OAuth client. After an install, GitHub sends a code that Ratel trades for the
+     * person's installations, so a person links only an installation GitHub reports for them.
+     * Unset, the setup refuses every installation. The secret also signs the setup `state`.
+     */
+    clientId: optional("GITHUB_APP_CLIENT_ID", configured),
+    clientSecret: optional("GITHUB_APP_CLIENT_SECRET", configured, { sensitive: true }),
   },
   logging: {
     /** Unset: `debug` in development, else `info`. */
@@ -212,7 +276,42 @@ const CONFIG_SCHEMA = schema({
     /** The project those calls write to, whose own analysis is not exported. */
     projectId: optional("RATEL_SELF_TELEMETRY_PROJECT_ID", configured),
   },
+  /** Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404. */
+  internal: {
+    secret: optional("RATEL_INTERNAL_SECRET", configured, { sensitive: true }),
+  },
   ingest: {
+    /**
+     * What the worker stores besides this deployment's own ingest (ADR-0010). `direct`: nothing.
+     * `kafka`: the topics that a gateway writes. The routes and their queue (`experimentalQueue`) do
+     * not depend on it.
+     */
+    queue: setting(
+      "INGEST_QUEUE",
+      z.preprocess(lower, z.enum(["direct", "kafka"])),
+      D.ingest.queue,
+    ),
+    /** Read only with `queue` = `kafka`. */
+    kafka: {
+      /** Comma-separated `host:port`. */
+      brokers: optional("INGEST_KAFKA_BROKERS", trimmed),
+      /** `iam`: Amazon MSK's IAM login over TLS, with the AWS credential chain. */
+      security: setting(
+        "INGEST_KAFKA_SECURITY",
+        z.preprocess(lower, z.enum(["plaintext", "tls", "iam"])),
+        D.ingest.kafka.security,
+      ),
+      region: optional("INGEST_KAFKA_REGION", trimmed),
+      /** The topics that the worker consumes, comma-separated: a list, never a pattern. */
+      topics: optional("INGEST_KAFKA_TOPICS", trimmed),
+      /** With `{topic}` here and in `deadLetterTopic`, each topic has a group of its own. */
+      groupId: setting("INGEST_KAFKA_GROUP_ID", trimmed, D.ingest.kafka.groupId),
+      deadLetterTopic: setting(
+        "INGEST_KAFKA_DEAD_LETTER_TOPIC",
+        trimmed,
+        D.ingest.kafka.deadLetterTopic,
+      ),
+    },
     publishableKeyLimitPerMinute: setting(
       "RATEL_PUBLISHABLE_KEY_LIMIT_PER_MINUTE",
       positiveInt,
@@ -242,11 +341,29 @@ const CONFIG_SCHEMA = schema({
     ),
     /** Stored raw OTLP bytes one project may add per UTC day; 0 stores nothing. */
     otlpRawDailyBytes: setting("OTLP_RAW_DAILY_BYTES", nonNegativeInt, D.ingest.otlpRawDailyBytes),
+    /** A DB-IP Lite file (MMDB): resolves IP addresses to a country and a region. Unset, they are not. */
+    geoDatabasePath: optional("GEO_DATABASE_PATH", trimmed),
     otlpRawRetentionDays: setting(
       "OTLP_RAW_RETENTION_DAYS",
       positive,
       D.ingest.otlpRawRetentionDays,
     ),
+    /** Queue accepted batches and persist them from workers (RTL-314, `lib/ingest/queue`). */
+    experimentalQueue: setting("EXPERIMENTAL_INGEST_QUEUE", one, D.ingest.experimentalQueue),
+    /** Batches one project may have persisting at once, across every process. 0 turns the cap off. */
+    persistPerProject: setting(
+      "INGEST_PERSIST_PER_PROJECT",
+      nonNegativeInt,
+      D.ingest.persistPerProject,
+    ),
+    /** Batches one process persists at once. */
+    persistConcurrency: setting(
+      "INGEST_PERSIST_CONCURRENCY",
+      positiveInt,
+      D.ingest.persistConcurrency,
+    ),
+    /** Tries before a batch is marked failed. */
+    batchMaxAttempts: setting("INGEST_BATCH_MAX_ATTEMPTS", positiveInt, D.ingest.batchMaxAttempts),
   },
   anthropic: {
     /** `bedrock`, or unset for the API; any other value turns Claude off. */
@@ -274,6 +391,28 @@ const CONFIG_SCHEMA = schema({
     traceWorkflowLabel: optional("TRACE_WORKFLOW_LABEL_MODEL", trimmed),
     topicsLabel: optional("TOPICS_LABEL_MODEL", trimmed),
     intentEngineName: optional("INTENT_ENGINE_NAME_MODEL", trimmed),
+    /** The agents' model for routine steps (`lib/agents/config.ts`). */
+    agentCheap: optional("AGENTS_CHEAP_MODEL", trimmed),
+    /** The agents' model for the steps that need judgment. */
+    agentStrong: optional("AGENTS_STRONG_MODEL", trimmed),
+  },
+  agents: {
+    /** What one agent run may spend on model calls, in USD; the run stops with a message there. */
+    runBudgetUsd: setting("AGENTS_RUN_BUDGET_USD", nonNegative, D.agents.runBudgetUsd),
+    /** Model steps one agent run may take. */
+    runMaxSteps: setting(
+      "AGENTS_RUN_MAX_STEPS",
+      z.number().finite().min(1).transform(Math.floor),
+      D.agents.runMaxSteps,
+    ),
+    /** New cards one project's agent may open per day; a finding that updates a card is free. */
+    cardDailyCap: setting("AGENTS_CARD_DAILY_CAP", nonNegativeInt, D.agents.cardDailyCap),
+    /** The lowest severity of a new card; a finding below it opens none. */
+    cardMinSeverity: setting(
+      "AGENTS_CARD_MIN_SEVERITY",
+      z.enum(["info", "low", "medium", "high", "critical"]),
+      D.agents.cardMinSeverity,
+    ),
   },
   evalGate: {
     /** Local environments only: stand-in models instead of Claude. */
@@ -341,6 +480,12 @@ const CONFIG_SCHEMA = schema({
       share,
       D.traceSignals.askedAgainTextJaccard,
     ),
+    askedAgainMinWords: setting(
+      "TRACE_SIGNALS_ASKED_AGAIN_MIN_WORDS",
+      positiveInt,
+      D.traceSignals.askedAgainMinWords,
+    ),
+    fanOutGapMs: setting("TRACE_SIGNALS_FAN_OUT_GAP_MS", nonNegative, D.traceSignals.fanOutGapMs),
     pairToolMinTurns: setting(
       "TRACE_SIGNALS_PAIR_TOOL_MIN_TURNS",
       positiveCount,
@@ -485,6 +630,109 @@ const CONFIG_SCHEMA = schema({
       D.toolExplorer.maxCallsPerSession,
     ),
   },
+  sandboxes: {
+    /** Seals sandbox secrets: 32 random bytes in base64 (`lib/platform/sealed-secrets.ts`). */
+    secretsKey: optional("SANDBOX_SECRETS_KEY", configured, { sensitive: true }),
+    /**
+     * The VM service: `ratel` (the VMs of Ratel Cloud, with `ratelCloud.apiKey`; refused in the
+     * Cloud composition), `boat`, or `local-docker` (the local Docker daemon, for development and
+     * proof only: refused in production and in the Cloud composition). Unset: `boat` when its key
+     * is set, else `ratel` when the Ratel Cloud key is set.
+     */
+    provider: optional(
+      "SANDBOX_PROVIDER",
+      z.preprocess(lower, z.enum(["ratel", "boat", "local-docker"])),
+    ),
+    /** The API key of the VM service. With none, Sandboxes shows "not configured". */
+    boatApiKey: optional("BOAT_API_KEY", configured, { sensitive: true }),
+    /** The base URL of the API of the VM service. */
+    boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),
+    /** The machine size of each VM. */
+    boatVmType: setting(
+      "BOAT_VM_TYPE",
+      z.enum(["small", "default", "large", "xlarge"]),
+      D.sandboxes.boatVmType,
+    ),
+    /**
+     * The label of each VM this deployment starts. The sweep deletes only VMs with this label, so
+     * deployments that share one VM service account do not delete the VMs of each other. Unset: a
+     * hash of the public URL, else of the base URL (`sandboxDeploymentId`).
+     */
+    deploymentId: optional(
+      "SANDBOX_DEPLOYMENT_ID",
+      z
+        .string()
+        .trim()
+        .regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+    ),
+    /** The address at which an instance reaches this deployment; the public URL when unset. */
+    callbackUrl: optional("SANDBOX_CALLBACK_URL", trimmed),
+    /** The folder of the pushed bundles; a folder of the system's temporary folder when unset. */
+    bundleDir: optional("SANDBOX_BUNDLE_DIR", trimmed),
+    /**
+     * Each project's limits, and the VM start budgets of an organization and of the provider account.
+     * A value above the hard limit counts as the hard limit.
+     */
+    limits: {
+      sandbox_concurrent_instances: setting(
+        "SANDBOX_CONCURRENT_INSTANCES",
+        atMost(HARD.sandbox_concurrent_instances),
+        D.sandboxes.limits.sandbox_concurrent_instances,
+      ),
+      sandbox_run_seconds: setting(
+        "SANDBOX_RUN_SECONDS",
+        atMost(HARD.sandbox_run_seconds),
+        D.sandboxes.limits.sandbox_run_seconds,
+      ),
+      sandbox_runs_per_day: setting(
+        "SANDBOX_RUNS_PER_DAY",
+        atMost(HARD.sandbox_runs_per_day),
+        D.sandboxes.limits.sandbox_runs_per_day,
+      ),
+      sandbox_versions_per_day: setting(
+        "SANDBOX_VERSIONS_PER_DAY",
+        atMost(HARD.sandbox_versions_per_day),
+        D.sandboxes.limits.sandbox_versions_per_day,
+      ),
+      sandbox_bundle_bytes: setting(
+        "SANDBOX_BUNDLE_BYTES",
+        atMost(HARD.sandbox_bundle_bytes),
+        D.sandboxes.limits.sandbox_bundle_bytes,
+      ),
+      sandbox_vm_starts_per_day: setting(
+        "SANDBOX_VM_STARTS_PER_DAY",
+        atMost(HARD.sandbox_vm_starts_per_day),
+        D.sandboxes.limits.sandbox_vm_starts_per_day,
+      ),
+      sandbox_org_vm_starts_per_day: setting(
+        "SANDBOX_ORG_VM_STARTS_PER_DAY",
+        atMost(HARD.sandbox_org_vm_starts_per_day),
+        D.sandboxes.limits.sandbox_org_vm_starts_per_day,
+      ),
+      sandbox_account_vm_starts_per_minute: setting(
+        "SANDBOX_ACCOUNT_VM_STARTS_PER_MINUTE",
+        atMost(HARD.sandbox_account_vm_starts_per_minute),
+        D.sandboxes.limits.sandbox_account_vm_starts_per_minute,
+      ),
+      sandbox_account_vm_starts_per_hour: setting(
+        "SANDBOX_ACCOUNT_VM_STARTS_PER_HOUR",
+        atMost(HARD.sandbox_account_vm_starts_per_hour),
+        D.sandboxes.limits.sandbox_account_vm_starts_per_hour,
+      ),
+      sandbox_account_vm_starts_per_day: setting(
+        "SANDBOX_ACCOUNT_VM_STARTS_PER_DAY",
+        atMost(HARD.sandbox_account_vm_starts_per_day),
+        D.sandboxes.limits.sandbox_account_vm_starts_per_day,
+      ),
+    },
+    /** A run VM with no run for this time is deleted. */
+    vmIdleSeconds: setting("SANDBOX_VM_IDLE_SECONDS", positiveCount, D.sandboxes.vmIdleSeconds),
+    /**
+     * The ready versions of each sandbox that keep their snapshots. The sweep retires each older
+     * version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`).
+     */
+    keepVersions: setting("SANDBOX_KEEP_VERSIONS", positiveCount, D.sandboxes.keepVersions),
+  },
   topics: {
     maxTurns: setting("TOPICS_MAX_TURNS", positiveCount, D.topics.maxTurns),
     newMinTurns: setting("TOPICS_NEW_MIN_TURNS", positiveCount, D.topics.newMinTurns),
@@ -596,6 +844,19 @@ function wantsNumber(type: z.ZodType): boolean {
 
 function toNumber(value: unknown): unknown {
   return typeof value === "string" ? Number(value.trim()) : value;
+}
+
+/** An https URL, or an http URL on the local host: the Ratel Cloud key goes to it. */
+function cloudUrl() {
+  return z.url({ protocol: /^https?$/ }).refine(
+    (value) => {
+      const url = new URL(value);
+      return (
+        url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      );
+    },
+    { message: "Use an https URL; http is only for localhost." },
+  );
 }
 
 function lower(value: unknown): unknown {

@@ -176,6 +176,43 @@ const GUIDES: Readonly<Record<SetupKey, readonly SetupGuide[]>> = {
       note: "An MCP server joins the client's trace when the client sends this. FastMCP and the Python MCP SDK 2.x clients do by default.",
     },
   ],
+  otel_agent_name: [
+    {
+      stack: "otel",
+      code: 'span.setAttribute("gen_ai.agent.name", "codex");',
+      note: "On the invoke_agent root of each run, or on every tool span. Name the calling agent, not your server.",
+    },
+    {
+      stack: "mcp",
+      code: lines(
+        "// The client is the caller: name it on each tools/call span",
+        'span.setAttribute("gen_ai.agent.name", clientInfo.name);',
+      ),
+      note: "clientInfo from the MCP initialize request names the calling agent.",
+    },
+  ],
+  otel_run_outcome: [
+    {
+      stack: "otel",
+      code: lines(
+        "// On the invoke_agent root, when the run ends",
+        'span.setAttribute("ratel.run.outcome", failed ? "error" : "ok");',
+        "if (failed) span.setStatus({ code: SpanStatusCode.ERROR });",
+      ),
+      note: "An error status alone counts too. error and failed read as a failed run.",
+    },
+  ],
+  otel_arg_hash: [
+    {
+      stack: "otel",
+      code: lines(
+        "// A hash of the arguments, never the arguments",
+        'const hash = createHash("sha256").update(JSON.stringify(args)).digest("hex").slice(0, 16);',
+        'span.setAttribute("ratel.tool.arg_hash", hash);',
+      ),
+      note: "Sent arguments (gen_ai.tool.call.arguments) are hashed at ingest and never stored, if you prefer.",
+    },
+  ],
   sdk_tool_calls: [
     {
       stack: "ratel_sdk",

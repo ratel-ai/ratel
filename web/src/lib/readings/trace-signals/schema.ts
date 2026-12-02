@@ -406,6 +406,22 @@ export const traceTaskOutcomes = pgTable(
   ],
 );
 
+/**
+ * A project's override of its detected profile (RTL-410, `project-profile.ts`):
+ * either axis or both; a null axis follows the detection. No row: the
+ * detection alone. Set by an organization admin from project settings or MCP.
+ */
+export const projectProfileOverrides = pgTable("project_profile_overrides", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  // One of WATCH_KINDS, or null.
+  watch: text("watch"),
+  // One of CONTENT_KINDS, or null.
+  content: text("content"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type TraceSignalRunRow = typeof traceSignalRuns.$inferSelect;
 export type NewTraceSignalRunRow = typeof traceSignalRuns.$inferInsert;
 export type TraceSignalRow = typeof traceSignals.$inferSelect;
