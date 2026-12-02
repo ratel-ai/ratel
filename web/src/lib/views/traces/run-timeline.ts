@@ -1,4 +1,4 @@
-import { rootFailed } from "@/lib/readings/trace-signals/signals/otel-facts";
+import { rootFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
 import { formatDuration } from "@/lib/synthesis/traces/v2/format";
 import { stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
 

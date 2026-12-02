@@ -99,18 +99,7 @@ export interface OtelFacts {
   toolNaming?: Map<string, { tools: number; unnamed: number }>;
 }
 
-/** The `ratel.run.outcome` values that mean the run failed. */
-export const FAILED_RUN_OUTCOMES: ReadonlySet<string> = new Set([
-  "error",
-  "failed",
-  "failure",
-  "fail",
-]);
-
-/** Whether a root span says its run failed: an error status, or a failed outcome. */
-export function rootFailed(statusCode: number, outcome: string | null | undefined): boolean {
-  return statusCode === 2 || FAILED_RUN_OUTCOMES.has((outcome ?? "").trim().toLowerCase());
-}
+export { FAILED_RUN_OUTCOMES, rootFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
 
 /** One OTLP-derived `trace_events` row, as much of it as the facts need. */
 export interface OtelFactRow {

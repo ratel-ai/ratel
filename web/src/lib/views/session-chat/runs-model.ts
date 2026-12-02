@@ -1,4 +1,4 @@
-import { rootFailed } from "@/lib/readings/trace-signals/signals/otel-facts";
+import { rootFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
 
 /**
  * A conversation of an agent host or a tool server, read as its runs
