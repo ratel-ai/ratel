@@ -1,0 +1,24 @@
+$ echo $RATEL_BASE_URL; env | grep -E "RATEL_API_KEY|BOAT_API_KEY" (masked)
+http://localhost:3143/api/v1
+RATEL_API_KEY=*** (an OSS project key, masked)
+BOAT_API_KEY is not set
+$ cat ratel.yaml | head -8
+# The configuration of the agent on Ratel. The Dockerfile holds its environment.
+name: support-demo
+image:
+  dockerfile: Dockerfile
+  context: .
+run:
+  mode: http
+  port: 8080
+$ ratel push
+› docker build ratel-local/support-demo:latest
+› docker save ratel-local/support-demo:latest
+› upload 81.2 MB as version 82ac425c-9320-45df-91f1-724de3af02f5
+› wait for the smoke check
+support-demo: version 82ac425c-9320-45df-91f1-724de3af02f5
+  image   sha256:c45b03eaa8b8 (linux/amd64), 81.2 MB
+  commit  fd6295e
+  status  ready
+  smoke   ok in 9079 ms: "Good news: your order A100 was delivered 4 days ago, so it's within the 30-day refund window. I've refunded the $39 for your desk lamp. Sorry again for the trouble!"
+  http://localhost:3143/project/d68997fd-df67-8d09-8433-887a582ef3f6/sandboxes/support-demo/versions
