@@ -82,7 +82,15 @@ Nothing else leaves: no traces, no other projects, no user data. With no key, th
 request to Cloud.
 
 **What stays in Cloud:** the builder instructions, the simulator prompt, the model keys, and the
-service that runs the VMs.
+service that runs the VMs. One exception is accepted, see the accepted risk below.
+
+**Accepted risk: a hostile repository can read the builder instructions.** The builder agent runs
+in the build VM of the organization. It reads its instructions there, and it runs the code of the
+repository to build and check the sandbox. Thus code in the repository can read the instructions
+in that VM and send them out. We accept this risk: the instructions are not a key, and they give
+no access to Cloud or to other organizations. To isolate the instructions from the code of the
+repository, the agent must run that code in a second sandbox, and that stops `ratel run --local`
+in the build VM.
 
 **The version rule.** Inside `v1` a change is additive: a new optional field, a new endpoint. Both
 sides ignore a field that they do not know. A breaking change (a removed or renamed field, a new
@@ -94,5 +102,7 @@ at least 6 months after `v2` ships, and the `User-Agent` tells it which consoles
 - A self-hoster runs sandboxes and the simulated builder with one key, and no Boat account.
 - Cloud carries the cost and the abuse risk of foreign workloads. Quotas, scopes, metering and the
   egress rules of the organization guard them, behind the flag `cloud-remote-services`.
+- The builder instructions are confidential, not secret: a hostile repository can read them in its
+  own build VM (the accepted risk above).
 - A change of the contract starts in `contracts/cloud-remote/` with its vectors, and both sides
   follow. A new provider of `SandboxProvider` still needs no change of the contract.
