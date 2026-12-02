@@ -53,7 +53,7 @@ export function agentApprovalOperations(
       title: "Approve the agent's change",
       description:
         "Approve a change that the project agent waits on in an interactive thread. The stored call runs once as the project agent, with you as the approver; you need the right to make the same call yourself. The agent gets the result and goes on.",
-      keywords: ["approve", "agent approval", "interactive", "inline approval"],
+      keywords: ["approve a change", "inline approval"],
       scope: "project",
       mutates: true,
       params,
@@ -72,7 +72,7 @@ export function agentApprovalOperations(
       title: "Deny the agent's change",
       description:
         "Deny a change that the project agent waits on in an interactive thread. Nothing runs and no data changes; the agent goes on without it.",
-      keywords: ["deny", "agent approval", "interactive", "inline approval"],
+      keywords: ["deny a change", "refuse a change"],
       scope: "project",
       mutates: true,
       params,

@@ -138,7 +138,7 @@ export function projectAgentOperations(
       title: "Work with the project agent directly",
       description:
         "Send a message to the project's agent in interactive mode: it answers in a thread that only you see and makes no card. A change it wants waits for your approval in the thread: read the approvals with get_agent_thread, then call approve_agent_action or deny_agent_action. Pass threadId to go on in the same interactive thread.",
-      keywords: ["project agent", "interactive", "direct answer", "agent approval"],
+      keywords: ["work with the agent", "interactive mode", "direct answer"],
       scope: "project",
       mutates: true,
       params: z.object({
