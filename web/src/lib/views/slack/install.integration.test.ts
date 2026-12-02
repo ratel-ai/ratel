@@ -44,7 +44,6 @@ let db: ReturnType<typeof getDb>;
 let slack: Awaited<ReturnType<typeof fakeSlack>>;
 const now = new Date("2026-11-24T10:00:00Z");
 let seen: unknown[] = [];
-/** The `agents` flag for the organization: off by default, as on a deployment without the agents. */
 
 before(async () => {
   client = await createMigratedPGlite();

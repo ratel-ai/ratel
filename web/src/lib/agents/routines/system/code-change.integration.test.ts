@@ -53,7 +53,7 @@ before(async () => {
   `);
   const routines = createDrizzleRoutineStore(db());
   // One per project of the organization.
-  assert.equal(await routines.installSystem(GITHUB_SYSTEM_ROUTINES, allowAll, at("09:00")), 2);
+  assert.equal(await routines.installSystem(GITHUB_SYSTEM_ROUTINES, at("09:00"), allowAll), 2);
 });
 
 after(async () => {
@@ -261,18 +261,18 @@ test("three pushes in one burst start one run, and its one card names the commit
   await traces("10:06", 10, 4);
   const routines = createDrizzleRoutineStore(db());
   assert.deepEqual(
-    await routines.matchTriggered(at("10:10"), allowAll),
+    await routines.matchTriggered(at("10:10")),
     [],
     "the burst window is open",
   );
   // The window closed at 10:15, but the newest push of the burst settles at 10:20.
   assert.equal(PUSH_SETTLE_MINUTES, 15);
   assert.deepEqual(
-    await routines.matchTriggered(at("10:16"), allowAll),
+    await routines.matchTriggered(at("10:16")),
     [],
     "the newest push has no data yet",
   );
-  const started = await routines.matchTriggered(at("10:21"), allowAll);
+  const started = await routines.matchTriggered(at("10:21"));
   assert.equal(started.length, 1, "one run for the burst");
   const run = await routines.getRunByJob(started[0].jobId);
   assert.deepEqual(
@@ -320,8 +320,8 @@ test("a deployment waits for its settle time, then compares before and after it"
   const routines = createDrizzleRoutineStore(db());
   // The window 10:20 to 10:25 is closed at 10:30, but the settle time runs to 10:35.
   assert.equal(DEPLOYMENT_SETTLE_MINUTES, 15);
-  assert.deepEqual(await routines.matchTriggered(at("10:30"), allowAll), []);
-  const started = await routines.matchTriggered(at("10:36"), allowAll);
+  assert.deepEqual(await routines.matchTriggered(at("10:30")), []);
+  const started = await routines.matchTriggered(at("10:36"));
   assert.equal(started.length, 1);
   const run = await routines.getRunByJob(started[0].jobId);
   const triage = await systemTriage(run?.routine ?? ({} as never), db(), at("10:36"), run?.events);
@@ -349,7 +349,7 @@ test("a push with nothing notable since makes no card and no model call", async 
   );
   await traces("11:02", 10, 0);
   const routines = createDrizzleRoutineStore(db());
-  const started = await routines.matchTriggered(at("11:17"), allowAll);
+  const started = await routines.matchTriggered(at("11:17"));
   assert.equal(started.length, 1);
   const { agentModel, calls } = model([]);
   const { summary, last } = await runOf(started[0], agentModel, at("11:17"));
@@ -370,5 +370,5 @@ test("the code change watch is listed with the routines, and turned off it start
     [{ delivery: "p5", type: "push", sha: sha("5"), branch: "main", at: "11:31", message: "Bump" }],
     at("11:32"),
   );
-  assert.deepEqual(await routines.matchTriggered(at("11:50"), allowAll), []);
+  assert.deepEqual(await routines.matchTriggered(at("11:50")), []);
 });

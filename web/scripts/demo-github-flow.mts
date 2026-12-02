@@ -22,8 +22,8 @@
  * `DEMO_STEP_PAUSE_MS=<ms>` after each step, for a recording.
  *
  * `DEMO_DATABASE_URL=<postgres url>` runs the demo on that Postgres instead of PGlite, so a local
- * open-source console on the same database (`DATABASE_URL`, `FF_AGENTS=1`,
- * `FF_GITHUB_REPOSITORIES=1`) shows its project and the agent's card. The database must be
+ * open-source console on the same database (`DATABASE_URL`, `FF_GITHUB_REPOSITORIES=1`) shows
+ * its project and the agent's card. The database must be
  * migrated (`pnpm --dir web migrate`) and hold no demo project yet. The project belongs to the
  * open-source edition's organization, and the Project Agent gets its real toolset. With
  * `DEMO_MCP_URL=<console origin>/api/mcp` too, step 11 reads the card from that console's MCP
@@ -258,7 +258,6 @@ async function openDatabase(): Promise<{ client: DemoClient; db: unknown }> {
   if (!DEMO_DATABASE_URL) return createEvalsDb();
   // The services that read `getDb()` (the agent's MCP tools) reach the same database.
   process.env.DATABASE_URL = DEMO_DATABASE_URL;
-  process.env.FF_AGENTS ??= "1";
   process.env.FF_GITHUB_REPOSITORIES ??= "1";
   resetConfigForTests();
   const pool = new Pool({ connectionString: DEMO_DATABASE_URL });

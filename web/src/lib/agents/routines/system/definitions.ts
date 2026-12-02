@@ -193,7 +193,7 @@ export const SYSTEM_ROUTINES: readonly SystemRoutine[] = [
   },
 ];
 
-/** The system routines that need `githubRepositories` on as well as `agents`. */
+/** The system routines that need `githubRepositories` on. */
 export const GITHUB_SYSTEM_ROUTINES: readonly SystemRoutine[] = [
   {
     key: "code_change_watch",

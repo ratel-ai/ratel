@@ -96,26 +96,26 @@ test("the code change watch reacts to a push to the default branch and to a fini
   assert.ok((settled?.settleMinutes ?? 0) > 0, "a deployment waits for data");
 });
 
-test("the code change watch is installed only where githubRepositories is on too", async () => {
+test("the code change watch is installed only where githubRepositories is on", async () => {
   const installed: Array<{ keys: string[]; organizations: string[] }> = [];
+  const organizations = ["org-a", "org-b", "org-c"];
   const step = systemRoutinesInstallStep({
     store: () => ({
-      installSystem: async (routines, allowed) => {
+      installSystem: async (routines, _now, only) => {
         installed.push({
           keys: routines.map((routine) => routine.key),
-          organizations: await allowed(["org-a", "org-b", "org-c"]),
+          organizations: only ? await only(organizations) : organizations,
         });
         return 0;
       },
     }),
-    allowed: async (ids) => ids.filter((id) => id !== "org-c"),
     repositories: async (ids) => ids.filter((id) => id === "org-a" || id === "org-c"),
     now: () => new Date(),
   });
   await step.run();
   assert.deepEqual(installed, [
-    { keys: ["trace_sweep", "scorer_watch", "event_triage"], organizations: ["org-a", "org-b"] },
-    { keys: ["code_change_watch"], organizations: ["org-a"] },
+    { keys: ["trace_sweep", "scorer_watch", "event_triage"], organizations },
+    { keys: ["code_change_watch"], organizations: ["org-a", "org-c"] },
   ]);
 });
 
