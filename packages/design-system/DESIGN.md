@@ -186,7 +186,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 |---|---|
 | `Button`, `IconButton` | Actions; one primary per view |
 | `Input`, `Textarea`, `Select`, `Autocomplete`, `Checkbox`, `Switch`, `Field` | Forms |
-| `Tabs`, `TabNav` | Sections of one page, each a URL |
+| `Tabs`, `TabNav`, `TabNavSkeleton` | Sections of one page, each a URL |
 | `SideNav` | Many sections of one area as a vertical list, each a URL (Settings) |
 | `SegmentedControl` | Switching views of the same data |
 | `Badge`, `StatusDot` | Short metadata and status with a word |
@@ -264,7 +264,10 @@ shared time-window control.
 primary action, an optional docs link. An empty widget (`home/focused/WidgetEmpty`) is still and
 never a `Skeleton`: a gray picture or an icon, why it is empty, and what fills it. A failed read is red.
 
-**Loading.** `Skeleton` for sections, `Button` with `loading` for actions.
+**Loading.** `Skeleton` for sections, `Button` with `loading` for actions. A clicked tab, side-nav
+item or rail link takes the selection at once, while its page loads (`link-selection.ts`, `LinkPending`);
+`aria-current` moves when the page lands. A skeleton draws tabs with `TabNavSkeleton`, and a tab's
+count that is empty or still streaming takes no gap.
 
 **Errors.** A failing section shows a `Callout` in its own place; the rest of the page stays
 usable.
