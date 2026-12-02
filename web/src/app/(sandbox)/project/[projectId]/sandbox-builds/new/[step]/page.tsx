@@ -72,10 +72,9 @@ export default async function CreateSimulatedAgentPage({
     loadSetupStatus(id),
     isRestrictedBySupportSession(),
   ]);
-  // Without a GitHub connection the list offers `Connect GitHub first`.
-  if (repositories.installations.length === 0 && repositories.linked.length === 0) {
-    redirect(sandboxesHref(id));
-  }
+  // Without a GitHub connection the Repository step connects GitHub and comes back to it.
+  const connected = repositories.installations.length > 0 || repositories.linked.length > 0;
+  if (!connected && step !== "repository") redirect(wizardHref(id, "repository"));
   const canWrite = scope.role === "admin" && !restricted;
   const offer = await simulatedOffer(id);
   const builderAvailable = offer === "builder";
@@ -92,6 +91,15 @@ export default async function CreateSimulatedAgentPage({
         trail={trail}
         selected={choices.repo}
         manageUrl={installLink({ projectId: id, userId: scope.user.id })}
+        connectUrl={
+          connected
+            ? null
+            : installLink({
+                projectId: id,
+                userId: scope.user.id,
+                returnTo: wizardHref(id, "repository"),
+              })
+        }
         canWrite={canWrite}
         repositories={[
           ...repositories.linked.map((r) => ({ ...r, linked: true })),

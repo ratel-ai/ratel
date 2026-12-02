@@ -25,6 +25,7 @@ import {
   GITHUB_EVENT_TYPES,
   type GithubEventFilter,
   type GithubEventView,
+  IMAGE_SOURCES,
   type LinkDeps,
   linkProjectRepository,
   listCodeAgents,
@@ -52,10 +53,12 @@ import {
   type SetupStatus,
   type SimulatedAgentView,
   type StartSandboxBuildResult,
+  setImageSource,
   setSandboxBuildNotify,
   setSandboxPath,
   slackNotifyOptions,
   startSandboxBuild,
+  startSourceBuildFor,
   unlinkProjectRepository,
   updateCodeAgent,
 } from "@/lib/views/repositories";
@@ -619,6 +622,87 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
           data: { path: result.path, buildQueued: result.buildQueued },
           hint: "Call repository_setup_status for the next step.",
         };
+      },
+    }),
+    defineOperation({
+      id: "repository_set_image_source",
+      domain: "repositories",
+      title: "Set where the image of a code agent comes from",
+      description:
+        "Use this tool to set where a code agent's image comes from: ratel_build (Ratel builds its Dockerfile at each commit, no secret, no workflow; needs a found Dockerfile, starts the first build) or ci (the workflow runs ratel push --ci). Both set the image path. Needs a project admin. Changes data.",
+      keywords: [
+        "image source",
+        "build on ratel",
+        "build in your ci",
+        "dockerfile",
+        "source build",
+      ],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        codeAgentId: z
+          .string()
+          .uuid()
+          .describe("The id of a code agent. repository_setup_status gives the ids."),
+        source: z.enum(IMAGE_SOURCES).describe("ratel_build or ci."),
+      }),
+      async execute(ctx, params) {
+        const result = await setupWrite(
+          deps,
+          ctx,
+          "feature.repositories.image_source_set",
+          (setup) =>
+            setImageSource(
+              {
+                projectId: ctx.projectId,
+                codeAgentId: params.codeAgentId,
+                source: params.source,
+                userId: actor(ctx.auth),
+              },
+              setup,
+            ),
+        );
+        return {
+          data: { source: result.source, buildId: result.buildId },
+          hint: result.buildId
+            ? "Call sandbox_build_list to follow the build."
+            : "Call repository_setup_status for the next step.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "repository_start_source_build",
+      domain: "repositories",
+      title: "Start a build on Ratel of a code agent",
+      description:
+        "Use this tool to start the build on Ratel (Build on Ratel) of one code agent at the head of its repository's default branch: Ratel builds its Dockerfile, then checks the image and makes a ready sandbox version. A commit that has a build that did not fail reuses it. Refused for an agent whose image source is not ratel_build. Needs a project admin. Changes data.",
+      keywords: ["source build", "build on ratel", "rebuild image", "docker build"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        codeAgentId: z
+          .string()
+          .uuid()
+          .describe("The id of a code agent. repository_setup_status gives the ids."),
+      }),
+      async execute(ctx, params) {
+        const result = await setupWrite(
+          deps,
+          ctx,
+          "feature.repositories.source_build_started",
+          (setup) =>
+            startSourceBuildFor(
+              {
+                projectId: ctx.projectId,
+                codeAgentId: params.codeAgentId,
+                userId: actor(ctx.auth),
+              },
+              setup,
+            ),
+        );
+        return { data: { buildId: result.buildId }, hint: "Call sandbox_build_list to follow it." };
       },
     }),
     defineOperation({

@@ -1,6 +1,7 @@
 import type { RebuildOutcome } from "../builder/rebuild";
 import type { AgentFolder } from "../events/rows";
 import type { GithubEventInput } from "../events/store";
+import type { SourceTriggerOutcome } from "../source-build/triggers";
 import type { CommitInput, RepositoryLink } from "../store";
 import type { CommitEvent } from "../webhook";
 
@@ -49,6 +50,8 @@ export type HandlerDeps = {
   }): Promise<{ id: string }>;
   /** Starts the builds of simulated sandboxes a change needs. Without it, none starts. */
   rebuild?(link: RepositoryLink, event: CommitEvent): Promise<RebuildOutcome>;
+  /** Starts the source builds (`Build on Ratel`) a change needs. Without it, none starts. */
+  sourceBuild?(link: RepositoryLink, event: CommitEvent): Promise<SourceTriggerOutcome>;
   /** Queues the before/after of a pull request's head commit. Without it, none is queued. */
   queueBeforeAfter?(input: {
     projectId: string;

@@ -191,6 +191,8 @@ export async function listCommits(
 
 export type PushedCommitInput = Omit<CommitInput, "status" | "reason"> & {
   sandboxVersionId: string;
+  /** `push` (`ratel push --ci`, the default) or `ratel_build` (`Build on Ratel`). */
+  source?: "push" | "ratel_build";
   diff: string | null;
   diffTruncated: boolean;
 };
@@ -207,7 +209,7 @@ export async function recordPushedCommit(
     sandboxVersionId: input.sandboxVersionId,
     diff: input.diff,
     diffTruncated: input.diffTruncated,
-    source: "push",
+    source: input.source ?? "push",
     status: "building",
     reason: null,
   };

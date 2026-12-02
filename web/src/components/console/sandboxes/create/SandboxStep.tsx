@@ -4,16 +4,18 @@ import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { CodeBlock } from "@ratel/design-system/code";
 import { toast } from "@ratel/design-system/toast";
-import { Box, Cloud, Container, GitPullRequest, KeyRound } from "lucide-react";
+import { Box, Cloud, Container, GitPullRequest, Hammer, KeyRound, Workflow } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   openSetupPullRequestAction,
   provisionCiKeyAction,
+  setImageSourceAction,
   setRatelCloudSimulatedAction,
   setSandboxPathAction,
 } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
 import {
+  buildPageHref,
   type SandboxChoice,
   sandboxOptions,
   type WizardChoices,
@@ -22,9 +24,11 @@ import {
 } from "@/lib/console/sandboxes/create-wizard";
 import {
   RATEL_CLOUD_CONSENT_WORDS as CLOUD_WORDS,
+  IMAGE_SOURCE_WORDS,
   simulatedOptionLine,
   SANDBOX_STEP_WORDS as WORDS,
 } from "@/lib/console/sandboxes/entry-words";
+import type { ImageSource } from "@/lib/views/repositories/source-build/image-source";
 import { ChoiceList } from "./ChoiceList";
 import { WizardFrame } from "./WizardFrame";
 
@@ -33,6 +37,8 @@ export type WizardSandboxAgent = {
   name: string;
   dockerfilePath: string | null;
   proposedPath: SandboxChoice;
+  /** The image source to select first: `ratel_build` for an agent with a Dockerfile. */
+  proposedImageSource?: ImageSource;
   setupPrompt: string | null;
 };
 
@@ -48,6 +54,9 @@ export type WizardSandboxRepository = {
  * Step 3: how the agent's sandbox runs. `Simulated`: Ratel builds it from the code and the traces.
  * `Your image`: the agent's CI pushes its Dockerfile. Only under it, the `Set up your CI` block:
  * the `RATEL_API_KEY` secret of GitHub Actions and the workflow pull request.
+ * For an agent with a Dockerfile, `Your image` offers two sources: `Build on Ratel` (the default:
+ * no secret, no workflow, the first build starts on Continue and its page opens) and `Build in
+ * your CI` (the CI block). With no Dockerfile the step has only the CI block, as before.
  * Without a builder (`builderAvailable` false) only `Your image` can be picked: `Simulated` is a
  * disabled row that says it is part of Ratel Cloud, with no action of its own. An open-source
  * install with a Ratel Cloud key whose project has not turned it on (`ratelCloud`) offers
@@ -83,6 +92,10 @@ export function SandboxStep({
   const [pending, setPending] = useState<string | null>(null);
   const [keySet, setKeySet] = useState(repository.ciKeySet);
   const [pullRequest, setPullRequest] = useState(repository.setupPullRequestUrl);
+  const [source, setSource] = useState<ImageSource>(
+    agent.dockerfilePath ? (agent.proposedImageSource ?? "ratel_build") : "ci",
+  );
+  const ratelBuild = path === "image" && agent.dockerfilePath !== null && source === "ratel_build";
 
   async function run<T extends { ok: boolean }>(id: string, action: () => Promise<T>) {
     setPending(id);
@@ -111,7 +124,14 @@ export function SandboxStep({
   const needsConsent = options.needsConsent.includes(path);
 
   async function next() {
-    if (path === "image") {
+    if (path === "image" && agent.dockerfilePath) {
+      const result = await run("path", () => setImageSourceAction(projectId, agent.id, source));
+      if (!result.ok) return;
+      if (source === "ratel_build" && "buildId" in result && result.buildId) {
+        router.push(buildPageHref(projectId, result.buildId));
+        return;
+      }
+    } else if (path === "image") {
       const result = await run("path", () => setSandboxPathAction(projectId, agent.id, "image"));
       if (!result.ok) return;
     }
@@ -131,7 +151,7 @@ export function SandboxStep({
           loading={pending === "path"}
           onClick={next}
         >
-          Continue
+          {ratelBuild ? IMAGE_SOURCE_WORDS.startBuild : "Continue"}
         </Button>
       }
     >
@@ -153,7 +173,7 @@ export function SandboxStep({
             icon: <Container aria-hidden strokeWidth={1.5} />,
             title: "Your image",
             meta: agent.dockerfilePath
-              ? `Your CI pushes ${agent.dockerfilePath}.`
+              ? `The image of ${agent.dockerfilePath}.`
               : "Your CI pushes an image that you add.",
             aside: options.proposed === "image" && options.paths.length > 1 ? proposed : null,
           },
@@ -183,7 +203,33 @@ export function SandboxStep({
           </div>
         </section>
       ) : null}
-      {path === "image" ? (
+      {path === "image" && agent.dockerfilePath ? (
+        <section aria-labelledby="sandbox-source" className="flex flex-col gap-3">
+          <h3 id="sandbox-source" className="text-ui font-medium text-fg">
+            {IMAGE_SOURCE_WORDS.heading}
+          </h3>
+          <ChoiceList
+            label={IMAGE_SOURCE_WORDS.heading}
+            value={source}
+            onChange={(value) => setSource(value as ImageSource)}
+            choices={[
+              {
+                value: "ratel_build",
+                icon: <Hammer aria-hidden strokeWidth={1.5} />,
+                title: IMAGE_SOURCE_WORDS.ratelBuild,
+                meta: IMAGE_SOURCE_WORDS.ratelBuildLine(agent.dockerfilePath),
+              },
+              {
+                value: "ci",
+                icon: <Workflow aria-hidden strokeWidth={1.5} />,
+                title: IMAGE_SOURCE_WORDS.ci,
+                meta: IMAGE_SOURCE_WORDS.ciLine,
+              },
+            ]}
+          />
+        </section>
+      ) : null}
+      {path === "image" && !ratelBuild ? (
         <section aria-labelledby="sandbox-ci" className="flex flex-col gap-3">
           <div className="flex flex-col gap-0.5">
             <h3 id="sandbox-ci" className="text-ui font-medium text-fg">

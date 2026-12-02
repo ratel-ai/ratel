@@ -18,7 +18,12 @@ import { createDrizzleSecretStore } from "./adapters/drizzle-secret-store";
 import { createDrizzleVmStore } from "./adapters/drizzle-vm-store";
 import { sandboxDeploymentId, sandboxProvider } from "./adapters/provider-from-env";
 import { sandboxesEnabledForProject } from "./gate";
-import { BUILD_STOPPED_MS, runImageBuild, STOPPED_REASON } from "./image-build-job";
+import {
+  BUILD_STOPPED_MS,
+  type ImageBuildDeps,
+  runImageBuild,
+  STOPPED_REASON,
+} from "./image-build-job";
 import { runDeps } from "./run-deps";
 import { sweepRuns } from "./run-sweep";
 import { linkRunTasks } from "./run-tasks";
@@ -46,25 +51,7 @@ export function createSandboxesRegistration(
   return {
     jobs: {
       [SANDBOX_IMAGE_BUILD_JOB]: (job) =>
-        runImageBuild(job.projectId, job.payload, {
-          builds: createDrizzleBuildStore(getDb()),
-          bundles: bundleStore(),
-          provider: sandboxProvider(),
-          deploymentId: sandboxDeploymentId(getConfig()),
-          secrets: createDrizzleSecretStore(getDb()),
-          vms: createDrizzleVmStore(getDb()),
-          limits: usageLimits(),
-          organizationIdOf: async (projectId) =>
-            (await getOrganizationByProjectId(projectId))?.id ?? null,
-          callbackUrl: () => getConfig().sandboxes.callbackUrl ?? publicBaseUrl(),
-          sealingKey: () => sealedSecretsKey(),
-          enabled: (projectId) => sandboxesEnabledForProject(projectId),
-          now: () => new Date(),
-          every: (ms, beat) => {
-            const timer = setInterval(beat, ms);
-            return () => clearInterval(timer);
-          },
-        }),
+        runImageBuild(job.projectId, job.payload, imageBuildDeps()),
     },
     liveJobs: () => createDrizzleBuildStore(getDb()).liveJobIds(ago(BUILD_STOPPED_MS)),
     drainSteps: [
@@ -121,4 +108,27 @@ export function createSandboxesRegistration(
 
 function ago(ms: number): Date {
   return new Date(Date.now() - ms);
+}
+
+/** The services of the image job `sandbox_image_build`, on this deployment's database and provider. */
+export function imageBuildDeps(): ImageBuildDeps {
+  return {
+    builds: createDrizzleBuildStore(getDb()),
+    bundles: bundleStore(),
+    provider: sandboxProvider(),
+    deploymentId: sandboxDeploymentId(getConfig()),
+    secrets: createDrizzleSecretStore(getDb()),
+    vms: createDrizzleVmStore(getDb()),
+    limits: usageLimits(),
+    organizationIdOf: async (projectId) =>
+      (await getOrganizationByProjectId(projectId))?.id ?? null,
+    callbackUrl: () => getConfig().sandboxes.callbackUrl ?? publicBaseUrl(),
+    sealingKey: () => sealedSecretsKey(),
+    enabled: (projectId) => sandboxesEnabledForProject(projectId),
+    now: () => new Date(),
+    every: (ms, beat) => {
+      const timer = setInterval(beat, ms);
+      return () => clearInterval(timer);
+    },
+  };
 }

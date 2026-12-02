@@ -7,6 +7,7 @@ import { rebuild } from "@/lib/views/repositories/builder/wiring";
 import { queueDetection } from "@/lib/views/repositories/code-agents/queue";
 import { codeAgentFolders, insertGithubEvents } from "@/lib/views/repositories/events/store";
 import { handleWebhook } from "@/lib/views/repositories/receive";
+import { sourceBuildTrigger } from "@/lib/views/repositories/source-build/wiring";
 import {
   claimDelivery,
   linksForRepository,
@@ -35,6 +36,7 @@ export const POST = withRequestLog((request: Request) =>
     queueDetection: (input) => queueDetection(input),
     queueBeforeAfter: (input) => queueBeforeAfter(input),
     rebuild: (link, event) => rebuild(link, event),
+    sourceBuild: (link, event) => sourceBuildTrigger(link, event),
     storeEvents: (rows) => insertGithubEvents(rows),
     codeAgentFolders: (projectId, repositoryId) => codeAgentFolders(projectId, repositoryId),
     deliveries: {
