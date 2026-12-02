@@ -152,7 +152,7 @@ export function SandboxStep({
             icon: <Container aria-hidden strokeWidth={1.5} />,
             title: "Your image",
             meta: agent.dockerfilePath
-              ? `Your CI pushes ${agent.dockerfilePath}.`
+              ? `The image of ${agent.dockerfilePath}.`
               : "Your CI pushes an image that you add.",
             aside: options.proposed === "image" && options.paths.length > 1 ? proposed : null,
           },
