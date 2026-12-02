@@ -41,6 +41,22 @@ pnpm --filter @ratel/platform load-test:ingest -- --mode queued  # ADR-0009's lo
 pnpm check:boundary && pnpm check:layers   # from the repository root: the structural rules
 ```
 
+### Performance
+
+```sh
+pnpm perf:analyze            # first-load JS (gzip) of Overview, a dashboard, Traces and Agent health
+pnpm perf:analyze --reuse    # the same from the last analysis, without compiling again
+```
+
+`perf:analyze` runs Turbopack's bundle analyzer (`next analyze --output`), which compiles its own
+production bundle under `.next/diagnostics/analyze` and leaves `next build` and `next.config.ts`
+as they are. For each baseline page it counts the client chunks of the route's non-async chunk
+groups (what the browser loads before the page is interactive), prints a table and the modules that
+weigh most, and writes `.next/perf/analyze.json` with the commit it measured. `next analyze` without
+`--output` opens the analyzer's own view. The scripts are in `scripts/perf/`. The server marks each
+step of these pages with a timing span (`src/lib/platform/perf`), and `next dev` prints one
+`[perf]` line per span.
+
 Local development uses Postgres from the root `docker-compose.yml`. From the repository root, with Node 24+, pnpm 10.28+ and Docker:
 
 ```sh

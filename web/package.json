@@ -31,7 +31,8 @@
     "backfill:entity-dimensions": "tsx scripts/backfill-entity-dimensions.ts",
     "backfill:session-user-ids": "tsx scripts/backfill-session-user-ids.ts",
     "backfill:trace-properties": "tsx scripts/backfill-trace-properties.ts",
-    "traces:backfill-filters": "tsx scripts/backfill-trace-summary-filters.ts"
+    "traces:backfill-filters": "tsx scripts/backfill-trace-summary-filters.ts",
+    "perf:analyze": "node scripts/perf/analyze.mjs"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.151",
