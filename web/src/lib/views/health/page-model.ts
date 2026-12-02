@@ -11,6 +11,7 @@ import {
   isDismissable,
 } from "@/lib/readings/trace-signals/dismiss";
 import { SCORE_TREND_READINGS } from "@/lib/readings/trace-signals/health-score";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import {
   loadCatalogNames,
   loadSucceededTools,
@@ -217,7 +218,14 @@ export async function loadHealthPageModel(
     projectId,
     windowDays,
     lowConfidenceFloor,
-  }: { projectId: string; windowDays: WindowDays; lowConfidenceFloor?: number },
+    profile = null,
+  }: {
+    projectId: string;
+    windowDays: WindowDays;
+    lowConfidenceFloor?: number;
+    /** What the project is (RTL-410, `projectProfileFor`); null when unreadable. */
+    profile?: ResolvedProfile | null;
+  },
   nodeEnv: string | undefined = process.env.NODE_ENV,
   overrides: Partial<PageModelDeps> = {},
 ): Promise<HealthPageModel> {
@@ -313,6 +321,7 @@ export async function loadHealthPageModel(
       insights,
       scoreHistory,
       ...(lowConfidenceFloor !== undefined ? { lowConfidenceFloor } : {}),
+      ...(profile ? { profile } : {}),
     },
     now,
   );

@@ -1,5 +1,6 @@
 import { type TaskColorSlot, taskColors } from "@ratel/design-system/task-colors";
 import { formatCount, formatSharePercent } from "@/lib/readings/trace-signals/claims";
+import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
 import type {
   SelfCorrectionKind,
   SelfCorrectionTrust,
@@ -22,6 +23,11 @@ import {
   taskHref,
   topicHref,
 } from "@/lib/views/health/self-corrections/paths";
+import {
+  NOT_MEASURED_WORDS,
+  notMeasuredReason,
+  wordsNotMeasured,
+} from "@/lib/views/project-profile/copy";
 
 /**
  * The Self-corrections page, display-ready: the header numbers against the
@@ -262,7 +268,8 @@ export interface SelfCorrectionsPageModel {
   unplaced: { events: number; turns: number };
   /** By intent; null when no turn has an intent yet. */
   byTopic: readonly TopicRow[] | null;
-  phrases: { captured: boolean; top: readonly PhraseRow[] };
+  /** `notMeasured`: the project sends no words by what it is (RTL-410), so phrases are never read. */
+  phrases: { captured: boolean; top: readonly PhraseRow[]; notMeasured?: string };
   examples: readonly ExampleView[];
   fixes: readonly FixView[];
 }
@@ -369,6 +376,7 @@ function stats(
   reads: CorrectionReads,
   kinds: ReadonlyMap<SelfCorrectionKind | "phrase", number>,
   events: number,
+  profile: BuildInput["profile"] = null,
 ): StatView[] {
   const { failedCalls, recoveredCalls, turns } = reads.current;
   const asked = kinds.get("asked_again") ?? 0;
@@ -384,17 +392,20 @@ function stats(
           ? `${formatCount(recoveredCalls)} of ${plural(failedCalls, "failed call", "failed calls")}`
           : "No tool call failed",
     },
-    sessions
-      ? {
-          label: "Asked again next turn",
-          value: turns > 0 ? formatSharePercent(asked / turns) : "0%",
-          hint: `${formatCount(asked)} of ${plural(turns, "turn", "turns")}`,
-        }
-      : {
-          label: "Asked again next turn",
-          value: "Not measured",
-          hint: "Runs from different people are mixed in one session",
-        },
+    // Asking again is read from the words of the next ask: a project without words cannot show it (RTL-410).
+    wordsNotMeasured(profile ?? null)
+      ? { label: "Asked again next turn", value: "Not measured", hint: NOT_MEASURED_WORDS }
+      : sessions
+        ? {
+            label: "Asked again next turn",
+            value: turns > 0 ? formatSharePercent(asked / turns) : "0%",
+            hint: `${formatCount(asked)} of ${plural(turns, "turn", "turns")}`,
+          }
+        : {
+            label: "Asked again next turn",
+            value: "Not measured",
+            hint: "Runs from different people are mixed in one session",
+          },
     {
       label: "Gave up",
       value: formatCount(gaveUp),
@@ -762,6 +773,8 @@ export interface BuildInput {
   filters: SelfCorrectionFilters;
   reads: CorrectionReads;
   names: CorrectionNames;
+  /** What the project is (RTL-410); null or absent when unreadable. */
+  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
 }
 
 function stateOf(reads: CorrectionReads): PageState {
@@ -792,7 +805,7 @@ export function buildSelfCorrectionsPage(input: BuildInput): SelfCorrectionsPage
     filters: filterViews(input),
     turns: reads.current.turns,
     events,
-    stats: stats(input.windowDays, reads, kinds, events),
+    stats: stats(input.windowDays, reads, kinds, events, input.profile),
     trend: trendOf(input.windowDays, reads.buckets),
     byKind: kindRows(groups, events, (reads.run?.turnsWithReplies ?? 0) > 0),
     byTool: toolRows(input, groups, events),
@@ -800,7 +813,10 @@ export function buildSelfCorrectionsPage(input: BuildInput): SelfCorrectionsPage
     byTask: taskRows(input, groups, events, reads.taskTurns),
     unplaced: { events: unplacedEvents, turns: Math.max(0, reads.current.turns - taskTotals) },
     byTopic: topicRows(input, groups, events, reads.topicTurns),
-    phrases: { captured: (reads.run?.turnsWithReplies ?? 0) > 0, top: phraseRows(groups) },
+    phrases:
+      input.profile && wordsNotMeasured(input.profile)
+        ? { captured: false, top: [], notMeasured: notMeasuredReason(input.profile) }
+        : { captured: (reads.run?.turnsWithReplies ?? 0) > 0, top: phraseRows(groups) },
     examples: exampleViews(input),
     fixes: fixViews(input, colorsOf(input.names)),
   };

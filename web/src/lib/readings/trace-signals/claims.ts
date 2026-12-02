@@ -1,3 +1,10 @@
+import {
+  HOST_CLAIM_TEMPLATES,
+  HOST_FIGURE_CAPTIONS,
+  HOST_KIND_LABELS,
+  HOST_KIND_TITLES,
+  type HostClaimFacts,
+} from "@/lib/readings/trace-signals/claim-templates-host";
 import type { SelfCorrectionClaimFacts } from "@/lib/readings/trace-signals/claim-templates-self-corrections";
 import {
   SELF_CORRECTION_CLAIM_TEMPLATES,
@@ -144,7 +151,10 @@ export function claimFromParts(parts: readonly ClaimPart[]): ClaimSentence {
  * What each kind's templates need. Shares are fractions in [0, 1], durations in
  * milliseconds; subjects are the chips the claim names, in claim order.
  */
-export interface ClaimFactsByKind extends WorkflowClaimFacts, SelfCorrectionClaimFacts {
+export interface ClaimFactsByKind
+  extends WorkflowClaimFacts,
+    SelfCorrectionClaimFacts,
+    HostClaimFacts {
   first_try_miss: { tool: SubjectChip };
   buried_tool: { tool: SubjectChip; rank: number };
   magnet: { tool: SubjectChip; listedShare: number; pickedShare: number };
@@ -423,6 +433,7 @@ export const CLAIM_TEMPLATES: { readonly [K in SignalKind]: ClaimTemplate<K> } =
   },
   ...WORKFLOW_CLAIM_TEMPLATES,
   ...SELF_CORRECTION_CLAIM_TEMPLATES,
+  ...HOST_CLAIM_TEMPLATES,
 };
 
 /** The claim sentence for a kind, filled with its facts. */
@@ -467,6 +478,7 @@ export const SIGNAL_KIND_LABELS: { readonly [K in SignalKind]: string } = {
   agent_failing: "One agent fails more",
   ...WORKFLOW_KIND_LABELS,
   ...SELF_CORRECTION_KIND_LABELS,
+  ...HOST_KIND_LABELS,
 };
 
 /**
@@ -502,6 +514,7 @@ export const SIGNAL_KIND_TITLES: { readonly [K in SignalKind]: string } = {
   agent_failing: "One subagent fails more often",
   ...WORKFLOW_KIND_TITLES,
   ...SELF_CORRECTION_KIND_TITLES,
+  ...HOST_KIND_TITLES,
 };
 
 /**
@@ -538,6 +551,7 @@ export const SIGNAL_FIGURE_CAPTIONS: { readonly [K in SignalKind]: string } = {
   agent_failing: "failed",
   ...WORKFLOW_FIGURE_CAPTIONS,
   ...SELF_CORRECTION_FIGURE_CAPTIONS,
+  ...HOST_FIGURE_CAPTIONS,
 };
 
 /** A problem row's headline, from its kind. */

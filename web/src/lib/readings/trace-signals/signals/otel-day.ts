@@ -62,6 +62,8 @@ export interface OtelTurnExtras {
   reportedOutcome?: ReportedOutcome | null;
   /** The turn's last model call was cut off; false when its model calls were not sent. */
   aborted: boolean;
+  /** The run's root span errored, or its `ratel.run.outcome` says it failed. Optional: absent reads as false. */
+  runFailed?: boolean;
 }
 
 export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
@@ -83,10 +85,16 @@ export function completedOf(
   turn: Pick<SignalTurn, "steps">,
   reported: ReportedOutcome | null | undefined,
   aborted = false,
+  /**
+   * The trace's root span errored or its `ratel.run.outcome` said it failed, read from
+   * `otel_spans` (RTL-410): every project has it, while the agent step needs `toolRunInsights`.
+   */
+  rootFailed = false,
 ): "completed" | "failed" | "stopped" | "aborted" {
   if (reported) return reported;
   if (aborted) return "aborted";
-  const runFailed = turn.steps.some((step) => step.kind === "agent" && step.outcome === "error");
+  const runFailed =
+    rootFailed || turn.steps.some((step) => step.kind === "agent" && step.outcome === "error");
   const lastFailed = turn.steps.filter(isInvoke).at(-1)?.outcome === "error";
   return runFailed || lastFailed ? "failed" : "completed";
 }
@@ -131,6 +139,7 @@ export function otelTurnExtras(
   const resultsCaptured = turn.steps
     .filter(isInvoke)
     .some((step) => (facts.stepFacts.get(step.traceEventId)?.resultEmpty ?? null) !== null);
+  const runFailed = traceId ? (facts.roots?.get(traceId)?.failed ?? false) : false;
   return {
     roundTrips: trace && trace.modelCalls > 0 ? trace.modelCalls : null,
     resultsCaptured,
@@ -138,6 +147,7 @@ export function otelTurnExtras(
     hasSession,
     ...(trace?.reportedOutcome ? { reportedOutcome: trace.reportedOutcome } : {}),
     aborted: trace?.aborted ?? false,
+    ...(runFailed ? { runFailed } : {}),
   };
 }
 
@@ -150,7 +160,7 @@ export function otelDayOf(
   const shape = classifyOtelTurnShape(turn, extras.aborted);
   const waste = turnWaste(turn, 0);
   const failed = calls.filter((call) => call.outcome === "error").length;
-  const ended = completedOf(turn, extras.reportedOutcome, extras.aborted);
+  const ended = completedOf(turn, extras.reportedOutcome, extras.aborted, extras.runFailed);
   return {
     turns: 1,
     completed: ended === "completed" ? 1 : 0,
