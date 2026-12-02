@@ -32,6 +32,7 @@ import {
 } from "react";
 import { exportDashboardAction } from "@/app/(console)/project/[projectId]/dashboards/actions";
 import { addDashboardWidgetToOverview } from "@/app/(console)/project/[projectId]/overview-actions";
+import { useAgentPageView } from "@/components/console/agent/PageContext";
 import { type CardEdit, CardFrame, focusToolbar } from "@/components/console/grid/CardFrame";
 import { CardGrid } from "@/components/console/grid/CardGrid";
 import { EditModeBar, focusSoon, InertHeader } from "@/components/console/grid/EditBar";
@@ -40,6 +41,7 @@ import { useScorers } from "@/components/console/scorers/ScorerPickerProvider";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
+import { dashboardPageView } from "@/lib/agents/page/context";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { type GridItem, type GridStep, stepped } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
@@ -201,6 +203,21 @@ export function DashboardView({
 
   // The numbers the page came with, for the open widget: one Map while they stay the same, so its
   // preview does not start again at each render.
+  // What the agent reads of this page: the dashboard, its widgets, the filters, the time range and
+  // the expanded widget.
+  useAgentPageView(
+    dashboardPageView({
+      dashboard: { id: dashboardId, name: dashboard.name },
+      range: timeWindow,
+      filters,
+      widgets: placed.map((widget) =>
+        isBroken(widget)
+          ? { id: widget.id, title: widget.title, query: { kind: "broken" } }
+          : widget,
+      ),
+      selectedWidgetId: expanded?.id ?? null,
+    }),
+  );
   const servedKey =
     expandedStored && expanded ? previewKey(expanded.widget, timeWindow, filters) : null;
   const servedResult = expandedStored ? (resultOf.get(expandedStored.id) ?? null) : null;

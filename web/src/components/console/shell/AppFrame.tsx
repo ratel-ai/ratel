@@ -11,6 +11,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentAsksProvider } from "@/components/console/agent/AgentAsks";
 import { FloatingAgent } from "@/components/console/agent/FloatingAgent";
+import { AgentPageProvider } from "@/components/console/agent/PageContext";
 import { consoleCommandActions } from "@/lib/console/command-actions";
 import {
   activeNavItemId,
@@ -289,9 +290,12 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
       <Toaster />
     </TooltipProvider>
   );
-  // The project agent's state, shared by the floating pill and the Overview's panel.
+  // The project agent's state, shared by the floating pill and the Overview's panel, and the page
+  // in view that an interactive message carries.
   return project && agentPage ? (
-    <AgentAsksProvider projectId={project.id}>{frame}</AgentAsksProvider>
+    <AgentPageProvider projectId={project.id}>
+      <AgentAsksProvider projectId={project.id}>{frame}</AgentAsksProvider>
+    </AgentPageProvider>
   ) : (
     frame
   );

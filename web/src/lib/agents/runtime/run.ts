@@ -2,11 +2,13 @@ import { INVOKE_TOOL_ID, SEARCH_CAPABILITIES_ID } from "@ratel-ai/sdk";
 import type { ModelMessage, ToolSet } from "ai";
 import { memoryPromptBlock } from "@/lib/agents/memory/domain";
 import type { MemoryItem } from "@/lib/agents/memory/types";
+import { pageContextText } from "@/lib/agents/page/context";
 import type { AgentRunPayload, ThreadStore } from "@/lib/agents/threads/store";
 import {
   type AgentMessage,
   type AgentThread,
   type MessagePart,
+  messagePage,
   messageText,
   type ToolCallPart,
 } from "@/lib/agents/threads/types";
@@ -513,11 +515,16 @@ function userMessage(message: AgentMessage): ModelMessage {
   return { role: "user", content: framed(message, messageText(message)) };
 }
 
-/** Another agent's message names its sender: it is a request or an answer, not a member's words. */
+/**
+ * Another agent's message names its sender: it is a request or an answer, not a member's words.
+ * A member's interactive message brings the page they looked at when they sent it.
+ */
 function framed(message: AgentMessage, text: string): string {
-  return message.author === "request"
-    ? `(From ${message.authorName ?? "another agent"}, an agent:) ${text}`
-    : text;
+  if (message.author === "request") {
+    return `(From ${message.authorName ?? "another agent"}, an agent:) ${text}`;
+  }
+  const page = messagePage(message);
+  return page ? `${text}\n\n(The page in view as I sent this:\n${pageContextText(page)})` : text;
 }
 
 /** A high estimate of the tokens a model reads in these parts (text, or values as JSON). */

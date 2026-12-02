@@ -1,3 +1,5 @@
+import type { PageContext } from "@/lib/agents/page/context";
+
 /**
  * Threads and messages as the agents' code sees them (ADR-0016), independent of the tables.
  */
@@ -35,7 +37,9 @@ export type MessagePart =
   /** The agent saw a message that arrived while it worked, and what it does with it. */
   | { type: "ack"; messageId: string; decision: "steer" | "queue" }
   | RequestPart
-  | ApprovalPart;
+  | ApprovalPart
+  /** The page the member looked at when they sent an interactive message (`page/context.ts`). */
+  | { type: "page"; context: PageContext };
 
 /**
  * An `act` call of an interactive run that waits for the member's approval (`approvals.ts`). Its
@@ -146,4 +150,10 @@ export function threadSummary(thread: AgentThread): ThreadSummary {
     lastMessageAt: thread.lastMessageAt,
     open: thread.status === "running",
   };
+}
+
+/** The page context a message carries, if any. */
+export function messagePage(message: Pick<AgentMessage, "parts">): PageContext | null {
+  for (const part of message.parts) if (part.type === "page") return part.context;
+  return null;
 }

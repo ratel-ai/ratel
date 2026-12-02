@@ -1,3 +1,4 @@
+import { parsePageContext } from "@/lib/agents/page/context";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import type { AgentApproval, ApprovalStore } from "./approvals";
 import type { ThreadStore } from "./store";
@@ -139,7 +140,9 @@ export async function askAgentInBackground(
 /**
  * Work with the project's agent on a page (plan decision floating-agent-interactive): a message in
  * an interactive thread that only the member sees, a new one without `threadId`. The run answers
- * in the thread and makes no card; a change it wants waits for the member's approval there.
+ * in the thread and makes no card; a change it wants waits for the member's approval there. The
+ * message carries the page in view (`page`, `page/context.ts`), kept with it for the run and the
+ * thread's readers.
  */
 export async function askAgentInteractively(
   raw: unknown,
@@ -163,12 +166,15 @@ export async function askAgentInteractively(
       return { ok: false, error: "This thread is not an interactive one." };
     }
   }
+  // The page in view as the member sent it; a context that is not of this project is dropped.
+  const page = input.page === undefined ? null : parsePageContext(input.page, subject.projectId);
   const posted = await deps.store.postMessage({
     projectId: subject.projectId,
     organizationId: subject.organizationId,
     authorId: subject.actor,
     authorName: subject.name,
     text,
+    ...(page ? { parts: [{ type: "page" as const, context: page }] } : {}),
     ...(threadId ? { threadId } : { privateTo: subject.actor, mode: "interactive" as const }),
   });
   if (posted.runJobId) deps.scheduleRun(subject.projectId);

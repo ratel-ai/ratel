@@ -13,7 +13,12 @@ import {
 import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
 import { approvalDto } from "@/lib/agents/threads/dto";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
-import { type AgentMessage, messageText, type ThreadSummary } from "@/lib/agents/threads/types";
+import {
+  type AgentMessage,
+  messagePage,
+  messageText,
+  type ThreadSummary,
+} from "@/lib/agents/threads/types";
 import { readAgentUsage } from "@/lib/agents/usage/actions";
 import { type AgentUsageRow, agentUsageByAgent } from "@/lib/agents/usage/store";
 import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/entitlements";
@@ -359,6 +364,7 @@ function threadView(
       ...(message.authorName ? { authorName: message.authorName } : {}),
       createdAt: message.createdAt.toISOString(),
       text: messageText(message),
+      ...(messagePage(message) ? { page: messagePage(message) } : {}),
       tools: message.parts.flatMap((part) =>
         part.type === "tool"
           ? [

@@ -9,10 +9,12 @@ import { EmptyState, Skeleton } from "@ratel/design-system/states";
 import { ChevronDown, Compass, Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useAgentPageView } from "@/components/console/agent/PageContext";
 import { previewKey } from "@/components/console/dashboards/use-widget-preview";
 import { PropertyFilterFields } from "@/components/console/properties/PropertyFilterFields";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
+import { explorePageView } from "@/lib/agents/page/context";
 import { type TraceFilterBarFacets, withRangePreset } from "@/lib/synthesis/traces/v2/filters";
 import { withSelectedDays } from "@/lib/synthesis/traces/v2/volume";
 import {
@@ -64,6 +66,8 @@ export function ExploreView({
   const [saving, setSaving] = useState(false);
   const [filtersRefused, setFiltersRefused] = useState<string | null>(null);
   const { preset, from, to } = range;
+  // What the agent reads of this page: the panels over the filters and the time range.
+  useAgentPageView(explorePageView({ range, filters, panels: panels.map(({ widget }) => widget) }));
 
   /** A change of the page filter: in the address, unless a panel cannot take it. */
   function changeBar(next: string | ((bar: string) => string)) {

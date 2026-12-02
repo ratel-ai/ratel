@@ -99,6 +99,8 @@ export async function askAgentInteractivelyAction(input: {
   projectId: string;
   threadId?: string;
   text: string;
+  /** The page in view (`PageContext`); the server keeps it only when it is of this project. */
+  page?: unknown;
 }): Promise<SendActionResult> {
   try {
     const asked = await askAgentInteractively(input, deps());

@@ -439,3 +439,33 @@ test("the run asks the gate before each model call, with the organization and th
   // The call's worst case goes with the question, so a cap refuses a call that would pass it.
   assert.deepEqual(asked[0], { organizationId: ORG, userId: "user_1", reserveUsd: 0.01 });
 });
+
+test("an interactive message brings the page in view to the model", async () => {
+  const { model, seen } = scriptedModel([answer("You look at Explore over the last 7 days.")]);
+  const { store, deps } = setup(model);
+  const posted = await store.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    authorId: "user_1",
+    text: "What am I looking at?",
+    privateTo: "user_1",
+    mode: "interactive",
+    parts: [
+      {
+        type: "page",
+        context: {
+          projectId: PROJECT,
+          page: { id: "explore", title: "Explore", path: `/project/${PROJECT}/explore` },
+          timeRange: { preset: "7d" },
+          filters: [{ field: "environment", values: ["production"] }],
+        },
+      },
+    ],
+  });
+  await runAgentTurn(runJob(posted.threadId, posted.runJobId ?? ""), deps);
+  const asked = JSON.stringify(seen[0]);
+  assert.match(asked, /What am I looking at\?/);
+  assert.match(asked, /Page: Explore \(explore/);
+  assert.match(asked, /Time range: 7d/);
+  assert.match(asked, /Filters: environment = production/);
+});
