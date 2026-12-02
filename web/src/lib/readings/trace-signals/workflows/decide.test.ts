@@ -69,11 +69,20 @@ test("options name each workflow, describe its steps, and end with none", () => 
     ["wf-release", "wf-sprint", NONE_OPTION_ID],
   );
   assert.equal(options[0].name, "Close out a release");
-  assert.match(
-    options[0].description ?? "",
-    /Links the PR.*Runs find_pr, then link_pr_to_task, then update_status/,
+  // The decision model reads the option's text, not its name field: the name leads it, so an ask
+  // in the user's words ("close out release 4.2") meets the workflow's own words.
+  assert.equal(
+    options[0].description,
+    "Close out a release: Links the PR and closes the task. Runs find_pr, then link_pr_to_task, then update_status.",
   );
+  assert.equal(
+    options[0].searchable,
+    "Close out a release. Runs find_pr, then link_pr_to_task, then update_status.",
+  );
+  // A workflow with no name yet has only its tool order, which the steps already say.
   assert.equal(options[1].name, "list_projects > get_backlog");
+  assert.equal(options[1].description, "Runs list_projects, then get_backlog.");
+  assert.equal(options[1].searchable, "Runs list_projects, then get_backlog.");
   assert.notEqual(optionsHash(options), optionsHash(decisionOptions(WORKFLOWS)));
 });
 
