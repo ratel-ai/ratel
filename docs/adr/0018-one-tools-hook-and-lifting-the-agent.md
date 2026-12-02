@@ -1,4 +1,4 @@
-# 17. One tools hook per framework, and how to lift the agent out of its app
+# 18. One tools hook in the core, and how to lift the agent out of its app
 
 ## Status
 
@@ -52,24 +52,36 @@ the setup guide, the MCP operations) and the adapters; the code it decides lands
 
 ## Decision
 
-### One hook, one name
+### One hook, in the core
 
-Each framework gets one hook for its tools: **`ratelTools()`** in TypeScript and
-**`ratel_tools()`** in Python. It is the only call a customer adds to their tools, in the
-sandbox and in production.
+There is one hook for a set of tools, and it lives only in the core: **`ratelTools(tools,
+adapter, options)`** from `@ratel-ai/sdk/tools` in TypeScript, and **`ratel_tools(tools, adapter,
+options)`** from `ratel_ai.tools` in Python. It is the only call a customer adds to their tools, in
+the sandbox and in production.
 
-- TypeScript: a root export of each adapter package,
-  `import { ratelTools } from "@ratel-ai/vercel-ai-sdk"`. It takes the tools in the framework's
-  own shape and returns them in the same shape (a record stays a record, a list stays a list,
-  each tool keeps its class).
-- Python: `from ratel_ai.tools import ratel_tools`. It takes a list or a mapping of functions, or
-  of framework tool objects with a small mapping, and returns the same.
-- The shared core is framework-agnostic: `@ratel-ai/sdk/tools` (TS) and `ratel_ai.tools`
-  (Python). An adapter is a mapping onto it: how to read a tool's name, description and input
-  schema, how to wrap the function that runs it, and how to set its description. The core and
-  the adapters' root entries load Node built-ins (the Python standard library) and the core only:
-  importing them never loads the native engine, so a slim image and a platform with no prebuilt
-  binary can use them.
+```ts
+import { ratelTools } from "@ratel-ai/sdk/tools";
+import { aiSdkTools } from "@ratel-ai/vercel-ai-sdk/tools";
+
+const tools = ratelTools({ lookupOrder, refundOrder }, aiSdkTools, { fakes });
+```
+
+- **The adapter is an argument.** An adapter package exports a mapping, not a hook: how to read a
+  tool's name, description and input schema, how to wrap the function that runs it, and how to
+  set its description. In TypeScript the mapping is a value of type `ToolsAdapter<T>` at the
+  `/tools` subpath of each adapter package (`aiSdkTools`, `mastraTools`, `openAiAgentsTools`,
+  `langGraphTools`). In Python it is a `ToolsAdapter` object; plain functions need none, and
+  `ratel_tools(tools)` uses the function mapping by default.
+- **The hook returns the tools in the framework's own shape**: a record stays a record, a list
+  stays a list, and each tool keeps its class.
+- **The core and the mappings load no native code.** `@ratel-ai/sdk/tools` and the adapters'
+  `/tools` subpaths load Node built-ins (the Python standard library) and the core only, so a
+  slim image and a platform with no prebuilt binary can use them.
+- **Discovery is opt-in.** `options.discovery` takes a `ratel(config)` instance. With it, the
+  hook also registers the hooked tools in that instance's catalog through its existing
+  `tools.register(...)`, so search and invoke go through the same modes. Without it, nothing
+  loads the engine. The catalog API (`ratel(config)`, `adaptTo(adapter)`, `ToolCatalog`) does not
+  change.
 - `sandboxTools()` and the `/serve` subpath of the adapters go away before publish.
   `serve()`, `tool()`, `withToolModes()` and `simulate()` stay as they are.
 
@@ -81,7 +93,8 @@ rename a tool.
 
 ### What it does
 
-`ratelTools(tools, options)` does three things for each tool, and a fourth only on request.
+`ratelTools(tools, adapter, options)` does three things for each tool, and a fourth only on
+request.
 
 1. **Declares.** It reads the full definition (name, description, input JSON schema) and declares
    it to Ratel once per process and content hash, as the `ratel.catalog.definition` log events
@@ -104,10 +117,10 @@ rename a tool.
    overrides that Ratel serves only with `overrides: "pull"`: it reads
    `GET /v1/runtime-catalog/overrides` once at start and then follows its ETag. The default
    outside a run is no override: a Fix reaches production through its pull request.
-4. **Discovery stays optional.** The hook never builds a `ToolCatalog`, never loads the engine
-   and never adds the search tools. An agent that wants discovery keeps
-   `ratel(config).adaptTo(adapter)` and gives it the hooked tools; the catalog declares the same
-   definitions, and the content hash keeps them from counting twice.
+4. **Discovery is opt-in.** Without `options.discovery`, the hook never builds a catalog, never
+   loads the engine and never adds the search tools. With a `ratel(config)` instance, it registers
+   the hooked tools in that instance's catalog; the catalog declares the same definitions, and the
+   content hash keeps them from counting twice.
 
 ### Context functions that are not tools
 
@@ -130,8 +143,8 @@ what its runtime offers:
 - eve maps the modes to eve tool stubs (as today), declares the tools that eve reports, and does
   not support a description override until eve lets a session change one: the eval runner
   refuses a Fix arm for such a sandbox with a clear error instead of running it unchanged.
-- The Claude Agent SDK applies `ratelTools()` in-process to the tools of an in-process MCP server
-  (`createSdkMcpServer`), and answers the modes of built-in and external tools from a
+- The Claude Agent SDK applies `ratelTools()`, with its mapping, to the tools of an in-process
+  MCP server (`createSdkMcpServer`), and answers the modes of built-in and external tools from a
   `PreToolUse` hook.
 
 Ratel's side does not know which runtime it runs: it sends the run request and reads the run
@@ -142,18 +155,28 @@ response.
 The setup guide (`evals_setup_guide`, its HTTP route and `ratel guide`) carries one recipe that a
 coding agent follows to make an agent runnable on its own:
 
-1. **Ask first.** Show the person the files the lift touches and get their consent before
-   refactoring.
-2. **A factory with injected dependencies.** `createAgent(deps)` builds the agent from the
-   model, the clients and the settings it is given, and calls `ratelTools()` on its tools. The
-   app and the sandbox entry both call it; the sandbox entry builds the agent inside each run.
+1. **Ask first.** List the files the lift changes and what changes in each, and get the
+   person's consent before refactoring.
+2. **A factory with injected dependencies.** `createAgent(deps)` (Python: `create_agent(deps)`)
+   builds the agent from the model, the clients and the settings it is given, and reads no
+   environment variable and opens no connection itself. The app and the sandbox entry both call
+   it.
 3. **No side effects at import.** Importing the agent's modules reads no secret, opens no
-   connection and starts no server; that moves into the app's start-up or into `deps`.
-4. **Context functions with the modes.** Each function the code calls on its own that reaches
-   the outside is wrapped with `tool()`, and has a fake.
-5. **A sandbox entry.** `serve(async ({ input, params }) => (await createAgent(deps(params)).reply(input)))`
-   in its own file, which `ratel.yaml` names.
-6. **Prove it.** `ratel doctor` passes in `simulated` mode without the app's secrets.
+   connection, starts no server and calls no network; that moves into the app's start-up or into
+   `deps`.
+4. **The tools hook on the tools.** Inside the factory, the agent's tools go through
+   `ratelTools(tools, adapter, { fakes })` (Python: `ratel_tools(tools, adapter, fakes=...)`),
+   and every tool has a fake.
+5. **Context functions with the modes.** Each function the code calls on its own that reaches
+   the outside is wrapped with `tool()`, has a fake, and is listed under `tools` in `ratel.yaml`.
+6. **A sandbox entry.** In its own file, the entry builds the agent inside each run:
+   `serve(async ({ input, params }) => (await createAgent(depsFor(params))).reply(input))`.
+   `ratel.yaml` names it, and `ratel init` writes both.
+7. **Prove it.** `ratel doctor` passes in `simulated` mode without the app's secrets.
+
+The agent following the recipe never asks for the value of a secret: it names the environment
+variables, and the person sets them in the console. The text of the recipe lives in one file of
+this repository (`web/src/lib/views/evals/lift-recipe.ts`).
 
 The recipe ships also as a skill file that `ratel init` writes into the customer's repository, at
 `.claude/skills/ratel-lift/SKILL.md`, generated from the same source as the guide.
@@ -168,28 +191,28 @@ called. The existing static checks (port, context, secrets, fakes, traces) stay.
 
 | Adapter | Changes |
 |---|---|
-| `@ratel-ai/vercel-ai-sdk` | `ratelTools()` at the root replaces `sandboxTools()` at `/serve`, which goes away. The mapping reads a record of AI SDK `Tool`s: the key is the name, `description`, the JSON schema of `inputSchema`; an override sets `description`; a tool with no `execute` passes through undeclared. The root entry stops loading the native engine at import: `aiSdk()` takes its constants and `isInvokeToolError` from a native-free module of `@ratel-ai/sdk`, and a package-layout test checks it. |
-| `@ratel-ai/mastra` | Same as the Vercel AI SDK, over a record of `createTool` tools: the key is the name, the JSON schema of `inputSchema`, an override sets `description`. Same native-free root and test. |
-| `@ratel-ai/openai-agents` | `ratelTools()` at the root replaces `sandboxTools()`. Its own wrapper goes; the mapping wraps `invoke`, reads `name`, `description` and `parameters`, and sets `description` for an override. A refused call (`no_fake`, `no_fixture`) still answers the model with the error. Hosted tools pass through, undeclared. |
-| `@ratel-ai/langgraph` | `ratelTools()` at the root replaces `sandboxTools()`. Its own wrapper goes; the mapping wraps `_call`, reads `name`, `description` and the JSON schema of `schema`, and sets `description` for an override. The schema still checks the input first. |
-| `@ratel-ai/eve` | No in-process hook: `serveEve()` keeps the stubs, and gains the declaration (the tools eve reports go in `declaredTools`) and the refusal of a description override. `ratelSandbox()` and `ratel-eve` stay. |
-| `ratel_ai` (Python) | `ratel_ai.tools.ratel_tools()` is new, on top of `ratel_ai.serve.tool()`, which stays. |
+| `@ratel-ai/vercel-ai-sdk` | `aiSdkTools`, a mapping at `/tools`, replaces `sandboxTools()` at `/serve`, which goes away. It reads a record of AI SDK `Tool`s: the key is the name, `description`, the JSON schema of `inputSchema`; it wraps `execute`; an override sets `description`; a tool with no `execute` passes through undeclared. `aiSdk()` and the root entry do not change. |
+| `@ratel-ai/mastra` | `mastraTools` at `/tools` replaces `sandboxTools()`, over a record of `createTool` tools: the key is the name, the JSON schema of `inputSchema`, it wraps `execute`, an override sets `description`. The root entry does not change. |
+| `@ratel-ai/openai-agents` | `openAiAgentsTools` at `/tools` replaces `sandboxTools()` and its own copy of the fake logic. It wraps `invoke`, reads `name`, `description` and `parameters`, and sets `description` for an override. A refused call (`no_fake`, `no_fixture`) still answers the model with the error. Hosted tools pass through, undeclared. |
+| `@ratel-ai/langgraph` | `langGraphTools` at `/tools` replaces `sandboxTools()` and its own copy of the fake logic. It wraps `_call`, reads `name`, `description` and the JSON schema of `schema`, and sets `description` for an override. The schema still checks the input first. |
+| `@ratel-ai/eve` | No in-process mapping: the tools run in eve's server. `serveEve()` keeps the stubs, and gains the declaration (the tools eve reports go in `declaredTools`) and the refusal of a description override. `ratelSandbox()` and `ratel-eve` stay. |
+| `ratel_ai` (Python) | `ratel_ai.tools.ratel_tools(tools, adapter, ...)` is new, with the function mapping as the default adapter, on top of `ratel_ai.serve.tool()`, which stays. Framework mappings (Pydantic AI first) follow as their own modules. |
 
 The protocol gains two optional fields, both additive (ADR 0007): `description` in a tool setting
 of the run request, and `declaredTools` in the run response. The CLI gains the `run` check of
-`ratel doctor`, and `ratel init` writes the skill file and wires `ratelTools()` in place of
-`sandboxTools()`.
+`ratel doctor`, and `ratel init` writes the skill file and wires `ratelTools(tools, adapter)` in
+place of `sandboxTools()`.
 
 ## Consequences
 
-- A customer adds one call to their tools, under one name in every framework, and Ratel gets
+- A customer adds one call to their tools, the same in every framework, and Ratel gets
   the full definitions without tool discovery. The eval loop, the simulator and the Fixes work for
   an agent that only sends traces and runs in a sandbox.
 - An eval run can try a Fix's description against the baseline in the same sandbox image, with
   no rebuild: the description travels in the run request.
-- Five adapters become thin mappings onto one core, so a new framework is a mapping and its
+- The adapters become mappings that one core applies, so a new framework is a mapping and its
   tests, and the modes behave the same everywhere. The shared core and its tests in both
-  languages come first (RTL-547).
+  languages come first (RTL-892).
 - The tool name the model sees is the only name. A customer who renamed tools between the model
   and their code loses that freedom; in return the name in the traces is the name in the eval.
 - A per-run override reaches the model only when the agent is built inside the run. An agent
@@ -197,7 +220,8 @@ of the run request, and `declaredTools` in the run response. The CLI gains the `
   recipe asks for the factory for that reason.
 - Process-based runtimes meet the contract their own way, and some may not support every duty
   (eve and overrides). The eval runner says so instead of running a Fix arm unchanged.
-- The adapters' root entries must stay free of the native engine, which constrains future root
-  exports; the package-layout tests hold the line.
+- The `/tools` subpaths of the adapters must stay free of the native engine; the package-layout
+  tests hold the line. Discovery stays a choice the agent makes by passing its own `ratel(config)`
+  instance, and the catalog API is untouched.
 - A coding agent can lift an agent with the person's consent by following one text, and prove it
   with `ratel doctor` without the app's secrets.
