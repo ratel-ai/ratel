@@ -23,7 +23,10 @@ describe("the lift recipe", () => {
     ];
     const at = steps.map((step) => LIFT_RECIPE_STEPS.indexOf(step));
     assert.ok(at.every((i) => i >= 0));
-    assert.deepEqual([...at].sort((a, b) => a - b), at);
+    assert.deepEqual(
+      [...at].sort((a, b) => a - b),
+      at,
+    );
     for (const name of ["ratelTools", "ratel_tools", "ratel doctor", "simulated"]) {
       assert.ok(LIFT_RECIPE_STEPS.includes(name), name);
     }
