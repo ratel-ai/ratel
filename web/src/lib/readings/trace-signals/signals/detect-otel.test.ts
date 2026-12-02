@@ -163,10 +163,10 @@ test("unknown_tool ignores a not-found error from a tool that otherwise works", 
   assert.equal(only(analyze(four).signals, "unknown_tool").length, 0, "4 calls is under 5");
 });
 
-test("unknown_tool fires on a called name missing from the captured menu", () => {
+test("unknown_tool fires on a called name missing from the captured menu whose calls fail", () => {
   const world = otelWorld(
     times(6, () =>
-      trace([call("create_tiket"), call("create_ticket")], {
+      trace([call("create_tiket", { error: "invalid_request" }), call("create_ticket")], {
         modelCalls: 2,
         menu: ["create_ticket"],
       }),
@@ -178,38 +178,102 @@ test("unknown_tool fires on a called name missing from the captured menu", () =>
   assert.equal(signal?.metrics.byError, 0);
 });
 
-test("unknown_tool still fires on menu misses of a tool that also succeeds on turns whose menu has it", () => {
+test("unknown_tool opens no card on a tool missing from the menu whose calls all succeed", () => {
+  // Sub-agents carry their own menus and tools load mid-run: a call that ran and returned is not missing.
+  const world = otelWorld(
+    times(20, () =>
+      trace([call("run_query"), call("search")], { modelCalls: 2, menu: ["search"] }),
+    ),
+  );
+  assert.equal(only(analyze(world).signals, "unknown_tool").length, 0);
+});
+
+test("unknown_tool still fires on a tool missing from the menu whose result says it does not exist", () => {
+  const world = otelWorld(
+    times(6, () =>
+      trace([call("ghost_tool", { noSuchTool: true })], { modelCalls: 1, menu: ["search"] }),
+    ),
+  );
+  const [signal] = only(analyze(world).signals, "unknown_tool");
+  assert.equal(signal?.subjectKey, "ghost_tool");
+  assert.equal(signal?.metrics.byMenu, 6);
+  assert.equal(signal?.metrics.okCalls, 0);
+});
+
+test("unknown_tool does not count a tool called after a loader call in the same turn", () => {
+  for (const loader of ["load_tools", "ToolSearch", "fw:load-skill"]) {
+    const world = otelWorld(
+      times(8, () =>
+        trace([call(loader), call("inbox_send", { error: "timeout" })], {
+          modelCalls: 2,
+          menu: [loader],
+        }),
+      ),
+    );
+    assert.equal(only(analyze(world).signals, "unknown_tool").length, 0, loader);
+  }
+  const before = otelWorld(
+    times(8, () =>
+      trace([call("inbox_send", { error: "timeout" }), call("load_tools")], {
+        modelCalls: 2,
+        menu: ["load_tools"],
+      }),
+    ),
+  );
+  assert.equal(
+    only(analyze(before).signals, "unknown_tool").length,
+    1,
+    "a call before the loader ran is still a miss",
+  );
+});
+
+test("unknown_tool takes a per-command name like Bash:grep as the menu's Bash", () => {
+  // Shell calls are counted per command (Bash:grep, Bash:gh); the model was handed Bash.
+  const world = otelWorld(
+    times(8, () =>
+      trace([call("Bash:grep", { error: "exit_1" }), call("Bash:gh")], {
+        modelCalls: 2,
+        menu: ["Bash", "Read"],
+      }),
+    ),
+  );
+  assert.equal(only(analyze(world).signals, "unknown_tool").length, 0);
+  const missing = otelWorld(
+    times(8, () =>
+      trace([call("Bash:grep", { error: "exit_1" })], { modelCalls: 1, menu: ["Read"] }),
+    ),
+  );
+  assert.equal(
+    only(analyze(missing).signals, "unknown_tool").length,
+    1,
+    "no Bash on the menu: still missing",
+  );
+});
+
+test("unknown_tool ignores the ok calls of a tool that misses the menu, and counts only the calls that vouch for nothing", () => {
   const world = otelWorld([
-    ...times(10, () => trace([call("lookup_order")], { modelCalls: 1, menu: ["lookup_order"] })),
-    ...times(6, () => trace([call("lookup_order")], { modelCalls: 1, menu: ["search"] })),
+    ...times(10, () => trace([call("lookup_order")], { modelCalls: 1, menu: ["search"] })),
+    ...times(6, () =>
+      trace([call("lookup_order", { error: "bad_gateway" })], { modelCalls: 1, menu: ["search"] }),
+    ),
   ]);
   const [signal] = only(analyze(world).signals, "unknown_tool");
   assert.equal(signal?.subjectKey, "lookup_order");
-  assert.ok(Number(signal?.metrics.byMenu) >= 5, "the menu path alone reaches the floor");
-  assert.equal(signal?.metrics.byError, 0);
-  assert.equal(signal?.metrics.calls, 16, "every call ran, including the ones on the menu");
-  assert.equal(signal?.metrics.okCalls, 16, "the row carries its ok calls");
-});
-
-test("unknown_tool carries okCalls when every call is a menu miss, where calls equals unknown", () => {
-  const world = otelWorld(
-    times(6, () => trace([call("lookup_order")], { modelCalls: 1, menu: ["search"] })),
-  );
-  const [signal] = only(analyze(world).signals, "unknown_tool");
-  assert.equal(signal?.metrics.calls, signal?.metrics.unknown);
-  assert.equal(signal?.metrics.okCalls, 6);
+  assert.equal(signal?.metrics.byMenu, 6);
+  assert.equal(signal?.metrics.calls, 16);
+  assert.equal(signal?.metrics.okCalls, 10, "the row carries its ok calls");
 });
 
 test("unknown_tool does not count an ok call whose result says the tool does not exist, and fires as before", () => {
   const world = otelWorld([
-    ...times(4, () =>
+    ...times(5, () =>
       trace([call("ghost_tool", { noSuchTool: true })], { modelCalls: 1, menu: ["search"] }),
     ),
     ...times(2, () => trace([call("ghost_tool")], { modelCalls: 1, menu: ["search"] })),
   ]);
   const [signal] = only(analyze(world).signals, "unknown_tool");
   assert.equal(signal?.metrics.okCalls, 2);
-  assert.equal(signal?.metrics.unknown, 6);
+  assert.equal(signal?.metrics.unknown, 5);
 });
 
 test("unknown_tool carries no ok calls for a tool that only fails", () => {

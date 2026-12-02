@@ -1,6 +1,7 @@
 import type { Logger } from "pino";
 import type { z } from "zod";
 import type { McpAuthContext } from "@/lib/mcp/auth";
+import type { ApiKeyScope } from "@/lib/platform/api-keys/scopes";
 
 /**
  * The internal operation registry behind the MCP tools.
@@ -24,7 +25,13 @@ export type OperationDomain =
   | "improvement"
   | "account"
   | "joins"
-  | "writes";
+  | "writes"
+  /** Ratel sandbox: versions and runs of a pushed agent (`sandbox_*`). */
+  | "sandboxes"
+  /** Eval cases, eval runs and comparisons on Ratel sandbox (`evals_*`). */
+  | "evals"
+  /** A project's linked GitHub repositories (`repository_*`), behind `githubRepositories`. */
+  | "repositories";
 
 export const OPERATION_DOMAINS: readonly OperationDomain[] = [
   "scope",
@@ -34,6 +41,9 @@ export const OPERATION_DOMAINS: readonly OperationDomain[] = [
   "account",
   "joins",
   "writes",
+  "sandboxes",
+  "evals",
+  "repositories",
 ];
 
 /** What the operation needs resolved and authorized before it runs. */
@@ -96,13 +106,28 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
    */
   mutates: boolean;
   /**
+   * The feature scope that an API key also needs, as the REST route of the same action asks
+   * (`sandboxes:run`, `evals:write`, ...). Dispatch checks it next to `mcp:read` or `mcp:write`, so a
+   * key reaches over MCP only what it reaches over REST. `contract.test.ts` pins each value.
+   */
+  apiKeyScope?: ApiKeyScope;
+  /**
    * Called by an MCP Apps view through tools/call, not offered to an agent
    * (such as the replay's step content). Registered only with
    * `mcpApps` on, and marked `_meta.ui.visibility: ["app"]`, so the
    * server without views lists exactly what it did.
    */
   appOnly?: boolean;
+  /** Params that hold a secret: never recorded with the call's telemetry. */
+  secretParams?: readonly string[];
   params: Schema;
+  /**
+   * The operation's own rule on who may call it with these params (an admin-only change, for
+   * example). Throws an `McpOperationError` to refuse. Dispatch runs it before `execute`, and a
+   * card's accept runs it for the approver before the card's call runs (`agents/cards/rights.ts`),
+   * so a card never does what its approver could not do directly.
+   */
+  authorize?(ctx: OperationContext, params: z.infer<Schema>): Promise<void>;
   execute(ctx: OperationContext, params: z.infer<Schema>): Promise<OperationResult>;
 }
 

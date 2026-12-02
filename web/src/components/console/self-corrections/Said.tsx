@@ -19,7 +19,11 @@ export function Said({ model, now }: { model: SelfCorrectionsPageModel; now: str
       <div className="grid grid-cols-1 gap-x-10 gap-y-6 xl:grid-cols-3" data-corrections-said="">
         <div className="flex min-w-0 flex-col gap-2">
           <h3 className="text-ui font-medium text-fg-muted">Top phrases</h3>
-          {!model.phrases.captured ? (
+          {model.phrases.notMeasured ? (
+            <p className="py-1 text-ui text-fg-subtle" data-corrections-phrases="not_measured">
+              Not measured for this kind of project. {model.phrases.notMeasured}
+            </p>
+          ) : !model.phrases.captured ? (
             <p className="py-1 text-ui text-fg-subtle">
               Turn on content capture to see what the agent said.
             </p>

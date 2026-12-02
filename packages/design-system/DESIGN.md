@@ -27,32 +27,42 @@ Every UI change in the platform, in both editions, follows this document and is 
 
 ## Information architecture
 
-At most 9 project items; nothing "Soon"; one home per concept and per editable field; items the
-edition lacks are not rendered; moved pages redirect.
-
-| Item | Answers | Contains |
-|---|---|---|
-| Overview | How is this project doing? | Numbers, "Needs attention", recent runs |
-| Agent health | What does my agent get wrong? | Summary, Tasks, Self-corrections |
-| Traces | What happened in a run? | Runs, Spans, Logs |
-| Catalog | What can my agent use? | Tools, Skills, Test |
-| Intents | What do people want, and what next? | All intents, Flows, Map |
-| Improvements | What should I change? | Fixes, Quality, Adaptive ranking |
-| Settings | Project configuration | General, API keys, Developer, Danger zone |
-
-With `focusedConsole` on, Overview is a recap of widgets that each person arranges, Agent health is
-one page (the Health score, then the issues under the four categories it counts by) and Self-corrections is an item of its own in Insights:
+At most 14 project items in the rail's list (the edition's own come
+on top), under stage headings; the list scrolls when they do not fit. With `evals` on, three more
+come before Catalog: Evals, Datasets and Sandboxes, so at most 17. MCP is not in the list: it sits in
+the rail's footer and does not count. Nothing "Soon"; one home per concept and per
+editable field; items the edition lacks are not rendered; moved pages redirect.
 
 | Item | Answers | Contains |
 |---|---|---|
 | Overview | How is this project doing? | Widgets: Metrics, Agents and MCP servers, Health score, Needs attention. View mode to read, Edit to arrange |
 | Agent health | What does my agent get wrong? | The Health score, Failing turns, Detours and corrections, Wasted calls and time, Tidying |
 | Self-corrections | Where does my agent go back on itself? | How often, where, what it said, what to change |
+| Traces | What happened in a run? | Runs, Spans, Logs |
+| Catalog | What can my agent use? | Tools, Skills, Test |
+| Intents | What do people want, and what next? | All intents, Flows, Map |
+| Improvements | What should I change? | Fixes, Quality, Adaptive ranking |
+| MCP (rail footer) | How do I connect an agent to Ratel? | The organization's MCP connection guide, the key choice on this project |
+| Evals (`evals`) | How are my evals doing? | A chart of the score of each eval over its runs, then the evals; one eval has its runs |
+| Datasets (`evals`) | What inputs do my evals run? | The datasets; one dataset has its rows, or its query |
+| Sandboxes (`evals`) | What agents can an eval run? | The pushed sandboxes; one sandbox has its Playground |
+| Settings | Project configuration | General, API keys, Notifications, Developer, Danger zone; with `githubRepositories`, a `SideNav` of the sections and one panel |
+
+Monitor has these items, in this order: Overview, Dashboards, Explore, Agent health, Traces,
+Alerts. `/dashboards` is its own item, not Overview's. Scorers has no item and no list
+page: a scorer is picked, created and edited in place, with the scorer picker and its Panel, where it is used.
+
+| Item | Answers | Contains |
+|---|---|---|
+| Dashboards | What do I check every day? | The project's dashboards |
+| Explore | What does this number say? | One query and its chart |
+| Alerts | Tell me when it is not | Rules, their state and history |
 
 ## Layout
 
 - **Inverted-L frame:** sidebar (240 px, 48 collapsed, a drawer on phones) and a 52 px page
-  header; no top bar.
+  header; no top bar. The sidebar is the switcher and search, the scrolling list, then a footer
+  pinned at the bottom: MCP, the analysis line and the account.
 - **Grid:** 4 px. Page padding 24 px (32 px from `lg`); 32 px between sections, 16 px inside, 8 px
   between related controls.
 - **Width:** reading and form pages cap at 1200 px; tables, traces and maps run full width.
@@ -133,7 +143,8 @@ Declared exception: screens in the Micro style (see Declared exceptions) are out
 
 Shadows only on floating surfaces, never colored.
 z-index scale: `z-sticky` 10, `z-rail` 20, `z-panel` 50, `z-dialog` 60, `z-popover` 65,
-`z-toast` 70, `z-tour` 80 (anchored overlays sit above the panels and dialogs they open from).
+`z-toast` 70, `z-tour` 80 (anchored overlays sit above the panels and dialogs they open from). A
+Panel that opens from inside a Dialog takes `layer="dialog"`, so it shows above the Dialog.
 
 ### Icons
 
@@ -176,6 +187,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 | `Button`, `IconButton` | Actions; one primary per view |
 | `Input`, `Textarea`, `Select`, `Autocomplete`, `Checkbox`, `Switch`, `Field` | Forms |
 | `Tabs`, `TabNav` | Sections of one page, each a URL |
+| `SideNav` | Many sections of one area as a vertical list, each a URL (Settings) |
 | `SegmentedControl` | Switching views of the same data |
 | `Badge`, `StatusDot` | Short metadata and status with a word |
 | `Kbd` | Shortcut hints |
@@ -217,7 +229,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 **Page anatomy.** PageHeader, at most one Callout, the answer (StatRow or the primary list),
 then drill-downs.
 
-**Arrangeable pages.** Only Overview with `focusedConsole`. A page that a person arranges has two modes, and a reload is
+**Arrangeable pages.** Only Overview. A page that a person arranges has two modes, and a reload is
 view mode. View mode is content only: a widget has no title bar, border or control, also on hover. A
 heading for screen readers names it, its content links to the page behind it, and the gap between
 widgets is clear. `Edit` in the header starts edit mode, which is state of the page and not in its
@@ -225,7 +237,8 @@ address. An edit bar over the header has `Undo` and `History` (icons), `Reset`, 
 shows its border, whose width is always reserved, and a toolbar that floats over its top edge: its
 name, the menu with the steps for the keyboard, and Remove. No content moves between the modes. A
 widget's body takes no press in edit mode: a mouse drags the whole widget, a finger its name, and the
-corner resizes. Remove is at once, with Undo in the toast. `Add widget` is a Dialog with every widget.
+corner resizes. The corner mark is always shown in edit mode, 44 px for a finger; it takes the focus, and an arrow key resizes one step and announces the new place. A held widget follows the pointer, lifted (`shadow-overlay`, 85% opacity), over a dashed
+placeholder at its landing place. Remove is at once, with Undo in the toast. `Add widget` is a Dialog with every widget.
 `Undo` takes back the latest change, and the toast's Undo is the same action. `History` is a Dialog with the
 last changes, what, who, where and when, and Restore on each. A layout that changed in another place is
 shown, never overwritten, and a toast says so. Focus goes from Edit to Done and back, from Remove to the next widget or Add widget, and from the
@@ -248,7 +261,8 @@ after a non-breaking space ("12 ms"). Money in whole amounts or cents, one or th
 shared time-window control.
 
 **Empty states.** In place of the data: a 20 px icon, a one-line title, one sentence, one
-primary action, an optional docs link.
+primary action, an optional docs link. An empty widget (`home/focused/WidgetEmpty`) is still and
+never a `Skeleton`: a gray picture or an icon, why it is empty, and what fills it. A failed read is red.
 
 **Loading.** `Skeleton` for sections, `Button` with `loading` for actions.
 
@@ -282,8 +296,14 @@ Intents, then Tasks, then Issues and Self-corrections, then Fixes: one word per 
 | **Steps** | A task's tools in order | `Footprints` | A task's page, an intent's panel |
 | **Tool**, **Skill** | What the agent can call | `Wrench`, `BookOpen` | Catalog |
 | **Issue** | Something going wrong, with numbers and a fix | `CircleAlert` | Agent health |
-| **Self-correction** | The agent retried, switched tools, gave up or apologized | `RotateCcw` | Agent health › Self-corrections |
+| **Self-correction** | The agent retried, switched tools, gave up or apologized | `RotateCcw` | Self-corrections |
 | **Fix** | A concrete change that resolves an issue | `Hammer` | Improvements › Fixes |
+| **Alert** | A metric with a threshold that sends a message when it fires and when it recovers | `Bell` | Alerts |
+| **Scorer** | A check, or a question a model answers, that gives each matching trace one score | | Picked where it is used (dashboards, alerts, a task's scoring, an eval) |
+| **Dataset** | The inputs that an eval runs: rows that you keep, or a query of your traces | `Table2` | Datasets |
+| **Eval** | A dataset run on a runtime (a sandbox) and scored by scorers | `FlaskConical` | Evals |
+| **Run** | One run of an eval: the rows it froze, its variants and trials, its score | | An eval's page |
+| **Baseline** | The run of an eval that the other runs compare with | | An eval's page |
 
 An intent opens onto **What they ask for**, then **Ways people ask it**. Nouns appear as pins
 with their icon, and every page links to its neighbours.
@@ -296,6 +316,9 @@ with their icon, and every page links to its neighbours.
 | Invoked, seen in traces | "Seen it run" |
 | BM25 / embeddings ranking | "Keyword match" / "Semantic match" |
 | Arm (served / shadow) | "Variant" (current / comparison) |
+| Eval experiment, suite run | "Run" (of an eval) |
+| Eval case | "Row" of a dataset ("Save as eval case" keeps its name) |
+| Matrix combination | "Variant" of a run |
 | Shadow ranking, calibration | "Experiment", "comparison" |
 | Jaccard@k, overlap / top-1 agreement | "Agreement" / "Same first pick" |
 | Recall@k, nDCG, MRR | Behind "Details" only |

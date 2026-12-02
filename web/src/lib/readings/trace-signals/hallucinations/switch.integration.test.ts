@@ -145,9 +145,11 @@ test("FF_HALLUCINATION_DETECTION=1: the run writes a row per finding and its cou
   assert.equal(await rowCount(client), 4);
   const run = await latestSignalRun(PROJECT_ID, db);
   const stored = (
-    run?.summary as {
-      hallucinations?: { turns: number; findings: number; byKind: Record<string, number> };
-    }
-  ).hallucinations;
+    run?.summary as
+      | {
+          hallucinations?: { turns: number; findings: number; byKind: Record<string, number> };
+        }
+      | undefined
+  )?.hallucinations;
   assert.deepEqual([stored?.turns, stored?.findings, stored?.byKind.tool_rerouted], [12, 4, 4]);
 });

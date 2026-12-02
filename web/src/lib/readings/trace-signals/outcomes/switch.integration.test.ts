@@ -99,7 +99,8 @@ test("FF_SENTIMENT_ANALYSIS=1: the run writes a row per turn, per session and pe
   assert.equal(result.outcome, "completed");
   assert.deepEqual(await rowCounts(client), [12, 12, 12]);
   const run = await latestSignalRun(PROJECT_ID, db);
-  const outcomes = (run?.summary as { outcomes?: { turns: number; sessions: number } }).outcomes;
+  const outcomes = (run?.summary as { outcomes?: { turns: number; sessions: number } } | undefined)
+    ?.outcomes;
   assert.deepEqual([outcomes?.turns, outcomes?.sessions], [12, 12]);
   // The open-source edition has no question engine: every row is the rules'.
   assert.equal(

@@ -261,7 +261,7 @@ test("a run writes one row per turn and per session, and its counts into the run
   );
 
   const run = await latestSignalRun(PROJECT_ID, db);
-  assert.deepEqual((run?.summary as { outcomes?: StoredOutcomes }).outcomes, EXPECTED);
+  assert.deepEqual((run?.summary as { outcomes?: StoredOutcomes } | undefined)?.outcomes, EXPECTED);
   await client.close();
 });
 
@@ -463,7 +463,7 @@ test("once the error events are pruned, a row keeps the cause it read before", a
   );
   assert.deepEqual(await snapshot(client), first);
   const run = await latestSignalRun(PROJECT_ID, db);
-  const stored = (run?.summary as { outcomes?: StoredOutcomes }).outcomes;
+  const stored = (run?.summary as { outcomes?: StoredOutcomes } | undefined)?.outcomes;
   assert.deepEqual(
     [stored?.failedCalls, stored?.errorsUnread],
     [25, 25],
@@ -529,7 +529,7 @@ test("a reading that fails or runs out of time never fails the run, and leaves t
     );
     assert.equal(result.outcome, "completed");
     const run = await latestSignalRun(PROJECT_ID, db);
-    assert.equal((run?.summary as { outcomes?: StoredOutcomes }).outcomes, undefined);
+    assert.equal((run?.summary as { outcomes?: StoredOutcomes } | undefined)?.outcomes, undefined);
     assert.deepEqual(await snapshot(client), first);
   }
   await client.close();

@@ -35,12 +35,38 @@ export const BEARER_ROUTE_SCOPES = {
   "POST /api/v1/embeddings": "embeddings",
   "POST /api/v1/pick": "tool_picker",
   "POST /api/v1/tools/pick": "tool_picker",
+  "GET /api/v1/sandboxes": "sandboxes:read",
+  "POST /api/v1/sandboxes/versions": "sandboxes:write",
+  "GET /api/v1/sandboxes/versions/[versionId]": "sandboxes:read",
+  "PUT /api/v1/sandboxes/versions/[versionId]/bundle": "sandboxes:write",
+  "POST /api/v1/sandboxes/versions/[versionId]/finalize": "sandboxes:write",
+  "POST /api/v1/sandbox-runs": "sandboxes:run",
+  "GET /api/v1/sandbox-runs/[id]": "sandboxes:read",
+  "GET /api/v1/evals/experiments": "evals:read",
+  "POST /api/v1/evals/experiments": "evals:write",
+  "GET /api/v1/evals/experiments/[experimentId]": "evals:read",
+  "GET /api/v1/evals/experiments/[experimentId]/comparison": "evals:read",
+  "GET /api/v1/evals/baseline": "evals:read",
+  "PUT /api/v1/evals/baseline": "evals:write",
+  "DELETE /api/v1/evals/baseline": "evals:write",
+  "GET /api/v1/evals": "evals:read",
+  "POST /api/v1/evals": "evals:write",
+  "GET /api/v1/evals/[eval]": "evals:read",
+  "POST /api/v1/evals/[eval]/runs": "evals:write",
+  "POST /api/v1/evals/runs": "evals:write",
+  "GET /api/v1/evals/datasets": "evals:read",
+  "POST /api/v1/evals/datasets": "evals:write",
+  "GET /api/v1/evals/datasets/[dataset]": "evals:read",
+  "POST /api/v1/evals/datasets/[dataset]/rows": "evals:write",
 } as const satisfies Record<string, ApiKeyScope>;
 
 export type BearerRoute = keyof typeof BEARER_ROUTE_SCOPES;
 
 /** The MCP route, declared per tool rather than per route. */
 export const MCP_ROUTE = "POST /api/mcp";
+
+/** Reached with the internal secret, never with an API key (lib/platform/internal-auth). */
+export const INTERNAL_KEY_LOOKUP_ROUTE = "POST /api/internal/keys/resolve";
 
 /** The scope one MCP tool needs from an API key. */
 export function mcpOperationScope(operation: { mutates: boolean }): ApiKeyScope {

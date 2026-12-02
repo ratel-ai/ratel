@@ -1,8 +1,8 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
+import { agentsOrganizationIds } from "@/lib/agents/gate";
 import { composition } from "@/lib/composition";
-import { focusedConsoleOrganizationIds } from "@/lib/console/focused-console";
 import { getConsoleScope } from "@/lib/console/shell-data";
 import {
   parseSidebarCollapsedCookie,
@@ -12,7 +12,9 @@ import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
+import { evalsOrganizationIds } from "@/lib/views/evals/gate";
 import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
+import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
 /** The console's rail and page, with its data resolved on the server. */
 export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children: ReactNode }) {
@@ -32,12 +34,16 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
   // Decided per organization: a flag read that fails keeps the item out of the rail.
   const [
     entityPagesOrganizations,
-    focusedConsoleOrganizations,
+    sandboxOrganizations,
+    evalsOrganizations,
+    agentOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
   ] = await Promise.all([
     entityPagesOrganizationIds(organizations),
-    focusedConsoleOrganizationIds(organizations),
+    sandboxOrganizationIds(organizations),
+    evalsOrganizationIds(organizations),
+    agentsOrganizationIds(organizations),
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
   ]);
@@ -71,7 +77,9 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
           entityPagesOrganizations,
           sentimentOrganizations,
           hallucinationOrganizations,
-          focusedConsoleOrganizations,
+          sandboxOrganizations,
+          evalsOrganizations,
+          agentOrganizations,
           productName: productName(),
           scopeSwitcher: ScopeSwitcher
             ? {

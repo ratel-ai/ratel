@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { CLOUD_REMOTE_ENDPOINTS } from "@/lib/contracts/cloud-remote/endpoints";
 import { generateApiKey, PUBLISHABLE_KEY_PREFIX } from "@/lib/platform/api-keys";
 import {
   ALL_SCOPES,
   API_KEY_SCOPE_INFO,
   API_KEY_SCOPES,
+  type ApiKeyScope,
   apiKeyAccess,
   hasScope,
   INGEST_SCOPES,
+  isApiKeyScope,
   isPublishableScopes,
   missingScopeMessage,
   presetScopes,
@@ -93,4 +96,19 @@ test("a publishable key carries its own prefix, a secret key does not", () => {
   const secret = generateApiKey();
   assert.ok(secret.plaintext.startsWith("rtl_"));
   assert.ok(!secret.plaintext.startsWith(PUBLISHABLE_KEY_PREFIX));
+});
+
+test("each scope that a Ratel Cloud remote endpoint needs is a scope that a key can be given", () => {
+  const named = new Set(
+    Object.values(CLOUD_REMOTE_ENDPOINTS).flatMap((endpoint) =>
+      endpoint.scope ? [endpoint.scope] : [],
+    ),
+  );
+  assert.deepEqual([...named].sort(), ["cloud:builds", "cloud:simulate", "cloud:vms"]);
+  for (const scope of named) {
+    assert.ok(isApiKeyScope(scope), scope);
+    assert.ok(API_KEY_SCOPE_INFO[scope as ApiKeyScope].label, scope);
+    const choice = resolveScopeChoice({ preset: "custom", scopes: [scope] });
+    assert.deepEqual(choice, { ok: true, scopes: [scope] }, scope);
+  }
 });

@@ -1,12 +1,26 @@
 /**
- * The five canonical context sources — what fills an agent's input prompt.
- * Single source of truth shared by the ingest schema (events.tokens_by_category),
- * the dashboard chart/table/legend, and the suggestion rules. The color for each
- * lives as a `--color-ctx-*` token in @ratel/brand/theme.css.
+ * The canonical context sources — what fills an agent's input prompt — plus
+ * `unattributed`: the reported input tokens the telemetry shows no text for
+ * (an export without tool definitions, tool results or files). Single source of
+ * truth shared by the ingest schema (events.tokens_by_category), the dashboard
+ * chart/table/legend, and the suggestion rules. The color for each lives as a
+ * `--color-ctx-*` token in @ratel/brand/theme.css.
  */
-export const CONTEXT_SOURCES = ["skills", "tools", "history", "memory", "user_input"] as const;
+export const CONTEXT_SOURCES = [
+  "skills",
+  "tools",
+  "history",
+  "memory",
+  "user_input",
+  "unattributed",
+] as const;
 
 export type ContextSource = (typeof CONTEXT_SOURCES)[number];
+
+/** The `unattributed` source's name on the page, and the data ask that would fill it in. */
+export const UNATTRIBUTED_LABEL = "Not in your telemetry";
+export const UNATTRIBUTED_ASK =
+  "input your export does not show: send tool definitions, tool results and files to see it";
 
 /** Input-token counts attributed to each context source for a single run. */
 export type TokensByCategory = Record<ContextSource, number>;
@@ -37,6 +51,7 @@ export const ZERO_SAVED: SavedByCategory = {
   history: 0,
   memory: 0,
   user_input: 0,
+  unattributed: 0,
 };
 
 /**
@@ -53,6 +68,7 @@ export const CHART_CATEGORIES = [
   "history_uncached",
   "memory",
   "user_input",
+  "unattributed",
 ] as const;
 
 export type ChartCategory = (typeof CHART_CATEGORIES)[number];
@@ -127,6 +143,13 @@ export const CATEGORY_META: Record<
     note: "the irreducible floor",
     cssVar: "--color-ctx-user-input",
   },
+  unattributed: {
+    source: "unattributed",
+    label: UNATTRIBUTED_LABEL,
+    short: UNATTRIBUTED_LABEL,
+    note: UNATTRIBUTED_ASK,
+    cssVar: "--color-ctx-unattributed",
+  },
 };
 
 /** Display metadata for each source — drives the chart legend, table, and copy. */
@@ -158,5 +181,10 @@ export const SOURCE_META: Record<
     label: "User input",
     description: "the irreducible floor",
     cssVar: "--color-ctx-user-input",
+  },
+  unattributed: {
+    label: UNATTRIBUTED_LABEL,
+    description: UNATTRIBUTED_ASK,
+    cssVar: "--color-ctx-unattributed",
   },
 };

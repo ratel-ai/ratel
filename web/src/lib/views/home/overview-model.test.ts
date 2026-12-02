@@ -110,7 +110,16 @@ test("buildContextSplit orders sources by tokens and carries measurable waste", 
     hasData: true,
     runs: 10,
     metrics: {
-      tokens: { bySource: { skills: 100, tools: 600, history: 300, memory: 0, user_input: 0 } },
+      tokens: {
+        bySource: {
+          skills: 100,
+          tools: 600,
+          history: 300,
+          memory: 0,
+          user_input: 0,
+          unattributed: 0,
+        },
+      },
     },
     breakdown: { toolsUnusedRate: 0.62, historyUncachedRate: 0.4 },
   } as unknown as DashboardModel;

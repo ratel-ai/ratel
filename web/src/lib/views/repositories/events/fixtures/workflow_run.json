@@ -1,0 +1,7 @@
+{
+  "action": "completed",
+  "workflow_run": { "id": 7001, "name": "CI", "run_number": 88, "event": "pull_request", "status": "completed",
+    "conclusion": "failure", "head_sha": "4444444444444444444444444444444444444444", "head_branch": "fix/refunds",
+    "actor": { "login": "dev" }, "updated_at": "2026-11-30T10:02:00Z", "pull_requests": [{ "number": 12 }] },
+  "repository": { "id": 4242, "full_name": "acme/support-agent", "default_branch": "main" }, "installation": { "id": 77 }, "sender": { "login": "octo", "type": "User" }
+}

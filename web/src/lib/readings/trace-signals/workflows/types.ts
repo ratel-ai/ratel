@@ -104,6 +104,8 @@ export interface WorkflowTurn
   model?: WorkflowRunModel;
   /** The run's self-corrections, in step order; absent when it had none or nobody read them. */
   corrections?: readonly TurnCorrection[];
+  /** Set for a run from imported history (`SignalTurn.imported`): `workflow_failing` leaves it out. */
+  imported?: true;
 }
 
 /** One run's model calls, as workflow health reads them. */
@@ -224,6 +226,9 @@ export interface WorkflowHealth {
   completion: number;
   /** Runs whose last tool call ended in `error`. */
   failedRuns: number;
+  /** Of `runs` and `failedRuns`, those from imported history; absent when none. `workflow_failing` reads live runs only. */
+  importedRuns?: number;
+  importedFailedRuns?: number;
   failingStep: WorkflowStepShare | null;
   medianMs: number | null;
   p95Ms: number | null;
@@ -233,6 +238,10 @@ export interface WorkflowHealth {
   /** Runs with any tool call ending in `error`. */
   errorRuns: number;
   meanToolCalls: number;
+  /** Share of the runs' time spent in timed tool calls; null when no call carries a duration (`health.ts`). */
+  toolTimeShare?: number | null;
+  /** Share of the runs' tool calls that carry a duration. */
+  timedCallShare?: number;
   turnSourceMix: TurnSourceMix;
   /** Up to `evidenceTurns` failed runs, newest first, with the failing step. */
   failedExamples: readonly WorkflowExample[];

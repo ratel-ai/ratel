@@ -45,12 +45,14 @@ export const defaultContentAccessDeps: ContentAccessDeps = { contentOptIn: readC
 
 /**
  * The credential half of the rule (RC-585): a signed-in member always passes,
+ * the project's agent passes (it still needs the project's opt-in, as a key does),
  * an API key only with its own `content:read` scope, so a read-only key never
  * sees end-user text unless it was given that too. A tool with its own
  * opt-in rule (the session page's, in `ship.ts`) still asks this first.
  */
 export function credentialMayReadContent(auth: OperationContext["auth"]): boolean {
-  return auth.kind === "oauth" || apiKeyPolicy(auth.scopes).allows("content:read");
+  if (auth.kind === "api-key") return apiKeyPolicy(auth.scopes).allows("content:read");
+  return true;
 }
 
 /**
@@ -69,6 +71,28 @@ export async function mayReadContent(
     logger.error(
       { err, project_id: ctx.projectId },
       "content opt-in read failed; captured text withheld",
+    );
+    return false;
+  }
+}
+
+/**
+ * Whether this caller may copy captured text into a dataset row or an eval case. A copy is sent to
+ * the sandbox and to the judge on every run, so it is Ratel reading the text: it needs the
+ * project's opt-in for every caller, a signed-in member too, as the console asks. An API key also
+ * needs its `content:read` scope. A failed opt-in read refuses the copy.
+ */
+export async function mayCopyContent(
+  ctx: Pick<OperationContext, "auth" | "projectId">,
+  deps: ContentAccessDeps,
+): Promise<boolean> {
+  if (!credentialMayReadContent(ctx.auth)) return false;
+  try {
+    return await deps.contentOptIn(ctx.projectId);
+  } catch (err) {
+    logger.error(
+      { err, project_id: ctx.projectId },
+      "content opt-in read failed; no captured text copied",
     );
     return false;
   }

@@ -152,7 +152,7 @@ test("a run writes the window's hallucinations and their counts into the run sum
   );
 
   const run = await latestSignalRun(PROJECT_ID, db);
-  assert.deepEqual((run?.summary as { hallucinations?: unknown }).hallucinations, {
+  assert.deepEqual((run?.summary as { hallucinations?: unknown } | undefined)?.hallucinations, {
     turns: 12,
     turnsAffected: 10,
     findings: 10,
@@ -218,7 +218,10 @@ test("with the switch off the run completes and the reading reads and writes not
   assert.equal(result.outcome, "completed");
   assert.deepEqual(await rowsOf(client), []);
   const run = await latestSignalRun(PROJECT_ID, db);
-  assert.equal((run?.summary as { hallucinations?: unknown }).hallucinations, undefined);
+  assert.equal(
+    (run?.summary as { hallucinations?: unknown } | undefined)?.hallucinations,
+    undefined,
+  );
 });
 
 test("a reading that runs out of time marks the run partial and writes nothing", async () => {
@@ -237,7 +240,7 @@ test("a reading that runs out of time marks the run partial and writes nothing",
   assert.equal(result.outcome, "completed");
   assert.deepEqual(await rowsOf(client), []);
   const run = await latestSignalRun(PROJECT_ID, db);
-  assert.deepEqual((run?.summary as { hallucinations?: unknown }).hallucinations, {
+  assert.deepEqual((run?.summary as { hallucinations?: unknown } | undefined)?.hallucinations, {
     partial: true,
   });
 });

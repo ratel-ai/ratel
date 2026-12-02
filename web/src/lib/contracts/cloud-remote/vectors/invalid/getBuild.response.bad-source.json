@@ -1,0 +1,16 @@
+{
+  "build": {
+    "id": "bld_4kP9xQ2w",
+    "state": "running",
+    "logTail": "cloning\nanalysing tools\n",
+    "spendUsd": 0.42,
+    "toolNotes": [
+      {
+        "name": "x",
+        "source": "guessed",
+        "notes": ""
+      }
+    ],
+    "createdAt": "2026-12-01T10:00:00Z"
+  }
+}

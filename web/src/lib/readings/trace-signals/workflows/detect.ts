@@ -97,26 +97,51 @@ function subject({ workflow, health }: WorkflowWithHealth) {
 
 function failing(entry: WorkflowWithHealth, t: WorkflowThresholds["failing"]): WorkflowSignal[] {
   const { health } = entry;
-  if (health.runs < t.minRuns || health.completion > t.maxCompletion) return [];
-  const low = wilsonLow(health.failedRuns, health.runs);
+  // Live runs only: imported history's failures are not what the agent does now.
+  const runs = health.runs - (health.importedRuns ?? 0);
+  const failedRuns = health.failedRuns - (health.importedFailedRuns ?? 0);
+  const completion = runs > 0 ? (runs - failedRuns) / runs : 0;
+  if (runs < t.minRuns || completion > t.maxCompletion) return [];
+  const low = wilsonLow(failedRuns, runs);
   if (low < t.minFailureLow) return [];
   return [
     {
       kind: "workflow_failing",
       ...subject(entry),
       severity: round4(low),
-      impact: health.failedRuns,
+      impact: failedRuns,
       route: "show_turns",
       metrics: {
-        completion: round4(health.completion),
-        runs: health.runs,
-        failedRuns: health.failedRuns,
+        completion: round4(completion),
+        runs,
+        failedRuns,
         failingStep: health.failingStep?.toolId ?? null,
         failingStepShare: health.failingStep ? round4(health.failingStep.share) : null,
       },
-      evidence: evidence(health.failedExamples, health.failedRuns, health),
+      evidence: evidence(health.failedExamples, failedRuns, health),
     },
   ];
+}
+
+/** Below this share of run time in timed tool calls, with no model calls linked, a run's length is not the tools'. */
+export const MIN_EXPLAINED_SHARE = 0.2;
+/** The share of a run's tool calls that must carry a duration before their time can explain it. */
+const MIN_TIMED_CALL_SHARE = 0.5;
+
+/**
+ * Whether the runs' time is spent where the project sends nothing: their
+ * tool calls are timed (most of them) yet cover under
+ * {@link MIN_EXPLAINED_SHARE} of it, and no model calls are linked. One MCP
+ * server saw whole coding sessions as runs, 1.3% of them in its tools.
+ */
+function unexplainedTime(health: WorkflowWithHealth["health"]): boolean {
+  if (health.model) return false;
+  if ((health.timedCallShare ?? 0) < MIN_TIMED_CALL_SHARE) return false;
+  return (
+    health.toolTimeShare !== null &&
+    health.toolTimeShare !== undefined &&
+    health.toolTimeShare < MIN_EXPLAINED_SHARE
+  );
 }
 
 function slow(
@@ -129,6 +154,7 @@ function slow(
   if (health.runs < t.minRuns || medianMs === null || baselineMs === null || baselineMs <= 0)
     return [];
   if (medianMs < t.minMedianMs || medianMs < t.minRatio * baselineMs) return [];
+  if (unexplainedTime(health)) return [];
   return [
     {
       kind: "workflow_slow",
