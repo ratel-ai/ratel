@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSandboxPrompt, SANDBOX_ADAPTERS_URL } from "../setup-prompt";
+import {
+  buildSandboxPrompt,
+  SANDBOX_ADAPTERS_URL,
+  setupPrompt,
+  setupPromptFor,
+} from "../setup-prompt";
 
 const target = {
   projectName: 'Shop "bot"',
@@ -57,4 +62,41 @@ test("it covers every framework that has an adapter, and the safe default for to
     assert.ok(prompt.includes(framework), framework);
   }
   assert.match(prompt, /live only for tools that are safe to run for real/);
+});
+
+test("both variants share the steps: init, the adapter, the fakes, ratel.yaml and doctor", () => {
+  const push = buildSandboxPrompt(target);
+  const repository = setupPromptFor("agents/support") ?? "";
+  const shared = [
+    "2. Plug in the adapter of the framework:",
+    "3. Give each tool with a side effect",
+    "4. In ratel.yaml, make input.example a real request",
+    "5. Check it with `npx @ratel-ai/cli doctor`",
+  ];
+  for (const step of shared) {
+    const line = push.split("\n").find((l) => l.startsWith(step));
+    assert.ok(line, step);
+    assert.ok(repository.includes(line), `the repository prompt has the same line: ${step}`);
+  }
+  assert.equal(setupPrompt({ variant: "push", ...target }), push);
+  assert.equal(setupPrompt({ variant: "repository", folder: "agents/support" }), repository);
+});
+
+test("the repository variant runs init in the folder, adds the workflow and opens a pull request", () => {
+  const prompt = setupPromptFor("agents/support") ?? "";
+  assert.equal(prompt.includes("{{"), false);
+  assert.match(prompt, /1\. Run `npx @ratel-ai\/cli init` in the folder `agents\/support`/);
+  assert.match(prompt, /init --ci -f "agents\/support\/ratel\.yaml"/);
+  assert.match(prompt, /run --local -f "agents\/support\/ratel\.yaml"/);
+  assert.match(prompt, /open a pull request/);
+  assert.match(prompt, /secret RATEL_API_KEY of the repository/);
+  assert.doesNotMatch(prompt, /ratel\/cli push/, "the workflow pushes, not the agent");
+  assert.doesNotMatch(prompt, /RATEL_BASE_URL/);
+  assert.match(setupPromptFor(".") ?? "", /init --ci -f "\.\/ratel\.yaml"/);
+});
+
+test("the repository variant refuses a folder that could break out of a shell command", () => {
+  assert.equal(setupPromptFor("a$(id)"), null);
+  assert.equal(setupPromptFor("a$&b"), null);
+  assert.equal(setupPromptFor('a"b'), null);
 });
