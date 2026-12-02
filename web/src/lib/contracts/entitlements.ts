@@ -94,7 +94,7 @@ export type PlanCatalog = {
   name(planId: string): string;
 };
 
-/** Who an agent's model call is billed to (ADR-0014): the organization, and the person if any. */
+/** Who an agent's model call is billed to (ADR-0016): the organization, and the person if any. */
 export type AgentBudgetRequest = {
   organizationId: string;
   /** The person who started the work; null for the agent's own work, which counts to the organization only. */

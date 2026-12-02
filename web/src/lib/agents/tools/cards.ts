@@ -10,7 +10,7 @@ import type { McpOperation } from "@/lib/mcp/registry";
 import type { AgentToolset } from "./toolset";
 
 /**
- * The agent's two `propose`-class tools (ADR-0014, spec section 8): `propose_action` makes a
+ * The agent's two `propose`-class tools (ADR-0016, spec section 8): `propose_action` makes a
  * proposal card that holds one operation call, and `notify_team` makes a notification card. They
  * change nothing else: the operation runs only when a member accepts the card.
  *

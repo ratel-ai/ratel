@@ -1,7 +1,7 @@
 # `lib/agents` — the Project Agent and the User Agent
 
 The agents that answer in the Agent tab, on MCP and on Slack, and that run routines and make
-cards. [ADR-0014](../../../../docs/adr/0014-agents-on-the-operations.md) records the architecture:
+cards. [ADR-0016](../../../../docs/adr/0016-agents-on-the-operations.md) records the architecture:
 the tools are the MCP operations, a proposal is an operation call, the Project Agent acts as a
 project service identity, a run is a job, and limits live in the platform edition.
 

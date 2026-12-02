@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 /**
- * Where threads, messages and usage records live (ADR-0014). A posted message and the end of a run
+ * Where threads, messages and usage records live (ADR-0016). A posted message and the end of a run
  * both lock the thread row, so a message is either taken by the run in progress or starts a new
  * run: a second message during a run never starts a second one, and none is left unanswered.
  */

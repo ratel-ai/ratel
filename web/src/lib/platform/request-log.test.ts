@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { recordClient } from "./client-version";
 import { createLogger, runWithLogContext } from "./logger";
+import type { SpanEnrichmentContext } from "./otel/enrich";
 import { setRequestLogContext, withRequestLog } from "./request-log";
 import { cacheProjectLabels } from "./request-log-labels";
 
@@ -236,6 +238,43 @@ test("label cache logs ids only, and retries, when a lookup fails", async () => 
   assert.equal(await lookup("p1"), null);
   assert.equal(await lookup("p1"), null);
   assert.equal(calls, 2);
+});
+
+test("records the Ratel client on the span and the log line, and leaves the response as it is", async () => {
+  const spans: SpanEnrichmentContext[] = [];
+  const tagClient = (request: Request) => recordClient(request, (context) => spans.push(context));
+  const run = async (userAgent?: string) => {
+    const { logger, records } = createCaptureLogger();
+    const handler = withRequestLog(
+      async () => Response.json({ accepted: 3 }, { status: 202, headers: { "x-custom": "kept" } }),
+      logger,
+      noLabels,
+      tagClient,
+    );
+    const headers: Record<string, string> = { "x-request-id": "same-id" };
+    if (userAgent) headers["user-agent"] = userAgent;
+    const response = await handler(
+      new Request("https://app.ratel.sh/api/v1/traces", { method: "POST", headers }),
+    );
+    return { response, record: records[0] };
+  };
+
+  const withClient = await run("ratel-cli/0.9.0 node/24.1.0");
+  const withoutHeader = await run();
+  const otherTool = await run("curl/8.7.1");
+
+  assert.deepEqual(spans, [{ client_name: "cli", client_version: "0.9.0" }]);
+  assert.equal(withClient.record.client_name, "cli");
+  assert.equal(withClient.record.client_version, "0.9.0");
+  for (const other of [withoutHeader, otherTool]) {
+    assert.equal("client_name" in other.record, false);
+    assert.equal("client_version" in other.record, false);
+  }
+  for (const { response } of [withClient, withoutHeader, otherTool]) {
+    assert.equal(response.status, 202);
+    assert.deepEqual([...response.headers], [...withoutHeader.response.headers]);
+    assert.deepEqual(await response.json(), { accepted: 3 });
+  }
 });
 
 async function noLabels() {

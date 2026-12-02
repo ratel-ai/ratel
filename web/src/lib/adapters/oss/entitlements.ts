@@ -26,7 +26,7 @@ function limitsFor(org: OrgLimitView): PlanLimits {
 }
 
 export const ossEntitlements: EntitlementsPort = {
-  // A self-hosted deployment has no agent usage limit (ADR-0014); metering stays on.
+  // A self-hosted deployment has no agent usage limit (ADR-0016); metering stays on.
   async checkAgentBudget() {
     return { allowed: true };
   },

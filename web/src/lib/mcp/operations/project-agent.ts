@@ -26,7 +26,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 
 /**
- * The project's agent over MCP (ADR-0014): send it a message, list its threads, read one. Each
+ * The project's agent over MCP (ADR-0016): send it a message, list its threads, read one. Each
  * calls the same action as the Agent tab, behind the same `agents` flag and access check. Listed
  * only with the flag on for the caller (`agentsForCaller`); off, they do not exist.
  */

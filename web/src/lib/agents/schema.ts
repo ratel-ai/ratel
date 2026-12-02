@@ -17,7 +17,7 @@ import {
 import { projects } from "@/lib/platform/projects/schema";
 
 /**
- * The agents' tables (ADR-0014): the threads of a project's agent, their messages, one usage
+ * The agents' tables (ADR-0016): the threads of a project's agent, their messages, one usage
  * record per model call, and the cards of "Needs you" with their links and each member's state. Users are the edition's identities: their ids are text, with no foreign
  * key, as elsewhere in the core.
  */

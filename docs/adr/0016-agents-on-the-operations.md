@@ -1,4 +1,4 @@
-# 14. Agents: a Project Agent and a User Agent that run on the MCP operations, as background jobs
+# 16. Agents: a Project Agent and a User Agent that run on the MCP operations, as background jobs
 
 ## Status
 

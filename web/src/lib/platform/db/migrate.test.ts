@@ -99,7 +99,7 @@ test("an index on an existing table can be built CONCURRENTLY before the deploy"
   const read = (file: string) => readFileSync(join(DEFAULT_MIGRATIONS_DIR, file), "utf8");
   // A stack that ships in one deploy: a table that one of its migrations creates is new, and
   // empty, for the others too. The eval-core stack (ratel #462 to #524) is 0070 to 0081; the agents
-  // stack (ADR-0014, plan/ratel-agents-backbone) is 0094 to 0107. Later migrations are checked as
+  // stack (ADR-0016, plan/ratel-agents-backbone) is 0094 to 0107. Later migrations are checked as
   // usual.
   const stacks = [
     ["0070", "0082"],

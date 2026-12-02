@@ -122,7 +122,7 @@ export type EditionUi = {
   /** Wraps the whole app, in the root layout. */
   RootProvider: ComponentType<{ children: ReactNode }>;
   /**
-   * The upsell beside the agent's limit state in the Agent tab (ADR-0014), shown when a cap
+   * The upsell beside the agent's limit state in the Agent tab (ADR-0016), shown when a cap
    * warns or refused. `cap` says which: upgrade this organization, or any one of the person's.
    * Absent, the tab shows the state only.
    */

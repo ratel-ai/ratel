@@ -121,7 +121,7 @@ export function consoleNav({
   evalsPage?: boolean;
   /**
    * `agents` on for the shown organization: the Agent item at the foot of the list, right before
-   * Settings (ADR-0014). The agent reaches the member on the Overview first; its page is a quiet
+   * Settings (ADR-0016). The agent reaches the member on the Overview first; its page is a quiet
    * destination, not the head of the rail.
    */
   agentPage?: boolean;

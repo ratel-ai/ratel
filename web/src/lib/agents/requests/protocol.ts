@@ -5,7 +5,7 @@ import type { RequestStore } from "./store";
 import { type AgentRequest, actingUserOf, type RequestSender, senderKey } from "./types";
 
 /**
- * The agent-to-agent protocol (spec 3.3, ADR-0014). Every exchange is a row of `agent_requests`
+ * The agent-to-agent protocol (spec 3.3, ADR-0016). Every exchange is a row of `agent_requests`
  * and shows in the threads, so there is no hidden side channel:
  *
  * - `ask`: a User Agent asks a Project Agent. The acting user must be a member of the project's

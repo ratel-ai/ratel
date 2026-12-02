@@ -8,7 +8,7 @@ import { credentialMayReadContent, mayReadContent } from "./operations/content-a
 import { mcpActor } from "./operations/health";
 import { buildRegistry, type McpOperation } from "./registry";
 
-/** The project agent's identity (ADR-0014): bound to its project, never organization-wide. */
+/** The project agent's identity (ADR-0016): bound to its project, never organization-wide. */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const OTHER_PROJECT = "22222222-2222-4222-8222-222222222222";

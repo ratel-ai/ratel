@@ -22,7 +22,7 @@ export const CORE_FLAGS = [
   // version, and only the evals a change touches run. See docs/github-repositories.md.
   "githubRepositories",
   // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
-  // (ADR-0014). Owner: rstagi. Remove once `agents` is on for every organization.
+  // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
   "agents",
 ] as const;
 

@@ -3,7 +3,7 @@ import { agentUsage } from "@/lib/agents/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 
-/** One agent's model use in a window: calls, tokens and cost (ADR-0014). */
+/** One agent's model use in a window: calls, tokens and cost (ADR-0016). */
 export type AgentUsageRow = {
   agent: string;
   projectId: string | null;

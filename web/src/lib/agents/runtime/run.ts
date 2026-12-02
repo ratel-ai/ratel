@@ -25,7 +25,7 @@ import { projectAgentSystemPrompt } from "./prompt";
 const log = getLogger("agents.run");
 
 /**
- * One agent run (ADR-0014): the `agent_run` job of a thread. It takes the thread's new messages
+ * One agent run (ADR-0016): the `agent_run` job of a thread. It takes the thread's new messages
  * and answers them step by step. Between two model steps it reads the messages that arrived
  * meanwhile, acknowledges each one at once, and then steers (the message joins the work in
  * progress now) or queues it (it is answered after the current answer). Each model call writes one

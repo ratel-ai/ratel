@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent" };
 
 /**
- * The project's agent as a triage chat (ADR-0014): the member's threads, those of their waiting
+ * The project's agent as a triage chat (ADR-0016): the member's threads, those of their waiting
  * cards first, and one chat column. Off, it does not exist.
  */
 export default async function AgentPage({

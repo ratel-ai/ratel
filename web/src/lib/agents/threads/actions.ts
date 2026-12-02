@@ -4,7 +4,7 @@ import { ThreadNotFoundError } from "./store";
 import { type AgentMessage, type AgentThread, type ThreadSummary, threadSummary } from "./types";
 
 /**
- * What a member does with the project's agent, on the console and on MCP (ADR-0014): send a
+ * What a member does with the project's agent, on the console and on MCP (ADR-0016): send a
  * message, list the threads, read one. The console's server actions and the MCP operations call
  * these, with the session or the MCP caller as the access check.
  */

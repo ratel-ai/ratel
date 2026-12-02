@@ -4,7 +4,7 @@ import type { DrainStep } from "@/lib/contracts/registry";
 import { type FeatureFlagDeps, featureOffForAll } from "@/lib/platform/experimental-features";
 
 /**
- * The agents' drain steps run only while the agents can run somewhere (ADR-0014): the `agents`
+ * The agents' drain steps run only while the agents can run somewhere (ADR-0016): the `agents`
  * flag is not off for every project, and the deployment has a model. Otherwise each step returns
  * at once, before any database read, so a deployment without the agents pays nothing for them.
  */

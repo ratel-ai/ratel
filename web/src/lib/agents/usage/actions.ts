@@ -3,7 +3,7 @@ import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/enti
 import type { AgentUsageRow } from "./store";
 
 /**
- * The agents' usage and limit state, on the console and on MCP (ADR-0014). Every member sees the
+ * The agents' usage and limit state, on the console and on MCP (ADR-0016). Every member sees the
  * limit state; an organization admin sees the tokens and the cost per agent of the organization,
  * and a project's own credential (its key, its agent) those of its project only (spec 11).
  */

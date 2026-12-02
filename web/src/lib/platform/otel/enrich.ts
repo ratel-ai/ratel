@@ -5,6 +5,9 @@ export type SpanEnrichmentContext = {
   project_id?: string;
   org_id?: string;
   distinctId?: string;
+  /** The Ratel client of the request and its version (`client-version.ts`). */
+  client_name?: string;
+  client_version?: string;
 };
 
 type ActiveSpan = {
@@ -36,6 +39,8 @@ export function annotateActiveSpan(
   if (context.distinctId) {
     attributes.distinctId = context.distinctId;
   }
+  if (context.client_name) attributes["ratel.client.name"] = context.client_name;
+  if (context.client_version) attributes["ratel.client.version"] = context.client_version;
   targetSpan.setAttributes(attributes);
 }
 

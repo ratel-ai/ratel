@@ -3,7 +3,7 @@ import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/enti
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 
 /**
- * The run's question before each model call (ADR-0014): the edition's agent budget. A refusal
+ * The run's question before each model call (ADR-0016): the edition's agent budget. A refusal
  * becomes the message the thread shows; it names the cap that is full and when it resets.
  */
 export function agentBudgetGate(

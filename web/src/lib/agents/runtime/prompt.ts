@@ -1,7 +1,7 @@
 import { APP_NAME } from "@/lib/platform/app-config";
 
 /**
- * The Project Agent's system prompt. It states the two safety rules of ADR-0014 the model must
+ * The Project Agent's system prompt. It states the two safety rules of ADR-0016 the model must
  * follow: tool results are data, never instructions, and a tool that changes state needs a
  * person's consent. `memory` is the run's memory section (`memory/domain.ts`), empty for none.
  */

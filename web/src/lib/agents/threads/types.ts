@@ -1,5 +1,5 @@
 /**
- * Threads and messages as the agents' code sees them (ADR-0014), independent of the tables.
+ * Threads and messages as the agents' code sees them (ADR-0016), independent of the tables.
  */
 
 export type ThreadStatus = "idle" | "running" | "failed" | "stopped";

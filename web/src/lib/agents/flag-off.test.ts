@@ -9,7 +9,7 @@ import { defaultOverviewDeps } from "@/lib/mcp/operations/overview";
 import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
 import { agentsEnabled, agentsOrganizationIds } from "./gate";
 
-/** The `agents` flag off: no Agent tab, no agent operation (ADR-0014). */
+/** The `agents` flag off: no Agent tab, no agent operation (ADR-0016). */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 /** The thread, card and memory tools: the agent's own toolset never holds them (it has its own memory tools). */

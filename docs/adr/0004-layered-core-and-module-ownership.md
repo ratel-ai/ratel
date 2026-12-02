@@ -24,7 +24,7 @@ cycles and modules that reach into each other's tables. Most of its code came fr
 | L4 | `readings` | intent engine and graph, topics, signals, workflows, decisions |
 | L5 | `synthesis` | match quality, quality, experiments, playground, traces, tool crafter |
 | L6 | `views`, `console` | page read models; scope, navigation, settings, projects, onboarding |
-| L7 | `mcp`, `agents` | the MCP operations; the agents that run on them (ADR-0014) |
+| L7 | `mcp`, `agents` | the MCP operations; the agents that run on them (ADR-0016) |
 
 `pnpm check:layers` enforces it: a file in level L imports only levels at or below L, and
 nothing under `lib/` imports `@/components` or `@/app`. Test files are exempt.

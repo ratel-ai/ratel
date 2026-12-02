@@ -83,7 +83,7 @@ export function resolveScope(
   }
 
   if (auth.kind === "project-agent") {
-    // The project's agent acts as the project's service identity (ADR-0014): its own project only.
+    // The project's agent acts as the project's service identity (ADR-0016): its own project only.
     if (operation.scope === "organization") {
       throw forbidden("The project agent cannot use organization-wide operations.");
     }

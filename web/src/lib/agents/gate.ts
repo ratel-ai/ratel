@@ -6,7 +6,7 @@ import {
 } from "@/lib/platform/experimental-features";
 
 /**
- * Whether the agents are on: the `agents` switch, off by default (ADR-0014). It gates the Agent
+ * Whether the agents are on: the `agents` switch, off by default (ADR-0016). It gates the Agent
  * tab, the agent operations and the runs.
  * Owner: rstagi. Remove this file and the flag once it is on for every organization.
  */

@@ -69,7 +69,7 @@ export type McpAuthContext =
     }
   | {
       /**
-       * A project's own agent (ADR-0014), acting as the project's service identity. It is bound
+       * A project's own agent (ADR-0016), acting as the project's service identity. It is bound
        * to one project, as a key is, and never reaches an organization-scope operation. Nothing
        * authenticates it from a request: the agent runtime builds it in-process.
        */

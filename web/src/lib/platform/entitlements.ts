@@ -162,7 +162,7 @@ export function incrementEventUsage(organizationId: string, stored: number): Pro
 }
 
 /**
- * Whether an agent may make one more model call, from the edition (ADR-0014). Without the port's
+ * Whether an agent may make one more model call, from the edition (ADR-0016). Without the port's
  * method every call is allowed. A failed decision refuses: a cap must pass before a call starts.
  */
 export async function checkAgentBudget(request: AgentBudgetRequest): Promise<AgentBudgetAnswer> {

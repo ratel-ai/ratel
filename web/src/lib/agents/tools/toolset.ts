@@ -17,7 +17,7 @@ import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/regis
 import { type ConsentToken, type RiskClass, riskClass } from "./risk";
 
 /**
- * The tools of one agent run (ADR-0014): the MCP operations that its identity and the flags allow,
+ * The tools of one agent run (ADR-0016): the MCP operations that its identity and the flags allow,
  * in a Ratel SDK `ToolCatalog`, offered to the model through the two capability tools
  * `search_capabilities` and `invoke_tool`. The model finds an operation by search and calls it by
  * id; every call goes through `dispatchOperation`, so scope, project and params are checked as for
