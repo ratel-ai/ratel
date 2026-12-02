@@ -62,7 +62,17 @@ interactive, and the modules that weigh most in them.
 
 Timings are wall-clock on one machine and move with its load (the baseline records the load
 average). Compare runs taken on the same machine, and prefer `perf:compare` to comparing a number
-with the recorded baseline.
+with the recorded baseline. Stream end moves most: on a busy machine two runs of the same code
+differ by a third, so read a change there with `--rounds 2` and `--runs 20` before trusting it.
+
+## Spans in development
+
+`next dev` prints a `[perf]` line for each span as it ends (`RATEL_PERF_LOG=0` turns them off).
+For the edition's spans too (`ee.gate.*`, `ee.session`, `ee.nav.hidden`, `ee.platform_admin`), run
+the Cloud edition (ee/src checked out, `RATEL_COMPOSITION=cloud`, `DEV_AUTH_BYPASS=1`) against a
+database that has its tables: for `ratel_perf`, apply them once with
+`DATABASE_URL=… npx tsx src/src/db/migrate-cli.ts` in `ee/`, then open the console. The
+first visit seeds the dev user's sample project.
 
 ## Another target
 
