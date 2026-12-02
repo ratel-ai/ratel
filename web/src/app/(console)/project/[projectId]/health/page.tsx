@@ -14,7 +14,7 @@ import {
   fullAgentHealthPlanName,
   getAgentHealthLimits,
 } from "@/lib/platform/entitlements";
-import { timed } from "@/lib/platform/perf/timed";
+import { timed } from "@/lib/contracts/timing-spans";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import {
   afterOutsideSupportSession,

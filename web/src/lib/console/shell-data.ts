@@ -2,7 +2,7 @@ import { cache } from "react";
 import { ensureSampleProject } from "@/lib/console/onboarding/provision-sample";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import type { OrgRole } from "@/lib/platform/organization";
-import { timed } from "@/lib/platform/perf/timed";
+import { timed } from "@/lib/contracts/timing-spans";
 import {
   listProjectsForOrganization,
   listProjectsForOrganizations,

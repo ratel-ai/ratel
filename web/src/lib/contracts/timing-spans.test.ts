@@ -15,7 +15,7 @@ import {
   setPerfPrinter,
   timed,
   UNNAMED_SPAN,
-} from "@/lib/platform/perf/timed";
+} from "@/lib/contracts/timing-spans";
 
 const contextManager = new AsyncLocalStorageContextManager();
 before(() => {

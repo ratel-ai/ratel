@@ -3,7 +3,7 @@ import { getConfig } from "@/config";
 
 /**
  * Timing spans: `timed(name, work)` runs `work` inside a span named `name` on the process's
- * tracer, so a console page shows in APM (server traces, `otel/server-traces.ts`) where it spends
+ * tracer, so a console page shows in APM (server traces, `lib/platform/otel/server-traces.ts`) where it spends
  * its time before and while it streams. The span opens under the active one (the request's), so
  * the marks of one page nest under its request. Without a registered tracer provider the work
  * runs untraced and nothing leaves the process.

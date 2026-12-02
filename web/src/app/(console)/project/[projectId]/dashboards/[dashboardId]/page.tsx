@@ -4,7 +4,7 @@ import { TaskNamesProvider } from "@/components/console/dashboards/TaskNamesProv
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { timed } from "@/lib/platform/perf/timed";
+import { timed } from "@/lib/contracts/timing-spans";
 import { parseProjectUuid } from "@/lib/platform/projects/queries";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";

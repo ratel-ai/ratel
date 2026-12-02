@@ -1,7 +1,7 @@
 import { type Config, getConfig } from "@/config";
 import { composition } from "@/lib/composition/ports";
 import type { CoreFlag, FeatureFlagsPort, FlagSubject } from "@/lib/contracts/feature-flags";
-import { timed } from "@/lib/platform/perf/timed";
+import { timed } from "@/lib/contracts/timing-spans";
 
 /** The settings a flag reads (`web/src/config.ts`): its forced value, and `experimentalFeatures`. */
 export type FlagConfig = Pick<Config, "flags" | "experimentalFeatures">;

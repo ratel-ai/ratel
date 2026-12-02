@@ -23,7 +23,7 @@ import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
-import { timed } from "@/lib/platform/perf/timed";
+import { timed } from "@/lib/contracts/timing-spans";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { loadFocusedOverview } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";

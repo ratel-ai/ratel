@@ -7,7 +7,7 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
-import { timed } from "@/lib/platform/perf/timed";
+import { timed } from "@/lib/contracts/timing-spans";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {
