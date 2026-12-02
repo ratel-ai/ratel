@@ -19,7 +19,7 @@ mcp-apps/
 │   │                   ready, error, cancelled) over Ratel's result envelope
 │   ├── view-frame.tsx  skeleton, error and cancelled rendered the DS way
 │   ├── view.css        web/src/app/globals.css + the light set of the --ds-* tokens
-│   └── shims/          next/link and next/navigation, the only next/* a view reaches
+│   └── shims/          next/link, next/navigation and next/dynamic, the only next/* a view reaches
 ├── harness/host.ts   the dev harness's host (ext-apps' AppBridge)
 ├── scripts/          build.mts (the view build), harness.mts (the dev harness)
 ├── index.mjs         VIEWS_PATH: where the build writes dist/views.json
