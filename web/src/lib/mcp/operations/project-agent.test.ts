@@ -63,7 +63,6 @@ function setup() {
         now: () => new Date(),
       }),
       ...agentApprovalOperations({
-        enabled: async () => true,
         approvalDeps: (access) => ({
           ...access,
           threads: memory.store,

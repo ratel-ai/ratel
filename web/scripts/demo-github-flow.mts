@@ -1622,8 +1622,8 @@ async function agentReactsToPush(): Promise<Watch> {
   const routines = createDrizzleRoutineStore(db);
   await routines.installSystem(
     GITHUB_SYSTEM_ROUTINES,
-    allowAll,
     new Date(pushedAt.getTime() - 5 * 60_000),
+    allowAll,
   );
   const installed = (await routines.list(PROJECT_ID, USER)).filter(
     (routine) => routine.systemKey === "code_change_watch",
@@ -1676,12 +1676,12 @@ async function agentReactsToPush(): Promise<Watch> {
     "outbox (agent_events)",
     events.map((e) => `${e.type} ${short(String(e.payload.sha))} ${e.payload.branch}`),
   );
-  const early = await routines.matchTriggered(new Date(pushedAt.getTime() + 5 * 60_000), allowAll);
+  const early = await routines.matchTriggered(new Date(pushedAt.getTime() + 5 * 60_000));
   fact(
     "5 minutes after the push",
     early.length ? `${early.length} run` : "no run: the burst window is open",
   );
-  const started = await routines.matchTriggered(ranAt, allowAll);
+  const started = await routines.matchTriggered(ranAt);
   fact("20 minutes after the push", `${started.length} run of the code change watch`);
   if (started.length !== 1) {
     await verdict("11. agent reacts to push", false, `${started.length} runs started, 1 expected`);
@@ -1748,7 +1748,7 @@ async function quietPush(watch: Watch) {
   const now = new Date();
   await collectOutbox(watch.ranAt, now);
   const routines = createDrizzleRoutineStore(db);
-  const started = await routines.matchTriggered(now, allowAll);
+  const started = await routines.matchTriggered(now);
   fact("runs started", started.length);
   if (started.length !== 1) {
     await verdict("12. quiet push", false, `${started.length} runs started, 1 expected`);
@@ -1783,7 +1783,7 @@ const WINDOW_MS =
   )?.fields.triggers.find((trigger) => trigger.type === "github.push")?.windowMinutes ?? 15) *
   60_000;
 
-/** The demo turns `githubRepositories` and `agents` on for every organization. */
+/** The demo turns `githubRepositories` on for every organization. */
 const allowAll = async (ids: string[]) => ids;
 
 /**
@@ -2011,7 +2011,6 @@ async function readCardThroughMcp(
     }
   }
   const operations = agentCardOperations({
-    enabled: async () => true,
     cardDeps: (access) => ({
       ...access,
       store: createDrizzleCardStore(db),

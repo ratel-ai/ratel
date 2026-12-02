@@ -260,11 +260,7 @@ test("three pushes in one burst start one run, and its one card names the commit
   );
   await traces("10:06", 10, 4);
   const routines = createDrizzleRoutineStore(db());
-  assert.deepEqual(
-    await routines.matchTriggered(at("10:10")),
-    [],
-    "the burst window is open",
-  );
+  assert.deepEqual(await routines.matchTriggered(at("10:10")), [], "the burst window is open");
   // The window closed at 10:15, but the newest push of the burst settles at 10:20.
   assert.equal(PUSH_SETTLE_MINUTES, 15);
   assert.deepEqual(

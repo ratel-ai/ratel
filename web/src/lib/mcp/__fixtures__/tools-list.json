@@ -3833,6 +3833,47 @@
     }
   },
   {
+    "name": "ask_agent_interactively",
+    "title": "Work with the project agent directly",
+    "description": "Send a message to the project's agent in interactive mode: it answers in a thread that only you see and makes no card. A change it wants waits for your approval in the thread: read the approvals with get_agent_thread, then call approve_agent_action or deny_agent_action. Pass threadId to go on in the same interactive thread.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "The message."
+        },
+        "threadId": {
+          "description": "An interactive thread to go on in; omit to open a new one.",
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "title": "Work with the project agent directly",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "list_agent_threads",
     "title": "List the project agent's threads",
     "description": "The project agent's threads, open (it works on them) and closed, the newest message first: title, state, last message time. Call get_agent_thread for one thread's messages.",
@@ -4095,6 +4136,90 @@
     },
     "annotations": {
       "title": "Needs you settings",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "approve_agent_action",
+    "title": "Approve the agent's change",
+    "description": "Approve a change that the project agent waits on in an interactive thread. The stored call runs once as the project agent, with you as the approver; you need the right to make the same call yourself. The agent gets the result and goes on.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "threadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The interactive thread, as get_agent_thread shows it."
+        },
+        "approvalId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The pending approval, from the approvals of get_agent_thread."
+        }
+      },
+      "required": [
+        "threadId",
+        "approvalId"
+      ]
+    },
+    "annotations": {
+      "title": "Approve the agent's change",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "deny_agent_action",
+    "title": "Deny the agent's change",
+    "description": "Deny a change that the project agent waits on in an interactive thread. Nothing runs and no data changes; the agent goes on without it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "threadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The interactive thread, as get_agent_thread shows it."
+        },
+        "approvalId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "The pending approval, from the approvals of get_agent_thread."
+        }
+      },
+      "required": [
+        "threadId",
+        "approvalId"
+      ]
+    },
+    "annotations": {
+      "title": "Deny the agent's change",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
@@ -4615,6 +4740,12 @@
                 "description": "Events with the same value of this field count once in a run's input.",
                 "type": "string",
                 "maxLength": 100
+              },
+              "settleMinutes": {
+                "description": "Wait this many minutes after an event before its run, so there is data to look at after it (a deployment).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
               }
             },
             "required": [
@@ -4850,6 +4981,12 @@
                 "description": "Events with the same value of this field count once in a run's input.",
                 "type": "string",
                 "maxLength": 100
+              },
+              "settleMinutes": {
+                "description": "Wait this many minutes after an event before its run, so there is data to look at after it (a deployment).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
               }
             },
             "required": [

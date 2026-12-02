@@ -10,11 +10,7 @@ import { approvalActionDeps } from "@/lib/agents/threads/approval-wiring";
 import { approvalDto } from "@/lib/agents/threads/dto";
 import { mcpApprover } from "@/lib/mcp/operations/agent-cards";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import {
-  agentRefusal,
-  defaultProjectAgentDeps,
-  mcpAgentAccess,
-} from "@/lib/mcp/operations/project-agent";
+import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 
 /**
@@ -25,12 +21,10 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
  */
 
 export interface AgentApprovalOperationDeps {
-  enabled: AgentAccessDeps["enabled"];
   approvalDeps(access: AgentAccessDeps, approver: ApproverLookup): ApprovalActionDeps;
 }
 
 export const defaultAgentApprovalDeps: AgentApprovalOperationDeps = {
-  enabled: defaultProjectAgentDeps.enabled,
   approvalDeps: approvalActionDeps,
 };
 
@@ -60,7 +54,7 @@ export function agentApprovalOperations(
       async execute(ctx, input) {
         const approved = await approveAgentAction(
           { projectId: ctx.projectId, threadId: input.threadId, approvalId: input.approvalId },
-          deps.approvalDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+          deps.approvalDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!approved.ok) throw agentRefusal(approved.error);
         return { data: { approval: approvalDto(approved.approval) } };
@@ -79,7 +73,7 @@ export function agentApprovalOperations(
       async execute(ctx, input) {
         const denied = await denyAgentAction(
           { projectId: ctx.projectId, threadId: input.threadId, approvalId: input.approvalId },
-          deps.approvalDeps(mcpAgentAccess(ctx, deps.enabled), mcpApprover(ctx)),
+          deps.approvalDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!denied.ok) throw agentRefusal(denied.error);
         return { data: { approval: approvalDto(denied.approval) } };
