@@ -1,0 +1,79 @@
+import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
+
+/**
+ * The Overview's Needs you widget: the agent's cards for one member, in the order of spec 8.6.
+ * The cards are the agents' (`lib/agents/cards`, a higher layer); the page and MCP read them and
+ * hand them to the Overview's load as `NeedsYouLoader`. This file holds only their shape.
+ */
+
+export type NeedsYouCardKind = "proposal" | "notification";
+export type NeedsYouCardStatus =
+  | "open"
+  | "applying"
+  | "resolved"
+  | "failed"
+  | "acknowledged"
+  | "superseded"
+  | "expired";
+export type NeedsYouSeverity = "info" | "low" | "medium" | "high" | "critical";
+export type NeedsYouAction = "accept" | "reject" | "ack" | "skip" | "defer";
+
+/** One thing the console renders on a card: a widget definition, trace ids, an eval. */
+export type NeedsYouVisual =
+  | { type: "widget"; definition: Record<string, unknown> }
+  | { type: "traces"; traceIds: string[] }
+  | { type: "eval"; evalId: string; runId?: string };
+
+export type NeedsYouOrigin =
+  | { kind: "request"; text: string; by: string | null; at: string }
+  | {
+      kind: "routine";
+      name: string;
+      trigger: "schedule" | "manual" | "event";
+      event: string | null;
+      at: string;
+    };
+
+/** A card as the browser and an MCP client get it: dates as ISO strings. */
+export type NeedsYouCard = {
+  id: string;
+  kind: NeedsYouCardKind;
+  status: NeedsYouCardStatus;
+  outcome: "accepted" | "rejected" | null;
+  severity: NeedsYouSeverity;
+  title: string;
+  summary: string;
+  why: string | null;
+  evidence: Array<{ label: string; value?: string; traceIds?: string[] }>;
+  visual: NeedsYouVisual[] | null;
+  /** A proposal's operation call: shown as a diff. */
+  action: { operationId: string; params: Record<string, unknown> } | null;
+  threadId: string;
+  /** The card's thread in the Agent tab: "Talk to the agent". */
+  threadHref: string;
+  findings: number;
+  /** Who resolved it first, how (the card's status and outcome), where and when. */
+  resolution: { by: string; name: string | null; via: "ui" | "slack" | "mcp"; at: string } | null;
+  feedback: string | null;
+  failure: string | null;
+  myState: { status: string; deferredUntil: string | null } | null;
+  actions: NeedsYouAction[];
+  links: Array<{ fromCardId: string; toCardId: string; kind: "context_for" | "supersedes" }>;
+  /** Where it comes from: the member's message that asked for it, or the routine that made it. */
+  origin: NeedsYouOrigin | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type NeedsYou = {
+  cards: NeedsYouCard[];
+  settings: { showResolvedByOthers: boolean };
+  /**
+   * The member's agent limit (spec 9.1, 12.2): refused when a Free cap is full (the agent stopped,
+   * the cards stay actionable), or allowed with a warning near a cap.
+   */
+  limit: AgentBudgetAnswer;
+};
+
+/** Reads the member's cards; the Overview's load calls it only when the widget is visible. */
+export type NeedsYouLoader = () => Promise<NeedsYou>;

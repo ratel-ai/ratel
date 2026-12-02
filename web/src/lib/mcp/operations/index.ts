@@ -1,5 +1,9 @@
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
+import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
+import { agentMemoryOperations } from "@/lib/mcp/operations/agent-memory";
+import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
+import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
 import { agentsOperations } from "@/lib/mcp/operations/agents";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
 import { catalogOperations } from "@/lib/mcp/operations/catalog";
@@ -46,6 +50,7 @@ import {
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
+import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
 import { repositoryOperations } from "@/lib/mcp/operations/repositories";
@@ -58,6 +63,7 @@ import {
   toolCrafterWriteOperations,
 } from "@/lib/mcp/operations/tool-crafter";
 import { toolExplorerOperations } from "@/lib/mcp/operations/tool-explorer";
+import { userAgentOperations } from "@/lib/mcp/operations/user-agent";
 import { writeOperations } from "@/lib/mcp/operations/writes";
 import { runtimeWriteOperations } from "@/lib/mcp/operations/writes-runtime";
 import { buildRegistry, type McpOperation, type Registry } from "@/lib/mcp/registry";
@@ -70,6 +76,13 @@ export interface AssembleOptions {
    * both). Off, they do not exist.
    */
   evals?: boolean;
+  /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
+  agents?: boolean;
+  /**
+   * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
+   * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
+   */
+  agentRoutines?: boolean;
 }
 
 /**
@@ -112,6 +125,16 @@ export function assembleOperations(
     ...(options.evals
       ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
       : []),
+    ...(options.agents
+      ? [
+          ...projectAgentOperations(),
+          ...agentCardOperations(),
+          ...agentMemoryOperations(),
+          ...agentSlackOperations(),
+          ...userAgentOperations(),
+        ]
+      : []),
+    ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),

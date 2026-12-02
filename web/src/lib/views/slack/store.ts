@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
 import type { SlackAppCredentials } from "@/lib/contracts/slack-app";
 import { getDb } from "@/lib/platform/db/client";
 import { openSecret, sealSecret } from "@/lib/platform/secret-box";
-import { slackApps, slackConnections } from "@/lib/views/slack/schema";
+import { slackApps, slackConnections, slackUserLinks } from "@/lib/views/slack/schema";
 import type { SlackConnection } from "@/lib/views/slack/types";
 
 export type SlackDb = Pick<ReturnType<typeof getDb>, "select" | "insert" | "update" | "delete">;
@@ -35,13 +35,38 @@ export async function readSlackApp(
   };
 }
 
+/** The saved app's signing secret, opened: for the check of a request only. */
+export async function readSlackSigningSecret(
+  organizationId: string,
+  db: SlackDb = getDb(),
+  key?: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ sealed: slackApps.sealedSigningSecret })
+    .from(slackApps)
+    .where(eq(slackApps.organizationId, organizationId));
+  return row?.sealed ? openSecret(row.sealed, signingBinding(organizationId), key) : null;
+}
+
 export async function saveSlackApp(
-  input: SlackAppCredentials & { organizationId: string; actor: string; key?: string },
+  input: SlackAppCredentials & {
+    /** Absent: a saved one is kept (an app saved for the alerts alone has none). */
+    signingSecret?: string;
+    organizationId: string;
+    actor: string;
+    key?: string;
+  },
   db: SlackDb = getDb(),
 ): Promise<void> {
+  const { organizationId, key } = input;
   const values = {
     clientId: input.clientId,
-    sealedSecret: sealSecret(input.clientSecret, appBinding(input.organizationId), input.key),
+    sealedSecret: sealSecret(input.clientSecret, appBinding(organizationId), key),
+    ...(input.signingSecret
+      ? {
+          sealedSigningSecret: sealSecret(input.signingSecret, signingBinding(organizationId), key),
+        }
+      : {}),
     updatedBy: input.actor,
     updatedAt: new Date(),
   };
@@ -171,6 +196,64 @@ export async function deleteSlackConnection(
   return rows.length > 0;
 }
 
+/** The organizations that connected this workspace: a request from Slack names only its team. */
+export async function organizationsOfTeam(
+  teamId: string,
+  db: SlackDb = getDb(),
+): Promise<string[]> {
+  const rows = await db
+    .select({ organizationId: slackConnections.organizationId })
+    .from(slackConnections)
+    .where(and(eq(slackConnections.teamId, teamId), isNull(slackConnections.lostAt)));
+  return rows.map((row) => row.organizationId);
+}
+
+/** The Ratel user a Slack user linked, in one organization. */
+export interface SlackUserLink {
+  organizationId: string;
+  teamId: string;
+  slackUserId: string;
+  userId: string;
+  userName: string;
+}
+
+export async function findSlackUserLink(
+  { organizationId, teamId, slackUserId }: Omit<SlackUserLink, "userId" | "userName">,
+  db: SlackDb = getDb(),
+): Promise<SlackUserLink | null> {
+  const [row] = await db
+    .select()
+    .from(slackUserLinks)
+    .where(
+      and(
+        eq(slackUserLinks.organizationId, organizationId),
+        eq(slackUserLinks.teamId, teamId),
+        eq(slackUserLinks.slackUserId, slackUserId),
+      ),
+    );
+  if (!row) return null;
+  return { organizationId, teamId, slackUserId, userId: row.userId, userName: row.userName };
+}
+
+/** The last one to prove that they are this Slack user keeps the link. */
+export async function saveSlackUserLink(link: SlackUserLink, db: SlackDb = getDb()): Promise<void> {
+  const values = { userId: link.userId, userName: link.userName, linkedAt: new Date() };
+  await db
+    .insert(slackUserLinks)
+    .values({ ...link, ...values })
+    .onConflictDoUpdate({
+      target: [slackUserLinks.organizationId, slackUserLinks.teamId, slackUserLinks.slackUserId],
+      set: values,
+    });
+}
+
+export async function deleteSlackUserLinks(
+  organizationId: string,
+  db: SlackDb = getDb(),
+): Promise<void> {
+  await db.delete(slackUserLinks).where(eq(slackUserLinks.organizationId, organizationId));
+}
+
 function opens(connection: SealedSlackConnection, key?: string): boolean {
   try {
     botTokenOf(connection, key);
@@ -182,6 +265,10 @@ function opens(connection: SealedSlackConnection, key?: string): boolean {
 
 function appBinding(organizationId: string): string {
   return `slack_apps:${organizationId}`;
+}
+
+function signingBinding(organizationId: string): string {
+  return `slack_apps.signing:${organizationId}`;
 }
 
 function connectionBinding(organizationId: string): string {

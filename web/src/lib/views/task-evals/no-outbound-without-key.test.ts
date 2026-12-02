@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { resolveConfig } from "@/config";
+import { resetConfigForTests, resolveConfig } from "@/config";
 import { resolveTaskJudge, resolveTestDraftModel } from "@/lib/views/eval-gate/models";
 import { draftTestFromRun, TestDraftError } from "@/lib/views/task-evals/run-to-test";
 import { judgeTaskSample } from "@/lib/views/task-scorers/judge";
@@ -21,6 +21,8 @@ beforeEach(() => {
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.OPENAI_API_KEY;
   delete process.env.EVAL_GATE_MOCK_MODEL;
+  // The config is read at import, with the runner's environment: read it again without the keys.
+  resetConfigForTests();
   globalThis.fetch = (() => {
     throw new Error("no request may leave the process without a model key");
   }) as typeof fetch;
@@ -28,6 +30,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env = { ...saved };
+  resetConfigForTests();
   globalThis.fetch = realFetch;
 });
 

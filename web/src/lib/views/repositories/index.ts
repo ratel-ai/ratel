@@ -46,12 +46,19 @@ export {
   redetectRepository,
   updateCodeAgent,
 } from "./code-agents/service";
+export {
+  type CommitChange,
+  type CommitChangeFile,
+  readCommitChange,
+} from "./events/commit-change";
 export { GITHUB_EVENT_TYPES, type GithubEventType } from "./events/normalize";
 export {
   DEFAULT_EVENT_LIMIT,
   type GithubEventFilter,
   type GithubEventView,
+  type LinkedGithubEvent,
   listGithubEvents,
+  listLinkedGithubEvents,
   MAX_EVENT_LIMIT,
 } from "./events/store";
 export { configuredGitHubApp } from "./github/app";
@@ -84,4 +91,4 @@ export { type TraceCommit, traceCommitOf } from "./links/store";
 export { safeReturnTo, setupLanding } from "./return-to";
 export { completeSetup, type SetupDeps, type SetupInput, type SetupResult } from "./setup";
 export * from "./setup/index";
-export { installLink, repositoryLinkDeps } from "./wiring";
+export { commitChangeDeps, installLink, repositoryLinkDeps } from "./wiring";

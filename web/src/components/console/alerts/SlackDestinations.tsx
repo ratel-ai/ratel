@@ -10,7 +10,7 @@ import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState, useTransition } from "react";
+import { type FormEvent, type ReactNode, useState, useTransition } from "react";
 import { changeDestinationAction } from "@/app/(console)/project/[projectId]/alerts/actions";
 import { type AlertDestination, MAX_DESTINATION_NAME } from "@/lib/views/alerts/types";
 import { slackErrorText } from "@/lib/views/slack/errors";
@@ -25,6 +25,7 @@ export function SlackDestinations({
   canStore,
   slack,
   notice,
+  cardsChannel,
 }: {
   projectId: string;
   destinations: readonly AlertDestination[];
@@ -33,6 +34,8 @@ export function SlackDestinations({
   slack: SlackState;
   /** How an install just ended. */
   notice: { ok: boolean; text: string } | null;
+  /** The agent cards' channel, where the agents are on and Slack is connected. */
+  cardsChannel?: ReactNode;
 }) {
   const [removing, setRemoving] = useState<AlertDestination | null>(null);
   const [open, setOpen] = useState(false);
@@ -115,6 +118,7 @@ export function SlackDestinations({
         </Callout>
       ) : null}
       <SlackConnectionPanel projectId={projectId} canStore={canStore} slack={slack} />
+      {cardsChannel}
       <Section title="Destinations" description="Where your alerts can go.">
         {destinations.length > 0 ? (
           <DataTable

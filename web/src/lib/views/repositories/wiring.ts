@@ -1,5 +1,7 @@
 import { getConfig } from "@/config";
 import { queueDetection } from "./code-agents/queue";
+import type { CommitChangeDeps } from "./events/commit-change";
+import { listGithubEvents } from "./events/store";
 import { configuredGitHubApp } from "./github/app";
 import type { LinkDeps } from "./links";
 import { safeReturnTo } from "./return-to";
@@ -10,6 +12,15 @@ import {
   projectInstallations,
   unlinkRepository,
 } from "./store";
+
+/** What a commit changed, on the stored events, the links and the deployment's GitHub App. */
+export function commitChangeDeps(): CommitChangeDeps {
+  return {
+    app: configuredGitHubApp(),
+    events: (projectId, filter) => listGithubEvents(projectId, filter),
+    links: (projectId) => listRepositoryLinks(projectId),
+  };
+}
 
 /** The link service on the database and the deployment's GitHub App. */
 export function repositoryLinkDeps(): LinkDeps {

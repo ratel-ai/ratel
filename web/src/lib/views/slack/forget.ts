@@ -1,6 +1,11 @@
 import { getDb } from "@/lib/platform/db/client";
 import { revokeToken, type SlackWorkspaceDeps } from "@/lib/views/slack/channels";
-import { deleteSlackApp, deleteSlackConnection, type SlackDb } from "@/lib/views/slack/store";
+import {
+  deleteSlackApp,
+  deleteSlackConnection,
+  deleteSlackUserLinks,
+  type SlackDb,
+} from "@/lib/views/slack/store";
 import { slackWorkspace } from "@/lib/views/slack/workspace";
 
 /**
@@ -16,4 +21,5 @@ export async function forgetOrganization(
   await revokeToken(organizationId, workspace);
   await deleteSlackConnection(organizationId, db);
   await deleteSlackApp(organizationId, db);
+  await deleteSlackUserLinks(organizationId, db);
 }

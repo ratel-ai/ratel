@@ -3969,6 +3969,44 @@
     }
   },
   {
+    "name": "github_commit_get",
+    "title": "Get a commit's change",
+    "description": "Use this tool to see what one commit of a linked GitHub repository changed: its head message, branch, author, how many commits its push held, and the changed files with their status and the start of each diff. It compares the commit with the push's previous head, or with its parent. The commit must be in a stored event: github_event_list gives the shas.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{7,40}$",
+          "description": "The commit: a full sha or a prefix of 7 or more characters."
+        },
+        "repositoryId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "GitHub's id of the repository. repository_list gives the ids."
+        }
+      },
+      "required": [
+        "sha"
+      ]
+    },
+    "annotations": {
+      "title": "Get a commit's change",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "code_agent_update",
     "title": "Correct a code agent",
     "description": "Use this tool to correct what Ratel found about a code agent: its name, entry point, framework, model, prompts, tools, Dockerfile or ratel.yaml path, or its linked agent key. A corrected field stays when Ratel reads the code again. An agentKey of null drops the link so Ratel decides again. Changes data.",

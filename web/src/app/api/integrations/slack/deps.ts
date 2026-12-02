@@ -1,4 +1,5 @@
 import { getConfig } from "@/config";
+import { agentsEnabled } from "@/lib/agents/gate";
 import { composition } from "@/lib/composition/ports";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
@@ -8,9 +9,14 @@ import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { slackCaller } from "@/lib/views/slack/api";
-import { slackAppOf, slackRedirectUrl } from "@/lib/views/slack/app";
+import { slackAppOf, slackLinkRedirectUrl, slackRedirectUrl } from "@/lib/views/slack/app";
 import type { InstallDeps } from "@/lib/views/slack/install";
-import { getSlackConnection, saveSlackConnection } from "@/lib/views/slack/store";
+import type { LinkDeps } from "@/lib/views/slack/link";
+import {
+  getSlackConnection,
+  saveSlackConnection,
+  saveSlackUserLink,
+} from "@/lib/views/slack/store";
 
 const logger = getLogger("slack/install");
 
@@ -25,6 +31,7 @@ export function installDeps(): InstallDeps {
     connection: (organizationId) => getSlackConnection(organizationId),
     editionOwned: composition.slackApp !== undefined,
     canSeal: secretBoxConfigured,
+    agents: (subject) => agentsEnabled(subject),
     call: slackCaller(slackUrl),
     save: (connection) => saveSlackConnection(connection),
     observe: async (fields) => {
@@ -36,6 +43,29 @@ export function installDeps(): InstallDeps {
       );
     },
     redirectUrl: slackRedirectUrl(),
+    slackUrl,
+  };
+}
+
+export function linkDeps(): LinkDeps {
+  const slackUrl = getConfig().slack.url;
+  return {
+    getSession: getSessionContext,
+    isRestricted: isRestrictedBySupportSession,
+    enabled: (subject) => agentsEnabled(subject),
+    connection: (organizationId) => getSlackConnection(organizationId),
+    app: (organizationId) => slackAppOf(organizationId),
+    call: slackCaller(slackUrl),
+    save: (link) => saveSlackUserLink(link),
+    observe: async (fields) => {
+      logger.info(fields, "slack_link_finished");
+      await trackServerEvent(
+        "feature.slack.link_finished",
+        { externalId: fields.actor, orgId: fields.organization_id },
+        fields,
+      );
+    },
+    redirectUrl: slackLinkRedirectUrl(),
     slackUrl,
   };
 }

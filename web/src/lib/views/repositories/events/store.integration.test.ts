@@ -14,7 +14,13 @@ import * as repositories from "../schema";
 import { linkRepository, linksForRepository } from "../store";
 import { eventRow } from "./rows";
 import * as eventSchema from "./schema";
-import { codeAgentFolders, insertGithubEvents, listGithubEvents, sweepGithubEvents } from "./store";
+import {
+  codeAgentFolders,
+  insertGithubEvents,
+  listGithubEvents,
+  listLinkedGithubEvents,
+  sweepGithubEvents,
+} from "./store";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -232,4 +238,52 @@ test("the sweep deletes the events older than 90 days", async () => {
   );
   assert.deepEqual(await sweepGithubEvents(now, db), { deleted: 1 });
   assert.equal(await count(PROJECT), 1);
+});
+
+test("listLinkedGithubEvents reads the events of linked repositories in a window, with their link", async () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 10, 30, 10, minute));
+  const row = (projectId: string, deliveryId: string, repositoryId: number, minute: number) =>
+    eventRow(
+      {
+        repositoryId,
+        repositoryName: repositoryId === 4242 ? "acme/support-agent" : "acme/gone",
+        type: "push",
+        action: null,
+        sha: "a".repeat(40),
+        branch: "main",
+        pullRequest: null,
+        actorLogin: "octo",
+        environment: null,
+        conclusion: null,
+        occurredAt: at(minute),
+        paths: null,
+        summary: { headMessage: "Fix the router" },
+      },
+      projectId,
+      deliveryId,
+      [],
+    );
+  await insertGithubEvents(
+    [
+      row(PROJECT, "late", 4242, 20),
+      row(PROJECT, "early", 4242, 10),
+      row(PROJECT, "edge", 4242, 5),
+      row(PROJECT, "unlinked", 9999, 15),
+      row(OTHER, "other", 4242, 15),
+    ],
+    db,
+  );
+  const events = await listLinkedGithubEvents([PROJECT], { after: at(5), until: at(30) }, db);
+  assert.deepEqual(
+    events.map((event) => event.deliveryId),
+    ["early", "late"],
+  );
+  assert.equal(events[0]?.projectId, PROJECT);
+  assert.deepEqual(events[0]?.repository, {
+    id: 4242,
+    fullName: "acme/support-agent",
+    defaultBranch: "main",
+  });
+  assert.equal(events[0]?.summary.headMessage, "Fix the router");
+  assert.deepEqual(await listLinkedGithubEvents([], { after: at(0), until: at(30) }, db), []);
 });
