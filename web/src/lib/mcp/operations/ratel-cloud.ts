@@ -6,7 +6,8 @@ import { ratelCloudStatus } from "@/lib/views/sandboxes/ratel-cloud-status";
 /**
  * `get_ratel_cloud_status`: the Ratel Cloud section of the organization settings as a tool. It
  * calls the same read as the page (`ratelCloudStatus`), sends no request to Ratel Cloud when no
- * key is set, and never gives the key.
+ * key is set, and never gives the key. In the Cloud composition, where the page is a 404, it gives
+ * only that Cloud does not connect to itself: no provider and no choice.
  */
 export function ratelCloudOperations(
   read: typeof ratelCloudStatus = ratelCloudStatus,
@@ -24,6 +25,7 @@ export function ratelCloudOperations(
       params: z.object({ ...projectScoped }),
       async execute() {
         const status = await read();
+        if (!status.available) return { data: status, hint: status.message };
         const on = status.services.filter((service) => service.on).map((service) => service.title);
         return {
           data: status,

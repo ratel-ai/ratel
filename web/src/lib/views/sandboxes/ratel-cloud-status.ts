@@ -7,17 +7,26 @@ import {
   ratelCloudClient,
 } from "@/lib/platform/ratel-cloud/client";
 import { type ProviderKind, sandboxProviderKind } from "./adapters/provider-from-env";
-import { SANDBOX_PROVIDER_CHOICES, type SandboxProviderChoice } from "./provider-choices";
+import { type SandboxProviderChoice, sandboxProviderChoices } from "./provider-choices";
 
 /**
  * The connection of this install to Ratel Cloud (ADR-0015), as the Ratel Cloud section of the
  * organization settings and `get_ratel_cloud_status` show it: connected or not (`GET /account`),
  * the services that are on, the quotas, and what leaves the install for each service. With no key
- * it sends no request. It never gives the key.
+ * it sends no request. It never gives the key. In the Cloud composition it is only
+ * `RatelCloudAbsent`: the page is a 404 there, and the tool names no provider and no choice.
  */
-export type RatelCloudStatus = {
-  /** False in the Cloud composition: Cloud never calls itself, so there is no section. */
-  available: boolean;
+export type RatelCloudStatus = RatelCloudConnection | RatelCloudAbsent;
+
+/** The Cloud composition: Cloud never calls itself, so there is no section. */
+export type RatelCloudAbsent = {
+  available: false;
+  state: "not_configured";
+  message: string;
+};
+
+export type RatelCloudConnection = {
+  available: true;
   /** `not_configured`: no `RATEL_CLOUD_API_KEY`; `refused`: Cloud refused the key. */
   state: "not_configured" | "connected" | "refused" | "unreachable";
   message: string;
@@ -74,20 +83,26 @@ export async function ratelCloudStatus(
   },
 ): Promise<RatelCloudStatus> {
   const { config } = deps;
+  if (config.app.composition === "cloud") {
+    return {
+      available: false,
+      state: "not_configured",
+      message: "This is Ratel Cloud: it does not connect to itself.",
+    };
+  }
   const base = {
-    available: config.app.composition !== "cloud",
+    available: true as const,
     url: new URL(config.ratelCloud.url).origin,
     sandboxProvider: sandboxProviderKind(config, deps.nodeEnv).kind,
-    choices: SANDBOX_PROVIDER_CHOICES,
+    choices: sandboxProviderChoices(config.app.composition),
   };
-  const client = base.available ? deps.client(config.ratelCloud) : null;
+  const client = deps.client(config.ratelCloud);
   if (!client) {
     return {
       ...base,
       state: "not_configured",
-      message: base.available
-        ? "Not connected. Set RATEL_CLOUD_API_KEY on the server to connect. With no key, this install sends no request to Ratel Cloud."
-        : "This is Ratel Cloud: it does not connect to itself.",
+      message:
+        "Not connected. Set RATEL_CLOUD_API_KEY on the server to connect. With no key, this install sends no request to Ratel Cloud.",
       organization: null,
       services: servicesOf(null),
       quotas: [],
