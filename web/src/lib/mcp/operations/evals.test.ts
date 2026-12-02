@@ -1256,3 +1256,110 @@ test("evals: rows and scorers of one run need one eval", async () => {
   );
   assert.equal(result.error, "invalid_params");
 });
+
+// — Dead ends: what a person must do, and where ——————————————————————————————————
+
+const CONSOLE = (path: string) => `https://console.test${path}`;
+
+test("evals_start_run: missing secrets name them, say a person sets them, and link the sandbox's Secrets", async () => {
+  const refused = failure(
+    await call(
+      "evals_start_run",
+      { eval: "Refunds" },
+      {
+        consoleUrl: CONSOLE,
+        startRuns: async () => ({
+          ok: false,
+          reason: "missing_secrets",
+          message: "The sandbox support-agent needs these secrets: OPENAI_API_KEY. Set them first.",
+          sandbox: "support-agent",
+          secrets: ["OPENAI_API_KEY"],
+        }),
+      },
+    ),
+  );
+  assert.deepEqual([refused.error, refused.reason], ["conflict", "missing_secrets"]);
+  assert.match(String(refused.personStep), /A person sets OPENAI_API_KEY in the Secrets section/);
+  assert.equal(
+    refused.consoleUrl,
+    `https://console.test/project/${PROJECT}/sandboxes/support-agent/secrets`,
+  );
+});
+
+test("evals_start_run: no ready version says to run ratel push and links Sandboxes", async () => {
+  const refused = failure(
+    await call(
+      "evals_start_run",
+      { eval: "Refunds" },
+      {
+        consoleUrl: CONSOLE,
+        startRuns: async () => ({
+          ok: false,
+          reason: "not_ready",
+          message: "No sandbox version is ready. Push one first.",
+        }),
+      },
+    ),
+  );
+  assert.equal(refused.reason, "not_ready");
+  assert.match(String(refused.personStep), /`ratel push`/);
+  assert.equal(refused.consoleUrl, `https://console.test/project/${PROJECT}/sandboxes`);
+});
+
+test("evals_start_run: a part of each-eval that needs a person carries the step and the link", async () => {
+  const result = ok<{ runs: Array<Record<string, unknown>> }>(
+    await call(
+      "evals_start_run",
+      {},
+      {
+        consoleUrl: CONSOLE,
+        startRuns: async () => ({
+          ok: true,
+          runs: [
+            {
+              eval: "Refunds",
+              evalId: EVAL,
+              ok: false,
+              reason: "missing_secrets",
+              message: "The sandbox support-agent needs these secrets: OPENAI_API_KEY.",
+              sandbox: "support-agent",
+              secrets: ["OPENAI_API_KEY"],
+            },
+          ],
+        }),
+      },
+    ),
+  );
+  const [part] = result.data.runs;
+  assert.equal(part?.error, "missing_secrets");
+  assert.match(String(part?.personStep), /OPENAI_API_KEY/);
+  assert.equal(
+    part?.consoleUrl,
+    `https://console.test/project/${PROJECT}/sandboxes/support-agent/secrets`,
+  );
+  assert.match(String(result.hint), /personStep/);
+});
+
+test("evals_create_case: content reading off says what a person turns on and links Settings", async () => {
+  const refused = failure(
+    await call(
+      "evals_create_case",
+      { turnId: CASE },
+      { consoleUrl: CONSOLE, mayCopyContent: async () => false },
+    ),
+  );
+  assert.deepEqual([refused.error, refused.reason], ["forbidden", "no_content_access"]);
+  assert.match(String(refused.personStep), /turns on content reading in project Settings/);
+  assert.equal(refused.consoleUrl, `https://console.test/project/${PROJECT}/settings`);
+});
+
+test("evals_get_run: withheld text links the Settings where content reading is turned on", async () => {
+  const result = ok(
+    await call(
+      "evals_get_run",
+      { runId: RUN },
+      { consoleUrl: CONSOLE, mayReadContent: async () => false },
+    ),
+  );
+  assert.ok(String(result.hint).includes(`https://console.test/project/${PROJECT}/settings`));
+});

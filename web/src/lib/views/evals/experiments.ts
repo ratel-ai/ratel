@@ -43,6 +43,11 @@ export type SandboxPort = {
     options: StartRunOptions,
   ) => Promise<StartRunResult>;
   getRun: (projectId: string, runId: string) => Promise<SandboxRun | null>;
+  /**
+   * The secrets this version declares that neither the sandbox nor the project has. Names only.
+   * Absent: not checked at the start, and each trial fails on its own.
+   */
+  missingSecrets?: (projectId: string, version: SandboxVersionSummary) => Promise<string[]>;
 };
 
 export type ExperimentDeps = {
@@ -82,9 +87,17 @@ export type StartExperiment = {
 
 export type StartExperimentResult =
   | { ok: true; experiment: Experiment }
-  | { ok: false; reason: StartRefusal; message: string };
+  | {
+      ok: false;
+      reason: StartRefusal;
+      message: string;
+      /** Set on `missing_secrets`: the sandbox and the names a person sets. Never a value. */
+      sandbox?: string;
+      secrets?: string[];
+    };
 export type StartRefusal =
   | "sandboxes_off"
+  | "missing_secrets"
   | "not_found"
   | "not_ready"
   | "no_cases"
@@ -144,6 +157,8 @@ export async function startExperiment(
   if (version.status !== "ready") {
     return refused("not_ready", `The sandbox version is ${version.status}. Use one that is ready.`);
   }
+  const unset = await missingSecrets(projectId, version, deps);
+  if (unset) return unset;
   const runRefusal = refusedParam(version.params, params);
   if (runRefusal) return refused("invalid_params", runRefusal);
   const chosen = chooseEvals(allEvals, evals, version.name);
@@ -562,4 +577,24 @@ async function inParallel<T>(items: T[], work: (item: T) => Promise<unknown>): P
 
 function refused(reason: StartRefusal, message: string) {
   return { ok: false as const, reason, message };
+}
+
+/**
+ * A run whose version needs secrets that are not set refuses at the start, with their names,
+ * rather than failing at each trial.
+ */
+export async function missingSecrets(
+  projectId: string,
+  version: SandboxVersionSummary,
+  deps: Pick<ExperimentDeps, "sandboxes">,
+): Promise<Extract<StartExperimentResult, { ok: false }> | null> {
+  const names = (await deps.sandboxes.missingSecrets?.(projectId, version)) ?? [];
+  if (names.length === 0) return null;
+  return {
+    ok: false,
+    reason: "missing_secrets",
+    message: `The sandbox ${version.name} needs these secrets: ${names.join(", ")}. Set them first.`,
+    sandbox: version.name,
+    secrets: names,
+  };
 }

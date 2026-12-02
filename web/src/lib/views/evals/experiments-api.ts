@@ -77,6 +77,7 @@ const STATUS: Record<StartRefusal, number> = {
   too_many_rows: 413,
   invalid_scorers: 400,
   shared_dataset: 409,
+  missing_secrets: 409,
 };
 
 export function handleStartByKey(request: Request, deps: KeyDeps): Promise<Response> {

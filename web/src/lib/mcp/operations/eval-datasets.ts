@@ -5,8 +5,10 @@ import {
   defaultContentAccessDeps,
   mayCopyContent,
   mayReadContent,
+  noContentAccess,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
+import { type ConsoleLink, defaultConsoleLink } from "@/lib/mcp/operations/person-steps";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows } from "@/lib/mcp/serialize";
 import { getDb } from "@/lib/platform/db/client";
@@ -65,6 +67,8 @@ export interface EvalDatasetsDeps {
   mayReadContent(ctx: Pick<OperationContext, "auth" | "projectId">): Promise<boolean>;
   /** Whether a row or case may copy captured text: the project's opt-in, for every caller. */
   mayCopyContent(ctx: Pick<OperationContext, "auth" | "projectId">): Promise<boolean>;
+  /** An absolute console link for a path (`public-origin.ts`). */
+  consoleUrl?: ConsoleLink;
   /** The traces, tasks and RQL that a query dataset reads. */
   traces(): TraceSource;
   now(): Date;
@@ -515,10 +519,10 @@ async function rowOf(
   const expectedOutput = params.expectedOutput ?? null;
   if (params.turnId) {
     if (!(await deps.mayCopyContent(ctx))) {
-      throw new McpOperationError(
-        "forbidden",
+      throw noContentAccess(
         "A row from a turn copies captured text. This key or this project does not allow it.",
-        { reason: "no_content_access" },
+        ctx.projectId,
+        deps.consoleUrl ?? defaultConsoleLink,
       );
     }
     const turn = await deps.turnRow(ctx.projectId, params.turnId);

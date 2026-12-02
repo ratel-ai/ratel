@@ -1,7 +1,8 @@
 # `views/sandboxes`
 
 Ratel sandboxes: the push API, the image build job, the runs and the sweeps on VMs of a provider.
-`../README.md` lists the files. Other modules import `index.ts` only.
+`../README.md` lists the files. Other modules import `index.ts` only; it also gives the page
+addresses (`sandboxesHref`, `sandboxHref`) for links to the console.
 
 ## Providers
 

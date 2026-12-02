@@ -94,6 +94,17 @@ that is not indexed is refused with the reason `property_not_indexed`, its name 
 An RQL error reaches the agent as the compiler or the runner wrote it: its code as `reason`, its message, and its `fix` (`deps.ts`, `queryRefusal`). The console
 has no RQL page yet, so `MCP_ONLY` in `parity.ts` lists the three tools with that reason.
 
+## When a person must act
+
+Some refusals only a person can lift: a secret to set, an image to push, content reading to turn on.
+Their error carries `personStep`, a sentence the agent relays, and `consoleUrl`, the console page
+where it is done (`errors.ts` `needsPerson`, `operations/person-steps.ts`). The link is built on the
+configured public origin (`public-origin.ts` `consoleUrl`) and is left out when a deployment has
+none. `sandbox_run` and `evals_start_run` name missing secrets and link the sandbox's Secrets
+section; a missing or unready version says `ratel push` and links Sandboxes; a refused copy of
+captured text links project Settings, and a result with text withheld adds that link to its hint.
+A secret is named, never valued: no result carries a value.
+
 ## Adding an operation
 
 The parity rule is in the repository's `AGENTS.md`. Declare the operation with `defineOperation` and

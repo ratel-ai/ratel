@@ -1,3 +1,4 @@
+import { type McpOperationError, needsPerson } from "@/lib/mcp/errors";
 import type { OperationContext } from "@/lib/mcp/registry";
 import { apiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import {
@@ -32,6 +33,34 @@ export interface ContentAccessDeps {
 
 export const CONTENT_WITHHELD_HINT =
   "Captured text is shown to signed-in members, or to API keys with the content permission once content reading is turned on in project Settings.";
+
+/** The project Settings page, where content reading is turned on. */
+export function contentSettingsPath(projectId: string): string {
+  return `/project/${encodeURIComponent(projectId)}/settings`;
+}
+
+/** What a person does so this caller may read or copy captured text. */
+export const CONTENT_PERSON_STEP =
+  "A project admin turns on content reading in project Settings, and the API key needs the content permission.";
+
+/** `CONTENT_WITHHELD_HINT` with the Settings link, when there is one. */
+export function contentWithheldHint(projectId: string, link: (path: string) => string | null) {
+  const url = link(contentSettingsPath(projectId));
+  return url ? `${CONTENT_WITHHELD_HINT} Settings: ${url}` : CONTENT_WITHHELD_HINT;
+}
+
+/** A refusal to copy captured text, with what a person does and the Settings link. */
+export function noContentAccess(
+  message: string,
+  projectId: string,
+  link: (path: string) => string | null,
+): McpOperationError {
+  return needsPerson("forbidden", message, {
+    reason: "no_content_access",
+    personStep: CONTENT_PERSON_STEP,
+    consoleUrl: link(contentSettingsPath(projectId)),
+  });
+}
 
 /** The opt-in read under the short supplementary timeout: it gates text, it is never the answer. */
 export function readContentOptIn(projectId: string): Promise<boolean> {

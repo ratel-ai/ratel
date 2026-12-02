@@ -3,15 +3,22 @@ import { z } from "zod";
 import { CHECK_OPERATORS } from "@/lib/contracts/check";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
-import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
+import { invalidParams, McpOperationError, needsPerson, notFound } from "@/lib/mcp/errors";
 import {
-  CONTENT_WITHHELD_HINT,
+  contentWithheldHint,
   credentialMayReadContent,
   defaultContentAccessDeps,
   mayCopyContent,
   mayReadContent,
+  noContentAccess,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
+import {
+  type ConsoleLink,
+  defaultConsoleLink,
+  personStepOf,
+  stepFields,
+} from "@/lib/mcp/operations/person-steps";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, truncateText } from "@/lib/mcp/serialize";
 import { getDb } from "@/lib/platform/db/client";
@@ -156,6 +163,8 @@ export interface EvalsOperationDeps {
   organizationIdOf(projectId: string): Promise<string | null>;
   now(): Date;
   sleep(ms: number): Promise<void>;
+  /** An absolute console link for a path (`public-origin.ts`). */
+  consoleUrl?: ConsoleLink;
 }
 
 const logger = getLogger("mcp/evals");
@@ -640,7 +649,9 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
             version: current ? versionView(current, readable) : null,
             ...(readable ? {} : { contentWithheld: true }),
           },
-          hint: readable ? "This version counts in the next eval run." : CONTENT_WITHHELD_HINT,
+          hint: readable
+            ? "This version counts in the next eval run."
+            : contentWithheldHint(ctx.projectId, deps.consoleUrl ?? defaultConsoleLink),
         };
       },
     }),
@@ -851,12 +862,12 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
                 deps.actions(),
               )
             : null;
+        const link = deps.consoleUrl ?? defaultConsoleLink;
         if (extra && !extra.ok) {
-          throw new McpOperationError(
-            extra.reason === "no_content_access" ? "forbidden" : "invalid_params",
-            extra.message,
-            { reason: extra.reason },
-          );
+          if (extra.reason === "no_content_access") {
+            throw noContentAccess(extra.message, ctx.projectId, link);
+          }
+          throw new McpOperationError("invalid_params", extra.message, { reason: extra.reason });
         }
         const result = await deps.startRuns(
           { projectId: ctx.projectId, organizationId },
@@ -870,10 +881,15 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
             changes: { ...changes, ...(extra?.changes ?? {}) },
           },
         );
-        if (!result.ok) throw startRefusal(result);
+        if (!result.ok) throw startRefusal(result, ctx.projectId, link);
         const runs = result.runs.map((part) => {
           if (!part.ok) {
-            return { eval: part.eval, error: part.reason, message: part.message };
+            return {
+              eval: part.eval,
+              error: part.reason,
+              message: part.message,
+              ...stepFields(personStepOf(part, ctx.projectId, link)),
+            };
           }
           const { experiment } = part;
           deps.advance(experiment);
@@ -897,7 +913,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
           data: { runs },
           hint: first
             ? `The runs started. Call evals_get_run with runId "${first.runId}" and the other run ids. It waits up to ${RUN_WAIT_MS / 1000} seconds for a run to end. Call it again while the state is running.`
-            : "No run started. Each part says why.",
+            : "No run started. Each part says why. Relay a part's personStep to a person, with its consoleUrl.",
         };
       },
     }),
@@ -980,7 +996,9 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
             experiment.state === "running"
               ? `The eval run is still running after a wait of ${RUN_WAIT_MS / 1000} seconds. Call evals_get_run with runId "${experiment.id}" again.`
               : `The eval run is completed. Call evals_compare with runId "${experiment.id}" to compare it with the baseline, or evals_pin_baseline to make it the baseline.`,
-            ...(readable ? [] : [CONTENT_WITHHELD_HINT]),
+            ...(readable
+              ? []
+              : [contentWithheldHint(ctx.projectId, deps.consoleUrl ?? defaultConsoleLink)]),
           ].join(" "),
         };
       },
@@ -1031,7 +1049,9 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
             traceId: trial.traceId,
             ...(readable ? {} : { contentWithheld: true }),
           },
-          ...(readable ? {} : { hint: CONTENT_WITHHELD_HINT }),
+          ...(readable
+            ? {}
+            : { hint: contentWithheldHint(ctx.projectId, deps.consoleUrl ?? defaultConsoleLink) }),
         };
       },
     }),
@@ -1062,7 +1082,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
         return {
           data,
           hint: !readable
-            ? CONTENT_WITHHELD_HINT
+            ? contentWithheldHint(ctx.projectId, deps.consoleUrl ?? defaultConsoleLink)
             : compared.comparison.verdict === "regressed"
               ? "A case went from pass to fail. Read the changed cases, then evals_get_trial for the full output."
               : "Call evals_pin_baseline with this runId to make it the new baseline.",
@@ -1224,10 +1244,10 @@ async function caseSource(
   const expectedOutput = params.expectedOutput ?? null;
   if (params.turnId) {
     if (!(await deps.mayCopyContent(ctx))) {
-      throw new McpOperationError(
-        "forbidden",
+      throw noContentAccess(
         "A case from a turn copies captured text. This key or this project does not allow it.",
-        { reason: "no_content_access" },
+        ctx.projectId,
+        deps.consoleUrl ?? defaultConsoleLink,
       );
     }
     const turn = await deps.turnCase(ctx.projectId, params.turnId);
@@ -1442,12 +1462,18 @@ const START_REFUSAL = {
   too_many_rows: "invalid_params",
   invalid_scorers: "invalid_params",
   shared_dataset: "conflict",
+  missing_secrets: "conflict",
 } as const;
 
-function startRefusal(result: Extract<StartExperimentResult, { ok: false }>): McpOperationError {
-  return new McpOperationError(START_REFUSAL[result.reason], result.message, {
-    reason: result.reason,
-  });
+function startRefusal(
+  result: Extract<StartExperimentResult, { ok: false }>,
+  projectId: string,
+  link: ConsoleLink,
+): McpOperationError {
+  const code = START_REFUSAL[result.reason];
+  const step = personStepOf(result, projectId, link);
+  if (!step) return new McpOperationError(code, result.message, { reason: result.reason });
+  return needsPerson(code, result.message, { reason: result.reason, ...step });
 }
 
 async function runView(
