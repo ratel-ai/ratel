@@ -72,6 +72,14 @@ export type SessionPort = {
    * Absent, no email is known and such a DM is not sent (`no_email`).
    */
   memberEmail?(organizationId: string, externalId: string): Promise<string | null>;
+  /**
+   * Whether a project API key with full access (`*`) acts as an admin of its organization in MCP
+   * tools that need an admin (the repository setup, `Use Ratel Cloud for simulated sandboxes`).
+   * True only when no one but an admin can make such a key: the open-source edition has one person,
+   * its admin. Absent (an edition where a member can make a full key), no key acts as an admin and
+   * a person signs in instead.
+   */
+  keysActAsAdmin?(organizationId: string): Promise<boolean>;
   actingAs(): Promise<ActingAs>;
   /**
    * Whether the request carries a support-session marker at all, valid or not. Upstream refuses

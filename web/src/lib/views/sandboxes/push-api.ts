@@ -45,6 +45,20 @@ export type PushApiDeps = {
 /** What the push takes besides the request: the routes add the key and the public origin. */
 export type PushPipelineDeps = Omit<PushApiDeps, "authenticate" | "publicOrigin" | "recordCommit">;
 
+/**
+ * An in-process push that failed after its version was made: the caller takes `versionId` out of
+ * use (a build withdraws it), so no orphan version waits for its image.
+ */
+export class InProcessPushError extends Error {
+  constructor(
+    message: string,
+    readonly versionId: string,
+  ) {
+    super(message);
+    this.name = "InProcessPushError";
+  }
+}
+
 type Created =
   | { ok: true; version: SandboxVersion; organizationId: string }
   | { ok: false; status: number; body: Record<string, unknown> };
@@ -99,7 +113,8 @@ export function handleCreateVersion(req: Request, deps: PushApiDeps): Promise<Re
  * The push of one version in the process of the core, with no key and no HTTP request: the same
  * create, upload and finalize as the routes, for a builder that runs elsewhere (Ratel Cloud's
  * builder of an open-source install). The version has no API key. It throws with the text of the
- * refusal when the pipeline refuses the version.
+ * refusal when the pipeline refuses the version, and with `InProcessPushError` when a step fails
+ * after the version was made.
  */
 export async function pushVersionInProcess(
   projectId: string,
@@ -120,16 +135,22 @@ export async function pushVersionInProcess(
     async () => {
       const created = await createVersion(projectId, null, input.data, deps);
       if (!created.ok) throw new Error(String(created.body.message));
-      const stored = await deps
-        .bundles()
-        .put(bundleKey(created.version), version.body, version.bundle);
-      if (!stored.ok) {
-        throw new Error("The image tarball does not match its SHA-256 and size.");
+      const versionId = created.version.id;
+      try {
+        const stored = await deps
+          .bundles()
+          .put(bundleKey(created.version), version.body, version.bundle);
+        if (!stored.ok) {
+          throw new Error("The image tarball does not match its SHA-256 and size.");
+        }
+        if (await deps.versions().markUploaded(projectId, versionId)) {
+          await deps.onUploaded({ ...created.version, status: "uploaded" });
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new InProcessPushError(message, versionId);
       }
-      if (await deps.versions().markUploaded(projectId, created.version.id)) {
-        await deps.onUploaded({ ...created.version, status: "uploaded" });
-      }
-      return { versionId: created.version.id };
+      return { versionId };
     },
     { attributes: { "project.id": projectId } },
   );

@@ -1,0 +1,2 @@
+ALTER TABLE "sandbox_versions" ADD COLUMN "smoke_token_hash" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "sandbox_versions_smoke_token_hash_idx" ON "sandbox_versions" USING btree ("smoke_token_hash");

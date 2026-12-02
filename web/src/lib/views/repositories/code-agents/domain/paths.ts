@@ -25,19 +25,27 @@ const IGNORED_DIRS = new Set([
 ]);
 
 /**
- * Files that can hold a secret. They are never read and never sent to the model: `.env` and its
- * variants, private keys and certificates, and the usual credential files.
+ * Files that can hold a secret. They are never read, never sent to the model and never uploaded
+ * to Ratel Cloud: `.env` and its variants (`.envrc`, `.dev.vars`, `local.env.json`), private keys
+ * and certificates, Terraform state, kubeconfig and the usual credential files.
  */
 const SECRET_NAMES = [
   /^\.env(\..*)?$/i,
   /\.env$/i,
   /\.(pem|key|p12|pfx|jks|keystore|crt|cer|der|asc|gpg|kdbx)$/i,
-  /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i,
+  /^id_(rsa|dsa|ecdsa|ed25519)/i,
   /^(credentials|secrets?)(\.[\w-]+)?$/i,
   /^service[-_]?account.*\.json$/i,
-  /^\.(npmrc|pypirc|netrc|pgpass|htpasswd)$/i,
+  /^\.(npmrc|pypirc|netrc|pgpass|htpasswd|envrc|git-credentials)$/i,
+  /^\.dev\.vars(\..*)?$/i,
+  /(^|\.)env(\.[\w-]+)*\.json$/i,
+  /(^|\.)kubeconfig(\.(ya?ml|json))?$/i,
   /\.tfvars$/i,
+  /\.tfstate(\.backup)?$/i,
 ];
+
+/** Files whose name says nothing, but whose folder makes them credentials. */
+const SECRET_PATHS = [/(^|\/)\.ssh\//, /(^|\/)\.kube\/config$/, /(^|\/)\.docker\/config\.json$/];
 
 export function basename(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
@@ -63,6 +71,7 @@ export function isIgnored(path: string): boolean {
 export function isSecretPath(path: string): boolean {
   const name = basename(path);
   if (SECRET_NAMES.some((pattern) => pattern.test(name))) return true;
+  if (SECRET_PATHS.some((pattern) => pattern.test(path))) return true;
   return CONFIG_FILE.test(name) && SECRET_WORD.test(name);
 }
 

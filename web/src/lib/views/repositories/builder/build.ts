@@ -4,6 +4,7 @@ import type {
   SandboxBuildVm,
 } from "@/lib/contracts/sandbox-builder";
 import { getLogger } from "@/lib/platform/logger";
+import { InProcessPushError } from "@/lib/views/sandboxes/push-api";
 import { createRecordingRedactor } from "../simulators/domain/redact";
 import type { BuildJobDeps, SandboxBuild } from "./build-ports";
 import { BUILD_LIMITS, type BuildReason, MAX_REPLAY_CASES, reasonOfBuilder } from "./domain/state";
@@ -86,6 +87,8 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
   let key: { id: string; plaintext: string } | null = null;
   // The version a builder pushed in the process of the core, with no key.
   let inProcess: string | null = null;
+  // The sandbox a builder named that is not the code agent's own: the build fails `wrong_sandbox`.
+  let wrongName: string | null = null;
   try {
     // A builder that pushes with no key gets none.
     if (uses.pushKey) {
@@ -120,7 +123,16 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
           ? {
               pushVersion: async (version) => {
                 if (inProcess) throw new Error("A build pushes one version.");
-                const pushed = await pushVersion(projectId, version);
+                const name = version.config.name;
+                if (typeof name === "string" && (await otherSandbox(build, name, null, deps))) {
+                  wrongName = name;
+                  throw new Error(wrongSandboxText(name));
+                }
+                const pushed = await pushVersion(projectId, version).catch((error: unknown) => {
+                  // A version made before the failure is this build's: it is withdrawn below.
+                  if (error instanceof InProcessPushError) inProcess = error.versionId;
+                  throw error;
+                });
                 inProcess = pushed.versionId;
                 return pushed;
               },
@@ -134,16 +146,26 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
     const spendUsd = Number.isFinite(result.spendUsd) ? Math.max(0, result.spendUsd) : held;
     spent = spendUsd;
     deps.recordSpend(subject, spendUsd, deps.now().getTime() - started);
-    await deps.builds.patch(build.id, {
-      spendUsd,
-      log: logOf(result, key?.plaintext ?? null),
-      toolNotes: keptToolNotes(result.toolNotes ?? [], toolNames),
-    });
     const pushed = inProcess
       ? { id: inProcess as string }
       : key
         ? await deps.versions.pushedWith(projectId, key.id)
         : null;
+    // A version pushed with the key is checked once it is there: it is withdrawn below.
+    if (pushed && !inProcess && !wrongName) {
+      const name = await deps.versions.sandboxOf(projectId, pushed.id);
+      if (name && (await otherSandbox(build, name, pushed.id, deps))) wrongName = name;
+    }
+    const log = logOf(result, key?.plaintext ?? null);
+    await deps.builds.patch(build.id, {
+      spendUsd,
+      log: wrongName ? `${log.replace(/\n*$/, "\n")}${wrongSandboxText(wrongName)}` : log,
+      toolNotes: keptToolNotes(result.toolNotes ?? [], toolNames),
+    });
+    if (wrongName) {
+      if (pushed) await deps.versions.withdraw(projectId, pushed.id, WITHDRAWN);
+      return fail(build, "wrong_sandbox", deps);
+    }
     if (result.status !== "succeeded") {
       if (pushed) await deps.versions.withdraw(projectId, pushed.id, WITHDRAWN);
       return fail(build, reasonOfBuilder(result.status, result.refused), deps);
@@ -161,6 +183,26 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
     if (key) await deps.keys.revoke(key.id);
     if (daily !== null) await deps.spend.settle(organizationId, day, held, spent);
   }
+}
+
+/**
+ * Whether `name` is not the sandbox of the build's code agent. Its sandbox is the one of its
+ * earlier builds; for its first build, any sandbox that no other live version of the project uses.
+ * So a build never makes a new newest version of another sandbox (a person's, another agent's).
+ */
+async function otherSandbox(
+  build: SandboxBuild,
+  name: string,
+  pushedId: string | null,
+  deps: Pick<BuildJobDeps, "versions">,
+): Promise<boolean> {
+  const own = await deps.versions.agentSandbox(build.projectId, build.codeAgentId);
+  if (own) return own !== name;
+  return deps.versions.sandboxInUse(build.projectId, name, pushedId);
+}
+
+function wrongSandboxText(name: string): string {
+  return `The version names the sandbox "${name}", which is not the sandbox of this code agent: Ratel did not use it.`;
 }
 
 async function fail(

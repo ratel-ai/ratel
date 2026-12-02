@@ -2,7 +2,12 @@ import { z } from "zod";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { mcpEventContext } from "@/lib/mcp/operations/health";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import { actor, callerRole } from "@/lib/mcp/operations/repositories";
+import {
+  actor,
+  callerRole,
+  editionKeysActAsAdmin,
+  type KeysActAsAdmin,
+} from "@/lib/mcp/operations/repositories";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import {
@@ -17,6 +22,7 @@ import { ratelCloudStatus } from "@/lib/views/sandboxes/ratel-cloud-status";
 /** What the tools of the project's setting `Use Ratel Cloud for simulated sandboxes` call. */
 export type RatelCloudSimulatedDeps = {
   enabled(projectId: string): Promise<boolean>;
+  keysActAsAdmin: KeysActAsAdmin;
   load(projectId: string): Promise<RatelCloudSimulatedView>;
   set(input: { projectId: string; on: boolean; by: string }): Promise<SetRatelCloudSimulatedResult>;
   trackServerEvent: typeof trackServerEvent;
@@ -24,6 +30,7 @@ export type RatelCloudSimulatedDeps = {
 
 const defaultSimulatedDeps: RatelCloudSimulatedDeps = {
   enabled: (projectId) => repositoriesEnabledForProject(projectId),
+  keysActAsAdmin: editionKeysActAsAdmin,
   load: (projectId) => loadRatelCloudSimulated(projectId),
   set: (input) => setRatelCloudSimulatedFor(input),
   trackServerEvent,
@@ -98,7 +105,7 @@ export function ratelCloudOperations(
       }),
       async execute(ctx, params) {
         await requireRepositories(simulated, ctx.projectId);
-        if (callerRole(ctx) !== "admin") {
+        if ((await callerRole(ctx, simulated.keysActAsAdmin)) !== "admin") {
           throw new McpOperationError("forbidden", "Only a project admin can do this.", {
             reason: "not_admin",
           });

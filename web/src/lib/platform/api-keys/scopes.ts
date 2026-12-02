@@ -37,6 +37,8 @@ export const API_KEY_SCOPES = [
   "evals:read",
   "evals:write",
   "cloud:vms",
+  "cloud:builds",
+  "cloud:simulate",
 ] as const;
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
@@ -151,6 +153,17 @@ export const API_KEY_SCOPE_INFO: Readonly<Record<ApiKeyScope, ScopeInfo>> = {
     group: "Usage",
     label: "Ratel Cloud VMs",
     description: "/api/cloud/v1/vms and /snapshots on Ratel Cloud, spends VM time",
+  },
+  // The builder and the simulator of a self-hosted install, on Ratel Cloud.
+  "cloud:builds": {
+    group: "Usage",
+    label: "Ratel Cloud builder",
+    description: "/api/cloud/v1/builds on Ratel Cloud, spends builder time and model spend",
+  },
+  "cloud:simulate": {
+    group: "Usage",
+    label: "Ratel Cloud simulator",
+    description: "/api/cloud/v1/simulate on Ratel Cloud, spends simulator tokens",
   },
 };
 

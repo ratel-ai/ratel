@@ -3,7 +3,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { recordModelCall } from "@/lib/platform/model-call";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { usageLimits } from "@/lib/platform/usage-limits";
-import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-run-store";
+import { runOfToken } from "@/lib/views/sandboxes/run-token";
 import { createDrizzleDailySpend } from "../budget/daily-spend";
 import { repositoriesEnabledForProject, repositoriesOffForAll } from "../gate";
 import { ratelCloudServicesFor } from "../ratel-cloud/wiring";
@@ -18,7 +18,7 @@ export function simulateApiDeps(): SimulateApiDeps {
   return {
     offForAll: () => repositoriesOffForAll(),
     enabled: (projectId) => repositoriesEnabledForProject(projectId),
-    runOfToken: (hash) => createDrizzleRunStore(db).findByTokenHash(hash),
+    runOfToken: runOfToken(db),
     organizationOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
     modelOf: async (projectId) =>
       composition.simulatorModel ?? (await ratelCloudServicesFor(projectId)).simulator,

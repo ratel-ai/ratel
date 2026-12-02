@@ -181,7 +181,7 @@ const vms = createFakeProvider();
 scriptAgent(vms);
 
 /** `ratel push` with this key, as the builder runs it, through the real push API. */
-async function push(key: string): Promise<string> {
+async function push(key: string, config: Record<string, unknown> = CONFIG): Promise<string> {
   const deps = {
     offForAll: () => sandboxesOffForAll({ config: ON, port: undefined, edition: "Ratel OSS" }),
     authenticate: () =>
@@ -226,7 +226,7 @@ async function push(key: string): Promise<string> {
   const created = await handleCreateVersion(
     post(
       JSON.stringify({
-        config: CONFIG,
+        config,
         image: IMAGE,
         git: { commit: SHA, dirty: false },
         bundle: bundleInfo(BUNDLE),
@@ -1031,6 +1031,100 @@ test("Ratel Cloud builds: from upload to a ready local version, with no request 
     await cloud.close();
   }
 });
+
+test("a Ratel Cloud build that names another sandbox of the project is refused before the push", async () => {
+  await seedTraces(20);
+  const other = { ...CONFIG, name: "prod-support-agent" };
+  const theirs = await pushVersionInProcess(PROJECT_ID, bundled(other), pipeline());
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: other };
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
+    const row = await buildRow(build.id);
+    assert.equal(row.state, "failed");
+    assert.equal(row.reason, "wrong_sandbox");
+    assert.match(row.log, /prod-support-agent/);
+    assert.equal(row.sandbox_version_id, null);
+    const { rows } = await t.client.query(
+      "select v.id from sandbox_versions v join sandboxes s on s.id = v.sandbox_id where s.name = $1",
+      [other.name],
+    );
+    assert.deepEqual(
+      rows.map((r: { id: string }) => r.id),
+      [theirs.versionId],
+    );
+  } finally {
+    await cloud.close();
+  }
+});
+
+test("a later build of a code agent keeps the sandbox of its earlier build: a key push to another name is withdrawn", async () => {
+  await seedTraces(20);
+  const good = await fullBuild();
+  assert.equal(good.state, "ready");
+  const renamed = builder({
+    onPush: async (key) => void (await push(key, { ...CONFIG, name: "renamed-agent" })),
+  });
+  const build = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, jobDeps(renamed));
+  const row = await buildRow(build.id);
+  assert.equal(row.state, "failed");
+  assert.equal(row.reason, "wrong_sandbox");
+  assert.match(row.log, /renamed-agent/);
+  const { rows } = await t.client.query(
+    "select status from sandbox_versions where api_key_id = $1",
+    [row.build_key_id],
+  );
+  assert.deepEqual(rows, [{ status: "failed" }]);
+});
+
+test("a build may push again to its own sandbox after an earlier build of it failed", async () => {
+  await seedTraces(20);
+  const stopped = await fullBuild(builder({ status: "over_budget", spendUsd: 5.2 }));
+  assert.equal(stopped.reason, "budget_reached");
+  const good = await fullBuild();
+  assert.equal(good.state, "ready", JSON.stringify(good.reason));
+});
+
+test("an in-process push that fails after its version is made leaves no version in use", async () => {
+  await seedTraces(20);
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: CONFIG };
+    const failing: PushPipelineDeps = {
+      ...pipeline(),
+      onUploaded: async () => {
+        throw new Error("after was called outside a request scope");
+      },
+    };
+    const deps: BuildJobDeps = {
+      ...inProcessDeps(remoteBuilder(cloud)),
+      pushVersion: (projectId, version) => pushVersionInProcess(projectId, version, failing),
+    };
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, deps);
+    const row = await buildRow(build.id);
+    assert.equal(row.state, "failed");
+    const { rows } = await t.client.query("select status from sandbox_versions");
+    assert.deepEqual(rows, [{ status: "failed" }]);
+  } finally {
+    await cloud.close();
+  }
+});
+
+/** A version of `config` with the test bundle, for `pushVersionInProcess`. */
+function bundled(config: Record<string, unknown>) {
+  return {
+    config,
+    bundle: bundleInfo(BUNDLE),
+    body: (async function* () {
+      yield BUNDLE;
+    })(),
+  };
+}
 
 test("a build that Ratel Cloud refuses fails with a reason and a log that name the code", async () => {
   await seedTraces(20);

@@ -666,6 +666,13 @@
       "when": 1796175530857,
       "tag": "0094_ratel_cloud_project_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796181037048,
+      "tag": "0095_sandbox_smoke_token",
+      "breakpoints": true
     }
   ]
 }

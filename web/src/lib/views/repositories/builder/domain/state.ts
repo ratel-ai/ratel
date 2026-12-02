@@ -16,7 +16,8 @@ export type BuildPhase = "builder" | "image" | "replay";
  * `version_failed`: the pushed version did not get ready; `replay_failed`: no replay case ran;
  * `superseded`: a newer commit took its place; `not_configured`: no builder or no VM provider;
  * `service_off` and `quota_exceeded`: the service that builds (Ratel Cloud) refused the build for
- * its organization; `error`: an error of Ratel.
+ * its organization; `wrong_sandbox`: the version names a sandbox that is not the code agent's own;
+ * `error`: an error of Ratel.
  */
 export type BuildReason =
   | "budget_reached"
@@ -29,6 +30,7 @@ export type BuildReason =
   | "not_configured"
   | "service_off"
   | "quota_exceeded"
+  | "wrong_sandbox"
   | "error";
 
 /** Why a build failed, for a person. */
@@ -46,6 +48,8 @@ export const REASON_TEXT: Readonly<Record<BuildReason, string>> = {
     "Ratel Cloud does not build sandboxes for this organization now (service_off). Use Your image, or turn the builder on in Ratel Cloud.",
   quota_exceeded:
     "A quota of the Ratel Cloud organization is reached (quota_exceeded). Build again when it resets.",
+  wrong_sandbox:
+    "The builder named another sandbox of the project. A build pushes only to the sandbox of its code agent. Read the log.",
   error: "The build stopped on an error of Ratel. Build again.",
 };
 

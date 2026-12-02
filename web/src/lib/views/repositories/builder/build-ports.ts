@@ -135,6 +135,12 @@ export interface BuildVersions {
   /** The newest version pushed with this key. */
   pushedWith(projectId: string, keyId: string): Promise<{ id: string; status: string } | null>;
   status(projectId: string, versionId: string): Promise<string | null>;
+  /** The name of the sandbox of a version, or null. */
+  sandboxOf(projectId: string, versionId: string): Promise<string | null>;
+  /** The sandbox of the newest version that a build of the code agent linked, or null. */
+  agentSandbox(projectId: string, codeAgentId: string): Promise<string | null>;
+  /** Whether the sandbox `name` has a version, other than `except`, that did not fail. */
+  sandboxInUse(projectId: string, name: string, except: string | null): Promise<boolean>;
   /** Marks a version of a failed build `failed`, so the last good version stays the newest ready. */
   withdraw(projectId: string, versionId: string, reason: string): Promise<void>;
 }

@@ -6,7 +6,7 @@ import { jobs } from "@/lib/jobs/schema";
 import { generateApiKey } from "@/lib/platform/api-keys";
 import type { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
-import { sandboxVersions } from "@/lib/views/sandboxes/schema";
+import { sandboxes, sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { codeAgents } from "../../code-agents/schema";
 import { codeAgentLinks } from "../../links/schema";
 import { projectRepositories, repositoryCommits } from "../../schema";
@@ -378,6 +378,43 @@ export function buildVersions(db: Db): BuildVersions {
         .from(sandboxVersions)
         .where(and(eq(sandboxVersions.projectId, projectId), eq(sandboxVersions.id, versionId)));
       return row?.status ?? null;
+    },
+    async sandboxOf(projectId, versionId) {
+      const [row] = await db
+        .select({ name: sandboxes.name })
+        .from(sandboxVersions)
+        .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
+        .where(and(eq(sandboxVersions.projectId, projectId), eq(sandboxVersions.id, versionId)));
+      return row?.name ?? null;
+    },
+    async agentSandbox(projectId, codeAgentId) {
+      const [row] = await db
+        .select({ name: sandboxes.name })
+        .from(sandboxBuilds)
+        .innerJoin(sandboxVersions, eq(sandboxVersions.id, sandboxBuilds.sandboxVersionId))
+        .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
+        .where(
+          and(eq(sandboxBuilds.projectId, projectId), eq(sandboxBuilds.codeAgentId, codeAgentId)),
+        )
+        .orderBy(desc(sandboxVersions.createdAt))
+        .limit(1);
+      return row?.name ?? null;
+    },
+    async sandboxInUse(projectId, name, except) {
+      const [row] = await db
+        .select({ id: sandboxVersions.id })
+        .from(sandboxVersions)
+        .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
+        .where(
+          and(
+            eq(sandboxes.projectId, projectId),
+            eq(sandboxes.name, name),
+            ne(sandboxVersions.status, "failed"),
+            except ? ne(sandboxVersions.id, except) : undefined,
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
     },
     async withdraw(projectId, versionId, reason) {
       await db

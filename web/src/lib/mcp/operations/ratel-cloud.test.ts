@@ -53,11 +53,12 @@ const ADMIN_KEY: McpAuthContext = {
   organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
 };
 
-function simulated(enabled = true) {
+function simulated(enabled = true, keysActAsAdmin = true) {
   const saved: Array<{ projectId: string; on: boolean; by: string }> = [];
   const events: string[] = [];
   const deps: RatelCloudSimulatedDeps = {
     enabled: async () => enabled,
+    keysActAsAdmin: async () => keysActAsAdmin,
     load: async () => ({
       state: "consent",
       setting: { on: false, turnedOnBy: null, turnedOnAt: null, disclosure: "D" },
@@ -113,4 +114,27 @@ test("set_ratel_cloud_simulated needs a project admin and the repositories flag"
   assert.equal((await off.call("set_ratel_cloud_simulated", { on: true })).ok, false);
   assert.equal((await off.call("get_ratel_cloud_simulated")).ok, false);
   assert.deepEqual([...saved, ...off.saved], []);
+});
+
+test("set_ratel_cloud_simulated refuses a full-access key where a member can make one, and lets an admin person do it", async () => {
+  const { saved, call } = simulated(true, false);
+  const refused = await call("set_ratel_cloud_simulated", { on: true });
+  assert.deepEqual(
+    { ok: refused.ok, reason: (refused as { reason?: string }).reason },
+    { ok: false, reason: "not_admin" },
+  );
+  const admin: McpAuthContext = {
+    kind: "oauth",
+    externalUserId: "ext-admin",
+    userId: "user-1",
+    memberships: [
+      {
+        organizationId: "org-1",
+        role: "admin",
+        organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
+      },
+    ],
+  };
+  assert.equal((await call("set_ratel_cloud_simulated", { on: true }, admin)).ok, true);
+  assert.equal(saved.length, 1);
 });

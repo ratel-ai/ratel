@@ -38,7 +38,8 @@ export type SimulateApiDeps = {
 /**
  * `POST /api/v1/sandbox-runs/[id]/simulate`: the answer of one simulated tool call of a running
  * sandbox run. The caller is the agent in the run's container, with the run token as its bearer
- * token: the token must be the token of this run, and the run must still be active. 404 with the
+ * token: the token must be the token of this run, and the run must still be active (a smoke check
+ * is the run of its version while the version prepares, with the version id). 404 with the
  * `githubRepositories` switch off; 401 for a bad token; 429 `simulator_budget` when today's budget
  * is used; 501 `no_simulator_model` when no recorded call matches and the edition supplies no
  * simulator model (the open-source edition). The body is `{tool, args, schema?,

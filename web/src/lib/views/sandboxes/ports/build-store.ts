@@ -7,6 +7,13 @@ export interface BuildStore {
   claim(projectId: string, versionId: string, now: Date): Promise<SandboxVersion | null>;
   heartbeat(versionId: string, now: Date): Promise<void>;
   /**
+   * Keeps the SHA-256 of the run token of a `preparing` version's smoke check (null removes it).
+   * The simulate route takes the token for the run id of the check: the version's id.
+   */
+  setSmokeToken(versionId: string, tokenHash: string | null): Promise<void>;
+  /** The `preparing` version whose smoke check holds the token, as the run it stands for. */
+  smokeOfToken(tokenHash: string): Promise<{ id: string; projectId: string } | null>;
+  /**
    * Ends a build. It changes a version that is `preparing` only. False when the version was not
    * `preparing` (e.g. `failStopped` failed it), so nothing changed.
    */

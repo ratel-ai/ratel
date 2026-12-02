@@ -38,6 +38,49 @@ test("a file that matches a secret pattern of the detection is never in the pack
   assert.equal(kept?.body.toString("utf8"), "export const agent = 1;\n");
 });
 
+test("the usual credential files of tools and clouds are never in the packed repository, and the log names them", async () => {
+  const secrets = [
+    ".envrc",
+    ".dev.vars",
+    ".dev.vars.production",
+    ".git-credentials",
+    "kubeconfig",
+    "deploy/prod.kubeconfig",
+    ".kube/config",
+    ".docker/config.json",
+    "infra/terraform.tfstate",
+    "infra/terraform.tfstate.backup",
+    "local.env.json",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "keys/id_rsa",
+    "keys/id_rsa_old",
+    "keys/id_ed25519.pub",
+    "tls/server.key",
+    "tls/client.p12",
+    "tls/client.pfx",
+    "tls/ca.pem",
+    "credentials.json",
+    "service-account-prod.json",
+    ".aws/credentials",
+    ".ssh/known_hosts",
+  ];
+  const tarball = tarGz([
+    { name: "r-1/agents/support/src/agent.ts", body: "ok" },
+    { name: "r-1/agents/support/config.json", body: "{}" },
+    ...secrets.map((path) => ({ name: `r-1/${path}`, body: "TOKEN=x\n" })),
+  ]);
+  const packed = await packRepository(tarball, AGENT, 1024 * 1024);
+  assert.deepEqual(
+    tarFiles(packed.tarball).map((file) => file.path),
+    ["r-1/agents/support/src/agent.ts", "r-1/agents/support/config.json"],
+  );
+  const log = packed.notes.join("\n");
+  assert.match(log, new RegExp(`${secrets.length} files that can hold a secret were not sent`));
+  assert.match(log, /\.envrc, \.dev\.vars, \.dev\.vars\.production, \.git-credentials, kubeconfig/);
+});
+
 test("over the upload cap, only the folder of the agent and the files of the detection go, and the log says so", async () => {
   const noise = randomBytes(64 * 1024).toString("base64");
   const large = tarGz([

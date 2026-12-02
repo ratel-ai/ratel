@@ -52,6 +52,10 @@ export const ossSession: SessionPort = {
   async memberEmail() {
     return null;
   },
+  // The local operator, the admin, is the only person: each key of the install is theirs.
+  async keysActAsAdmin(organizationId) {
+    return organizationId === LOCAL_ORGANIZATION_ID;
+  },
   async actingAs() {
     return null;
   },
