@@ -8,7 +8,7 @@ import {
   uiCommandRefusal,
   waitForUiResult,
 } from "@/lib/agents/page/commands";
-import type { PageContext } from "@/lib/agents/page/context";
+import { type PageContext, projectPagePath } from "@/lib/agents/page/context";
 import type { AgentThread } from "@/lib/agents/threads/types";
 import type { AgentToolCall, AgentToolset } from "./toolset";
 
@@ -105,7 +105,13 @@ function buildPageTools(toolset: AgentToolset, context: PageToolsContext): ToolS
       description:
         "Open another page of this project in the member's browser, with its query string (for example /project/<id>/explore?range=7d). Only this project's pages.",
       inputSchema: z.object({ path: z.string().min(1).max(2_000) }),
-      execute: ({ path }) => command({ kind: "go_to_page", target: path, params: {} }),
+      // The command holds the path as the parser resolves it; a refused path stays as written.
+      execute: ({ path }) =>
+        command({
+          kind: "go_to_page",
+          target: projectPagePath(path, thread.projectId) ?? path,
+          params: {},
+        }),
     }),
     focus_element: tool({
       description:

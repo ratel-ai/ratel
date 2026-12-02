@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { agentUiCommands } from "@/lib/agents/schema";
 import type { getDb } from "@/lib/platform/db/client";
-import { type PageContext, pageIdentity, parsePageContext } from "./context";
+import { type PageContext, pageIdentity, parsePageContext, projectPagePath } from "./context";
 
 /**
  * The UI command channel of an interactive thread (plan decision page-context-and-ui-tools). The
@@ -11,7 +11,7 @@ import { type PageContext, pageIdentity, parsePageContext } from "./context";
  * there, the command expires and the agent says so.
  *
  * Only these kinds exist, and each is checked before it is written: a route of the member's
- * project, an element anchor, an action that the page declared with its declared params. There is
+ * project (on the path as the URL parser resolves it, `projectPagePath`), an element anchor, an action that the page declared with its declared params. There is
  * no kind for a free script.
  */
 
@@ -78,13 +78,12 @@ export function uiCommandRefusal(
       return null;
     case "go_to_page": {
       const path = command.target ?? "";
-      if (!path.startsWith("/") || path.startsWith("//") || /[\\\s]|\.\.|^\/.*:/.test(path)) {
-        return "Give a path of this project's console, such as /project/<id>/explore.";
-      }
-      const [pathname] = path.split(/[?#]/);
-      return pageIdentity(pathname ?? "", projectId)
-        ? null
-        : "That page is outside this project. Only this project's pages can be opened.";
+      if (projectPagePath(path, projectId)) return null;
+      // A plain path of another place gets the clearer answer.
+      const pathname = path.split(/[?#]/)[0] ?? "";
+      return /^\/[A-Za-z0-9/_-]*$/.test(pathname) && !pageIdentity(pathname, projectId)
+        ? "That page is outside this project. Only this project's pages can be opened."
+        : "Give a path of this project's console, such as /project/<id>/explore.";
     }
     case "focus_element":
     case "pin_comment": {

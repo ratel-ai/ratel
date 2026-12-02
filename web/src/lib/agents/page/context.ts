@@ -146,6 +146,36 @@ export function pageIdentity(
   return { id, title, path: pathname };
 }
 
+/**
+ * The path that `go_to_page` may open, or null: a path of this project's console, with its query
+ * and fragment. The server checks it before it writes the command and the browser checks it again
+ * before it navigates; both navigate to the returned, normalized path.
+ *
+ * The check is on the path as the URL parser resolves it, not on the raw text: a dot segment in
+ * any form (`..`, `%2e%2e`, `.%2E`), an encoded slash or backslash, a double encoding (`%25`), a
+ * backslash and a control character are refused, so no path resolves outside `/project/<id>/`.
+ */
+export function projectPagePath(raw: string, projectId: string): string | null {
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  // The URL parser drops tabs and line breaks and reads a backslash as a slash.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the point.
+  if (/[\\\s\u0000-\u001f\u007f]/.test(raw)) return null;
+  const rawPathname = raw.split(/[?#]/)[0] ?? "";
+  if (/%(2e|2f|5c|25)/i.test(rawPathname)) return null;
+  let url: URL;
+  try {
+    url = new URL(raw, PARSE_ORIGIN);
+  } catch {
+    return null;
+  }
+  // A dot segment or anything else the parser rewrote: the path is not what the text says.
+  if (url.origin !== PARSE_ORIGIN || url.pathname !== rawPathname) return null;
+  if (!pageIdentity(url.pathname, projectId)) return null;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+const PARSE_ORIGIN = "https://console.invalid";
+
 const pageFilterSchema = z.object({
   field: z.string().max(MAX_TEXT),
   values: z.array(z.string().max(MAX_TEXT)).max(MAX_LIST),

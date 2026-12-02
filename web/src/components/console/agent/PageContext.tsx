@@ -24,6 +24,7 @@ import {
   type PageContext,
   type PageView,
   pageIdentity,
+  projectPagePath,
 } from "@/lib/agents/page/context";
 
 /**
@@ -215,12 +216,11 @@ async function runCommand(
       case "read_page":
         return { ok: true };
       case "go_to_page": {
-        const path = command.target ?? "";
-        const pathname = path.split(/[?#]/)[0] ?? "";
+        // The same check as the server's, again: only a path that resolves inside the project.
         const projectId = registry.context()?.projectId ?? "";
-        if (!pageIdentity(pathname, projectId)) {
-          return { ok: false, error: "That page is outside this project." };
-        }
+        const path = projectPagePath(command.target ?? "", projectId);
+        if (!path) return { ok: false, error: "That page is outside this project." };
+        const pathname = path.split(/[?#]/)[0] ?? "";
         navigate(path);
         await pageShown(pathname, registry);
         return { ok: true, note: `Opened ${path}.` };
