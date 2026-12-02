@@ -14,7 +14,7 @@ import {
   listProjectRepositories,
   listSandboxBuilds,
   repositoryLinkDeps,
-  sandboxBuilderAvailable,
+  simulatedOffer,
 } from "@/lib/views/repositories";
 
 export const metadata = { title: "Repositories" };
@@ -41,11 +41,12 @@ export default async function RepositoriesSettingsPage({
   }
   const [{ projectId }, search] = await Promise.all([params, searchParams]);
   const scope = await requireProjectScope(projectId);
-  const [repositories, codeAgents, builds, restricted] = await Promise.all([
+  const [repositories, codeAgents, builds, restricted, offer] = await Promise.all([
     listProjectRepositories(scope.project.id, repositoryLinkDeps()),
     listCodeAgents(scope.project.id),
     listSandboxBuilds(scope.project.id),
     isRestrictedBySupportSession(),
+    simulatedOffer(scope.project.id),
   ]);
   const installed = typeof search.installed === "string" ? Number(search.installed) : null;
   const pane = selectedPane(
@@ -70,7 +71,7 @@ export default async function RepositoriesSettingsPage({
         firstBuild
           ? {
               href: wizardHref(scope.project.id, "repository"),
-              label: sandboxEntryWords(sandboxBuilderAvailable()).firstAgent,
+              label: sandboxEntryWords(offer !== "none").firstAgent,
             }
           : null
       }

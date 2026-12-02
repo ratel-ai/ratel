@@ -2,6 +2,7 @@ import type {
   SandboxBuildAgent,
   SandboxBuildCase,
   SandboxBuilderPort,
+  SandboxPushedVersion,
   SandboxToolNote,
 } from "@/lib/contracts/sandbox-builder";
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
@@ -157,8 +158,16 @@ export type BuildJobDeps = {
   traces: TraceSource;
   /** The edition's builder; null in the open-source edition. */
   builder: SandboxBuilderPort | null;
-  /** The core's sandbox provider, whose VMs a build is lent; null without one. */
+  /**
+   * The core's sandbox provider, whose VMs a build is lent; null without one. A builder that uses
+   * no VM (`SandboxBuilderPort.uses`) builds without it.
+   */
   vms: Pick<SandboxProvider, "startVm" | "exec" | "writeFile" | "deleteVm"> | null;
+  /**
+   * The push pipeline of the core with no key (`pushVersionInProcess`), lent as
+   * `tools.pushVersion`. Absent: the builder can push only with its key.
+   */
+  pushVersion?(projectId: string, version: SandboxPushedVersion): Promise<{ versionId: string }>;
   keys: BuildKeys;
   versions: BuildVersions;
   limits: Pick<UsageLimitsPort, "dailyBudgetUsd">;

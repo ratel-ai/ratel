@@ -67,8 +67,12 @@ export const repositoriesRegistration: Registration = {
       }),
     [REPOSITORY_BEFORE_AFTER_JOB]: (job) =>
       runBeforeAfter(job.projectId, job.payload, beforeAfterDeps()),
-    [REPOSITORY_SANDBOX_BUILD_JOB]: (job) =>
-      runSandboxBuild(job.projectId, job.payload as BuildJobPayload, buildJobDeps()),
+    [REPOSITORY_SANDBOX_BUILD_JOB]: async (job) =>
+      runSandboxBuild(
+        job.projectId,
+        job.payload as BuildJobPayload,
+        await buildJobDeps(job.projectId),
+      ),
   },
   // A build job runs for up to 25 minutes: the reaper spares it while its builder phase is in time.
   liveJobs: () => liveBuildJobIds(getDb(), new Date(Date.now() - BUILDER_PHASE_BACKSTOP_MS)),

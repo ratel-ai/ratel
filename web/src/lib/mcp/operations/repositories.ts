@@ -730,7 +730,7 @@ async function setupWrite<T extends { ok: true }>(
  * The caller's role in the project: a person's role in its organization, or, for a project key,
  * `admin` when the key has full access (a person who could make that key made it).
  */
-function callerRole(ctx: OperationContext): "admin" | "member" | null {
+export function callerRole(ctx: OperationContext): "admin" | "member" | null {
   if (ctx.auth.kind === "api-key") return ctx.auth.scopes.includes("*") ? "admin" : "member";
   const membership = ctx.organizationId ? membershipFor(ctx.auth, ctx.organizationId) : null;
   if (!membership) return null;
@@ -797,6 +797,6 @@ function personOf(ctx: OperationContext): string | null {
   return ctx.auth.kind === "oauth" ? ctx.auth.externalUserId : null;
 }
 
-function actor(auth: McpAuthContext): string {
+export function actor(auth: McpAuthContext): string {
   return auth.kind === "api-key" ? `mcp:key:${auth.apiKeyId}` : auth.userId;
 }

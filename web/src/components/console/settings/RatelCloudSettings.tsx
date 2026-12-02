@@ -2,7 +2,18 @@ import { Badge, type Tone } from "@ratel/design-system/badge";
 import { PageBody } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
+import type { RatelCloudSimulatedSetting } from "@/lib/views/repositories";
 import type { RatelCloudConnection } from "@/lib/views/sandboxes/ratel-cloud-status";
+import { RatelCloudProjectSwitch } from "./RatelCloudProjectSwitch";
+
+/** One project of the organization, with its setting `Use Ratel Cloud for simulated sandboxes`. */
+export type RatelCloudProjectRow = {
+  id: string;
+  name: string;
+  setting: RatelCloudSimulatedSetting;
+  /** Whether the reader may change it: a project admin, outside a support session. */
+  canWrite: boolean;
+};
 
 const STATE: Record<RatelCloudConnection["state"], { label: string; tone: Tone }> = {
   connected: { label: "Connected", tone: "success" },
@@ -21,10 +32,24 @@ const PROVIDER: Record<RatelCloudConnection["sandboxProvider"], string> = {
 
 /**
  * Organization settings > Ratel Cloud: the connection of this install to Ratel Cloud, its
- * services and quotas, and what leaves the install for each service. Read-only: the key is a
- * setting of the server, never typed here. Ratel Cloud and Boat are equal choices.
+ * services and quotas, and what leaves the install for each service. The key is a setting of the
+ * server, never typed here. Ratel Cloud and Boat are equal choices. With the key, each project
+ * that links repositories has its switch `Use Ratel Cloud for simulated sandboxes`, off by
+ * default, with what goes to Ratel Cloud and who turned it on.
  */
-export function RatelCloudSettings({ status }: { status: RatelCloudConnection }) {
+export function RatelCloudSettings({
+  status,
+  projects = [],
+  disclosure,
+  title,
+}: {
+  status: RatelCloudConnection;
+  projects?: readonly RatelCloudProjectRow[];
+  /** What goes to Ratel Cloud while a project's switch is on. */
+  disclosure?: string;
+  /** The name of the switch. */
+  title?: string;
+}) {
   const state = STATE[status.state];
   return (
     <PageBody className="*:min-w-0">
@@ -59,6 +84,27 @@ export function RatelCloudSettings({ status }: { status: RatelCloudConnection })
           ))}
         </ul>
       </Section>
+      {status.state !== "not_configured" && projects.length > 0 ? (
+        <Section title={title ?? "Simulated sandboxes"} description={disclosure}>
+          <ul className="flex flex-col gap-3 text-sm">
+            {projects.map((project) => (
+              <li key={project.id} className="flex flex-col gap-1">
+                <RatelCloudProjectSwitch
+                  projectId={project.id}
+                  projectName={project.name}
+                  on={project.setting.on}
+                  canWrite={project.canWrite}
+                />
+                {project.setting.turnedOnBy && project.setting.turnedOnAt ? (
+                  <span className="text-fg-muted">
+                    {`${project.setting.on ? "Turned on" : "Last turned on"} by ${project.setting.turnedOnBy} at ${project.setting.turnedOnAt}.`}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
       {status.quotas.length > 0 ? (
         <Section
           title="Quotas"

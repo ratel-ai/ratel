@@ -61,6 +61,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "sandbox_build_start",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
     "sandbox_build_set_notify",
+  "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setRatelCloudSimulatedAction":
+    "set_ratel_cloud_simulated",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#setSandboxPathAction":
     "repository_set_sandbox_path",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#createSimulatedAgentAction":

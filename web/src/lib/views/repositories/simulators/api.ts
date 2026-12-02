@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SimulatorModelPort } from "@/lib/contracts/simulator-model";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { type SimulateDeps, type SimulateRefusal, simulateToolCall } from "./simulate";
@@ -26,6 +27,11 @@ export type SimulateApiDeps = {
   /** The run of a token hash, while the run is `queued` or `running`. */
   runOfToken(tokenHash: string): Promise<{ id: string; projectId: string } | null>;
   organizationOf(projectId: string): Promise<string | null>;
+  /**
+   * The simulator model of the run's project, in place of `simulate.model`: the edition's, or
+   * Ratel Cloud's for a project of an open-source install that turned it on. Absent: `simulate.model`.
+   */
+  modelOf?(projectId: string): Promise<SimulatorModelPort | null>;
   simulate: SimulateDeps;
 };
 
@@ -62,10 +68,13 @@ export async function handleSimulate(
     return error(400, "invalid_request", "The body must be {tool, args, schema?, description?}.");
   }
   const subject: UsageSubject = { organizationId, projectId: run.projectId };
+  const simulate = deps.modelOf
+    ? { ...deps.simulate, model: await deps.modelOf(run.projectId) }
+    : deps.simulate;
   const answer = await simulateToolCall(
     subject,
     { ...parsed.data, args: parsed.data.args ?? {} },
-    deps.simulate,
+    simulate,
   );
   if (answer.ok) {
     return json(200, { result: answer.result, source: answer.source, simulator: answer.simulator });

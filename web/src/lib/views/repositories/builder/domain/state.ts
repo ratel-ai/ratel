@@ -1,4 +1,4 @@
-import type { SandboxBuildStatus } from "@/lib/contracts/sandbox-builder";
+import type { SandboxBuildRefusal, SandboxBuildStatus } from "@/lib/contracts/sandbox-builder";
 
 /** What a person reads when the deployment has no builder (the open-source edition). */
 export const BUILDER_UNAVAILABLE_MESSAGE = "Simulated sandboxes are part of Ratel Cloud.";
@@ -15,7 +15,8 @@ export type BuildPhase = "builder" | "image" | "replay";
  * `builder_failed`: the builder ended with an error; `no_version`: it pushed no version;
  * `version_failed`: the pushed version did not get ready; `replay_failed`: no replay case ran;
  * `superseded`: a newer commit took its place; `not_configured`: no builder or no VM provider;
- * `error`: an error of Ratel.
+ * `service_off` and `quota_exceeded`: the service that builds (Ratel Cloud) refused the build for
+ * its organization; `error`: an error of Ratel.
  */
 export type BuildReason =
   | "budget_reached"
@@ -26,12 +27,14 @@ export type BuildReason =
   | "replay_failed"
   | "superseded"
   | "not_configured"
+  | "service_off"
+  | "quota_exceeded"
   | "error";
 
 /** Why a build failed, for a person. */
 export const REASON_TEXT: Readonly<Record<BuildReason, string>> = {
   budget_reached:
-    "The builder reached its limit of 5 USD or 25 minutes. The last good version stays active.",
+    "The builder reached its limit of 5 USD or 25 minutes, or the daily builder budget of Ratel Cloud (budget_exceeded). The last good version stays active.",
   daily_budget: "The organization's builder budget for today is used. Build again tomorrow.",
   builder_failed: "The builder ended with an error. Read the log.",
   no_version: "The builder pushed no version. Read the log.",
@@ -39,6 +42,10 @@ export const REASON_TEXT: Readonly<Record<BuildReason, string>> = {
   replay_failed: "No real trace replayed on the new version.",
   superseded: "A newer commit took its place.",
   not_configured: "This deployment has no builder or no sandbox provider.",
+  service_off:
+    "Ratel Cloud does not build sandboxes for this organization now (service_off). Use Your image, or turn the builder on in Ratel Cloud.",
+  quota_exceeded:
+    "A quota of the Ratel Cloud organization is reached (quota_exceeded). Build again when it resets.",
   error: "The build stopped on an error of Ratel. Build again.",
 };
 
@@ -121,7 +128,14 @@ export function faithfulness(
   return matched / cases.length;
 }
 
-/** The reason of a build step that did not succeed: its time and USD limits are one reason. */
-export function reasonOfBuilder(status: Exclude<SandboxBuildStatus, "succeeded">): BuildReason {
-  return status === "over_budget" || status === "timed_out" ? "budget_reached" : "builder_failed";
+/**
+ * The reason of a build step that did not succeed: its time and USD limits are one reason. A
+ * refusal of the service that builds is the reason of its own.
+ */
+export function reasonOfBuilder(
+  status: Exclude<SandboxBuildStatus, "succeeded">,
+  refused?: SandboxBuildRefusal,
+): BuildReason {
+  if (status === "over_budget" || status === "timed_out") return "budget_reached";
+  return refused ?? "builder_failed";
 }

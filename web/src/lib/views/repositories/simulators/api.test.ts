@@ -118,3 +118,21 @@ test("a body that is not {tool, args} answers 400, a too large one 413", async (
   const large = { tool: "t", args: { text: "x".repeat(MAX_BODY_BYTES) } };
   assert.equal((await post(large)).status, 413);
 });
+
+test("the simulator model of the run's project answers in place of the deployment's", async () => {
+  const asked: string[] = [];
+  const res = await post({ tool: "lookup_order", args: { orderId: "Z9" } }, TOKEN, RUN, {
+    modelOf: async (projectId: string) => {
+      asked.push(projectId);
+      return createFakeSimulatorModel(() => ({ from: "project" }));
+    },
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).result, { from: "project" });
+  assert.deepEqual(asked, [PROJECT]);
+
+  const none = await post({ tool: "lookup_order", args: { orderId: "Z9" } }, TOKEN, RUN, {
+    modelOf: async () => null,
+  });
+  assert.equal(none.status, 501);
+});

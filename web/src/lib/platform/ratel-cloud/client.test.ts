@@ -145,6 +145,43 @@ test("an http upload target is refused unless RATEL_CLOUD_URL is itself on a loo
   assert.equal(sent[0]?.url, target.url);
 });
 
+test("a download target gets no Ratel key; it gives exactly the bytes it names", async () => {
+  const target = {
+    url: "https://objects.example.com/bundle?sig=1",
+    method: "GET" as const,
+    headers: {},
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  };
+  answers.push(() => new Response(new Uint8Array([7, 8, 9]), { status: 200 }));
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of await client().download(target, 3)) chunks.push(chunk);
+  assert.deepEqual([...Buffer.concat(chunks)], [7, 8, 9]);
+  const call = sent[0];
+  assert.equal(call?.url, target.url);
+  assert.equal(call?.init.method, "GET");
+  assert.equal(call?.init.redirect, "manual");
+  assert.equal(headersOf(call).get("authorization"), null);
+
+  answers.push(() => new Response(new Uint8Array([1, 2]), { status: 200 }));
+  const short = await client().download(target, 3);
+  await assert.rejects(
+    (async () => {
+      for await (const _ of short);
+    })(),
+    (error: unknown) => error instanceof RatelCloudUnavailable && /3 bytes/.test(error.message),
+  );
+
+  answers.push(() => new Response(null, { status: 403 }));
+  await assert.rejects(
+    client().download(target, 3),
+    (error: unknown) => error instanceof RatelCloudUnavailable && /403/.test(error.message),
+  );
+  await assert.rejects(
+    client("https://cloud.example.com").download({ ...target, url: "http://localhost:9/b" }, 3),
+    (error: unknown) => error instanceof RatelCloudUnavailable && /http/.test(error.message),
+  );
+});
+
 test("the deadline of an upload grows with its size: 10 minutes plus one second a MB", () => {
   assert.equal(uploadDeadlineMs(0, 30_000), 10 * 60_000);
   assert.equal(uploadDeadlineMs(1_000_000, 30_000), 10 * 60_000 + 1_000);

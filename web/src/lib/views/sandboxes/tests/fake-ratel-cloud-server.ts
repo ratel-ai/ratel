@@ -1,8 +1,10 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 import type { z } from "zod";
 import {
+  buildCasesSchema,
   CLOUD_REMOTE_BASE_PATH,
   CLOUD_REMOTE_ENDPOINTS,
   CLOUD_REMOTE_ERROR_STATUS,
@@ -16,11 +18,12 @@ import type { ExecResult } from "../ports/sandbox-provider";
 import { runFakeShell } from "./fake-shell";
 
 /**
- * A local HTTP server that answers like the VM endpoints of the Ratel Cloud remote service, with
- * its state in memory. It checks each request (key, User-Agent, Idempotency-Key, body, query)
- * and each of its own answers against the contract schemas, and records each problem in
- * `violations`. Upload targets are on `https://uploads.ratel-cloud.test`: `fetch` sends them to
- * this server, and sends every other host to the network as usual.
+ * A local HTTP server that answers like the Ratel Cloud remote service (the VMs, the builds,
+ * `simulate` and `account`), with its state in memory. It checks each request (key, User-Agent,
+ * Idempotency-Key, body, query) and each of its own answers against the contract schemas, and
+ * records each problem in `violations`. Upload and download targets are on
+ * `https://uploads.ratel-cloud.test`: `fetch` sends them to this server, and sends every other
+ * host to the network as usual. `services` says which services are on (`service_off` otherwise).
  */
 export type FakeRatelCloudServer = {
   /** The base URL, e.g. `http://127.0.0.1:1234`. */
@@ -43,8 +46,55 @@ export type FakeRatelCloudServer = {
   pollsUntilSaved: number;
   /** GET polls of a job before its end. */
   pollsUntilJobDone: number;
+  /** The services that are on. Default: only `vms`. */
+  services: { vms: boolean; builds: boolean; simulate: boolean };
+  builds: Map<string, FakeBuild>;
+  /** How a started build ends. Default: `succeeded` with a small bundle. */
+  buildOutcome: FakeBuildOutcome;
+  /** `GET /builds/{id}` polls of a started build before its end. */
+  pollsUntilBuilt: number;
+  /** The answer of `POST /simulate`. Default: `{ ok: true }` for 0.002 USD. */
+  simulateAnswer: (request: Record<string, unknown>) => Answer;
   close(): Promise<void>;
 };
+
+export type FakeBuild = {
+  id: string;
+  state:
+    | "awaiting_upload"
+    | "queued"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "over_budget"
+    | "timed_out"
+    | "canceled";
+  repositoryBytes: number;
+  casesBytes: number;
+  /** The uploaded files, while the build keeps them. */
+  repository: Buffer | null;
+  cases: Buffer | null;
+  /** The body of `POST /builds/{id}/start`. */
+  start: Record<string, unknown> | null;
+  polls: number;
+  createdAt: string;
+  /** True once `DELETE /builds/{id}` deleted its objects. */
+  purged: boolean;
+};
+
+export type FakeBuildOutcome = {
+  state: "succeeded" | "failed" | "over_budget" | "timed_out";
+  reason?: string;
+  logTail: string;
+  spendUsd: number;
+  toolNotes: Array<{ name: string; source: "code" | "recorded" | "generated"; notes: string }>;
+  /** The bundle of a `succeeded` build and its `ratel.yaml`. */
+  bundle: Buffer;
+  config: Record<string, unknown>;
+};
+
+/** The bundle a fake build makes: a small gzip, as `docker save` piped to gzip would be. */
+export const FAKE_BUNDLE = gzipSync(Buffer.from("fake docker save of the simulated sandbox"));
 
 export type RecordedRequest = {
   method: string;
@@ -59,7 +109,13 @@ export type RecordedRequest = {
   json: Record<string, unknown> | null;
 };
 
-export type Answer = { status: number; body?: unknown; headers?: Record<string, string> };
+export type Answer = {
+  status: number;
+  body?: unknown;
+  headers?: Record<string, string>;
+  /** Bytes to send as they are: a download. */
+  raw?: Buffer;
+};
 
 export type FakeVm = {
   id: string;
@@ -88,10 +144,16 @@ export const FAKE_UPLOAD_HOST = "uploads.ratel-cloud.test";
 
 type Job = { result: ExecResult; polls: number };
 
+type BuildUpload = { buildId: string; file: "repository" | "cases"; bytes: number };
+
+const BUILD_END_STATES = new Set(["succeeded", "failed", "over_budget", "timed_out", "canceled"]);
+
 export async function startFakeRatelCloudServer(
   apiKey = "rck_fake_key_5512",
 ): Promise<FakeRatelCloudServer> {
   const uploads = new Map<string, { vmId: string; path: string; bytes: number }>();
+  const buildUploads = new Map<string, BuildUpload>();
+  const downloads = new Map<string, Buffer>();
   const jobs = new Map<string, Job>();
   let next = 0;
   const id = (prefix: string) => `${prefix}_${(next++).toString().padStart(8, "0")}`;
@@ -107,10 +169,66 @@ export async function startFakeRatelCloudServer(
     pollsUntilRunning: 1,
     pollsUntilSaved: 1,
     pollsUntilJobDone: 1,
+    services: { vms: true, builds: false, simulate: false },
+    builds: new Map(),
+    buildOutcome: {
+      state: "succeeded",
+      logTail: "fake builder: built\n",
+      spendUsd: 1.25,
+      toolNotes: [{ name: "lookup_order", source: "generated", notes: "Answers from examples." }],
+      bundle: FAKE_BUNDLE,
+      config: { name: "support" },
+    },
+    pollsUntilBuilt: 2,
+    simulateAnswer: () => ({
+      status: 200,
+      body: { result: { ok: true }, usage: { usd: 0.002, inputTokens: 120, outputTokens: 30 } },
+    }),
     close: async () => {},
   };
 
-  const handlers: Record<CloudRemoteEndpointName, ((input: Input) => Answer) | undefined> = {
+  const transfer = (
+    kind: "upload" | "download",
+    token: string,
+    method: "PUT" | "GET",
+    minutes: number,
+  ) => ({
+    url: `https://${FAKE_UPLOAD_HOST}/${kind}/${token}?sig=${randomBytes(4).toString("hex")}`,
+    method,
+    headers: method === "PUT" ? { "content-type": "application/octet-stream" } : {},
+    expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+  });
+
+  const buildView = (build: FakeBuild) => {
+    const outcome = fake.buildOutcome;
+    const ended = build.state === outcome.state && BUILD_END_STATES.has(build.state);
+    let bundle: Record<string, unknown> | undefined;
+    if (build.state === "succeeded" && !build.purged) {
+      const token = randomBytes(8).toString("hex");
+      downloads.set(token, outcome.bundle);
+      bundle = {
+        download: transfer("download", token, "GET", 15),
+        sha256: createHash("sha256").update(outcome.bundle).digest("hex"),
+        bytes: outcome.bundle.length,
+        config: outcome.config,
+      };
+    }
+    return {
+      id: build.id,
+      state: build.state,
+      ...(ended && outcome.reason ? { reason: outcome.reason } : {}),
+      ...(build.state === "canceled" ? { reason: "The client canceled the build." } : {}),
+      logTail: ended ? outcome.logTail : "",
+      spendUsd: ended ? outcome.spendUsd : 0,
+      toolNotes: ended ? outcome.toolNotes : [],
+      createdAt: build.createdAt,
+      ...(bundle ? { bundle } : {}),
+    };
+  };
+
+  const ownBuild = (ids: Record<string, string>) => fake.builds.get(ids.buildId ?? "");
+
+  const handlers: Record<CloudRemoteEndpointName, (input: Input) => Answer> = {
     createVm: ({ body }) => {
       const from = body.fromSnapshotId ? fake.snapshots.get(String(body.fromSnapshotId)) : null;
       if (body.fromSnapshotId && from?.state !== "ready") return fail("not_found");
@@ -230,15 +348,80 @@ export async function startFakeRatelCloudServer(
       status: 200,
       body: {
         organization: { name: "Acme" },
-        services: { vms: true, builds: false, simulate: false },
+        services: { ...fake.services },
         quotas: [{ name: "concurrent_vms", max: 4, used: fake.vms.size, resetsAt: null }],
       },
     }),
-    createBuild: undefined,
-    startBuild: undefined,
-    getBuild: undefined,
-    cancelBuild: undefined,
-    simulate: undefined,
+    createBuild: ({ body }) => {
+      if (!fake.services.builds) return fail("service_off");
+      const build: FakeBuild = {
+        id: id("bld"),
+        state: "awaiting_upload",
+        repositoryBytes: Number(body.repositoryBytes),
+        casesBytes: Number(body.casesBytes),
+        repository: null,
+        cases: null,
+        start: null,
+        polls: 0,
+        createdAt: new Date().toISOString(),
+        purged: false,
+      };
+      fake.builds.set(build.id, build);
+      const target = (file: BuildUpload["file"], bytes: number) => {
+        const token = randomBytes(8).toString("hex");
+        buildUploads.set(token, { buildId: build.id, file, bytes });
+        return transfer("upload", token, "PUT", 30);
+      };
+      return {
+        status: 200,
+        body: {
+          build: { id: build.id },
+          uploads: {
+            repository: target("repository", build.repositoryBytes),
+            cases: target("cases", build.casesBytes),
+          },
+        },
+      };
+    },
+    startBuild: ({ ids, body }) => {
+      if (!fake.services.builds) return fail("service_off");
+      const build = ownBuild(ids);
+      if (!build) return fail("not_found");
+      if (build.state !== "awaiting_upload" || !build.repository || !build.cases)
+        return fail("invalid");
+      let cases: unknown;
+      try {
+        cases = JSON.parse(build.cases.toString("utf8"));
+      } catch {
+        return fail("invalid");
+      }
+      if (!buildCasesSchema.safeParse(cases).success) return fail("invalid");
+      build.state = "queued";
+      build.start = body;
+      return { status: 202, body: { build: buildView(build) } };
+    },
+    getBuild: ({ ids }) => {
+      const build = ownBuild(ids);
+      if (!build) return fail("not_found");
+      if (build.state === "queued" || build.state === "running") {
+        build.polls += 1;
+        build.state = build.polls >= fake.pollsUntilBuilt ? fake.buildOutcome.state : "running";
+      }
+      return { status: 200, body: { build: buildView(build) } };
+    },
+    cancelBuild: ({ ids }) => {
+      const build = ownBuild(ids);
+      if (!build) return fail("not_found");
+      if (!BUILD_END_STATES.has(build.state)) build.state = "canceled";
+      build.repository = null;
+      build.cases = null;
+      build.purged = true;
+      return { status: 204 };
+    },
+    simulate: ({ body }) => {
+      if (!fake.services.simulate) return fail("service_off");
+      return fake.simulateAnswer(body);
+    },
   };
 
   const route = (request: RecordedRequest): Answer => {
@@ -252,20 +435,37 @@ export async function startFakeRatelCloudServer(
     for (const problem of problems.contract) fake.violations.push(`${matched.name}: ${problem}`);
     if (problems.contract.length > 0) return fail("invalid");
     const handler = handlers[matched.name];
-    if (!handler) return fail("service_off");
     const vm = matched.ids.vmId ? fake.vms.get(matched.ids.vmId) : undefined;
     const body = (problems.body ?? {}) as Record<string, unknown>;
     return handler({ ids: matched.ids, vm, body, query: request.query });
   };
 
   const upload = (request: RecordedRequest): Answer => {
-    const token = request.path.split("/")[2] ?? "";
+    const [, kind, token = ""] = request.path.split("/");
+    if (kind === "download") {
+      const bundle = downloads.get(token);
+      if (request.method !== "GET" || !bundle) return { status: 404 };
+      return { status: 200, raw: bundle };
+    }
+    const forBuild = buildUploads.get(token);
+    if (forBuild) return buildUpload(request, token, forBuild);
     const target = uploads.get(token);
     const vm = target && fake.vms.get(target.vmId);
     if (request.method !== "PUT" || !target || !vm) return { status: 404 };
     if (request.body.length !== target.bytes) return { status: 400 };
     vm.files.set(target.path, request.body);
     uploads.delete(token);
+    return { status: 200 };
+  };
+
+  const buildUpload = (request: RecordedRequest, token: string, target: BuildUpload): Answer => {
+    const build = fake.builds.get(target.buildId);
+    if (request.method !== "PUT" || !build || build.state !== "awaiting_upload")
+      return { status: 404 };
+    if (request.headers["content-type"] !== "application/octet-stream") return { status: 400 };
+    if (request.body.length !== target.bytes) return { status: 400 };
+    build[target.file] = request.body;
+    buildUploads.delete(token);
     return { status: 200 };
   };
 
@@ -294,6 +494,11 @@ export async function startFakeRatelCloudServer(
     fake.requests.push(request);
     const answer = fake.intercept(request) ?? route(request);
     if (request.endpoint) checkAnswer(request.endpoint, answer, fake.violations);
+    if (answer.raw) {
+      outgoing.writeHead(answer.status, { "content-type": "application/octet-stream" });
+      outgoing.end(answer.raw);
+      return;
+    }
     const empty = answer.body === undefined;
     outgoing.writeHead(answer.status, {
       ...(empty ? {} : { "content-type": "application/json" }),

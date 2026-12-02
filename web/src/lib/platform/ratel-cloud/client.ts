@@ -6,54 +6,26 @@ import type { Config } from "@/config";
 import {
   CLOUD_REMOTE_ENDPOINTS,
   type CloudRemoteEndpointName,
-  type CloudRemoteErrorCode,
   cloudRemoteErrorSchema,
   cloudRemotePath,
   isLoopbackHost,
-  type Quota,
   type TransferTarget,
 } from "@/lib/contracts/cloud-remote";
+import {
+  type RatelCloudClient,
+  RatelCloudError,
+  RatelCloudUnavailable,
+} from "@/lib/contracts/cloud-remote/client";
 import { getLogger } from "@/lib/platform/logger";
 import webPackage from "../../../../package.json";
 
-/**
- * The one client of the Ratel Cloud remote service (ADR-0015). A caller names an endpoint of
- * `CLOUD_REMOTE_ENDPOINTS`, never a URL. The client sends the bearer key only to the origin of
- * `RATEL_CLOUD_URL`, follows no redirect, puts a deadline on each call, adds an
- * `Idempotency-Key` to each endpoint that needs one, checks each request and each answer against
- * the contract, and gives each error code of the contract as a {@link RatelCloudError}. No log
- * line and no error message holds the key.
- *
- * A lost connection, a deadline or a 5xx goes again with the same `Idempotency-Key`. Cloud gives
- * the first answer again when the first try ended with a 2xx. When the first try still runs (a
- * long `execVm` past the deadline of the client), Cloud refuses the repeat as `invalid`: the client
- * then gives {@link RatelCloudUnavailable}, not a second run (ADR-0015, "Idempotency").
- */
-export type RatelCloudClient = {
-  call<N extends CloudRemoteEndpointName>(
-    name: N,
-    request?: RatelCloudCall<N>,
-  ): Promise<AnswerOf<N>>;
-  /**
-   * Sends the bytes of a large file to an upload target. The target is an HTTPS URL of another
-   * host: it gets no Ratel key. An `http:` target is accepted only on a loopback host, for a
-   * Cloud in development, and only when `RATEL_CLOUD_URL` is on a loopback host too.
-   */
-  upload(
-    target: TransferTarget,
-    body: AsyncIterable<Uint8Array> | Uint8Array,
-    size: number,
-  ): Promise<void>;
-};
-
-export type RatelCloudCall<N extends CloudRemoteEndpointName> = {
-  /** The value of each `{name}` of the path. */
-  ids?: Readonly<Record<string, string>>;
-  body?: BodyOf<N>;
-  query?: QueryOf<N>;
-  /** The deadline of one try of this call; the client's deadline when absent. */
-  timeoutMs?: number;
-};
+export {
+  type AnswerOf,
+  type RatelCloudCall,
+  type RatelCloudClient,
+  RatelCloudError,
+  RatelCloudUnavailable,
+} from "@/lib/contracts/cloud-remote/client";
 
 export type RatelCloudClientOptions = {
   apiKey: string;
@@ -67,21 +39,6 @@ export type RatelCloudClientOptions = {
   logger?: Pick<Logger, "warn">;
 };
 
-type Endpoints = typeof CLOUD_REMOTE_ENDPOINTS;
-type BodyOf<N extends CloudRemoteEndpointName> = Endpoints[N] extends {
-  body: infer S extends z.ZodType;
-}
-  ? z.input<S>
-  : never;
-type QueryOf<N extends CloudRemoteEndpointName> = Endpoints[N] extends {
-  query: infer S extends z.ZodType;
-}
-  ? z.input<S>
-  : never;
-export type AnswerOf<N extends CloudRemoteEndpointName> = Endpoints[N]["response"] extends z.ZodType
-  ? z.output<Endpoints[N]["response"]>
-  : undefined;
-
 /** The `User-Agent` of each request: Cloud records which consoles still call `v1`. */
 export const RATEL_CONSOLE_USER_AGENT = `ratel-console/${webPackage.version} (oss)`;
 
@@ -91,31 +48,6 @@ const UPLOAD_BASE_MS = 10 * 60_000;
 const UPLOAD_BYTES_PER_S = 1_000_000;
 /** A lost connection or a 5xx goes again. Each endpoint is safe to send again: a POST has its key. */
 const ATTEMPTS = 3;
-
-/** Ratel Cloud refused the call with a code of the contract. */
-export class RatelCloudError extends Error {
-  constructor(
-    readonly code: CloudRemoteErrorCode,
-    readonly status: number,
-    message: string,
-    readonly retryAfterS: number | null = null,
-    readonly quota: Quota | null = null,
-  ) {
-    super(message);
-    this.name = "RatelCloudError";
-  }
-}
-
-/** Ratel Cloud did not answer, or did not answer as the contract says (a 5xx, a redirect, a bad body). */
-export class RatelCloudUnavailable extends Error {
-  /** True for a lost connection, a deadline or a 5xx: the same call can work again. */
-  readonly transient: boolean;
-  constructor(message: string, options: ErrorOptions & { transient?: boolean } = {}) {
-    super(message, options);
-    this.name = "RatelCloudUnavailable";
-    this.transient = options.transient ?? false;
-  }
-}
 
 const clients = new Map<string, RatelCloudClient>();
 
@@ -130,6 +62,19 @@ export function ratelCloudClient(config: Config["ratelCloud"]): RatelCloudClient
   return client;
 }
 
+/**
+ * The one client of the Ratel Cloud remote service (ADR-0015). A caller names an endpoint of
+ * `CLOUD_REMOTE_ENDPOINTS`, never a URL. The client sends the bearer key only to the origin of
+ * `RATEL_CLOUD_URL`, follows no redirect, puts a deadline on each call, adds an
+ * `Idempotency-Key` to each endpoint that needs one, checks each request and each answer against
+ * the contract, and gives each error code of the contract as a {@link RatelCloudError}. No log
+ * line and no error message holds the key.
+ *
+ * A lost connection, a deadline or a 5xx goes again with the same `Idempotency-Key`. Cloud gives
+ * the first answer again when the first try ended with a 2xx. When the first try still runs (a
+ * long `execVm` past the deadline of the client), Cloud refuses the repeat as `invalid`: the client
+ * then gives {@link RatelCloudUnavailable}, not a second run (ADR-0015, "Idempotency").
+ */
 export function createRatelCloudClient(options: RatelCloudClientOptions): RatelCloudClient {
   const base = new URL(options.baseUrl);
   const origin = base.origin;
@@ -211,12 +156,7 @@ export function createRatelCloudClient(options: RatelCloudClientOptions): RatelC
     },
 
     async upload(target, body, size) {
-      // An http target is for a Cloud on this machine. A Cloud elsewhere never gives one.
-      if (new URL(target.url).protocol !== "https:" && !isLoopbackHost(base.hostname)) {
-        throw new RatelCloudUnavailable(
-          "Ratel Cloud gave an http upload target. Only a Cloud on a loopback host (development) may do that.",
-        );
-      }
+      refuseHttpTarget(target, base, "upload");
       // Only the headers of the target: no Ratel key, no header of the Cloud calls.
       const headers = { ...target.headers, "content-length": String(size) };
       let response: Response;
@@ -244,7 +184,61 @@ export function createRatelCloudClient(options: RatelCloudClientOptions): RatelC
         );
       }
     },
+
+    async download(target, size) {
+      refuseHttpTarget(target, base, "download");
+      let response: Response;
+      try {
+        response = await doFetch(target.url, {
+          method: target.method,
+          headers: { ...target.headers },
+          redirect: "manual",
+          signal: AbortSignal.timeout(uploadDeadlineMs(size, timeoutMs)),
+        });
+      } catch (error) {
+        logger.warn(
+          { endpoint: "download", error_type: errorType(error) },
+          "ratel cloud download lost",
+        );
+        throw new RatelCloudUnavailable("The download target did not answer.", { cause: error });
+      }
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        logger.warn(
+          { endpoint: "download", status: response.status },
+          "ratel cloud download refused",
+        );
+        throw new RatelCloudUnavailable(
+          `The download target refused the file (status ${response.status}).`,
+        );
+      }
+      return exactly(response.body as unknown as AsyncIterable<Uint8Array>, size);
+    },
   };
+}
+
+/** An http target is for a Cloud on this machine. A Cloud elsewhere never gives one. */
+function refuseHttpTarget(target: TransferTarget, base: URL, kind: "upload" | "download"): void {
+  if (new URL(target.url).protocol !== "https:" && !isLoopbackHost(base.hostname)) {
+    throw new RatelCloudUnavailable(
+      `Ratel Cloud gave an http ${kind} target. Only a Cloud on a loopback host (development) may do that.`,
+    );
+  }
+}
+
+/** The chunks of a body, with an error at the end when it is not `size` bytes. */
+async function* exactly(body: AsyncIterable<Uint8Array>, size: number): AsyncIterable<Uint8Array> {
+  let bytes = 0;
+  for await (const chunk of body) {
+    bytes += chunk.byteLength;
+    if (bytes > size) break;
+    yield chunk;
+  }
+  if (bytes !== size) {
+    throw new RatelCloudUnavailable(
+      `The downloaded file is not the ${size} bytes that Ratel Cloud named.`,
+    );
+  }
 }
 
 /** The deadline of an upload of `size` bytes: 10 minutes (or the call deadline) plus 1 s a MB. */

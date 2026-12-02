@@ -62,7 +62,7 @@ export type RatelCloudStatusDeps = {
 export const RATEL_CLOUD_DISCLOSURES: Readonly<Record<RatelCloudService["key"], string>> = {
   vms: "The image bundles, files and commands that this install sends to its VMs, the VM labels and its deployment id. Secret values reach a VM as files; Ratel Cloud never logs file contents.",
   builds:
-    "The repository at one commit, up to 20 redacted trace cases with their tool calls, and the prompts and tool definitions of the agent.",
+    "The repository at one commit with no file that can hold a secret, up to 20 redacted trace cases with their tool calls, and the prompts and tool definitions of the agent. Only for a project that turned Ratel Cloud on.",
   simulate:
     "The tool definition, the redacted arguments of one call and up to 8 redacted examples.",
 };

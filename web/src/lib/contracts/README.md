@@ -86,6 +86,9 @@ run the same files. No field names the service that runs the VMs. Idempotency: C
 `Idempotency-Key` 24 hours, for each organization; the same key and body give the first answer
 again (only a 2xx is kept), and the same key with another body, or while the first request still
 runs, gets `invalid`. `listVms` and `listSnapshots` give at most 500 items and have no pages in v1.
+`cloud-remote/client.ts` is the shape of the client (`RatelCloudClient`: `call`, `upload`,
+`download`) and its two errors, so an adapter of L0 takes a client; the client itself is
+`lib/platform/ratel-cloud/client.ts`.
 
 `simulator-model.ts` is `SimulatorModelPort`, the model of a simulated tool call with no recorded
 match, a Ratel Cloud feature. `answer({tool, args, schema, description, notes, examples})` gives a

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { resolveConfig } from "@/config";
+import { createRemoteSandboxBuilder } from "@/lib/adapters/oss/remote-sandbox-builder";
 import type { SandboxBuilderPort, SandboxBuildTools } from "@/lib/contracts/sandbox-builder";
 import { emptyTarball } from "@/lib/contracts/sandbox-builder.contract";
 import {
@@ -15,6 +16,7 @@ import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
+import { createRatelCloudClient } from "@/lib/platform/ratel-cloud/client";
 import { sealSecret } from "@/lib/platform/sealed-secrets";
 import { createDrizzleBuildStore as createImageBuildStore } from "@/lib/views/sandboxes/adapters/drizzle-build-store";
 import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle-secret-store";
@@ -28,9 +30,16 @@ import {
   handleFinalizeVersion,
   handleUploadBundle,
   type PushApiDeps,
+  type PushPipelineDeps,
+  pushVersionInProcess,
 } from "@/lib/views/sandboxes/push-api";
 import { scriptAgent } from "@/lib/views/sandboxes/tests/fake-agent";
 import { createFakeProvider, type FakeProvider } from "@/lib/views/sandboxes/tests/fake-provider";
+import {
+  type FakeRatelCloudServer,
+  fail,
+  startFakeRatelCloudServer,
+} from "@/lib/views/sandboxes/tests/fake-ratel-cloud-server";
 import {
   bundleInfo,
   CONFIG,
@@ -43,6 +52,7 @@ import {
 import { commitFacts } from "../before-after/store";
 import { createDrizzleDailySpend } from "../budget/daily-spend";
 import { createDrizzleCodeAgentStore } from "../code-agents/adapters/drizzle-store";
+import { packRepository } from "../ratel-cloud/pack";
 import {
   agentKeyOf,
   buildAgentOf,
@@ -56,6 +66,7 @@ import {
 } from "./adapters/drizzle";
 import { runSandboxBuild } from "./build";
 import type { BuildDrainDeps, BuildJobDeps, ReplayRunner } from "./build-ports";
+import { type BuildReason, REASON_TEXT } from "./domain/state";
 import { advanceBuilds } from "./drain";
 import { requestBuild } from "./service";
 import { listSandboxBuilds, startSandboxBuild } from "./view";
@@ -932,3 +943,129 @@ test("a running build job is live while its builder phase is within its time, so
   const since = new Date(Date.now() - 35 * 60_000);
   assert.deepEqual(await liveBuildJobIds(t.db, since), [live]);
 });
+
+/** The push pipeline of the core in process, on the test's database and bundle store. */
+function pipeline(): PushPipelineDeps {
+  return {
+    offForAll: () => sandboxesOffForAll({ config: ON, port: undefined, edition: "Ratel OSS" }),
+    enabled: (projectId) =>
+      sandboxesEnabledForProject(projectId, { config: ON, port: undefined, edition: "Ratel OSS" }),
+    organizationIdOf: async () => ORGANIZATION_ID,
+    versions: () => createDrizzleVersionStore(t.db),
+    bundles: () => bundles,
+    limits: () => createInMemoryUsageLimits(),
+    providerConfigured: () => true,
+    onUploaded: async () => {},
+  };
+}
+
+/** The job's deps for a builder that pushes in process, with no VM provider. */
+function inProcessDeps(port: SandboxBuilderPort): BuildJobDeps {
+  return {
+    ...jobDeps(port),
+    vms: null,
+    pushVersion: (projectId, version) => pushVersionInProcess(projectId, version, pipeline()),
+  };
+}
+
+test("a builder that uses no VM and no push key gets neither; its in-process push is the build's version", async () => {
+  await seedTraces(20);
+  const asked: string[] = [];
+  const port: SandboxBuilderPort = {
+    uses: { vm: false, pushKey: false },
+    async build(_request, tools) {
+      await tools.pushKey().catch(() => asked.push("key refused"));
+      await tools.vm.start({ egress: [], ttlS: 60 }).catch(() => asked.push("vm refused"));
+      await tools.pushVersion?.({
+        config: CONFIG,
+        bundle: bundleInfo(BUNDLE),
+        body: (async function* () {
+          yield BUNDLE;
+        })(),
+      });
+      return { status: "succeeded", log: "built elsewhere\n", spendUsd: 0, toolNotes: NOTES };
+    },
+  };
+  const build = await request();
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(port));
+  assert.deepEqual(asked, ["key refused", "vm refused"]);
+  assert.deepEqual(await keysRevoked(), [], "no push key was made");
+  assert.deepEqual(t.builderVms.starts, []);
+  const row = await buildRow(build.id);
+  assert.equal(row.phase, "image", JSON.stringify(row.reason));
+  const { rows } = await t.client.query("select api_key_id from sandbox_versions where id = $1", [
+    row.sandbox_version_id,
+  ]);
+  assert.deepEqual(rows, [{ api_key_id: null }]);
+  await prepare(row.sandbox_version_id);
+  await advanceBuilds(drainDeps());
+  await advanceBuilds(drainDeps());
+  assert.equal((await buildRow(build.id)).state, "ready");
+});
+
+test("Ratel Cloud builds: from upload to a ready local version, with no request to the install", async () => {
+  await seedTraces(20);
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    cloud.buildOutcome = { ...cloud.buildOutcome, bundle: BUNDLE, config: CONFIG };
+    const port = remoteBuilder(cloud);
+    const build = await request();
+    await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(port));
+    const row = await buildRow(build.id);
+    assert.equal(row.phase, "image", row.log);
+    await prepare(row.sandbox_version_id);
+    await advanceBuilds(drainDeps());
+    await advanceBuilds(drainDeps());
+    const ready = await buildRow(build.id);
+    assert.equal(ready.state, "ready", JSON.stringify(ready.reason));
+    assert.equal(ready.spend_usd, 1.25);
+    assert.deepEqual(await keysRevoked(), []);
+    // Every request went from the install to Cloud; Cloud got no address of the install.
+    const hosts = new Set(cloud.requests.map((r) => r.host.replace(/:\d+$/, "")));
+    assert.deepEqual([...hosts].sort(), ["127.0.0.1", "uploads.ratel-cloud.test"]);
+    const sent = cloud.requests.map((r) => (r.json ? JSON.stringify(r.json) : "")).join("");
+    assert.ok(!sent.includes("ratel.example"), "Cloud never gets the address of the install");
+    assert.deepEqual(cloud.violations, []);
+  } finally {
+    await cloud.close();
+  }
+});
+
+test("a build that Ratel Cloud refuses fails with a reason and a log that name the code", async () => {
+  await seedTraces(20);
+  const cloud = await startFakeRatelCloudServer();
+  try {
+    cloud.services = { vms: true, builds: true, simulate: true };
+    const cases = [
+      ["service_off", "service_off"],
+      ["quota_exceeded", "quota_exceeded"],
+      ["budget_exceeded", "budget_reached"],
+    ] as const;
+    for (const [code, reason] of cases) {
+      cloud.intercept = (r) => (r.endpoint === "startBuild" ? fail(code) : undefined);
+      const build = await request();
+      await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(remoteBuilder(cloud)));
+      const row = await buildRow(build.id);
+      assert.equal(row.state, "failed", code);
+      assert.equal(row.reason, reason, code);
+      assert.match(row.log, new RegExp(`Ratel Cloud refused the build \\(${code}\\)`));
+      assert.match(REASON_TEXT[row.reason as BuildReason], /Ratel Cloud/);
+    }
+  } finally {
+    await cloud.close();
+  }
+});
+
+function remoteBuilder(cloud: FakeRatelCloudServer): SandboxBuilderPort {
+  return createRemoteSandboxBuilder({
+    client: createRatelCloudClient({
+      apiKey: cloud.apiKey,
+      baseUrl: cloud.url,
+      fetch: cloud.fetch,
+      retryMs: 1,
+    }),
+    packRepository,
+    pollMs: 1,
+  });
+}

@@ -27,7 +27,7 @@ import {
   listSandboxBuilds,
   repositoriesEnabledForProject,
   repositoryLinkDeps,
-  sandboxBuilderAvailable,
+  simulatedOffer,
 } from "@/lib/views/repositories";
 import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "@/lib/views/sandboxes/adapters/drizzle-sandbox-index";
@@ -56,7 +56,8 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project, canEdit, db, server } = context;
-  const builderAvailable = sandboxBuilderAvailable();
+  const offer = await simulatedOffer(project.id);
+  const builderAvailable = offer === "builder";
   const [create, pending] = await Promise.all([
     createEntry(project.id, context.userId),
     builderAvailable ? pendingRows(project.id) : [],
@@ -80,7 +81,7 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
       now={new Date().toISOString()}
       create={create}
       pending={pending}
-      words={sandboxEntryWords(builderAvailable)}
+      words={sandboxEntryWords(offer !== "none")}
     />
   );
 }

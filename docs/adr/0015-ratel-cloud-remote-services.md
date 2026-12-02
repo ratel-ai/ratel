@@ -59,14 +59,23 @@ same vectors. The rules:
 
 **No callback for builds.** Cloud never calls a self-hosted install, which is often not reachable.
 The console uploads the repository and the cases, starts the build, polls it, downloads the bundle
-and pushes the version to itself.
+and pushes the version to itself. The remote builder says that it uses no VM and no push key of the
+core (`SandboxBuilderPort.uses`, an additive field), and it pushes through the push pipeline of the
+core in process (`tools.pushVersion`).
+
+**Each project turns it on.** The builder and the simulator serve a project only when the key is
+set, `GET /account` says that the service is on, and the project turned on `Use Ratel Cloud for
+simulated sandboxes` (off by default; the console records who turned it on and when). Until then
+the console sends no request for the project.
 
 **What leaves a self-hosted install, and only when the operator sets the key:**
 
 - Runtime: the image bundles, the files and the commands that it sends to its VMs, the VM labels and
   its `deploymentId`. Secret values reach a VM as files; Cloud never logs file contents.
 - Builder: the repository at one commit, up to 20 redacted trace cases with their tool calls, and
-  the facts of the agent (prompts, tool definitions).
+  the facts of the agent (prompts, tool definitions). No file that the secret rules of the agent
+  detection match goes. A repository larger than the upload limit goes as the folder of the agent,
+  its entry point and the manifests at the root, and the build log says so.
 - Simulator: the tool definition, the redacted arguments of one call and up to 8 redacted examples.
 
 Nothing else leaves: no traces, no other projects, no user data. With no key, the console sends no

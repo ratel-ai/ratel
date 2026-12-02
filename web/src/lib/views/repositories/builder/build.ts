@@ -36,7 +36,8 @@ const logger = getLogger("repositories/builder");
  * The job `repository_sandbox_build`, its first phase: it takes a `queued` build and asks the
  * edition's builder (`SandboxBuilderPort`) to build it, with the agent's facts and up to 20 real
  * traces, within 5 USD and 25 minutes. The core lends the build the repository at the commit, VMs
- * of its sandbox provider and a project API key made for this build only. When the builder ends,
+ * of its sandbox provider, a project API key made for this build only and its push pipeline in
+ * process; a builder that says it uses no VM or no key (`uses`) gets none. When the builder ends,
  * in every case, the core deletes the VMs it left and revokes the key. A builder that does not
  * return within 5 minutes after the time limit ends the build `timed_out`, and the loan ends the
  * same way. The build then waits for
@@ -65,12 +66,13 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
   const { projectId } = build;
   const agent = await deps.agent(projectId, build.codeAgentId);
   const organizationId = await deps.organizationOf(projectId);
-  if (!deps.builder || !deps.vms || !agent?.agentKey || !organizationId) {
+  const uses = { vm: true, pushKey: true, ...deps.builder?.uses };
+  if (!deps.builder || (uses.vm && !deps.vms) || !agent?.agentKey || !organizationId) {
     return fail(build, "not_configured", deps);
   }
   // Before the hold: a throw here holds nothing, and the hold is settled only in the `finally`.
   const callback = deps.callbackUrl().replace(/\/+$/, "");
-  const vms = lendVms(deps.vms, projectId, hostOf(callback));
+  const vms = uses.vm && deps.vms ? lendVms(deps.vms, projectId, hostOf(callback)) : noVms();
   const subject = { organizationId, projectId };
   const day = deps.now().toISOString().slice(0, 10);
   const daily = await deps.limits.dailyBudgetUsd(subject, "repo_builder");
@@ -81,11 +83,15 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
   // Nothing is spent until the builder starts; a builder that started may have spent its hold.
   let spent = 0;
   const started = deps.now().getTime();
-  let keyId: string | null = null;
+  let key: { id: string; plaintext: string } | null = null;
+  // The version a builder pushed in the process of the core, with no key.
+  let inProcess: string | null = null;
   try {
-    const key = await deps.keys.create(projectId, `Ratel builder ${build.id.slice(0, 8)}`);
-    keyId = key.id;
-    await deps.builds.patch(build.id, { buildKeyId: key.id });
+    // A builder that pushes with no key gets none.
+    if (uses.pushKey) {
+      key = await deps.keys.create(projectId, `Ratel builder ${build.id.slice(0, 8)}`);
+      await deps.builds.patch(build.id, { buildKeyId: key.id });
+    }
     const cases = await deps.traces.cases(projectId, agent.agentKey, MAX_REPLAY_CASES);
     const toolNames = agent.facts.tools.map((tool) => tool.name);
     const request: SandboxBuildRequest = {
@@ -99,12 +105,27 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
       toolNames,
       ratelApiUrl: `${callback}/api/v1`,
     };
+    const pushVersion = deps.pushVersion;
+    const lent = key;
     spent = held;
     const result = await withinTime(
       deps.builder.build(request, {
         readRepository: () => deps.tarball(projectId, agent.repositoryId, build.commitSha),
         vm: vms.vm,
-        pushKey: async () => key.plaintext,
+        pushKey: async () => {
+          if (!lent) throw new Error("This build has no push key: the builder said it needs none.");
+          return lent.plaintext;
+        },
+        ...(pushVersion
+          ? {
+              pushVersion: async (version) => {
+                if (inProcess) throw new Error("A build pushes one version.");
+                const pushed = await pushVersion(projectId, version);
+                inProcess = pushed.versionId;
+                return pushed;
+              },
+            }
+          : {}),
       }),
       BUILD_LIMITS.builderMs + RETURN_SLACK_MS,
       held,
@@ -115,13 +136,17 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
     deps.recordSpend(subject, spendUsd, deps.now().getTime() - started);
     await deps.builds.patch(build.id, {
       spendUsd,
-      log: logOf(result, key.plaintext),
+      log: logOf(result, key?.plaintext ?? null),
       toolNotes: keptToolNotes(result.toolNotes ?? [], toolNames),
     });
-    const pushed = await deps.versions.pushedWith(projectId, key.id);
+    const pushed = inProcess
+      ? { id: inProcess as string }
+      : key
+        ? await deps.versions.pushedWith(projectId, key.id)
+        : null;
     if (result.status !== "succeeded") {
       if (pushed) await deps.versions.withdraw(projectId, pushed.id, WITHDRAWN);
-      return fail(build, reasonOfBuilder(result.status), deps);
+      return fail(build, reasonOfBuilder(result.status, result.refused), deps);
     }
     if (!pushed) return fail(build, "no_version", deps);
     const linked = await deps.builds.patch(build.id, {
@@ -133,7 +158,7 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
     if (!linked) await deps.versions.withdraw(projectId, pushed.id, WITHDRAWN);
   } finally {
     await vms.release();
-    if (keyId) await deps.keys.revoke(keyId);
+    if (key) await deps.keys.revoke(key.id);
     if (daily !== null) await deps.spend.settle(organizationId, day, held, spent);
   }
 }
@@ -208,6 +233,17 @@ function lendVms(
   };
 }
 
+/** The VMs of a builder that uses none: each start is refused. */
+function noVms(): { vm: SandboxBuildVm; release(): Promise<void> } {
+  const refuse = async (): Promise<never> => {
+    throw new Error("This build has no VMs: the builder said it needs none.");
+  };
+  return {
+    vm: { start: refuse, writeFile: refuse, exec: refuse, delete: refuse },
+    async release() {},
+  };
+}
+
 async function deleteQuietly(
   provider: NonNullable<BuildJobDeps["vms"]>,
   vmRef: string,
@@ -255,10 +291,12 @@ async function withinTime(
 }
 
 /** The builder's log with its reason at the end, the push key removed, the end only. */
-function logOf(result: SandboxBuildResult, pushKey: string): string {
+function logOf(result: SandboxBuildResult, pushKey: string | null): string {
   const text = typeof result.log === "string" ? result.log : "";
   const full = result.reason ? `${text.replace(/\n*$/, "\n")}${result.reason}` : text;
-  return createRecordingRedactor([pushKey]).text(full).slice(-MAX_LOG_CHARS);
+  return createRecordingRedactor(pushKey ? [pushKey] : [])
+    .text(full)
+    .slice(-MAX_LOG_CHARS);
 }
 
 function hostOf(url: string): string {
