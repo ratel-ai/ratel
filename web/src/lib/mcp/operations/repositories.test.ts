@@ -63,6 +63,7 @@ function fakes(enabled = true) {
   const notified: unknown[] = [];
   const callers: Array<string | null> = [];
   const eventCalls: unknown[] = [];
+  const commitCalls: unknown[] = [];
   const deps: RepositoryOperationDeps = {
     enabled: async () => enabled,
     codeAgents: {
@@ -127,6 +128,25 @@ function fakes(enabled = true) {
             summary: { repository: "acme/support-agent", deploymentId: 501 },
           },
         ];
+      },
+    },
+    commits: {
+      get: async (projectId, input) => {
+        commitCalls.push({ projectId, ...input });
+        if (!"a".repeat(40).startsWith(input.sha)) return null;
+        return {
+          repositoryId: 4242,
+          repository: "acme/support-agent",
+          sha: "a".repeat(40),
+          base: "b".repeat(40),
+          branch: "main",
+          message: "Route refunds",
+          commits: 1,
+          actor: "octo",
+          occurredAt: "2026-11-30T10:00:00.000Z",
+          files: [{ path: "agent.py", status: "modified", patch: "@@ -1 +1 @@" }],
+          filesTruncated: false,
+        };
       },
     },
     builds: {
@@ -242,6 +262,7 @@ function fakes(enabled = true) {
     checkCalls,
     started,
     eventCalls,
+    commitCalls,
     notified,
   };
 }
@@ -399,6 +420,28 @@ test("github_event_list passes its filters to the read port and returns the even
   ]) {
     assert.equal((await call("github_event_list", bad)).ok, false, JSON.stringify(bad));
   }
+});
+
+test("github_commit_get returns a commit's message and changed files; an unknown sha is not found", async () => {
+  const { call, commitCalls } = fakes();
+  const got = await call("github_commit_get", { sha: "aaaaaaa", repositoryId: 4242 });
+  assert.ok(got.ok);
+  const data = (got as { data: { message: string; files: Array<{ path: string }> } }).data;
+  assert.equal(data.message, "Route refunds");
+  assert.deepEqual(
+    data.files.map((file) => file.path),
+    ["agent.py"],
+  );
+  assert.deepEqual(commitCalls, [{ projectId: PROJECT, sha: "aaaaaaa", repositoryId: 4242 }]);
+  const missing = await call("github_commit_get", { sha: "c".repeat(40) });
+  assert.equal(missing.ok, false);
+  assert.equal((missing as { error?: string }).error, "not_found");
+  assert.equal((await call("github_commit_get", { sha: "abc" })).ok, false);
+});
+
+test("github_commit_get is forbidden with the flag off for the project", async () => {
+  const { call } = fakes(false);
+  assert.equal((await call("github_commit_get", { sha: "aaaaaaa" })).ok, false);
 });
 
 test("github_event_list is forbidden with the flag off for the project", async () => {

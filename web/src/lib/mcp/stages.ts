@@ -42,6 +42,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   code_agent_list: null,
   pull_request_check_list: null,
   github_event_list: null,
+  github_commit_get: null,
   code_agent_update: null,
   code_agent_redetect: null,
 

@@ -65,6 +65,7 @@ function fakeDeps(dispatched: Dispatched[] = []): Partial<AgentToolsetDeps> {
   return {
     operations: () => [listFailures, createAlert, orgWide, appOnly],
     evalsEnabled: async () => false,
+    repositoriesEnabled: async () => false,
     dispatch: async (operationId, args): Promise<DispatchResult> => {
       dispatched.push({ operationId, args });
       return { ok: true, operation_id: operationId, data: { rows: [] } };
@@ -191,4 +192,61 @@ test("over the real operations, a search for failed traces finds a trace read op
     hits.map((hit) => hit.toolId).join(","),
   );
   assert.equal(toolset.riskOf("list_traces"), "read");
+});
+
+const REPOSITORY_READS = [
+  "repository_list",
+  "code_agent_list",
+  "pull_request_check_list",
+  "github_event_list",
+  "github_commit_get",
+  "sandbox_build_list",
+  "repository_setup_status",
+];
+
+test("with `githubRepositories` on, the toolset holds the repository reads; off, no repository tool", async () => {
+  const repositoryTools = assembleOperations({ repositories: true })
+    .map(({ id }) => id)
+    .filter((id) => !assembleOperations({ repositories: false }).some((op) => op.id === id));
+  const off = await buildAgentToolset(
+    { auth },
+    { evalsEnabled: async () => false, repositoriesEnabled: async () => false },
+  );
+  for (const id of repositoryTools) assert.equal(off.registry.has(id), false, id);
+  const on = await buildAgentToolset(
+    { auth },
+    { evalsEnabled: async () => false, repositoriesEnabled: async () => true },
+  );
+  for (const id of REPOSITORY_READS) assert.equal(on.riskOf(id), "read", id);
+  assert.equal(on.riskOf("repository_link"), "act");
+  assert.equal(on.riskOf("sandbox_build_start"), "act");
+});
+
+test("a mutating repository tool without consent is refused and does not dispatch", async () => {
+  const dispatched: Dispatched[] = [];
+  const toolset = await buildAgentToolset(
+    { auth },
+    {
+      evalsEnabled: async () => false,
+      repositoriesEnabled: async () => true,
+      dispatch: async (operationId, args) => {
+        dispatched.push({ operationId, args });
+        return { ok: true, operation_id: operationId, data: {} };
+      },
+    },
+  );
+  for (const [id, args] of [
+    ["repository_link", { repositoryId: 4242 }],
+    ["repository_open_setup_pr", { repositoryId: 4242 }],
+    ["sandbox_build_start", { codeAgentId: "99999999-9999-4999-8999-999999999999" }],
+  ] as const) {
+    const result = await invoke(toolset, id, { ...args });
+    assert.equal((result as { error: string }).error, "needs_proposal", id);
+  }
+  assert.deepEqual(dispatched, []);
+  await invoke(toolset, "github_event_list", { types: ["push"] });
+  assert.deepEqual(
+    dispatched.map((call: Dispatched) => call.operationId),
+    ["github_event_list"],
+  );
 });
