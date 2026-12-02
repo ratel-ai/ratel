@@ -68,6 +68,7 @@ One prompt per view, in a new chat with the server on:
 | health | "Show my agent's health in Ratel." Open an issue, then "Ask the agent to fix it". |
 | overview | "Show the Overview of my Ratel project.", "Show only the Health score.", or "List the changes of my Overview layout." |
 | replay | "Replay my latest Ratel session." Press Play, then fullscreen. |
+| eval-run | "Show my latest Ratel eval run." Click a trial: it opens in the panel. |
 
 ## Rules
 
@@ -176,6 +177,12 @@ A view shows what its console page shows. Three rules keep it so:
   tool's own rows.
 
 ## Dedicated views
+
+- `eval-run`: `evals_get_run` as the console's run page (`components/console/evals/RunView.tsx`): a
+  row for each case with its input and expected output, then for each variant of the matrix its
+  output, its trials and a column for each scorer (`pass/rated`). A trial opens its `evals_get_trial`
+  detail in the DS Panel. A running run says so, and "Check again" calls `evals_get_run` again. The
+  model (`views/eval-run/model.ts`) reads the tool's `cases`, `variants`, `run` and `runDelta`.
 
 - `table`: `run_rql` as a table of the RQL query's own columns, each with its RQL type, from the
   tool's `columns` and `rows`. The columns change with each query, so the list view's fixed columns

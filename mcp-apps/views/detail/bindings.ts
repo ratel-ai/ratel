@@ -624,7 +624,7 @@ export const detailBindings: DetailBinding[] = [
             {
               key: "status",
               label: "Result",
-              format: "status",
+              format: "badge",
               width: "6rem",
               tones: TRIAL_RESULT_TONES,
               labels: TRIAL_RESULT_LABELS,

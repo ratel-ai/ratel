@@ -352,3 +352,179 @@ export function sandboxRun(seed = 71, toolCallCount = 2, failed = false) {
     finishedAt: ago(10),
   };
 }
+
+type RunOptions = {
+  cases?: number;
+  /** The params of each variant of a matrix; none for a run with no matrix. */
+  variants?: Array<Record<string, unknown>>;
+  scorers?: string[];
+  trialsPerCase?: number;
+  running?: boolean;
+  /** Without content access: no input, no output. */
+  withheld?: boolean;
+  /** The pinned baseline of the eval: this run itself, another run, or none. */
+  baseline?: "self" | "other" | null;
+};
+
+/** evals_get_run's data (operations/evals.ts runView, suiteView and runFields). */
+export function evalRun(seed = 81, options: RunOptions = {}) {
+  const {
+    cases = 6,
+    variants = [],
+    scorers = SCORER_NAMES.slice(0, 3),
+    trialsPerCase = 2,
+    running = false,
+    withheld = false,
+    baseline = "other",
+  } = options;
+  const random = seeded(seed);
+  const runId = uuid(random);
+  const evalId = uuid(random);
+  const baselineRunId = baseline === "self" ? runId : baseline === "other" ? uuid(random) : null;
+  const variantCount = Math.max(variants.length, 1);
+  const rows = Array.from({ length: cases }, (_, at) => {
+    const hard = random();
+    const trials = Array.from({ length: variantCount * trialsPerCase }, (_, slot) => {
+      const variant = Math.floor(slot / trialsPerCase);
+      const open = running && random() < 0.35;
+      // Harder cases fail more; a later variant (a stronger model) fails less.
+      const failChance = Math.max(0.02, hard * 0.45 - variant * 0.1);
+      const roll = random();
+      const result = open
+        ? null
+        : roll < failChance
+          ? "fail"
+          : roll < failChance + 0.03
+            ? "invalid"
+            : "pass";
+      const crashed = result === "fail" && random() < 0.15;
+      return {
+        trialId: uuid(random),
+        index: slot % trialsPerCase,
+        variant,
+        state: open ? "running" : "done",
+        result,
+        output:
+          open || withheld || result === "invalid"
+            ? null
+            : result === "fail"
+              ? "I cannot find that order."
+              : `Order ${4500 + at} left the warehouse on Monday. It arrives on Thursday.`,
+        ...(result === "invalid" ? { reason: "The sandbox run timed out after 120 s." } : {}),
+        scorers:
+          open || crashed || result === "invalid"
+            ? []
+            : scorers.map((name, index) => ({
+                name,
+                gating: index !== scorers.length - 1 || scorers.length === 1,
+                status:
+                  result === "fail" && index === at % Math.max(scorers.length - 1, 1)
+                    ? "fail"
+                    : "pass",
+              })),
+      };
+    });
+    return {
+      caseId: uuid(random),
+      name: caseName(at),
+      version: 1 + (at % 3),
+      input: withheld ? null : { message: `${caseName(at)}: where is order ${4500 + at}?` },
+      expectedOutput: withheld
+        ? null
+        : at % 4 === 3
+          ? null
+          : "Looks up the order, then says the day it arrives.",
+      counts: countOf(trials),
+      trials,
+    };
+  });
+  const all = rows.flatMap(({ trials }) => trials);
+  // A trial whose agent failed (no scorer result) is a fail of every scorer.
+  const statuses = (trials: typeof all, name: string) =>
+    trials.flatMap(({ result, scorers: list }) =>
+      result === "fail" && list.length === 0
+        ? ["fail"]
+        : list.filter((one) => one.name === name).map(({ status }) => status),
+    );
+  const scorerScores = scorers.map((name, index) => {
+    const results = statuses(all, name);
+    const pass = results.filter((status) => status === "pass").length;
+    return {
+      scorerId: `s${index + 1}`,
+      name,
+      gating: index !== scorers.length - 1 || scorers.length === 1,
+      pass,
+      fail: results.length - pass,
+      notScored: 0,
+      passRate: results.length > 0 ? pass / results.length : null,
+    };
+  });
+  const rates = scorerScores.flatMap(({ passRate }) => (passRate === null ? [] : [passRate]));
+  const score = rates.length > 0 ? rates.reduce((sum, rate) => sum + rate, 0) / rates.length : null;
+  const variantScore = (index: number) => {
+    const trials = all.filter(({ variant }) => variant === index);
+    const rated = scorers.flatMap((name) => {
+      const results = statuses(trials, name);
+      return results.length > 0
+        ? [results.filter((one) => one === "pass").length / results.length]
+        : [];
+    });
+    return {
+      score: rated.length > 0 ? rated.reduce((sum, rate) => sum + rate, 0) / rated.length : null,
+      counts: countOf(trials),
+    };
+  };
+  const delta =
+    baseline === "other" && score !== null ? Math.round((random() - 0.5) * 30) / 100 : null;
+  return {
+    runId,
+    state: running ? "running" : "completed",
+    counts: countOf(all),
+    cases: rows,
+    sandboxVersionId: uuid(random),
+    sandboxName: "support-agent",
+    params: { model: "claude-sonnet-5-5" },
+    trialsPerCase,
+    createdAt: ago(25),
+    finishedAt: running ? null : ago(18),
+    ...(withheld ? { contentWithheld: true } : {}),
+    baselineRunId,
+    verdict: baseline === "other" ? (delta !== null && delta < 0 ? "regressed" : "improved") : null,
+    evals: [
+      {
+        evalId,
+        key: evalId,
+        name: "Order status",
+        version: 3,
+        cases,
+        counts: countOf(all),
+        score,
+        scorers: scorerScores,
+        delta: delta === null ? null : { score: delta, scorers: [] },
+        deltaRefusal: null,
+      },
+    ],
+    evalId,
+    datasetId: uuid(random),
+    variants: variants.map((params, index) => ({ index, params })),
+    run: {
+      score,
+      rule: "The score of a run is the mean of its scorer pass rates over all the valid trials of the run.",
+      variants:
+        variants.length > 0
+          ? variants.map((params, index) => ({ index, params, ...variantScore(index) }))
+          : [{ index: null, params: {}, ...variantScore(0) }],
+    },
+    runDelta: delta === null ? null : { score: delta },
+    runDeltaRefusal:
+      baseline === null
+        ? { reason: "no_baseline", message: "The eval has no pinned baseline." }
+        : null,
+  };
+}
+
+function countOf(trials: ReadonlyArray<{ result: string | null }>) {
+  const counts = { pass: 0, fail: 0, invalid: 0, open: 0 };
+  for (const { result } of trials) counts[(result ?? "open") as keyof typeof counts] += 1;
+  return counts;
+}

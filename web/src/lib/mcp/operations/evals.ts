@@ -1475,6 +1475,8 @@ async function runView(
           return {
             trialId: trial.id,
             index: trial.index,
+            // The variant of the matrix (0 with no matrix): the run's variants give its params.
+            variant: trial.variant,
             state: trial.state,
             result: trial.result,
             output: output?.value ?? null,
@@ -1484,12 +1486,14 @@ async function runView(
         }),
       );
       const input = version ? preview(version.input, INPUT_CHARS) : null;
-      if (input?.truncated) truncated = true;
+      const expected = version?.expectedOutput ? preview(version.expectedOutput, TEXT_CHARS) : null;
+      if (input?.truncated || expected?.truncated) truncated = true;
       return {
         caseId: frozen.caseId,
         name: frozen.name,
         version: frozen.number,
         input: input?.value ?? null,
+        expectedOutput: expected?.value ?? null,
         counts: frozen.counts,
         trials: rows,
       };

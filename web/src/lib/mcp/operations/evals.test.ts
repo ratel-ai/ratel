@@ -631,6 +631,27 @@ test("evals_get_run: shows for each case the input, the outputs and the raw coun
   assert.match(result.hint ?? "", /evals_compare/);
 });
 
+test("evals_get_run: gives each case its expected output and each trial its variant, for the run grid", async () => {
+  const result = ok<{
+    cases: Array<{ expectedOutput: unknown; trials: Array<{ variant: number }> }>;
+  }>(
+    await call(
+      "evals_get_run",
+      { runId: RUN },
+      {
+        caseVersion: async () => caseVersion({ expectedOutput: "A refund in 5 days." }),
+        trials: async (id) => (id === RUN ? [trial(), trial({ id: "t-2", variant: 1 })] : []),
+      },
+    ),
+  );
+  const [row] = result.data.cases;
+  assert.equal(row?.expectedOutput, "A refund in 5 days.");
+  assert.deepEqual(
+    row?.trials.map(({ variant }) => variant),
+    [0, 1],
+  );
+});
+
 test("evals_get_run: waits for a running run to end", async () => {
   let reads = 0;
   const result = ok<{ state: string }>(
