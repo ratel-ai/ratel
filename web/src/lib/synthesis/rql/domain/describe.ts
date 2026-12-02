@@ -43,7 +43,7 @@ const RULES = [
   "There are no joins, subqueries, UNION, WITH, CASE, window functions, casts or Postgres operators. Each table copies the trace columns that a question needs.",
   "Write text in single quotes. Compare a timestamp with an ISO 8601 text, for example '2026-11-01T00:00:00Z'.",
   "Write a number with digits and at most one point: 1000, 0.5. There is no exponent (1e3), no _ between digits and no 0x number.",
-  "Read a span attribute with attributes['key']: the value is text. Test a list with contains(list, 'value'). Group by each value of a list with each(list).",
+  "Read a span attribute with attributes['key']: the value is text. list_attribute_keys gives the keys that the spans of the project carry. Test a list with contains(list, 'value'). Group by each value of a list with each(list).",
   "Read an indexed trace property with properties['name'] on traces, events or scores: the value is text. A property that is not indexed is refused. user, session, environment, model and service are columns: user_id, session_id, environment, models, service_name.",
   "A share is rate(condition). The number of rows where a condition is true is count_if(condition). Do not multiply rate by a count: use count_if. coalesce(sum(x), 0) gives 0 for a sum of no rows.",
   "GROUP BY and ORDER BY can name a select alias or a position. HAVING can name an alias. WHERE cannot.",

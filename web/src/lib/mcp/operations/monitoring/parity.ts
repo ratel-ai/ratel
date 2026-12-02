@@ -173,6 +173,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
  */
 export const MCP_ONLY: Readonly<Record<string, string>> = {
   describe_rql_schema: "the console has no RQL page yet",
+  list_attribute_keys: "the console has no RQL page yet",
   run_rql: "the console has no RQL page yet",
 };
 

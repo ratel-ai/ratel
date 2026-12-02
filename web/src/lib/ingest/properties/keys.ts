@@ -158,8 +158,13 @@ export function isPropertyKey(key: string): boolean {
   )
     return false;
   if (key.startsWith("geo.") || isCredentialKey(key)) return false;
+  return !namesContentOrLocation(key);
+}
+
+/** Whether the last segment of a key names message content, an address or a position. */
+export function namesContentOrLocation(key: string): boolean {
   const last = key.slice(key.lastIndexOf(".") + 1).toLowerCase();
-  return !CONTENT_NAME.test(last) && !LOCATION_NAME.test(last);
+  return CONTENT_NAME.test(last) || LOCATION_NAME.test(last);
 }
 
 function firstScalar(maps: readonly AttrMap[], keys: readonly string[]): string | undefined {
