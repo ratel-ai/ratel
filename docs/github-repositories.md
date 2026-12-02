@@ -119,6 +119,13 @@ The customer's CI runs `ratel push --ci` on each commit. The setup writes the wo
 
 Forks stay out on their own: GitHub gives no secrets to a fork's workflow, so it cannot push.
 
+### The two image sources of the `image` path
+
+An `image` agent gets its image in one of two ways (`code_agents.image_source`, decision build-on-ratel). The wizard's Sandbox step offers both, and `Build on Ratel` is the default when Ratel found a Dockerfile.
+
+- **`Build on Ratel`** (`ratel_build`): Ratel builds the Dockerfile of the agent. It needs no `RATEL_API_KEY` secret and no workflow. Ratel downloads the commit through the App on its own side (no GitHub token goes into a VM), runs `docker build` in a prepare VM of the sandbox provider, then the snapshot and the smoke check of a pushed image. A build starts at the end of the wizard, on each push to the default branch that touches the agent's folder, and for the head commit of a same-repository pull request that touches it. A fork's pull request starts no build. A build has no build secrets and no layer cache. It stops at 20 minutes (`timeout`) and at the organization's daily limit `sandbox_org_source_builds_per_day` (`build_limit_reached`, 50 by default). A failed Dockerfile or smoke check is `build_failed`. After each failure the last ready version stays active. The before/after of the pull request waits for the build of its head commit: the PR comment says that Ratel builds the image, and a failed build gives its reason and a link to the build page.
+- **`Build in your CI`** (`ci`): the steps above. Use it for a build that needs private dependencies or build secrets.
+
 ### The `simulated` path (A, a Ratel Cloud feature)
 
 Ratel builds a sandbox in which the agent's code runs and its tools answer from simulators. The builder is a feature of Ratel Cloud. The open-source core holds everything around it and reaches the builder and the simulator model through two optional ports (`web/src/lib/contracts/`):
