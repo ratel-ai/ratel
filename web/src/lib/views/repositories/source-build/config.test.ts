@@ -41,6 +41,26 @@ test("an image ref, a YAML error and a wrong field each refuse with the path of 
   assert.ok(!wrong.ok && /^agents\/support\/ratel.yaml: name/.test(wrong.reason));
 });
 
+test("a path outside the repository or one that starts with - is refused", () => {
+  const yaml = (image: string) => `name: support\ninput: { example: {} }\nimage: ${image}\n`;
+  const outside = sourceBuildConfig({ ...AGENT, folder: "", configPath: "ratel.yaml" }, null);
+  assert.ok(outside.ok);
+  for (const image of ["{ context: --network=host }", "{ dockerfile: -f }"]) {
+    const result = sourceBuildConfig(AGENT, yaml(image));
+    assert.ok(!result.ok && /must not start with -/.test(result.reason), image);
+  }
+  const up = sourceBuildConfig(
+    { ...AGENT, dockerfilePath: "../x/Dockerfile", configPath: null },
+    null,
+  );
+  assert.ok(!up.ok && /inside the repository/.test(up.reason));
+  const abs = sourceBuildConfig(
+    { ...AGENT, dockerfilePath: "/etc/Dockerfile", configPath: null },
+    null,
+  );
+  assert.ok(!abs.ok && /inside the repository/.test(abs.reason));
+});
+
 test("the sandbox name of an agent follows the rule of ratel.yaml", () => {
   assert.equal(sandboxNameOf("Support Agent"), "support-agent");
   assert.equal(sandboxNameOf("--"), "agent");

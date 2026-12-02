@@ -4,7 +4,7 @@ import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import type { UsageLimitsPort, UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
 import { bundleKey } from "@/lib/views/sandboxes/domain/version";
-import { TOO_LONG_REASON } from "@/lib/views/sandboxes/image-build-job";
+import { SOURCE_TOO_LONG_REASON } from "@/lib/views/sandboxes/image-build-job";
 import type { VersionStore } from "@/lib/views/sandboxes/ports/version-store";
 import type { BuildStore, SandboxBuild } from "../builder/build-ports";
 import type { BuildReason } from "../builder/domain/state";
@@ -87,16 +87,24 @@ export async function startSourceBuild(
 ): Promise<{ build: SandboxBuild; reused: boolean }> {
   const existing = await deps.reusable(input.codeAgentId, input.commitSha);
   if (existing) return { build: existing, reused: true };
-  const build = await deps.builds.create({
-    projectId: input.projectId,
-    codeAgentId: input.codeAgentId,
-    commitSha: input.commitSha,
-    trigger: input.trigger,
-    pullRequest: input.pullRequest ?? null,
-    state: "queued",
-    reason: null,
-    kind: "source",
-  });
+  let build: SandboxBuild;
+  try {
+    build = await deps.builds.create({
+      projectId: input.projectId,
+      codeAgentId: input.codeAgentId,
+      commitSha: input.commitSha,
+      trigger: input.trigger,
+      pullRequest: input.pullRequest ?? null,
+      state: "queued",
+      reason: null,
+      kind: "source",
+    });
+  } catch (error) {
+    // A start at the same time made the build first (`sandbox_builds_source_commit_idx`).
+    const made = await deps.reusable(input.codeAgentId, input.commitSha);
+    if (made) return { build: made, reused: true };
+    throw error;
+  }
   await deps.queue(input.projectId, build.id);
   return { build, reused: false };
 }
@@ -268,7 +276,7 @@ async function buildVersion(
     );
     return { status: moved ? "ready" : "stopped" };
   }
-  const reason: BuildReason = built?.reason === TOO_LONG_REASON ? "timeout" : "build_failed";
+  const reason: BuildReason = built?.reason === SOURCE_TOO_LONG_REASON ? "timeout" : "build_failed";
   await fail(build, reason, deps, `${built?.reason ? `> ${built.reason}\n` : ""}${log}`);
   return { status: "failed" };
 }

@@ -84,5 +84,9 @@ function withImage(
   if (Object.values(paths).some((path) => path.startsWith("..") || path.startsWith("/"))) {
     return { ok: false, reason: "The Dockerfile and its context must be inside the repository." };
   }
+  // A path is an argument of `docker build`: a segment that starts with `-` could read as an option.
+  if (Object.values(paths).some((path) => path.split("/").some((part) => part.startsWith("-")))) {
+    return { ok: false, reason: "A path of the Dockerfile or its context must not start with -." };
+  }
   return { ok: true, config: { ...config, image: paths } };
 }

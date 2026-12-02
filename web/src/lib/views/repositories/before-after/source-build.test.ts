@@ -109,3 +109,15 @@ test("a ci repository keeps the 30-minute wait for ratel push --ci", async () =>
   assert.equal(check.sourceBuildId ?? null, null);
   assert.match(renderComment(check, {}, LINKS), /ratel push --ci/);
 });
+
+test("a check of a source build that timed out links the build and gives no CI steps", async () => {
+  const deps = fakeDeps(world("failed"), {
+    sourceBuild: facts({ id: "build-9", state: "failed", reason: "timeout" }),
+  });
+  await runBeforeAfter(PROJECT, payload, deps);
+  const [check] = deps.checks.all as Check[];
+  const comment = renderComment({ ...check, state: "timed_out" }, {}, LINKS);
+  assert.match(comment, /The build on Ratel of `aaaaaaa` did not get ready in time/);
+  assert.match(comment, /sandbox-builds\/build-9/);
+  assert.doesNotMatch(comment, /ratel push --ci/);
+});

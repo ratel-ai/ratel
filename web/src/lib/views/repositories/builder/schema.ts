@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { SandboxToolNote } from "@/lib/contracts/sandbox-builder";
@@ -77,6 +78,10 @@ export const sandboxBuilds = pgTable(
   },
   (t) => [
     index("sandbox_builds_agent_created_idx").on(t.codeAgentId, t.createdAt),
+    // One source build of an agent at a commit while it is not failed (`startSourceBuild`).
+    uniqueIndex("sandbox_builds_source_commit_idx")
+      .on(t.codeAgentId, t.commitSha)
+      .where(sql`${t.kind} = 'source' and ${t.state} <> 'failed'`),
     index("sandbox_builds_open_idx")
       .on(t.state)
       .where(sql`${t.state} in ('waiting_for_traces', 'queued', 'building')`),

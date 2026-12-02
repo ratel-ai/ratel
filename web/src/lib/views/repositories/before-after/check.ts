@@ -274,7 +274,7 @@ async function advance(
   if (source.mode === "ratel_build" && after?.status !== "ready") {
     const build = source.build;
     if (!build) {
-      const reason = `the change does not touch the folder of the agent, so Ratel builds no image of ${short(key.headSha)}`;
+      const reason = `Ratel has no build of ${short(key.headSha)}`;
       return end(deps, check, "skipped", reason, selection);
     }
     if (build.state === "failed") {

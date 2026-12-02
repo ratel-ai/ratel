@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "sandbox_builds_source_commit_idx" ON "sandbox_builds" USING btree ("code_agent_id","commit_sha") WHERE "sandbox_builds"."kind" = 'source' and "sandbox_builds"."state" <> 'failed';

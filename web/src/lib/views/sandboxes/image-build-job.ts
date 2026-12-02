@@ -60,6 +60,8 @@ export const NOT_CONFIGURED_REASON = "Sandboxes are not configured on this deplo
 export const OFF_REASON = "Sandboxes are off for this project.";
 export const STOPPED_REASON = "The build was interrupted. Push again.";
 export const TOO_LONG_REASON = "The build took too long. Push again.";
+/** The same failure for a build of the source (`ratel_build`), where no push applies. */
+export const SOURCE_TOO_LONG_REASON = "The build passed its limit of 20 minutes. Build again.";
 /** The limit of a build of the source (`ratel_build`, decision source-build-limits). */
 export const SOURCE_BUILD_DEADLINE_MS = 20 * 60_000;
 const SERVICE_REASON = "The build service did not work. Push again.";
@@ -194,7 +196,7 @@ async function build(
       () => prepareAndCheck(current, secrets.values),
       { attributes: { "project.id": projectId, "sandbox.version_id": id } },
     );
-    const imageRef = await within(deadlineMs, work).catch((error: unknown) => {
+    const imageRef = await within(deadlineMs, work, tooLong(version)).catch((error: unknown) => {
       seen.abandoned = true;
       throw error;
     });
@@ -222,11 +224,11 @@ async function build(
 async function prepareAndCheck(current: Build, secrets: Record<string, string>): Promise<string> {
   const snapshotRef = await prepare(current);
   try {
-    if (current.abandoned()) throw new BuildFailed(TOO_LONG_REASON);
+    if (current.abandoned()) throw new BuildFailed(tooLong(current.version));
     const smoke = await smokeCheck(current, snapshotRef, secrets);
     current.onSmoke(smoke);
     if (!smoke.ok) throw new BuildFailed(smoke.error.message);
-    if (current.abandoned()) throw new BuildFailed(TOO_LONG_REASON);
+    if (current.abandoned()) throw new BuildFailed(tooLong(current.version));
     return snapshotRef;
   } catch (error) {
     await dropSnapshot(current.provider, snapshotRef, current.version.id);
@@ -471,15 +473,20 @@ async function step(
   throw new BuildFailed(`${label} ${why}.\n${output.slice(-MAX_REASON_OUTPUT_CHARS)}`.trimEnd());
 }
 
+/** The reason of a build past its deadline: a source build is built again, not pushed. */
+function tooLong(version: SandboxVersion): string {
+  return version.source === "ratel_build" ? SOURCE_TOO_LONG_REASON : TOO_LONG_REASON;
+}
+
 /** The Docker tag of the image of a version in its VM. */
 export function imageTag(versionId: string): string {
   return `ratel-agent:${versionId}`;
 }
 
-async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+async function within<T>(ms: number, work: Promise<T>, reason: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new BuildFailed(TOO_LONG_REASON)), ms);
+    timer = setTimeout(() => reject(new BuildFailed(reason)), ms);
   });
   try {
     return await Promise.race([work, late]);

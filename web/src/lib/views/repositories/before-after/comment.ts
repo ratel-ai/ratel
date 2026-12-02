@@ -56,6 +56,11 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
     case "skipped":
       return [`⏭️ Skipped: ${sentence(check.reason ?? "nothing to run")}`];
     case "timed_out":
+      if (check.sourceBuildId) {
+        return [
+          `⌛ The build on Ratel of \`${short(check.headSha)}\` did not get ready in time, so Ratel ran nothing. [Read the build](${buildUrl(check, links)}).`,
+        ];
+      }
       return [
         `⌛ No image of \`${short(check.headSha)}\` arrived in 30 minutes, so Ratel ran nothing.`,
         `Make your CI run \`ratel push --ci\` on each commit: [set it up](${settingsUrl(check, links)}).`,
