@@ -107,7 +107,29 @@ export function timingTable(pages) {
   ].join("\n");
 }
 
-/** Base against head, one row per page and timing (medians), for a PR body. */
+/**
+ * The lookups compareTable counts per page load: each should run at most once a request, and a
+ * change that adds one shows here before it shows in a timing.
+ */
+export const COUNTED_SPANS = [
+  "console.session",
+  "ee.session",
+  "flag.enabled",
+  "flag.organizations",
+];
+
+/** The shell's spans first, then the edition's, the flags', and the page's own loaders. */
+const SPAN_GROUPS = ["console.", "ee.", "flag."];
+const spanRank = (name) => {
+  const group = SPAN_GROUPS.findIndex((prefix) => name.startsWith(prefix));
+  return group === -1 ? SPAN_GROUPS.length : group;
+};
+
+/**
+ * Base against head for a PR body: per page the median TTFB, shell and stream end, then the
+ * median of each timing span either side printed (`spans`, `{ name: [ms, …] }`) and how many
+ * times each counted lookup ran per page load (`requests`: the loads those spans came from).
+ */
 export function compareTable(base, head, { baseLabel, headLabel, firstLoad } = {}) {
   const rows = [];
   for (const page of base.pages) {
@@ -124,6 +146,25 @@ export function compareTable(base, head, { baseLabel, headLabel, firstLoad } = {
         `| ${page.label} | ${label} (median) | ${ms(a)} | ${ms(b)} | ${delta(a, b, "ms")} |`,
       );
     }
+    const spansA = page.spans ?? {};
+    const spansB = other.spans ?? {};
+    const names = [...new Set([...Object.keys(spansA), ...Object.keys(spansB)])].sort(
+      (x, y) => spanRank(x) - spanRank(y) || x.localeCompare(y),
+    );
+    for (const name of names) {
+      const a = percentile(spansA[name] ?? [], 50);
+      const b = percentile(spansB[name] ?? [], 50);
+      rows.push(
+        `| ${page.label} | \`${name}\` (median) | ${ms(a)} | ${ms(b)} | ${delta(a, b, "ms")} |`,
+      );
+    }
+    for (const name of COUNTED_SPANS.filter((counted) => names.includes(counted))) {
+      const a = perLoad(spansA[name], page.requests);
+      const b = perLoad(spansB[name], other.requests);
+      rows.push(
+        `| ${page.label} | \`${name}\` per load | ${count(a)} | ${count(b)} | ${delta(a, b, "")} |`,
+      );
+    }
     const jsA = firstLoad?.base?.[page.name];
     const jsB = firstLoad?.head?.[page.name];
     if (jsA !== undefined && jsB !== undefined)
@@ -138,6 +179,17 @@ export function compareTable(base, head, { baseLabel, headLabel, firstLoad } = {
   ].join("\n");
 }
 
+/** How many times a span ran per page load; null without the number of loads. */
+function perLoad(values, requests) {
+  if (!requests) return null;
+  return (values?.length ?? 0) / requests;
+}
+
+function count(value) {
+  if (value === null) return "–";
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 function kbText(bytes) {
   return `${(bytes / 1000).toFixed(1)} kB`;
 }
@@ -146,6 +198,7 @@ function delta(a, b, unit) {
   if (a === null || b === null || a === undefined || b === undefined) return "–";
   const diff = b - a;
   const pct = a === 0 ? "" : ` (${diff >= 0 ? "+" : ""}${Math.round((diff / a) * 100)}%)`;
-  const amount = unit === "kB" ? diff.toFixed(1) : String(Math.round(diff));
-  return `${diff >= 0 ? "+" : ""}${amount} ${unit}${pct}`;
+  const amount =
+    unit === "kB" ? diff.toFixed(1) : unit === "" ? count(diff) : String(Math.round(diff));
+  return `${diff >= 0 ? "+" : ""}${amount}${unit ? ` ${unit}` : ""}${pct}`;
 }

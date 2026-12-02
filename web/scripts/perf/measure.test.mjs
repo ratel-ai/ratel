@@ -101,3 +101,48 @@ test("tables for the baseline and for a PR body", () => {
     /\| Overview \| First-load JS \(gzip\) \| 677\.3 kB \| 600\.0 kB \| -77\.3 kB \(-11%\) \|/,
   );
 });
+
+test("a PR body's table has each span's median and the lookups per page load", () => {
+  const summary = { ttfb: { median: 10 }, shell: { median: 20 }, end: { median: 90 } };
+  const page = (spans, requests) => ({
+    name: "overview",
+    label: "Overview",
+    summary,
+    spans,
+    requests,
+  });
+  // Two loads each: the base looked a flag up 7 times a load, the head once.
+  const base = {
+    pages: [
+      page(
+        {
+          "overview.load": [40, 60],
+          "flag.enabled": Array(14).fill(1),
+          "console.scope": [12, 14],
+          "ee.session": [5, 7],
+        },
+        2,
+      ),
+    ],
+  };
+  const head = {
+    pages: [
+      page({ "overview.load": [30, 50], "flag.enabled": [1, 1], "console.scope": [6, 8] }, 2),
+    ],
+  };
+  const rows = compareTable(base, head).split("\n").slice(5);
+  assert.deepEqual(rows, [
+    "| Overview | `console.scope` (median) | 12 ms | 6 ms | -6 ms (-50%) |",
+    "| Overview | `ee.session` (median) | 5 ms | – | – |",
+    "| Overview | `flag.enabled` (median) | 1 ms | 1 ms | +0 ms (+0%) |",
+    "| Overview | `overview.load` (median) | 40 ms | 30 ms | -10 ms (-25%) |",
+    "| Overview | `ee.session` per load | 1 | 0 | -1 (-100%) |",
+    "| Overview | `flag.enabled` per load | 7 | 1 | -6 (-86%) |",
+  ]);
+  // Without the number of loads (a deployment), no counts.
+  const noLoads = compareTable(
+    { pages: [page({ "flag.enabled": [1] })] },
+    { pages: [page({ "flag.enabled": [1, 1, 1] })] },
+  );
+  assert.match(noLoads, /`flag\.enabled` per load \| – \| – \| – \|/);
+});

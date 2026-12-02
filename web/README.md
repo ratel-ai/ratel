@@ -46,7 +46,7 @@ pnpm check:boundary && pnpm check:layers   # from the repository root: the struc
 ```sh
 pnpm perf:seed               # a local database, ratel_perf, with the sample project and a dashboard
 pnpm perf:baseline           # time Overview, a dashboard, Traces and Agent health on a production build
-pnpm perf:compare main HEAD  # the same on two refs, as a table for a pull request
+pnpm perf:compare main HEAD  # the same on two refs (Cloud edition; --oss for open source), as a table for a pull request
 pnpm perf:analyze            # first-load JS (gzip) of the same four pages
 pnpm perf:analyze --reuse    # the same from the last analysis, without compiling again
 ```

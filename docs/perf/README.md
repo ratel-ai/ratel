@@ -28,10 +28,17 @@ go to `web/.perf/seed.json`. `--project <id>` only adds the dashboard to a proje
 `web/.perf/baseline.json`.
 
 `perf:compare <base> <head>` checks each ref out in a worktree under the system's temp folder
-(`ratel-perf/<sha>`), installs and builds it once (a later compare reuses the build), then times
-both on the same port and database, one after the other. `--rounds 2` alternates them,
-`--analyze` adds first-load JS (about five minutes a ref), `--out <file>` keeps the table and
-`--clean` removes the worktrees.
+(`ratel-perf-*/`), installs and builds it, then times both on the same port and database, one
+after the other. It measures the Cloud edition by default: each worktree gets a worktree of
+ratel-platform at `ee/src`, linked with `scripts/link-ee.mjs`, whose own migrations are applied to
+the perf database, and the server signs in with the `DEV_AUTH_BYPASS` session of `web/.env.local`.
+The ratel-platform ref is `--ee-ref <ref>` (once for both, or twice: base, then head), else the
+branch of the same name in ratel-platform, else its `main`. `--oss` measures the open-source
+edition, without `ee/src`. The table has, per page, the median TTFB, shell and stream end, the
+median of each timing span the server printed, and how many times each lookup (`flag.enabled`,
+`flag.organizations`, the session) ran per page load. `--rounds 2` alternates the refs,
+`--analyze` adds first-load JS (about five minutes a ref) and `--out <file>` keeps the table.
+The worktrees are removed when it ends, also when it fails or is interrupted.
 
 ## The pages
 
