@@ -144,3 +144,18 @@ test("conditions from one line and back", () => {
   assert.deepEqual(parseConditions(""), { ok: true, conditions: [] });
   assert.equal(parseConditions("payload.x ~ 3").ok, false);
 });
+
+test("a settle time holds an event until that many minutes after it reached the outbox", () => {
+  const settled = trigger({ windowMinutes: 5, settleMinutes: 15 });
+  const deploy = event({ createdAt: at("09:01:00") });
+  // The window 09:00 to 09:05 is closed at 09:06, but the settle time ends at 09:16.
+  assert.deepEqual(planTriggeredRuns([settled], [deploy], 0, at("09:06:00")), {
+    runs: [],
+    cursor: 0,
+  });
+  const plan = planTriggeredRuns([settled], [deploy], 0, at("09:16:00"));
+  assert.equal(plan.runs.length, 1);
+  assert.equal(plan.cursor, deploy.seq);
+  assert.equal(trigger().settleMinutes, undefined, "no settle time by default");
+  assert.equal(triggerSchema.safeParse({ ...settled, settleMinutes: 121 }).success, false);
+});

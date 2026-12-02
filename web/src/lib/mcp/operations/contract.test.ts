@@ -262,6 +262,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["code_agent_list", false],
   ["pull_request_check_list", false],
   ["github_event_list", false],
+  ["github_commit_get", false],
   ["code_agent_update", true],
   ["code_agent_redetect", true],
   // Ratel sandbox (decision `mcp-surface`), behind the `evals` flag. sandbox_run starts a VM run.

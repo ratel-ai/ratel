@@ -16,8 +16,10 @@ import {
   buildNotifyOf,
   type CodeAgentList,
   type CodeAgentPatch,
+  type CommitChange,
   channelListed,
   codeAgentPatchSchema,
+  commitChangeDeps,
   finishedSetup,
   GITHUB_EVENT_TYPES,
   type GithubEventFilter,
@@ -37,6 +39,7 @@ import {
   type PullRequestCheckView,
   provisionCiKey,
   type RepositorySetupDeps,
+  readCommitChange,
   redetectRepository,
   repositoriesEnabledForProject,
   repositoryLinkDeps,
@@ -84,6 +87,13 @@ export interface RepositoryOperationDeps {
   events: {
     list(projectId: string, filter: GithubEventFilter): Promise<GithubEventView[]>;
   };
+  commits: {
+    /** What a commit changed; null when no stored event names it in a linked repository. */
+    get(
+      projectId: string,
+      input: { sha: string; repositoryId?: number },
+    ): Promise<CommitChange | null>;
+  };
   builds: {
     list(projectId: string): Promise<SimulatedAgentView[]>;
     /** `by`: the Ratel user who asks, null for an API key. */
@@ -120,6 +130,7 @@ const defaultDeps: RepositoryOperationDeps = {
   },
   checks: { list: (projectId, options) => listPullRequestChecks(projectId, options) },
   events: { list: (projectId, filter) => listGithubEvents(projectId, filter) },
+  commits: { get: (projectId, input) => readCommitChange(projectId, input, commitChangeDeps()) },
   builds: {
     list: (projectId) => listSandboxBuilds(projectId),
     start: (projectId, codeAgentId, notify, by) =>
@@ -361,6 +372,38 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
             events.length > 0
               ? "Call code_agent_list to name the code agents of codeAgentIds."
               : "No event matches. Ratel keeps the events of linked repositories that arrived after the link, for 90 days.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "github_commit_get",
+      domain: "repositories",
+      title: "Get a commit's change",
+      description:
+        "Use this tool to see what one commit of a linked GitHub repository changed: its head message, branch, author, how many commits its push held, and the changed files with their status and the start of each diff. It compares the commit with the push's previous head, or with its parent. The commit must be in a stored event: github_event_list gives the shas.",
+      keywords: ["changed files", "commit message", "commit diff"],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        sha: z
+          .string()
+          .regex(/^[0-9a-fA-F]{7,40}$/)
+          .describe("The commit: a full sha or a prefix of 7 or more characters."),
+        repositoryId: repositoryIdParam.optional(),
+      }),
+      async execute(ctx, params) {
+        await requireRepositories(deps, ctx.projectId);
+        const change = await deps.commits.get(ctx.projectId, {
+          sha: params.sha.toLowerCase(),
+          repositoryId: params.repositoryId,
+        });
+        if (!change) throw notFound("stored event of this commit in a linked repository");
+        return {
+          data: change,
+          hint: change.files
+            ? "Call github_event_list with this sha for its deployments and checks."
+            : (change.filesUnavailable ?? "GitHub did not give the changed files."),
         };
       },
     }),

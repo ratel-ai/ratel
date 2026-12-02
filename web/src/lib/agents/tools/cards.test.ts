@@ -302,3 +302,33 @@ test("by default a proposal and a notification need no visual", async () => {
   assert.equal(made.outcome, "created");
   assert.equal(calls[0]?.input.visual, undefined);
 });
+
+test("a run on a code change: each card names the change on its top line and keeps its one dedupe key", async () => {
+  const { store, calls } = fakeStore();
+  const base = await buildAgentToolset(
+    { auth },
+    {
+      operations: () => [changeScorer, listScorers],
+      evalsEnabled: async () => false,
+      repositoriesEnabled: async () => false,
+    },
+  );
+  const toolset = withCardTools(base, {
+    thread,
+    store,
+    limits: { dailyCap: 5, minSeverity: "low" },
+    change: { headline: "Push a1b2c3d to main", dedupeKey: "github:change:a1b2c3d" },
+  });
+  await call(toolset, NOTIFY_TOOL_ID, { ...card, title: "Refund errors since", dedupeKey: "x" });
+  await call(toolset, NOTIFY_TOOL_ID, { ...card, title: "Push a1b2c3d to main: errors" });
+  assert.deepEqual(
+    calls.map(({ input }) => [input.title, input.dedupeKey]),
+    [
+      ["Push a1b2c3d to main: Refund errors since", "github:change:a1b2c3d"],
+      ["Push a1b2c3d to main: errors", "github:change:a1b2c3d"],
+    ],
+  );
+  await call(toolset, NOTIFY_TOOL_ID, { ...card, title: "y".repeat(120) });
+  assert.equal(calls[2]?.input.title.length, 120);
+  assert.ok(calls[2]?.input.title.startsWith("Push a1b2c3d to main: "));
+});

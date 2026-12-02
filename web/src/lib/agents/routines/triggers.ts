@@ -9,7 +9,8 @@ import type { AgentEvent } from "@/lib/agents/events/types";
  * outbox after the routine's cursor, in order. The matching events of one trigger and one closed
  * window start one run that receives all of them; in that input, events with the same value of
  * the dedupe field count once. An event in a window that is still open waits: the cursor stops
- * before it.
+ * before it. So does an event whose trigger's settle time has not passed since it reached the
+ * outbox.
  */
 
 export const TRIGGER_OPERATORS = ["eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"] as const;
@@ -49,6 +50,15 @@ export const triggerSchema = z.object({
     .max(100)
     .optional()
     .describe("Events with the same value of this field count once in a run's input."),
+  settleMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe(
+      "Wait this many minutes after an event before its run, so there is data to look at after it (a deployment).",
+    ),
 });
 
 export type TriggerCondition = z.output<typeof conditionSchema>;
@@ -84,7 +94,11 @@ export function planTriggeredRuns(
     );
     const open = matched.some((index) => {
       const size = triggers[index].windowMinutes * 60_000;
-      return windowOf(event, size) + size > now.getTime();
+      const settle = (triggers[index].settleMinutes ?? 0) * 60_000;
+      return (
+        windowOf(event, size) + size > now.getTime() ||
+        event.createdAt.getTime() + settle > now.getTime()
+      );
     });
     if (open) break;
     for (const index of matched) {
