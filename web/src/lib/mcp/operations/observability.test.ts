@@ -6,6 +6,7 @@ import { type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { ListTracesOptions, TraceSummary } from "@/lib/synthesis/traces/queries";
 import { type ObservabilityOperationDeps, observabilityOperations } from "./observability";
+import { personStepOf } from "./person-steps";
 
 /**
  * Five tools in this file report token and cost totals, computed from two
@@ -351,6 +352,39 @@ for (const { name, caller, optIn, sees } of CONTENT_CASES) {
     }
   });
 }
+
+test("list_traces with withheld text names the person's step and links project Settings", async () => {
+  const registry = buildRegistry(
+    observabilityOperations({
+      ...stubDeps,
+      contentOptIn: async () => false,
+      consoleUrl: (path) => `https://console.example${path}`,
+      listTraces: (async () => ({ items: [TRACE_ROW], hasMore: false, nextCursor: null })) as never,
+    }),
+  );
+  const call = (caller: typeof auth | typeof OAUTH) =>
+    dispatchOperation(
+      "list_traces",
+      { projectId: PROJECT, includeDetails: true },
+      { registry, auth: caller },
+    ) as Promise<DispatchSuccess & { data: { personStep?: string; consoleUrl?: string } }>;
+  const withheld = await call(auth);
+  assert.equal(withheld.ok, true);
+  // The same step and link as evals_preview_dataset (person-steps.ts, no_content_access).
+  const step = personStepOf({ reason: "no_content_access" }, PROJECT, (path) => {
+    return `https://console.example${path}`;
+  });
+  assert.equal(withheld.data.personStep, step?.personStep);
+  assert.equal(withheld.data.consoleUrl, step?.consoleUrl);
+  assert.match(
+    withheld.data.consoleUrl ?? "",
+    /^https:\/\/console\.example\/project\/.+\/settings$/,
+  );
+  assert.ok(withheld.hint?.includes(`Settings: ${step?.consoleUrl}`), withheld.hint);
+  const member = await call(OAUTH);
+  assert.equal(member.data.personStep, undefined, "nothing to do when the text is returned");
+  assert.equal(member.data.consoleUrl, undefined);
+});
 
 test("get_trace's view gets the console trace page's TraceView props; without content access, no captured text", async () => {
   const root = {

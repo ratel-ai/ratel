@@ -1391,6 +1391,35 @@ test("evals_start_run: no ready version says to run ratel push and links Sandbox
   assert.equal(refused.consoleUrl, `https://console.test/project/${PROJECT}/sandboxes`);
 });
 
+test("evals_start_run: no ready version for unset secrets names them and links the Secrets section", async () => {
+  const refused = failure(
+    await call(
+      "evals_start_run",
+      { eval: "Refunds" },
+      {
+        consoleUrl: CONSOLE,
+        startRuns: async () => ({
+          ok: false,
+          reason: "not_ready",
+          message:
+            "No version of the sandbox otto is ready: its newest version failed, and these secrets are not set: AI_GATEWAY_API_KEY, FAL_KEY. Set them in the Secrets section of the sandbox, then push again.",
+          sandbox: "otto",
+          secrets: ["AI_GATEWAY_API_KEY", "FAL_KEY"],
+        }),
+      },
+    ),
+  );
+  assert.equal(refused.reason, "not_ready");
+  assert.equal(
+    refused.personStep,
+    "A person sets AI_GATEWAY_API_KEY, FAL_KEY in the Secrets section of the sandbox otto in the console. Never ask for a secret value or pass one to a tool. Then a developer runs `ratel push` again.",
+  );
+  assert.equal(
+    refused.consoleUrl,
+    `https://console.test/project/${PROJECT}/sandboxes/otto/secrets`,
+  );
+});
+
 test("evals_start_run: a part of each-eval that needs a person carries the step and the link", async () => {
   const result = ok<{ runs: Array<Record<string, unknown>> }>(
     await call(

@@ -8,7 +8,12 @@ import {
   noContentAccess,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
-import { type ConsoleLink, defaultConsoleLink } from "@/lib/mcp/operations/person-steps";
+import {
+  type ConsoleLink,
+  defaultConsoleLink,
+  personStepOf,
+  stepFields,
+} from "@/lib/mcp/operations/person-steps";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows } from "@/lib/mcp/serialize";
 import { getDb } from "@/lib/platform/db/client";
@@ -397,9 +402,18 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
           { traces: deps.traces() },
         );
         if (!preview.ok) {
+          // No content access is a person's step: say it and link Settings, as a run start does.
+          const step = personStepOf(preview, ctx.projectId, deps.consoleUrl ?? defaultConsoleLink);
           return {
-            data: { ok: false, reason: preview.reason, message: preview.message },
-            hint: preview.message,
+            data: {
+              ok: false,
+              reason: preview.reason,
+              message: preview.message,
+              ...stepFields(step),
+            },
+            hint: step
+              ? `${preview.message} ${step.personStep}${step.consoleUrl ? ` Settings: ${step.consoleUrl}` : ""}`
+              : preview.message,
           };
         }
         return {

@@ -43,6 +43,31 @@ export function contentSettingsPath(projectId: string): string {
 export const CONTENT_PERSON_STEP =
   "A project admin turns on content reading in project Settings, and the API key needs the content permission.";
 
+/** What a person does about withheld text, and the project Settings page where they do it. */
+export function contentPersonStep(
+  projectId: string,
+  link: (path: string) => string | null,
+): { personStep: string; consoleUrl: string | null } {
+  return { personStep: CONTENT_PERSON_STEP, consoleUrl: link(contentSettingsPath(projectId)) };
+}
+
+/**
+ * What a result carries when its text was withheld: the person's step and the Settings link,
+ * the link left out when this deployment has none. Nothing when the text was returned.
+ */
+export function withheldStep(
+  content: boolean,
+  projectId: string,
+  link: (path: string) => string | null,
+): { personStep?: string; consoleUrl?: string } {
+  if (content) return {};
+  const step = contentPersonStep(projectId, link);
+  return {
+    personStep: step.personStep,
+    ...(step.consoleUrl ? { consoleUrl: step.consoleUrl } : {}),
+  };
+}
+
 /** `CONTENT_WITHHELD_HINT` with the Settings link, when there is one. */
 export function contentWithheldHint(projectId: string, link: (path: string) => string | null) {
   const url = link(contentSettingsPath(projectId));
@@ -146,8 +171,18 @@ export function withheldMarker(content: boolean): { contentWithheld?: true } {
   return content ? {} : { contentWithheld: true };
 }
 
-/** A hint that leads with why text is missing when it was withheld. */
-export function contentHint(content: boolean, hint: string | undefined): string | undefined {
+/**
+ * A hint that leads with why text is missing when it was withheld. Given the project and a
+ * console link, it also links project Settings (`contentWithheldHint`).
+ */
+export function contentHint(
+  content: boolean,
+  hint: string | undefined,
+  settings?: { projectId: string; link: (path: string) => string | null },
+): string | undefined {
   if (content) return hint;
-  return hint ? `${CONTENT_WITHHELD_HINT} ${hint}` : CONTENT_WITHHELD_HINT;
+  const withheld = settings
+    ? contentWithheldHint(settings.projectId, settings.link)
+    : CONTENT_WITHHELD_HINT;
+  return hint ? `${withheld} ${hint}` : withheld;
 }

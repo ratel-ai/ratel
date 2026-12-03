@@ -14,7 +14,7 @@ picks one from the server settings. An explicit `SANDBOX_PROVIDER` wins. Unset, 
 |---|---|---|
 | `ratel` | `adapters/ratel-provider.ts` | The VMs of Ratel Cloud (ADR-0015), through `lib/platform/ratel-cloud/client.ts`. Refused in the Cloud composition: Cloud never calls itself. A refused quota or a service that is off is an account refusal that names Ratel Cloud |
 | `boat` | `adapters/boat-provider.ts` | Your own Boat account |
-| `local-docker` | `adapters/local-docker-provider.ts` | The local Docker daemon, for development only. Refused in production and in Cloud |
+| `local-docker` | `adapters/local-docker-provider.ts` | The local Docker daemon, for development only. Refused in production; Cloud accepts it only on `next dev` |
 
 `provider-choices.ts` lists the three as equal choices for the notice "Sandboxes are not configured"
 and for Organization settings > Ratel Cloud. `ratel-cloud-status.ts` is the read of that section

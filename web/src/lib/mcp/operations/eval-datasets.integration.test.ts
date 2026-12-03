@@ -280,11 +280,17 @@ test("a preview reads a query now, with the content rule of the key", async () =
   assert.equal(preview.found, 1);
   const bad = failure(await call("evals_preview_dataset", { kind: "rql" }));
   assert.equal(bad.error, "invalid_params");
-  const { call: closedCall } = await setup({ mayReadContent: async () => false });
-  const closed = ok(await closedCall("evals_preview_dataset", { kind: "last_traces" })).data as {
-    reason: string;
-  };
+  const { call: closedCall } = await setup({
+    mayReadContent: async () => false,
+    consoleUrl: (path) => `https://console.example${path}`,
+  });
+  const closedResult = ok(await closedCall("evals_preview_dataset", { kind: "last_traces" }));
+  const closed = closedResult.data as { reason: string; personStep?: string; consoleUrl?: string };
   assert.equal(closed.reason, "no_content_access");
+  // The dead end names the person's step and links the project Settings, as a run start does.
+  assert.match(closed.personStep ?? "", /content reading/);
+  assert.match(closed.consoleUrl ?? "", /^https:\/\/console\.example\/project\/.+\/settings/);
+  assert.match(closedResult.hint ?? "", /https:\/\/console\.example\/project\//);
 });
 
 test("a row from a turn needs the project's opt-in, even for a signed-in member who may read", async () => {

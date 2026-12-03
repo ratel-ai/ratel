@@ -37,6 +37,7 @@ import type { DatasetStore, NewRow } from "./ports/dataset-store";
 import type { EvalStore } from "./ports/eval-store";
 import { rowOfSandboxRun } from "./sandbox-rows";
 import { scorerFromRef } from "./scorer-library";
+import { secretsRefusal } from "./secrets-refusal";
 import { EVALS_SETUP_GUIDE } from "./setup-guide";
 
 /**
@@ -231,7 +232,12 @@ export function handleStartEvalRunByKey(
       },
       deps.experiments(),
     );
-    if (!result.ok) return refuse(STATUS[result.reason], result.reason, result.message);
+    if (!result.ok) {
+      return (
+        secretsRefusal(STATUS[result.reason], result, subject.projectId, deps.publicUrl) ??
+        refuse(STATUS[result.reason], result.reason, result.message)
+      );
+    }
     const started = await startedView(result.experiment, subject, deps);
     return reply(201, { v: 1, ...started });
   });
@@ -254,7 +260,12 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
       },
       deps.experiments(),
     );
-    if (!result.ok) return refuse(STATUS[result.reason], result.reason, result.message);
+    if (!result.ok) {
+      return (
+        secretsRefusal(STATUS[result.reason], result, subject.projectId, deps.publicUrl) ??
+        refuse(STATUS[result.reason], result.reason, result.message)
+      );
+    }
     const runs = await Promise.all(result.runs.map((part) => partView(part, subject, deps)));
     return reply(201, { v: 1, runs });
   });

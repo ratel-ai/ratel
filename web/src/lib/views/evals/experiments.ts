@@ -91,7 +91,10 @@ export type StartExperimentResult =
       ok: false;
       reason: StartRefusal;
       message: string;
-      /** Set on `missing_secrets`: the sandbox and the names a person sets. Never a value. */
+      /**
+       * Set on `missing_secrets`, and on `not_ready` when the newest version failed with unset
+       * secrets: the sandbox and the names a person sets. Never a value.
+       */
       sandbox?: string;
       secrets?: string[];
     };
@@ -547,9 +550,7 @@ async function findVersion(
     ({ status, name }) => status === "ready" && (ofRun === null || name === ofRun),
   );
   if (version) return { ok: true, version };
-  return ofRun === null
-    ? refused("not_ready", "No sandbox version is ready. Push one first.")
-    : refused("not_ready", `No version of the sandbox ${ofRun} is ready. Push one first.`);
+  return notReady(projectId, ofRun, versions, { sandboxes });
 }
 
 /** The one sandbox of the evals named, null when they name none, or a refusal for two or more. */
@@ -577,6 +578,33 @@ async function inParallel<T>(items: T[], work: (item: T) => Promise<unknown>): P
 
 function refused(reason: StartRefusal, message: string) {
   return { ok: false as const, reason, message };
+}
+
+/**
+ * The refusal when no version of the sandbox (or of the project, with no sandbox) is ready. When the
+ * newest version failed and needs secrets that are not set, it names them: a push alone does not
+ * help, a person sets them first. Names only, never a value. `versions` is newest first.
+ */
+export async function notReady(
+  projectId: string,
+  sandbox: string | null,
+  versions: readonly SandboxVersionSummary[],
+  deps: Pick<ExperimentDeps, "sandboxes">,
+): Promise<Extract<StartExperimentResult, { ok: false }>> {
+  const newest = versions.find(({ name }) => sandbox === null || name === sandbox);
+  const unset = newest?.status === "failed" ? await missingSecrets(projectId, newest, deps) : null;
+  if (unset?.secrets && unset.sandbox) {
+    return {
+      ok: false,
+      reason: "not_ready",
+      message: `No version of the sandbox ${unset.sandbox} is ready: its newest version failed, and these secrets are not set: ${unset.secrets.join(", ")}. Set them in the Secrets section of the sandbox, then push again.`,
+      sandbox: unset.sandbox,
+      secrets: unset.secrets,
+    };
+  }
+  return sandbox === null
+    ? refused("not_ready", "No sandbox version is ready. Push one first.")
+    : refused("not_ready", `No version of the sandbox ${sandbox} is ready. Push one first.`);
 }
 
 /**

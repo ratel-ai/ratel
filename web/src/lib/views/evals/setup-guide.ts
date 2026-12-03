@@ -32,7 +32,7 @@ It builds the image and uploads it as a new version. Wait until \`sandbox_list\`
 
 ## 6. Build a dataset from recent traces
 
-Find real turns with \`list_traces\`. Create a fixed dataset with \`evals_create_dataset\` and add each turn with \`evals_add_dataset_row\` (its turnId). Or create a query dataset (kind "last_traces") and check what it reads with \`evals_preview_dataset\`. Copying a turn needs content reading turned on in project Settings, and an API key needs the content permission.
+Find real turns with \`list_traces\`. Create a fixed dataset with \`evals_create_dataset\` and add each turn with \`evals_add_dataset_row\` (its turnId). Or create a query dataset (kind "last_traces") and check what it reads with \`evals_preview_dataset\`. Copying a turn reads captured text, which the evals scopes alone do not allow: an API key needs \`content:read\` next to \`evals:read\` and \`evals:write\`, and the project needs content reading turned on. Both are a person's step, like the secrets: tell the person to turn on content reading in project Settings and to give the key \`content:read\` in Settings › API keys. A tool that meets withheld text returns that step and the Settings link.
 
 ## 7. Create the eval
 
