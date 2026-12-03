@@ -68,7 +68,7 @@ its thinking comes out of the same cap. A stop is returned, never thrown.
 
 **8. A model without a price is charged at the fallback price**, so an unknown hosted model cannot
 run past a budget. `MODEL_PRICES` is read first, and `0` is a price. A gateway's `vendor/model` is
-priced as the model behind it.
+priced as the model behind it, by `MODEL_PRICES` too when that names the model and not the id.
 
 **9. Decision vendors are named.** `typesafe` (Jev), `levanto` (Sage) and `google` (Gemini
 Decision) share one client; `custom` is any other System One server. Models are pinned. The hosted
