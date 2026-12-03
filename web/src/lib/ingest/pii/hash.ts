@@ -1,7 +1,8 @@
 /**
  * SHA-256 in plain TypeScript. The browser has no synchronous digest, and the settings preview
- * must give the token that ingest gives, so both use this one. It runs once per finding, not per
- * byte of telemetry.
+ * runs the code that ingest runs, so both use this one. The preview hashes with a fixed salt (a
+ * project's salt stays on the server): its tokens have the form of the stored ones, not their
+ * characters. It runs once per finding, not per byte of telemetry.
  */
 
 const K = new Uint32Array([

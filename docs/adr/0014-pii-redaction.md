@@ -1,0 +1,109 @@
+# 14. PII Redaction: rules in the ingest path, before anything is stored
+
+## Status
+
+Accepted (RTL-965). Off by default: the `piiRedaction` flag (`FF_PII_REDACTION`), then a switch per
+project.
+
+## Context
+
+Customers send raw telemetry: message text, tool arguments, tool results. Ratel stored it as it
+arrived. The console showed it, and the data processors (the model vendors that judge, embed and
+summarize) read it from the store.
+
+The claim we want to make is one sentence: Ratel receives your raw data, and the console and every
+data processor get redacted data only. That needs redaction on the server, inside Ratel's own
+infrastructure, before the store. It cannot use a third party, because that party would be one more
+processor of raw data.
+
+Two more facts shaped the decision:
+
+- A pattern finds what has a shape: emails, cards, IBANs, national numbers, keys. It does not find a
+  name, an address, a city or a health term in a sentence. That needs a model (NER), which is slower
+  and can be unreachable. It is the next phase, and the first phase must not have to be rewritten
+  for it.
+- Ingest has three ways in (the inline routes, the Postgres queue of ADR-0009, the Kafka consumer
+  of ADR-0010) and three kinds of data (spans, logs, runtime events). A way that is missed stores
+  raw text.
+
+## Decision
+
+**One pipeline, in the functions that all three ways share.**
+
+```
+collect ─► segments ─► detect (one detector after the other) ─► merge ─► mask ─► write back
+```
+
+`web/src/lib/ingest/pii/` holds it. Collecting, merging, masking and writing back do not know which
+detector found a value. A detector reads text segments and answers character ranges
+(`PiiDetector` in `types.ts`); it may answer with a promise. Phase 1 has one detector, the rules,
+which runs in the process. A model behind HTTP is one more entry in the list.
+
+**Where it runs.** In the store functions, not in the routes, so that every way in passes it:
+
+| Data | Function | Point |
+|---|---|---|
+| Spans | `storeDecodedSpans` (`otlp/ingest-spans.ts`) | after `normalizeSemconvAliases`, before the first row is built |
+| Logs | `storeLogExport` (`otlp/logs-export.ts`) | after `toOtelLogRows`, before the insert |
+| Runtime events | `storeRuntimeEvents` (`trace-events/route-handler.ts`) | after `parseTraceEvents`, before the insert |
+
+At the span point the log content is attached and the canonical keys exist. Redaction covers the
+span name, every string under every attribute key (normalization adds keys and keeps the old ones),
+span events, links and resource attributes. `otlp-raw/reprocess.ts` runs the same step when it
+rebuilds rows from old raw bodies, and the health import (`ledger/imported-runs.ts`) passes it too.
+
+**Rules.** A rule is a pattern, plus what makes a match believable: a check digit or a checksum, a
+context word before the value, or the name of the field that holds it. Names, addresses, cities and
+postal codes are found by field name only (`{"first_name": "…"}`). The id of a record
+(`span_id`, `order_id`) is left alone.
+
+**A project chooses** a preset (Relaxed, Default, Strict), its own switches per type on top, and a
+mask style: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same
+token for the same value in the project). A secret or a key is a label in every style. The choice
+is one row in `pii_redaction_settings` (no row: off), with a salt per project that never leaves the
+server. Ingest reads the choice once a minute. The page is Settings > Privacy; its preview runs the
+same rules in the browser with a fixed salt, and the text typed there is not sent.
+
+**Session and end-user ids are hashed, not removed.** An email used as `user.id` becomes one long
+token, the same on every row, so that grouping by user and by session still works.
+
+**The raw copy is not kept.** `otlp_raw_exports` holds request bodies as sent. A request of a
+project that redacts adds no row there (the rule that a located batch already follows).
+
+**It fails closed, in two classes.**
+
+- A detector fails on one value: the value becomes `[REDACTION_FAILED]`, the failure is reported,
+  and the batch is stored. The original is never written. The trace keeps its tokens and its cost.
+- A detector cannot be reached (`PiiDetectorUnavailableError`), or the project's choice cannot be
+  read: nothing of the batch is stored, and the answer tells the sender or the queue to try again.
+  Phase 1 has no remote detector; the class exists so that phase 2 adds no new path.
+
+**What is recorded about redaction.** A count on each changed span (`ratel.pii.redacted`) and one
+log line per batch with counts per type. No value, and no table of findings: a redelivered batch
+gives the same rows.
+
+**It is in the open-source core**, for every plan.
+
+## Consequences
+
+- **New data only.** Data stored before a project turned redaction on is not rewritten. A log
+  stored before can still join a span that arrives after.
+- **The queues hold original bytes for a while.** An `ingest_batches` row and a Kafka envelope are
+  the request as sent, inside Ratel's infrastructure, until a worker stores them (a failed batch
+  stays for its retention). The console and the processors never read them. The claim is about the
+  store, the console and the processors; it is not "raw data never touches a disk".
+- **An id can be a hash of original content.** A log row's id is a hash over its attributes as
+  sent, so that a redelivery is the same row. It is one-way and is not shown.
+- **Catalog definitions in log rows are not redacted.** They describe tools, not conversations.
+- **What rules do not find stays readable**: a name, an address, a city or a health term in free
+  text, and a digit-only national number with no word next to it (Default; Strict takes it on its
+  check digit alone, at the cost of false matches). The page says so.
+- **The numbers are a floor, not a promise.** `pnpm pii:eval` scores the rules on a made-up labelled
+  corpus (`__fixtures__/corpus/`), and `evaluate.test.ts` fails when a number falls below
+  `baseline.json`. The corpus is written by the people who write the rules. A private mode reads
+  real records and reports counts, field names and shapes, never a value.
+- **Cost at ingest.** The rules run at a few megabytes per second on one core and give the process
+  back between chunks. A batch waits for them before it is stored.
+- **Phase 2** adds a detector to the list, maps its outage to the queue's retry, and lets the
+  model find the field-only types in free text under the same type ids. Stored settings need no
+  migration: a project stores its preset and only the types it switched against it.

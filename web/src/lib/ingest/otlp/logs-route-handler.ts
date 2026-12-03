@@ -29,7 +29,7 @@ import {
   rejectIngestRequest,
   trackAcceptedIngestRequest,
 } from "./ingest-observability";
-import { decodeLogExport, storeLogExport } from "./logs-export";
+import { decodeLogExport, type StoreLogsDeps, storeLogExport } from "./logs-export";
 
 export const MAX_BODY_BYTES = 4_000_000;
 export { MAX_LOG_RECORDS } from "./logs-export";
@@ -49,6 +49,8 @@ export interface LogsHandlerDeps extends IngestObservabilityDeps {
   /** Shared-key abuse limits for ingest-only keys; the process-wide budget when absent. */
   publishableLimits?: PublishableIngestLimits;
   insertOtelLogs: typeof insertOtelLogsFn;
+  /** PII Redaction (`lib/ingest/pii`); absent, nothing is redacted. */
+  redaction?: StoreLogsDeps["redaction"];
   reportServerException?: typeof reportServerException;
   // Resolved for request-log context and analytics; retained log records are
   // quota-free telemetry, so no monthly-cap deps are wired in.

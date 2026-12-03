@@ -14,6 +14,7 @@ import {
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
 import { startIngestConsumer } from "@/lib/ingest/queue/consumer";
 import { ingestQueue } from "@/lib/ingest/queue/ingest-queue";
 import type { EnvelopeConsumer, EnvelopeHandler } from "@/lib/ingest/queue/port/envelope-queue";
@@ -109,6 +110,8 @@ export function configuredHandler(replay?: ReplayDeps): EnvelopeHandler {
         otlpRawCapture,
         // Codes instead of addresses in every row, and no raw copy of a body that holds one.
         locate: geoIngest.locate,
+        // Personal data out before a row is built, for a project that turned redaction on.
+        redaction: piiIngest,
         modelPricing,
       }),
     logs: (envelope, context) =>
@@ -116,6 +119,7 @@ export function configuredHandler(replay?: ReplayDeps): EnvelopeHandler {
         ...shared,
         insertOtelLogs,
         otlpRawCapture,
+        redaction: piiIngest,
         genAiLogJoin: { store: genAiLogs, modelPricing },
       }),
     events: (envelope, context) =>
@@ -129,6 +133,7 @@ export function configuredHandler(replay?: ReplayDeps): EnvelopeHandler {
             syncIntentGraphLive: (id, tx) => syncIntentGraphLiveFromStatus(id, tx as IntentGraphDb),
           }),
         insertTraceEventRejects,
+        redaction: piiIngest,
       }),
   });
 }

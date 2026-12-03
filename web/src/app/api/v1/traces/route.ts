@@ -12,6 +12,7 @@ import { handleTracesRequest } from "@/lib/ingest/otlp/route-handler";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
 import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
@@ -88,6 +89,8 @@ async function handlePost(req: Request) {
     otlpRawCapture: { store: createOtlpRawStore() },
     // The country and region of each trace.
     locate: geoIngest.locate,
+    // Personal data out before a row is built, for a project that turned redaction on.
+    redaction: piiIngest,
     // The same before a batch is queued, so that no address waits in the queue.
     redact: geoIngest.redact,
     // The trace property keys of the batch, and the values of the indexed ones.

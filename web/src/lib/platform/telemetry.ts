@@ -215,7 +215,9 @@ export type ProductEventProperties = {
   organization_deleted: { organization_slug: string };
   project_created: { project_slug: string };
   project_settings_updated: {
-    field: "name" | "geo_attributes" | "trace_properties";
+    field: "name" | "geo_attributes" | "trace_properties" | "pii_redaction";
+    // pii_redaction: whether redaction is on after the change.
+    enabled?: boolean;
     // trace_properties: index, stop or erase (RTL-395).
     action?: "index" | "stop" | "erase";
   };

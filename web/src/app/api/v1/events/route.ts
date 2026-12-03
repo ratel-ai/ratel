@@ -1,4 +1,5 @@
 import { ingestQueueRouteDeps } from "@/lib/composition/registry";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { handleRuntimeEventsRequest } from "@/lib/ingest/trace-events/route-handler";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
@@ -43,6 +44,8 @@ async function handlePost(request: Request): Promise<Response> {
         syncIntentGraphLive: (id, tx) => syncIntentGraphLiveFromStatus(id, tx as IntentGraphDb),
       }),
     insertTraceEventRejects,
+    // Personal data out before an event is stored, for a project that turned redaction on.
+    redaction: piiIngest,
     rateLimiter: runtimeEventsRateLimiter,
     traceTurns: {
       enqueueBuild: (projectId) => enqueueBuildTraceTurnsJob(projectId),

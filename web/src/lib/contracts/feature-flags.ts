@@ -15,6 +15,9 @@ export const CORE_FLAGS = [
   "mcpApps",
   "agentsPages",
   "toolRunInsights",
+  // PII Redaction (ADR-0014): the Privacy tab of a project's Settings, and redaction in ingest for
+  // the projects that turned it on there. Owner: berca. Remove once it is on for every organization.
+  "piiRedaction",
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",

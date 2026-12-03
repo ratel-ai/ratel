@@ -9,6 +9,7 @@ adr/                              Architecture decision records
 assets/                           Images and other static assets
 schemas/                          JSON Schemas of the platform's documents
 geography.md                      Where traces come from: the map widget and its data
+pii-redaction.md                  Masking personal data before telemetry is stored
 baseline-capture-distributed.md   Collecting seeding evidence from a multi-instance host
 internal-api.md                   The service-to-service routes, off by default
 ```
@@ -16,6 +17,8 @@ internal-api.md                   The service-to-service routes, off by default
 ## Guides
 
 [Geography](geography.md) — the map widget: the attributes a location is read from, how to resolve IP addresses with DB-IP Lite, what is stored, and the licences of the data.
+
+[PII Redaction](pii-redaction.md) — masking personal data before telemetry is stored: how to turn it on, what each preset identifies, how a masked value looks, what is stored, the limits, and how to measure the rules.
 
 [Baseline capture in a distributed host](baseline-capture-distributed.md) — how to collect the evidence for [adaptive usage ranking](https://github.com/ratel-ai/ratel/blob/97282f939824622e652322b31e10a865fa6c6764/docs/adr/0014-adaptive-usage-ranking.md) (an SDK decision; the record is in this repository's history) when the search and the invocation that follows land in different processes. The single-process path is [`examples/configurable-adaptive-ranking-ts`](https://github.com/ratel-ai/ratel-sdk/blob/main/examples/configurable-adaptive-ranking-ts/README.md) in the [ratel-sdk](https://github.com/ratel-ai/ratel-sdk) repository.
 

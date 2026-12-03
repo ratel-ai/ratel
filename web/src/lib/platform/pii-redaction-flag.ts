@@ -1,0 +1,21 @@
+import type { FlagSubject } from "@/lib/contracts/feature-flags";
+import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
+
+/**
+ * `piiRedaction`: PII Redaction (ADR-0014). On, a project's Settings have a Privacy tab, and the
+ * telemetry of a project that turned redaction on there is redacted before it is stored. Off, the
+ * tab is hidden and ingest redacts nothing, whatever a project's row says.
+ *
+ * A core switch (ADR-0004), off by default. Without the edition's flags port it is one switch for
+ * the deployment, read from the configuration; with it, the edition decides it for the project
+ * (`featureEnabled`). It lives in the platform layer because ingest and the console both read it.
+ */
+export const PII_REDACTION_FLAG = "piiRedaction" as const;
+
+/** Whether PII Redaction is available to this subject (a project, at least). Never throws: a failed decision is off. */
+export function piiRedactionOn(
+  subject: FlagSubject,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  return featureEnabled(PII_REDACTION_FLAG, subject, deps);
+}

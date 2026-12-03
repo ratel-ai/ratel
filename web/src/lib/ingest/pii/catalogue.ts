@@ -266,7 +266,7 @@ export const PII_TYPES = [
     since: "relaxed",
     partial: "label",
     found: "pattern",
-    example: sample("pass", "word=", "Tr0ub4dor&3xx"),
+    example: sample("pass", "word=", "Tr0ub4dor-3xx"),
   },
   {
     id: "IP_ADDRESS",

@@ -1,8 +1,10 @@
 # `lib/ingest/pii/`
 
-PII Redaction: finds personal data and credentials in telemetry text and masks them. The code in
-this folder is pure and safe for the browser (no `server-only`, no database), so the settings
-preview runs the same rules that ingest runs.
+PII Redaction ([ADR-0014](../../../../../docs/adr/0014-pii-redaction.md)): finds personal data and
+credentials in telemetry text and masks them before anything is stored. The pipeline, the rules
+and the settings view are pure and safe for the browser (no `server-only`, no database), so the
+settings preview runs the same rules that ingest runs. `schema.ts`, `store.ts` and `ingest.ts` are
+the server side.
 
 ## The pipeline
 
@@ -43,11 +45,36 @@ introduced as `pixel_id:`), a host under `address`, a version in a user agent, a
 Rules do not find a name, an address, a city or a health term in free text. That needs a model,
 which plugs in as a second detector.
 
+## A project's choice
+
+| File | What it does |
+|---|---|
+| `settings.ts` | `PiiSettings` (on or off, preset, the switches that differ from the preset, mask style), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
+| `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0082`); no row means off. The row holds the project's salt, made once and never sent to the browser. |
+| `actions.ts` | `changePiiSettings`: an organization admin, outside a support session, where the `piiRedaction` flag is on. |
+| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the sample text, each type's example before and after, and the preview with a fixed salt. |
+
+## In ingest
+
+`telemetry.ts` knows the shapes: `redactSpans` (the span name, every attribute, span events, links,
+resource attributes), `redactLogRows` and `redactRuntimeEvents`. A session or end-user id with
+personal data in it becomes one long hashed token in every style, so that grouping still works. A
+changed span gets the count `ratel.pii.redacted`.
+
+`ingest.ts` is what the store functions are given as `redaction`: `createPiiIngest` reads a
+project's choice (kept for a minute), runs the pipeline and writes one log line per batch with
+counts per type. It is called in `storeDecodedSpans`, `storeLogExport` and `storeRuntimeEvents`,
+which the inline routes, the queue's worker and the Kafka consumer all use, and in the reprocess of
+raw bodies. A project that redacts keeps no raw copy of its requests.
+`redaction.integration.test.ts` sends personal data through each way and searches every table for
+it.
+
 ## Failure
 
 A detector that fails on a value gives `[REDACTION_FAILED]` for that value: the original is never
 written. A detector that cannot be reached throws `PiiDetectorUnavailableError`, which stops the
-batch so that it can be tried again.
+batch so that it can be tried again: nothing of it is stored, the route answers 500 and the queue
+delivers it again. A choice that cannot be read does the same.
 
 ## Measuring the rules
 

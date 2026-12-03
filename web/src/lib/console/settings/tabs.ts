@@ -14,13 +14,20 @@ export function organizationSettingsRoot(slug: string): string {
   return `${organizationRoot(slug)}/settings`;
 }
 
-/** General, API keys, Notifications (the alert destinations), Developer (SDK events) and Danger zone. */
-export function projectSettingsTabs(projectId: string): TabLink[] {
+/**
+ * General, API keys, Privacy (PII Redaction, only where the `piiRedaction` switch is on),
+ * Notifications (the alert destinations), Developer (SDK events) and Danger zone.
+ */
+export function projectSettingsTabs(
+  projectId: string,
+  options: { privacy?: boolean } = {},
+): TabLink[] {
   const root = projectSettingsRoot(projectId);
   return [
     // `exact`: every other tab lives under this path.
     { href: root, label: "General", exact: true },
     { href: `${root}/api-keys`, label: "API keys" },
+    ...(options.privacy ? [{ href: `${root}/privacy`, label: "Privacy" }] : []),
     { href: `${root}/notifications`, label: "Notifications" },
     { href: `${root}/developer`, label: "Developer" },
     { href: `${root}/danger`, label: "Danger zone" },

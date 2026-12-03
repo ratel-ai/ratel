@@ -132,6 +132,16 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
    */
   locate?: (projectId: string, spans: readonly DecodedSpan[]) => Promise<{ addressed: boolean }>;
   /**
+   * PII Redaction (`lib/ingest/pii`, ADR-0014). `enabled`: whether the project redacts, read
+   * before anything else. `spans`: masks personal data in the spans, in place, before any row is
+   * built. A failure of either fails the batch: nothing is stored without them. Absent, nothing
+   * is redacted.
+   */
+  redaction?: {
+    enabled(projectId: string): Promise<boolean>;
+    spans(projectId: string, spans: readonly DecodedSpan[]): Promise<void>;
+  };
+  /**
    * The trace properties (`lib/ingest/properties`): records the key names of the batch, and
    * returns the values of the project's indexed properties for each span. Absent, none.
    */
@@ -145,7 +155,8 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
  * `rows`: the model call rows stored. `events`: the LLM-call rows failed.
  * `derived`: a batch of only ledger rows failed, or with `redelivers` any write after the LLM-call
  * rows. Either way, retry. `refused`: every span is over a bound of the edition. `refused` of a
- * stored batch: the spans that were. `dropped`: the spans of dropped traces.
+ * stored batch: the spans that were. `dropped`: the spans of dropped traces. PII Redaction that could not run
+ * (ADR-0014) is `events` too: nothing was stored, retry.
  */
 export type PersistSpansResult =
   | {
@@ -155,6 +166,8 @@ export type PersistSpansResult =
       rows: EventWithMetric[];
       /** The batch carried an IP address, or may have: its raw body must not be kept. */
       addressed: boolean;
+      /** The project redacts personal data: its raw body must not be kept. */
+      redacted: boolean;
       refused?: number;
       dropped?: number;
     }
@@ -239,6 +252,15 @@ async function storeDecodedSpans(
   batch: MeteredBatch,
 ): Promise<PersistSpansResult> {
   const { logError } = deps;
+  // Fail closed: a project whose choice cannot be read stores nothing, and the caller retries.
+  let redacted = false;
+  try {
+    redacted = (await deps.redaction?.enabled(projectId)) ?? false;
+  } catch (err) {
+    logError("pii redaction settings read failed", err, { project_id: projectId });
+    deps.captureFailure(err);
+    return { ok: false, stage: "events" };
+  }
   // Fail open for the batch, and closed for the address.
   let addressed = false;
   try {
@@ -275,7 +297,8 @@ async function storeDecodedSpans(
     spans = spans.filter(
       (span) => span.traceId.length > 0 && span.traceId.length <= MAX_METERED_TRACE_ID,
     );
-    if (spans.length === 0) return { ok: true, accepted: 0, calls: 0, rows: [], addressed };
+    if (spans.length === 0)
+      return { ok: true, accepted: 0, calls: 0, rows: [], addressed, redacted };
     try {
       const outcomes = await deps.traceMetering.meterTraceBatch(
         { organization, projectId },
@@ -299,6 +322,7 @@ async function storeDecodedSpans(
           calls: 0,
           rows: [],
           addressed,
+          redacted,
           ...(dropped > 0 ? { dropped } : {}),
         };
       }
@@ -333,6 +357,19 @@ async function storeDecodedSpans(
   } catch (err) {
     logError("semconv alias normalization failed", err, { project_id: projectId });
     deps.captureFailure(err);
+  }
+
+  // Personal data out, before any row is built: every key is there now (the canonical ones and
+  // the vendor ones they were copied from, and the content that arrived as log records). Fail
+  // closed: a throw fails the batch, and the caller sends it again.
+  if (redacted) {
+    try {
+      await deps.redaction?.spans(projectId, spans);
+    } catch (err) {
+      logError("pii redaction failed", err, { project_id: projectId });
+      deps.captureFailure(err);
+      return { ok: false, stage: "events" };
+    }
   }
 
   // Which entity each span belongs to, decided one time for every row builder
@@ -503,6 +540,7 @@ async function storeDecodedSpans(
     calls: calls.length,
     rows,
     addressed,
+    redacted,
     ...(refused > 0 ? { refused } : {}),
     ...(dropped > 0 ? { dropped } : {}),
   };
