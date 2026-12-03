@@ -59,11 +59,12 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       return { ...state, view: "closed", arrived: null };
     case "sent":
       if (event.how === "interactive") {
-        // A follow-up from the small chat stays in it; a new session starts from the composer.
+        // Working here opens the small chat at once, so the member sees the run start; a
+        // follow-up from it stays in it.
         const same = state.session?.threadId === event.threadId;
         return {
           ...state,
-          view: same && state.view === "chat" ? "chat" : "closed",
+          view: "chat",
           session:
             same && state.session
               ? { ...state.session, working: true }

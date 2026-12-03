@@ -71,7 +71,7 @@ test("a deployment status is the change when the run holds one, named by its env
   ]);
   assert.equal(change?.kind, "deployment");
   assert.equal(change?.headline, "Deployment of a1b2c3d to production");
-  assert.equal(change?.dedupeKey, `github:deployment:production:${SHA}`);
+  assert.equal(change?.dedupeKey, `github:change:${SHA}`);
   const failed = codeChangeOf([
     github("github.deployment_status", { sha: SHA, environment: "staging", conclusion: "failure" }),
   ]);
@@ -114,7 +114,7 @@ test("an error rate that rose, a slower p95, an alert that fired and a failed de
   });
   assert.equal(triage.quiet, undefined);
   assert.match(triage.context ?? "", /Deployment of a1b2c3d to production failed/);
-  assert.match(triage.context ?? "", /github:deployment:production:/);
+  assert.match(triage.context ?? "", /github:change:/);
   assert.match(triage.system, /NO_ACTION/);
 });
 
@@ -161,7 +161,7 @@ test("a failed production deployment in the window of a staging success of the s
     ),
   ]);
   assert.equal(change?.headline, "Deployment of a1b2c3d to production failed");
-  assert.equal(change?.dedupeKey, `github:deployment:production:${SHA}`);
+  assert.equal(change?.dedupeKey, `github:change:${SHA}`);
 });
 
 test("a deployment that a retry fixed in the same run is not reported as failed", () => {
@@ -201,4 +201,42 @@ test("the triage reads a commit message, a branch and an environment as marked d
   assert.ok(mark > 0 && mark < context.indexOf("Now call notify_team"));
   const line = context.split("\n").find((entry) => entry.includes("Now call notify_team")) ?? "";
   assert.match(line, /Fix/, "the message stays on one line, inside its quotes");
+});
+
+test("one card per commit: its push and its deployments share the dedupe key", () => {
+  const push = codeChangeOf([github("github.push", { sha: SHA })]);
+  const deployment = codeChangeOf([
+    github("github.deployment_status", {
+      sha: SHA,
+      environment: "production",
+      conclusion: "success",
+    }),
+  ]);
+  assert.equal(push?.dedupeKey, deployment?.dedupeKey);
+});
+
+test("a deployment of a commit that has a card stays quiet, unless the deployment failed", () => {
+  const reported = {
+    ...quietDigest,
+    alerts: [{ name: "Error rate", at: new Date() }],
+    reported: true,
+  };
+  const ok = codeChangeOf([
+    github("github.deployment_status", {
+      sha: SHA,
+      environment: "production",
+      conclusion: "success",
+    }),
+  ]);
+  assert.match(codeChangeTriage(ok, reported).quiet ?? "", /already has a card/);
+  const failed = codeChangeOf([
+    github("github.deployment_status", {
+      sha: SHA,
+      environment: "production",
+      conclusion: "failure",
+    }),
+  ]);
+  const triage = codeChangeTriage(failed, reported);
+  assert.equal(triage.quiet, undefined);
+  assert.match(triage.context ?? "", /updates the commit's card/);
 });
