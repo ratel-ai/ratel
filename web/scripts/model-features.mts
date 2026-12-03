@@ -12,8 +12,8 @@
  * today the match-quality analyst), --max-usd=n (start no further check for a vendor once it has
  * spent this much, default 1; the check running when it is reached still finishes), --out=file.md.
  * Keys come from the environment, `.env.local` and `.env` (a vendor without one is skipped).
- * When a vendor's key, login or address fails, its remaining checks are skipped: they would fail
- * with the same sentence.
+ * When a vendor's key, login or address fails before it has answered any check, its remaining
+ * checks are skipped: they would fail with the same sentence.
  * ⛔ marks a feature whose own job refuses the vendor's model (a fix draft runs only on a priced
  * Claude Sonnet): a known limit, so it does not fail the run.
  * Exit 1 when a check failed, 2 when nothing could be checked.
@@ -151,6 +151,9 @@ for (const col of runnable) {
   current = col;
   console.error(`checking ${col.label}…`);
   let down: CheckResult | null = null;
+  // Once the vendor has answered, a later key, login or connection failure is taken as brief
+  // (a dropped connection, a slow call), so the rows after it still run.
+  let answered = false;
   for (const check of checksFor(col.kind)) {
     if (down) {
       col.results.set(check.id, { skipped: `same error as ${down.label}` });
@@ -162,7 +165,8 @@ for (const col of runnable) {
     }
     const result = await runCheck(check, { config: col.config, environment: ENVIRONMENT });
     col.results.set(check.id, result);
-    if (result.vendorDown) down = result;
+    if (result.ok) answered = true;
+    else if (result.vendorDown && !answered) down = result;
   }
 }
 current = null;

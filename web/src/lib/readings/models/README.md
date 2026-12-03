@@ -122,7 +122,8 @@ model, `--skip=costly` leaves out the checks marked costly (the match-quality an
 that much (the check running then still finishes, so a run can end a little above it), and
 `--out=report.md` writes the table to a file. A server is checked when it is named in
 `--vendors` (or `MODEL_PROVIDER`) and `MODEL_BASE_URL` is set. When a vendor's key, login or
-address fails, its other rows say "same error as" the first one and make no call.
+address fails before it has answered any row, its other rows say "same error as" the first one and
+make no call; after it has answered, each row still runs.
 
 A row passes only when the feature itself would keep the answer. A decision below the confidence
 threshold fails, even when it leans the right way: the feature stores that ask as unclear. The fix
