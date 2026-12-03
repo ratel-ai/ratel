@@ -313,7 +313,10 @@ never a `Skeleton`: a gray picture or an icon, why it is empty, and what fills i
 the page's real header (its crumbs, title, description and tab row, the same constants the page
 uses) and a `TextPlaceholder` only where the words are data (a fix's name, a share), so the header
 holds still from the first frame to the last. A crumb without `href` reads as plain text: a
-skeleton's, before the page knows its project.
+skeleton's, before the page knows its project. A skeleton draws tabs with `TabNavSkeleton`, and a
+tab's count that is empty or still streaming takes no gap. A clicked tab, side-nav item or rail
+link takes the selection at once, while its page loads (`link-selection.ts`, `LinkPending`);
+`aria-current` moves when the page lands.
 
 **Errors.** A failing section shows a `Callout` in its own place; the rest of the page stays
 usable.
