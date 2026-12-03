@@ -130,6 +130,7 @@ export async function agentRunJob(
       const withRoutines = withRoutineTools(toolset, {
         thread,
         threads: store,
+        ...(interactive ? { awaitApproval } : {}),
         routines: {
           store: createDrizzleRoutineStore(db),
           audit,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cardFace } from "./card-buttons";
+import { cardFace, operationLabel } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
 
 type Shape = Pick<NeedsYouCard, "kind" | "status" | "outcome" | "actions" | "resolution">;
@@ -86,4 +86,11 @@ test("a read-only surface (no actions) shows the badge and no button", () => {
   assert.equal(face.primary, null);
   assert.equal(face.dismiss, null);
   assert.equal(face.notNow, false);
+});
+
+test("an operation id reads as a sentence, never as snake_case", () => {
+  assert.equal(operationLabel("set_catalog_override"), "Set catalog override");
+  assert.equal(operationLabel("change_scorer"), "Change scorer");
+  assert.equal(operationLabel("create_alert"), "Create alert");
+  assert.equal(operationLabel(""), "");
 });
