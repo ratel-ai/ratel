@@ -94,7 +94,7 @@ function ArmConversionCard({
             {arm}
           </h3>
         </div>
-        <span className="rounded-full border border-green/25 bg-green/8 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.08em] text-green">
+        <span className="rounded-full border border-brand-green/25 bg-brand-green/8 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.08em] text-brand-green">
           served
         </span>
       </header>
@@ -209,9 +209,9 @@ function SummaryMetric({
   tone: "green" | "indigo" | "coral";
 }) {
   const toneClass = {
-    green: "text-green",
-    indigo: "text-indigo-300",
-    coral: "text-coral",
+    green: "text-brand-green",
+    indigo: "text-violet",
+    coral: "text-accent-mark",
   }[tone];
   return (
     <div className="border-b border-forest-300 bg-base-deep/35 px-4 py-3 last:border-b-0 sm:[&:nth-last-child(-n+2)]:border-b-0 xl:border-b-0 xl:border-r xl:last:border-r-0">
@@ -254,12 +254,12 @@ function Distribution({
   const barTone: Record<DistributionRow["tone"], string> = {
     neutral: "bg-cream/45",
     muted: "bg-forest-300",
-    coral: "bg-coral/70",
+    coral: "bg-accent-mark/70",
   };
   const labelTone: Record<DistributionRow["tone"], string> = {
     neutral: "text-cream-dim",
     muted: "text-warm-muted",
-    coral: "text-coral",
+    coral: "text-accent-mark",
   };
 
   return (

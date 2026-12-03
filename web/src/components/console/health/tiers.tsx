@@ -25,13 +25,13 @@ export interface HealthTierStyle {
 export const HEALTH_TIERS: Record<SignalTier, HealthTierStyle> = {
   deterministic: {
     Icon: Hash,
-    tone: "text-green",
+    tone: "text-brand-green",
     label: "counted",
     note: "Counted straight from your agent's traces. Nothing here is estimated.",
   },
   classifier: {
     Icon: Zap,
-    tone: "text-ctx-memory",
+    tone: "text-steel",
     label: "classifier scored",
     note: "Scored by a small classifier that reads each search and its results. A strong estimate, shown apart from counted figures.",
   },
