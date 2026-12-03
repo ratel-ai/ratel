@@ -21,7 +21,7 @@ history holds the earlier records and how they changed.
 | [0014](0014-editions-ports-and-client-versions.md) | Editions: Cloud-only capabilities behind ports, and client versions on API requests |
 | [0015](0015-ratel-cloud-remote-services.md) | A self-hosted install can use Ratel Cloud as a remote service: VMs, builder and simulator with a Ratel Cloud API key |
 | [0016](0016-agents-on-the-operations.md) | Agents: a Project Agent and a User Agent that run on the MCP operations, as background jobs |
-| [0018](0018-one-tools-hook-and-lifting-the-agent.md) | Tools and evals: each framework package exports `serve(agent, { fakes })` (the eval entry), `withRatel(agent)` (the agent's catalog from production) and `fake(tool, fn)`; the catalog is per agent; the recipe to lift an agent out of its app (Proposed) |
+| [0018](0018-one-tools-hook-and-lifting-the-agent.md) | Tools and evals: each framework package exports `serve(agent, { fakes })` (the eval entry), `withRatel(agent)` (the agent's catalog from production) and `fake(tool, fn)`; the catalog is per agent; the recipe to lift an agent out of its app |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0018 is here
