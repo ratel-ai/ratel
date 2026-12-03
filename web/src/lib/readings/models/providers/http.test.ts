@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bearer, ModelHttpError, poster, schemaInstruction, schemaShape } from "./http";
+import {
+  bearer,
+  ModelCallFinal,
+  ModelHttpError,
+  poster,
+  schemaInstruction,
+  schemaShape,
+} from "./http";
 
 const SECRET = "sk-proj-leaked-1234";
 
@@ -29,6 +36,64 @@ test("the body kept on an error is cut to 500 characters", async () => {
   const error = await post({}, { maxRetries: 0 }).catch((thrown: unknown) => thrown);
   assert.ok(error instanceof ModelHttpError);
   assert.equal(error.body?.length, 500);
+});
+
+/** A poster whose every attempt throws what `fail` gives; counts the attempts. */
+function counting(fail: () => unknown, authorize = bearer(undefined)) {
+  let attempts = 0;
+  const post = poster("https://models.example/v1/chat", "OpenAI", authorize, {
+    fetch: async () => {
+      attempts++;
+      throw fail();
+    },
+    sleep: async () => {},
+  });
+  return { post, attempts: () => attempts };
+}
+
+test("a refused redirect is not asked again: the next answer would redirect too", async () => {
+  const redirected = new TypeError("fetch failed", { cause: new Error("unexpected redirect") });
+  const { post, attempts } = counting(() => redirected);
+  const error = await post({}, { maxRetries: 2 }).catch((thrown: unknown) => thrown);
+  assert.equal(attempts(), 1);
+  assert.ok(error instanceof ModelCallFinal);
+  assert.equal(error.message, "OpenAI answered with a redirect, which is not followed");
+  assert.equal(error.cause, redirected);
+});
+
+test("a failed sign-in is not asked again, and is never sent", async () => {
+  let fetched = 0;
+  let signIns = 0;
+  const login = new Error(`Could not load the default credentials ${SECRET}`);
+  const post = poster(
+    "https://models.example/v1/chat",
+    "Google Cloud",
+    () => {
+      signIns++;
+      throw login;
+    },
+    { fetch: async () => (fetched++, new Response("{}")), sleep: async () => {} },
+  );
+  const error = await post({}, { maxRetries: 2 }).catch((thrown: unknown) => thrown);
+  assert.equal(signIns, 1);
+  assert.equal(fetched, 0);
+  assert.ok(error instanceof ModelCallFinal);
+  assert.equal(error.message, "Google Cloud: the sign-in failed");
+  assert.equal(error.cause, login);
+});
+
+test("the network and the time limit are still asked again", async () => {
+  for (const fail of [
+    () =>
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("x"), { code: "ECONNRESET" }),
+      }),
+    () => new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+  ]) {
+    const { post, attempts } = counting(fail);
+    await post({}, { maxRetries: 2 }).catch(() => {});
+    assert.equal(attempts(), 3);
+  }
 });
 
 const JUDGE = {
