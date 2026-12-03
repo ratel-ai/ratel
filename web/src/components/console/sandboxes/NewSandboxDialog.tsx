@@ -12,31 +12,16 @@ import {
   type SandboxCreateEntry,
   type SandboxEntryWords,
 } from "@/lib/console/sandboxes/entry-words";
+import {
+  FRAMEWORK_ADAPTERS,
+  frameworkNames,
+  OTHER_AGENTS,
+  SANDBOX_ADAPTERS_URL,
+} from "@/lib/views/sandboxes/framework-adapters";
 import { SandboxPromptPanel } from "./SandboxPromptPanel";
 
-/** The adapters of the SDK: each one applies the mode of each tool of a run. */
-const ADAPTERS = "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters";
-const FRAMEWORKS = [
-  { name: "eve", href: `${ADAPTERS}/ts-eve` },
-  {
-    name: "Vercel AI SDK",
-    href: `${ADAPTERS}/ts-vercel-ai-sdk#ratel-sandboxes-sandboxtools-ratel-aivercel-ai-sdkserve`,
-  },
-  {
-    name: "Mastra",
-    href: `${ADAPTERS}/ts-mastra#ratel-sandboxes-sandboxtools-ratel-aimastraserve`,
-  },
-  { name: "OpenAI Agents", href: `${ADAPTERS}/ts-openai-agents` },
-  { name: "LangGraph", href: `${ADAPTERS}/ts-langgraph` },
-  {
-    name: "Node.js",
-    href: "https://github.com/ratel-ai/ratel-sdk/tree/main/src/sdk/ts#serve-an-agent-image-ratel-aisdkserve",
-  },
-  {
-    name: "Python",
-    href: "https://github.com/ratel-ai/ratel-sdk/tree/main/examples/sandbox-command-agent",
-  },
-] as const;
+/** The adapters, then the agents with no adapter: the same list the setup prompt names. */
+const FRAMEWORKS = [...FRAMEWORK_ADAPTERS, ...OTHER_AGENTS];
 
 /** What each framework adds to the code of the agent. `ratel init` writes the rest. */
 const ADAPTER_SAMPLES = [
@@ -55,23 +40,36 @@ export default eveChannel({
   },
   {
     label: "Vercel AI SDK",
-    code: `import { serve } from "@ratel-ai/sdk/serve";
-import { sandboxTools } from
-  "@ratel-ai/vercel-ai-sdk/serve";
+    code: `// ratel.serve.ts. Mastra, OpenAI Agents,
+// LangGraph and the Claude Agent SDK are
+// the same, from their own adapter.
+import { fake, serve } from
+  "@ratel-ai/vercel-ai-sdk";
+import { createAgent, refundOrder } from
+  "./src/agent";
 
-const fakes = {
-  refund_order: ({ order_id }) =>
-    ({ order_id, status: "refunded" }),
-};
-
-serve(async ({ input }) => {
-  const { text } = await generateText({
-    model,
-    tools: sandboxTools(tools, { fakes }),
-    prompt: input.message,
-  });
-  return { reply: text };
+serve(createAgent(), {
+  fakes: [
+    fake(refundOrder, ({ order_id }) =>
+      ({ order_id, status: "refunded" })),
+  ],
 });`,
+  },
+  {
+    label: "Pydantic AI",
+    code: `# ratel_entry.py. LangGraph, OpenAI Agents
+# and the Claude Agent SDK in Python are
+# the same, from their own adapter.
+from ratel_ai_pydantic_ai import fake, serve
+from agent import create_agent
+
+serve(
+    create_agent(),
+    fakes=[
+        fake("refund_order", lambda **args:
+            {"status": "refunded"}),
+    ],
+)`,
   },
   {
     label: "Node.js",
@@ -88,7 +86,8 @@ serve(({ input }) =>
   },
   {
     label: "Python",
-    code: `# ratel.yaml: run: { mode: command,
+    code: `# Any other Python agent.
+# ratel.yaml: run: { mode: command,
 #   command: [python, agent.py] }
 # agent.py: one run on stdin, the answer
 # on stdout.
@@ -278,8 +277,7 @@ export function NewSandboxSteps({
                 Run <code className="font-mono">ratel init</code> in the folder of your agent
               </>
             ),
-            description:
-              "It reads the agent (eve, Vercel AI SDK, Mastra, OpenAI Agents, LangGraph, Node.js or Python) and writes what is missing: ratel.yaml, a Dockerfile and the entry. It finds the tools and the names of the secrets, and keeps the files you already have.",
+            description: `It reads the agent (${frameworkNames()}) and writes what is missing: ratel.yaml, a Dockerfile and the entry. It finds the tools and the names of the secrets, and keeps the files you already have.`,
             children: <CodeBlock samples={[{ label: "Shell", code: "npx @ratel-ai/cli init" }]} />,
           },
           {
@@ -300,7 +298,12 @@ export function NewSandboxSteps({
                   </span>
                 ))}{" "}
                 (
-                <a href={ADAPTERS} target="_blank" rel="noreferrer" className="underline">
+                <a
+                  href={SANDBOX_ADAPTERS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                >
                   all adapters
                 </a>
                 ).

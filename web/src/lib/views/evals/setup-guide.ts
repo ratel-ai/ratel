@@ -3,7 +3,7 @@ import { LIFT_RECIPE_STEPS, LIFT_RECIPE_TITLE } from "./lift-recipe";
 /**
  * The one path from an agent to an eval run compared with a pinned baseline, for a coding agent to
  * follow. `evals_setup_guide` (MCP) and `GET /api/v1/evals/setup-guide` both return this text, and
- * a test checks that every tool id in it exists. Step 1 is the lift recipe of ADR 0017
+ * a test checks that every tool id in it exists. Step 1 is the lift recipe of ADR 0018
  * (`lift-recipe.ts`). Secrets are named, never valued.
  */
 export const EVALS_SETUP_GUIDE = `# Set up evals for an agent
@@ -16,7 +16,7 @@ ${LIFT_RECIPE_STEPS}
 
 ## 2. Run \`ratel init\`
 
-Run it in the agent's folder. It writes \`ratel.yaml\`: the entry, the input example, the params, the tools and the names of the secrets the agent reads.
+Run it in the agent's folder. It writes \`ratel.yaml\` (the entry, the input example, the params, the tools and the names of the secrets the agent reads) and, when there is none, the eval entry of step 1: \`serve(agent, { fakes })\` from the agent's framework package.
 
 ## 3. Run \`ratel doctor\`
 

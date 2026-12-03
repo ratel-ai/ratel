@@ -11,14 +11,13 @@ import {
 } from "./lift-recipe";
 
 describe("the lift recipe", () => {
-  it("holds each step of ADR 0017, in order", () => {
+  it("holds each step of ADR 0018, in order", () => {
     const steps = [
       "Ask first.",
       "A factory with injected dependencies.",
       "No side effects at import.",
-      "The tools hook on the tools.",
       "Context functions with the modes.",
-      "A sandbox entry.",
+      "The eval entry.",
       "Prove it.",
     ];
     const at = steps.map((step) => LIFT_RECIPE_STEPS.indexOf(step));
@@ -27,9 +26,23 @@ describe("the lift recipe", () => {
       [...at].sort((a, b) => a - b),
       at,
     );
-    for (const name of ["ratelTools", "ratel_tools", "ratel doctor", "simulated"]) {
+    for (const name of [
+      "serve(",
+      "fake(",
+      "withRatel(",
+      "with_ratel(",
+      "ratel doctor",
+      "simulated",
+    ]) {
       assert.ok(LIFT_RECIPE_STEPS.includes(name), name);
     }
+  });
+
+  it("keeps the fakes in the eval entry, with no wrapper of the tools in the agent's code", () => {
+    for (const gone of ["ratelTools", "ratel_tools", "fake:", "sandboxTools"]) {
+      assert.ok(!LIFT_RECIPE_STEPS.includes(gone), gone);
+    }
+    assert.match(LIFT_RECIPE_STEPS, /`serve\(createAgent\(deps\), \{ fakes \}\)`/);
   });
 
   it("is a section of the guide", () => {

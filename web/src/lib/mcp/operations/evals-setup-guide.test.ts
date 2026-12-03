@@ -115,7 +115,7 @@ test("every tool id the guide names exists in the registry", () => {
 test("the guide keeps its order, from the adapter to a comparison with the baseline", () => {
   const order = [
     "Lift the agent out of its app",
-    "ratelTools(",
+    "`serve(createAgent(deps), { fakes })`",
     "## 2. Run `ratel init`",
     "## 3. Run `ratel doctor`",
     "Secrets section",
