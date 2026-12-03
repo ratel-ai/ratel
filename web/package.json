@@ -18,6 +18,8 @@
     "db:generate": "drizzle-kit generate",
     "db:check": "node scripts/db-check.mjs",
     "geo:download": "tsx scripts/geo-download.mts",
+    "pii:corpus": "tsx scripts/pii-corpus.mts",
+    "pii:eval": "tsx scripts/pii-eval.mts",
     "schemas:generate": "tsx scripts/json-schemas.mts",
     "db:studio": "drizzle-kit studio",
     "seed": "tsx scripts/seed.mts",

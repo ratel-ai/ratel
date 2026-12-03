@@ -1,0 +1,324 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
+import { createCollector, scanJson } from "@/lib/ingest/pii/collect";
+import { sha256Hex } from "@/lib/ingest/pii/hash";
+import { hashedLabel, maskValue } from "@/lib/ingest/pii/mask";
+import { mergeFindings } from "@/lib/ingest/pii/merge";
+import { isCustom, overridesFor, policyOf, selectedTypes } from "@/lib/ingest/pii/presets";
+import {
+  previewRedaction,
+  redactCollected,
+  redactCollectedSync,
+  redactText,
+} from "@/lib/ingest/pii/redact";
+import {
+  type PiiDetector,
+  PiiDetectorUnavailableError,
+  type PiiFinding,
+  type PiiPolicy,
+  REDACTION_FAILED,
+} from "@/lib/ingest/pii/types";
+
+const fake = (...parts: string[]) => parts.join("");
+
+const policy = (over: Partial<PiiPolicy> = {}): PiiPolicy => ({
+  types: new Set(PII_TYPE_IDS),
+  strict: false,
+  style: "label",
+  salt: "project-salt",
+  ...over,
+});
+
+test("sha256: the same digest as the platform's", () => {
+  for (const text of ["", "abc", "ana.rios@example.com", "é".repeat(200), "x".repeat(1000)]) {
+    assert.equal(sha256Hex(text), createHash("sha256").update(text).digest("hex"));
+  }
+});
+
+test("plain text: each value becomes its label, the rest stays", () => {
+  assert.equal(
+    redactText("Write to ana.rios@example.com or call +34 612 345 678.", policy()),
+    "Write to [EMAIL] or call [PHONE].",
+  );
+  assert.equal(
+    redactText("Nothing personal here, 42 tokens.", policy()),
+    "Nothing personal here, 42 tokens.",
+  );
+});
+
+test("a type that is off is left as it is", () => {
+  const only = policy({ types: new Set(["EMAIL"]) });
+  assert.equal(redactText("ana@example.com +34 612 345 678", only), "[EMAIL] +34 612 345 678");
+});
+
+test("JSON in a string: only the changed values change, every other byte stays", () => {
+  const source =
+    '{ "user": {"email":"ana@example.com", "first_name": "Ana","orderId": 17518000000000001234},\n  "note":"shipped" }';
+  const masked = redactText(source, policy());
+  assert.equal(
+    masked,
+    '{ "user": {"email":"[EMAIL]", "first_name": "[NAME]","orderId": 17518000000000001234},\n  "note":"shipped" }',
+  );
+  JSON.parse(masked);
+});
+
+test("JSON in JSON in a string, and a number under a field name", () => {
+  const inner = JSON.stringify({
+    phone: 34612345678,
+    token: 1200,
+    accessToken: fake("abc", "DEF123"),
+  });
+  const source = JSON.stringify({ result: inner, count: 3 });
+  const masked = JSON.parse(redactText(source, policy()));
+  assert.deepEqual(JSON.parse(masked.result), {
+    phone: "[PHONE]",
+    token: 1200,
+    accessToken: "[SECRET]",
+  });
+  assert.equal(masked.count, 3);
+});
+
+test("text that only looks like JSON is read as text", () => {
+  const cut = '{"email":"ana@example.com","first_name":"Ana","note":"cut he';
+  assert.equal(
+    redactText(cut, policy()),
+    '{"email":"[EMAIL]","first_name":"[NAME]","note":"cut he',
+  );
+  assert.equal(scanJson(cut), null);
+  assert.equal(scanJson('"just a string"'), null);
+});
+
+test("`name` in a tool result next to an email is a person; a tool's own name is not", () => {
+  const result = JSON.stringify({
+    type: "tool_call_response",
+    response: { name: "Ana Rios", email: "ana@example.com" },
+  });
+  assert.deepEqual(JSON.parse(redactText(result, policy())).response, {
+    name: "[NAME]",
+    email: "[EMAIL]",
+  });
+  const call = JSON.stringify({
+    type: "tool_call",
+    name: "find_customer",
+    arguments: { query: "shoes" },
+  });
+  assert.equal(redactText(call, policy()), call);
+});
+
+test("an attribute map is changed in place, and counted per owner", () => {
+  const span = {
+    attributes: {
+      "gen_ai.input.messages": JSON.stringify([
+        { role: "user", parts: [{ type: "text", content: "I am ana@example.com" }] },
+      ]),
+      "gen_ai.usage.input_tokens": 1200,
+      "server.address": "api.example.com",
+      "gen_ai.tool.call.arguments": { card: "4111 1111 1111 1111", items: ["a", "b@example.com"] },
+      "session.id": "ana@example.com",
+    } as Record<string, unknown>,
+  };
+  const collector = createCollector<typeof span>();
+  collector.owner(span);
+  collector.map(span.attributes, { skip: new Set(["session.id"]) });
+  collector.text(
+    String(span.attributes["session.id"]),
+    (text) => {
+      span.attributes["session.id"] = text;
+    },
+    { key: "session.id", identity: true },
+  );
+  const outcome = redactCollectedSync(collector, policy());
+  const counts = collector.finish();
+  assert.deepEqual(JSON.parse(span.attributes["gen_ai.input.messages"] as string), [
+    { role: "user", parts: [{ type: "text", content: "I am [EMAIL]" }] },
+  ]);
+  assert.deepEqual(span.attributes["gen_ai.tool.call.arguments"], {
+    card: "[CARD]",
+    items: ["a", "[EMAIL]"],
+  });
+  assert.equal(span.attributes["gen_ai.usage.input_tokens"], 1200);
+  assert.equal(span.attributes["server.address"], "api.example.com");
+  assert.match(String(span.attributes["session.id"]), /^\[EMAIL_[0-9a-f]{16}\]$/);
+  assert.equal(counts.get(span), 4);
+  assert.equal(outcome.counts.get("EMAIL"), 3);
+  assert.equal(outcome.failed, 0);
+});
+
+test("mask styles: label, partial, hashed; a secret is a label in each", () => {
+  const partial = policy({ style: "partial" });
+  assert.equal(maskValue("EMAIL", "ana.rios@example.com", partial), "a***@e***.com");
+  assert.equal(maskValue("CREDIT_CARD", "4111 1111 1111 1111", partial), "**** **** **** 1111");
+  assert.equal(maskValue("PHONE", "+34 612 345 678", partial), "+** *** *** *78");
+  assert.equal(maskValue("PERSON_NAME", "Ana María Ríos", partial), "A*** M*** R***");
+  assert.equal(maskValue("IP_ADDRESS", "203.0.113.42", partial), "203.0.*.*");
+  assert.equal(maskValue("ADDRESS", "Calle Mayor 12", partial), "[ADDRESS]");
+  assert.equal(maskValue("CARD_CVV", "123", partial), "[CVV]");
+  for (const style of ["label", "partial", "hashed"] as const) {
+    assert.equal(maskValue("API_KEY", "whatever", policy({ style })), "[API_KEY]");
+  }
+});
+
+test("hashed: one token per value and project, whatever the spelling", () => {
+  const hashed = policy({ style: "hashed" });
+  const token = maskValue("EMAIL", "ana@example.com", hashed);
+  assert.match(token, /^\[EMAIL_[0-9a-f]{6}\]$/);
+  assert.equal(maskValue("EMAIL", " Ana@Example.com ", hashed), token);
+  assert.notEqual(maskValue("EMAIL", "ana@example.org", hashed), token);
+  assert.notEqual(
+    maskValue("EMAIL", "ana@example.com", policy({ style: "hashed", salt: "other" })),
+    token,
+  );
+  assert.equal(
+    hashedLabel("CREDIT_CARD", "4111 1111 1111 1111", "s"),
+    hashedLabel("CREDIT_CARD", "4111-1111-1111-1111", "s"),
+  );
+  // What redaction wrote is not found again.
+  assert.equal(redactText(`user ${token} card [CARD]`, hashed), `user ${token} card [CARD]`);
+});
+
+test("merge: a rule before a model, then the longer range, with no overlap left", () => {
+  const finding = (over: Partial<PiiFinding>): PiiFinding => ({
+    type: "EMAIL",
+    start: 0,
+    end: 1,
+    confidence: 0.5,
+    source: "rule",
+    ...over,
+  });
+  const merged = mergeFindings([
+    finding({ type: "BANK_ACCOUNT", start: 10, end: 18, confidence: 0.6 }),
+    finding({ type: "CREDIT_CARD", start: 10, end: 29, confidence: 0.95 }),
+    finding({ type: "PERSON_NAME", start: 0, end: 30, source: "model", confidence: 0.99 }),
+    finding({ type: "PHONE", start: 40, end: 50 }),
+  ]);
+  assert.deepEqual(
+    merged.map(({ type, start, end }) => [type, start, end]),
+    [
+      ["CREDIT_CARD", 10, 29],
+      ["PHONE", 40, 50],
+    ],
+  );
+});
+
+test("a card number after 'account number' is masked once, as a card", () => {
+  assert.equal(redactText("account number 4111 1111 1111 1111", policy()), "account number [CARD]");
+});
+
+test("a detector that fails for a value: the value is replaced whole, the rest is kept", async () => {
+  const flaky: PiiDetector = {
+    id: "flaky",
+    detect: (segments) =>
+      segments.map((segment) => (segment.text.includes("boom") ? { error: new Error("x") } : [])),
+  };
+  const values: Record<string, unknown> = { a: "boom ana@example.com", b: "bo@example.com" };
+  const collector = createCollector();
+  collector.value(values, () => {});
+  const outcome = await redactCollected(collector, policy(), { detectors: [flaky] });
+  collector.finish();
+  assert.deepEqual(values, { a: REDACTION_FAILED, b: "bo@example.com" });
+  assert.equal(outcome.failed, 1);
+  assert.equal(outcome.errors.length, 1);
+});
+
+test("a detector that throws fails every value it was asked about; an unreachable one stops the batch", async () => {
+  const broken: PiiDetector = {
+    id: "broken",
+    detect: () => {
+      throw new Error("bug");
+    },
+  };
+  const values: Record<string, unknown> = { a: "ana@example.com", n: 5 };
+  const collector = createCollector();
+  collector.value(values, () => {});
+  const outcome = await redactCollected(collector, policy(), { detectors: [broken] });
+  collector.finish();
+  assert.deepEqual(values, { a: REDACTION_FAILED, n: REDACTION_FAILED });
+  assert.equal(outcome.failed, 2);
+
+  const down: PiiDetector = {
+    id: "model",
+    detect: () => Promise.reject(new PiiDetectorUnavailableError("model")),
+  };
+  const again = createCollector();
+  again.value({ a: "ana@example.com" }, () => {});
+  await assert.rejects(
+    redactCollected(again, policy(), { detectors: [down] }),
+    PiiDetectorUnavailableError,
+  );
+});
+
+test("a second detector adds findings; the pipeline pauses between chunks", async () => {
+  const names: PiiDetector = {
+    id: "model",
+    detect: async (segments) =>
+      segments.map((segment) => {
+        const start = segment.text.indexOf("Ana Rios");
+        return start < 0
+          ? []
+          : [
+              {
+                type: "PERSON_NAME",
+                start,
+                end: start + 8,
+                confidence: 0.9,
+                source: "model",
+              } as const,
+            ];
+      }),
+  };
+  let out = "";
+  let pauses = 0;
+  const collector = createCollector();
+  collector.text("Ana Rios wrote from ana@example.com", (text) => {
+    out = text;
+  });
+  const { ruleDetector } = await import("@/lib/ingest/pii/detect-rules");
+  await redactCollected(collector, policy(), {
+    detectors: [ruleDetector, names],
+    pause: () => {
+      pauses++;
+    },
+  });
+  collector.finish();
+  assert.equal(out, "[NAME] wrote from [EMAIL]");
+  assert.equal(pauses, 1);
+});
+
+test("preview: the masked text in parts, each found value with its type", () => {
+  const preview = previewRedaction(
+    'Mail ana@example.com. {"city": "Madrid"} and {"result":"{\\"phone\\":\\"+34 612 345 678\\"}"}',
+    policy({ strict: true }),
+  );
+  assert.deepEqual(
+    preview.parts.filter((part) => part.type).map((part) => [part.type, part.text]),
+    [
+      ["EMAIL", "[EMAIL]"],
+      ["CITY", "[CITY]"],
+      ["PHONE", "[PHONE]"],
+    ],
+  );
+  assert.deepEqual(preview.counts, [
+    { type: "EMAIL", count: 1 },
+    { type: "PHONE", count: 1 },
+    { type: "CITY", count: 1 },
+  ]);
+  assert.equal(
+    preview.parts.map((part) => part.text).join(""),
+    'Mail [EMAIL]. {"city": "[CITY]"} and {"result":"{\\"phone\\":\\"[PHONE]\\"}"}',
+  );
+});
+
+test("a project's choice: its preset, and only the switches that differ from it", () => {
+  const selection = { preset: "default", overrides: { EMAIL: false, IP_ADDRESS: true } } as const;
+  const types = selectedTypes(selection);
+  assert.ok(!types.has("EMAIL") && types.has("IP_ADDRESS") && types.has("PHONE"));
+  assert.deepEqual(overridesFor("default", types), { EMAIL: false, IP_ADDRESS: true });
+  assert.equal(isCustom(selection), true);
+  assert.equal(isCustom({ preset: "default", overrides: { EMAIL: true } }), false);
+  assert.equal(
+    policyOf({ preset: "strict", overrides: {}, maskStyle: "hashed" }, "s").strict,
+    true,
+  );
+});

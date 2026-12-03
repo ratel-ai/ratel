@@ -1,0 +1,91 @@
+import type { PiiType } from "@/lib/ingest/pii/catalogue";
+
+/**
+ * The contract of the redaction pipeline. Safe for the browser.
+ *
+ *   collect ─► segments ─► detect (one detector after the other) ─► merge ─► mask ─► write back
+ *
+ * A detector only reads text and answers character ranges. Collecting, merging, masking and
+ * writing back do not know which detector found a value, so a second detector (a model behind
+ * HTTP) is one more entry in a list.
+ */
+
+export const MASK_STYLES = ["label", "partial", "hashed"] as const;
+/** `label`: `[EMAIL]`. `partial`: `a***@e***.com`. `hashed`: `[EMAIL_3f9a1c]`, the same for the same value. */
+export type MaskStyle = (typeof MASK_STYLES)[number];
+
+/** What a project asks for, resolved from its settings. */
+export interface PiiPolicy {
+  types: ReadonlySet<PiiType>;
+  /** Strict: a digit-only ID with a valid check digit counts without a context word. */
+  strict: boolean;
+  style: MaskStyle;
+  /** Keys the `hashed` tokens to the project. */
+  salt: string;
+}
+
+/** The object a value sits in: its field names, and whether it is a tool call or a tool result. */
+export interface Scope {
+  /** The field that holds this object (`store` in `{"store": {…}}`); null at the root. */
+  name: string | null;
+  keys: string[];
+  tool: boolean;
+  parent: Scope | null;
+}
+
+/** One piece of text to look at, with what is known about where it sits. */
+export interface Segment {
+  text: string;
+  /** The name of the field that holds it; null for bare text. */
+  key: string | null;
+  scope: Scope | null;
+  /** The key is a span attribute name (`user.email`), not a field of a JSON object. */
+  topLevel: boolean;
+  /** The value is a JSON number: only its field name can make it a finding. */
+  numeric: boolean;
+  /**
+   * A session or end-user id: one finding replaces the whole value with a long hashed token, in
+   * every style, so that grouping by user still works.
+   */
+  identity: boolean;
+  /**
+   * Where an offset of `text` stands in the string the collector was given. Only set when the
+   * collector was asked to locate (the evaluation): ingest does not need it.
+   */
+  origin?: (offset: number) => number;
+}
+
+export interface PiiFinding {
+  type: PiiType;
+  /** Character range in the segment's text, end exclusive. */
+  start: number;
+  end: number;
+  /** 0 to 1. */
+  confidence: number;
+  source: "rule" | "key" | "model";
+  /** Which rule, for the evaluation. */
+  rule?: string;
+}
+
+/** What a detector answers for one segment: its findings, or the error that stopped it. */
+export type Detection = readonly PiiFinding[] | { error: unknown };
+
+export interface PiiDetector {
+  id: string;
+  /** One answer per segment, in order. A batch, so that a remote detector sends one request. */
+  detect(segments: readonly Segment[], policy: PiiPolicy): Detection[] | Promise<Detection[]>;
+}
+
+/**
+ * A detector that cannot be reached. Nothing is stored without its answer, so the batch fails and
+ * the queue delivers it again. Phase 1 has no such detector: the rules run in process.
+ */
+export class PiiDetectorUnavailableError extends Error {
+  constructor(detector: string, options?: { cause?: unknown }) {
+    super(`pii detector ${detector} is unavailable`, options);
+    this.name = "PiiDetectorUnavailableError";
+  }
+}
+
+/** What stands in for a value that could not be checked: the original is never stored. */
+export const REDACTION_FAILED = "[REDACTION_FAILED]";

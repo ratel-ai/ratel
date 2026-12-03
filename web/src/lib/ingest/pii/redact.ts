@@ -1,0 +1,220 @@
+import { PII_TYPE_IDS, type PiiType } from "@/lib/ingest/pii/catalogue";
+import { type Collector, createCollector } from "@/lib/ingest/pii/collect";
+import { detectWithRules, ruleDetector } from "@/lib/ingest/pii/detect-rules";
+import { maskIdentity, maskValue } from "@/lib/ingest/pii/mask";
+import { mergeFindings } from "@/lib/ingest/pii/merge";
+import {
+  type Detection,
+  type PiiDetector,
+  PiiDetectorUnavailableError,
+  type PiiFinding,
+  type PiiPolicy,
+  REDACTION_FAILED,
+  type Segment,
+} from "@/lib/ingest/pii/types";
+
+/**
+ * The redaction pipeline over collected segments: detect, merge, mask, write back. Safe for the
+ * browser: the settings preview runs `previewRedaction` on the page, with the rules ingest runs.
+ *
+ * It fails closed per value. When a detector cannot answer for a segment, the whole value becomes
+ * `REDACTION_FAILED`: the original is never written back, and the rest of the batch is kept.
+ * Only `PiiDetectorUnavailableError` stops the batch, so that the queue delivers it again.
+ */
+
+export interface RedactionOutcome {
+  /** Findings masked, per type. No value is kept. */
+  counts: Map<PiiType, number>;
+  /** Values replaced whole because they could not be checked. */
+  failed: number;
+  errors: unknown[];
+}
+
+export interface RedactOptions {
+  /** In order. The rules alone when absent. */
+  detectors?: readonly PiiDetector[];
+  /** Called between chunks, so that a long batch gives the process back. */
+  pause?: () => Promise<void> | void;
+}
+
+/** Text per detector call. Small enough to pause often, large enough to batch a remote call. */
+const CHUNK_CHARS = 64_000;
+
+type Wrap = (type: PiiType, masked: string) => string;
+
+function emptyOutcome(): RedactionOutcome {
+  return { counts: new Map(), failed: 0, errors: [] };
+}
+
+/** One segment's text with its findings masked. */
+function maskSegment(
+  segment: Segment,
+  findings: readonly PiiFinding[],
+  policy: PiiPolicy,
+  outcome: RedactionOutcome,
+  wrap?: Wrap,
+): { text: string; count: number } {
+  const merged = mergeFindings(findings);
+  if (merged.length === 0) return { text: segment.text, count: 0 };
+  const count = (type: PiiType) => outcome.counts.set(type, (outcome.counts.get(type) ?? 0) + 1);
+  if (segment.identity) {
+    const best = [...merged].sort((a, b) => b.confidence - a.confidence)[0];
+    count(best.type);
+    const masked = maskIdentity(best.type, segment.text, policy);
+    return { text: wrap ? wrap(best.type, masked) : masked, count: 1 };
+  }
+  let out = "";
+  let at = 0;
+  for (const finding of merged) {
+    const masked = maskValue(finding.type, segment.text.slice(finding.start, finding.end), policy);
+    out += segment.text.slice(at, finding.start) + (wrap ? wrap(finding.type, masked) : masked);
+    at = finding.end;
+    count(finding.type);
+  }
+  return { text: out + segment.text.slice(at), count: merged.length };
+}
+
+/** Stores one segment's result from every detector's answer for it. */
+function settle(
+  collector: Collector,
+  index: number,
+  detections: readonly Detection[],
+  policy: PiiPolicy,
+  outcome: RedactionOutcome,
+  wrap?: Wrap,
+): void {
+  const segment = collector.segments[index];
+  const findings: PiiFinding[] = [];
+  for (const detection of detections) {
+    if (Array.isArray(detection)) {
+      for (const finding of detection as readonly PiiFinding[]) findings.push(finding);
+      continue;
+    }
+    outcome.failed++;
+    outcome.errors.push((detection as { error: unknown }).error);
+    collector.result(index, REDACTION_FAILED, 1);
+    return;
+  }
+  const masked = maskSegment(segment, findings, policy, outcome, wrap);
+  if (masked.count > 0) collector.result(index, masked.text, masked.count);
+}
+
+/** The rules over everything collected, at once. For the preview and for small values. */
+export function redactCollectedSync(
+  collector: Collector,
+  policy: PiiPolicy,
+  wrap?: Wrap,
+): RedactionOutcome {
+  const outcome = emptyOutcome();
+  const detections = detectWithRules(collector.segments, policy);
+  for (let i = 0; i < detections.length; i++) {
+    settle(collector, i, [detections[i]], policy, outcome, wrap);
+  }
+  return outcome;
+}
+
+/** Every detector over everything collected, in chunks. */
+export async function redactCollected(
+  collector: Collector,
+  policy: PiiPolicy,
+  options: RedactOptions = {},
+): Promise<RedactionOutcome> {
+  const detectors = options.detectors ?? [ruleDetector];
+  const outcome = emptyOutcome();
+  const { segments } = collector;
+  for (let start = 0; start < segments.length; ) {
+    let end = start;
+    for (let chars = 0; end < segments.length && chars < CHUNK_CHARS; end++) {
+      chars += segments[end].text.length;
+    }
+    const chunk = segments.slice(start, end);
+    const answers: Detection[][] = [];
+    for (const detector of detectors) {
+      try {
+        const detections = await detector.detect(chunk, policy);
+        if (detections.length !== chunk.length) throw new Error("one answer per segment");
+        answers.push(detections);
+      } catch (error) {
+        if (error instanceof PiiDetectorUnavailableError) throw error;
+        answers.push(chunk.map(() => ({ error })));
+      }
+    }
+    for (let i = 0; i < chunk.length; i++) {
+      settle(
+        collector,
+        start + i,
+        answers.map((detections) => detections[i]),
+        policy,
+        outcome,
+      );
+    }
+    start = end;
+    await options.pause?.();
+  }
+  return outcome;
+}
+
+/** One text, masked. JSON in it is opened, as at ingest. */
+export function redactText(text: string, policy: PiiPolicy): string {
+  let out = text;
+  const collector = createCollector();
+  collector.text(text, (masked) => {
+    out = masked;
+  });
+  redactCollectedSync(collector, policy);
+  collector.finish();
+  return out;
+}
+
+export interface PreviewPart {
+  text: string;
+  /** Set when this part stands for a found value. */
+  type?: PiiType;
+}
+
+export interface RedactionPreview {
+  /** The masked text, cut where a found value was. */
+  parts: PreviewPart[];
+  /** Per type, in list order: only types that were found. */
+  counts: { type: PiiType; count: number }[];
+}
+
+// Private-use characters: they do not occur in text, and JSON encoding keeps them as they are.
+const OPEN = "";
+const SPLIT = "";
+const CLOSE = "";
+const MARKED = /(\d+)([^-]*)/g;
+
+/** What the settings page shows next to the original: the masked text, with each value marked. */
+export function previewRedaction(text: string, policy: PiiPolicy): RedactionPreview {
+  // Marks that are already in the text would be read as ours.
+  const clean = text.replace(/[-]/g, "");
+  let masked = clean;
+  const collector = createCollector();
+  collector.text(clean, (next) => {
+    masked = next;
+  });
+  const outcome = redactCollectedSync(
+    collector,
+    policy,
+    (type, value) => `${OPEN}${PII_TYPE_IDS.indexOf(type)}${SPLIT}${value}${CLOSE}`,
+  );
+  collector.finish();
+
+  const parts: PreviewPart[] = [];
+  let at = 0;
+  for (const match of masked.matchAll(MARKED)) {
+    const index = match.index ?? 0;
+    if (index > at) parts.push({ text: masked.slice(at, index) });
+    parts.push({ text: match[2], type: PII_TYPE_IDS[Number(match[1])] });
+    at = index + match[0].length;
+  }
+  if (at < masked.length) parts.push({ text: masked.slice(at) });
+  return {
+    parts,
+    counts: PII_TYPE_IDS.flatMap((type) => {
+      const count = outcome.counts.get(type);
+      return count ? [{ type, count }] : [];
+    }),
+  };
+}

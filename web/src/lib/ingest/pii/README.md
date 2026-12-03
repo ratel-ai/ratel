@@ -1,0 +1,87 @@
+# `lib/ingest/pii/`
+
+PII Redaction: finds personal data and credentials in telemetry text and masks them. The code in
+this folder is pure and safe for the browser (no `server-only`, no database), so the settings
+preview runs the same rules that ingest runs.
+
+## The pipeline
+
+```
+collect ─► segments ─► detect (one detector after the other) ─► merge ─► mask ─► write back
+```
+
+| Step | File | What it does |
+|---|---|---|
+| collect | `collect.ts` | Walks a value (text, an attribute map, any JSON value) and gives text segments with the field name and the object each one sits in. Text that is JSON is opened, up to four levels of JSON in JSON. |
+| detect | `detect-rules.ts` | The rule detector. A detector reads segments and answers character ranges (`PiiDetector` in `types.ts`). It may answer with a promise, so a model behind HTTP is one more entry in the list. |
+| merge | `merge.ts` | One finding per character range: rules before a model, then the longer one, then the higher confidence. |
+| mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential is a label in every style. |
+| write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
+
+`catalogue.ts` is the list of PII types (group, label, placeholder, example, the preset each one
+starts in). `presets.ts` turns a project's choice (Relaxed, Default or Strict, plus the switches
+that differ) into a `PiiPolicy`. `hash.ts` is SHA-256 in plain TypeScript, because the browser has
+no synchronous digest.
+
+## Rules (`rules/`)
+
+A rule is a pattern, plus what makes a match believable:
+
+- **A check** (`checksums.ts`): Luhn and the card network for a card, mod 97 and the country length
+  for an IBAN, the check digit of each national number, base 58 for a Bitcoin address.
+- **Context words**: a value with no shape of its own (a CVV, a birth date, a national phone
+  number) counts only when a word just before it says what it is. A digit-only national number
+  with a valid check digit needs its word in Default and not in Strict.
+- **Field names** (`field-names.ts`): `{"first_name": "Ana"}` is a name whatever it looks like.
+  Names, addresses, cities and postal codes are found this way only. `name` alone counts next to a
+  field about a person and not under a place or a company.
+
+`contact.ts`, `financial.ts`, `national-ids.ts`, `network.ts` and `vendor-keys.ts` hold the rules;
+`index.ts` is the list. What the rules leave on purpose: the id of a record (`span_id`, a number
+introduced as `pixel_id:`), a host under `address`, a version in a user agent, a login in a URL.
+
+Rules do not find a name, an address, a city or a health term in free text. That needs a model,
+which plugs in as a second detector.
+
+## Failure
+
+A detector that fails on a value gives `[REDACTION_FAILED]` for that value: the original is never
+written. A detector that cannot be reached throws `PiiDetectorUnavailableError`, which stops the
+batch so that it can be tried again.
+
+## Measuring the rules
+
+`evaluate.ts` scores the rules on labelled text. The corpus is in `__fixtures__/corpus/`, one
+sample per line:
+
+```json
+{"id":"hard-016","shape":"user_message","lang":"en","text":"tel:{{PHONE|+14155552671}}"}
+```
+
+`{{TYPE|value}}` marks a value. `{{TYPE~|value}}` marks a value that rules cannot find (a name in
+a sentence): it is counted apart and is not a miss. `¦` is a joint inside a made-up key, dropped
+when the file is read, so that no scanner reads the fixture as a leaked credential.
+
+- `generated.jsonl`: 2,550 samples from `scripts/pii-corpus.mts` (a fixed seed; run
+  `pnpm pii:corpus` after a change to the generator). Every value is made up. Six languages, the
+  shapes that real telemetry has (a message around JSON, a tool result as JSON in JSON, a prompt
+  cut at 1,000 characters), text with nothing personal in it, and every kind of number at least
+  30 times, with and without the words that say what it is.
+- `hard-cases.jsonl`: handwritten cases. A label there says what is true, not what the rules do.
+  Add a line when a rule is found wrong.
+
+`pnpm pii:eval` prints precision, recall and F1 per type, by language and by shape, the share of
+value characters left readable, and whether every JSON document is still valid. `--misses` lists
+what was not found, `--strict` measures Strict, `--write-baseline` stores the numbers in
+`__fixtures__/baseline.json`. `evaluate.test.ts` fails when a number falls below that file.
+
+The numbers today, every type on: precision 100.0%, recall 99.0%, no false match in Default;
+precision 99.0%, recall 99.9% in Strict. What Default misses is by design: a digit-only number
+with no word next to it. The corpus is written by the people who write the rules, so these numbers
+are a floor against regressions, not a promise about real data.
+
+For real data there is a private mode: `pnpm pii:eval --data <folder> --out <folder>` reads
+`*.jsonl` records and writes `report.json` and `report.txt`. There are no labels, so it reports
+what was found (per type, per rule, per field name, and the shape of each value with letters as
+`a` and digits as `9`) and what still looks personal after redaction. It never writes a value, and
+it refuses an `--out` inside this repository or inside `--data`.

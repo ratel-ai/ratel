@@ -1,0 +1,208 @@
+{
+  "overall": {
+    "precision": 1,
+    "recall": 0.99
+  },
+  "types": {
+    "EMAIL": {
+      "precision": 1,
+      "recall": 1
+    },
+    "PHONE": {
+      "precision": 0.99,
+      "recall": 1
+    },
+    "PERSON_NAME": {
+      "precision": 1,
+      "recall": 1
+    },
+    "ADDRESS": {
+      "precision": 1,
+      "recall": 1
+    },
+    "POSTAL_CODE": {
+      "precision": 1,
+      "recall": 1
+    },
+    "CITY": {
+      "precision": 1,
+      "recall": 1
+    },
+    "DATE_OF_BIRTH": {
+      "precision": 1,
+      "recall": 1
+    },
+    "CREDIT_CARD": {
+      "precision": 1,
+      "recall": 1
+    },
+    "CARD_CVV": {
+      "precision": 1,
+      "recall": 1
+    },
+    "CARD_EXPIRY": {
+      "precision": 1,
+      "recall": 1
+    },
+    "IBAN": {
+      "precision": 1,
+      "recall": 1
+    },
+    "BANK_ACCOUNT": {
+      "precision": 1,
+      "recall": 1
+    },
+    "CRYPTO_ADDRESS": {
+      "precision": 1,
+      "recall": 1
+    },
+    "US_SSN": {
+      "precision": 1,
+      "recall": 1
+    },
+    "UK_NINO": {
+      "precision": 1,
+      "recall": 1
+    },
+    "UK_NHS": {
+      "precision": 1,
+      "recall": 0.75
+    },
+    "DE_TAX_ID": {
+      "precision": 1,
+      "recall": 0.75
+    },
+    "IT_FISCAL_CODE": {
+      "precision": 1,
+      "recall": 1
+    },
+    "ES_DNI": {
+      "precision": 1,
+      "recall": 1
+    },
+    "FR_NIR": {
+      "precision": 1,
+      "recall": 1
+    },
+    "NL_BSN": {
+      "precision": 1,
+      "recall": 0.91
+    },
+    "BE_NATIONAL_NUMBER": {
+      "precision": 1,
+      "recall": 0.85
+    },
+    "PL_PESEL": {
+      "precision": 1,
+      "recall": 0.87
+    },
+    "SE_PERSONNUMMER": {
+      "precision": 1,
+      "recall": 1
+    },
+    "FI_HETU": {
+      "precision": 1,
+      "recall": 1
+    },
+    "CH_AHV": {
+      "precision": 1,
+      "recall": 1
+    },
+    "PT_NIF": {
+      "precision": 1,
+      "recall": 0.83
+    },
+    "TR_TCKN": {
+      "precision": 1,
+      "recall": 0.76
+    },
+    "IN_AADHAAR": {
+      "precision": 1,
+      "recall": 0.86
+    },
+    "IN_PAN": {
+      "precision": 1,
+      "recall": 0.85
+    },
+    "BR_CPF": {
+      "precision": 1,
+      "recall": 1
+    },
+    "CA_SIN": {
+      "precision": 1,
+      "recall": 0.86
+    },
+    "AU_TFN": {
+      "precision": 1,
+      "recall": 0.85
+    },
+    "SG_NRIC": {
+      "precision": 1,
+      "recall": 1
+    },
+    "KR_RRN": {
+      "precision": 1,
+      "recall": 1
+    },
+    "CN_RESIDENT_ID": {
+      "precision": 1,
+      "recall": 1
+    },
+    "ZA_ID": {
+      "precision": 1,
+      "recall": 0.8
+    },
+    "CL_RUT": {
+      "precision": 1,
+      "recall": 1
+    },
+    "MX_CURP": {
+      "precision": 1,
+      "recall": 1
+    },
+    "PASSPORT": {
+      "precision": 1,
+      "recall": 0.86
+    },
+    "DRIVER_LICENSE": {
+      "precision": 1,
+      "recall": 0.78
+    },
+    "API_KEY": {
+      "precision": 1,
+      "recall": 1
+    },
+    "AUTH_TOKEN": {
+      "precision": 1,
+      "recall": 0.98
+    },
+    "PRIVATE_KEY": {
+      "precision": 1,
+      "recall": 1
+    },
+    "SECRET": {
+      "precision": 0.99,
+      "recall": 1
+    },
+    "IP_ADDRESS": {
+      "precision": 1,
+      "recall": 1
+    },
+    "MAC_ADDRESS": {
+      "precision": 1,
+      "recall": 1
+    },
+    "GEO_COORDINATES": {
+      "precision": 1,
+      "recall": 1
+    },
+    "IMEI": {
+      "precision": 1,
+      "recall": 0.83
+    },
+    "VIN": {
+      "precision": 1,
+      "recall": 0.79
+    }
+  }
+}

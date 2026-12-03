@@ -1,0 +1,526 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { PII_TYPE_IDS, PII_TYPES, type PiiType } from "@/lib/ingest/pii/catalogue";
+import { detectSegment, findWithRule, ruleNeedsContext } from "@/lib/ingest/pii/detect-rules";
+import { policyOf } from "@/lib/ingest/pii/presets";
+import { fieldName, fieldNameType, fieldType } from "@/lib/ingest/pii/rules/field-names";
+import { PII_RULES } from "@/lib/ingest/pii/rules/index";
+import type { PiiPolicy, Scope, Segment } from "@/lib/ingest/pii/types";
+
+const ruleOf = (id: string) => {
+  const found = PII_RULES.find((each) => each.id === id);
+  assert.ok(found, `no rule ${id}`);
+  return found;
+};
+
+/** Made of parts, so that no scanner reads a sample as a leaked key. */
+const fake = (...parts: string[]) => parts.join("");
+const A = (n: number, ch = "a") => ch.repeat(n);
+
+/** A sample, or a sample and the part of it that is the value. */
+type Sample = string | readonly [text: string, value: string];
+
+/** What each rule must find, and what it must leave. Found without its context words. */
+const SAMPLES: Record<string, { pos: Sample[]; neg: string[] }> = {
+  EMAIL: {
+    pos: ["anna.rossi+test@example.co.uk", "a@b.io"],
+    neg: ["not an email @ all", "user@localhost"],
+  },
+  PHONE_E164: {
+    pos: [
+      "+90 532 123 45 67",
+      "+1 (415) 555-2671",
+      "+442071838750",
+      "+39 06 1234 5678",
+      ["Tel.+34 912 345 678", "+34 912 345 678"],
+    ],
+    neg: ["+1", "1+2345678"],
+  },
+  EMAIL_ENCODED: { pos: ["ana.rios%40example.com"], neg: ["50%40off", "a%40b"] },
+  PHONE_00: { pos: ["0034 612 345 678", "0049-151-23456789"], neg: ["0034612345678", "00 12"] },
+  PHONE_NANP: {
+    pos: ["(415) 555-2671", "415-555-2671", "415.555.2671"],
+    neg: ["2026-12-03", "1234567890"],
+  },
+  PHONE_LOCAL: {
+    pos: ["0532 123 45 67", "06 12 34 56 78", "(020) 7183 8750"],
+    neg: ["12 34", "2026"],
+  },
+  CREDIT_CARD: {
+    pos: [
+      "4111 1111 1111 1111",
+      "5555-5555-5555-4444",
+      "378282246310005",
+      "6011111111111117",
+      "4111.1111.1111.1111",
+      "3782.822463.10005",
+    ],
+    neg: [
+      "4111 1111 1111 1112",
+      "1234567890123456",
+      "0000000000000000",
+      "1764756930123",
+      "4111.111111111111",
+    ],
+  },
+  CARD_CVV: { pos: ["123", "4521"], neg: ["12", "12345"] },
+  CARD_EXPIRY: { pos: ["08/27", "08 / 2027", "12-29"], neg: ["13/27", "08/27/2026"] },
+  IBAN: {
+    pos: [
+      "GB82 WEST 1234 5698 7654 32",
+      "DE89370400440532013000",
+      "TR330006100519786457841326",
+      "IT60X0542811101000000123456",
+    ],
+    neg: ["GB82 WEST 1234 5698 7654 33", "XX00123456789012"],
+  },
+  US_ROUTING: { pos: ["021000021"], neg: ["021000022"] },
+  ACCOUNT_AFTER_ROUTING: {
+    pos: [
+      ["Routing 021000021, account 000123456789", "000123456789"],
+      ["routing number: 021000021 acct no. 1234-5678", "1234-5678"],
+    ],
+    neg: ["account 000123456789", "Routing 021000021, amount 000123456789"],
+  },
+  BANK_ACCOUNT: { pos: ["12345678", "12-34-56 12345678"], neg: ["12345"] },
+  SWIFT_BIC: { pos: ["DEUTDEFF", "DEUTDEFF500"], neg: ["DEUTDEF"] },
+  BTC_ADDRESS: {
+    pos: ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"],
+    // The last one has the shape and not the check: an id, not an address.
+    neg: ["1A1zP1eP5", "3b1c44298fc1c149afbf4c8996fb9242", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb"],
+  },
+  ETH_ADDRESS: { pos: ["0x52908400098527886E0F7030069857D2E4169EE7"], neg: ["0x1234"] },
+  IPV4: {
+    pos: ["192.168.1.10", "8.8.8.8", ["http://203.0.113.9/health", "203.0.113.9"]],
+    neg: ["999.1.1.1", "1.2.3.4.5", "01.02.03.04", "Chrome/137.0.0.0"],
+  },
+  IPV6: {
+    pos: ["2001:0db8:85a3:0000:0000:8a2e:0370:7334", "2001:db8::8a2e:370:7334", "::1"],
+    neg: ["12:34:56", "10:15:30:45"],
+  },
+  MAC_ADDRESS: { pos: ["00:1A:2B:3C:4D:5E", "00-1a-2b-3c-4d-5e"], neg: ["00:1A:2B:3C:4D"] },
+  GEO_COORDINATES: { pos: ["41.008240, 28.978359", "-33.868820,151.209296"], neg: ["1.5, 2.5"] },
+  GEO_LABELLED: {
+    pos: [
+      ["lat 41.008240, lon 28.978359", "41.008240, lon 28.978359"],
+      ["latitude: -33.86882 longitude: 151.20929", "-33.86882 longitude: 151.20929"],
+    ],
+    neg: ["lat 41, lon 28", "flat 41.008240, lon 28.978359"],
+  },
+  US_SSN: {
+    pos: ["536-90-4399"],
+    neg: ["000-12-3456", "666-12-3456", "912-34-5678", "123-45-6789"],
+  },
+  US_ITIN: { pos: ["912-70-1234"], neg: ["912-34-5678"] },
+  UK_NINO: { pos: ["AB123456C", "AB 12 34 56 C"], neg: ["GB123456C", "DA123456C"] },
+  UK_NHS: { pos: ["943 476 5919"], neg: ["943 476 5918"] },
+  DE_TAX_ID: { pos: ["86095742719", "65929970489"], neg: ["86095742710"] },
+  IT_FISCAL_CODE: { pos: ["RSSMRA85T10A562S"], neg: ["RSSMRA85T10A562X"] },
+  ES_DNI: { pos: ["12345678Z"], neg: ["12345678A"] },
+  ES_NIE: { pos: ["X1234567L"], neg: ["X1234567A"] },
+  FR_NIR: { pos: ["1 84 12 76 451 089 46"], neg: ["1 84 12 76 451 089 47"] },
+  NL_BSN: { pos: ["111222333"], neg: ["111222334"] },
+  BE_NATIONAL_NUMBER: { pos: ["85.07.30-033.28"], neg: ["85.07.30-033.29"] },
+  PL_PESEL: { pos: ["44051401359"], neg: ["44051401358"] },
+  SE_PERSONNUMMER: { pos: ["811228-9874", "19811228-9874"], neg: ["811228-9875"] },
+  FI_HETU: { pos: ["131052-308T"], neg: ["131052-308U"] },
+  CH_AHV: { pos: ["756.9217.0769.85"], neg: ["756.9217.0769.84"] },
+  PT_NIF: { pos: ["123456789"], neg: ["123456788"] },
+  TR_TCKN: { pos: ["10000000146"], neg: ["10000000147", "12345678901"] },
+  IN_AADHAAR: { pos: ["2341 2341 2346"], neg: ["2341 2341 2347"] },
+  IN_PAN: { pos: ["ABCPE1234F"], neg: ["ABCDE12345"] },
+  BR_CPF: { pos: ["529.982.247-25"], neg: ["529.982.247-26", "111.111.111-11"] },
+  BR_CNPJ: { pos: ["11.222.333/0001-81"], neg: ["11.222.333/0001-82"] },
+  CA_SIN: { pos: ["046 454 286"], neg: ["046 454 287"] },
+  AU_TFN: { pos: ["123 456 782"], neg: ["123 456 783"] },
+  SG_NRIC: { pos: ["S1234567D"], neg: ["S1234567A"] },
+  KR_RRN: { pos: ["900101-1234568"], neg: ["900101-1234560"] },
+  CN_RESIDENT_ID: { pos: ["11010519491231002X"], neg: ["110105194912310021"] },
+  ZA_ID: { pos: ["8001015009087"], neg: ["8001015009088"] },
+  CL_RUT: { pos: ["12.345.678-5"], neg: ["12.345.678-6"] },
+  MX_CURP: { pos: ["GOMC850612HDFRRL09"], neg: ["GOMC851312HDFRRL09"] },
+  PASSPORT_MRZ: {
+    pos: [
+      "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10",
+    ],
+    neg: ["P<UTOERIKSSON"],
+  },
+  PASSPORT_NUMBER: { pos: ["L898902C3", "U12345678"], neg: ["ABCDEFGH", "12345"] },
+  DRIVER_LICENSE: { pos: ["D1234567", "MORGA753116SM9IJ"], neg: ["ABCDEFG"] },
+  DATE_OF_BIRTH: { pos: ["1985-12-10", "10.12.1985", "12/10/85"], neg: ["1985-12", "10.12"] },
+  DATE_OF_BIRTH_TEXT: {
+    pos: [
+      "10 December 1985",
+      "December 10, 1985",
+      "10 de diciembre de 1985",
+      "10. Dezember 1985",
+      "1er août 1990",
+      "3 mar 2001",
+    ],
+    neg: ["December 1985", "10 Decembers 1985", "10 widgets 1985"],
+  },
+  US_SSN_COMPACT: { pos: ["536904399", "536 90 4399"], neg: ["000904399", "123456789"] },
+  PASSWORD_PHRASE: {
+    pos: [
+      ["The password is hunter2!", "hunter2!"],
+      ["la contraseña es Tr0ub4dor&3. Gracias", "Tr0ub4dor&3"],
+      ['password is "S3cret-Value"', "S3cret-Value"],
+    ],
+    neg: ["The password is incorrect", "password is required.", "the password is 12 characters"],
+  },
+  IMEI: { pos: ["490154203237518"], neg: ["490154203237519"] },
+  VIN: { pos: ["1HGCM82633A004352"], neg: ["1HGCM82633A004353"] },
+  AWS_ACCESS_KEY_ID: { pos: [fake("AKIA", "IOSFODNN7EXAMPLE")], neg: ["AKIA123"] },
+  AWS_SECRET_ACCESS_KEY: {
+    pos: [fake("wJalrXUtnFEMI/K7MDENG/", "bPxRfiCYEXAMPLEKEY")],
+    neg: [A(40)],
+  },
+  GCP_API_KEY: { pos: [fake("AIza", A(35, "B"))], neg: [fake("AIza", A(10, "B"))] },
+  GCP_OAUTH: { pos: [fake("GOCSPX-", A(28)), fake("ya29.", A(40))], neg: ["GOCSPX-short"] },
+  PAYMENTS_KEY: {
+    pos: [
+      fake("sk_", "live_", A(24, "4")),
+      fake("rk_", "test_", A(24, "x")),
+      fake("whsec_", A(32)),
+    ],
+    neg: [fake("pk_", "live_", A(24))],
+  },
+  OPENAI: {
+    pos: [fake("sk-", "proj-", A(48)), fake("sk-", A(20, "A"), "T3BlbkFJ", A(20, "B"))],
+    neg: ["sk-short"],
+  },
+  ANTHROPIC: { pos: [fake("sk-", "ant-", "api03-", A(93))], neg: ["sk-ant-x"] },
+  GITHUB: { pos: [fake("ghp_", A(36)), fake("github_pat_", A(82))], neg: ["ghp_short"] },
+  GITLAB: { pos: [fake("glpat-", A(20))], neg: ["glpat-x"] },
+  SLACK: {
+    pos: [
+      fake("xoxb-", "123456789012-", "1234567890123-", A(24)),
+      fake("https://hooks.slack.com/services/", "T00000000/B00000000/", A(24, "X")),
+    ],
+    neg: ["xoxb-1"],
+  },
+  SENDGRID: { pos: [fake("SG.", A(22), ".", A(43))], neg: ["SG.x.y"] },
+  TWILIO: { pos: [fake("SK", A(32, "0"))], neg: ["SK123"] },
+  NPM: { pos: [fake("npm_", A(36))], neg: ["npm_x"] },
+  PYPI: { pos: [fake("pypi-", "AgEIcHlwaS5vcmc", A(60))], neg: ["pypi-x"] },
+  HUGGINGFACE: { pos: [fake("hf_", A(34))], neg: ["hf_x"] },
+  AI_PROVIDERS: {
+    pos: [
+      fake("gsk_", A(52)),
+      fake("pplx-", A(48)),
+      fake("sk-", "or-v1-", A(64, "a")),
+      fake("sk-lf-", "00000000-0000-0000-0000-000000000000"),
+    ],
+    neg: ["gsk_x", "fc-123"],
+  },
+  SAAS: {
+    pos: [
+      fake("lin_api_", A(40)),
+      fake("dapi", A(32, "a")),
+      fake("PMAK-", A(24, "a"), "-", A(34, "b")),
+      fake("rtl_", A(32)),
+    ],
+    neg: ["secret_x", "rtl_x"],
+  },
+  MORE_PREFIXES: {
+    pos: [
+      fake("glsa_", A(32), "_", A(8, "f")),
+      fake("pul-", A(40, "a")),
+      fake("HRKU-AA", A(58)),
+      fake("xapp-", "1-A0B1C2-123-", A(20)),
+    ],
+    neg: ["glsa_x", "pul-123"],
+  },
+  TELEGRAM_BOT: { pos: [fake("123456789:", "AA", A(33))], neg: ["123456789:AAx"] },
+  JWT: {
+    pos: [fake("eyJ", "hbGciOiJIUzI1NiJ9", ".eyJ", "zdWIiOiIxMjM0NTY3ODkwIn0", ".", A(43))],
+    neg: ["eyJhbGciOiJIUzI1NiJ9"],
+  },
+  BEARER: {
+    pos: [[fake("Bearer ", A(20, "z"), "0123456789"), fake(A(20, "z"), "0123456789")]],
+    neg: ["Bearer token", "Token verification_in_progress_now"],
+  },
+  PRIVATE_KEY: {
+    pos: [
+      fake(
+        "-----BEGIN RSA ",
+        "PRIVATE KEY-----\n",
+        A(64, "M"),
+        "\n-----END RSA ",
+        "PRIVATE KEY-----",
+      ),
+    ],
+    neg: ["-----BEGIN PUBLIC KEY-----"],
+  },
+  URL_CREDENTIALS: {
+    pos: [[fake("postgres://app:", "s3cr3tPass", "@db.internal:5432"), "s3cr3tPass"]],
+    neg: ["https://example.com/a:b@c"],
+  },
+  ASSIGNMENT: {
+    pos: [
+      [fake("api_key=", "9f8a7b6c5d4e3f2a1b0c"), "9f8a7b6c5d4e3f2a1b0c"],
+      [fake('password": "', "Tr0ub4dor&3xx", '"'), "Tr0ub4dor&3xx"],
+      [fake('\\"access_token\\":\\"', "abcDEF123456", '\\"'), "abcDEF123456"],
+      [fake("password: '", "correct horse battery", "'"), "correct horse battery"],
+    ],
+    neg: [
+      "token count: 12",
+      "password=[SECRET]",
+      'password": "[SECRET]"',
+      "password: required",
+      "max_tokens: 4096",
+      "token_count=128000",
+      "The password policy requires 12 characters.",
+    ],
+  },
+};
+
+const LOOSE = { strict: false };
+const found = (id: string, text: string) => {
+  const rule = PII_RULES.find((candidate) => candidate.id === id);
+  assert.ok(rule, `no rule ${id}`);
+  return findWithRule(rule, { text, key: null }, LOOSE, { ignoreContext: true }).map((finding) =>
+    text.slice(finding.start, finding.end),
+  );
+};
+
+test("every rule has samples, and every sample has a rule", () => {
+  assert.deepEqual(PII_RULES.map((rule) => rule.id).sort(), Object.keys(SAMPLES).sort());
+  assert.equal(new Set(PII_RULES.map((rule) => rule.id)).size, PII_RULES.length);
+});
+
+for (const [id, { pos, neg }] of Object.entries(SAMPLES)) {
+  test(`${id}: finds its samples whole, and leaves what only looks like one`, () => {
+    for (const sample of pos) {
+      const [text, value] = typeof sample === "string" ? [sample, sample] : sample;
+      assert.deepEqual(found(id, `x ${text} y`), [value], text);
+    }
+    for (const text of neg) assert.deepEqual(found(id, `x ${text} y`), [], text);
+  });
+}
+
+test("a rule that needs context has words, and finds nothing without them", () => {
+  for (const rule of PII_RULES) {
+    if (rule.needs) assert.ok(rule.context?.length, rule.id);
+    if (rule.context) assert.ok(rule.needs, rule.id);
+    if (!ruleNeedsContext(rule, false)) continue;
+    const sample = SAMPLES[rule.id].pos[0];
+    const text = typeof sample === "string" ? sample : sample[0];
+    assert.deepEqual(findWithRule(rule, { text: `x ${text} y`, key: null }, LOOSE), [], rule.id);
+  }
+});
+
+const all = (strict: boolean): PiiPolicy => ({
+  types: new Set(PII_TYPE_IDS),
+  strict,
+  style: "label",
+  salt: "s",
+});
+const segmentOf = (text: string, over: Partial<Segment> = {}): Segment => ({
+  text,
+  key: null,
+  scope: null,
+  topLevel: false,
+  numeric: false,
+  identity: false,
+  ...over,
+});
+const typesIn = (text: string, policy = all(false), over: Partial<Segment> = {}) =>
+  detectSegment(segmentOf(text, over), policy).map((finding) => finding.type);
+
+test("context: a word near the value, or the name of its field", () => {
+  assert.deepEqual(typesIn("my CVV is 123"), ["CARD_CVV"]);
+  assert.deepEqual(typesIn("room 123"), []);
+  assert.deepEqual(typesIn("123", all(false), { key: "cvv" }).includes("CARD_CVV"), true);
+  assert.deepEqual(typesIn("PESEL: 44051401359"), ["PL_PESEL"]);
+  assert.deepEqual(typesIn("order 44051401359"), []);
+  // A context word is a whole word: "span" does not hold "pan".
+  assert.deepEqual(typesIn("span ABCPE1234F"), []);
+  assert.deepEqual(typesIn("PAN ABCPE1234F"), ["IN_PAN"]);
+  assert.deepEqual(typesIn("sin datos 046 454 286"), []);
+  assert.deepEqual(typesIn("nació el 10.12.1985").includes("DATE_OF_BIRTH"), false);
+  assert.deepEqual(typesIn("fecha de nacimiento 10.12.1985"), ["DATE_OF_BIRTH"]);
+  assert.deepEqual(typesIn("teléfono 612 345 678"), ["PHONE"]);
+});
+
+test("strict: a digit-only ID counts on its check digit, a value with no shape still needs words", () => {
+  assert.deepEqual(typesIn("order 44051401359", all(true)).includes("PL_PESEL"), true);
+  assert.deepEqual(typesIn("room 123", all(true)), []);
+});
+
+test("a team mailbox is an email like any other", () => {
+  assert.deepEqual(typesIn("write to support@example.com"), ["EMAIL"]);
+  assert.deepEqual(typesIn("reply to no-reply@example.com or info@example.org"), [
+    "EMAIL",
+    "EMAIL",
+  ]);
+});
+
+/** Telemetry that holds no personal data: every finding here is a false match. */
+const BENIGN = [
+  "trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=00f067aa0ba902b7",
+  "request 550e8400-e29b-41d4-a716-446655440000 took 1234.56 ms at 2026-12-03T10:15:30.123Z",
+  "startTimeUnixNano 1751800000000000000 endTimeUnixNano 1751800001200000000",
+  "unix 1764756930 ms 1764756930123 order 100234567 invoice 20261203001 sku 4006381333931",
+  "tokens in 12000 out 1800 cost 0.004512 model claude-sonnet-4-6 version 1.2.3.4 v10.28.2",
+  "The meeting is at 10:15:30 in room 12-345-6789 on 12/03/2026, call ext. 4521",
+  "sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "price 4111.11 total 1234567890123456 units, ratio 41.5, 28.9 and coordinates unknown",
+  "git commit 0d09a16d5f4cb8e0 on branch feat/budget; max_tokens: 4096; token_count=128000",
+  "The password policy requires 12 characters. Reset your token in Settings.",
+  "id 12345678901 ref 98765432109 batch 123456789 code 987654321 qty 10000000146",
+  "tool search_capabilities returned 12 results; skill get_skill_content; mcp server github",
+  '{"type":"object","properties":{"email":{"type":"string"},"password":{"type":"string"}},"required":["email"]}',
+  '{"name":"search_orders","description":"Search orders by customer","input_tokens":1200}',
+].join("\n");
+
+test("benign telemetry text: no finding in Default", () => {
+  const findings = detectSegment(segmentOf(BENIGN), all(false)).map(
+    (finding) => `${finding.rule}:${BENIGN.slice(finding.start, finding.end)}`,
+  );
+  assert.deepEqual(findings, []);
+});
+
+test("the rules stay fast on text built to make a pattern work hard", () => {
+  const big =
+    `${"a".repeat(63)}@${"9".repeat(40)} +${"1 ".repeat(30)}${"AB12 ".repeat(20)}${"sk-".repeat(20)}${":".repeat(40)} `.repeat(
+      600,
+    );
+  const start = performance.now();
+  detectSegment(segmentOf(big), all(true));
+  const ms = performance.now() - start;
+  assert.ok(ms < 1500, `${big.length} characters took ${Math.round(ms)} ms`);
+});
+
+test("field names: one form for every spelling, read by the ending", () => {
+  assert.equal(fieldName("fullName"), "full_name");
+  assert.equal(fieldName("user.full-name"), "full_name");
+  assert.equal(fieldName("addressLine2"), "address_line");
+  assert.equal(fieldName("accessToken"), "access_token");
+  const types: [string, PiiType | null][] = [
+    ["email", "EMAIL"],
+    ["customerEmail", "EMAIL"],
+    ["phone_number", "PHONE"],
+    ["first_name", "PERSON_NAME"],
+    ["fullName", "PERSON_NAME"],
+    ["billing_address", "ADDRESS"],
+    ["postalCode", "POSTAL_CODE"],
+    ["city", "CITY"],
+    ["accessToken", "SECRET"],
+    ["api-key", "SECRET"],
+    ["ip_address", "IP_ADDRESS"],
+    ["mac_address", null],
+    ["repo_full_name", null],
+    ["modelDisplayName", null],
+    ["display_name", "PERSON_NAME"],
+    ["owner_full_name", "PERSON_NAME"],
+    ["tool_name", null],
+    ["name", null],
+    ["input_tokens", null],
+    ["description", null],
+  ];
+  for (const [key, type] of types) assert.equal(fieldNameType(key), type, key);
+});
+
+test("a field name gives its whole value a type, when the value can be one", () => {
+  const of = (key: string, text: string, over: Partial<Segment> = {}) =>
+    fieldType(segmentOf(text, { key, ...over }));
+  assert.equal(of("first_name", "Ana"), "PERSON_NAME");
+  assert.equal(of("first_name", ""), null);
+  assert.equal(of("first_name", "[NAME]"), null);
+  assert.equal(of("email", "not given"), null);
+  assert.equal(of("phone", "none"), null);
+  assert.equal(of("phone", "34612345678", { numeric: true }), "PHONE");
+  assert.equal(of("token", "1200", { numeric: true }), null);
+  assert.equal(of("password", "hunter2"), "SECRET");
+  // Under `address`: a street is an address, a host or a wallet is not.
+  assert.equal(of("address", "12 Calle Mayor"), "ADDRESS");
+  assert.equal(of("address", "api.example.com"), null);
+  assert.equal(of("address", "db.internal:5432"), null);
+  assert.equal(of("address", "0x52908400098527886E0F7030069857D2E4169EE7"), null);
+  // A span attribute name: `server.address` is a host, `user.address` is not.
+  assert.equal(of("server.address", "10 Downing St", { topLevel: true }), null);
+  assert.equal(of("user.address", "10 Downing St", { topLevel: true }), "ADDRESS");
+  assert.equal(of("http.request.header.authorization", "abc", { topLevel: true }), "SECRET");
+});
+
+test("a card in a row of digits: left when it is introduced as the id of a record", () => {
+  const cards = (text: string, key: string | null = null, strict = false) =>
+    findWithRule(ruleOf("CREDIT_CARD"), { text, key }, { strict }).length;
+  assert.equal(cards("4111111111111111"), 1);
+  assert.equal(cards("my card is 4111111111111111"), 1);
+  assert.equal(cards("pixel_id: 4111111111111111"), 0);
+  assert.equal(cards('{"postId":"4111111111111111"'), 0);
+  assert.equal(cards("https://ads.example.com/act/4111111111111111/insights"), 0);
+  assert.equal(cards("order #4111111111111111"), 0);
+  assert.equal(cards("/pay?card=4111111111111111"), 1);
+  assert.equal(cards("pixel_id: 4111 1111 1111 1111"), 1);
+  assert.equal(cards("pixel_id: 4111111111111111", null, true), 1);
+  // The field itself says "id".
+  assert.equal(cards("4111111111111111", "pixel_id"), 0);
+  assert.equal(cards("4111111111111111", "card_number"), 1);
+});
+
+test("under a field that holds a record's id, a check digit alone finds nothing", () => {
+  const found = (id: string, text: string, key: string | null, strict = false) =>
+    findWithRule(ruleOf(id), { text, key }, { strict }).length;
+  assert.equal(found("IBAN", "BE71 0961 2345 6769", null), 1);
+  assert.equal(found("IBAN", "BE71 0961 2345 6769", "span_id"), 0);
+  assert.equal(found("IBAN", "BE71 0961 2345 6769", "iban"), 1);
+  assert.equal(found("IBAN", "BE71 0961 2345 6769", "span_id", true), 1);
+  // A UUID: hyphens between the groups are not an IBAN's.
+  assert.equal(found("IBAN", "0b1c2d3e-4f50-4a6b-be71-096123456769", null), 0);
+  assert.equal(found("TR_TCKN", "10000000146", "national_id"), 1);
+  assert.equal(found("TR_TCKN", "10000000146", "invocationId"), 0);
+  assert.equal(found("EMAIL", "ana@example.com", "user_id"), 1);
+});
+
+test("a field name is context for its value, in snake_case and in camelCase", () => {
+  const found = (key: string | null) =>
+    findWithRule(ruleOf("TR_TCKN"), { text: "10000000146", key }, { strict: false }).length;
+  assert.equal(found(null), 0);
+  assert.equal(found("tc_kimlik_no"), 1);
+  assert.equal(found("tcKimlikNo"), 1);
+  assert.equal(found("order_id"), 0);
+});
+
+test("`name` is a person only next to a field about a person, and not under a place or a company", () => {
+  const scope = (keys: string[], name: string | null): Scope => ({
+    name,
+    keys,
+    tool: false,
+    parent: null,
+  });
+  const of = (keys: string[], name: string | null = null) =>
+    fieldType(segmentOf("Ana Rios", { key: "name", scope: scope(keys, name) }));
+  assert.equal(of(["name", "email"]), "PERSON_NAME");
+  assert.equal(of(["name", "phone"], "customer"), "PERSON_NAME");
+  assert.equal(of(["name", "description"]), null);
+  assert.equal(of(["name", "phone"], "store"), null);
+  assert.equal(of(["name", "email"], "merchants"), null);
+  assert.equal(of(["name", "email"], "pickupLocation"), null);
+  assert.equal(fieldType(segmentOf("Ana Rios", { key: "name" })), null);
+});
+
+test("every type can be found, and its example changes", () => {
+  const byRule = new Set<PiiType>(PII_RULES.map((rule) => rule.type));
+  for (const type of PII_TYPES) {
+    if (type.found === "pattern") assert.ok(byRule.has(type.id), `${type.id} has no rule`);
+    const types = detectSegment(segmentOf(type.example), {
+      ...all(type.since === "strict"),
+      types: new Set([type.id]),
+    }).map((finding) => finding.type);
+    assert.ok(types.includes(type.id), `${type.id}: ${type.example}`);
+  }
+});
+
+test("presets: each one holds the one before it", () => {
+  const relaxed = policyOf({ preset: "relaxed", overrides: {}, maskStyle: "label" }, "s").types;
+  const standard = policyOf({ preset: "default", overrides: {}, maskStyle: "label" }, "s").types;
+  const strict = policyOf({ preset: "strict", overrides: {}, maskStyle: "label" }, "s").types;
+  for (const type of relaxed) assert.ok(standard.has(type));
+  for (const type of standard) assert.ok(strict.has(type));
+  assert.equal(strict.size, PII_TYPE_IDS.length);
+  assert.ok(relaxed.has("API_KEY") && !relaxed.has("EMAIL"));
+  assert.ok(standard.has("EMAIL") && !standard.has("IP_ADDRESS"));
+});
