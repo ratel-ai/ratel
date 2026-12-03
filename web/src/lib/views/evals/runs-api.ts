@@ -29,6 +29,7 @@ import {
   mayCopyContent,
   notFound,
   readJson,
+  secretsRefusal,
   urlOf,
 } from "./experiments-api";
 import { datasetsView, evalHistory, evalsOverview, withPinnedRuns } from "./history-view";
@@ -231,7 +232,12 @@ export function handleStartEvalRunByKey(
       },
       deps.experiments(),
     );
-    if (!result.ok) return refuse(STATUS[result.reason], result.reason, result.message);
+    if (!result.ok) {
+      return (
+        secretsRefusal(result, subject.projectId, deps) ??
+        refuse(STATUS[result.reason], result.reason, result.message)
+      );
+    }
     const started = await startedView(result.experiment, subject, deps);
     return reply(201, { v: 1, ...started });
   });
@@ -254,7 +260,12 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
       },
       deps.experiments(),
     );
-    if (!result.ok) return refuse(STATUS[result.reason], result.reason, result.message);
+    if (!result.ok) {
+      return (
+        secretsRefusal(result, subject.projectId, deps) ??
+        refuse(STATUS[result.reason], result.reason, result.message)
+      );
+    }
     const runs = await Promise.all(result.runs.map((part) => partView(part, subject, deps)));
     return reply(201, { v: 1, runs });
   });

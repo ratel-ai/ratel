@@ -11,11 +11,17 @@ import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import type { ResolvedApiKeyProject } from "@/lib/platform/api-key-bearer";
 import type { ApiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import { storable } from "@/lib/platform/storable";
+import { sandboxHref } from "@/lib/views/sandboxes";
 import type { Compared } from "./baseline";
 import { MAX_SANDBOX_NAME_CHARS } from "./domain/eval";
 import { type Experiment, MAX_TRIALS } from "./domain/experiment";
 import { experimentView } from "./experiment-view";
-import { type ExperimentDeps, type StartRefusal, startExperiment } from "./experiments";
+import {
+  type ExperimentDeps,
+  type StartExperimentResult,
+  type StartRefusal,
+  startExperiment,
+} from "./experiments";
 import { experimentHref, runHref } from "./paths";
 import { suiteTable } from "./suite-view";
 
@@ -79,6 +85,28 @@ const STATUS: Record<StartRefusal, number> = {
   shared_dataset: 409,
   missing_secrets: 409,
 };
+
+/**
+ * A refused start that waits for a person to set secrets: their names and the link to the Secrets
+ * section of the sandbox, also at the end of the message, which is what the CLI prints. Never a
+ * value. Null for any other refusal.
+ */
+export function secretsRefusal(
+  result: Extract<StartExperimentResult, { ok: false }>,
+  projectId: string,
+  deps: Pick<ExperimentsApiDeps, "publicUrl">,
+): Response | null {
+  const { sandbox, secrets } = result;
+  if (!sandbox || !secrets?.length) return null;
+  const consoleUrl = deps.publicUrl(sandboxHref(projectId, sandbox, "secrets"));
+  return reply(STATUS[result.reason], {
+    error: result.reason,
+    message: `${result.message} Secrets: ${consoleUrl}`,
+    consoleUrl,
+    sandbox,
+    secrets,
+  });
+}
 
 export function handleStartByKey(request: Request, deps: KeyDeps): Promise<Response> {
   return forKey(deps, "start_experiment", async (subject, apiKeyId, policy) =>
@@ -196,7 +224,12 @@ async function start(
     },
     deps.experiments(),
   );
-  if (!result.ok) return refuse(STATUS[result.reason], result.reason, result.message);
+  if (!result.ok) {
+    return (
+      secretsRefusal(result, projectId, deps) ??
+      refuse(STATUS[result.reason], result.reason, result.message)
+    );
+  }
   const { experiment } = result;
   deps.advance(experiment);
   await deps.track(experiment, by);

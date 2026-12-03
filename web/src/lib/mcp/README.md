@@ -101,7 +101,9 @@ Their error carries `personStep`, a sentence the agent relays, and `consoleUrl`,
 where it is done (`errors.ts` `needsPerson`, `operations/person-steps.ts`). The link is built on the
 configured public origin (`public-origin.ts` `consoleUrl`) and is left out when a deployment has
 none. `sandbox_run` and `evals_start_run` name missing secrets and link the sandbox's Secrets
-section; a missing or unready version says `ratel push` and links Sandboxes; a refused copy of
+section; a missing or unready version says `ratel push` and links Sandboxes, except when the
+newest version failed and its secrets are not set: then `not_ready` names them, links the Secrets
+section and says to push again after; a refused copy of
 captured text links project Settings, and a result with text withheld adds that link to its hint.
 `list_traces` and `evals_preview_dataset` with text withheld also return `personStep` and
 `consoleUrl`, from one helper (`content-access.ts` `contentPersonStep`).

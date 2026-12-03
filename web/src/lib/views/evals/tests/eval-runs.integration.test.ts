@@ -460,3 +460,27 @@ test("review fixes: a suite of two evals on one dataset is refused, an edit keep
     assert.ok(run.ok, run.ok ? "" : run.message);
   }
 });
+
+test("a run with no ready version names the unset secrets of the failed newest version, else says to push", async () => {
+  const { deps, start } = await setup();
+  const failed = { ...NEWEST, status: "failed" as const };
+  deps.sandboxes.listVersions = async () => [failed, OTHER];
+  deps.sandboxes.missingSecrets = async (_, version) =>
+    version.id === failed.id ? ["AI_GATEWAY_API_KEY", "FAL_KEY"] : [];
+  const refused = await start();
+  assert.deepEqual(refused.ok ? null : refused, {
+    ok: false,
+    reason: "not_ready",
+    message:
+      "No version of the sandbox support-demo is ready: its newest version failed, and these secrets are not set: AI_GATEWAY_API_KEY, FAL_KEY. Set them in the Secrets section of the sandbox, then push again.",
+    sandbox: "support-demo",
+    secrets: ["AI_GATEWAY_API_KEY", "FAL_KEY"],
+  });
+  // No version of the sandbox at all: push one.
+  deps.sandboxes.listVersions = async () => [OTHER];
+  const none = await start();
+  assert.deepEqual(none.ok ? null : [none.reason, none.message], [
+    "not_ready",
+    "No version of the sandbox support-demo is ready. Push one first.",
+  ]);
+});

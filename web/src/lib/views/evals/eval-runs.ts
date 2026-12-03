@@ -28,6 +28,7 @@ import {
 import {
   type ExperimentDeps,
   missingSecrets,
+  notReady,
   type StartExperimentResult,
   type StartRefusal,
 } from "./experiments";
@@ -278,9 +279,7 @@ async function findRuntime(
       ({ status, name }) => status === "ready" && (sandboxName === null || name === sandboxName),
     );
     if (found) return { ok: true, version: found };
-    return sandboxName === null
-      ? refused("not_ready", "No sandbox version is ready. Push one first.")
-      : refused("not_ready", `No version of the sandbox ${sandboxName} is ready. Push one first.`);
+    return notReady(projectId, sandboxName, versions, { sandboxes });
   }
   const found = await sandboxes.getVersion(projectId, wanted);
   if (!found) return refused("not_found", "There is no such sandbox version.");
