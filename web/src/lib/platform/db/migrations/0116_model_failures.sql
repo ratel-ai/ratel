@@ -1,4 +1,4 @@
--- ADR-0009 §13: the last failure of each feature's model calls, for the console's Models settings.
+-- ADR-0018 §13: the last failure of each feature's model calls, for the console's Models settings.
 -- A new, empty table: no lock on a hot table, nothing to backfill. Deployment-wide, one row per feature.
 CREATE TABLE "model_failures" (
 	"feature" text PRIMARY KEY NOT NULL,
