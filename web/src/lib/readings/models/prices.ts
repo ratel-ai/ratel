@@ -8,7 +8,8 @@ import { isClaudeModel } from "./vendors";
  * What one of Ratel's own model calls counts against a budget (ADR-0018 §8). `MODEL_PRICES` is
  * read first: JSON of model id to `{ input, output, cachedInput? }` in dollars per million
  * tokens, where 0 is a price (a local model). Then the vendors' list prices, and Ratel's own rates
- * for Claude. A model none of them prices is charged at the fallback rate, so an unknown hosted model can never run past a cap.
+ * for Claude; a gateway's `anthropic/claude-sonnet-5.5` is priced as the model behind it, by
+ * `MODEL_PRICES` too when it names that model and not the gateway's id. A model none of them prices is charged at the fallback rate, so an unknown hosted model can never run past a cap.
  */
 
 /** Priced at this model's rate when a model has no price. The eval gate uses the same one. */
@@ -60,6 +61,14 @@ export function priceOverrides(
   return out;
 }
 
+/** The Claude and OpenAI models a gateway serves, as the tables here name them; null for any other id. */
+function behindGateway(model: string): string | null {
+  const [vendor, name, ...rest] = model.split("/");
+  if (!name || rest.length > 0 || name.includes(":")) return null;
+  if (vendor === "anthropic") return name.replaceAll(".", "-");
+  return vendor === "openai" || vendor === "google" ? name : null;
+}
+
 /** Dollars this call counts against a budget. Never null: an unpriced model has the fallback rate. */
 export function budgetCostFor(
   model: string,
@@ -73,6 +82,9 @@ export function budgetCostFor(
   };
   const overrides = priceOverrides(config);
   if (overrides[model]) return costFor(model, cost, { overrides }) ?? 0;
+  // A gateway's `vendor/model` costs what the model behind it does, unless it has its own price.
+  const behind = behindGateway(model);
+  if (behind) return budgetCostFor(behind, usage, config);
   const vendorPrice = VENDOR_PRICES[model];
   if (vendorPrice) return costFor(model, cost, { overrides: { [model]: vendorPrice } }) ?? 0;
   // Ratel's own rates match by prefix, which is right for a Claude snapshot and wrong for a

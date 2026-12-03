@@ -31,6 +31,8 @@ test("claude by name is the same, and needs its key", () => {
 test("a hosted vendor needs only its own key", () => {
   for (const [name, variable, baseUrl] of [
     ["openai", "OPENAI_API_KEY", "https://api.openai.com/v1"],
+    ["openrouter", "OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"],
+    ["vercel", "AI_GATEWAY_API_KEY", "https://ai-gateway.vercel.sh/v1"],
   ] as const) {
     assert.deepEqual(resolve({ MODEL_PROVIDER: name, [variable]: KEY }), {
       name,
@@ -99,6 +101,51 @@ test("a server's plain address is enough; a custom one is used as given", () => 
     "https://host/api",
   );
   assert.equal(resolve({ MODEL_PROVIDER: "ollama", MODEL_BASE_URL: "host:11434" }), null);
+});
+
+test("a gateway's key goes to that gateway alone, and no other vendor's key reaches it", () => {
+  const keys = { OPENAI_API_KEY: KEY, OPENROUTER_API_KEY: "or-key", AI_GATEWAY_API_KEY: "vc-key" };
+  assert.equal(resolve({ MODEL_PROVIDER: "openrouter", ...keys })?.apiKey, "or-key");
+  assert.equal(resolve({ MODEL_PROVIDER: "vercel", ...keys })?.apiKey, "vc-key");
+  assert.equal(resolve({ MODEL_PROVIDER: "openai", ...keys })?.apiKey, KEY);
+  assert.equal(resolve({ MODEL_PROVIDER: "openrouter", OPENAI_API_KEY: KEY }), null);
+  assert.equal(resolve({ MODEL_PROVIDER: "vercel", OPENROUTER_API_KEY: KEY }), null);
+  // A gateway's own regional host is another address: it takes MODEL_API_KEY.
+  const eu = { MODEL_PROVIDER: "openrouter", MODEL_BASE_URL: "https://eu.openrouter.ai/api/v1" };
+  assert.equal(resolve({ ...eu, OPENROUTER_API_KEY: KEY }), null);
+  assert.equal(resolve({ ...eu, MODEL_API_KEY: "eu-key" })?.baseUrl, eu.MODEL_BASE_URL);
+});
+
+test("Vercel AI Gateway is known by the names people write", () => {
+  for (const name of ["vercel", "Vercel", "vercel-ai-gateway", "ai-gateway"])
+    assert.equal(resolve({ MODEL_PROVIDER: name, AI_GATEWAY_API_KEY: KEY })?.name, "vercel", name);
+});
+
+test("a gateway runs Claude by default, under the gateway's names, and any model it is given", () => {
+  const model = (id: Parameters<typeof featureRow>[0], env = {}) =>
+    modelIdFor(
+      featureRow(id),
+      { name: "openrouter" },
+      cfg({ MODEL_PROVIDER: "openrouter", ...env }),
+    );
+  for (const name of ["openrouter", "vercel"] as const) {
+    const of = (id: Parameters<typeof featureRow>[0]) =>
+      modelIdFor(featureRow(id), { name }, cfg({}));
+    assert.equal(of("match_quality_analyst"), "anthropic/claude-opus-5.5", name);
+    assert.equal(of("workflow_label"), "anthropic/claude-sonnet-5.5", name);
+    assert.equal(of("eval_gate_judge"), "anthropic/claude-haiku-5.5", name);
+  }
+  assert.equal(model("workflow_label", { MODEL: "openai/gpt-6.2-sol" }), "openai/gpt-6.2-sol");
+  const own = {
+    MODEL: "openai/gpt-6.2-sol",
+    MODEL_FEATURE_WORKFLOW_LABEL: "google/gemini-4-carbon",
+  };
+  assert.equal(model("workflow_label", own), "google/gemini-4-carbon");
+  // A Claude model named the old way belongs to Claude's own vendors, not to a gateway.
+  assert.equal(
+    model("match_quality_analyst", { ANTHROPIC_MODEL: "claude-opus-5" }),
+    "anthropic/claude-opus-5.5",
+  );
 });
 
 test("llama.cpp is known by the names people write", () => {

@@ -60,6 +60,9 @@ const TEXT_HINTS: Readonly<Record<string, string>> = {
   gemini: "gcp",
   aws: "bedrock",
   "openai-compatible": "custom",
+  "open-router": "openrouter",
+  "vercel-ai": "vercel",
+  aigateway: "vercel",
   vllm: "custom",
 };
 const DECISION_HINTS: Readonly<Record<string, string>> = {
@@ -167,7 +170,7 @@ function whyNoTextVendor(config: Config, environment: string): string {
   if (vendor.baseUrl) {
     if (ownUrl && !modelVendor.apiKey)
       return `MODEL_BASE_URL is set, so the ${vendor.label} key is not sent there: set MODEL_API_KEY for that address.`;
-    return `${vendor.name} needs OPENAI_API_KEY.`;
+    return `${vendor.name} needs ${vendor.keyVariable}.`;
   }
   return `${vendor.name} needs MODEL_BASE_URL, the server's address.`;
 }
@@ -416,6 +419,8 @@ interface Hints {
   model: string;
   /** What to do when the account cannot use a model. */
   enable?: string;
+  /** How the vendor writes a model's name, where that is not the plain id. */
+  names?: string;
   vendor?: VendorName | DecisionEngineName;
   region?: string;
 }
@@ -460,7 +465,11 @@ function textHints(feature: string, config: Config, environment: string): Hints 
     default: {
       const ownUrl = config.modelVendor.baseUrl;
       const hosted = Boolean(VENDORS[vendor.name].baseUrl);
-      const key = config.modelVendor.apiKey || !hosted ? "MODEL_API_KEY" : "OPENAI_API_KEY";
+      const row = VENDORS[vendor.name];
+      const key =
+        config.modelVendor.apiKey || !hosted
+          ? "MODEL_API_KEY"
+          : (row.keyVariable ?? "MODEL_API_KEY");
       const address = vendor.baseUrl
         ? ownUrl
           ? `MODEL_BASE_URL=${shown(vendor.baseUrl)}`
@@ -471,6 +480,9 @@ function textHints(feature: string, config: Config, environment: string): Hints 
         key,
         ...(address ? { address } : {}),
         ...(address && ownUrl ? { place: address } : {}),
+        ...(row.gateway && row.models
+          ? { names: `It writes a model as vendor/model, as in ${row.models.standard}.` }
+          : {}),
         model,
         vendor: vendor.name,
       };
@@ -625,13 +637,22 @@ function explain(failed: FailedCall, options: { config?: Config; environment?: s
     const region = hints.region ? ` in ${hints.region}` : "";
     return `${label} won't run ${model} for this AWS account${region} (403). Enable it under Model access in the Bedrock console, or ask AWS for access; ${modelSetting} picks another model.`;
   }
+  // A gateway turns down a model id it does not know with a 400 that says so.
+  const noSuchModel =
+    status === 404 ||
+    ((status === 400 || status === 422) &&
+      /not a valid model|invalid model|unknown model|no such model|model[^.]{0,40}(not found|does not exist)/i.test(
+        words,
+      ));
+  if (noSuchModel)
+    return `${label} has no model ${model}${inPlace} (${status}), or this account can't use it. ${hints.enable ? `${hints.enable} ` : ""}${hints.names ? `${hints.names} ` : ""}Check ${modelSetting}.`;
   switch (status) {
     case 401:
       return `${label} refused the key in ${hints.key} (401). Check that it is the right key and has not expired.`;
+    case 402:
+      return `${label} has no credit left, or a spending limit was reached (402). Add credit to the account, or raise the limit of the key in ${hints.key}.`;
     case 403:
       return `${label} refused ${model} (403): ${hints.key} has no access to it. Check the account's permissions, or pick another model with ${modelSetting}.`;
-    case 404:
-      return `${label} has no model ${model}${inPlace} (404), or this account can't use it. ${hints.enable ? `${hints.enable} ` : ""}Check ${modelSetting}.`;
     case 408:
       return `${label} didn't answer in time for ${model} (408).`;
     case 429:

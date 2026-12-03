@@ -68,6 +68,8 @@ export interface Dialect {
   reasoningCap?: "max_tokens" | "max_completion_tokens";
   /** The model id as the endpoint takes it. */
   modelId?: (model: string) => string;
+  /** It takes the effort `xhigh`; elsewhere that is sent as `high`. */
+  xhigh?: boolean;
 }
 
 type JsonMode = "json_schema" | "json_object" | "prompt";
@@ -143,6 +145,48 @@ function usageOf(usage: unknown, estimate: () => ModelUsage): ModelUsage {
   return usageWith(usage.prompt_tokens, usage.completion_tokens, cached);
 }
 
+/** The status an error in an answer's body names; an upstream's failure when it names none. */
+function errorStatus(error: Json): number {
+  const code = typeof error.code === "string" ? Number(error.code) : error.code;
+  return typeof code === "number" && Number.isInteger(code) && code >= 400 && code <= 599
+    ? code
+    : 502;
+}
+
+function bodyError(label: string, error: unknown): ModelHttpError {
+  const told = isRecord(error) ? error : { message: error };
+  const message = typeof told.message === "string" ? told.message : "an error";
+  const status = errorStatus(told);
+  // The upstream's words go on `body` alone: the message is stored and shown (ADR-0018 §13).
+  return new ModelHttpError(status, `${label} answered ${status}`, message.slice(0, 500));
+}
+
+const hasChoices = (body: Json) => Array.isArray(body.choices) && body.choices.length > 0;
+
+/**
+ * The error in an answer that came as a success, or null. A gateway answers 200 and puts its
+ * upstream's failure in the body; in a stream the status was sent before the failure happened, so
+ * it comes as an event with an `error`, or as a last chunk that stopped for `error`.
+ */
+function errorIn(label: string, text: string, stream: boolean): ModelHttpError | null {
+  if (!stream) {
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    return isRecord(body) && body.error && !hasChoices(body) ? bodyError(label, body.error) : null;
+  }
+  for (const chunk of streamEvents(text)) {
+    if (chunk.error) return bodyError(label, chunk.error);
+    const choice =
+      Array.isArray(chunk.choices) && isRecord(chunk.choices[0]) ? chunk.choices[0] : {};
+    if (choice.finish_reason === "error") return bodyError(label, "the answer stopped on an error");
+  }
+  return null;
+}
+
 /** What one completion came to, streamed or not. */
 interface Completion {
   message: Json;
@@ -203,7 +247,9 @@ function serverOf(
   const { model, config } = context;
   const vendor = VENDORS[context.vendor.name];
   const url = `${context.vendor.baseUrl}/chat/completions`;
-  const post = poster(url, vendor.label, authorize, http);
+  const post = poster(url, vendor.label, authorize, http, (text, body) =>
+    errorIn(vendor.label, text, body.stream === true),
+  );
   const reasons = dialect.reasons?.(model) || namedAsReasoning(model, config);
 
   /** The token cap and the effort, as this model takes them. */
@@ -212,7 +258,7 @@ function serverOf(
     const asked = effort ?? (maxTokens < REASONING_MIN_TOKENS ? "low" : undefined);
     return {
       [dialect.reasoningCap ?? "max_completion_tokens"]: reasoningCap(maxTokens, config),
-      ...(asked ? { reasoning_effort: asked === "xhigh" ? "high" : asked } : {}),
+      ...(asked ? { reasoning_effort: asked === "xhigh" && !dialect.xhigh ? "high" : asked } : {}),
     };
   }
 

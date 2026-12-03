@@ -10,7 +10,8 @@ type VendorKeys = Pick<Config, "openai" | "vendors">;
  *
  * `models` are the vendor's nearest equivalents of the Claude models each tier runs on today
  * (deep Opus 5.5, standard Sonnet 5.5, fast Haiku 5.5). A vendor that serves Claude itself
- * (`servesClaude`) keeps the very same models. Tiers are Ratel's own: a
+ * (`servesClaude`) keeps the very same models, and so does a gateway, under its own names for
+ * them (`anthropic/claude-sonnet-5.5`). Tiers are Ratel's own: a
  * deployment names one model for everything (`MODEL`) or a feature's (`MODEL_FEATURE_<FEATURE>`).
  */
 
@@ -19,6 +20,8 @@ export type VendorName =
   | "openai"
   | "gcp"
   | "bedrock"
+  | "openrouter"
+  | "vercel"
   | "ollama"
   | "llama.cpp"
   | "litellm"
@@ -37,6 +40,10 @@ export interface Vendor {
   baseUrl?: string;
   /** Its own key, out of the settings. */
   key?: (config: VendorKeys) => string | undefined;
+  /** The variable that key is set in, for the messages that name it. */
+  keyVariable?: string;
+  /** One key to many vendors' models, which it names `vendor/model`. */
+  gateway?: boolean;
   /** A server's plain address gets this path. */
   path?: string;
   models?: Readonly<Record<ModelTier, string>>;
@@ -47,6 +54,16 @@ export interface Vendor {
 }
 
 const SERVER = { hosted: false, path: "/v1" } as const;
+
+/** A gateway serves Claude itself, so its tiers are the Claude models every feature was tuned on. */
+const GATEWAY_MODELS = {
+  deep: "anthropic/claude-opus-5.5",
+  standard: "anthropic/claude-sonnet-5.5",
+  fast: "anthropic/claude-haiku-5.5",
+} as const;
+
+/** A model as a gateway names it: `vendor/model`. A run recorded on one is replayed on it. */
+const GATEWAY_ID = /^[a-z0-9-]+\/[\w.:-]+$/i;
 
 export const VENDORS: Readonly<Record<VendorName, Vendor>> = {
   claude: {
@@ -66,6 +83,7 @@ export const VENDORS: Readonly<Record<VendorName, Vendor>> = {
     hosted: true,
     baseUrl: "https://api.openai.com/v1",
     key: (config) => config.openai.apiKey,
+    keyVariable: "OPENAI_API_KEY",
     models: { deep: "gpt-6.2-astra", standard: "gpt-6.2-sol", fast: "gpt-6-luna" },
     replays: /^(gpt-|chatgpt-|o\d)/i,
     provider: "openai",
@@ -86,6 +104,32 @@ export const VENDORS: Readonly<Record<VendorName, Vendor>> = {
     replays: /^claude-[a-z0-9.-]+$/i,
     provider: "aws.bedrock",
   },
+  // https://openrouter.ai/api/v1/models and https://ai-gateway.vercel.sh/v1/models (checked
+  // 2026-12-01): both name the three Claude models this way, with tools, schemas and reasoning.
+  openrouter: {
+    name: "openrouter",
+    label: "OpenRouter",
+    hosted: true,
+    gateway: true,
+    baseUrl: "https://openrouter.ai/api/v1",
+    key: (config) => config.vendors.openrouterApiKey,
+    keyVariable: "OPENROUTER_API_KEY",
+    models: GATEWAY_MODELS,
+    replays: GATEWAY_ID,
+    provider: "openrouter",
+  },
+  vercel: {
+    name: "vercel",
+    label: "Vercel AI Gateway",
+    hosted: true,
+    gateway: true,
+    baseUrl: "https://ai-gateway.vercel.sh/v1",
+    key: (config) => config.vendors.aiGatewayApiKey,
+    keyVariable: "AI_GATEWAY_API_KEY",
+    models: GATEWAY_MODELS,
+    replays: GATEWAY_ID,
+    provider: "vercel",
+  },
   ollama: { ...SERVER, name: "ollama", label: "Ollama", provider: "ollama" },
   "llama.cpp": { ...SERVER, name: "llama.cpp", label: "llama.cpp", provider: "llama.cpp" },
   litellm: { ...SERVER, name: "litellm", label: "LiteLLM", provider: "litellm" },
@@ -98,6 +142,8 @@ const ALIASES: Readonly<Record<string, VendorName>> = {
   anthropic: "claude",
   llamacpp: "llama.cpp",
   "llama-cpp": "llama.cpp",
+  "vercel-ai-gateway": "vercel",
+  "ai-gateway": "vercel",
 };
 
 /** The vendor a name means, or undefined: a name that is not in the table selects nothing. */

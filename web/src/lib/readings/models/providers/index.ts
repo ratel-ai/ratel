@@ -29,6 +29,17 @@ const GEMINI: Dialect = {
 /** OpenAI's models on Bedrock, the open-weight ones included: they think within their cap. */
 const BEDROCK: Dialect = { reasons: (model) => /^openai\./i.test(model) };
 
+/**
+ * A gateway (OpenRouter, Vercel AI Gateway) names models `vendor/model`. The ones that think take
+ * their effort as `reasoning_effort`, `xhigh` included, and think within `max_tokens`.
+ */
+const GATEWAY: Dialect = {
+  reasons: (model) =>
+    /^(anthropic\/claude-|openai\/(gpt-([5-9]|\d\d)|o\d)|google\/gemini-)/i.test(model),
+  reasoningCap: "max_tokens",
+  xhigh: true,
+};
+
 /** A cloud answers Claude models in Claude's own format, and every other model as chat completions. */
 function cloud(
   claude: ModelProviderAdapter,
@@ -74,6 +85,8 @@ export function vendorAdapters(
       }),
       ({ vendor }) => `https://bedrock-runtime.${vendor.region}.amazonaws.com/openai/v1`,
     ),
+    openrouter: chatCompletions({ ...http, dialect: GATEWAY }),
+    vercel: chatCompletions({ ...http, dialect: GATEWAY }),
     ollama: server,
     "llama.cpp": server,
     litellm: server,

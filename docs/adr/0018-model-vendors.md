@@ -33,11 +33,16 @@ account with. Vendors share an adapter where they share a format; the vendor tab
 
 | Kind | Setting | Values |
 |---|---|---|
-| Text and chat | `MODEL_PROVIDER` | unset (Claude, as `ANTHROPIC_BACKEND` and `ANTHROPIC_API_KEY` say), `claude`, `openai`, `gcp`, `bedrock`, `ollama`, `llama.cpp`, `litellm`, `custom`, `fake` |
+| Text and chat | `MODEL_PROVIDER` | unset (Claude, as `ANTHROPIC_BACKEND` and `ANTHROPIC_API_KEY` say), `claude`, `openai`, `gcp`, `bedrock`, `openrouter`, `vercel`, `ollama`, `llama.cpp`, `litellm`, `custom`, `fake` |
 | Decision | `DECISION_PROVIDER` | unset (OpenAI), `openai`, `typesafe`, `levanto`, `google`, `custom` |
 | Embedding | `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL` | unset: OpenAI when keyed, else the local hash |
 
 Every one is a setting of `web/src/config.ts`, chosen in the environment. There is no settings page.
+
+`openrouter` and `vercel` (Vercel AI Gateway) are gateways: one key for many vendors' models,
+named `vendor/model`. They run Claude by default, under the gateway's names for the same three
+models, so the features behave as tuned. A gateway decides which provider serves a call; which it
+may use, and what they may keep, is set in the gateway's own account, not here.
 
 **4. The selection is explicit and fails closed.** A named vendor is used or nothing is. An
 unknown name selects nothing. A vendor is never inferred from a key. A vendor's key goes to that
@@ -62,7 +67,8 @@ its thinking comes out of the same cap. A stop is returned, never thrown.
 **7. Usage counts cached tokens inside input.** The Claude path keeps the accounting it has.
 
 **8. A model without a price is charged at the fallback price**, so an unknown hosted model cannot
-run past a budget. `MODEL_PRICES` is read first, and `0` is a price.
+run past a budget. `MODEL_PRICES` is read first, and `0` is a price. A gateway's `vendor/model` is
+priced as the model behind it, by `MODEL_PRICES` too when that names the model and not the id.
 
 **9. Decision vendors are named.** `typesafe` (Jev), `levanto` (Sage) and `google` (Gemini
 Decision) share one client; `custom` is any other System One server. Models are pinned. The hosted
