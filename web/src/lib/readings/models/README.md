@@ -89,6 +89,12 @@ the log or the console has no user, password, query or fragment.
 The selection fails closed: a named vendor never falls back to another, a vendor is never inferred
 from a key, and nothing defaults to localhost. `no-outbound-without-key.test.ts` holds the table.
 
+A fix draft runs only on Claude Sonnet. Its job (`views/fix-drafts/job.ts`, older than this kit)
+reserves a draft's $0.05 budget only for a model whose id starts with `claude-sonnet-` and whose
+price is known; any other model's draft ends `budget_refused` before a call. So with `openai`,
+`openrouter` or `vercel` (whose Claude id is `anthropic/claude-sonnet-5.5`), a server, or a Bedrock or
+Google Cloud model id of another form, every other feature works and fix drafts do not.
+
 On Google Cloud an organization allows a partner model's features one by one
 (`constraints/vertexai.allowedPartnerModelFeatures`). Where it forbids `structured_outputs`, Claude
 is asked for its JSON in words, and the refusal is remembered for that project and model.

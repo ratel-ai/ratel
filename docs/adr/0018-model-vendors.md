@@ -106,5 +106,8 @@ models. Another edition reports its own models and gets neither the page nor the
   were run live.
 - A vendor's default models age. Each table carries the date it was checked.
 - Google Cloud and Bedrock add `@anthropic-ai/vertex-sdk` and `google-auth-library`.
+- Fix drafts stay on Claude Sonnet. Their job reserves a budget only for a priced
+  `claude-sonnet-*` model, a rule older than this record and kept as it is, so on any other model a
+  fix draft is refused before a call while every other feature runs.
 - Not covered: Tool Picker and the hosted `/v1/embeddings` in `ratel-platform`, a reranker or a
   plain LLM as the decision model, and vendor names for embeddings.
