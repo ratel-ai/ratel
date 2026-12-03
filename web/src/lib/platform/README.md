@@ -7,6 +7,7 @@ npm packages and `web/package.json` (the version in the User-Agent of `ratel-clo
 | Path | Holds |
 |---|---|
 | `db/client.ts`, `db/pool.ts` | the lazy drizzle client over node-postgres; `isDbConfigured`, `sslConfig`; the pool's connect, query and keepalive timeouts, and dropping a client whose query timed out |
+| `db/request.ts` | `dbConfigured()`: the database gate for pages, layouts and the helpers they render with, answered per request (`connection()` first) so Cache Components cannot bake the build's "no database" into a page; Biome keeps the bare `isDbConfigured` out of render paths (`biome.json`) |
 | `db/migrate.ts`, `scripts/migrate.mts` | the migrator; `database.migrateOnBoot` (`DATABASE_MIGRATE_ON_BOOT=1`) runs it at startup |
 | `db/migrations/` | the migrations: one baseline file per schema fragment, then one file per change (`pnpm db:generate`, checked by `pnpm db:check`) |
 | `app-config.ts` | `APP_NAME` and `BASE_URL` (origin), from `app.name` and `app.baseUrl` in `web/src/config.ts` on the server and from the page in the browser; `apiUrl()` builds `/api/v1` URLs; `serviceName()` is the edition's short name ("Cloud", set at startup from `productName` and handed to the browser), else `APP_NAME` |
