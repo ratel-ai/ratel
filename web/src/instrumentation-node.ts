@@ -315,7 +315,7 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
     if (skipped) console.log(skipped);
   }
   // The models' setup in the log, and each failed call in one sentence kept for the console's
-  // Models settings (ADR-0009 §13). The open-source edition's own: another edition reports its own.
+  // Models settings (ADR-0018 §13). The open-source edition's own: another edition reports its own.
   const { composition, OSS_EDITION } = await import("@/lib/composition");
   if (composition.edition === OSS_EDITION) {
     const { startModelStatus } = await import("@/lib/readings/models/status");
