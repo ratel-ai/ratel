@@ -300,6 +300,20 @@ test("repository_unlink removes a link, and a second unlink is not found", async
   assert.deepEqual([again.ok, (again as { error?: string }).error], [false, "not_found"]);
 });
 
+test("only an organization admin links or unlinks a repository", async () => {
+  const { call, rows } = fakes();
+  // A key with less than full access acts as a member; the full key acts as an admin here.
+  const member: McpAuthContext = { ...auth, scopes: ["repositories:write"] } as McpAuthContext;
+  const refused = await call("repository_link", { repositoryId: 4242 }, member);
+  assert.deepEqual([refused.ok, (refused as { error?: string }).error], [false, "forbidden"]);
+  assert.equal(rows.length, 0, "a member's link writes nothing");
+
+  assert.equal((await call("repository_link", { repositoryId: 4242 })).ok, true);
+  const unlink = await call("repository_unlink", { repositoryId: 4242 }, member);
+  assert.deepEqual([unlink.ok, (unlink as { error?: string }).error], [false, "forbidden"]);
+  assert.equal(rows.length, 1, "a member's unlink removes nothing");
+});
+
 test("a repository outside the project's installations is not found", async () => {
   const { call, rows } = fakes();
   const result = await call("repository_link", { repositoryId: 999 });
