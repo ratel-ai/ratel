@@ -24,11 +24,16 @@ export function isRecord(value: unknown): value is Json {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The server answered with an error status. The message is the server's own text. */
+/**
+ * The server answered with an error status. The message names only who answered and the status,
+ * since it is stored and shown (ADR-0018 §13); the server's own text is on `body`, for the code
+ * that reads why a request was turned down.
+ */
 export class ModelHttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly body?: string,
   ) {
     super(message);
     this.name = "ModelHttpError";
@@ -80,7 +85,8 @@ export function poster(url: string, label: string, authorize: Authorize, options
     if (!response.ok)
       throw new ModelHttpError(
         response.status,
-        `${label} answered ${response.status}: ${text.slice(0, 500)}`,
+        `${label} answered ${response.status}`,
+        text.slice(0, 500),
       );
     return text;
   }

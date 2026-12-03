@@ -102,6 +102,36 @@ test("an address shown never carries its credentials", () => {
   assert.equal(setup.where, "https://gw.test/v1");
 });
 
+test("an address shown never carries its query or fragment, where a gateway may take its key", () => {
+  const config = cfg({
+    MODEL_PROVIDER: "litellm",
+    MODEL_BASE_URL: `https://gw.test/v1?api_key=${KEY}#${KEY}`,
+    MODEL: "m",
+    DECISION_PROVIDER: "custom",
+    DECISION_BASE_URL: `https://decide.test/v1?key=${KEY}`,
+    EMBEDDING_BASE_URL: `https://embed.test/v1?token=${KEY}`,
+  });
+  assert.equal(explainTextSetup(config, "production").where, "https://gw.test/v1");
+  const shownAnywhere = JSON.stringify([
+    explainTextSetup(config, "production"),
+    explainDecisionSetup(config),
+    explainEmbeddingSetup(config),
+    setupLines(config, "production"),
+  ]);
+  assert.ok(!shownAnywhere.includes(KEY), shownAnywhere);
+});
+
+test("a MODEL_BASE_URL that is no address is named, not repeated", () => {
+  const text = JSON.stringify(
+    setupLines(
+      cfg({ MODEL_PROVIDER: "litellm", MODEL_BASE_URL: `gw.test?api_key=${KEY}` }),
+      "production",
+    ),
+  );
+  assert.ok(!text.includes(KEY), text);
+  assert.match(text, /MODEL_BASE_URL is not an address/);
+});
+
 const DECISION_CASES: Array<[Record<string, string>, RegExp | null]> = [
   [{}, /no decision model.*DECISION_PROVIDER.*OPENAI_API_KEY/i],
   [{ OPENAI_API_KEY: KEY }, null],

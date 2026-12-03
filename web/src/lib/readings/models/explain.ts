@@ -96,15 +96,16 @@ function notAVendor(
   return `${variable}=${value.trim()} is not a vendor.${suggestion} The names are: ${names.join(", ")}.`;
 }
 
-/** An address as it can be shown: without the user and password some URLs carry. */
+/**
+ * An address as it can be shown: its origin and path only. The user, password, query and fragment
+ * are dropped, since some gateways take their key there; a value that is no URL is not repeated.
+ */
 function shown(url: string): string {
   try {
-    const parsed = new URL(url);
-    parsed.username = "";
-    parsed.password = "";
-    return parsed.toString().replace(/\/+$/, "");
+    const { origin, pathname } = new URL(url);
+    return `${origin}${pathname}`.replace(/\/+$/, "");
   } catch {
-    return url;
+    return "(not an address)";
   }
 }
 
@@ -162,7 +163,7 @@ function whyNoTextVendor(config: Config, environment: string): string {
   }
   const ownUrl = modelVendor.baseUrl;
   if (ownUrl !== undefined && !isUrl(ownUrl))
-    return `MODEL_BASE_URL=${ownUrl} is not an address: write it with http:// or https://.`;
+    return "MODEL_BASE_URL is not an address: write it with http:// or https://.";
   if (vendor.baseUrl) {
     if (ownUrl && !modelVendor.apiKey)
       return `MODEL_BASE_URL is set, so the ${vendor.label} key is not sent there: set MODEL_API_KEY for that address.`;

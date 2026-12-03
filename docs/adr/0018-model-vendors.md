@@ -52,7 +52,8 @@ On Claude each keeps its model (Opus 5.5, Sonnet 5.5, Haiku 5.5) and its own set
 serves Claude (`gcp`, `bedrock`) runs the same models; another hosted vendor has its nearest
 equivalents; a server has none until one is named. `MODEL_FEATURE_<FEATURE>` names
 one feature's model and `MODEL` every other's; one variable per tier was dropped, since a customer
-knows Ratel's features and not its tiers.
+knows Ratel's features and not its tiers. `MODEL` is read only once `MODEL_PROVIDER` names a
+vendor, since other tools set a variable of that name.
 
 **6. What a vendor lacks degrades.** Effort is sent where a model takes it. JSON is asked for by
 schema, then as an object, then by prompt. A model that thinks gets at least 4,096 tokens, since

@@ -75,6 +75,12 @@ The model of a feature, in order: `MODEL_FEATURE_<FEATURE>` (its id in capitals)
 serves Claude, the feature's own settings (the `settings` column of `features.ts`); `MODEL`; the
 vendor's model for the feature's tier. The tier (deep, standard or fast) is Ratel's own and not a
 setting. A server has no models of its own, so it needs `MODEL`, or a feature's own for that one.
+`MODEL` counts only when `MODEL_PROVIDER` is set: other tools use the same name, so with no vendor
+named, Claude's models stay as they were.
+
+A failed call's error names who answered and the status, never the server's words: an error
+status's body is kept on `ModelHttpError.body` for the code that reads it, and an address shown in
+the log or the console has no user, password, query or fragment.
 
 `MODEL_API_KEY` is ahead of a vendor's own key variable, and the only key sent to a
 `MODEL_BASE_URL`. `MODEL_MAX_OUTPUT_TOKENS` caps any call. `MODEL_PRICES` is JSON of model id to

@@ -394,7 +394,7 @@ const CONFIG_SCHEMA = schema({
     baseUrl: optional("MODEL_BASE_URL", configured),
     /** Ahead of the vendor's own key, and the only one sent to `baseUrl`. */
     apiKey: optional("MODEL_API_KEY", configured, { sensitive: true }),
-    /** The model of every feature; unset, the vendor's own for each. */
+    /** The model of every feature, once `name` is set; unset, the vendor's own for each. */
     model: optional("MODEL", configured),
     /** The model of one feature, by its id; ahead of `model`. */
     features: Object.fromEntries(

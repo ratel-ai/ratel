@@ -110,7 +110,7 @@ function claudeSetting(config: Config, setting: ClaudeModelSetting): string | un
 /**
  * The model a feature runs on with this vendor, or null when the deployment names none: the
  * feature's own setting; on a vendor that serves Claude, the settings the feature has always read;
- * the model set for every feature (MODEL); the vendor's model for the feature's tier (on one that
+ * the model set for every feature (MODEL, once a vendor is named); the vendor's model for the feature's tier (on one that
  * serves Claude, the feature's own Claude model). A server has no models of its own.
  */
 export function modelIdFor(
@@ -126,7 +126,9 @@ export function modelIdFor(
     ...(vendor.servesClaude
       ? (feature.settings ?? []).map((setting) => claudeSetting(config, setting))
       : []),
-    modelVendor.model,
+    // `MODEL` is a common name for other tools to set: it counts only once a vendor is named, so
+    // with nothing named Claude's models are what they were.
+    modelVendor.name ? modelVendor.model : undefined,
   ].find(Boolean);
   if (named) return named;
   if (vendor.servesClaude) return feature.claudeDefault ?? null;

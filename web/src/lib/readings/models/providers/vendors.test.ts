@@ -213,6 +213,26 @@ test("openai: why it stopped", async () => {
       );
     },
   );
+  // Without a code, the provider's own words stay out of the error (ADR-0018 §13).
+  await on(
+    [json(response([], { status: "failed", error: { message: "your key sk-abc is revoked" } }))],
+    async () => {
+      await assert.rejects(
+        async () => models.text("workflow_label", at(OPENAI))?.complete(ASK),
+        (error: Error) => error.message === "the model failed: unknown",
+      );
+    },
+  );
+  // A code that is not a plain word is not shown either.
+  await on(
+    [json(response([], { status: "failed", error: { code: "see sk-abc for details" } }))],
+    async () => {
+      await assert.rejects(
+        async () => models.text("workflow_label", at(OPENAI))?.complete(ASK),
+        (error: Error) => error.message === "the model failed: unknown",
+      );
+    },
+  );
 });
 
 test("openai: a tool call, and the turn it wrote handed back with the result", async () => {

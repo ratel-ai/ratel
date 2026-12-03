@@ -1,6 +1,35 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { schemaInstruction, schemaShape } from "./http";
+import { bearer, ModelHttpError, poster, schemaInstruction, schemaShape } from "./http";
+
+const SECRET = "sk-proj-leaked-1234";
+
+function answering(status: number, body: string) {
+  return poster("https://models.example/v1/chat", "OpenAI", bearer(undefined), {
+    fetch: async () => new Response(body, { status }),
+    sleep: async () => {},
+  });
+}
+
+test("an error status keeps the server's words off the message (ADR-0018 §13), on `body` alone", async () => {
+  const post = answering(401, `{"error":{"message":"Incorrect API key provided: ${SECRET}"}}`);
+  const error = await post({}, { maxRetries: 0 }).then(
+    () => assert.fail("expected a throw"),
+    (thrown: unknown) => thrown,
+  );
+  assert.ok(error instanceof ModelHttpError);
+  assert.equal(error.status, 401);
+  assert.equal(error.message, "OpenAI answered 401");
+  assert.ok(!error.message.includes(SECRET));
+  assert.match(error.body ?? "", /Incorrect API key/);
+});
+
+test("the body kept on an error is cut to 500 characters", async () => {
+  const post = answering(500, "x".repeat(2000));
+  const error = await post({}, { maxRetries: 0 }).catch((thrown: unknown) => thrown);
+  assert.ok(error instanceof ModelHttpError);
+  assert.equal(error.body?.length, 500);
+});
 
 const JUDGE = {
   type: "object",

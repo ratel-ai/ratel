@@ -212,7 +212,14 @@ test("a 400 that is not about the format, from a server that took a schema, is o
   const model = textModel(fetchImpl);
   const request = { system: "s", user: "u", maxTokens: 10, schema: SCHEMA };
   await model.complete(request);
-  await assert.rejects(model.complete(request), /maximum context length/);
+  await assert.rejects(
+    model.complete(request),
+    (error: unknown) =>
+      error instanceof ModelHttpError &&
+      error.status === 400 &&
+      /maximum context length/.test(error.body ?? "") &&
+      !/maximum context length/.test(error.message),
+  );
   assert.equal(seen.length, 2);
 });
 

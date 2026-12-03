@@ -221,18 +221,31 @@ test("a vendor that serves Claude runs the same model as today", () => {
   }
 });
 
-test("MODEL is the model of every feature, on every vendor", () => {
+test("MODEL is the model of every feature, on every vendor that is named", () => {
   for (const vendor of [claude, openai, ollama, { name: "gcp" }, { name: "bedrock" }] as const) {
+    const env = { MODEL_PROVIDER: vendor.name, MODEL: "one" };
     for (const row of FEATURES.filter((r) => r.kind !== "decision"))
-      assert.equal(modelIdFor(row, vendor, cfg({ MODEL: "one" })), "one", vendor.name);
+      assert.equal(modelIdFor(row, vendor, cfg(env)), "one", vendor.name);
   }
+});
+
+test("with MODEL_PROVIDER unset, a MODEL set for something else leaves Claude's models as they were", () => {
+  for (const row of FEATURES.filter((r) => r.kind !== "decision"))
+    assert.equal(
+      modelIdFor(row, claude, cfg({ MODEL: "something-else" })),
+      modelIdFor(row, claude, cfg({})),
+      row.id,
+    );
 });
 
 test("the settings a feature has always read on Claude are ahead of MODEL", () => {
   const analyst = featureRow("match_quality_analyst");
   const env = { MODEL: "one", ANTHROPIC_MODEL: "claude-opus-5" };
-  assert.equal(modelIdFor(analyst, claude, cfg(env)), "claude-opus-5");
-  assert.equal(modelIdFor(analyst, openai, cfg(env)), "one");
+  assert.equal(
+    modelIdFor(analyst, claude, cfg({ ...env, MODEL_PROVIDER: "claude" })),
+    "claude-opus-5",
+  );
+  assert.equal(modelIdFor(analyst, openai, cfg({ ...env, MODEL_PROVIDER: "openai" })), "one");
 });
 
 test("a feature's size is Ratel's own: MODEL_DEEP, MODEL_STANDARD and MODEL_FAST are not settings", () => {
@@ -251,11 +264,22 @@ test("a feature's own variable changes that feature alone, ahead of everything",
   };
   for (const vendor of [claude, openai, ollama])
     assert.equal(
-      modelIdFor(featureRow("eval_gate_judge"), vendor, cfg(env)),
+      modelIdFor(
+        featureRow("eval_gate_judge"),
+        vendor,
+        cfg({ ...env, MODEL_PROVIDER: vendor.name }),
+      ),
       "picked",
       vendor.name,
     );
-  assert.equal(modelIdFor(featureRow("eval_gate_task_judge"), openai, cfg(env)), "one");
+  assert.equal(
+    modelIdFor(
+      featureRow("eval_gate_task_judge"),
+      openai,
+      cfg({ ...env, MODEL_PROVIDER: "openai" }),
+    ),
+    "one",
+  );
 });
 
 test("a Claude model named for a feature is not sent to a vendor that has no Claude", () => {
@@ -269,7 +293,7 @@ test("a self-hosted server has no model until one is named: for every feature, o
   const analyst = featureRow("match_quality_analyst");
   const label = featureRow("workflow_label");
   assert.equal(modelIdFor(analyst, ollama, cfg({})), null);
-  const own = { MODEL_FEATURE_MATCH_QUALITY_ANALYST: "qwen-big" };
+  const own = { MODEL_PROVIDER: "ollama", MODEL_FEATURE_MATCH_QUALITY_ANALYST: "qwen-big" };
   assert.equal(modelIdFor(analyst, ollama, cfg(own)), "qwen-big");
   assert.equal(modelIdFor(label, ollama, cfg(own)), null);
   assert.equal(modelIdFor(label, ollama, cfg({ ...own, MODEL: "llama3.3" })), "llama3.3");
