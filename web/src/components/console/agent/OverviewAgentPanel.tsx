@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@ratel/design-system/cn";
+import Image from "next/image";
 import { type ReactNode, useEffect, useRef } from "react";
 import { pageExamples } from "@/lib/views/agent-chat/examples";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -70,7 +71,7 @@ export function OverviewAgentPanel({
   return (
     <section
       aria-label="The project agent"
-      className="surface-card mb-8 flex w-full flex-col gap-6 p-5 sm:p-7"
+      className="surface-card mb-8 flex w-full flex-col gap-6 overflow-hidden p-5 sm:p-7"
       data-overview-agent
     >
       {cards.length > 0 ? (
@@ -89,9 +90,20 @@ export function OverviewAgentPanel({
           {composerBlock}
         </>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-center lg:gap-10">
-          <div className="flex items-center gap-5 lg:col-span-5">
-            <AgentPortrait className="size-28 shrink-0 rounded-2xl" />
+        <div className="grid gap-6 lg:grid-cols-12 lg:gap-10">
+          <div className="flex items-center gap-6 lg:col-span-5">
+            {/* The portrait stands on the card's bottom edge and runs its full height. */}
+            <div className="relative hidden w-32 shrink-0 self-stretch sm:block">
+              <Image
+                src="/agent/portrait.png"
+                alt=""
+                aria-hidden
+                width={364}
+                height={487}
+                draggable={false}
+                className="pointer-events-none absolute -bottom-7 left-0 h-[calc(100%+2.75rem)] w-auto max-w-none select-none"
+              />
+            </div>
             <div className="flex min-w-0 flex-col gap-2">
               <h2 className="text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance text-fg">
                 What should we look at today?
@@ -103,7 +115,7 @@ export function OverviewAgentPanel({
               {notice}
             </div>
           </div>
-          <div className="lg:col-span-7">{composerBlock}</div>
+          <div className="flex items-center lg:col-span-7">{composerBlock}</div>
         </div>
       )}
     </section>
