@@ -165,8 +165,9 @@ function bedrockClient(
   const common = {
     ...options,
     ...(host.fetch ? { fetch: host.fetch } : {}),
-    // Said either way: left out, the SDK would read the variable itself.
-    apiKey: vendor.apiKey,
+    // Null, not undefined, when there is none: the SDK reads AWS_BEARER_TOKEN_BEDROCK itself for
+    // an undefined key, and the key must come from the settings alone. Null signs with AWS.
+    apiKey: vendor.apiKey ?? (null as unknown as undefined),
     awsRegion: vendor.region ?? "",
     baseURL: `https://bedrock-runtime.${vendor.region}.amazonaws.com`,
     openTelemetry: false as const,

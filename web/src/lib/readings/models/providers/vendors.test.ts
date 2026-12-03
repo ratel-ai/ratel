@@ -518,6 +518,20 @@ test("bedrock: a Bedrock API key signs in place of the AWS login", async () => {
   assert.equal(seen[0].headers.authorization, "Bearer bedrock-key");
 });
 
+test("bedrock: Claude signs with the AWS login the settings give, not a token the SDK finds itself", async () => {
+  const before = process.env.AWS_BEARER_TOKEN_BEDROCK;
+  process.env.AWS_BEARER_TOKEN_BEDROCK = "token-from-the-process";
+  try {
+    const seen = await on([claudeMessage()], async () => {
+      await models.text("workflow_label", at(BEDROCK))?.complete(ASK);
+    });
+    assert.match(seen[0].headers.authorization, /^AWS4-HMAC-SHA256 /);
+  } finally {
+    if (before === undefined) delete process.env.AWS_BEARER_TOKEN_BEDROCK;
+    else process.env.AWS_BEARER_TOKEN_BEDROCK = before;
+  }
+});
+
 /* - Servers the customer runs ----------------------------------------------- */
 
 test("each self-hosted server is asked at its own address, with a key only when one is set", async () => {
