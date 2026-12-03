@@ -1,0 +1,1 @@
+ALTER TABLE "agent_threads" ADD COLUMN "reach_organization_id" uuid;

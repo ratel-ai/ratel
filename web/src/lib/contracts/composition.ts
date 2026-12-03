@@ -15,7 +15,10 @@ import type {
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import type { OnboardingPort } from "@/lib/contracts/onboarding";
 import type { RegistryPort } from "@/lib/contracts/registry";
+import type { RemoteVmProvider } from "@/lib/contracts/remote-vms";
+import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
 import type { Organization, SessionPort } from "@/lib/contracts/session";
+import type { SimulatorModelPort } from "@/lib/contracts/simulator-model";
 import type { SlackAppPort } from "@/lib/contracts/slack-app";
 import type { TelemetryPort } from "@/lib/contracts/telemetry";
 import type { ToolCorpusPort } from "@/lib/contracts/tool-corpus";
@@ -96,15 +99,17 @@ export type EditionCommandAction = {
 };
 
 /**
- * How a shared link to the app previews (OpenGraph, Twitter card): the words a chat or social card
- * shows. No origin: the root metadata is static, and a preview takes the URL that was shared.
+ * How a shared link to the app previews (OpenGraph, Twitter card): the canonical origin and the
+ * words a chat or social card shows.
  */
 export type LinkPreview = {
+  /** The public origin, e.g. `https://app.example.com`: the base for metadata URLs. */
+  origin: string;
   siteName: string;
   title: string;
   description: string;
   /**
-   * The social card a shared link shows: an absolute URL, or a path on this deployment such as `/og.png`.
+   * The social card a shared link shows: an absolute URL, or a path on `origin` such as `/og.png`.
    * Without it the card has no picture.
    */
   image?: string;
@@ -121,10 +126,20 @@ export type EditionUi = {
    */
   RootProvider: ComponentType<{ children: ReactNode }>;
   /**
-   * The link preview of the root layout's static metadata: constant words, never read from the
-   * request or the environment. Absent, it names this deployment (`APP_NAME`).
+   * The upsell beside the agent's limit state in the Agent tab (ADR-0016), shown when a cap
+   * warns or refused. `cap` says which: upgrade this organization, or any one of the person's.
+   * Absent, the tab shows the state only.
    */
-  linkPreview?: LinkPreview;
+  AgentLimitUpsell?: ComponentType<{
+    cap: "organization" | "user";
+    refused: boolean;
+    organizationId: string;
+  }>;
+  /**
+   * The link preview, read per request by the root layout's metadata, after `connection()`.
+   * Absent, it names this deployment (`APP_NAME`, `BASE_URL`).
+   */
+  linkPreview?: () => LinkPreview;
   /** Menu items above the docs in the account menu. */
   AccountMenuItems: ComponentType;
   /**
@@ -262,6 +277,12 @@ export type CoreServices = {
    * always lends it.
    */
   forgetOrganization?: (organizationId: string) => Promise<void>;
+  /**
+   * The VM service for the remote VMs of the edition (ADR-0015), with its own deployment id; null
+   * when no VM service is set up. Optional so an edition built against an older core still
+   * type-checks.
+   */
+  remoteVms?: () => RemoteVmProvider | null;
 };
 
 export type CompositionPorts = {
@@ -353,6 +374,18 @@ export type CompositionPorts = {
    * (`lib/views/evals/adapters/decision-judge.ts`).
    */
   evalJudge?: EvalJudgePort;
+  /**
+   * The builder of simulated sandboxes. Absent in the open-source edition, where simulated
+   * sandboxes are off: the console offers only the image path, and a simulated build is refused
+   * with `builder_unavailable`. The core keeps the build's state, limits, budget and Slack message.
+   */
+  sandboxBuilder?: SandboxBuilderPort;
+  /**
+   * The model of a simulated tool call with no recorded match. Absent in the open-source edition,
+   * where only an exact recorded match answers and any other call is refused with
+   * `no_simulator_model`. The core keeps the budget and the model-call line.
+   */
+  simulatorModel?: SimulatorModelPort;
   /**
    * Absent in the open-source edition, where an organization saves its own Slack app in its
    * settings. With it, the edition supplies the app and the settings show no app fields.

@@ -47,6 +47,11 @@ const CASES: Record<Kind, { payload: unknown; ask: string; hidden: readonly stri
     ],
   },
   cluster_intents: { payload: null, ask: "Cluster intents", hidden: [] },
+  agent_run: {
+    payload: { threadId: "thread-1" },
+    ask: "Answer a project agent thread or run a routine (threadId thread-1)",
+    hidden: [],
+  },
   draft_fix: {
     payload: { fixId: "fix-9", requestedBy: "user_2abcDEFghiJKL" },
     ask: "Draft a fix (fixId fix-9)",

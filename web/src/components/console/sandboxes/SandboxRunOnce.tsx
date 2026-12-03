@@ -16,6 +16,7 @@ import {
   inputDraftOf,
   inputOfDraft,
   type ParamDraft,
+  type PlaygroundPreset,
   paramDraftOf,
   paramsOfDraft,
 } from "@/lib/views/sandboxes/run-form";
@@ -51,6 +52,7 @@ export function SandboxRunOnce({
   projectId,
   versions,
   runs,
+  preset = null,
   configured,
   canSaveCases = false,
   now,
@@ -58,12 +60,15 @@ export function SandboxRunOnce({
   projectId: string;
   versions: VersionRow[];
   runs: RunRow[];
+  /** The version and the params to start with. A version that is not ready is ignored. */
+  preset?: PlaygroundPreset | null;
   configured: boolean;
   canSaveCases?: boolean;
   now: string;
 }) {
   const ready = versions.filter((version) => version.status === "ready");
-  const [versionId, setVersionId] = useState(ready[0]?.id ?? "");
+  const presetVersion = ready.find((candidate) => candidate.id === preset?.versionId);
+  const [versionId, setVersionId] = useState(presetVersion?.id ?? ready[0]?.id ?? "");
   const [history, setHistory] = useState<RunRow[]>(runs);
   const [shownId, setShownId] = useState<string | null>(runs[0]?.runId ?? null);
   const version = ready.find((candidate) => candidate.id === versionId) ?? ready[0];
@@ -115,6 +120,7 @@ export function SandboxRunOnce({
               key={version.id}
               projectId={projectId}
               version={version}
+              given={version.id === presetVersion?.id ? preset?.params : undefined}
               disabled={!configured || active}
               running={active}
               onStarted={(run) => {
@@ -152,19 +158,22 @@ export function SandboxRunOnce({
 function RunForm({
   projectId,
   version,
+  given,
   disabled,
   running,
   onStarted,
 }: {
   projectId: string;
   version: VersionRow;
+  /** Params that replace the defaults of the version (the Playground address). */
+  given?: Record<string, unknown>;
   disabled: boolean;
   running: boolean;
   onStarted: (run: RunRow) => void;
 }) {
   const { spec } = version;
   const [input, setInput] = useState<InputDraft>(() => inputDraftOf(spec.inputExample));
-  const [params, setParams] = useState<ParamDraft>(() => paramDraftOf(spec.params));
+  const [params, setParams] = useState<ParamDraft>(() => paramDraftOf(spec.params, given));
   const [inputError, setInputError] = useState<string | null>(null);
   const [paramErrors, setParamErrors] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string | null>(null);

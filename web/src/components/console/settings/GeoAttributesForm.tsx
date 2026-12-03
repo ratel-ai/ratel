@@ -45,8 +45,8 @@ export function GeoAttributesForm({
       }}
     >
       <p className="text-ui text-fg-muted">
-        A country wins over coordinates, and coordinates over an IP address. A change applies to the
-        traces that arrive from then on.
+        A country wins over coordinates, and coordinates over an IP address.
+        <span data-help-extra> A change applies to the traces that arrive from then on.</span>
       </p>
       {GEO_ATTRIBUTES.map((key) => (
         <Field key={key} label={LABELS[key].label} description={LABELS[key].description}>

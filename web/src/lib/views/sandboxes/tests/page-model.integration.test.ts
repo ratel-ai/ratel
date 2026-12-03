@@ -15,7 +15,7 @@ import {
   PROJECT_ID,
 } from "./support";
 
-const server = { configured: () => true, problems: () => [] };
+const server = { configured: () => true, problems: () => [], choices: () => [] };
 
 async function setup() {
   const { db, client } = await createSandboxDb();

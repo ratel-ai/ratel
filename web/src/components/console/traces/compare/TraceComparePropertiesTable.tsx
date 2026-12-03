@@ -32,7 +32,7 @@ export function TraceComparePropertiesTable({
   return (
     <section className="overflow-hidden rounded-2xl border border-forest-300 bg-forest-600/35">
       <div className="flex flex-wrap items-center gap-2 border-b border-forest-300 bg-base-deep/30 px-4 py-2.5">
-        <span className="h-px w-5 bg-indigo-300/80" aria-hidden />
+        <span className="h-px w-5 bg-violet/80" aria-hidden />
         <h2 className="eyebrow">Trace properties</h2>
         <span className="ml-auto font-mono text-[10px] uppercase tracking-wide text-warm-muted/65">
           changed values highlighted
@@ -95,12 +95,12 @@ function PropertyValue({
     <td
       className={cn(
         "border-l border-forest-300/55 px-4 py-2.5 font-mono tabular-nums text-cream-dim",
-        changed && "bg-indigo-300/[0.065] text-cream",
-        tone === "error" && "text-coral",
+        changed && "bg-violet/[0.065] text-cream",
+        tone === "error" && "text-accent-mark",
       )}
     >
       <span className="flex items-center gap-2">
-        {changed && <span className="size-1.5 shrink-0 rounded-full bg-indigo-300" aria-hidden />}
+        {changed && <span className="size-1.5 shrink-0 rounded-full bg-violet" aria-hidden />}
         <span className="min-w-0 break-words">{value}</span>
       </span>
     </td>

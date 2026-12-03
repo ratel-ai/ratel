@@ -15,7 +15,9 @@ import {
  * actually went, as five rates, each a share of good outcomes in [0, 1]:
  *
  * - **runs end well**: SDK runs that did not dead-end (searched, ran
- *   nothing), OpenTelemetry runs whose last call did not fail;
+ *   nothing), OpenTelemetry runs whose last call did not fail and that were
+ *   not aborted (the last model call cut off, `modelCallCutOff`), or that
+ *   the customer reported as completed; a run reported as stopped is left out;
  * - **right tool in top 5**: runs whose every tool sat in the top 5 of a
  *   search before it was called (recall at 5). Whether the agent took it
  *   first does not matter: served where the agent reads, it picks well. Read
@@ -59,8 +61,10 @@ function rate(pillar: OutcomePillar, bad: number, n: number): PillarReading | nu
 
 function ended(total: DayBucket): PillarReading | null {
   const otel = total.otel;
-  const n = total.shaped + num(otel?.turns);
-  const bad = total.shapes.dead_end + Math.max(0, num(otel?.turns) - num(otel?.completed));
+  // Runs the customer reported as stopped are neither completed nor failed.
+  const otelEnded = num(otel?.turns) - num(otel?.stopped);
+  const n = total.shaped + otelEnded;
+  const bad = total.shapes.dead_end + Math.max(0, otelEnded - num(otel?.completed));
   return rate("ended", bad, n);
 }
 

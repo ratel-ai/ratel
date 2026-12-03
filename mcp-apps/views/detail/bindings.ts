@@ -11,6 +11,8 @@ import {
   SWITCH_TONES,
   TASK_LABELS,
   TASK_TONES,
+  THREAD_LABELS,
+  THREAD_TONES,
 } from "../list/bindings";
 
 export type DetailBinding = McpAppBinding & { config: DetailConfig };
@@ -393,6 +395,36 @@ export const detailBindings: DetailBinding[] = [
     },
   },
   {
+    tool: "get_agent_thread",
+    config: {
+      root: "thread",
+      title: "title",
+      href: "thread.href",
+      fields: [
+        {
+          key: "status",
+          label: "State",
+          format: "badge",
+          tones: THREAD_TONES,
+          labels: THREAD_LABELS,
+        },
+        { key: "lastMessageAt", label: "Last message", format: "relative" },
+      ],
+      sections: [
+        {
+          title: "Messages",
+          kind: "table",
+          key: "messages",
+          columns: [
+            { key: "author", label: "From", width: "6rem" },
+            { key: "text", label: "Message" },
+            { key: "createdAt", label: "When", format: "relative", width: "7rem" },
+          ],
+        },
+      ],
+    },
+  },
+  {
     tool: "get_alert",
     config: {
       root: "alert",
@@ -427,6 +459,38 @@ export const detailBindings: DetailBinding[] = [
             { key: "valueText", label: "Value", width: "6rem" },
             { key: "condition", label: "Condition", hiddenBelow: "md" },
             { key: "delivery", label: "Message", width: "6rem" },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    tool: "get_project_profile",
+    config: {
+      root: "",
+      title: "summary",
+      href: "href",
+      fields: [
+        { key: "watchLabel", label: "Who we watch" },
+        { key: "contentLabel", label: "What content exists" },
+        {
+          key: "source",
+          label: "Source",
+          format: "badge",
+          labels: { detected: "Detected", set: "Set", default: "Not read yet" },
+          tones: { detected: "neutral", set: "info", default: "neutral" },
+        },
+      ],
+      sections: [
+        {
+          title: "Axes",
+          kind: "table",
+          key: "rows",
+          columns: [
+            { key: "axis", label: "Axis" },
+            { key: "value", label: "Read as" },
+            { key: "detected", label: "Detected" },
+            { key: "meaning", label: "Means", hiddenBelow: "md" },
           ],
         },
       ],

@@ -120,6 +120,11 @@ const SAFE_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
 const ENVIRONMENT_KEY = "deployment.environment.name";
 const LEGACY_ENVIRONMENT_KEY = "deployment.environment";
 const SERVICE_VERSION_KEY = "service.version";
+/**
+ * The commit that produced the span (OpenTelemetry's VCS convention), which the SDKs set on the
+ * span or on the resource. The repositories module reads it from `attributes` (`trace_commits`).
+ */
+const COMMIT_KEY = "vcs.ref.head.revision";
 const LEGACY_INDEXED_CONTENT_ATTRIBUTE_PATTERN = /^gen_ai\.(?:prompt|completion)\.\d+(?:\.|$)/;
 
 export interface OtelSpanRowOptions {
@@ -384,10 +389,13 @@ function experimentAttributes(span: DecodedSpan): {
 export function isContentFreeAttributeKey(key: string): boolean {
   return (
     SAFE_ATTRIBUTE_KEYS.has(key) ||
-    ((key.startsWith("gen_ai.") || key.startsWith("ratel.")) &&
-      !CONTENT_ATTRIBUTE_KEYS.has(key) &&
-      !LEGACY_INDEXED_CONTENT_ATTRIBUTE_PATTERN.test(key))
+    ((key.startsWith("gen_ai.") || key.startsWith("ratel.")) && !isContentAttributeKey(key))
   );
+}
+
+/** A `gen_ai.*` / `ratel.*` key that carries captured text: messages, tool payloads, queries. */
+export function isContentAttributeKey(key: string): boolean {
+  return CONTENT_ATTRIBUTE_KEYS.has(key) || LEGACY_INDEXED_CONTENT_ATTRIBUTE_PATTERN.test(key);
 }
 
 function stripContentAttributes(attributes: AttrMap): AttrMap {
@@ -396,7 +404,7 @@ function stripContentAttributes(attributes: AttrMap): AttrMap {
   );
 }
 
-/** The environment and service version, a span attribute winning over the resource's. */
+/** The environment, service version and commit, a span attribute winning over the resource's. */
 function environmentAttributes(span: DecodedSpan): AttrMap {
   const read = (key: string) =>
     attrString(span.attributes, key) ?? attrString(span.resourceAttributes, key);
@@ -407,6 +415,8 @@ function environmentAttributes(span: DecodedSpan): AttrMap {
   if (environment !== undefined) out[ENVIRONMENT_KEY] = environment;
   if (legacy !== undefined) out[LEGACY_ENVIRONMENT_KEY] = legacy;
   if (version !== undefined) out[SERVICE_VERSION_KEY] = version;
+  const commit = read(COMMIT_KEY);
+  if (commit !== undefined) out[COMMIT_KEY] = commit;
   return out;
 }
 

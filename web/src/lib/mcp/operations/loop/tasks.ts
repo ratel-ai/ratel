@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { loadProjectFixes } from "@/lib/mcp/operations/loop/read";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
@@ -58,12 +58,12 @@ import type { ExampleRun } from "@/lib/views/tasks/queries";
 
 /** Who acted, as stored rows and events name them: `project:<id>` for an API key, else the Clerk id. */
 export function mcpActor(auth: McpAuthContext, projectId: string): string {
-  return auth.kind === "api-key" ? `project:${projectId}` : auth.externalUserId;
+  return isProjectBound(auth) ? `project:${projectId}` : auth.externalUserId;
 }
 
 export function mcpEventContext(ctx: OperationContext) {
   const orgId = ctx.organizationId ? { orgId: ctx.organizationId } : {};
-  return ctx.auth.kind === "api-key"
+  return isProjectBound(ctx.auth)
     ? { projectId: ctx.projectId, ...orgId }
     : { externalId: ctx.auth.externalUserId, projectId: ctx.projectId, ...orgId };
 }

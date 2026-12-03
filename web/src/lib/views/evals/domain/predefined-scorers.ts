@@ -72,7 +72,7 @@ export const PREDEFINED_SCORERS = [
     description: "The agent called the tool at least one time.",
     kind: "check",
     settings: [TOOL],
-    build: ({ tool }) => check("tools", "contains", tool),
+    build: ({ tool }) => check("tools", "eq", tool),
   },
   {
     key: "tool_not_called",

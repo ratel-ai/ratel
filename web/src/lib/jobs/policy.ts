@@ -24,6 +24,8 @@ export const JOB_TIER: Record<JobKind, 0 | 1 | 2> = {
   simulate_eval_set: 0,
   refresh_task_eval_set: 0,
   draft_fix: 0,
+  // A member waits on the answer in the Agent tab.
+  agent_run: 0,
   build_trace_turns: 1,
   compute_trace_signals: 1,
   label_workflows: 1,
@@ -36,6 +38,12 @@ export const JOB_TIER: Record<JobKind, 0 | 1 | 2> = {
   // Last where there is no worker: a build can take many minutes, for one project.
   sandbox_image_build: 2,
   fill_trace_properties: 1,
+  // A person who just linked a repository waits for its agents.
+  repository_detect: 1,
+  // A developer waits for the PR comment.
+  repository_before_after: 1,
+  // A build of a simulated sandbox: many minutes, nobody waits on the page.
+  repository_sandbox_build: 2,
   explore_tool_usage: 2,
   craft_tools: 2,
   categorize_queries: 2,
@@ -61,6 +69,9 @@ export const JOB_BUDGET_MS: Record<JobKind, number> = {
   run_import: 30 * 60_000,
   sandbox_image_build: 15 * 60_000,
   fill_trace_properties: 10 * 60_000,
+  repository_detect: 5 * 60_000,
+  repository_before_after: 2 * 60_000,
+  repository_sandbox_build: 30 * 60_000,
   explore_tool_usage: 3 * 60_000,
   craft_tools: 3 * 60_000,
   categorize_queries: 3 * 60_000,
@@ -71,6 +82,7 @@ export const JOB_BUDGET_MS: Record<JobKind, number> = {
   simulate_eval_set: 5 * 60_000,
   refresh_task_eval_set: 2 * 60_000,
   draft_fix: 2 * 60_000,
+  agent_run: 5 * 60_000,
 };
 
 /** A kind's tier; an unknown kind (a newer deploy's) waits with the sweeps. */

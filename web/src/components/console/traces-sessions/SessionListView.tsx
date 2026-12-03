@@ -38,6 +38,7 @@ import {
   type SessionsFilter,
   withSessionsFilter,
 } from "@/lib/synthesis/traces-sessions/view";
+import type { AskCopy } from "@/lib/views/project-profile/copy";
 import { fetchSessionPanelChat } from "@/lib/views/session-chat/panel-client";
 import type { SessionPanelChatResult } from "@/lib/views/session-chat/panel-route";
 import { sessionTraceHref } from "@/lib/views/session-chat/peek";
@@ -83,6 +84,16 @@ export interface SessionListViewProps {
   entities?: boolean;
   loadPage?: LoadSessionListPage;
   loadChat?: LoadSessionPanelChat;
+  /**
+   * What a session without a message reads as (RTL-410, `firstMessageFallback`):
+   * "Not captured" only when the words were turned off; an agent host's reads
+   * "Agent run". Absent, "Not captured", as before.
+   */
+  emptyMessage?: string;
+  /** What the side panel says once about missing messages (RTL-410, `askCopy`); absent, as before. */
+  askNote?: AskCopy | null;
+  /** An agent host or a tool server (`readsAsRuns`): the side panel lists runs, not bubbles. */
+  asRuns?: boolean;
 }
 
 /**
@@ -242,6 +253,9 @@ function SessionList({
   entities = false,
   loadPage = fetchSessionListPage,
   loadChat = fetchSessionPanelChat,
+  emptyMessage,
+  askNote = null,
+  asRuns = false,
 }: SessionListViewProps & { pending: boolean; search: string }) {
   const peek = usePeek();
   const [rows, setRows] = useState<readonly SessionListRow[]>(firstRows);
@@ -295,6 +309,7 @@ function SessionList({
         now={now}
         openId={peek.id}
         onOpen={(row) => peek.open(row.id)}
+        emptyMessage={emptyMessage}
       />
       <div
         ref={sentinel}
@@ -333,10 +348,14 @@ function SessionList({
         loadChat={loadChat}
         onOpen={peek.open}
         onClose={peek.close}
+        askNote={askNote}
+        asRuns={asRuns}
       />
     </section>
   );
 }
+
+const NOT_CAPTURED = "Not captured";
 
 /** The Sessions columns of decision sessions-first, after the shared ID column. */
 export function SessionListTable({
@@ -344,11 +363,14 @@ export function SessionListTable({
   now,
   openId,
   onOpen,
+  emptyMessage = NOT_CAPTURED,
 }: {
   rows: readonly SessionListRow[];
   now: string;
   openId: string | null;
   onOpen: (row: SessionListRow) => void;
+  /** What a session without a message reads as; "Not captured" by default. */
+  emptyMessage?: string;
 }) {
   const columns: Column<SessionListRow>[] = [
     {
@@ -369,7 +391,7 @@ export function SessionListTable({
       className: "w-full max-w-0 min-w-48",
       cell: (row) => (
         <TruncatedText
-          text={row.firstMessage ?? "Not captured"}
+          text={row.firstMessage ?? emptyMessage}
           className={row.firstMessage ? "text-fg" : "text-fg-subtle"}
         />
       ),
@@ -381,7 +403,7 @@ export function SessionListTable({
       className: "max-w-64",
       cell: (row) => (
         <TruncatedText
-          text={row.lastTurn ?? "Not captured"}
+          text={row.lastTurn ?? emptyMessage}
           className={row.lastTurn ? "text-fg-muted" : "text-fg-subtle"}
         />
       ),
@@ -449,6 +471,8 @@ export function SessionListPanel({
   loadChat,
   onOpen,
   onClose,
+  askNote = null,
+  asRuns = false,
 }: {
   projectId: string;
   rows: readonly SessionListRow[];
@@ -456,6 +480,8 @@ export function SessionListPanel({
   loadChat: LoadSessionPanelChat;
   onOpen: (id: string) => void;
   onClose: () => void;
+  askNote?: AskCopy | null;
+  asRuns?: boolean;
 }) {
   // Keep showing the last row while the Panel animates closed.
   const [lastId, setLastId] = useState(openId);
@@ -509,6 +535,8 @@ export function SessionListPanel({
           projectId={projectId}
           row={row}
           result={result}
+          askNote={askNote}
+          asRuns={asRuns}
           onRetry={() =>
             setResults((current) => new Map([...current].filter(([id]) => id !== row.id)))
           }
@@ -524,11 +552,15 @@ export function SessionListPanelBody({
   row,
   result,
   onRetry,
+  askNote = null,
+  asRuns = false,
 }: {
   projectId: string;
   row: SessionListRow;
   result: SessionPanelChatResult | undefined;
   onRetry: () => void;
+  askNote?: AskCopy | null;
+  asRuns?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-5" data-session-list-panel>
@@ -574,6 +606,8 @@ export function SessionListPanelBody({
       ) : result.chat ? (
         <SessionChatTranscript
           chat={result.chat}
+          askNote={askNote}
+          asRuns={asRuns}
           turnHref={(turn) =>
             turn.traceId
               ? `/project/${encodeURIComponent(projectId)}/traces/${encodeURIComponent(turn.traceId)}`

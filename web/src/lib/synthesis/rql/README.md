@@ -51,7 +51,12 @@ runRql(compiled, { projectId }, deps?):
 - A row table reads `"rql"."<table>"` with the window on its time column joined to the query's
   `WHERE` by `and`. A window `by: "known"` applies to the table's `knownColumn` instead
   (`traces.known_at`, `scores.scored_at`), when it has one.
-- `rate(c)` is `avg(case when c then 1.0 else 0.0 end)`: a null condition counts as not true.
+- `rate(c)` is `avg(case when c then 1.0 else 0.0 end)::double precision`: a null condition counts
+  as not true, and no rows give null. The cast makes the value that `HAVING` compares the value
+  that the result shows: the `numeric` average has more digits than a JSON number keeps.
+- `count_if(c)` is `count(*) filter (where c)`: an exact integer, 0 for no rows. The check turns
+  `rate(c) * count(*)` (in either order) into `count_if(c)`: the product of the share is not a
+  whole number for most counts, and a filter such as `>= 5` then loses groups.
   `coalesce` is `coalesce`.
 - `each(list)` is `"each_<list>"."v"` of
   `cross join lateral (select distinct "v" from unnest("<list>") as "u"("v")) as "each_<list>"`: one

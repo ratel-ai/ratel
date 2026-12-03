@@ -65,7 +65,14 @@ export const CONFIG_DEFAULTS = {
   anthropic: {},
   openai: {},
   slack: { url: "https://slack.com" },
+  ratelCloud: { url: "https://app.ratel.sh" },
   models: {},
+  agents: {
+    runBudgetUsd: 0.5,
+    runMaxSteps: 16,
+    cardDailyCap: 20,
+    cardMinSeverity: "low",
+  },
   evalGate: {
     mockModel: false,
     replayBudgetUsd: 1,
@@ -165,6 +172,19 @@ export const CONFIG_DEFAULTS = {
       token_heavy: { minTurns: 30, topShare: 0.05, minTokenShare: 0.4, minRatio: 5 },
       system_turn_failing: { minTurns: 20, minLow: 0.1, minRatio: 2 },
       agent_failing: { minCalls: 30, minLow: 0.05, minRatio: 2 },
+      // The run-level kinds (`detect-host.ts`, RTL-410).
+      release_failing: { minRuns: 30, minLow: 0.03, minRatio: 2 },
+      caller_misuse: { minCalls: 20, minLow: 0.05, minRatio: 2 },
+      tool_mostly_failing: { minCalls: 20, minLow: 0.25 },
+      gave_up_after_failure: { minFailedRuns: 20, minLow: 0.4, withinMs: 15 * 60_000 },
+      stalled_calls: {
+        minCalls: 20,
+        minStalls: 5,
+        maxMedianMs: 2_000,
+        minStallMs: 30_000,
+        medianMultiple: 100,
+      },
+      telemetry_gap: { minUnits: 50, minShare: 0.1 },
       workflow_failing: {
         minRuns: WF.failing.minRuns,
         maxCompletion: WF.failing.maxCompletion,

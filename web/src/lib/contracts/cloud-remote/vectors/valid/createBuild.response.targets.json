@@ -1,0 +1,23 @@
+{
+  "build": {
+    "id": "bld_4kP9xQ2w"
+  },
+  "uploads": {
+    "repository": {
+      "url": "https://uploads.example.com/o/abc?sig=xyz",
+      "method": "PUT",
+      "headers": {
+        "content-type": "application/octet-stream"
+      },
+      "expiresAt": "2026-12-01T22:00:00Z"
+    },
+    "cases": {
+      "url": "https://uploads.example.com/o/abc?sig=xyz",
+      "method": "PUT",
+      "headers": {
+        "content-type": "application/octet-stream"
+      },
+      "expiresAt": "2026-12-01T22:00:00Z"
+    }
+  }
+}

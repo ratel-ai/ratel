@@ -22,6 +22,61 @@ export function isInvoke(step: StepDraft): step is InvokeStep {
   return step.kind === "invoke" && step.targetId !== null && step.targetType !== null;
 }
 
+/**
+ * Tools that load more tools or skills into the agent's menu mid-run. A name
+ * called after one of them in the same turn may have come from it, so it is
+ * not missing from the menu (`unknown_tool`).
+ */
+const LOADER_TOOLS: ReadonlySet<string> = new Set([
+  "load_tools",
+  "load_tool",
+  "load_skill",
+  "load_skills",
+  "ToolSearch",
+  "Skill",
+]);
+/** A namespaced loader such as `<framework>:load-skill` or `<framework>__load_tools`. */
+const LOADER_SUFFIX = /(?::|__)load[-_](?:skills?|tools?)$/i;
+
+export function isLoaderTool(toolId: string): boolean {
+  return LOADER_TOOLS.has(toolId) || LOADER_SUFFIX.test(toolId);
+}
+
+/**
+ * The agent framework's own bookkeeping tools: how the framework works, not a
+ * choice the customer's agent makes. They are kept out of `repeat_invoke`,
+ * `sequence_chain` and the "Wasted calls" repeats, and stay everywhere else
+ * (errors, latency).
+ */
+const FRAMEWORK_TOOLS: ReadonlySet<string> = new Set([
+  // To-do lists: one create per item and one update as each is done.
+  "TaskCreate",
+  "TaskUpdate",
+  "TaskList",
+  "TodoWrite",
+  "todo",
+  // Coding-agent primitives: many shell commands and file reads in one session.
+  "Bash",
+  "Read",
+  "Write",
+  "Edit",
+  "Glob",
+  "Grep",
+  // Staying silent on a chat turn.
+  "no_reply",
+]);
+
+/**
+ * Whether a call is framework bookkeeping ({@link FRAMEWORK_TOOLS}, or a
+ * loader of {@link isLoaderTool}). Per-command shell names (`Bash:grep`)
+ * count as their shell.
+ */
+export function isFrameworkTool(toolId: string): boolean {
+  if (FRAMEWORK_TOOLS.has(toolId) || isLoaderTool(toolId)) return true;
+  const colon = toolId.indexOf(":");
+  return colon > 0 && FRAMEWORK_TOOLS.has(toolId.slice(0, colon));
+}
+
 /** A search that lists catalog entries (not a gateway search, which carries a count only). */
 export function isListingSearch(step: StepDraft): boolean {
   return (
@@ -107,6 +162,9 @@ export function turnWaste(turn: Pick<SignalTurn, "steps">, withinMs: number): Tu
   let noFollow = 0;
   turn.steps.forEach((step, index) => {
     if (!isInvoke(step)) return;
+    if (searchedAgainForSame(turn.steps, index, withinMs)) noFollow += 1;
+    // Framework bookkeeping repeats by design: never a wasted repeat.
+    if (isFrameworkStep(step)) return;
     const key = entryKey(step.targetType, step.targetId);
     const roundEnd = roundEnds.get(key);
     if (roundEnd === undefined || step.occurredAt.getTime() > roundEnd + FAN_OUT_GAP_MS) {
@@ -115,12 +173,22 @@ export function turnWaste(turn: Pick<SignalTurn, "steps">, withinMs: number): Tu
     } else {
       roundEnds.set(key, Math.max(roundEnd, endMs(step)));
     }
-    if (searchedAgainForSame(turn.steps, index, withinMs)) noFollow += 1;
   });
-  const retries = detectAfterErrors(turn.steps).filter(
+  const frameworkOrdinals = new Set(
+    turn.steps.filter((step) => isInvoke(step) && isFrameworkStep(step)).map((s) => s.ordinal),
+  );
+  const retried = detectAfterErrors(turn.steps).filter(
     (event) => event.kind === "retry_after_error",
+  );
+  // A framework tool's retry is still wasted, but its call again was never counted in `again`.
+  const otherRetries = retried.filter(
+    (event) => event.toolOrdinal === null || !frameworkOrdinals.has(event.toolOrdinal),
   ).length;
-  return { repeats: Math.max(0, again - retries), retries, noFollow };
+  return { repeats: Math.max(0, again - otherRetries), retries: retried.length, noFollow };
+}
+
+function isFrameworkStep(step: InvokeStep): boolean {
+  return step.targetType === "tool" && isFrameworkTool(step.targetId);
 }
 
 /**
@@ -171,21 +239,29 @@ export function usesOtelShapes(turn: Pick<SignalTurn, "steps" | "lane">): boolea
 
 /**
  * The shape of an OpenTelemetry turn ({@link usesOtelShapes}), or null for a
- * turn that called nothing. The first three are the self-corrections after a
- * failed call (`self-corrections/detect.ts`); first match wins, so every turn
- * lands in one:
- * 1. `otel_failed`   the last call failed and nothing ran after it (gave up);
- * 2. `otel_switched` a call failed and the next call was a different tool;
- * 3. `otel_retry`    a call failed and the same tool ran again;
- * 4. `otel_chain`    two or more calls, all worked;
- * 5. `otel_direct`   one call that worked.
- * Every failure is covered by the first three: a failed call is the last one,
- * or is followed by the same tool or by a different one. The same tool run
- * twice with nothing failing is a chain: a repeat, not a correction.
+ * turn that called nothing. First match wins, so every turn lands in one:
+ * 1. `otel_aborted`  the last model call was cut off (`modelCallCutOff` in
+ *    `otel-facts.ts`), so the agent gave no answer. `aborted` comes from the
+ *    turn's model calls, not from its steps; it is first because it says how
+ *    the run ended, whatever its tool calls did;
+ * 2. `otel_failed`   the last call failed and nothing ran after it (gave up);
+ * 3. `otel_switched` a call failed and the next call was a different tool;
+ * 4. `otel_retry`    a call failed and the same tool ran again;
+ * 5. `otel_chain`    two or more calls, all worked;
+ * 6. `otel_direct`   one call that worked.
+ * Shapes 2 to 4 are the self-corrections after a failed call
+ * (`self-corrections/detect.ts`), and they cover every failure: a failed call
+ * is the last one, or is followed by the same tool or by a different one. The
+ * same tool run twice with nothing failing is a chain: a repeat, not a
+ * correction.
  */
-export function classifyOtelTurnShape(turn: Pick<SignalTurn, "steps">): OtelTurnShapeKind | null {
+export function classifyOtelTurnShape(
+  turn: Pick<SignalTurn, "steps">,
+  aborted = false,
+): OtelTurnShapeKind | null {
   const calls = turn.steps.filter(isInvoke);
   if (calls.length === 0) return null;
+  if (aborted) return "otel_aborted";
   const kinds = afterErrorKinds(turn.steps);
   if (kinds.has("gave_up_after_error")) return "otel_failed";
   if (kinds.has("switch_after_error")) return "otel_switched";

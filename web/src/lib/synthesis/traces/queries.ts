@@ -1112,6 +1112,34 @@ export async function listOperations(
 }
 
 /**
+ * How many tool spans each tool has in the window: the tool calls that ran.
+ * The tool name and the window are those of {@link listOperations} by `tool`,
+ * so the two counts agree. This one has no row limit and no percentiles.
+ */
+export async function countToolCalls(
+  projectId: string,
+  since: Date,
+  until?: Date,
+  db: TraceQueriesDb = getDb(),
+): Promise<Map<string, number>> {
+  const tool = rolledUpToolName();
+  const rows = await db
+    .select({ tool, calls: sql<number>`count(*)::int` })
+    .from(otelSpans)
+    .where(
+      and(
+        eq(otelSpans.projectId, projectId),
+        gte(otelSpans.startedAt, since),
+        until ? lt(otelSpans.startedAt, until) : undefined,
+        isNotNull(tool),
+        sql`btrim(${tool}) <> ''`,
+      ),
+    )
+    .groupBy(tool);
+  return new Map(rows.flatMap((row) => (row.tool === null ? [] : [[row.tool, row.calls]])));
+}
+
+/**
  * Load one project-scoped trace in deterministic display order.
  *
  * Parent spans normally precede their children because they start first. The

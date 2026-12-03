@@ -62,6 +62,17 @@ export function createOssSession(deps: OssSessionDeps = { connection: requestRea
     async countMembers() {
       return 1;
     },
+    // The local operator's address is a placeholder, not an email: the build page says `no_email`.
+    async memberEmail() {
+      return null;
+    },
+    // The local operator, the admin, is the only person: each key of the install is theirs.
+    async keysActAsAdmin(organizationId) {
+      return organizationId === LOCAL_ORGANIZATION_ID;
+    },
+    async userMemberships(userId) {
+      return userId === LOCAL_OPERATOR.externalId ? localSession().memberships : [];
+    },
     async actingAs() {
       return null;
     },

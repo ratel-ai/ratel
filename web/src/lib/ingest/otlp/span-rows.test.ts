@@ -483,6 +483,21 @@ test("a span attribute of the same key wins over the resource", () => {
   assert.equal(row.attributes["deployment.environment.name"], "canary");
 });
 
+test("the commit of the span or of its resource is stored, the span's first (A5-2)", () => {
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  const [fromResource] = toOtelSpanRows("project-1", [
+    span({ resourceAttributes: { ...PROD_RESOURCE, "vcs.ref.head.revision": sha } }),
+  ]);
+  assert.equal(fromResource.attributes["vcs.ref.head.revision"], sha);
+  const [fromSpan] = toOtelSpanRows("project-1", [
+    span({
+      resourceAttributes: { "vcs.ref.head.revision": "f".repeat(40) },
+      attributes: { "vcs.ref.head.revision": sha },
+    }),
+  ]);
+  assert.equal(fromSpan.attributes["vcs.ref.head.revision"], sha);
+});
+
 test("the legacy deployment.environment is kept when .name is absent", () => {
   const [row] = toOtelSpanRows("project-1", [
     span({ resourceAttributes: { "deployment.environment": "staging" } }),

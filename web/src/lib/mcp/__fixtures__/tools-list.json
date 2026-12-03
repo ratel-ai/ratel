@@ -924,7 +924,7 @@
   {
     "name": "get_cost_by_tool",
     "title": "Cost and tokens per tool",
-    "description": "Calls and context tokens per tool over a window, one row per tool name, largest first, from the derived event metrics: the source to quote for per-tool spend. usedTokens counts the model calls that called the tool, unusedTokens those that only declared it. Ratel gateway meta-tools are marked. Use list_span_groups by tool for latency or error counts.",
+    "description": "Context tokens and calls for each tool in a window, largest token footprint first. Tokens come from the derived event metrics: quote them for per-tool spend. calls counts the tool calls that ran, from the tool spans. promptCalls counts the tool calls that the stored prompts show. usedTokens and unusedTokens split the tokens by promptCalls. Use list_span_groups by tool for latency or errors.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1862,7 +1862,7 @@
   {
     "name": "get_agent_health",
     "title": "Get agent health",
-    "description": "Agent health for a 7, 30 or 90 day window: tiles, turn shapes, flow map, capture level and what more capture unlocks, setup, page state, open issues (cut to the plan) and hidden ones, recent imports. Call list_issue_examples for an issue's turns.",
+    "description": "Use this tool to read Agent health over 7, 30 or 90 days. It returns the tiles, the turn shapes, the flow map, the capture level, the setup, the page state, the issues and the recent imports. The plan limits the open issues. The Aborted shape counts the runs whose last model call was cut off before an answer. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3146,6 +3146,30 @@
     },
     "annotations": {
       "title": "Background job status",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "get_ratel_cloud_status",
+    "title": "Ratel Cloud connection",
+    "description": "Whether this self-hosted install is connected to Ratel Cloud (RATEL_CLOUD_API_KEY), which Ratel Cloud services are on, their quotas, what leaves the install for each service, and which provider runs the sandboxes now.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Ratel Cloud connection",
       "readOnlyHint": true
     },
     "execution": {
@@ -4596,6 +4620,52 @@
     }
   },
   {
+    "name": "list_attribute_keys",
+    "title": "List the span attribute keys",
+    "description": "Lists the attribute keys of the project's spans: the keys that attributes['key'] reads in RQL. It reads a sample, the newest 5000 spans of the window. Each key has its span count, its share, its span types and its distinct values. A key shows its most frequent values only when they repeat and the key holds no captured text. Call it before run_rql.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "since": {
+          "description": "ISO 8601 start of the window. Default: 24 hours before until. The most: 30 days. A longer window is cut to 30 days.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "until": {
+          "description": "ISO 8601 end of the window. Default: now. Give an earlier time to sample older spans.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "limit": {
+          "default": 100,
+          "description": "The most keys to give, the most frequent first (at most 200).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      }
+    },
+    "annotations": {
+      "title": "List the span attribute keys",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
     "name": "run_rql",
     "title": "Run an RQL query",
     "description": "Runs one RQL (Ratel Query Language) SELECT over the trace data of the project and gives a table: the columns, the rows and a cut mark. describe_rql_schema gives the tables and the rules. An error gives a code, a message and a fix.",
@@ -4849,6 +4919,33 @@
     },
     "annotations": {
       "title": "List the trace properties",
+      "readOnlyHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "get_project_profile",
+    "title": "Get the project kind",
+    "description": "What the project is read as: who we watch (a chat agent, an agent host whose callers are someone else's agents, a tool server, a search gateway or a pipeline) and what content exists (words sent, turned off, none by design, partial), as detected from its traces and as set over the detection. Agent health, Traces and Session replay follow it. set_project_profile changes it.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        }
+      }
+    },
+    "annotations": {
+      "title": "Get the project kind",
       "readOnlyHint": true
     },
     "execution": {
@@ -7353,6 +7450,70 @@
     },
     "annotations": {
       "title": "Change a trace property",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "monitor"
+    }
+  },
+  {
+    "name": "set_project_profile",
+    "title": "Set the project kind",
+    "description": "Set what the project is read as over its detection (organization admins only): who we watch and what content exists. Pass null (or leave out) an axis to follow the detection; both null clears the setting. Read it with get_project_profile.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "watch": {
+          "description": "Who we watch; null follows the detection.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "conversational",
+                "agent_host",
+                "tool_server",
+                "search_gateway",
+                "pipeline"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "content": {
+          "description": "What content exists; null follows the detection.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "text",
+                "structure_only",
+                "none_by_design",
+                "partial"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "Set the project kind",
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false

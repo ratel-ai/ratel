@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import pino from "pino";
 import { resolveConfig } from "@/config";
+import { memberEmailContract } from "@/lib/contracts/session-member-email-contract";
 import {
   createOpenAiEmbeddingProvider,
   embeddingProviderFromConfig,
@@ -71,6 +72,11 @@ describe("oss session", () => {
     assert.equal((await session.getOrganization(LOCAL_ORGANIZATION_ID))?.id, LOCAL_ORGANIZATION_ID);
     assert.equal(await session.getOrganization("00000000-0000-4000-8000-000000000999"), null);
     assert.equal(await session.countMembers(LOCAL_ORGANIZATION_ID), 1);
+  });
+
+  it("lets a full-access key act as the admin of its own organization only: the operator made it", async () => {
+    assert.equal(await ossSession.keysActAsAdmin?.(LOCAL_ORGANIZATION_ID), true);
+    assert.equal(await ossSession.keysActAsAdmin?.("00000000-0000-4000-8000-000000000999"), false);
   });
 });
 
@@ -245,3 +251,11 @@ describe("oss embedding provider", () => {
     assert.equal(provider.model, "m");
   });
 });
+
+memberEmailContract("oss", () => ({
+  port: ossSession,
+  organizationId: LOCAL_ORGANIZATION_ID,
+  // The local operator's address is a placeholder: it is no email that Slack can find.
+  member: { externalId: LOCAL_OPERATOR.externalId, email: null },
+  otherOrganizationId: "00000000-0000-4000-8000-000000000999",
+}));

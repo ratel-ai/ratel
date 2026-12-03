@@ -1,15 +1,18 @@
 import type { ReactNode } from "react";
-import { SettingsFrame } from "@/components/console/settings/SettingsFrame";
+import { SettingsChrome } from "@/components/console/settings/SettingsChrome";
+import { getConfig } from "@/config";
 import { composition } from "@/lib/composition";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
 import { organizationSettingsTabsFor } from "@/lib/console/settings/organization-tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
+import { featureEnabled } from "@/lib/platform/experimental-features";
 import { slackAppAdmin } from "@/lib/views/slack/app-actions";
 import { slackAppAccess } from "./slack/access";
 
 /**
- * Organization settings share one header and its URL tabs: General for everyone, Slack for the
- * admins who configure the organization's Slack app, Danger zone for the admins who can use it, where the edition has that page. Without a database the page says so
+ * Organization settings share one frame (the shell with `githubRepositories` on, else the header
+ * and its URL tabs): General for everyone, Slack for the
+ * admins who configure the organization's Slack app, Ratel Cloud outside the Cloud composition, Danger zone for the admins who can use it, where the edition has that page. Without a database the page says so
  * on its own.
  */
 export default async function OrganizationSettingsLayout({
@@ -22,14 +25,19 @@ export default async function OrganizationSettingsLayout({
   if (!(await dbConfigured())) return children;
   const [{ orgSlug }, ui] = await Promise.all([params, composition.ui?.()]);
   const { organization, role } = await requireOrganizationScope(orgSlug);
-  const tabs = organizationSettingsTabsFor(organization.slug, {
+  const [slackApp, shell] = await Promise.all([
+    slackAppAdmin(organization.slug, slackAppAccess),
+    featureEnabled("githubRepositories", { organizationId: organization.id }),
+  ]);
+  const sections = organizationSettingsTabsFor(organization.slug, {
     role,
     hasDangerPage: Boolean(ui?.OrganizationDangerSettings),
-    slackApp: (await slackAppAdmin(organization.slug, slackAppAccess)) !== null,
+    slackApp: slackApp !== null,
+    ratelCloud: getConfig().app.composition !== "cloud",
   });
   return (
-    <SettingsFrame label="Organization settings" tabs={tabs}>
+    <SettingsChrome shell={shell} label="Organization settings" sections={sections}>
       {children}
-    </SettingsFrame>
+    </SettingsChrome>
   );
 }

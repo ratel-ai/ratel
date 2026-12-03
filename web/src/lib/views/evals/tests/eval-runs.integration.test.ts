@@ -143,7 +143,7 @@ test("a run of one eval freezes its version, its rows, a snapshot of each scorer
     [
       ["no-refund", NO_REFUND.definition.config],
       ["short", { path: "output_tokens", op: "lte", value: 200 }],
-      ["lookup", { path: "tools", op: "contains", value: "lookup_order" }],
+      ["lookup", { path: "tools", op: "eq", value: "lookup_order" }],
     ],
   );
   assert.ok(snapshots.every(({ hash }) => hash.length === 64));

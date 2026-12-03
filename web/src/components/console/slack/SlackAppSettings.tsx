@@ -12,6 +12,7 @@ import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState, useTransition } from "react";
 import { changeSlackAppAction } from "@/app/(console)/org/[orgSlug]/settings/slack/actions";
+import type { SlackAppSetting } from "@/lib/views/slack/app";
 import { CANNOT_STORE } from "@/lib/views/slack/types";
 
 /** Organization settings > Slack: the app the organization's projects install. */
@@ -19,6 +20,7 @@ export function SlackAppSettings({
   orgSlug,
   clientId: savedId,
   redirectUrl,
+  agentSetup,
   manifestUrl,
   canStore,
 }: {
@@ -26,6 +28,11 @@ export function SlackAppSettings({
   /** Null: none saved. */
   clientId: string | null;
   redirectUrl: string;
+  /**
+   * With the agents on: each setting of an app that exists already (`slackAgentAppSetup`), with
+   * the URLs to copy. Null: the app posts alerts only, and needs no Signing Secret.
+   */
+  agentSetup: SlackAppSetting[] | null;
   /** Slack's create-app page with everything filled in. */
   manifestUrl: string;
   /** Whether this deployment can keep the secret. */
@@ -34,6 +41,7 @@ export function SlackAppSettings({
   const router = useRouter();
   const [clientId, setClientId] = useState(savedId ?? "");
   const [clientSecret, setClientSecret] = useState("");
+  const [signingSecret, setSigningSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, startSave] = useTransition();
   const [removing, setRemoving] = useState(false);
@@ -47,6 +55,7 @@ export function SlackAppSettings({
         action: "save",
         clientId,
         clientSecret,
+        ...(signingSecret ? { signingSecret } : {}),
       });
       if (!result.ok) {
         setError(result.error);
@@ -54,6 +63,7 @@ export function SlackAppSettings({
       }
       toast({ title: "Slack app saved", tone: "success" });
       setClientSecret("");
+      setSigningSecret("");
       router.refresh();
     });
   }
@@ -84,14 +94,38 @@ export function SlackAppSettings({
           >
             Create the app in Slack
           </a>
-          <Field label="Redirect URL" description="For an app that exists already.">
-            {(control) => (
-              <span className="flex items-center gap-2">
-                <Input {...control} readOnly value={redirectUrl} className="font-mono text-xs" />
-                <CopyButton text={redirectUrl} label="Copy the redirect URL" />
-              </span>
-            )}
-          </Field>
+          {agentSetup ? (
+            <>
+              <p className="text-xs text-fg-muted">
+                For an app that exists already, set these in Slack. Without them, Slack never sends
+                a button press or a DM to Ratel.
+              </p>
+              <ol className="flex flex-col gap-3">
+                {agentSetup.map((setting) =>
+                  setting.urls.length > 0 ? (
+                    <li key={setting.where}>
+                      <CopyField
+                        label={setting.where}
+                        description={setting.what}
+                        values={setting.urls}
+                      />
+                    </li>
+                  ) : (
+                    <li key={setting.where} className="text-sm">
+                      <span className="font-medium">{setting.where}</span>
+                      <span className="text-fg-muted">: {setting.what}</span>
+                    </li>
+                  ),
+                )}
+              </ol>
+            </>
+          ) : (
+            <CopyField
+              label="Redirect URL"
+              description="For an app that exists already."
+              values={[redirectUrl]}
+            />
+          )}
           {redirectUrl.startsWith("https://") ? null : (
             <Callout tone="warning" title="Slack needs an https address">
               Set APP_PUBLIC_URL or BASE_URL to this deployment's https address and restart it.
@@ -134,6 +168,28 @@ export function SlackAppSettings({
                 />
               )}
             </Field>
+            {agentSetup ? (
+              <Field
+                label="Signing Secret"
+                description={
+                  savedId
+                    ? "Enter it again with the Client Secret. Ratel checks that each button press comes from Slack with it."
+                    : "Ratel checks that each button press comes from Slack with it."
+                }
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="password"
+                    value={signingSecret}
+                    placeholder={savedId ? "••••••••••••••••" : undefined}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    onChange={(event) => setSigningSecret(event.currentTarget.value)}
+                  />
+                )}
+              </Field>
+            ) : null}
             {error ? (
               <p role="alert" className="text-xs text-danger">
                 {error}
@@ -165,5 +221,35 @@ export function SlackAppSettings({
         onConfirm={remove}
       />
     </PageBody>
+  );
+}
+
+function CopyField({
+  label,
+  description,
+  values,
+}: {
+  label: string;
+  description: string;
+  values: string[];
+}) {
+  return (
+    <Field label={label} description={description}>
+      {(control) => (
+        <span className="flex flex-col gap-2">
+          {values.map((value, index) => (
+            <span key={value} className="flex items-center gap-2">
+              <Input
+                {...(index === 0 ? control : {})}
+                readOnly
+                value={value}
+                className="font-mono text-xs"
+              />
+              <CopyButton text={value} label={`Copy ${value}`} />
+            </span>
+          ))}
+        </span>
+      )}
+    </Field>
   );
 }

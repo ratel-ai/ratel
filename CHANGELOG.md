@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.12.0](https://github.com/ratel-ai/ratel/compare/v0.11.0...v0.12.0) (2026-12-03)
+
+
+### Features
+
+* **repositories:** Build on Ratel, and one New sandbox entry ([#583](https://github.com/ratel-ai/ratel/issues/583)) ([0a0ee20](https://github.com/ratel-ai/ratel/commit/0a0ee2051134726e99c0197f75166032bdfcabcd))
+* **web:** light theme for the console ([#563](https://github.com/ratel-ai/ratel/issues/563)) ([ca0d20a](https://github.com/ratel-ai/ratel/commit/ca0d20a372b841fa98bedf32cbf8ecc3406b19a4))
+* **web:** read every project for what it is: agent hosts, tool servers and content-off chats ([#571](https://github.com/ratel-ai/ratel/issues/571)) ([d2f0d25](https://github.com/ratel-ai/ratel/commit/d2f0d25c9108e2acf92235ff2da305b432dab0ab))
+
+
+### Bug Fixes
+
+* **web:** agent health false positives, round 2 ([#589](https://github.com/ratel-ai/ratel/issues/589)) ([4f9784a](https://github.com/ratel-ai/ratel/commit/4f9784aedb9bd692b381f24ffd93fe75ae558f24))
+* **web:** break the import cycle between agents and repositories ([#586](https://github.com/ratel-ai/ratel/issues/586)) ([93b554c](https://github.com/ratel-ai/ratel/commit/93b554c4ac6baf35afffde5a528eb5d0d5ac22c5))
+
+## [0.11.0](https://github.com/ratel-ai/ratel/compare/v0.10.0...v0.11.0) (2026-12-02)
+
+
+### Features
+
+* **platform:** record the Ratel client version of API requests; ADR 0014 on editions ([#573](https://github.com/ratel-ai/ratel/issues/573)) ([7b1d8ea](https://github.com/ratel-ai/ratel/commit/7b1d8ea03e86109c8441fa03cbd243e381a2f8c9))
+* **sandboxes:** run and build self-hosted sandboxes on Ratel Cloud ([#577](https://github.com/ratel-ai/ratel/issues/577)) ([a19d136](https://github.com/ratel-ai/ratel/commit/a19d13610db20c8dd59c0f8ba6953d9d82042270))
+* **web:** agents backbone (project agent, user agent, cards, routines, Slack, MCP) ([#557](https://github.com/ratel-ai/ratel/issues/557)) ([4eb3bd5](https://github.com/ratel-ai/ratel/commit/4eb3bd5f3b45b93003e44cd77af7f7f795184e2e))
+
+## [0.10.0](https://github.com/ratel-ai/ratel/compare/v0.9.0...v0.10.0) (2026-12-02)
+
+
+### Features
+
+* **repositories:** GitHub connection, code agents, simulated sandboxes and PR before/after ([#559](https://github.com/ratel-ai/ratel/issues/559)) ([27b2878](https://github.com/ratel-ai/ratel/commit/27b2878e02888e1927ea9d8930b6a0c8eff18fb9))
+* **RP-1118:** list span attribute keys over MCP ([#569](https://github.com/ratel-ai/ratel/issues/569)) ([4a167e0](https://github.com/ratel-ai/ratel/commit/4a167e05bfaf7136f39af615071684aea406725a))
+
+
+### Bug Fixes
+
+* **db:** refuse migration when journal drifts from applied rows ([#576](https://github.com/ratel-ai/ratel/issues/576)) ([5a13282](https://github.com/ratel-ai/ratel/commit/5a13282f17efe5a80808910bbfea8ff6ee9ae262))
+* **evals:** match expected tools by their exact names ([#546](https://github.com/ratel-ai/ratel/issues/546)) ([0d09a16](https://github.com/ratel-ai/ratel/commit/0d09a16dd5d14537379ecbfca2d2b88790046797))
+* **health:** count cut-off runs as aborted, not completed ([24d8812](https://github.com/ratel-ai/ratel/commit/24d88123736919d4dc4dcaebf844a14160724396))
+* **RP-1115:** count executed tool calls in get_cost_by_tool ([#568](https://github.com/ratel-ai/ratel/issues/568)) ([52699dc](https://github.com/ratel-ai/ratel/commit/52699dcf0c945d57cdf39f8b5b0382a321888f06))
+* **RP-1116:** exact count of matching rows in RQL, add count_if ([#567](https://github.com/ratel-ai/ratel/issues/567)) ([792a8d6](https://github.com/ratel-ai/ratel/commit/792a8d6f21b59cf6bb34bda2d1a15381f7b182f3))
+* **RP-1117:** count cut-off runs as Aborted in Agent health ([#570](https://github.com/ratel-ai/ratel/issues/570)) ([24d8812](https://github.com/ratel-ai/ratel/commit/24d88123736919d4dc4dcaebf844a14160724396))
+* **rql:** exact count of matching rows, add count_if ([792a8d6](https://github.com/ratel-ai/ratel/commit/792a8d6f21b59cf6bb34bda2d1a15381f7b182f3))
+
 ## [0.9.0](https://github.com/ratel-ai/ratel/compare/v0.8.0...v0.9.0) (2026-11-29)
 
 

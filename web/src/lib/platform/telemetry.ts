@@ -125,12 +125,28 @@ export const SERVER_EVENT_NAMES = [
   "feature.alerts.destination_changed",
   "feature.slack.app_changed",
   "feature.slack.install_finished",
+  "feature.slack.link_finished",
   "feature.slack.disconnected",
   "feature.alerts.fired",
   "feature.alerts.recovered",
   "feature.alerts.delivery_failed",
   "feature.alerts.skipped",
   "feature.rql.query_run",
+  "feature.repositories.linked",
+  "feature.repositories.unlinked",
+  "feature.repositories.code_agent_corrected",
+  "feature.repositories.code_agents_redetected",
+  "feature.repositories.before_after_posted",
+  "feature.repositories.sandbox_built",
+  "feature.repositories.sandbox_build_started",
+  "feature.repositories.sandbox_build_notify_set",
+  "feature.repositories.sandbox_path_set",
+  "feature.repositories.image_source_set",
+  "feature.repositories.source_build_started",
+  "feature.repositories.ratel_cloud_simulated_set",
+  "feature.repositories.ci_key_provisioned",
+  "feature.repositories.setup_pr_opened",
+  "feature.repositories.setup_completed",
   "dashboard_changed",
 ] as const;
 
@@ -215,7 +231,7 @@ export type ProductEventProperties = {
   organization_deleted: { organization_slug: string };
   project_created: { project_slug: string };
   project_settings_updated: {
-    field: "name" | "geo_attributes" | "trace_properties";
+    field: "name" | "geo_attributes" | "trace_properties" | "project_profile";
     // trace_properties: index, stop or erase (RTL-395).
     action?: "index" | "stop" | "erase";
   };

@@ -49,7 +49,7 @@ export const MISSES_TO_RESOLVE = 2;
  * was not true, so it should not linger a day (false `asked_again`, repeat,
  * slow-tool and sequence cards).
  */
-export const GUARDS_VERSION = 1;
+export const GUARDS_VERSION = 2;
 const UPSERT_CHUNK = 100;
 const LIVE_STATUSES = ["queued", "running"] as const;
 const OPEN_STATUSES = ["open", "acknowledged"] as const;

@@ -134,3 +134,16 @@ test("a catalog that fails to load is read and reported once, then serves no vie
   ok();
   assert.equal(good, 1);
 });
+
+test("the bindings are checked against every tool, the flagged agent and eval tools too", async () => {
+  const { defaultMcpAppLoadDeps } = await import("./load");
+  const ids = defaultMcpAppLoadDeps.toolIds();
+  for (const id of [
+    "get_agent_thread",
+    "list_agent_routines",
+    "list_agent_routine_runs",
+    "list_agent_memory",
+  ]) {
+    assert.ok(ids.has(id), id);
+  }
+});

@@ -130,13 +130,15 @@ test("the root layout reads the edition and the browser config per request, scri
     /<script dangerouslySetInnerHTML=\{\{ __html: appConfigScript\(\) \}\} \/>\s*<Provider>\{children\}<\/Provider>/,
   );
   assert.match(layout, /<body[^>]*>\s*<RequestRoot>\{children\}<\/RequestRoot>/);
-  // The metadata reads neither the request nor the deployment's host.
+  // The metadata waits for the request first: only then may it read the deployment's host
+  // (`BASE_URL`, the edition's preview), and it never reads the request's headers or cookies.
   const metadata = layout.slice(layout.indexOf("generateMetadata"), layout.indexOf("RootLayout"));
-  assert.doesNotMatch(metadata, /connection|headers|cookies|BASE_URL|publicUrl/);
+  assert.match(metadata, /^generateMetadata\(\): Promise<Metadata> \{\n\s*await connection\(\);/);
+  assert.doesNotMatch(metadata, /headers|cookies/);
 });
 
 test("root metadata sets a title template on the product name, a description and an icon", () => {
-  // The layout builds it statically (`generateMetadata` reads no request) from `siteMetadata`.
+  // The layout builds it per request (`generateMetadata` awaits `connection()`) from `siteMetadata`.
   assert.match(source("app/layout.tsx"), /siteMetadata\(APP_NAME,/);
   const metadata = source("lib/platform/site-metadata.ts");
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the placeholder as it is written in the source file
@@ -178,7 +180,11 @@ test("the shell hands the edition's overlays and palette actions to the frame, w
   assert.match(shell, /commandActions: ui\?\.commandActions \?\? \[\]/);
   const frame = source("components/console/shell/AppFrame.tsx");
   assert.match(frame, /edition: data\.commandActions/);
-  assert.match(frame, /<ShortcutsDialog [^\n]*\/>\s*\{data\.overlays\}\s*<Toaster \/>/);
+  // The floating agent may sit between them; the overlays still come after the shortcuts dialog.
+  assert.match(
+    frame,
+    /<ShortcutsDialog [^\n]*\/>\s*(?:\{[^\n]*<FloatingAgent \/>[^\n]*\}\s*)?\{data\.overlays\}\s*<Toaster \/>/,
+  );
 });
 
 test("the shell decides agentsPages per organization and the rail reads it (RP-28)", () => {

@@ -24,6 +24,8 @@ import {
   loadTrialPair,
 } from "@/lib/views/evals/pages-load";
 import { loadTrialViews } from "@/lib/views/evals/trial-views";
+import { repositoriesEnabledForProject } from "@/lib/views/repositories";
+import { playgroundHref } from "@/lib/views/sandboxes/paths";
 
 /**
  * The server side of the Datasets and Evals pages (the `evals` flag). Next renders a page next to
@@ -97,19 +99,35 @@ export async function evalPage(projectId: string, evalId: string): Promise<React
   );
 }
 
+/** `against`: a run to compare with (the link of a pull request comment). */
 export async function runPage(
   projectId: string,
   evalId: string,
   runId: string,
+  against: string | null = null,
 ): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project } = context;
+  // The comparison and the playground button belong to the pull request checks.
+  const checksOn = against !== null && (await repositoriesEnabledForProject(project.id));
   const loaded = await span("load_experiment", project.id, () =>
-    loadRunPage(project.id, evalId, runId),
+    loadRunPage(project.id, evalId, runId, {
+      against: checksOn ? (against ?? undefined) : undefined,
+    }),
   );
   if (!loaded) notFound();
-  return <RunView model={loaded.model} evalName={loaded.evalName} />;
+  const playground = loaded.comparison
+    ? playgroundHref(project.id, loaded.run.sandboxName, loaded.run)
+    : null;
+  return (
+    <RunView
+      model={loaded.model}
+      evalName={loaded.evalName}
+      comparison={loaded.comparison}
+      playgroundHref={playground}
+    />
+  );
 }
 
 export async function trialPage(

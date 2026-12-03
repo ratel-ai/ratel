@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { findDsViolations, scanSource, scanTree } from "./check-ds-tokens.mjs";
 
@@ -46,6 +49,48 @@ describe("scanSource", () => {
 });
 
 describe("scanTree", () => {
+  /** A throwaway src tree: `{ "rel/path.tsx": "source" }`. */
+  function tree(files) {
+    const root = mkdtempSync(join(tmpdir(), "ds-tokens-"));
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), text);
+    }
+    return root;
+  }
+
+  it("holds every folder to the raw and arbitrary color rules", () => {
+    const root = tree({
+      "components/console/traces/A.tsx": 'const a = "bg-zinc-800";',
+      "app/error.tsx": 'const a = "border-[#c4431f]";',
+      "lib/synthesis/traces/b.ts": 'const b = "text-white";',
+    });
+    assert.deepEqual(
+      scanTree(root)
+        .map((h) => `${h.path}:${h.kind}`)
+        .sort(),
+      ["app/error.tsx:raw", "components/console/traces/A.tsx:raw", "lib/synthesis/traces/b.ts:raw"],
+    );
+  });
+
+  it("keeps the legacy, size and eyebrow rules to the scoped folders", () => {
+    const root = tree({
+      "components/console/traces/A.tsx":
+        'const a = "text-cream text-[10px] uppercase tracking-wide";',
+      "components/shell/B.tsx": 'const b = "text-cream";',
+    });
+    assert.deepEqual(scanTree(root), [{ path: "components/shell/B.tsx", line: 1, kind: "legacy" }]);
+  });
+
+  it("leaves the print reports out", () => {
+    const root = tree({
+      "components/console/health/report/A.tsx": 'const a = "text-white";',
+      "components/console/quality/report/B.tsx": 'const b = "bg-[#fff]";',
+      "app/(report)/c/page.tsx": 'const c = "text-black";',
+    });
+    assert.deepEqual(scanTree(root), []);
+  });
+
   it("is clean on the current tree", () => {
     assert.deepEqual(scanTree(), []);
   });

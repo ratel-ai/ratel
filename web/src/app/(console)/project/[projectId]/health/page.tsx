@@ -27,6 +27,7 @@ import {
 } from "@/lib/readings/trace-signals/inferred-tools-query";
 import { type PartialReading, partialReading } from "@/lib/readings/trace-signals/partial-reading";
 import { loadPartialFacts } from "@/lib/readings/trace-signals/partial-reading-query";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { toolRunInsightsEnabled } from "@/lib/readings/trace-signals/tool-run-insights";
 import {
   applyPlanLimits,
@@ -77,6 +78,8 @@ export default async function AgentHealthPage({
   const billingEnabled = billingSelfServe(organization);
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
+  // What the project is (RTL-410); null with an unreadable profile, and the page reads as a chat.
+  const profile = await projectProfileFor(project.id, organization.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
   const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))
     ? LOW_CONFIDENCE_FLOOR
@@ -89,7 +92,7 @@ export default async function AgentHealthPage({
       // Example turns are not read with the page: an issue reads its own when opened.
       load: () =>
         loadHealthPageModel(
-          { projectId: project.id, windowDays, lowConfidenceFloor },
+          { projectId: project.id, windowDays, lowConfidenceFloor, profile },
           process.env.NODE_ENV,
           {
             getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),

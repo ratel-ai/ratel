@@ -1,24 +1,56 @@
 "use client";
 
-import { Badge } from "@ratel/design-system/badge";
+import { Badge, type Tone } from "@ratel/design-system/badge";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
 import { Box } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  NEW_SANDBOX_WORDS,
+  type SandboxCreateEntry,
+  type SandboxEntryWords,
+} from "@/lib/console/sandboxes/entry-words";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { SandboxListModel, SandboxListRow } from "@/lib/views/sandboxes/page-model";
 import { NewSandboxDialog } from "./NewSandboxDialog";
 import { ProjectSecrets } from "./SandboxSecrets";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
 
-/** The Sandboxes page: one row a sandbox, the "New sandbox" dialog, and the project secrets. */
+export type { SandboxCreateEntry };
+
+/** A code agent whose simulated sandbox is still in creation: it opens its build page. */
+export type PendingRow = {
+  buildId: string;
+  name: string;
+  repository: string | null;
+  state: "waiting_for_traces" | "queued" | "building" | "failed";
+  startedAt: string;
+  href: string;
+};
+
+type Row = ({ kind: "sandbox" } & SandboxListRow) | ({ kind: "pending" } & PendingRow);
+
+const PENDING_STATE: Record<PendingRow["state"], { label: string; tone: Tone }> = {
+  queued: { label: "Creating", tone: "info" },
+  building: { label: "Creating", tone: "info" },
+  waiting_for_traces: { label: "Waiting for traces", tone: "neutral" },
+  failed: { label: "Failed", tone: "danger" },
+};
+
+/**
+ * The Sandboxes page: one row a sandbox, the "New sandbox" dialog, and the project secrets. With
+ * `create` (the flag on) the header and the empty state each show one `New sandbox` button.
+ */
 export function SandboxesList({
   model,
   projectName,
   ratelUrl,
   now,
+  create = null,
+  pending = [],
+  words,
 }: {
   model: SandboxListModel;
   projectName: string;
@@ -26,46 +58,75 @@ export function SandboxesList({
   ratelUrl: string;
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
+  create?: SandboxCreateEntry;
+  /** The simulated agents in creation (`githubRepositories` on, with a builder), first in the list. */
+  pending?: readonly PendingRow[];
+  /** The words of the way into the wizard, which depend on the edition's builder. */
+  words: SandboxEntryWords;
 }) {
   const router = useRouter();
-  const columns: Column<SandboxListRow>[] = [
+  const newSandbox = (
+    <NewSandboxDialog
+      projectId={model.projectId}
+      projectName={projectName}
+      ratelUrl={ratelUrl}
+      create={create}
+      words={words}
+    />
+  );
+  const columns: Column<Row>[] = [
     {
       id: "name",
       header: "Name",
       cell: (row) => (
-        <Link href={row.href} className="font-medium text-fg hover:underline">
-          {row.name}
-        </Link>
+        <span className="flex min-w-0 flex-col">
+          <Link href={row.href} className="font-medium text-fg hover:underline">
+            {row.name}
+          </Link>
+          {row.kind === "pending" && row.repository ? (
+            <span translate="no" className="truncate text-xs text-fg-subtle">
+              {row.repository}
+            </span>
+          ) : null}
+        </span>
       ),
     },
     {
       id: "newest",
       header: "Newest version",
       width: "18rem",
-      cell: (row) => (
-        <span className="inline-flex items-center gap-2">
-          <Badge tone={VERSION_STATUS[row.newest.status].tone}>
-            {VERSION_STATUS[row.newest.status].label}
+      cell: (row) =>
+        row.kind === "pending" ? (
+          <Badge tone={PENDING_STATE[row.state].tone} className="w-fit whitespace-nowrap">
+            {PENDING_STATE[row.state].label}
           </Badge>
-          <code className="font-mono text-xs text-fg-muted">
-            {row.newest.commit?.slice(0, 12) ?? row.newest.id.slice(0, 8)}
-          </code>
-          <span className="text-xs text-fg-subtle">
-            {row.versions === 1 ? "1 version" : `${row.versions} versions`}
+        ) : (
+          <span className="inline-flex items-center gap-2">
+            <Badge tone={VERSION_STATUS[row.newest.status].tone}>
+              {VERSION_STATUS[row.newest.status].label}
+            </Badge>
+            <code className="font-mono text-xs text-fg-muted">
+              {row.newest.commit?.slice(0, 12) ?? row.newest.id.slice(0, 8)}
+            </code>
+            <span className="text-xs text-fg-subtle">
+              {row.versions === 1 ? "1 version" : `${row.versions} versions`}
+            </span>
           </span>
-        </span>
-      ),
+        ),
     },
     {
       id: "push",
       header: "Last push",
       width: "9rem",
       hiddenBelow: "sm",
-      cell: (row) => (
-        <span className="text-fg-muted" title={row.lastPushAt}>
-          {formatRelativeTime(row.lastPushAt, now)}
-        </span>
-      ),
+      cell: (row) => {
+        const at = row.kind === "pending" ? row.startedAt : row.lastPushAt;
+        return (
+          <span className="text-fg-muted" title={at}>
+            {formatRelativeTime(at, now)}
+          </span>
+        );
+      },
     },
     {
       id: "run",
@@ -73,7 +134,7 @@ export function SandboxesList({
       width: "9rem",
       hiddenBelow: "md",
       cell: (row) =>
-        row.lastRunAt ? (
+        row.kind === "sandbox" && row.lastRunAt ? (
           <span className="text-fg-muted" title={row.lastRunAt}>
             {formatRelativeTime(row.lastRunAt, now)}
           </span>
@@ -87,27 +148,29 @@ export function SandboxesList({
       <PageHeader
         title="Sandboxes"
         description="The agents you pushed. Open one to try it in its Playground."
-        actions={
-          <NewSandboxDialog
-            projectId={model.projectId}
-            projectName={projectName}
-            ratelUrl={ratelUrl}
-          />
-        }
+        actions={newSandbox}
       />
       <PageBody>
         <ProblemsCallout model={model} />
         <DataTable
           caption="Sandboxes"
           columns={columns}
-          rows={model.sandboxes}
-          rowKey={(row) => row.name}
+          rows={[
+            ...pending.map((row) => ({ kind: "pending" as const, ...row })),
+            ...model.sandboxes.map((row) => ({ kind: "sandbox" as const, ...row })),
+          ]}
+          rowKey={(row) => (row.kind === "pending" ? `build:${row.buildId}` : row.name)}
           onRowOpen={(row) => router.push(row.href)}
           empty={
             <EmptyState
               icon={Box}
               title="No sandbox yet"
-              description="Push your agent with ratel push. New sandbox shows the three steps."
+              description={
+                create
+                  ? NEW_SANDBOX_WORDS.emptyState
+                  : "Push your agent with ratel push. New sandbox shows the three steps."
+              }
+              action={create ? newSandbox : undefined}
             />
           }
         />

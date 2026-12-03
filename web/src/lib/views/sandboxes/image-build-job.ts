@@ -1,8 +1,9 @@
-import { createHash, type Hash } from "node:crypto";
+import { createHash, type Hash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { BundleStore } from "@/lib/contracts/bundle-store";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
+import { hashApiKey } from "@/lib/platform/api-keys";
 import { getLogger } from "@/lib/platform/logger";
 import { shellQuote } from "./container-run";
 import { secretNamesOf } from "./domain/config";
@@ -59,13 +60,19 @@ export const BUILD_DEADLINE_MS = 40 * 60_000;
 export const NOT_CONFIGURED_REASON = "Sandboxes are not configured on this deployment.";
 export const OFF_REASON = "Sandboxes are off for this project.";
 export const STOPPED_REASON = "The build was interrupted. Push again.";
-const TOO_LONG_REASON = "The build took too long. Push again.";
+export const TOO_LONG_REASON = "The build took too long. Push again.";
+/** The same failure for a build of the source (`ratel_build`), where no push applies. */
+export const SOURCE_TOO_LONG_REASON = "The build passed its limit of 20 minutes. Build again.";
+/** The limit of a build of the source (`ratel_build`, decision source-build-limits). */
+export const SOURCE_BUILD_DEADLINE_MS = 20 * 60_000;
 const SERVICE_REASON = "The build service did not work. Push again.";
 /** The end of the log is the part that explains a failure. */
 const MAX_LOG_CHARS = 64_000;
 /** The end of a failed step's output that goes in the reason. */
 const MAX_REASON_OUTPUT_CHARS = 2_000;
 const IMAGE_PATH = "/home/user/image.tar";
+const SOURCE_PATH = "/home/user/source.tar.gz";
+const SOURCE_DIR = "/home/user/source";
 const STEP_TIMEOUT_S = 600;
 /** A VM of a build lives a little longer than the deadline of its build, if the job does not delete it. */
 const VM_GRACE_S = 300;
@@ -159,7 +166,10 @@ async function build(
   deps: ImageBuildDeps,
 ): Promise<BuildOutcome> {
   const { id, projectId } = version;
-  const { deadlineMs = BUILD_DEADLINE_MS } = deps;
+  const deadlineMs =
+    version.source === "ratel_build"
+      ? Math.min(deps.deadlineMs ?? SOURCE_BUILD_DEADLINE_MS, SOURCE_BUILD_DEADLINE_MS)
+      : (deps.deadlineMs ?? BUILD_DEADLINE_MS);
   const log = createLog();
   // The smoke result, also when the build fails after it.
   const seen: { smoke: SmokeResult | null; abandoned: boolean } = { smoke: null, abandoned: false };
@@ -187,7 +197,7 @@ async function build(
       () => prepareAndCheck(current, secrets.values),
       { attributes: { "project.id": projectId, "sandbox.version_id": id } },
     );
-    const imageRef = await within(deadlineMs, work).catch((error: unknown) => {
+    const imageRef = await within(deadlineMs, work, tooLong(version)).catch((error: unknown) => {
       seen.abandoned = true;
       throw error;
     });
@@ -215,11 +225,11 @@ async function build(
 async function prepareAndCheck(current: Build, secrets: Record<string, string>): Promise<string> {
   const snapshotRef = await prepare(current);
   try {
-    if (current.abandoned()) throw new BuildFailed(TOO_LONG_REASON);
+    if (current.abandoned()) throw new BuildFailed(tooLong(current.version));
     const smoke = await smokeCheck(current, snapshotRef, secrets);
     current.onSmoke(smoke);
     if (!smoke.ok) throw new BuildFailed(smoke.error.message);
-    if (current.abandoned()) throw new BuildFailed(TOO_LONG_REASON);
+    if (current.abandoned()) throw new BuildFailed(tooLong(current.version));
     return snapshotRef;
   } catch (error) {
     await dropSnapshot(current.provider, snapshotRef, current.version.id);
@@ -228,8 +238,8 @@ async function prepareAndCheck(current: Build, secrets: Record<string, string>):
 }
 
 /**
- * Loads the pushed image tarball into a new prepare VM, tags it, removes the tarball and saves the
- * VM as a snapshot. The VM gets no secret. Its start counts as a VM start of the project. It is
+ * Loads the pushed image tarball into a new prepare VM, or builds the image from the source
+ * (`ratel_build`), tags it, removes the tarball and saves the VM as a snapshot. The VM gets no secret. Its start counts as a VM start of the project. It is
  * deleted at the end, also after a failure.
  */
 async function prepare(current: Build): Promise<string> {
@@ -243,41 +253,88 @@ async function prepare(current: Build): Promise<string> {
     keepSnapshots: true,
   });
   try {
-    log("> writing the image\n");
-    const body = await deps.bundles.open(bundleKey(version));
-    if (!body) throw new BuildFailed("The image tarball is not there. Push again.");
-    const hash = createHash("sha256");
-    await vm.writeFile({
-      path: IMAGE_PATH,
-      body: hashing(body, hash),
-      size: version.bundle.bytes,
-    });
-    if (hash.digest("hex") !== version.bundle.sha256) {
-      throw new BuildFailed("checking the image failed: it is not the pushed tarball. Push again.");
+    if (version.source === "ratel_build") {
+      await buildFromSource(current, vm);
+    } else {
+      await loadPushedImage(current, vm);
     }
-    const loaded = await step(vm, "loading the image", `docker load -i ${IMAGE_PATH}`, log);
-    const image = /^Loaded image(?: ID)?: (\S+)$/m.exec(loaded)?.[1];
-    if (!image) throw new BuildFailed("loading the image failed: the tarball holds no image.");
-    const id = await step(
-      vm,
-      "reading the image id",
-      `docker image inspect --format '{{.Id}}' ${shellQuote(image)}`,
-      log,
-    );
-    logImageId(id.trim(), version, log);
-    const tag = imageTag(version.id);
-    await step(
-      vm,
-      "tagging the image",
-      `docker tag ${shellQuote(image)} ${tag} && rm -f ${IMAGE_PATH}`,
-      log,
-    );
     log("> saving the image\n");
     const { snapshotRef } = await vm.saveSnapshot(snapshotName(deps.deploymentId, version.id));
     return snapshotRef;
   } finally {
     await vm.end();
   }
+}
+
+/** Loads the pushed image tarball (`docker save`) and tags it. */
+async function loadPushedImage(current: Build, vm: VmSession): Promise<void> {
+  const { version, deps, log } = current;
+  log("> writing the image\n");
+  const body = await deps.bundles.open(bundleKey(version));
+  if (!body) throw new BuildFailed("The image tarball is not there. Push again.");
+  const hash = createHash("sha256");
+  await vm.writeFile({
+    path: IMAGE_PATH,
+    body: hashing(body, hash),
+    size: version.bundle.bytes,
+  });
+  if (hash.digest("hex") !== version.bundle.sha256) {
+    throw new BuildFailed("checking the image failed: it is not the pushed tarball. Push again.");
+  }
+  const loaded = await step(vm, "loading the image", `docker load -i ${IMAGE_PATH}`, log);
+  const image = /^Loaded image(?: ID)?: (\S+)$/m.exec(loaded)?.[1];
+  if (!image) throw new BuildFailed("loading the image failed: the tarball holds no image.");
+  const id = await step(
+    vm,
+    "reading the image id",
+    `docker image inspect --format '{{.Id}}' ${shellQuote(image)}`,
+    log,
+  );
+  logImageId(id.trim(), version, log);
+  const tag = imageTag(version.id);
+  await step(
+    vm,
+    "tagging the image",
+    `docker tag ${shellQuote(image)} ${tag} && rm -f ${IMAGE_PATH}`,
+    log,
+  );
+}
+
+/**
+ * `Build on Ratel`: unpacks the tarball of the repository at the commit (GitHub's, one leading
+ * folder) and runs `docker build` with the Dockerfile and the context of the version's config,
+ * which are paths from the root of the repository. Ratel downloaded the tarball: no GitHub token
+ * goes into the VM. The build gets no secret and no build secret.
+ */
+async function buildFromSource(current: Build, vm: VmSession): Promise<void> {
+  const { version, deps, log, deadlineMs } = current;
+  const image = version.config.image;
+  const dockerfile =
+    image && "dockerfile" in image ? (image.dockerfile ?? "Dockerfile") : "Dockerfile";
+  const context = image && "context" in image ? (image.context ?? ".") : ".";
+  log("> writing the source\n");
+  const body = await deps.bundles.open(bundleKey(version));
+  if (!body) throw new BuildFailed("The source tarball is not there. Build again.");
+  const hash = createHash("sha256");
+  await vm.writeFile({ path: SOURCE_PATH, body: hashing(body, hash), size: version.bundle.bytes });
+  if (hash.digest("hex") !== version.bundle.sha256) {
+    throw new BuildFailed("checking the source failed: it is not the downloaded tarball.");
+  }
+  await step(
+    vm,
+    "unpacking the source",
+    `mkdir -p ${SOURCE_DIR} && tar -xzf ${SOURCE_PATH} -C ${SOURCE_DIR} --strip-components=1 && rm -f ${SOURCE_PATH}`,
+    log,
+  );
+  const tag = imageTag(version.id);
+  await step(
+    vm,
+    "building the image",
+    `cd ${SOURCE_DIR} && docker build -f ${shellQuote(dockerfile)} -t ${tag} ${shellQuote(context)}`,
+    log,
+    Math.ceil(deadlineMs / 1000),
+  );
+  await step(vm, "removing the source", `rm -rf ${SOURCE_DIR}`, log);
 }
 
 /**
@@ -299,15 +356,24 @@ async function smokeCheck(
     network: agentVmNetwork(version.config, deps.callbackUrl()),
     keepSnapshots: false,
   });
+  // The token of the check's simulated tool calls: valid while the version prepares, removed after.
+  const token = `rtl_run_${randomBytes(32).toString("base64url")}`;
   try {
+    await deps.builds.setSmokeToken(version.id, hashApiKey(token));
     return await runSmokeCheck(vm, {
       versionId: version.id,
       config: version.config,
       tag: imageTag(version.id),
       secrets,
+      run: {
+        id: version.id,
+        token,
+        ratelApiUrl: `${deps.callbackUrl().replace(/\/+$/, "")}/api/v1`,
+      },
       log,
     });
   } finally {
+    await deps.builds.setSmokeToken(version.id, null);
     await vm.end();
   }
 }
@@ -406,9 +472,10 @@ async function step(
   label: string,
   command: string,
   log: (text: string) => void,
+  timeoutS = STEP_TIMEOUT_S,
 ): Promise<string> {
   log(`> ${label}\n`);
-  const result = await vm.exec({ command, timeoutS: STEP_TIMEOUT_S });
+  const result = await vm.exec({ command, timeoutS });
   const output = `${result.stdout}${result.stderr}`;
   log(output);
   if (result.exitCode === 0) return output;
@@ -416,15 +483,20 @@ async function step(
   throw new BuildFailed(`${label} ${why}.\n${output.slice(-MAX_REASON_OUTPUT_CHARS)}`.trimEnd());
 }
 
+/** The reason of a build past its deadline: a source build is built again, not pushed. */
+function tooLong(version: SandboxVersion): string {
+  return version.source === "ratel_build" ? SOURCE_TOO_LONG_REASON : TOO_LONG_REASON;
+}
+
 /** The Docker tag of the image of a version in its VM. */
 export function imageTag(versionId: string): string {
   return `ratel-agent:${versionId}`;
 }
 
-async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+async function within<T>(ms: number, work: Promise<T>, reason: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new BuildFailed(TOO_LONG_REASON)), ms);
+    timer = setTimeout(() => reject(new BuildFailed(reason)), ms);
   });
   try {
     return await Promise.race([work, late]);

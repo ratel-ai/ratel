@@ -93,7 +93,7 @@ export default async function OnboardingPage({
         <CreateProjectForm
           ingestUrl={ingestUrl}
           keyIssuedCameo={
-            <CelebrationBadger className="relative h-full w-full object-contain text-cream-dim drop-shadow-[0_14px_28px_rgba(0,0,0,0.7)]" />
+            <CelebrationBadger className="relative h-full w-full object-contain text-cream-dim drop-shadow-[0_14px_28px_color-mix(in_srgb,var(--ds-shadow-ink)_70%,transparent)]" />
           }
           organization={formOrganization}
           emblem={art ? <art.Emblem /> : undefined}

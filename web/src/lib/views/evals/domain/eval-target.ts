@@ -87,7 +87,7 @@ export function scorersOfTask(scorers: readonly TaskScorerInput[]): EvalScorer[]
     const id = `task-${scorer.kind}`;
     switch (scorer.kind) {
       case "expected_tool":
-        return [check(id, `Calls ${scorer.tool}`, "tools", "contains", scorer.tool)];
+        return [check(id, `Calls ${scorer.tool}`, "tools", "eq", scorer.tool)];
       case "max_latency_ms":
         return [check(id, `At most ${scorer.max} ms`, "duration_ms", "lte", scorer.max)];
       case "max_cost_usd":
@@ -111,7 +111,7 @@ function check(
   id: string,
   name: string,
   path: string,
-  op: "contains" | "lte",
+  op: "eq" | "lte",
   value: string | number,
 ): EvalScorer {
   return { id, name, gating: true, definition: { kind: "check", config: { path, op, value } } };

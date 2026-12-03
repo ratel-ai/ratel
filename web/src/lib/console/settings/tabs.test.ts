@@ -48,3 +48,41 @@ test("a moved page keeps every query value, repeated keys included", () => {
   );
   assert.equal(withQuery("/x", { event: "evt/1 2" }), "/x?event=evt%2F1+2");
 });
+
+test("the Repositories tab shows only with githubRepositories on, before Danger zone", () => {
+  const labels = (repositories: boolean) =>
+    projectSettingsTabs("p1", { repositories }).map((tab) => tab.label);
+  assert.ok(!labels(false).includes("Repositories"));
+  assert.deepEqual(labels(true).slice(-2), ["Repositories", "Danger zone"]);
+  assert.equal(
+    projectSettingsTabs("p1", { repositories: true }).find((tab) => tab.label === "Repositories")
+      ?.href,
+    "/project/p1/settings/repositories",
+  );
+});
+
+test("each settings section has its icon and one short line for the shell", () => {
+  const sections = [
+    ...projectSettingsTabs("p1", { repositories: true }),
+    ...organizationSettingsTabs("acme", { danger: true }),
+  ];
+  assert.deepEqual(
+    projectSettingsTabs("p1", { repositories: true }).map((tab) => [tab.label, tab.icon]),
+    [
+      ["General", "general"],
+      ["API keys", "api-keys"],
+      ["Notifications", "notifications"],
+      ["Developer", "developer"],
+      ["Repositories", "repositories"],
+      ["Danger zone", "danger"],
+    ],
+  );
+  assert.deepEqual(
+    organizationSettingsTabs("acme", { danger: true }).map((tab) => tab.icon),
+    ["organization", "danger"],
+  );
+  for (const section of sections) {
+    assert.match(section.description, /^[A-Z][^.]*\.$/, `${section.label}: one sentence`);
+    assert.ok(section.description.length <= 70, `${section.label}: fits one line`);
+  }
+});

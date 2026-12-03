@@ -29,6 +29,7 @@ without dimensions), an operator, a threshold and a window. Core-owned.
 | `webhook-post.ts` | one POST with a deadline and no redirect, on `node:https`: a `fetch` span carries the URL |
 | `format.ts`, `links.ts` | how an alert reads, and the pages' addresses; safe for the browser |
 | `preview.ts` | `loadAlertPreview`: for a rule of the form, its last 7 days through RQL (the text of its selection by bucket); for a Custom text, its value now or its error |
+| `changes.ts` | "Changes before this alert" (behind `githubRepositories`): `lastFiredAt` (the newest change to `alerting`) and `changesBeforeAlert`, the pushes, merged pull requests and finished deployments of the linked repositories in the 60 minutes before, read through `listGithubEvents`; the page renders them with `components/console/repositories/ChangesBeforeAlert.tsx` |
 | `register.ts` | the `alerts_evaluate` before-step of the drain: evaluate, then deliver; the `alert_events_prune` after-step |
 
 Rules:

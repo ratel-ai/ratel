@@ -21,7 +21,7 @@ export function ToolSpansMissing() {
       aria-labelledby="tool-spans-missing-title"
       className="card-enter rounded-2xl border border-forest-300 bg-forest-600/40 p-4 sm:p-5"
     >
-      <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-coral">
+      <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-accent-mark">
         Model calls only
       </div>
       <h2

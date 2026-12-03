@@ -122,7 +122,7 @@ test("a run resolves each reference again: the project scorer as it is now, the 
   });
   assert.deepEqual(resolved.scorers[2]?.definition, {
     kind: "check",
-    config: { path: "tools", op: "contains", value: "lookup_order" },
+    config: { path: "tools", op: "eq", value: "lookup_order" },
   });
 });
 

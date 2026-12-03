@@ -1,18 +1,17 @@
 # `lib/platform` (L1)
 
 What every other layer stands on: the database, logging, request plumbing and the three shims
-that hide which edition is running. Imports only `@/config` (every setting), `lib/contracts`, `lib/composition/ports` and
-npm packages.
+that hide which edition is running. Imports only `@/config` (every setting), `lib/contracts`, `lib/composition/ports`,
+npm packages and `web/package.json` (the version in the User-Agent of `ratel-cloud/client.ts`).
 
 | Path | Holds |
 |---|---|
 | `db/client.ts`, `db/pool.ts` | the lazy drizzle client over node-postgres; `isDbConfigured`, `sslConfig`; the pool's connect, query and keepalive timeouts, and dropping a client whose query timed out |
-| `db/request.ts` | `dbConfigured()`: the database gate for pages, layouts and the helpers they render with, answered per request (`connection()` first) so Cache Components cannot bake the build's "no database" into a page; Biome keeps the bare `isDbConfigured` out of render paths (`biome.json`) |
 | `db/migrate.ts`, `scripts/migrate.mts` | the migrator; `database.migrateOnBoot` (`DATABASE_MIGRATE_ON_BOOT=1`) runs it at startup |
 | `db/migrations/` | the migrations: one baseline file per schema fragment, then one file per change (`pnpm db:generate`, checked by `pnpm db:check`) |
 | `app-config.ts` | `APP_NAME` and `BASE_URL` (origin), from `app.name` and `app.baseUrl` in `web/src/config.ts` on the server and from the page in the browser; `apiUrl()` builds `/api/v1` URLs; `serviceName()` is the edition's short name ("Cloud", set at startup from `productName` and handed to the browser), else `APP_NAME` |
 | `product-name.ts` | `productName()` and `productSlug()`: the edition's full name for the MCP server ("Ratel", `ratel`), else "Ratel" (server-only) |
-| `site-metadata.ts` | the root layout's static metadata: title template, icon, and the link preview (OpenGraph, Twitter card) from the edition's `linkPreview` or this deployment's name, with the social card `public/og.png` (a copy of `ratel-og.png` of @ratel/brand); no `metadataBase` or `og:url`, since the host is runtime config |
+| `site-metadata.ts` | the root layout's metadata: title template, icon, and the link preview (`metadataBase`, OpenGraph, Twitter card) from the edition's `linkPreview` or this deployment's name and origin, with the social card `public/og.png` (a copy of `ratel-og.png` of @ratel/brand); an origin without a scheme is read as https, and one that does not parse leaves the preview without an origin |
 | `db/tables.ts`, `db/queries.ts` | barrels over the L1 fragments; higher layers export their own |
 | `db/top-queries.ts` | the statements that cost the database most since the last reset (`pg_stat_statements`; null where it is not installed or not preloaded), which the worker logs once a day |
 | `process-stats.ts` | `process_stats` once a minute from every process (memory, event loop delay), started where this process exports its own telemetry (`instrumentation-node.ts`) |
@@ -29,6 +28,8 @@ npm packages.
 | `entitlements.ts` | `getLimits`, `checkQuota`, `checkMeteredFeature`, `resolvePlanId` over the entitlements port; `planSummary`, `planWithWindow`, `fullAgentHealthPlanName`, `planName`, `planLabel` and `billingSelfServe` over its optional `plans` (no summary, no plan named and no self-serve billing without them) |
 | `analysis-filter.ts` | `analyzedTraceCondition` and `andAnalyzedTrace` (the same as the tail of a raw `where`) over the analysis filter port; no condition in the open-source edition |
 | `usage-limits.ts` | `usageLimits`: the edition's usage limits (`lib/contracts/usage-limits.ts`), else the core's |
+| `ratel-cloud/client.ts` | the one client of the Ratel Cloud remote service (ADR-0015): a caller names an endpoint of `contracts/cloud-remote`; the key goes only to the origin of `RATEL_CLOUD_URL` (`ratelCloud` in the config), with `User-Agent: ratel-console/<version> (oss)`, a deadline per call, no redirect followed, an `Idempotency-Key` where the endpoint needs one, each request and answer checked against the contract, and the error codes as `RatelCloudError`. No key: `ratelCloudClient` is null and nothing calls Cloud. An upload or a download target gets no key; a download ends with an error when it is not the size that Cloud named |
+| `ratel-cloud/account.ts` | `readRatelCloudAccount`: `GET /account` of the key with a 5 second deadline per try. Reads at the same time share one call; an answer is kept for the caller's time (one minute by default), a failure for 15 seconds, so a Cloud that is down does not hold each page and each build |
 | `sealed-secrets.ts` | `sealSecret`, `unsealSecret`: AES-256-GCM under `SANDBOX_SECRETS_KEY`, bound to a project and a name; `sealedSecretsKey` reports a missing key and never throws |
 | `telemetry.ts` | `trackServerEvent`, `trackProductEvent`, `reportServerException` over the telemetry port |
 | `edition-telemetry.ts` | what the instrumentation hands the telemetry port: an uncaught request error (`onRequestError`) and the analytics flush at shutdown, the port loaded only when called; the open-source port has neither, so nothing happens |

@@ -53,7 +53,7 @@ const shapeOf = (calls: Parameters<typeof trace>[0]) => {
   return classifyOtelTurnShape(turn!);
 };
 
-test("an OpenTelemetry turn takes one of five shapes, failures first", () => {
+test("an OpenTelemetry turn takes one of five shapes from its steps, failures first", () => {
   assert.equal(shapeOf([call("a")]), "otel_direct", "one call that worked");
   assert.equal(
     shapeOf([call("a"), call("b"), call("c")]),
@@ -140,12 +140,14 @@ test("a turn's OTel extras read round trips, capture and a real conversation id"
     resultsCaptured: true,
     menuCaptured: true,
     hasSession: true,
+    aborted: false,
   });
   assert.deepEqual(otelTurnExtras(bare!, world.facts), {
     roundTrips: null,
     resultsCaptured: false,
     menuCaptured: false,
     hasSession: false,
+    aborted: false,
   });
   assert.equal(
     otelTurnExtras(bare!, null).hasSession,
@@ -161,6 +163,7 @@ test("otel days add field by field, and one side missing keeps the other", () =>
     resultsCaptured: false,
     menuCaptured: true,
     hasSession: false,
+    aborted: false,
   });
   assert.equal(one.wasted, 1, "the retry is wasted");
   const two = addOtelDays(one, one)!;
@@ -175,7 +178,11 @@ test("otel days add field by field, and one side missing keeps the other", () =>
     otel_retry: 0,
     otel_switched: 0,
     otel_failed: 0,
+    otel_aborted: 0,
   });
+  const stored = { ...one, aborted: undefined };
+  assert.equal(addOtelDays(stored, stored)!.aborted, 0, "a day stored before the count reads 0");
+  assert.equal(addOtelDays(stored, { ...one, aborted: 1 })!.aborted, 1);
 });
 
 function otelTotal(specs: Parameters<typeof otelWorld>[0]) {
@@ -212,6 +219,22 @@ test("the OpenTelemetry band reads completed, failed calls, wasted calls and rou
   assert.equal(total.otel?.turns, 8);
 });
 
+test("Completed counts a run that failed on its own: its root errored or ratel.run.outcome said so", () => {
+  const { values, world } = otelTotal([
+    ...times(6, () => trace([call("a"), call("b")], { root: {} })),
+    // The calls worked, but the run itself failed (root status error or a failed outcome).
+    ...times(3, () => trace([call("a"), call("b")], { root: { failed: true } })),
+    trace([call("a"), call("b", { error: "x" })], { root: {} }),
+  ]);
+  const end = new Date(Math.max(...world.turns.map((t) => t.endedAt.getTime())) + 86_400_000);
+  const [completed] = otelTilesFor(values, { end, days: 7, coveredFrom: values[0]!.day, floor: 1 });
+  assert.equal(completed!.key, "completed");
+  assert.equal(completed!.value, 6 / 10);
+  const failedRun = world.turns[6]!;
+  assert.equal(otelTurnExtras(failedRun, world.facts).runFailed, true);
+  assert.equal(otelDayOf(failedRun, otelTurnExtras(failedRun, world.facts)).completed, 0);
+});
+
 test("without model calls the band has three tiles, not a tile that only ever reads a dash", () => {
   const { values, world } = otelTotal(times(4, () => trace([call("a")])));
   const end = new Date(Math.max(...world.turns.map((t) => t.endedAt.getTime())) + 86_400_000);
@@ -222,7 +245,57 @@ test("without model calls the band has three tiles, not a tile that only ever re
   );
 });
 
-test("the five OpenTelemetry shapes partition the runs, most common first", () => {
+const STEP = { finishReason: "tool-calls", outputTokens: 40 };
+const ANSWER = { finishReason: "stop", outputTokens: 120 };
+const ABORTED = { finishReason: "aborted", outputTokens: null };
+
+test("a run whose last model call was cut off is aborted, not completed", () => {
+  const { values, total, world } = otelTotal([
+    ...times(6, () => trace([call("a"), call("b")], { endings: [STEP, STEP, ANSWER] })),
+    ...times(2, () => trace([call("a")], { endings: [STEP, ABORTED] })),
+    // No finish reason and no usage, in a trace that reports both: cut off.
+    trace([call("a")], { endings: [STEP, {}] }),
+    // The last tool call failed, then the model call was cut off: still one run, told as aborted.
+    trace([call("a", { error: "x" })], { endings: [STEP, ABORTED] }),
+    // Ends on a terminal tool by design: the last model call asked for it and is whole.
+    ...times(3, () => trace([call("save-report")], { endings: [STEP] })),
+  ]);
+  assert.equal(total.otel?.turns, 13);
+  assert.equal(total.otel?.aborted, 4);
+  assert.equal(total.otel?.completed, 9, "the terminal-tool runs stay completed");
+  assert.equal(total.otel?.shapes.otel_aborted, 4);
+  assert.equal(total.otel?.shapes.otel_failed, 0, "an aborted run takes one shape only");
+  assert.equal(total.otel?.shapes.otel_direct, 3);
+
+  const shapes = otelShapesFor(total);
+  const aborted = shapes.find((s) => s.shape === "otel_aborted");
+  assert.equal(aborted?.label, "Aborted");
+  assert.equal(aborted?.count, 4);
+  assert.equal(aborted?.share, 4 / 13);
+
+  const end = new Date(Math.max(...world.turns.map((t) => t.endedAt.getTime())) + 86_400_000);
+  const [completed] = otelTilesFor(values, {
+    end,
+    days: 7,
+    coveredFrom: values[0]!.day,
+    floor: 1,
+  });
+  assert.equal(completed!.value, 9 / 13);
+  assert.match(completed!.sub, /4 aborted/);
+});
+
+test("without the facts of its model calls no run reads as aborted", () => {
+  const world = otelWorld([trace([call("a")], { endings: [STEP, ABORTED] })]);
+  const [turn] = world.turns;
+  assert.equal(otelTurnExtras(turn!, world.facts).aborted, true);
+  assert.equal(otelTurnExtras(turn!, null).aborted, false);
+  assert.equal(otelDayOf(turn!).aborted, 0);
+  assert.equal(otelDayOf(turn!).completed, 1);
+  assert.equal(classifyOtelTurnShape(turn!), "otel_direct", "the steps alone tell no abort");
+  assert.equal(classifyOtelTurnShape(turn!, true), "otel_aborted");
+});
+
+test("the six OpenTelemetry shapes partition the runs, most common first", () => {
   const { total } = otelTotal([
     ...times(3, () => trace([call("a"), call("b")])),
     trace([call("a")]),

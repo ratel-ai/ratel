@@ -3,12 +3,17 @@ import { runPage } from "../../../../evals-pages";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Eval run" };
 
-/** One run of an eval: its rows, the output and each scorer, the variants side by side. */
+/**
+ * One run of an eval: its rows, the output and each scorer, the variants side by side.
+ * `?against=<run>` compares it with another run of the eval.
+ */
 export default async function RunPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ projectId: string; evalId: string; runId: string }>;
+  searchParams: Promise<{ against?: string | string[] }>;
 }) {
-  const { projectId, evalId, runId } = await params;
-  return runPage(projectId, evalId, runId);
+  const [{ projectId, evalId, runId }, { against }] = await Promise.all([params, searchParams]);
+  return runPage(projectId, evalId, runId, typeof against === "string" ? against : null);
 }

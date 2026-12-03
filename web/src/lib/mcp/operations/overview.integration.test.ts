@@ -92,6 +92,11 @@ async function setup(over: Partial<OverviewOperationDeps> = {}) {
     loadOverview: (input) => loadFocusedOverview({ ...input, db }),
     layoutStore: store,
     offeredWidgets: async () => WIDGET_CATALOG,
+    needsYou: async () => async () => ({
+      cards: [],
+      settings: { showResolvedByOthers: true },
+      limit: { allowed: true },
+    }),
     dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref, db as never),
     restricted: async () => false,
     clientName: async () => "claude-code",
@@ -135,6 +140,7 @@ const empty = ({ layout = DEFAULT_LAYOUT }: Parameters<typeof loadFocusedOvervie
   health: null,
   attention: null,
   alerts: null,
+  needs_you: null,
   dashboards: null,
   context: null,
 });
@@ -738,4 +744,14 @@ test("a dashboard widget: the same refusals as the web", async () => {
     "forbidden",
     "support_session",
   ]);
+});
+
+test("the agent's cards are in the overview data, never a widget of its layout", async () => {
+  const { call } = await setup();
+  const page = dataOf(await call("get_overview"));
+  assert.equal(page.needsYou.count, 0);
+  assert.deepEqual(page.needsYou.cards, []);
+  assert.ok(!page.layout.widgets.some(({ id }: { id: string }) => id === "needs_you"));
+  const added = await call("change_overview_layout", { change: "add", widget: "needs_you" });
+  assert.equal(added.ok, false);
 });

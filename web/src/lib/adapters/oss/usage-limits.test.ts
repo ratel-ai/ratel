@@ -25,6 +25,7 @@ test("the hard limits are the decided values", async () => {
     sandbox_account_vm_starts_per_minute: 1_000,
     sandbox_account_vm_starts_per_hour: 20_000,
     sandbox_account_vm_starts_per_day: 100_000,
+    sandbox_org_source_builds_per_day: 1_000,
   });
   assert.equal(await ossUsageLimits.limit(SUBJECT, "sandbox_runs_per_day"), 5000);
 });
@@ -60,4 +61,6 @@ test("the account budgets default to the paid plan, and an operator may raise th
 
 test("the core has no daily budget: the operator pays its own model calls", async () => {
   assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "eval_judge"), null);
+  assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "tool_simulator"), null);
+  assert.equal(await ossUsageLimits.dailyBudgetUsd(SUBJECT, "repo_builder"), null);
 });

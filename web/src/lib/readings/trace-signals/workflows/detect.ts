@@ -97,24 +97,28 @@ function subject({ workflow, health }: WorkflowWithHealth) {
 
 function failing(entry: WorkflowWithHealth, t: WorkflowThresholds["failing"]): WorkflowSignal[] {
   const { health } = entry;
-  if (health.runs < t.minRuns || health.completion > t.maxCompletion) return [];
-  const low = wilsonLow(health.failedRuns, health.runs);
+  // Live runs only: imported history's failures are not what the agent does now.
+  const runs = health.runs - (health.importedRuns ?? 0);
+  const failedRuns = health.failedRuns - (health.importedFailedRuns ?? 0);
+  const completion = runs > 0 ? (runs - failedRuns) / runs : 0;
+  if (runs < t.minRuns || completion > t.maxCompletion) return [];
+  const low = wilsonLow(failedRuns, runs);
   if (low < t.minFailureLow) return [];
   return [
     {
       kind: "workflow_failing",
       ...subject(entry),
       severity: round4(low),
-      impact: health.failedRuns,
+      impact: failedRuns,
       route: "show_turns",
       metrics: {
-        completion: round4(health.completion),
-        runs: health.runs,
-        failedRuns: health.failedRuns,
+        completion: round4(completion),
+        runs,
+        failedRuns,
         failingStep: health.failingStep?.toolId ?? null,
         failingStepShare: health.failingStep ? round4(health.failingStep.share) : null,
       },
-      evidence: evidence(health.failedExamples, health.failedRuns, health),
+      evidence: evidence(health.failedExamples, failedRuns, health),
     },
   ];
 }
