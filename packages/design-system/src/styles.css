@@ -193,25 +193,6 @@
   --ds-halo: rgb(0 0 0);
 }
 
-/* Light values. The identity hues each clear 3:1 for marks on the page #f5f5f3 / raised
-   #ffffff / rail #eeedea: brand-green 4.9 / 5.3 / 4.6, muted-teal 4.1 / 4.4 / 3.8, amber
-   4.2 / 4.6 / 4.0, violet 4.8 / 5.2 / 4.4, steel 4.2 / 4.6 / 4.0. The one-off colors follow
-   the tokens they stand beside. */
-[data-theme="light"] {
-  --ds-brand-green: #1f7a46;
-  --ds-muted-teal: #577f7f;
-  --ds-amber: #a8650a;
-  --ds-violet: #6a5ad6;
-  --ds-steel: #3d78b3;
-
-  --ds-on-cream: var(--ds-app);
-  --ds-on-accent-mark: var(--ds-accent-fg);
-  --ds-glow-rose: var(--ds-danger);
-  --ds-glow-indigo: var(--ds-violet);
-  --ds-support-banner: var(--ds-warning);
-  --ds-support-banner-fg: var(--ds-warning);
-}
-
 /*
  * Values (light), on <html data-theme="light"> from the reader's choice
  * (web/src/lib/console/theme). Dark stays the default: without the attribute, no change.
@@ -319,6 +300,22 @@
   --color-ctx-tools-unused: #daad8a;
   --color-ctx-history-cached: #886de9;
   --color-ctx-history-uncached: #b6abf8;
+
+  /* Identity hues (#562): each clears 3:1 for marks on the page / raised / rail: brand-green
+     5.1 / 5.3 / 4.7, muted-teal 4.2 / 4.4 / 3.9, amber 4.4 / 4.6 / 4.1, violet 5.0 / 5.2 / 4.6,
+     steel 4.4 / 4.6 / 4.1. The one-off colors follow the tokens they stand beside. */
+  --ds-brand-green: #1f7a46;
+  --ds-muted-teal: #577f7f;
+  --ds-amber: #a8650a;
+  --ds-violet: #6a5ad6;
+  --ds-steel: #3d78b3;
+
+  --ds-on-cream: var(--ds-app);
+  --ds-on-accent-mark: var(--ds-accent-fg);
+  --ds-glow-rose: var(--ds-danger);
+  --ds-glow-indigo: var(--ds-violet);
+  --ds-support-banner: var(--ds-warning);
+  --ds-support-banner-fg: var(--ds-warning);
 }
 
 /* Tailwind v4 drops the default button pointer cursor: restore it. */
