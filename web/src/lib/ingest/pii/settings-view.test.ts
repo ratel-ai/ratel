@@ -4,7 +4,9 @@ import { PII_TYPE_IDS, PII_TYPES } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   PREVIEW_SAMPLE,
+  pageSettings,
   presetChoice,
+  presetSummaries,
   previewOf,
   sameSettings,
   typeGroups,
@@ -28,20 +30,62 @@ test("a type switched against its preset shows as Custom, and a preset picked dr
 test("two choices are the same when they identify the same types the same way", () => {
   assert.ok(sameSettings(settings, withType(withType(settings, "EMAIL", false), "EMAIL", true)));
   assert.ok(!sameSettings(settings, withType(settings, "EMAIL", false)));
-  assert.ok(!sameSettings(settings, { ...settings, maskStyle: "hashed" }));
   assert.ok(!sameSettings(settings, { ...settings, enabled: false }));
 });
 
-test("the list has every type once, each with an example that the rules mask", () => {
-  for (const maskStyle of ["label", "partial", "hashed"] as const) {
-    const rows = typeGroups({ ...settings, maskStyle }).flatMap((group) => group.types);
-    assert.deepEqual(rows.map((row) => row.id).sort(), [...PII_TYPE_IDS].sort());
-    for (const row of rows) {
-      assert.notEqual(row.masked, row.original, `${row.id} in ${maskStyle}`);
-      assert.ok(!row.original.includes("\n") && row.original.length <= 44, row.id);
-    }
+test("the page masks with labels only, whatever style a stored choice holds", () => {
+  const stored: PiiSettings = { ...settings, maskStyle: "hashed" };
+  assert.equal(pageSettings(stored).maskStyle, "label");
+  // A stored style is not a change the reader has to save.
+  assert.ok(sameSettings(stored, settings));
+  for (const choice of [settings, stored, { ...settings, maskStyle: "partial" as const }]) {
+    const masked = previewOf("mail ana.rios@example.com", choice).parts.map((part) => part.text);
+    assert.deepEqual(masked, ["mail ", "[EMAIL]"]);
+    const card = typeGroups(choice)
+      .flatMap((group) => group.types)
+      .find((row) => row.id === "CREDIT_CARD");
+    assert.equal(card?.masked, "[CARD]");
   }
+});
+
+test("each preset says what it adds to the one before it", () => {
+  const summaries = presetSummaries();
+  assert.deepEqual(
+    summaries.map((summary) => [summary.label, summary.adds]),
+    [
+      ["Relaxed", null],
+      ["Default", "Relaxed"],
+      ["Strict", "Default"],
+    ],
+  );
+  const listed = (preset: string) =>
+    summaries
+      .find((summary) => summary.preset === preset)
+      ?.groups.map((group) => `${group.label}: ${group.items.join(", ")}`);
+  assert.deepEqual(listed("default"), [
+    "Contact: Email addresses, Phone numbers",
+    "Personal fields: Names, Street addresses, Postal codes, Dates of birth",
+  ]);
+  // National IDs are one line, with the number of countries.
+  assert.ok(
+    listed("relaxed")?.some((line) =>
+      /^Government IDs: National ID numbers of \d+ countries, Passport numbers/.test(line),
+    ),
+  );
+  assert.ok(listed("strict")?.some((line) => line.includes("IP addresses")));
+  // Every type is in exactly one preset's list, so the three cards say everything.
+  const items = summaries.flatMap((summary) => summary.groups.flatMap((group) => group.items));
+  const national = PII_TYPES.filter((type) => /^[^:]+:/.test(type.label)).length;
+  assert.equal(items.length, PII_TYPE_IDS.length - national + 1);
+});
+
+test("the list has every type once, each with an example that the rules mask", () => {
   const rows = typeGroups(settings).flatMap((group) => group.types);
+  assert.deepEqual(rows.map((row) => row.id).sort(), [...PII_TYPE_IDS].sort());
+  for (const row of rows) {
+    assert.notEqual(row.masked, row.original, row.id);
+    assert.ok(!row.original.includes("\n") && row.original.length <= 44, row.id);
+  }
   assert.deepEqual(
     rows.filter((row) => row.fieldOnly).map((row) => row.id),
     PII_TYPES.filter((type) => type.found === "field").map((type) => type.id),
@@ -49,12 +93,6 @@ test("the list has every type once, each with an example that the rules mask", (
   const email = rows.find((row) => row.id === "EMAIL");
   assert.deepEqual([email?.checked, email?.masked], [true, "[EMAIL]"]);
   assert.equal(rows.find((row) => row.id === "IP_ADDRESS")?.checked, false);
-  assert.equal(
-    typeGroups({ ...settings, maskStyle: "partial" })
-      .flatMap((group) => group.types)
-      .find((row) => row.id === "CREDIT_CARD")?.masked,
-    "**** **** **** 1111",
-  );
 });
 
 test("the sample text shows what each preset masks, and what the rules do not find", () => {

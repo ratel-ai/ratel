@@ -17,7 +17,7 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 | collect | `collect.ts` | Walks a value (text, an attribute map, any JSON value) and gives text segments with the field name and the object each one sits in. Text that is JSON is opened, up to four levels of JSON in JSON. |
 | detect | `detect-rules.ts` | The rule detector. A detector reads segments and answers character ranges (`PiiDetector` in `types.ts`). It may answer with a promise, so a model behind HTTP is one more entry in the list. |
 | merge | `merge.ts` | One finding per character range: rules before a model, then the longer one, then the higher confidence. |
-| mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential is a label in every style. |
+| mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential is a label in every style. The settings page offers `label` only. |
 | write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
 
 `catalogue.ts` is the list of PII types (group, label, placeholder, example, the preset each one
@@ -52,7 +52,7 @@ which plugs in as a second detector.
 | `settings.ts` | `PiiSettings` (on or off, preset, the switches that differ from the preset, mask style), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
 | `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0082`); no row means off. The row holds the project's salt, made once and never sent to the browser. |
 | `actions.ts` | `changePiiSettings`: an organization admin, outside a support session, where the `piiRedaction` flag is on. |
-| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the sample text, each type's example before and after, and the preview with a fixed salt. |
+| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), what each preset adds to the one before it (`presetSummaries`), the sample text, each type's example before and after, and the preview. The page masks with labels only (`pageSettings`). |
 
 ## In ingest
 

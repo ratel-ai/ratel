@@ -6,15 +6,12 @@ import { Checkbox, Switch } from "@ratel/design-system/checkbox";
 import { Textarea } from "@ratel/design-system/input";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
-import { SegmentedControl } from "@ratel/design-system/tabs";
 import { toast } from "@ratel/design-system/toast";
 import { useId, useMemo, useState, useTransition } from "react";
 import { savePiiSettingsAction } from "@/app/(console)/project/[projectId]/settings/privacy/actions";
-import { PII_PRESETS, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
-import { PRESET_LABELS } from "@/lib/ingest/pii/presets";
+import { piiTypeInfo } from "@/lib/ingest/pii/catalogue";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
-  MASK_STYLE_OPTIONS,
   PII_FIELD_ONLY,
   PII_FREE_TEXT_NOTE,
   PII_INTRO,
@@ -23,11 +20,12 @@ import {
   PII_PREVIEW_NOTE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
-  PRESET_NOTES,
   PREVIEW_SAMPLE,
-  type PresetChoice,
+  pageSettings,
   presetChoice,
+  presetSummaries,
   previewOf,
+  STRICT_NOTE,
   sameSettings,
   typeGroups,
   withPreset,
@@ -35,10 +33,12 @@ import {
 } from "@/lib/ingest/pii/settings-view";
 
 const PANE = "min-h-64 w-full rounded-md border font-mono text-xs leading-5";
+const PRESETS = presetSummaries();
 
 /**
- * Settings > Privacy: whether the project redacts, what it identifies, how a masked value looks,
- * and a preview that runs the rules of ingest on the page.
+ * Settings > Privacy: whether the project redacts, the preset and what each one holds, the
+ * single types, and a preview that runs the rules of ingest on the page. A value is masked as
+ * the name of its type (`[EMAIL]`).
  */
 export function PiiRedactionForm({
   projectId,
@@ -49,23 +49,18 @@ export function PiiRedactionForm({
   initial: PiiSettings;
   canChange: boolean;
 }) {
-  const [saved, setSaved] = useState(initial);
-  const [settings, setSettings] = useState(initial);
+  const [saved, setSaved] = useState(() => pageSettings(initial));
+  const [settings, setSettings] = useState(() => pageSettings(initial));
   const [text, setText] = useState(PREVIEW_SAMPLE);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const originalId = useId();
+  const presetName = useId();
 
-  const choice = presetChoice(settings);
+  const custom = presetChoice(settings) === "custom";
   const groups = useMemo(() => typeGroups(settings), [settings]);
   const preview = useMemo(() => previewOf(text, settings), [text, settings]);
   const dirty = !sameSettings(settings, saved);
-  const style = MASK_STYLE_OPTIONS.find((option) => option.value === settings.maskStyle);
-
-  const presets: { value: PresetChoice; label: string; disabled?: boolean }[] = PII_PRESETS.map(
-    (preset) => ({ value: preset, label: PRESET_LABELS[preset], disabled: !canChange }),
-  );
-  if (choice === "custom") presets.push({ value: "custom", label: "Custom", disabled: !canChange });
 
   return (
     <form
@@ -98,40 +93,56 @@ export function PiiRedactionForm({
         </Callout>
       </Section>
 
-      <Section title="Preset" description="Start from a preset, then switch single types below.">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <SegmentedControl
-            label="Preset"
-            options={presets}
-            value={choice}
-            onValueChange={(next) => {
-              if (next !== "custom") setSettings(withPreset(settings, next));
-            }}
-          />
-          <p className="text-ui text-fg-muted" data-preset-note>
-            {choice === "custom"
-              ? `${PRESET_LABELS[settings.preset]}, with your own changes.`
-              : PRESET_NOTES[choice]}
-          </p>
-        </div>
-      </Section>
-
-      <Section title="Masked data" description="How a value looks after it is masked.">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <SegmentedControl
-            label="Mask style"
-            options={MASK_STYLE_OPTIONS.map((option) => ({
-              value: option.value,
-              label: option.label,
-              disabled: !canChange,
-            }))}
-            value={settings.maskStyle}
-            onValueChange={(maskStyle) => setSettings({ ...settings, maskStyle })}
-          />
-          <p className="text-ui text-fg-muted">
-            {style?.note} A secret or a key is always a label.
-          </p>
-        </div>
+      <Section
+        title="Preset"
+        description="Each preset holds the one before it. Pick one, then switch single types below if you need to."
+      >
+        <fieldset className="grid gap-3 lg:grid-cols-3" data-presets>
+          <legend className="sr-only">Preset</legend>
+          {PRESETS.map((summary) => {
+            const selected = settings.preset === summary.preset;
+            return (
+              <label
+                key={summary.preset}
+                data-preset={summary.preset}
+                className={`flex cursor-pointer flex-col gap-3 rounded-lg border p-4 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus has-[:disabled]:cursor-default ${
+                  selected
+                    ? "border-accent bg-accent-subtle/40"
+                    : "border-line hover:border-line-active"
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name={presetName}
+                    value={summary.preset}
+                    checked={selected}
+                    disabled={!canChange}
+                    onChange={() => setSettings(withPreset(settings, summary.preset))}
+                    className="size-4 accent-accent-mark"
+                  />
+                  <span className="text-sm font-semibold text-fg">{summary.label}</span>
+                  {selected && custom ? <Badge tone="accent">With your changes</Badge> : null}
+                </span>
+                <span className="text-ui text-fg-muted">{summary.note}</span>
+                <span className="flex flex-col gap-2 text-ui">
+                  {summary.adds ? (
+                    <span className="text-fg-muted">Everything in {summary.adds}, and:</span>
+                  ) : null}
+                  {summary.groups.map((group) => (
+                    <span key={group.label} className="flex flex-col gap-0.5">
+                      <span className="font-medium text-fg">{group.label}</span>
+                      <span className="text-fg-muted">{group.items.join(", ")}</span>
+                    </span>
+                  ))}
+                  {summary.preset === "strict" ? (
+                    <span className="text-fg-muted">{STRICT_NOTE}</span>
+                  ) : null}
+                </span>
+              </label>
+            );
+          })}
+        </fieldset>
       </Section>
 
       <Section title="Preview" description={PII_PREVIEW_NOTE}>
@@ -173,17 +184,6 @@ export function PiiRedactionForm({
               )}
             </pre>
           </div>
-        </div>
-        <div className="flex min-h-6 flex-wrap items-center gap-1.5" data-preview-counts>
-          {preview.counts.length === 0 ? (
-            <p className="text-ui text-fg-muted">Nothing in this text is masked.</p>
-          ) : (
-            preview.counts.map(({ type, count }) => (
-              <Badge key={type}>
-                {piiTypeInfo(type).label} {count}
-              </Badge>
-            ))
-          )}
         </div>
       </Section>
 

@@ -57,12 +57,13 @@ context word before the value, or the name of the field that holds it. Names, ad
 postal codes are found by field name only (`{"first_name": "…"}`). The id of a record
 (`span_id`, `order_id`) is left alone.
 
-**A project chooses** a preset (Relaxed, Default, Strict), its own switches per type on top, and a
-mask style: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same
-token for the same value in the project). A secret or a key is a label in every style. The choice
-is one row in `pii_redaction_settings` (no row: off), with a salt per project that never leaves the
-server. Ingest reads the choice once a minute. The page is Settings > Privacy; its preview runs the
-same rules in the browser with a fixed salt, and the text typed there is not sent.
+**A project chooses** a preset (Relaxed, Default, Strict) and its own switches per type on top. A
+value is masked as the name of its type (`[EMAIL]`). The pipeline also knows a `partial` style
+(`a***@e***.com`) and a `hashed` one (`[EMAIL_3f9a1c]`); the page does not offer them, to keep the
+choice simple, and saves `label`. The choice is one row in `pii_redaction_settings` (no row: off),
+with a salt per project that never leaves the server. Ingest reads the choice once a minute. The
+page is Settings > Privacy: each preset lists what it holds, and its preview runs the same rules in
+the browser; the text typed there is not sent.
 
 **Session and end-user ids are hashed, not removed.** An email used as `user.id` becomes one long
 token, the same on every row, so that grouping by user and by session still works.

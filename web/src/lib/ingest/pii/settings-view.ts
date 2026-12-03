@@ -1,14 +1,21 @@
 import {
   PII_GROUPS,
+  PII_PRESETS,
   PII_TYPE_IDS,
+  PII_TYPES,
   type PiiPreset,
   type PiiType,
   piiTypesOf,
 } from "@/lib/ingest/pii/catalogue";
-import { isCustom, overridesFor, policyOf, selectedTypes } from "@/lib/ingest/pii/presets";
+import {
+  isCustom,
+  overridesFor,
+  PRESET_LABELS,
+  policyOf,
+  selectedTypes,
+} from "@/lib/ingest/pii/presets";
 import { previewRedaction, type RedactionPreview } from "@/lib/ingest/pii/redact";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
-import type { MaskStyle } from "@/lib/ingest/pii/types";
 
 /**
  * What the Privacy tab of a project's Settings says and shows. Safe for the browser: the page
@@ -32,28 +39,73 @@ export const PII_PREVIEW_NOTE = "The text you type here stays in your browser. I
 export const PII_FIELD_ONLY = "Structured fields only";
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
 
+/** One sentence per preset: what it is for. The list of what it holds is `presetSummaries`. */
 export const PRESET_NOTES: Record<PiiPreset, string> = {
-  relaxed: "Secrets, payment data and government IDs.",
-  default: "Relaxed, and who the person is: emails, phones, names, addresses, birth dates.",
-  strict:
-    "Everything, IP addresses, coordinates and devices included. An ID number counts without a word that says what it is.",
+  relaxed: "What nobody needs to read to debug an agent.",
+  default: "Relaxed, and who the person is.",
+  strict: "Everything Ratel can find.",
 };
 
-export const MASK_STYLE_OPTIONS: readonly { value: MaskStyle; label: string; note: string }[] = [
-  { value: "label", label: "Label", note: "The value becomes the name of its type." },
-  { value: "partial", label: "Partial", note: "The last characters stay readable." },
-  {
-    value: "hashed",
-    label: "Hashed label",
-    note: "The same value gives the same token, so one person can be followed through a trace.",
-  },
-];
+/** What Strict does on top of its types. */
+export const STRICT_NOTE =
+  "An ID number also counts on its check digit alone, without a word next to it that says what it is.";
 
 /**
- * The preview hashes with a fixed salt. A project's own salt stays on the server, so a token on
- * this page has the form of a stored token and not its characters.
+ * The page offers one mask style: the value becomes the name of its type (`[EMAIL]`). The
+ * pipeline also knows Partial and Hashed label; the page does not offer them.
  */
+export const PAGE_MASK_STYLE = "label" as const;
+
+/** A stored choice as the page shows and saves it: always with the label style. */
+export function pageSettings(settings: PiiSettings): PiiSettings {
+  return { ...settings, maskStyle: PAGE_MASK_STYLE };
+}
+
+/** A fixed salt: a project's own salt stays on the server. Label style does not use it. */
 export const PREVIEW_SALT = "preview";
+
+export interface PresetSummary {
+  preset: PiiPreset;
+  label: string;
+  note: string;
+  /** The preset this one adds to; null for the first. */
+  adds: string | null;
+  /** What this preset adds, by group, in list order. */
+  groups: { label: string; items: string[] }[];
+}
+
+/** "United States: SSN and ITIN": a national ID, named after its country. */
+const NATIONAL = /^([^:]+):/;
+
+/**
+ * What each preset holds, for the top of the page: each one adds a few groups of types to the one
+ * before it. National IDs are one line, with the number of countries.
+ */
+export function presetSummaries(): PresetSummary[] {
+  return PII_PRESETS.map((preset, index) => {
+    const types = PII_TYPES.filter((type) => type.since === preset);
+    const groups = PII_GROUPS.flatMap((group) => {
+      const labels = types.filter((type) => type.group === group.id).map((type) => type.label);
+      if (labels.length === 0) return [];
+      const countries = new Set(labels.flatMap((label) => NATIONAL.exec(label)?.[1] ?? []));
+      const items =
+        countries.size > 0
+          ? [
+              `National ID numbers of ${countries.size} countries`,
+              ...labels.filter((label) => !NATIONAL.test(label)),
+            ]
+          : labels;
+      return [{ label: group.label, items }];
+    });
+    return {
+      preset,
+      label: PRESET_LABELS[preset],
+      note: PRESET_NOTES[preset],
+      adds: index === 0 ? null : PRESET_LABELS[PII_PRESETS[index - 1]],
+      groups,
+    };
+  });
+}
 
 /** Made of parts, so that no scanner reads the sample as a leaked token. */
 const SAMPLE_TOKEN = [
@@ -104,14 +156,14 @@ export function withType(settings: PiiSettings, type: PiiType, on: boolean): Pii
 }
 
 export function sameSettings(a: PiiSettings, b: PiiSettings): boolean {
-  if (a.enabled !== b.enabled || a.preset !== b.preset || a.maskStyle !== b.maskStyle) return false;
+  if (a.enabled !== b.enabled || a.preset !== b.preset) return false;
   const [left, right] = [selectedTypes(a), selectedTypes(b)];
   return left.size === right.size && [...left].every((type) => right.has(type));
 }
 
 /** The masked text for the reader's own text, with the project's choice. */
 export function previewOf(text: string, settings: PiiSettings): RedactionPreview {
-  return previewRedaction(text, policyOf(settings, PREVIEW_SALT));
+  return previewRedaction(text, policyOf(pageSettings(settings), PREVIEW_SALT));
 }
 
 export interface TypeRow {
@@ -139,8 +191,8 @@ function oneLine(text: string): string {
 }
 
 /**
- * The list of the page: every type under its group, with its own example before and after in
- * the chosen mask style. The example is masked whether the type is on or off: it shows what
+ * The list of the page: every type under its group, with its own example before and after. The
+ * example is masked whether the type is on or off: it shows what
  * switching it on does.
  */
 export function typeGroups(settings: PiiSettings): TypeGroup[] {
@@ -148,7 +200,7 @@ export function typeGroups(settings: PiiSettings): TypeGroup[] {
   const policy = {
     types: new Set(PII_TYPE_IDS),
     strict: false,
-    style: settings.maskStyle,
+    style: PAGE_MASK_STYLE,
     salt: PREVIEW_SALT,
   };
   return PII_GROUPS.map((group) => ({

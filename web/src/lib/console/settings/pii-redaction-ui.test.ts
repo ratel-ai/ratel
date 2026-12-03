@@ -73,17 +73,42 @@ test("every type is listed once under its group, with its example before and aft
   assert.ok(!email.includes(PII_FIELD_ONLY));
 });
 
-test("the examples and the preview follow the mask style", () => {
-  const card = (maskStyle: PiiSettings["maskStyle"]) =>
-    textOf(slice(form({ maskStyle }), 'data-pii-type="CREDIT_CARD"', 'data-pii-type="CARD_CVV"'));
-  assert.match(card("label"), /is stored as \[CARD\]/);
-  assert.match(card("partial"), /is stored as \*{4} \*{4} \*{4} 1111/);
-  assert.match(card("hashed"), /is stored as \[CARD_[0-9a-f]{6}\]/);
+test("the top of the page says what each preset holds, and which one is chosen", () => {
+  const html = form();
+  const card = (preset: string) => slice(html, `data-preset="${preset}"`, "</label>");
+  assert.match(
+    textOf(card("relaxed")),
+    /Card numbers.*National ID numbers of \d+ countries.*API keys/,
+  );
+  assert.match(textOf(card("default")), /Everything in Relaxed, and:.*Email addresses.*Names/);
+  assert.match(
+    textOf(card("strict")),
+    /Everything in Default, and:.*IP addresses.*check digit alone/,
+  );
+  assert.match(card("default"), /checked=""/);
+  assert.ok(!/checked=""/.test(card("strict")));
+  // The presets come before the preview and the list.
+  assert.ok(html.indexOf("data-presets") < html.indexOf("data-masked-text"));
+});
 
+test("values are masked as labels only: there is no style to choose, and no counts", () => {
+  const html = form({ maskStyle: "hashed" });
+  assert.ok(!/Mask style|Masked data|Hashed label|Partial/.test(textOf(html)));
+  assert.ok(!html.includes("data-preview-counts"));
+  assert.match(
+    textOf(slice(html, 'data-pii-type="CREDIT_CARD"', 'data-pii-type="CARD_CVV"')),
+    /is stored as \[CARD\]/,
+  );
+  assert.match(
+    slice(html, "data-masked-text", "</pre>"),
+    /<mark title="Email addresses"[^>]*>\[EMAIL\]<\/mark>/,
+  );
+});
+
+test("the preview follows the preset and the single types", () => {
   const masked = (settings: Partial<PiiSettings>) =>
     textOf(slice(form(settings), "data-masked-text", "</pre>"));
   assert.match(masked({}), /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
-  assert.match(masked({ maskStyle: "partial" }), /My email is a\*+@e\*+\.com/);
   // Relaxed leaves who the person is, and masks payment data.
   assert.match(masked({ preset: "relaxed" }), /My email is ana\.rios@example\.com/);
   assert.match(masked({ preset: "relaxed" }), /refund the card \[CARD\]/);
@@ -91,25 +116,10 @@ test("the examples and the preview follow the mask style", () => {
   assert.match(masked({ overrides: { EMAIL: false } }), /ana\.rios@example\.com.*\[PHONE\]/);
 });
 
-test("the preview counts what it masked, per type, and marks each value with its type", () => {
-  const html = form();
-  const counts = textOf(slice(html, "data-preview-counts", "</section>"));
-  assert.match(counts, /Email addresses 1/);
-  assert.match(counts, /Card numbers 1/);
-  assert.match(
-    slice(html, "data-masked-text", "</pre>"),
-    /<mark title="Email addresses"[^>]*>\[EMAIL\]<\/mark>/,
-  );
-});
-
-test("the preset shows as Custom when a type differs from it", () => {
-  assert.ok(!textOf(form()).includes("Custom"));
+test("a preset with a type switched against it says so", () => {
+  assert.ok(!textOf(form()).includes("With your changes"));
   const custom = form({ overrides: { IP_ADDRESS: true } });
-  assert.ok(textOf(custom).includes("Custom"));
-  assert.match(
-    textOf(slice(custom, "data-preset-note", "</p>")),
-    /Default, with your own changes\./,
-  );
+  assert.match(textOf(slice(custom, 'data-preset="default"', "</label>")), /With your changes/);
 });
 
 test("a member who is not an admin reads the choice and cannot change it", () => {

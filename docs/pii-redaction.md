@@ -6,7 +6,7 @@ Ratel can mask personal data and credentials in the telemetry a project sends, b
 
 1. Make the feature available to the deployment: set `FF_PII_REDACTION=1` (or `flags.piiRedaction` in the config file).
 2. Open the project, then Settings > Privacy. Only an organization admin can change this page.
-3. Choose a preset, a mask style, and switch single types on or off. The preview shows your own text before and after.
+3. Choose a preset. Each preset card lists what it holds. Switch single types on or off if you need to. The preview shows your own text before and after.
 4. Switch on "Redact personal data before it is stored", then Save.
 
 Ingest reads the choice within one minute. It applies to the traces, logs and runtime events that arrive from then on. Data that is already stored stays as it is.
@@ -27,13 +27,7 @@ The id of a record (`span_id`, `order_id`) is left alone.
 
 ## How masked data looks
 
-| Style | Email | Card |
-|---|---|---|
-| Label | `[EMAIL]` | `[CARD]` |
-| Partial | `a***@e***.com` | `**** **** **** 1111` |
-| Hashed label | `[EMAIL_3f9a1c]` | `[CARD_b20e77]` |
-
-With Hashed label, the same value gives the same token in one project, so you can follow one person through a trace without reading who it is. A secret or a key is always a label.
+A value becomes the name of its type in brackets: an email is stored as `[EMAIL]`, a card number as `[CARD]`, an API key as `[API_KEY]`. The text around it stays as it was, and JSON stays valid.
 
 A session id or an end-user id that holds personal data (an email as `user.id`) becomes one long token. Grouping by user and by session still works.
 
