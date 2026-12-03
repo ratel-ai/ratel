@@ -119,6 +119,7 @@ test("the sidebar renders an anchor for every step that is not about the demo pr
                 projects: [project],
                 project,
                 account: null,
+                theme: "dark",
                 collapsed,
                 onSearch() {},
                 onShortcuts() {},

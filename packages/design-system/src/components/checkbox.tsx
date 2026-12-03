@@ -100,7 +100,7 @@ export function Switch({
         name={name}
         className="relative flex h-5 w-8 shrink-0 rounded-full border border-line-strong bg-selected p-0.5 outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-app data-checked:border-accent data-checked:bg-accent data-disabled:opacity-50"
       >
-        <BaseSwitch.Thumb className="size-3.5 rounded-full bg-fg shadow-sm transition-[translate] duration-120 ease-enter data-checked:translate-x-3 motion-reduce:transition-none" />
+        <BaseSwitch.Thumb className="size-3.5 rounded-full bg-fg shadow-sm transition-[translate] duration-120 ease-enter data-checked:translate-x-3 data-checked:bg-switch-thumb-on motion-reduce:transition-none" />
       </BaseSwitch.Root>
       {label}
     </label>
