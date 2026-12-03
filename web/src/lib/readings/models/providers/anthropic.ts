@@ -17,14 +17,14 @@ import { type ClaudeHostOptions, claudeHostClient, claudeHostName } from "./clau
 /**
  * Claude, on whichever backend `lib/readings/anthropic/client.ts` selects (the Anthropic API, or
  * Amazon Bedrock through EU profiles). The client is that file's, untouched, so where a call
- * goes and how it is signed is decided in one place as before (ADR-0009 §3).
+ * goes and how it is signed is decided in one place as before (ADR-0018 §3).
  *
  * The request is the one the call sites built themselves before the kit: `system`, one user
  * message, and `output_config` carrying the schema and the effort when the feature gives them.
  * Effort is sent as given, on any model, as the sites sent it. The golden tests beside each
  * site hold this adapter to those requests.
  *
- * Usage keeps the Claude path's accounting (ADR-0009 §7): `inputTokens` is the prompt without
+ * Usage keeps the Claude path's accounting (ADR-0018 §7): `inputTokens` is the prompt without
  * the cache, with the cache read beside it, which is what the eval gate's meter has always
  * priced. The spend line counts the cache inside input, through `anthropicUsage`, as before.
  */
@@ -124,7 +124,7 @@ export function anthropicTextModel(context: AnthropicTextContext): TextModel | n
 
 /**
  * The adapter. No `chat`: the eval gate's Claude agent stays in `views/eval-gate/models.ts`
- * until it moves (ADR-0009 §11).
+ * until it moves (ADR-0018 §11).
  */
 export const anthropicProvider: ModelProviderAdapter = {
   text: (context) =>

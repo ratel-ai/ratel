@@ -129,7 +129,7 @@ export function resolveAnalystFactory(): {
   if (mockAnalystEnabled()) {
     return { analyst: (context) => mockAnalystDeps(context), mocked: true };
   }
-  // Owned (ADR-0009): the deployment's model for the analysis, whoever serves it. Upstream asks
+  // Owned (ADR-0018): the deployment's model for the analysis, whoever serves it. Upstream asks
   // whether Claude is configured and names a Claude model here.
   const text = models.text("match_quality_analyst");
   if (!text) return { analyst: undefined, mocked: false };

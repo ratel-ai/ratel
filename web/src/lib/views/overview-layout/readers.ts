@@ -10,6 +10,7 @@ import {
   readOverviewLayout,
 } from "./actions";
 import { createDrizzleOverviewLayoutStore } from "./adapters/drizzle-store";
+import { findDashboardWidget } from "./dashboard-widgets";
 import { DEFAULT_LAYOUT, WIDGET_CATALOG } from "./domain/layout";
 
 /** The web's side: the signed-in person, with the console's own project check. */
@@ -39,6 +40,7 @@ export const webLayoutDeps: LayoutDeps = {
   reader: webLayoutReader(),
   store: () => createDrizzleOverviewLayoutStore(getDb()),
   offered: async () => WIDGET_CATALOG,
+  dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   source: async () => ({ kind: "web" }),
 };
 

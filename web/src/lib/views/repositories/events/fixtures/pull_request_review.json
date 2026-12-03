@@ -1,0 +1,9 @@
+{
+  "action": "submitted",
+  "review": { "id": 80, "state": "APPROVED", "body": "LGTM", "commit_id": "4444444444444444444444444444444444444444",
+    "submitted_at": "2026-11-30T10:03:00Z", "user": { "login": "reviewer" } },
+  "pull_request": { "number": 12, "title": "Never refund an order twice",
+    "head": { "sha": "4444444444444444444444444444444444444444", "ref": "fix/refunds" },
+    "base": { "sha": "1111111111111111111111111111111111111111", "ref": "main" } },
+  "repository": { "id": 4242, "full_name": "acme/support-agent", "default_branch": "main" }, "installation": { "id": 77 }, "sender": { "login": "octo", "type": "User" }
+}

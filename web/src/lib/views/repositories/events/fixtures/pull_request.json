@@ -1,0 +1,14 @@
+{
+  "action": "closed",
+  "number": 12,
+  "pull_request": {
+    "number": 12, "title": "Never refund an order twice", "draft": false, "merged": true,
+    "merge_commit_sha": "3333333333333333333333333333333333333333",
+    "body": "A long body that is never kept",
+    "updated_at": "2026-11-30T10:05:00Z", "closed_at": "2026-11-30T10:05:00Z", "merged_at": "2026-11-30T10:05:00Z",
+    "user": { "login": "dev" },
+    "head": { "sha": "4444444444444444444444444444444444444444", "ref": "fix/refunds", "repo": { "id": 4242 } },
+    "base": { "sha": "1111111111111111111111111111111111111111", "ref": "main", "repo": { "id": 4242 } }
+  },
+  "repository": { "id": 4242, "full_name": "acme/support-agent", "default_branch": "main" }, "installation": { "id": 77 }, "sender": { "login": "octo", "type": "User" }
+}

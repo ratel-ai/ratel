@@ -1,0 +1,20 @@
+{
+  "deploymentId": "install-01",
+  "purpose": "run",
+  "fromSnapshotId": "snap_9aB3cD4e",
+  "ttlS": 3600,
+  "labels": {
+    "ratel-version": "ver_1"
+  },
+  "network": {
+    "inbound": "closed",
+    "outbound": {
+      "mode": "allow",
+      "allow": [
+        "api.openai.com",
+        "*.ratel.sh"
+      ]
+    }
+  },
+  "keepSnapshots": false
+}

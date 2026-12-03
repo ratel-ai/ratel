@@ -1,5 +1,5 @@
 /**
- * What a model is to the platform, whoever serves it (ADR-0009). A feature asks the model kit
+ * What a model is to the platform, whoever serves it (ADR-0018). A feature asks the model kit
  * (`lib/readings/models`) for one of these and never names a provider or a model id; an adapter
  * per provider implements them. Types only: nothing here knows a vendor's request shape.
  */
@@ -19,7 +19,7 @@ export type ModelStop = "end" | "cut_off" | "refused";
 /**
  * Tokens of one call. `inputTokens` counts every prompt token, the cached ones included, on every
  * vendor but one: a Claude model keeps the accounting its call sites have always priced
- * (ADR-0009 §7), where `inputTokens` is the prompt without the cache read and `cachedTokens` is
+ * (ADR-0018 §7), where `inputTokens` is the prompt without the cache read and `cachedTokens` is
  * the read beside it. Add the two for a Claude prompt's size.
  */
 export interface ModelUsage {

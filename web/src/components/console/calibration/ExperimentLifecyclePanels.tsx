@@ -4,11 +4,11 @@ import type {
 } from "@/lib/synthesis/experiments/types";
 
 /*
- * Reliability's accent used the brand's `indigo-300` (#9b8cff) as a solid fill —
- * a high-chroma violet that glares against the near-black instrument surfaces and
- * fights the coral accent for attention. It is `ctx-memory` (the data-viz steel
- * blue) throughout now: the same "shadow arm, not the serving arm" distinction at
- * a far lower intensity, and already the palette's cool counterpart to coral.
+ * Reliability's accent used the brand's high-chroma violet as a solid fill, which
+ * glared against the near-black instrument surfaces and fought the coral accent
+ * for attention. It is the `steel` identity hue throughout now: the same "shadow arm,
+ * not the serving arm" distinction at a far lower intensity, and the cool
+ * counterpart to coral.
  */
 
 export function ExperimentLifecyclePanels({
@@ -108,7 +108,7 @@ function ReliabilityPanel({ metrics }: { metrics: readonly ExperimentLifecycleAr
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-base-deep/70" aria-hidden>
               <div
-                className="h-full rounded-full bg-ctx-memory"
+                className="h-full rounded-full bg-steel"
                 style={{ width: coverageWidth(arm.shadowCoverage) }}
               />
             </div>
@@ -124,7 +124,7 @@ function ReliabilityPanel({ metrics }: { metrics: readonly ExperimentLifecycleAr
                   .map(([reason, count]) => (
                     <span
                       key={reason}
-                      className="rounded-md border border-coral/25 bg-coral/8 px-2 py-1 font-mono text-[9px] text-coral"
+                      className="rounded-md border border-accent-mark/25 bg-accent-mark/8 px-2 py-1 font-mono text-[9px] text-accent-mark"
                     >
                       {reason} · {count.toLocaleString("en-US")}
                     </span>
@@ -153,8 +153,8 @@ function PanelHeader({
         <span
           className={
             accent === "coral"
-              ? "size-2 rounded-full bg-coral"
-              : "size-2 rounded-full bg-ctx-memory"
+              ? "size-2 rounded-full bg-accent-mark"
+              : "size-2 rounded-full bg-steel"
           }
           aria-hidden
         />
@@ -171,7 +171,7 @@ function ArmHeader({ arm, role }: { arm: string; role: "shadow" }) {
       <span className="truncate font-mono text-xs font-medium text-cream" title={arm}>
         {arm}
       </span>
-      <span className="rounded-md border border-ctx-memory/25 bg-ctx-memory/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-ctx-memory">
+      <span className="rounded-md border border-steel/25 bg-steel/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-steel">
         {role}
       </span>
     </div>
@@ -190,8 +190,8 @@ function MetricTile({ label, value, detail }: { label: string; value: string; de
 
 function MissingLifecycleState({ latestLogAt }: { latestLogAt: Date | null }) {
   return (
-    <div className="mt-3 rounded-2xl border border-dashed border-coral/35 bg-coral/[0.055] px-5 py-6">
-      <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-coral">
+    <div className="mt-3 rounded-2xl border border-dashed border-accent-mark/35 bg-accent-mark/[0.055] px-5 py-6">
+      <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-accent-mark">
         No lifecycle events received in this window
       </div>
       <p className="mt-2 max-w-3xl text-xs leading-relaxed text-cream-dim">
@@ -206,7 +206,7 @@ function MissingLifecycleState({ latestLogAt }: { latestLogAt: Date | null }) {
 function ZeroMetricsState({ latestLogAt }: { latestLogAt: Date | null }) {
   return (
     <div className="mt-3 rounded-2xl border border-dashed border-forest-300 bg-forest-600/20 px-5 py-6">
-      <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-green">
+      <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-brand-green">
         Lifecycle events are arriving
       </div>
       <p className="mt-2 text-xs leading-relaxed text-warm-muted">

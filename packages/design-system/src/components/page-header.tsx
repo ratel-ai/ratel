@@ -75,6 +75,7 @@ export function PageBody({
 }) {
   return (
     <div
+      data-slot="page-body"
       className={cn("flex flex-col gap-8 px-6 py-6 lg:px-8", !wide && "max-w-[75rem]", className)}
     >
       {children}

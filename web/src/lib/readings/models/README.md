@@ -1,7 +1,7 @@
 # `lib/readings/models` (L4): the model kit
 
 Where a feature gets a model, whoever serves it
-([ADR-0009](../../../../../docs/adr/0009-model-vendors.md)). A feature
+([ADR-0018](../../../../../docs/adr/0018-model-vendors.md)). A feature
 names what it is and gets the deployment's model for it, or `null` when the deployment has none.
 It never names a vendor or a model id, and it never imports a vendor SDK.
 
@@ -23,7 +23,7 @@ if (reply.stop === "cut_off") throw new LabelCutOffError();
    `models.chat` has no Claude model yet: it is `null` on `claude`, and on `gcp` and `bedrock`
    while the feature's model is a Claude one. A tool-using feature takes Claude through
    `claudeFor(id)` and its own Messages code, as the eval gate does (`views/eval-gate/models.ts`),
-   and every other model through `models.chat` (ADR-0009 §11).
+   and every other model through `models.chat` (ADR-0018 §11).
 3. Read `reply.stop`. A stop is returned, never thrown: `end`, `cut_off` (ran out of `maxTokens`)
    or `refused`.
 4. Test it with `MODEL_PROVIDER=fake` (pass `{ config: resolveConfig({ env: { MODEL_PROVIDER: "fake" } }), environment: "test" }`), or hand your code a
@@ -53,7 +53,7 @@ A row in `vendors.ts` (its address, its key variable, a model per tier) and a li
 | `providers/responses.ts` | The Responses API: OpenAI |
 | `providers/chat-completions.ts` | Chat completions: Gemini on Vertex AI, the other models on Bedrock, every server |
 | `providers/http.ts`, `cloud-auth.ts` | The request with its retries; the Google and AWS logins |
-| `explain.ts` | What a self-hoster reads when models do not work (ADR-0009 §13): each kind's setup or why it is off, and one sentence per failed call naming the setting to fix. Never a key or a provider's words |
+| `explain.ts` | What a self-hoster reads when models do not work (ADR-0018 §13): each kind's setup or why it is off, and one sentence per failed call naming the setting to fix. Never a key or a provider's words |
 | `status.ts`, `schema.ts` | At boot (open-source edition): the setup in the log, then each failed call logged and kept per feature in `model_failures` for Organization settings > Models |
 
 The contracts (`TextModel`, `ChatModel`, `DecisionClient`) are in `lib/contracts/models.ts`.

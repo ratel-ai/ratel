@@ -12,6 +12,12 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // `next dev` would write web/AGENTS.md (Next 16.3+); the repo's AGENTS.md is the source.
   agentRules: false,
+  // `next dev` would print each server action's arguments, secrets (a webhook URL) included.
+  // It would also print the query of each request, and Slack's callback carries a one-time code.
+  logging: {
+    serverFunctions: false,
+    incomingRequests: { ignore: [/^\/api\/integrations\/slack\//] },
+  },
   // Telemetry paths end in a slash (/ingest/flags/); without this Next answers them with a 308
   // before the Cloud proxy sees them.
   skipTrailingSlashRedirect: true,
@@ -27,6 +33,9 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@ratel/brand", "@ratel/design-system"],
   // Next 16.3 type-checks the whole tsconfig project with `tsc`, tests included; the image has no
   // repo scripts/ for them. Keep the compiler-API checker; `pnpm typecheck` covers the tests.
+  // Keep the default `proxyClientMaxBodySize` (10 MB): with a proxy (an edition's web/src/proxy.ts),
+  // Next holds that much of each request body in memory before any route checks a key. A bundle
+  // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   experimental: { useTypeScriptCli: false },
   // A self-contained server bundle for the image: `node web/server.js`, no pnpm at runtime.
   // The tracing root is the monorepo root so the workspace packages and the native
@@ -77,7 +86,8 @@ const nextConfig: NextConfig = {
   },
   // `@ratel-ai/sdk` loads a native addon through a platform-specific optional dependency, and the
   // OpenTelemetry instrumentations patch pg and pino through Node's module loader: neither can be
-  // bundled into the server chunks. The OTel API packages stay bundleable so their globals are
+  // bundled into the server chunks. The RQL compiler loads `pgsql-ast-parser` in a worker thread
+  // (synthesis/rql/adapters/parse-worker.ts), so the package stays a file of node_modules. The OTel API packages stay bundleable so their globals are
   // shared with Next's own spans.
   serverExternalPackages: [
     "@ratel-ai/sdk",
@@ -86,6 +96,9 @@ const nextConfig: NextConfig = {
     "@ratel-ai/sdk-linux-arm64-gnu",
     "@ratel-ai/sdk-linux-x64-gnu",
     "@ratel-ai/sdk-win32-x64-msvc",
+    "aws-msk-iam-sasl-signer-js",
+    "pgsql-ast-parser",
+    "kafkajs",
     "@opentelemetry/context-async-hooks",
     "@opentelemetry/core",
     "@opentelemetry/exporter-logs-otlp-http",

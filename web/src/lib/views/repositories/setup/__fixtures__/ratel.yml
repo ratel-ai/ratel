@@ -1,0 +1,43 @@
+# .github/workflows/ratel.yml, written by `ratel init --ci`.
+# Each commit of a pull request and of main becomes a version on Ratel. Ratel reads the diff and
+# runs the evals that the change touches. On main, the evals job also compares the evals of the
+# version that this commit pushed with their baselines: a regression fails the check.
+name: Ratel
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+env:
+  # The ratel.yaml of the agent, from the root of the repository.
+  RATEL_CONFIG: ratel.yaml
+jobs:
+  push:
+    # GitHub gives no secrets to a pull request from a fork or from Dependabot: skip it.
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.push.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the base commit, for the diff
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - id: push
+        run: |
+          npx @ratel-ai/cli push --ci --json -f "$RATEL_CONFIG" > "$RUNNER_TEMP/ratel-push.json" || { code=$?; cat "$RUNNER_TEMP/ratel-push.json"; exit $code; }
+          cat "$RUNNER_TEMP/ratel-push.json"
+          echo "version=$(node -p 'require(process.env.RUNNER_TEMP + "/ratel-push.json").versionId')" >> "$GITHUB_OUTPUT"
+        env:
+          RATEL_API_KEY: ${{ secrets.RATEL_API_KEY }}
+  evals:
+    if: github.event_name == 'push'
+    needs: push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx @ratel-ai/cli eval run --version "$RATEL_VERSION" --compare-baseline -f "$RATEL_CONFIG"
+        env:
+          RATEL_API_KEY: ${{ secrets.RATEL_API_KEY }}
+          RATEL_VERSION: ${{ needs.push.outputs.version }}

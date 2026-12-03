@@ -224,7 +224,7 @@ export function topicJudgeFromEnv(
   return judgeFromConfig(config, { framing, feature, maxInputTokens: TOPICS_MAX_JUDGE_TOKENS });
 }
 
-/** The topic namer over any text model (ADR-0009). A refusal and a cut-off throw; the call is already recorded. */
+/** The topic namer over any text model (ADR-0018). A refusal and a cut-off throw; the call is already recorded. */
 export function topicNamerOver(text: TextModel): Namer {
   return async (groups) => {
     const { system, user } = buildNamePrompt(groups);

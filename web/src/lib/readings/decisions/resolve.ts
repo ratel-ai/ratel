@@ -6,7 +6,7 @@ import { judgeEngineOver, openaiJudgeEngine } from "./openai-judge";
 import { DECISION_VENDORS } from "./vendors";
 
 /**
- * The judge this deployment's decision vendor gives a surface (ADR-0009 §10): the match-quality
+ * The judge this deployment's decision vendor gives a surface (ADR-0018 §10): the match-quality
  * judge, the workflow decisions and the topic placement all build theirs here, so one setting
  * moves all three. Null when no engine is usable; the surface then reports itself as not
  * measured.

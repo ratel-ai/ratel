@@ -35,7 +35,7 @@ import {
 } from "./http";
 
 /**
- * A vendor's Responses API (`POST {base}/responses`): OpenAI (ADR-0009), whose chat completions
+ * A vendor's Responses API (`POST {base}/responses`): OpenAI (ADR-0018), whose chat completions
  * refuse tools on some of its current models.
  *
  * Nothing is kept at the vendor: every request says `store: false`, and a conversation's earlier

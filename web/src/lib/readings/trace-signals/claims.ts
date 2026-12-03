@@ -1,3 +1,10 @@
+import {
+  HOST_CLAIM_TEMPLATES,
+  HOST_FIGURE_CAPTIONS,
+  HOST_KIND_LABELS,
+  HOST_KIND_TITLES,
+  type HostClaimFacts,
+} from "@/lib/readings/trace-signals/claim-templates-host";
 import type { SelfCorrectionClaimFacts } from "@/lib/readings/trace-signals/claim-templates-self-corrections";
 import {
   SELF_CORRECTION_CLAIM_TEMPLATES,
@@ -107,6 +114,21 @@ export function clampFigures(text: string): string {
 /** A piece of a claim: plain text, or a catalog entry the UI draws as a chip. */
 export type ClaimPart = string | { chip: SubjectChip };
 
+/** Which direction a `sequence_chain` card states (`metrics.strongSide`). */
+export type SequenceSide = "after_a" | "before_b";
+
+/**
+ * The stronger direction of a chain, from its metrics: stored by the detector,
+ * else worked out from the two shares for rows written before it was.
+ */
+export function sequenceSideOf(metrics: Readonly<Record<string, unknown>>): SequenceSide {
+  if (metrics.strongSide === "after_a" || metrics.strongSide === "before_b")
+    return metrics.strongSide;
+  const conditional = typeof metrics.conditional === "number" ? metrics.conditional : 0;
+  const shareOfB = typeof metrics.shareOfB === "number" ? metrics.shareOfB : 0;
+  return conditional > shareOfB ? "after_a" : "before_b";
+}
+
 /** A claim ready for `SignalView`: the sentence and the same sentence in pieces. */
 export interface ClaimSentence {
   claim: string;
@@ -129,12 +151,25 @@ export function claimFromParts(parts: readonly ClaimPart[]): ClaimSentence {
  * What each kind's templates need. Shares are fractions in [0, 1], durations in
  * milliseconds; subjects are the chips the claim names, in claim order.
  */
-export interface ClaimFactsByKind extends WorkflowClaimFacts, SelfCorrectionClaimFacts {
+export interface ClaimFactsByKind
+  extends WorkflowClaimFacts,
+    SelfCorrectionClaimFacts,
+    HostClaimFacts {
   first_try_miss: { tool: SubjectChip };
   buried_tool: { tool: SubjectChip; rank: number };
   magnet: { tool: SubjectChip; listedShare: number; pickedShare: number };
   dead_tool: { count: number };
-  sequence_chain: { first: SubjectChip; then: SubjectChip; share: number };
+  /**
+   * `share` is of the side the card states: of `first`'s turns that go on to
+   * run `then` (`after_a`), or of `then`'s turns that `first` came before
+   * (`before_b`, the default).
+   */
+  sequence_chain: {
+    first: SubjectChip;
+    then: SubjectChip;
+    share: number;
+    strongSide?: SequenceSide;
+  };
   sibling_confusion: { a: SubjectChip; b: SubjectChip };
   error_loop: { tool: SubjectChip };
   no_follow_through: { tool: SubjectChip };
@@ -218,12 +253,16 @@ export const CLAIM_TEMPLATES: { readonly [K in SignalKind]: ClaimTemplate<K> } =
         : "Retire them, or fold each into a tool that does get used.",
   },
   sequence_chain: {
-    claim: ({ first, then, share }) => [
-      chip(first),
-      " precedes ",
-      chip(then),
-      ` ${formatSharePercent(share)} of the time.`,
-    ],
+    claim: ({ first, then, share, strongSide }) =>
+      strongSide === "after_a"
+        ? [
+            "After ",
+            chip(first),
+            ", the agent runs ",
+            chip(then),
+            ` in ${formatSharePercent(share)} of turns.`,
+          ]
+        : [chip(first), " precedes ", chip(then), ` ${formatSharePercent(share)} of the time.`],
     fix: ({ first, then }) =>
       `Add one tool or skill that runs ${first.label} and ${then.label} together, so the agent stops searching between them.`,
   },
@@ -394,6 +433,7 @@ export const CLAIM_TEMPLATES: { readonly [K in SignalKind]: ClaimTemplate<K> } =
   },
   ...WORKFLOW_CLAIM_TEMPLATES,
   ...SELF_CORRECTION_CLAIM_TEMPLATES,
+  ...HOST_CLAIM_TEMPLATES,
 };
 
 /** The claim sentence for a kind, filled with its facts. */
@@ -438,6 +478,7 @@ export const SIGNAL_KIND_LABELS: { readonly [K in SignalKind]: string } = {
   agent_failing: "One agent fails more",
   ...WORKFLOW_KIND_LABELS,
   ...SELF_CORRECTION_KIND_LABELS,
+  ...HOST_KIND_LABELS,
 };
 
 /**
@@ -473,6 +514,7 @@ export const SIGNAL_KIND_TITLES: { readonly [K in SignalKind]: string } = {
   agent_failing: "One subagent fails more often",
   ...WORKFLOW_KIND_TITLES,
   ...SELF_CORRECTION_KIND_TITLES,
+  ...HOST_KIND_TITLES,
 };
 
 /**
@@ -509,6 +551,7 @@ export const SIGNAL_FIGURE_CAPTIONS: { readonly [K in SignalKind]: string } = {
   agent_failing: "failed",
   ...WORKFLOW_FIGURE_CAPTIONS,
   ...SELF_CORRECTION_FIGURE_CAPTIONS,
+  ...HOST_FIGURE_CAPTIONS,
 };
 
 /** A problem row's headline, from its kind. */

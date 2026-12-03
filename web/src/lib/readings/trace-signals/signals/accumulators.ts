@@ -10,8 +10,10 @@ import {
 } from "@/lib/readings/trace-signals/signals/catalog";
 import { Reservoir } from "@/lib/readings/trace-signals/signals/severity";
 import {
+  callRounds,
   entryKey,
   type InvokeStep,
+  isFrameworkTool,
   isInvoke,
   isListingSearch,
   junkOfSearch,
@@ -59,6 +61,8 @@ export interface EntryStats {
   invokeTurns: number;
   invocations: number;
   okInvocations: number;
+  /** Calls from imported history (`SignalTurn.imported`): their failures are left out of `errors`. */
+  importedInvocations: number;
   errors: number;
   mix: TurnSourceMix;
   /** Turns whose first call of the entry had been offered by a search in the turn. */
@@ -187,6 +191,7 @@ function createEntry(key: string, targetType: TargetType, id: string): EntryStat
     invokeTurns: 0,
     invocations: 0,
     okInvocations: 0,
+    importedInvocations: 0,
     errors: 0,
     mix: emptyMix(),
     offeredTurns: 0,
@@ -323,8 +328,10 @@ function accumulateInvocations(
     if (step.targetType === "tool") stats.seenTools.add(step.targetId);
     entry.invocations += 1;
     if (step.outcome === "ok") entry.okInvocations += 1;
-    if (step.outcome === "error") entry.errors += 1;
-    if (retried.has(step.ordinal)) entry.retries += 1;
+    if (turn.imported) entry.importedInvocations += 1;
+    // Imported history's failures are not what the agent does now: no failure card reads them.
+    else if (step.outcome === "error") entry.errors += 1;
+    if (retried.has(step.ordinal) && !turn.imported) entry.retries += 1;
     byEntry.set(entry.key, [...(byEntry.get(entry.key) ?? []), step]);
     if (step.outcome === "ok") {
       entry.noFollowN += 1;
@@ -387,16 +394,19 @@ function accumulateEntryTurn(
       entry.evidence.buried.add(sample(turn, first.traceEventId));
     }
   }
-  const errors = calls.filter((call) => call.outcome === "error");
+  const errors = turn.imported ? [] : calls.filter((call) => call.outcome === "error");
   if (errors.length > 0) {
     entry.errorTurns += 1;
     entry.evidence.errorLoop.add(sample(turn, errors[0]!.traceEventId));
   }
   if (errors.length >= 2) entry.loopTurns += 1;
-  const ok = calls.filter((call) => call.outcome === "ok").length;
-  if (ok >= floors.repeat_invoke.minCalls) {
+  // Framework bookkeeping (a to-do per item, many shell commands) repeats by design.
+  if (entry.targetType === "tool" && isFrameworkTool(entry.id)) return;
+  // Rounds, not calls: one call per item in a single model step is a fan-out (`callRounds`).
+  const okRounds = callRounds(calls.filter((call) => call.outcome === "ok"));
+  if (okRounds >= floors.repeat_invoke.minCalls) {
     entry.repeatTurns += 1;
-    entry.repeatExtra += calls.length - 1;
+    entry.repeatExtra += callRounds(calls) - 1;
     entry.evidence.repeat.add(sample(turn, calls[1]!.traceEventId));
   }
 }

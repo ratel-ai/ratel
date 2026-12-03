@@ -2,7 +2,7 @@ import type { Config } from "@/config";
 import type { DecisionCapabilities } from "@/lib/contracts/models";
 
 /**
- * The vendors a deployment can name in `decisions.vendor` (DECISION_PROVIDER, ADR-0009 §9). Each answers a
+ * The vendors a deployment can name in `decisions.vendor` (DECISION_PROVIDER, ADR-0018 §9). Each answers a
  * closed-set question with a probability per option. All but OpenAI speak nearly the same wire
  * format, so they share one client (`choice.ts`) and differ by a row here.
  */

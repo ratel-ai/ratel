@@ -35,6 +35,23 @@ function sources(dir: string): string[] {
 const FEATURE_LITERAL = /(?:\bfeature|FEATURE|Feature)\w*\s*[:=]\s*"([a-z][a-z0-9_]*)"/g;
 /** A feature handed over as an argument, which the patterns above cannot see. Add one here when you add such a call. */
 const PASSED_AS_ARGUMENT = ["topics_sentiment"];
+/** Labels of a product area (its spans, its access checks), not of a model call. */
+const NOT_A_MODEL_CALL = new Set(["evals", "sandboxes"]);
+/**
+ * Model calls that came from main before they moved onto the kit: each still calls Claude itself,
+ * so a deployment that names another vendor does not reach them. Remove each as it moves.
+ */
+const NOT_ON_THE_KIT_YET = new Set([
+  "ask_draft_widgets",
+  "ask_suggestions",
+  "change_selection",
+  "evals_judge",
+  "project_agent",
+  "repositories_build",
+  "repositories_detect",
+  "repositories_simulate",
+  "scorer_judge",
+]);
 /** The eval gate names its features in a union type, in this one file. */
 const EVAL_GATE_UNION = "views/eval-gate/models.ts";
 const EVAL_GATE_LITERAL = /"(eval_gate_[a-z_]+)"/g;
@@ -55,12 +72,19 @@ test("every feature a model call names is in the feature table", () => {
   }
   for (const id of PASSED_AS_ARGUMENT) named.set(id, "(passed as an argument)");
   assert.ok(named.size >= 14, `found only ${named.size} feature names; the scan is broken`);
-  const missing = [...named].filter(([id]) => !isFeature(id));
+  const missing = [...named].filter(
+    ([id]) => !isFeature(id) && !NOT_A_MODEL_CALL.has(id) && !NOT_ON_THE_KIT_YET.has(id),
+  );
   assert.deepEqual(
     missing,
     [],
     "add each of these to lib/readings/models/features.ts (see its README)",
   );
+  // An entry nothing names any more, or one that is now in the table, is stale: take it off.
+  for (const id of [...NOT_A_MODEL_CALL, ...NOT_ON_THE_KIT_YET]) {
+    assert.ok(named.has(id), `${id} is named nowhere: take it off the list`);
+    assert.ok(!isFeature(id), `${id} is in the feature table: take it off the list`);
+  }
 });
 
 test("feature ids are unique and snake_case", () => {

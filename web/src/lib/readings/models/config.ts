@@ -6,7 +6,7 @@ import { VENDORS, type VendorName, vendorNamed } from "./vendors";
 
 /**
  * Which vendor serves this deployment's text and chat models, read from the settings
- * (ADR-0009 §3, §4): the one place the kit reads one to choose a vendor. Unset is Claude exactly
+ * (ADR-0018 §3, §4): the one place the kit reads one to choose a vendor. Unset is Claude exactly
  * as `anthropic.backend` and `anthropic.apiKey` decide today. A named vendor is used or
  * nothing is: it never falls back to another one, and a name the vendor table does not have gives
  * nothing, so a typo cannot move customer data. A vendor's key is sent to that vendor only.

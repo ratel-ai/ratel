@@ -1,0 +1,1 @@
+ALTER TABLE "project_github_installations" ADD COLUMN "push_access" boolean DEFAULT false NOT NULL;

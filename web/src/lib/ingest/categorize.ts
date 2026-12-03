@@ -36,8 +36,14 @@ import { INVOKE_TOOL_ID, innerToolId } from "@/lib/ingest/gateway-tools";
  * (the real id lives in the call arguments), so the Tools tab attributes usage to
  * the actual tool instead of the gateway wrapper. Re-run the backfill after
  * deploying to restate existing gateway events.
+ *
+ * v5: the visible parts are no longer scaled up to the reported input. Each
+ * source gets at most its estimated size, and what the event's text does not
+ * show (an export without tool definitions, results or files) goes to
+ * `unattributed`. An event with no visible text is all `unattributed`, not
+ * `user_input`.
  */
-export const CATEGORIZER_VERSION = 4;
+export const CATEGORIZER_VERSION = 5;
 
 /** Rough bytes→tokens ratio for size *estimation* only (real totals come from usage). */
 const CHARS_PER_TOKEN = 4;
@@ -198,7 +204,27 @@ function allocate(weights: number[], total: number): number[] {
   return out;
 }
 
+/** The sources read from the event's text; `unattributed` is the rest of the reported input. */
 const SOURCE_ORDER: ContextSource[] = ["skills", "tools", "history", "memory", "user_input"];
+
+/**
+ * The reported input split across the visible sources: each gets its estimate,
+ * scaled down when the estimates overshoot the report, never up. What the text
+ * does not account for is `unattributed`, so a partial export never inflates
+ * what it does show.
+ */
+function attribute(
+  est: Record<ContextSource, number>,
+  budget: number,
+): Record<ContextSource, number> {
+  const estimates = SOURCE_ORDER.map((k) => est[k]);
+  const estTotal = estimates.reduce((s, n) => s + n, 0);
+  const visible = Math.min(estTotal, budget);
+  const allocated = allocate(estimates, visible);
+  const out = { unattributed: Math.max(0, budget - visible) } as Record<ContextSource, number>;
+  SOURCE_ORDER.forEach((k, i) => (out[k] = allocated[i]));
+  return out;
+}
 
 export function categorize(event: CloudEvent, options: CategorizeOptions = {}): EventMetrics {
   const messages = event.messages;
@@ -252,21 +278,12 @@ export function categorize(event: CloudEvent, options: CategorizeOptions = {}): 
     history: historyEst,
     memory: sys.memory,
     user_input: userInputEst,
+    unattributed: 0,
   };
   const estTotal = SOURCE_ORDER.reduce((s, k) => s + est[k], 0);
   const budget = event.usage?.input_tokens ?? estTotal;
-
-  // When every segment estimates to zero (e.g. empty message content) but the model
-  // still reports input tokens, attribute them all to the current turn so the parts
-  // still reconcile to input_tokens instead of silently vanishing.
-  if (estTotal === 0 && budget > 0) est.user_input = budget;
-
-  const allocated = allocate(
-    SOURCE_ORDER.map((k) => est[k]),
-    budget,
-  );
-  const tokensByCategory = {} as Record<ContextSource, number>;
-  SOURCE_ORDER.forEach((k, i) => (tokensByCategory[k] = allocated[i]));
+  // The parts still reconcile to input_tokens: what no text shows is `unattributed`.
+  const tokensByCategory = attribute(est, budget);
 
   // Allocate the (rounded) tools total across the individual tool defs by their
   // estimated size, so per-tool token footprints sum exactly to the source total.

@@ -1,5 +1,5 @@
 /**
- * A live check of whatever the environment selects (ADR-0009): one plain answer, one answer bound
+ * A live check of whatever the environment selects (ADR-0018): one plain answer, one answer bound
  * to a JSON schema, one streamed answer, one tool call with its result fed back, one decision, and
  * embeddings when they have their own settings.
  * A kind the environment selects nothing for is skipped. It exits non-zero when a step did not

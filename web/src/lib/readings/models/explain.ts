@@ -13,7 +13,7 @@ import { featureRow, featureVariable, isFeature, MODEL_FEATURES } from "./featur
 import { VENDORS, type VendorName, vendorNamed } from "./vendors";
 
 /**
- * What a self-hoster needs to read when the models do not work (ADR-0009 §13): which vendor each
+ * What a self-hoster needs to read when the models do not work (ADR-0018 §13): which vendor each
  * kind of model runs on, or why none does, and one sentence per failed call that names the
  * setting to fix. Read by the startup log, the failure log and the console's Models settings.
  *

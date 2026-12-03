@@ -1,0 +1,244 @@
+import type { CaseStatus, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
+import { type Check, type CheckRun, short } from "./check";
+
+/**
+ * The PR comment of a check, as Markdown: one per pull request, rewritten at each state (RTL-413).
+ * It holds eval names, case names, pass counts, the reasons of the selection and links to Ratel,
+ * never the content of a row or a trace: a pull request can be public. The port adds the hidden
+ * marker that finds the comment again (`commentMarkerOf`).
+ */
+
+/**
+ * The marker of a project's comment: several projects can link one repository, and each keeps its
+ * own comment on the pull request.
+ */
+export const commentMarkerOf = (projectId: string) => `before-after:${projectId}`;
+
+/** The changed cases the comment lists, at most. */
+export const MAX_CHANGED_CASES = 10;
+
+/** Each run's comparison, by eval id: a comparison, why there is none, or null (not ended). */
+export type Comparisons = Readonly<Record<string, Comparison | CompareRefusal | null>>;
+
+export type CommentLinks = {
+  /** The app's public origin, `https://app.ratel.sh`. */
+  origin: string;
+};
+
+type OverallVerdict = Comparison["verdict"];
+
+export function renderComment(check: Check, comparisons: Comparisons, links: CommentLinks): string {
+  const title = `### Ratel before/after · \`${short(check.headSha)}\``;
+  return [title, "", ...body(check, comparisons, links), "", footer(check)].join("\n");
+}
+
+function body(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
+  switch (check.state) {
+    case "waiting_image":
+      if (check.sourceBuildId) {
+        return [
+          `⏳ Ratel builds the image of \`${short(check.headSha)}\`. It runs the evals when the build is ready: [build](${buildUrl(check, links)}).`,
+          ...selected(check),
+        ];
+      }
+      return [
+        `⏳ Ratel waits for the image of \`${short(check.headSha)}\`. It runs the evals when \`ratel push --ci\` sends that commit.`,
+        ...selected(check),
+      ];
+    case "running":
+      return [
+        `▶️ Ratel runs ${count(check.runs.length, "eval")} on \`${short(check.baseSha)}\` (before) and \`${short(check.headSha)}\` (after).`,
+        "",
+        ...evalTable(check, comparisons, links),
+      ];
+    case "done":
+      return done(check, comparisons, links);
+    case "skipped":
+      return [`⏭️ Skipped: ${sentence(check.reason ?? "nothing to run")}`];
+    case "timed_out":
+      if (check.sourceBuildId) {
+        return [
+          `⌛ The build on Ratel of \`${short(check.headSha)}\` did not get ready in time, so Ratel ran nothing. [Read the build](${buildUrl(check, links)}).`,
+        ];
+      }
+      return [
+        `⌛ No image of \`${short(check.headSha)}\` arrived in 30 minutes, so Ratel ran nothing.`,
+        `Make your CI run \`ratel push --ci\` on each commit: [set it up](${settingsUrl(check, links)}).`,
+      ];
+    case "failed":
+      if (check.sourceBuildId) {
+        return [
+          `❌ The build on Ratel of \`${short(check.headSha)}\` failed: ${sentence(check.reason ?? "unknown error")} [Read the build](${buildUrl(check, links)}).`,
+        ];
+      }
+      return [
+        `❌ Ratel could not run the before/after: ${sentence(check.reason ?? "unknown error")}`,
+      ];
+  }
+}
+
+/** A reason as the end of a sentence: one period, also when the reason has its own. */
+function sentence(reason: string): string {
+  return `${text(reason.replace(/\.+$/, ""))}.`;
+}
+
+function done(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
+  const verdict = overall(check.runs.map((run) => comparisons[run.evalId] ?? null));
+  const lines = [
+    `**Verdict: ${verdict}** · ${count(check.runs.length, "eval")} on this change, \`${short(check.baseSha)}\` → \`${short(check.headSha)}\``,
+    "",
+    ...evalTable(check, comparisons, links),
+  ];
+  const changed = changedCases(check.runs, comparisons);
+  if (changed.length > 0) {
+    lines.push(
+      "",
+      `**Changed cases**${changed.length > MAX_CHANGED_CASES ? ` (the first ${MAX_CHANGED_CASES})` : ""}`,
+      "",
+      "| Eval | Case | Before | After |",
+      "|---|---|---|---|",
+      ...changed
+        .slice(0, MAX_CHANGED_CASES)
+        .map((one) => `| ${cell(one.eval)} | ${cell(one.name)} | ${one.before} | ${one.after} |`),
+    );
+  }
+  const untested = check.selection?.untestedTools ?? [];
+  if (untested.length > 0) {
+    lines.push(
+      "",
+      `Untested tools: ${untested.map((tool) => `\`${code(tool)}\``).join(", ")}. The change touches them, and no eval uses them.`,
+    );
+  }
+  return lines;
+}
+
+/** The selected evals with the reason of each, before any run. */
+function selected(check: Check): string[] {
+  const evals = check.selection?.evals ?? [];
+  if (evals.length === 0) return [];
+  return [
+    "",
+    "| Eval | Why it runs |",
+    "|---|---|",
+    ...evals.map((one) => `| ${cell(one.name)} | ${cell(one.reasons.join("; "))} |`),
+  ];
+}
+
+function evalTable(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
+  const reasons = new Map((check.selection?.evals ?? []).map((one) => [one.id, one.reasons]));
+  return [
+    "| Eval | Before | After | Why it runs |",
+    "|---|---|---|---|",
+    ...check.runs.map((run) => {
+      const [before, after] = scores(run, comparisons[run.evalId] ?? null);
+      const name =
+        run.before && run.after
+          ? `[${cell(run.eval)}](${compareUrl(check, run, links)})`
+          : cell(run.eval);
+      const why = run.error ? `not run: ${run.error}` : (reasons.get(run.evalId) ?? []).join("; ");
+      return `| ${name} | ${before} | ${after} | ${cell(why)} |`;
+    }),
+  ];
+}
+
+/** The passing cases of each side, `3/5`; `…` while a run goes on. */
+function scores(run: CheckRun, comparison: Comparison | CompareRefusal | null): [string, string] {
+  if (run.error) return ["—", "—"];
+  if (!comparison) return ["…", "…"];
+  if (!comparison.ok) return ["—", "—"];
+  const side = (pick: "baseline" | "candidate") => {
+    const present = comparison.cases.filter((one) => one[pick] !== null);
+    const passed = present.filter((one) => one[pick]?.status === "pass").length;
+    return `${passed}/${present.length}`;
+  };
+  return [side("baseline"), side("candidate")];
+}
+
+/** Worst first: a regression anywhere is the verdict. */
+function overall(comparisons: ReadonlyArray<Comparison | CompareRefusal | null>): OverallVerdict {
+  const verdicts = comparisons.map((one) => (one?.ok ? one.verdict : "inconclusive"));
+  if (verdicts.includes("regressed")) return "regressed";
+  if (verdicts.includes("inconclusive")) return "inconclusive";
+  if (verdicts.includes("improved")) return "improved";
+  return "unchanged";
+}
+
+type ChangedCase = { eval: string; name: string; before: string; after: string };
+
+function changedCases(runs: readonly CheckRun[], comparisons: Comparisons): ChangedCase[] {
+  const changed: ChangedCase[] = [];
+  for (const run of runs) {
+    const comparison = comparisons[run.evalId];
+    if (!comparison?.ok) continue;
+    for (const one of comparison.cases) {
+      if (one.change === "unchanged" || one.change === "excluded") continue;
+      changed.push({
+        eval: run.eval,
+        name: one.name,
+        before: status(one.baseline?.status),
+        after: status(one.candidate?.status),
+      });
+    }
+  }
+  return changed;
+}
+
+const STATUS: Record<CaseStatus, string> = {
+  pass: "✅ pass",
+  fail: "❌ fail",
+  invalid: "⚠️ invalid",
+};
+const status = (value: CaseStatus | undefined) => (value ? STATUS[value] : "—");
+
+function footer(check: Check): string {
+  return `<sub>Ratel compares the evals this change touches. PR #${check.pullRequest}, check \`${check.id}\`.</sub>`;
+}
+
+export function compareUrl(check: Pick<Check, "projectId">, run: CheckRun, links: CommentLinks) {
+  return `${links.origin}/project/${check.projectId}/evals/experiments/${run.after}/compare?against=${run.before}`;
+}
+
+/** The build page of the check's source build (`buildPageHref` of the console). */
+function buildUrl(check: Check, links: CommentLinks) {
+  return `${links.origin}/project/${check.projectId}/sandbox-builds/${encodeURIComponent(check.sourceBuildId ?? "")}`;
+}
+
+function settingsUrl(check: Check, links: CommentLinks) {
+  return `${links.origin}/project/${check.projectId}/settings/repositories`;
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * Text a customer named (an eval, a case, a reason) as plain text on one line: no Markdown, no
+ * HTML, no mention that would notify someone, no autolink. The cut comes before the escape, so
+ * no escape is cut in half.
+ */
+function text(value: string): string {
+  return (
+    value
+      .replace(/[\r\n]+/g, " ")
+      .slice(0, 200)
+      .replace(/&/g, "&amp;")
+      .replace(/[\\`*_[\]|#~]/g, (char) => `\\${char}`)
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/@/g, "@\u200b")
+      // `owner/repo#1` and `#1` would link an issue: the space keeps it text.
+      .replace(/#/g, "#\u200b")
+      // A bare URL, a `www.` address and `GH-1` would be links: the space keeps them text.
+      .replace(/:\/\//g, ":\u200b//")
+      .replace(/\bwww\./gi, (www) => `${www.slice(0, 3)}\u200b.`)
+      .replace(/\bGH-(?=\d)/gi, (gh) => `${gh.slice(0, 2)}\u200b-`)
+  );
+}
+
+const cell = text;
+
+/** Inside backticks: only the backtick itself breaks out. */
+const code = (value: string) =>
+  value
+    .replace(/[\r\n]+/g, " ")
+    .replace(/`/g, "'")
+    .replace(/@/g, "@\u200b")
+    .slice(0, 100);

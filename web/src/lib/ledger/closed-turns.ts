@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, inArray, lt, min, sql } from "drizzle-orm";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { isImportedSourceId } from "@/lib/ledger/constants";
 import { getDb } from "@/lib/platform/db/client";
 import { traceTurnSteps, traceTurns } from "./schema";
 import { toStepDraft } from "./turns/queries";
@@ -53,6 +54,8 @@ export interface ClosedTurn
   endUserKey: string | null;
   turnKey: string;
   steps: readonly StepDraft[];
+  /** Set when the turn came from a one-off history import (`isImportedSourceId`), not live traffic. */
+  imported?: true;
 }
 
 export interface ClosedTurnPage {
@@ -75,6 +78,7 @@ export async function listClosedTurnsPage(
     .select({
       id: traceTurns.id,
       sessionId: traceTurns.sessionId,
+      sourceId: traceTurns.sourceId,
       turnKey: traceTurns.turnKey,
       endUserKey: traceTurns.endUserKey,
       turnSource: traceTurns.turnSource,
@@ -127,6 +131,7 @@ export async function listClosedTurnsPage(
     firstTry: row.firstTry,
     endedBy: (row.endedBy ?? null) as TurnEndedBy | null,
     steps: steps.get(row.id) ?? [],
+    ...(isImportedSourceId(row.sourceId) ? { imported: true as const } : {}),
   }));
   return { turns, next: { endedAtRaw: last.endedAtRaw, id: last.id } };
 }

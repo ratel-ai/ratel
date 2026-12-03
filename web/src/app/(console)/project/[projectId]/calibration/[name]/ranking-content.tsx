@@ -73,7 +73,7 @@ export function RankingCalibrationContent({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={mismatchesHref}
-            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-indigo-300/35 bg-indigo-300/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-indigo-300 transition-colors hover:border-indigo-300/60 hover:bg-indigo-300/15"
+            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-violet/35 bg-violet/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-violet transition-colors hover:border-violet/60 hover:bg-violet/15"
           >
             View mismatches
             <span className="tabular-nums text-cream-dim">
@@ -85,7 +85,7 @@ export function RankingCalibrationContent({
             href={reportHref}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-coral/40 bg-coral/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-coral transition-colors hover:bg-coral/20"
+            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-accent-mark/40 bg-accent-mark/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-accent-mark transition-colors hover:bg-accent-mark/20"
           >
             Partner report (PDF)
           </Link>
@@ -161,7 +161,7 @@ function ShadowReliability({ lifecycle }: { lifecycle: ExperimentLifecycleArmMet
                   .map(([reason, count]) => (
                     <span
                       key={reason}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-coral/30 bg-coral/10 px-2 py-0.5 font-mono text-[10px] text-coral"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-accent-mark/30 bg-accent-mark/10 px-2 py-0.5 font-mono text-[10px] text-accent-mark"
                     >
                       {reason}
                       <span className="tabular-nums opacity-80">{count}</span>

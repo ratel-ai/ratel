@@ -215,7 +215,7 @@ export function parseAnalystResponse(
 }
 
 /**
- * The analyst over any text model (ADR-0009). The answer is long, so the model streams it; a
+ * The analyst over any text model (ADR-0018). The answer is long, so the model streams it; a
  * cut-off and a refusal are named at the point they happen, so a failed run says why instead of
  * surfacing an inscrutable JSON syntax error downstream.
  */

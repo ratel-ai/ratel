@@ -14,7 +14,7 @@ const MATCH_QUALITY_JUDGE_FEATURE = "match_quality_judge";
 
 /**
  * The judge this deployment can plug in, or undefined with no usable vendor: a run then stops
- * before judging. Owned (ADR-0004, ADR-0009): the vendor is the one `decisions.vendor` names
+ * before judging. Owned (ADR-0004, ADR-0018): the vendor is the one `decisions.vendor` names
  * (`readings/decisions/engine.ts`), OpenAI's Decisions API unless told otherwise.
  */
 export function resolveJudgeEngine(

@@ -244,7 +244,7 @@ test("an empty project teaches the first step; a filtered-out list offers to cle
   assert.match(first, /No turns yet/);
   assert.match(
     first,
-    new RegExp(`href="/project/${PROJECT}/settings/api-keys"[^>]*>Create API key`),
+    new RegExp(`href="/project/${PROJECT}/settings/api-keys"[^>]*>Create an API key`),
   );
   assert.match(first, /href="https:\/\/docs\.ratel\.sh\/observability"/);
   assert.doesNotMatch(first, /role="toolbar"/, "nothing to filter yet");
@@ -252,6 +252,16 @@ test("an empty project teaches the first step; a filtered-out list offers to cle
   assert.match(filtered, /No turns match/);
   assert.match(filtered, />Clear filters</);
   assert.match(filtered, /role="toolbar"/);
+});
+
+test("an empty project that has a key sends the first trace, and only views its keys", () => {
+  const html = renderRuns("", { rows: [], empty: "no-telemetry", hasApiKey: true });
+  assert.match(html, /href="https:\/\/docs\.ratel\.sh\/observability"[^>]*>Send your first trace</);
+  assert.match(
+    html,
+    new RegExp(`href="/project/${PROJECT}/settings/api-keys"[^>]*>View API keys<`),
+  );
+  assert.doesNotMatch(html, /Create (an )?API key/, "never asked to make a second key");
 });
 
 const T0 = Date.parse("2026-09-03T10:43:35.413Z");
@@ -303,8 +313,11 @@ function otelSpan(overrides: Partial<OtelSpan> & { spanId: string; at?: number }
     mcpServerSource: null,
     mcpRole: null,
     mcpSessionId: null,
+    sessionId: null,
+    endUserId: null,
     events: null,
     links: null,
+    properties: null,
     ...rest,
   };
 }
@@ -553,4 +566,115 @@ test("the run Panel reads like a conversation: the ask, the steps in order, the 
   );
   assert.match(silent, /Message content isn(?:&#x27;|')t captured/);
   assert.match(silent, /first 5,000 spans/);
+});
+
+/* - RTL-410: each project read for what it is --------------------------------------- */
+
+const AGENT_HOST = {
+  watch: "agent_host",
+  content: "none_by_design",
+  detected: { watch: "agent_host", content: "none_by_design" },
+  overridden: false,
+} as const;
+const CONTENT_OFF = {
+  watch: "conversational",
+  content: "structure_only",
+  detected: { watch: "conversational", content: "structure_only" },
+  overridden: false,
+} as const;
+
+const HOST_SPANS: OtelSpan[] = [
+  otelSpan({
+    spanId: "b1a1000000000001",
+    parentSpanId: null,
+    name: "invoke_agent claude",
+    operationName: "invoke_agent",
+    durationMs: 180_000,
+    attributes: { "service.version": "3.8.0" },
+  }),
+  otelSpan({
+    spanId: "b1a1000000000002",
+    parentSpanId: "b1a1000000000001",
+    at: 18_000,
+    name: "execute_tool task_get",
+    spanClass: "tool",
+    operationName: "execute_tool",
+    durationMs: 30,
+    attributes: { "gen_ai.tool.name": "task_get" },
+  }),
+  otelSpan({
+    spanId: "b1a1000000000003",
+    parentSpanId: "b1a1000000000001",
+    at: 60_000,
+    name: "execute_tool plan_gate",
+    spanClass: "tool",
+    operationName: "execute_tool",
+    durationMs: 120,
+    statusCode: 2,
+    attributes: { "gen_ai.tool.name": "plan_gate", "error.type": "validation" },
+  }),
+];
+
+function hostTraceProps(overrides: Partial<TraceViewProps> = {}): Partial<TraceViewProps> {
+  const summary = buildRunSummary(HOST_SPANS, 0);
+  return {
+    title: summary.title,
+    status: summary.status,
+    totals: summary.totals,
+    waterfall: buildTraceWaterfall(HOST_SPANS),
+    ...overrides,
+  };
+}
+
+test("an agent host's run reads as a Run timeline, not a conversation that never happened here", () => {
+  const html = renderTrace(hostTraceProps({ profile: AGENT_HOST, initialTab: "conversation" }));
+  assert.match(html, /data-run-timeline/);
+  assert.doesNotMatch(html, /data-conversation/);
+  assert.doesNotMatch(html, />Conversation</);
+  assert.match(html, />claude</, "the caller");
+  assert.match(html, />3\.8\.0</, "the release");
+  assert.match(html, /data-run-call="plan_gate" data-failed="true"/);
+  assert.match(html, /validation/);
+  assert.match(html, /Your tools took &lt;0\.1% of this 3 min run/);
+  assert.doesNotMatch(html, /isn(?:&#x27;|')t captured/);
+});
+
+test("without a profile (unreadable) the same run keeps its Conversation tab and copy", () => {
+  const html = renderTrace(hostTraceProps({ initialTab: "conversation" }));
+  assert.match(html, /data-conversation/);
+  assert.doesNotMatch(html, /data-run-timeline/);
+  assert.match(html, /Message content isn(?:&#x27;|')t captured/);
+});
+
+test("a chat with content off still says not captured; an agent host says where the ask lives", () => {
+  const off = renderTrace({ profile: CONTENT_OFF, initialTab: "conversation" });
+  assert.match(off, /data-conversation/);
+  assert.match(off, /Message content isn(?:&#x27;|')t captured/);
+  const summary = buildRunSummary(HOST_SPANS);
+  const host = renderToStaticMarkup(
+    createElement(RunSummaryBody, {
+      summary,
+      truncated: false,
+      fullTraceHref: "/t",
+      profile: AGENT_HOST,
+    }),
+  );
+  assert.doesNotMatch(host, /isn(?:&#x27;|')t captured/);
+  assert.doesNotMatch(host, /How to turn it on/);
+  assert.match(host, /The ask went to the calling agent/);
+});
+
+test("a step with no messages in a run with no model call does not point at model calls", () => {
+  const html = renderTrace(
+    hostTraceProps({
+      profile: AGENT_HOST,
+      initialSpanId: "b1a1000000000002",
+      payloadContent: {
+        contentCaptured: true,
+        messages: [],
+        toolCalls: [],
+      } as unknown as TraceViewProps["payloadContent"],
+    }),
+  );
+  assert.doesNotMatch(html, /messages are on its model calls/);
 });

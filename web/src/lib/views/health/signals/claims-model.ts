@@ -1,3 +1,4 @@
+import { sequenceSideOf } from "@/lib/readings/trace-signals/claims";
 import { SIGNAL_CATALOG } from "@/lib/readings/trace-signals/signals/catalog";
 import type {
   ClaimSegment,
@@ -19,6 +20,7 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
+import { HOST_COPY } from "@/lib/views/health/signals/claims-host";
 import {
   type Ctx,
   count,
@@ -151,32 +153,41 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
     cost: "Each one still takes space in the catalog the agent searches.",
     fix: "Retire them, or merge each into a tool that does get used.",
   }),
-  sequence_chain: ({ m, name, a, b, period, route }) => ({
-    parts: [
-      { chip: a },
-      " precedes ",
-      { chip: b },
-      ` in ${shareText(num(m, "n"), num(m, "turnsB"), num(m, "shareOfB"))} of the turns that run ${name(b)}.`,
-    ],
-    figure: share(
-      num(m, "shareOfB"),
-      `${count(num(m, "n"))} of ${count(num(m, "turnsB"))} turns`,
-      num(m, "n"),
-      num(m, "turnsB"),
-    ),
-    cost:
-      num(m, "viaSearch") > 0
-        ? `${count(num(m, "viaSearch"))} of these chains needed a second search to reach ${name(b)} ${period}.`
-        : `The two ran together in ${plural(num(m, "n"), "turn", "turns")} ${period}.`,
-    fix:
-      route === "workflow_skill"
-        ? `Write a skill that runs ${name(a)} and ${name(b)} as one step.`
-        : `Nothing to change yet. The agent reaches ${name(b)} without searching again.`,
-    caveat:
-      m.relation === "co_occurrence"
-        ? "The two also run in the other order, so this is a habit more than a dependency."
-        : undefined,
-  }),
+  sequence_chain: ({ m, name, a, b, period, route }) => {
+    // State the direction the "always" floor held on: the weak side can be 2%.
+    const afterA = sequenceSideOf(m) === "after_a";
+    const of = afterA ? num(m, "turnsA") : num(m, "turnsB");
+    const shown = afterA ? num(m, "conditional") : num(m, "shareOfB");
+    return {
+      parts: afterA
+        ? [
+            "After ",
+            { chip: a },
+            ", the agent runs ",
+            { chip: b },
+            ` in ${shareText(num(m, "n"), of, shown)} of turns.`,
+          ]
+        : [
+            { chip: a },
+            " precedes ",
+            { chip: b },
+            ` in ${shareText(num(m, "n"), of, shown)} of the turns that run ${name(b)}.`,
+          ],
+      figure: share(shown, `${count(num(m, "n"))} of ${count(of)} turns`, num(m, "n"), of),
+      cost:
+        num(m, "viaSearch") > 0
+          ? `${count(num(m, "viaSearch"))} of these chains needed a second search to reach ${name(b)} ${period}.`
+          : `The two ran together in ${plural(num(m, "n"), "turn", "turns")} ${period}.`,
+      fix:
+        route === "workflow_skill"
+          ? `Write a skill that runs ${name(a)} and ${name(b)} as one step.`
+          : `Nothing to change yet. The agent reaches ${name(b)} without searching again.`,
+      caveat:
+        m.relation === "co_occurrence"
+          ? "The two also run in the other order, so this is a habit more than a dependency."
+          : undefined,
+    };
+  },
   sibling_confusion: ({ m, a, b, name }) => ({
     parts: [{ chip: a }, " and ", { chip: b }, " are shown together and picked at random."],
     figure: {
@@ -198,7 +209,7 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
       display: count(num(m, "errors")),
       raw: `errors · ${plural(num(m, "loopTurns"), "looping turn", "looping turns")}`,
     },
-    cost: `${plural(num(m, "errors"), "failed call", "failed calls")} ${period}, ${count(num(m, "retries"))} of them retries of a call that had just failed.`,
+    cost: `${plural(num(m, "errors"), "failed call", "failed calls")} ${period}, ${count(num(m, "retries"))} of them retries of a call that had just failed.${afterErrors(m)}`,
     fix: `Show these turns to whoever owns ${name(a)}. The retries repeat a call that just failed.`,
   }),
   no_follow_through: ({ m, name, a, period }) => ({
@@ -264,20 +275,32 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
       caveat: junk ? "Junk is estimated from score gaps, not judged." : undefined,
     };
   },
-  latency_outlier: ({ m, name, a }) => ({
-    parts: [
-      { chip: a },
-      `'s slowest calls take ${duration(num(m, "p95Ms"))}, against ${duration(num(m, "medianMs"))} for a typical call.`,
-    ],
-    figure: {
-      value: num(m, "p95Ms"),
-      unit: "ms",
-      display: duration(num(m, "p95Ms")),
-      raw: `slowest 5% of ${plural(num(m, "calls"), "call", "calls")}`,
-    },
-    cost: `${waiting((num(m, "calls") * Math.max(0, num(m, "p95Ms") - num(m, "medianMs"))) / 1_000)}.`,
-    fix: `Nothing to change in the catalog. The time is spent inside ${name(a)}.`,
-  }),
+  latency_outlier: ({ r, m, name, a }) => {
+    // Readings stored before the evidence guards carry no `toolMedianMs`: they
+    // compared with the project's median and priced every call at the p95.
+    const own = m.toolMedianMs !== undefined;
+    return {
+      parts: own
+        ? [
+            { chip: a },
+            `'s slowest calls take ${duration(num(m, "p95Ms"))}; a typical call of it takes ${duration(num(m, "toolMedianMs"))}.`,
+          ]
+        : [
+            { chip: a },
+            `'s slowest calls take ${duration(num(m, "p95Ms"))}, against ${duration(num(m, "medianMs"))} for a typical call in this project.`,
+          ],
+      figure: {
+        value: num(m, "p95Ms"),
+        unit: "ms",
+        display: duration(num(m, "p95Ms")),
+        raw: `slowest 5% of ${plural(num(m, "calls"), "call", "calls")}`,
+      },
+      cost: own
+        ? `${waiting(r.impact)} in ${name(a)}.`
+        : `${waiting((num(m, "calls") * Math.max(0, num(m, "p95Ms") - num(m, "medianMs"))) / 1_000)}.`,
+      fix: `Nothing to change in the catalog. The time is spent inside ${name(a)}.`,
+    };
+  },
   unstable_intent: ({ m }) => ({
     parts: [`The same ask resolves to ${count(num(m, "distinct"))} different tools.`],
     figure: share(
@@ -320,6 +343,7 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
     fix: "Write a skill that covers both asks.",
   }),
   ...OTEL_COPY,
+  ...HOST_COPY,
   ...WORKFLOW_COPY,
   ...SELF_CORRECTION_COPY,
 };
@@ -349,6 +373,20 @@ const ROUTES: ReadonlySet<string> = new Set([
  * found it (see `evidenceSpanDays`), never a window with days the project had
  * not sent turns in yet.
  */
+/**
+ * What the agent did after the tool's errors besides retrying, folded in from
+ * the tool's self-corrections (`self-corrections/fold.ts`); empty when none.
+ */
+function afterErrors(m: Readonly<Record<string, unknown>>): string {
+  const parts = [
+    num(m, "switched") > 0
+      ? `switched to another tool ${plural(num(m, "switched"), "time", "times")}`
+      : "",
+    num(m, "gaveUp") > 0 ? `gave up ${plural(num(m, "gaveUp"), "time", "times")}` : "",
+  ].filter((part) => part !== "");
+  return parts.length === 0 ? "" : ` After its errors the agent ${parts.join(" and ")}.`;
+}
+
 export function claimModel(
   record: SignalRecord,
   names: ReadonlyMap<string, string>,

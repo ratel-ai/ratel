@@ -17,20 +17,20 @@ const SEVERITY: Record<
 > = {
   error: {
     label: "Error",
-    rail: "border-l-coral",
-    badge: "border-coral/30 bg-coral/10 text-coral",
+    rail: "border-l-accent-mark",
+    badge: "border-accent-mark/30 bg-accent-mark/10 text-accent-mark",
     glyph: "!",
   },
   warning: {
     label: "Watch",
-    rail: "border-l-ctx-tools",
-    badge: "border-ctx-tools/30 bg-ctx-tools/10 text-ctx-tools",
+    rail: "border-l-amber",
+    badge: "border-amber/30 bg-amber/10 text-amber",
     glyph: "△",
   },
   info: {
     label: "Info",
-    rail: "border-l-ctx-memory",
-    badge: "border-ctx-memory/30 bg-ctx-memory/10 text-ctx-memory",
+    rail: "border-l-steel",
+    badge: "border-steel/30 bg-steel/10 text-steel",
     glyph: "i",
   },
 };
@@ -70,8 +70,8 @@ export function ExperimentIssuesPanel({
       </div>
 
       {cards.length === 0 ? (
-        <div className="mt-3 flex items-center gap-3 rounded-xl border border-green/20 bg-green/[0.045] px-4 py-3">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-green/30 bg-green/10 font-mono text-xs text-green">
+        <div className="mt-3 flex items-center gap-3 rounded-xl border border-brand-green/20 bg-brand-green/[0.045] px-4 py-3">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-brand-green/30 bg-brand-green/10 font-mono text-xs text-brand-green">
             ✓
           </span>
           <div className="min-w-0">
@@ -116,7 +116,7 @@ export function ExperimentIssuesPanel({
                 <Link
                   href={card.evidenceHref}
                   title={card.evidenceLabel}
-                  className="mt-0.5 inline-flex min-h-5 shrink-0 items-center gap-1 font-mono text-[10px] uppercase tracking-wide text-cream-dim transition-colors hover:text-coral"
+                  className="mt-0.5 inline-flex min-h-5 shrink-0 items-center gap-1 font-mono text-[10px] uppercase tracking-wide text-cream-dim transition-colors hover:text-accent-mark"
                 >
                   <span className="max-w-32 truncate sm:max-w-44">{card.evidenceLabel}</span>
                   <span aria-hidden>→</span>
