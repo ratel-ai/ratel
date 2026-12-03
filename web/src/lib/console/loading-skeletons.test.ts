@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ProjectRouteSkeleton } from "@/components/console/calibration/ProjectRouteSkeleton";
+import {
+  CalibrationDetailSkeleton,
+  MismatchesSkeleton,
+  SelectionSkeleton,
+} from "@/components/console/calibration/CalibrationSkeletons";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { ShipSkeleton } from "@/components/console/lineage/ShipSkeleton";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
 import { PlaygroundSkeleton } from "@/components/console/playground/PlaygroundSkeleton";
 import { SessionSkeleton } from "@/components/console/session-chat/SessionSkeleton";
+import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
 import {
   ListSkeleton,
   RunsSkeleton,
@@ -129,6 +134,77 @@ test("Ship and a session draw their real headers while they load", () => {
   assert.deepEqual(header(markup(createElement(SessionSkeleton))).crumbs, ["Sessions"]);
 });
 
+/** The older detail pages' header: the back link, the eyebrow and the h1, as the skeleton draws them. */
+function detailHeader(html: string): { back: string; eyebrow: string; title: string } {
+  const text = (pattern: RegExp) =>
+    (pattern.exec(html)?.[1] ?? "").replace(/<span aria-hidden="true"[^>]*><\/span>/g, "…");
+  return {
+    back: text(
+      /<span class="inline-flex w-fit[^"]*"><span aria-hidden="true">←<\/span>((?:<span[^>]*><\/span>|[^<])*)</,
+    ),
+    eyebrow: text(/class="eyebrow">((?:<span[^>]*><\/span>|[^<])*)</),
+    title: text(/<h1[^>]*>(.*?)<\/h1>/),
+  };
+}
+
+test("trace compare and the calibration pages draw their real header while they load, no link yet", () => {
+  const compare = markup(createElement(TraceCompareSkeleton));
+  assert.deepEqual(detailHeader(compare), {
+    back: "All traces",
+    eyebrow: "Trace comparison",
+    title: "Compare traces",
+  });
+  assert.match(compare, />Trace A</);
+  assert.match(compare, />Trace B</);
+  assert.match(compare, /Compare trace-level telemetry across two selected runs\./);
+  assert.deepEqual(detailHeader(markup(createElement(CalibrationDetailSkeleton))), {
+    back: "All calibration experiments",
+    eyebrow: "…",
+    title: "…",
+  });
+  assert.deepEqual(detailHeader(markup(createElement(MismatchesSkeleton))), {
+    back: "Back to …",
+    eyebrow: "Calibration mismatches",
+    title: "…",
+  });
+  assert.deepEqual(detailHeader(markup(createElement(SelectionSkeleton))), {
+    back: "Back to …",
+    eyebrow: "Selection inspector",
+    title: "…",
+  });
+  for (const skeleton of [
+    TraceCompareSkeleton,
+    CalibrationDetailSkeleton,
+    MismatchesSkeleton,
+    SelectionSkeleton,
+  ]) {
+    const html = markup(createElement(skeleton));
+    assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
+    assert.doesNotMatch(html, /card-enter/, "the header holds still when the page lands");
+  }
+});
+
+/** Every loading.tsx under the app. */
+function loadingFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return loadingFiles(path);
+    return entry.name === "loading.tsx" ? [path] : [];
+  });
+}
+
+test("no loading.tsx draws the generic gray header", () => {
+  const files = loadingFiles(join(APP, ".."));
+  assert.ok(files.length > 20, "the walk finds the app's loading files");
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    assert.ok(
+      !source.includes("ProjectRouteSkeleton") || source.includes("header="),
+      `${file} draws ProjectRouteSkeleton without the page's header`,
+    );
+  }
+});
+
 const ROUTES: Array<{ route: string; expected: ReactElement }> = [
   {
     route: "project/[projectId]/catalogs",
@@ -148,7 +224,19 @@ const ROUTES: Array<{ route: string; expected: ReactElement }> = [
   },
   {
     route: "project/[projectId]/traces/compare",
-    expected: createElement(ProjectRouteSkeleton, { variant: "detail" }),
+    expected: createElement(TraceCompareSkeleton),
+  },
+  {
+    route: "project/[projectId]/calibration/[name]",
+    expected: createElement(CalibrationDetailSkeleton),
+  },
+  {
+    route: "project/[projectId]/calibration/[name]/mismatches",
+    expected: createElement(MismatchesSkeleton),
+  },
+  {
+    route: "project/[projectId]/calibration/[name]/selection/[selectionId]",
+    expected: createElement(SelectionSkeleton),
   },
   {
     route: "org/[orgSlug]/mcp",
