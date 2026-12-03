@@ -1,6 +1,6 @@
 import { type Config, getConfig } from "@/config";
 import {
-  DEFAULT_OPENAI_EMBEDDING_MODEL,
+  embeddingEndpoint,
   OPENAI_EMBEDDINGS_BASE_URL as OPENAI_EMBEDDINGS_URL,
 } from "@/lib/adapters/oss/embedding-provider";
 import { ModelNotEnabledError } from "@/lib/platform/anthropic-errors";
@@ -294,25 +294,28 @@ export function explainDecisionSetup(config: Config = getConfig()): KindSetup {
 
 /** Where the Playground's embeddings come from. Never off: the local hash needs nothing. */
 export function explainEmbeddingSetup(config: Config = getConfig()): KindSetup {
-  const { embeddings, openai } = config;
-  const model = embeddings.model ?? openai.embeddingModel ?? DEFAULT_OPENAI_EMBEDDING_MODEL;
-  if (embeddings.baseUrl)
-    return {
-      on: true,
-      asked: true,
-      vendor: "Embedding server",
-      where: shown(embeddings.baseUrl),
-      model,
-    };
-  if (embeddings.apiKey || openai.apiKey)
-    return {
-      on: true,
-      asked: true,
-      vendor: "OpenAI",
-      where: shown(openai.baseUrl && !embeddings.apiKey ? openai.baseUrl : OPENAI_EMBEDDINGS_URL),
-      model,
-    };
-  return { on: true, asked: false, vendor: "Local hashing (no outbound call)" };
+  const endpoint = embeddingEndpoint(config);
+  const local = "Local hashing (no outbound call)";
+  switch (endpoint.kind) {
+    case "server":
+    case "openai":
+      return {
+        on: true,
+        asked: true,
+        vendor: endpoint.kind === "server" ? "Embedding server" : "OpenAI",
+        where: shown(endpoint.baseUrl ?? OPENAI_EMBEDDINGS_URL),
+        model: endpoint.model,
+      };
+    case "invalid":
+      return {
+        on: true,
+        asked: true,
+        vendor: local,
+        reason: "EMBEDDING_BASE_URL is not an address: write it with http:// or https://.",
+      };
+    case "local":
+      return { on: true, asked: false, vendor: local };
+  }
 }
 
 /* - Startup ---------------------------------------------------------------- */
@@ -368,8 +371,8 @@ export function setupLines(
   );
   const embedPlace = embeddings.where ? ` at ${embeddings.where}` : "";
   lines.push({
-    level: "info",
-    message: `embeddings: ${embeddings.vendor}${embeddings.model ? `, ${embeddings.model}` : ""}${embedPlace}`,
+    level: embeddings.reason ? "warn" : "info",
+    message: `embeddings: ${embeddings.vendor}${embeddings.model ? `, ${embeddings.model}` : ""}${embedPlace}${embeddings.reason ? `: ${embeddings.reason}` : ""}`,
   });
   return lines;
 }
@@ -477,12 +480,12 @@ function decisionHints(config: Config): Hints {
 
 function embeddingHints(config: Config): Hints {
   const own = config.embeddings.baseUrl;
+  const endpoint = embeddingEndpoint(config);
+  const base = "baseUrl" in endpoint ? endpoint.baseUrl : undefined;
   return {
     label: own ? "the embedding server" : "OpenAI",
     key: config.embeddings.apiKey ? "EMBEDDING_API_KEY" : "OPENAI_API_KEY",
-    address: own
-      ? `EMBEDDING_BASE_URL=${shown(own)}`
-      : shown(config.openai.baseUrl ?? OPENAI_EMBEDDINGS_URL),
+    address: own ? `EMBEDDING_BASE_URL=${shown(own)}` : shown(base ?? OPENAI_EMBEDDINGS_URL),
     model: "EMBEDDING_MODEL",
   };
 }

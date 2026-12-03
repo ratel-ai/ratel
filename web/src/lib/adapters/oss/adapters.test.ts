@@ -290,10 +290,26 @@ describe("oss embedding provider", () => {
     });
     assert.deepEqual(call, {
       url: "http://embed.internal/v1/embeddings",
-      // The model falls back; the key and the base URL do not.
-      model: "m",
+      // Nothing of OpenAI's goes to another server: not the key, the base URL or the model.
+      model: "text-embedding-3-small",
       auth: null,
     });
+  });
+
+  it("an EMBEDDING_BASE_URL that is not an http or https address is the local hash, and nothing is called", async () => {
+    for (const address of ["embed.internal/v1", "ftp://embed.internal/v1", "file:///etc"]) {
+      let called = false;
+      const provider = embeddingProviderFromConfig(
+        resolveConfig({ env: { EMBEDDING_BASE_URL: address, OPENAI_API_KEY: "sk-openai" } }),
+        (async () => {
+          called = true;
+          return new Response("{}");
+        }) as typeof fetch,
+      );
+      assert.equal(provider.local, true, address);
+      await provider.embed(["a"]);
+      assert.equal(called, false, address);
+    }
   });
 
   it("EMBEDDING_API_KEY alone is OpenAI's endpoint with that key, ahead of the OpenAI one", async () => {
