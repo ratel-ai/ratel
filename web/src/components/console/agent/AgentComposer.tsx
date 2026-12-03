@@ -4,8 +4,18 @@ import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
-import { Activity, ArrowUp, CalendarClock, Inbox, type LucideIcon, Wrench } from "lucide-react";
+import {
+  Activity,
+  ArrowUp,
+  CalendarClock,
+  Inbox,
+  type LucideIcon,
+  MessageCircleQuestion,
+  MousePointerClick,
+  Wrench,
+} from "lucide-react";
 import { useEffect, useState } from "react";
+import type { PageExample } from "@/lib/views/agent-chat/examples";
 import { sendTarget } from "@/lib/views/agent-chat/keys";
 
 /** A prompt the composer offers on an empty thread: a short title and the question it sends. */
@@ -43,6 +53,7 @@ export function AgentComposer({
   sending = false,
   working = false,
   empty,
+  examples,
   error,
   placeholder,
   className,
@@ -60,6 +71,8 @@ export function AgentComposer({
   working?: boolean;
   /** The thread has no message yet: the suggested prompts show. */
   empty: boolean;
+  /** Short examples for the page in view (`pageExamples`); a click sends one as Enter does. */
+  examples?: readonly PageExample[];
   error?: string | null;
   placeholder?: string;
   className?: string;
@@ -105,7 +118,7 @@ export function AgentComposer({
           }
           aria-label="Message the agent"
           className={cn(
-            "w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle",
+            "w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none",
             compact ? "min-h-6" : "min-h-12",
           )}
         />
@@ -147,6 +160,37 @@ export function AgentComposer({
               </button>
             </li>
           ))}
+        </ul>
+      ) : null}
+      {examples && examples.length > 0 ? (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Examples for this page">
+          {examples.map((example) => {
+            const Icon = example.acts ? MousePointerClick : MessageCircleQuestion;
+            return (
+              <li key={example.label}>
+                <button
+                  type="button"
+                  disabled={sending}
+                  title={
+                    example.acts
+                      ? `${example.prompt} The agent does it on this page.`
+                      : example.prompt
+                  }
+                  onClick={() => void send(example.prompt)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-app px-2.5 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
+                >
+                  <Icon
+                    aria-hidden
+                    className={cn(
+                      "size-3.5 shrink-0",
+                      example.acts ? "text-accent-mark" : "text-fg-subtle",
+                    )}
+                  />
+                  {example.label}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {error ? <p className="text-ui text-danger">{error}</p> : null}

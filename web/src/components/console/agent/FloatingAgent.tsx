@@ -7,8 +7,11 @@ import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { Sparkles } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { pageIdentity } from "@/lib/agents/page/context";
 import { agentHref } from "@/lib/agents/paths";
+import { pageExamples } from "@/lib/views/agent-chat/examples";
 import { askStatus, isToggleKey, ownsShortcut, pillPhase } from "@/lib/views/agent-widget/machine";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { AgentComposer, useIsMac } from "./AgentComposer";
@@ -27,6 +30,7 @@ import { NeedsYouCards } from "./NeedsYouCards";
  */
 export function FloatingAgent() {
   const mac = useIsMac();
+  const pathname = usePathname();
   const asks = useAgentAsks();
   const root = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLButtonElement>(null);
@@ -138,6 +142,8 @@ export function FloatingAgent() {
             size="compact"
             autoFocus
             empty={false}
+            examples={pageExamples(pageIdentity(pathname, projectId)?.id ?? null)}
+            placeholder="Ask, or tell it what to do on this page…"
             sending={sending}
             error={error}
             onSend={(text) => asks.ask(text, "background")}
