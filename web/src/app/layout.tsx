@@ -1,6 +1,7 @@
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Fragment, type ReactNode } from "react";
 import { composition } from "@/lib/composition";
 import { getThemeChoice } from "@/lib/console/theme/server";
@@ -11,17 +12,18 @@ import "./globals.css";
 
 /**
  * Read per request: the edition's link preview (its canonical origin and card words), else this
- * deployment's name and origin.
+ * deployment's name and origin. The origin is runtime config, so this waits for a request.
  */
 export async function generateMetadata(): Promise<Metadata> {
+  await connection();
   const preview =
     (await composition.ui?.())?.linkPreview?.() ?? defaultLinkPreview(APP_NAME, BASE_URL);
   return siteMetadata(APP_NAME, preview);
 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const [ui, theme] = await Promise.all([composition.ui?.(), getThemeChoice()]);
-  const Provider = ui?.RootProvider ?? Fragment;
+  // The theme is the reader's cookie: a request read, like everything in `RequestRoot`.
+  const theme = await getThemeChoice();
   return (
     // The theme script may change data-theme before hydration (System): the warning is expected.
     <html
@@ -31,14 +33,37 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       suppressHydrationWarning
     >
       <head>
-        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: our own config, escaped by appConfigScript */}
-        <script dangerouslySetInnerHTML={{ __html: appConfigScript() }} />
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a constant, before paint so System never flashes dark */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="m-0 bg-app font-sans text-fg antialiased">
-        <Provider>{children}</Provider>
+        <RequestRoot>{children}</RequestRoot>
       </body>
     </html>
+  );
+}
+
+/**
+ * What the root reads per request: the server's config for the browser and the edition's provider.
+ * A self-hoster configures the running image, so neither may be prerendered at build: this waits
+ * for a request. The script comes first, so it runs before anything after it hydrates and reads
+ * `window.__RATEL_APP_CONFIG__`. Without an edition (the open-source one) the script is still
+ * written, around no provider.
+ *
+ * Not in a `<Suspense>` yet: with Cache Components off, one here would flush the shell before the
+ * page renders, so a page's `notFound()` would answer HTTP 200 instead of 404. Turning Cache
+ * Components on wraps this in `<Suspense fallback={null}>`, so a static shell stops at `<body>`,
+ * and has to keep those 404s.
+ */
+async function RequestRoot({ children }: { children: ReactNode }) {
+  await connection();
+  const ui = await composition.ui?.();
+  const Provider = ui?.RootProvider ?? Fragment;
+  return (
+    <>
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: our own config, escaped by appConfigScript */}
+      <script dangerouslySetInnerHTML={{ __html: appConfigScript() }} />
+      <Provider>{children}</Provider>
+    </>
   );
 }

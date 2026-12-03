@@ -1,9 +1,9 @@
 import { type ProjectScope, requireProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 
 export interface FeaturePageDeps {
-  isDbConfigured: () => boolean;
+  dbConfigured: () => Promise<boolean>;
   requireProjectScope: (projectId: string) => Promise<ProjectScope>;
 }
 
@@ -14,7 +14,7 @@ export interface FeaturePage {
   actor: string;
 }
 
-const defaults: FeaturePageDeps = { isDbConfigured, requireProjectScope };
+const defaults: FeaturePageDeps = { dbConfigured, requireProjectScope };
 
 /**
  * What every page of the Scorers, Alerts and Explore features starts from. Without a database:
@@ -29,7 +29,7 @@ export function resolveFeaturePage(
     feature,
     "resolve_page",
     async () => {
-      if (!deps.isDbConfigured()) return null;
+      if (!(await deps.dbConfigured())) return null;
       const { project, organization, user } = await deps.requireProjectScope(projectId);
       return { projectId: project.id, organizationId: organization.id, actor: user.externalId };
     },
