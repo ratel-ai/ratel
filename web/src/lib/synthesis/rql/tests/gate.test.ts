@@ -104,6 +104,17 @@ function heldExecutor() {
 /** Lets every pending wait of the gates and the runner settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+/**
+ * Waits until `count` runs reached the executor (each first parses on a worker, slow on a busy CI
+ * runner), at most 2 s, then settles so a run that should wait has had its chance to start.
+ */
+async function settleAt(runs: readonly unknown[], count: number): Promise<void> {
+  const deadline = Date.now() + 2_000;
+  while (runs.length < count && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  await settle();
+}
+
 // The parse workers load before the first test: a compile then takes no start.
 before(() => warmParser());
 
@@ -115,7 +126,7 @@ test("a console widget path runs 4 queries of a project at the same time, and a 
   const reads = Array.from({ length: RQL_LIMITS.parallelConsoleQueriesPerProject + 1 }, () =>
     runner(P, query, SCOPE, NO_DB),
   );
-  await settle();
+  await settleAt(runs, RQL_LIMITS.parallelConsoleQueriesPerProject);
   assert.equal(runs.length, RQL_LIMITS.parallelConsoleQueriesPerProject, "the fifth waits");
   release();
   await Promise.all(reads);
@@ -130,11 +141,11 @@ test("run_rql of an agent stops at 2 queries of a project, apart from the consol
   const reads = Array.from({ length: RQL_LIMITS.parallelQueriesPerProject + 1 }, () =>
     runner(P, query, agent, NO_DB),
   );
-  await settle();
+  await settleAt(runs, RQL_LIMITS.parallelQueriesPerProject);
   assert.equal(runs.length, RQL_LIMITS.parallelQueriesPerProject, "the third waits");
   // A console read of the same project takes a place of its own path.
   const widget = runner(P, query, SCOPE, NO_DB);
-  await settle();
+  await settleAt(runs, RQL_LIMITS.parallelQueriesPerProject + 1);
   assert.equal(runs.length, RQL_LIMITS.parallelQueriesPerProject + 1);
   release();
   await Promise.all([...reads, widget]);

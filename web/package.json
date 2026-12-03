@@ -26,6 +26,7 @@
     "seed:profiles": "tsx scripts/seed-profiles.mts",
     "bedrock:smoke": "ANTHROPIC_BACKEND=bedrock tsx scripts/bedrock-smoke.mts",
     "models:smoke": "tsx scripts/model-smoke.mts",
+    "models:features": "tsx scripts/model-features.mts",
     "load-test:ingest": "tsx scripts/load-test-ingest-queue.mts",
     "otlp-raw:keys": "tsx scripts/otlp-raw-keys.ts",
     "otlp-raw:reprocess": "tsx scripts/reprocess-otlp-raw.ts",

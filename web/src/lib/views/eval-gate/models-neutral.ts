@@ -44,7 +44,7 @@ async function guarded<T>(call: () => Promise<T>): Promise<T> {
     return await call();
   } catch (error) {
     if (error instanceof ModelHttpError && (error.status === 401 || error.status === 403))
-      throw new ModelRefused();
+      throw new ModelRefused(error);
     throw error;
   }
 }
