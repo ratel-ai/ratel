@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import {
   buildAgainAction,
   setBuildNotifyAction,
+  startSourceBuildAction,
 } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
 import { buildPageHref } from "@/lib/console/sandboxes/create-wizard";
 import type {
@@ -77,7 +78,10 @@ export function BuildProgress({
   async function buildAgain() {
     setBusy(true);
     try {
-      const result = await buildAgainAction(projectId, build.codeAgentId);
+      const result =
+        build.kind === "source"
+          ? await startSourceBuildAction(projectId, build.codeAgentId)
+          : await buildAgainAction(projectId, build.codeAgentId);
       if (!result.ok || !result.buildId) {
         toast({
           title: "Couldn't start the build",
@@ -192,7 +196,11 @@ function statusLine(build: SandboxBuildPage, stages: BuildStagesView): string {
   if (stages.waiting) return stages.waiting.text;
   if (stages.failure) return stages.failure.text;
   if (build.state === "ready") return "The sandbox is ready.";
-  if (build.state === "building") return "Ratel builds the sandbox from the code and the traces.";
+  if (build.state === "building") {
+    return build.kind === "source"
+      ? `Ratel builds the image of ${build.commitSha.slice(0, 7)}, then checks it.`
+      : "Ratel builds the sandbox from the code and the traces.";
+  }
   return "Ratel sets up the build.";
 }
 

@@ -14,6 +14,7 @@ import {
   channelListed,
   codeAgentPatchSchema,
   finishedSetup,
+  type ImageSource,
   type LinkedRepository,
   linkProjectRepository,
   loadSetupStatus,
@@ -28,11 +29,13 @@ import {
   repositorySetupDeps,
   type SandboxPath,
   type SetupRefusal,
+  setImageSource,
   setRatelCloudSimulatedFor,
   setSandboxBuildNotify,
   setSandboxPath,
   slackNotifyOptions,
   startSandboxBuild,
+  startSourceBuildFor,
   unlinkProjectRepository,
   updateCodeAgent,
 } from "@/lib/views/repositories";
@@ -331,6 +334,47 @@ export async function setSandboxPathAction(
       buildQueued: result.buildQueued,
       fields: { code_agent_id: codeAgentId, path, build_queued: result.buildQueued },
     };
+  });
+}
+
+/**
+ * Sets where the image of a code agent comes from: `ratel_build` (`Build on Ratel`, which also
+ * starts the first build) or `ci` (`Build in your CI`) (MCP: `repository_set_image_source`).
+ */
+export async function setImageSourceAction(
+  projectId: string,
+  codeAgentId: string,
+  source: ImageSource,
+): Promise<SetupActionResult & { buildId?: string | null }> {
+  return setupWrite(projectId, "feature.repositories.image_source_set", async (scope, deps) => {
+    const result = await setImageSource(
+      { projectId: scope.project.id, codeAgentId, source, userId: scope.user.id },
+      deps,
+    );
+    if (!result.ok) return result;
+    return {
+      ok: true,
+      buildId: result.buildId,
+      fields: { code_agent_id: codeAgentId, image_source: source, build_started: !!result.buildId },
+    };
+  });
+}
+
+/**
+ * Starts the source build of a `Build on Ratel` agent at the head of its default branch, or gives
+ * the build of that commit (MCP: `repository_start_source_build`).
+ */
+export async function startSourceBuildAction(
+  projectId: string,
+  codeAgentId: string,
+): Promise<SetupActionResult & { buildId?: string | null }> {
+  return setupWrite(projectId, "feature.repositories.source_build_started", async (scope, deps) => {
+    const result = await startSourceBuildFor(
+      { projectId: scope.project.id, codeAgentId, userId: scope.user.id },
+      deps,
+    );
+    if (!result.ok) return result;
+    return { ok: true, buildId: result.buildId, fields: { code_agent_id: codeAgentId } };
   });
 }
 

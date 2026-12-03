@@ -292,6 +292,7 @@ describe("registry root", () => {
       "repository_before_after",
       "repository_detect",
       "repository_sandbox_build",
+      "repository_source_build",
       "sandbox_image_build",
       "score_tasks",
       "simulate_fix_eval",

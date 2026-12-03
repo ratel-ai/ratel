@@ -205,6 +205,12 @@ export const SIGNAL_KIND_GROUP: { readonly [K in SignalKind]: SignalGroupKey } =
   workflow_slow: "speed",
   workflow_fixed_chain: "cleanup",
   self_correcting: "reliability",
+  release_failing: "reliability",
+  caller_misuse: "reliability",
+  tool_mostly_failing: "reliability",
+  gave_up_after_failure: "reliability",
+  stalled_calls: "speed",
+  telemetry_gap: "cleanup",
 };
 
 export interface SignalGroup {

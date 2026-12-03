@@ -3,11 +3,13 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
 import { BuildStep } from "@/components/console/sandboxes/create/BuildStep";
+import { RepositoryStep } from "@/components/console/sandboxes/create/RepositoryStep";
+import { NewSandboxChoice } from "@/components/console/sandboxes/NewSandboxDialog";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
 import type { SandboxListModel } from "@/lib/views/sandboxes/page-model";
 import { renderWithRouter } from "../settings/test-support";
 import { wizardTrail } from "./create-wizard";
-import { sandboxEntryWords } from "./entry-words";
+import { NEW_SANDBOX_WORDS, sandboxCreateEntry, sandboxEntryWords } from "./entry-words";
 
 /** Decision no-builder-wording: without a builder no page offers a simulated agent. */
 
@@ -22,18 +24,28 @@ const MODEL: SandboxListModel = {
 
 const visible = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-function list(builderAvailable: boolean): string {
-  return visible(
-    renderWithRouter(
-      createElement(SandboxesList, {
-        model: MODEL,
-        projectName: "Agent",
-        ratelUrl: "https://ratel.example",
-        now: "2026-12-01T10:00:00.000Z",
-        create: { kind: "wizard", href: "/project/p1/sandbox-builds/new/repository" },
-        words: sandboxEntryWords(builderAvailable),
-      }),
-    ),
+const WIZARD = "/project/p1/sandbox-builds/new/repository";
+
+function listHtml(builderAvailable: boolean, flag = true): string {
+  return renderWithRouter(
+    createElement(SandboxesList, {
+      model: MODEL,
+      projectName: "Agent",
+      ratelUrl: "https://ratel.example",
+      now: "2026-12-01T10:00:00.000Z",
+      create: flag ? { kind: "wizard", href: WIZARD } : null,
+      words: sandboxEntryWords(builderAvailable),
+    }),
+  );
+}
+
+function choice(builderAvailable: boolean): string {
+  return renderWithRouter(
+    createElement(NewSandboxChoice, {
+      wizardHref: WIZARD,
+      githubLine: sandboxEntryWords(builderAvailable).githubLine,
+      onPush: () => {},
+    }),
   );
 }
 
@@ -91,35 +103,90 @@ function settings(builderAvailable: boolean): string {
 
 test("without a builder the words name an agent from GitHub, never a simulated agent", () => {
   const words = sandboxEntryWords(false);
-  assert.equal(words.create, "Add agent from GitHub");
   assert.equal(words.wizardTitle, "Add agent from GitHub");
   assert.equal(words.firstAgent, "Add your first agent");
-  assert.equal(
-    words.emptyState,
-    "Add an agent from your GitHub code, or push your agent with ratel push.",
-  );
   for (const text of Object.values(words)) assert.doesNotMatch(text, /simulated/i);
 });
 
 test("with a builder the words are the simulated agent ones", () => {
   const words = sandboxEntryWords(true);
-  assert.equal(words.create, "Create simulated agent");
   assert.equal(words.wizardTitle, "Create simulated agent");
   assert.equal(words.firstAgent, "Build your first simulated agent");
-  assert.equal(
-    words.emptyState,
-    "Create a simulated agent from your GitHub code, or push your agent with ratel push.",
+  assert.match(words.githubLine, /simulated agent/);
+});
+
+test("the entry is the wizard when the flag is on and GitHub is connected or can be connected", () => {
+  const base = { enabled: true, connected: true, installUrl: null, wizardHref: WIZARD };
+  assert.deepEqual(sandboxCreateEntry(base), { kind: "wizard", href: WIZARD });
+  assert.deepEqual(
+    sandboxCreateEntry({ ...base, connected: false, installUrl: "https://github.com/apps/x" }),
+    { kind: "wizard", href: WIZARD },
+  );
+  assert.equal(sandboxCreateEntry({ ...base, connected: false }), null);
+  assert.equal(sandboxCreateEntry({ ...base, enabled: false }), null);
+});
+
+test("with the flag on the header and the empty state each show one New sandbox button", () => {
+  for (const builder of [false, true]) {
+    const html = listHtml(builder);
+    assert.equal(html.match(/>New sandbox</g)?.length, 2, "header + empty state");
+    assert.match(visible(html), new RegExp(NEW_SANDBOX_WORDS.emptyState));
+    assert.doesNotMatch(visible(html), /Add agent from GitHub|Create simulated agent/);
+  }
+});
+
+test("with the flag off the list has the New sandbox dialog in the header only, as before", () => {
+  const html = listHtml(false, false);
+  assert.equal(html.match(/>New sandbox</g)?.length, 1);
+  assert.match(
+    visible(html),
+    /Push your agent with ratel push\. New sandbox shows the three steps\./,
   );
 });
 
-test("the list button and the empty state follow the builder", () => {
-  const without = list(false);
-  assert.match(without, /Add agent from GitHub/);
-  assert.match(without, /Add an agent from your GitHub code/);
-  assert.doesNotMatch(without, /simulated/i);
-  const withBuilder = list(true);
-  assert.match(withBuilder, /Create simulated agent/);
-  assert.match(withBuilder, /Create a simulated agent from your GitHub code/);
+test("New sandbox offers Push your image and Connect a GitHub repository, the second opens the wizard", () => {
+  const html = choice(false);
+  const text = visible(html);
+  assert.match(text, /Push your image/);
+  assert.match(text, /Connect a GitHub repository/);
+  assert.match(html, new RegExp(`href="${WIZARD}"`));
+  assert.doesNotMatch(text, /simulated/i);
+  assert.match(visible(choice(true)), /simulated agent/);
+});
+
+test("with no GitHub connection the Repository step connects GitHub instead of a list", () => {
+  const step = (connectUrl: string | null) =>
+    visible(
+      renderWithRouter(
+        createElement(RepositoryStep, {
+          projectId: "p1",
+          trail: wizardTrail("p1", "repository", {
+            repo: null,
+            agent: null,
+            path: null,
+            since: null,
+          }),
+          repositories: [],
+          selected: null,
+          manageUrl: null,
+          connectUrl,
+          canWrite: true,
+        }),
+      ),
+    );
+  const unconnected = step("https://github.com/apps/ratel/installations/new?state=s");
+  assert.match(unconnected, /Connect GitHub/);
+  assert.match(unconnected, /GitHub brings you back to this step/);
+  assert.doesNotMatch(unconnected, /Find agents/);
+  assert.match(step(null), /Find agents/);
+});
+
+test("no entry text says that GitHub comes first", () => {
+  for (const builder of [false, true]) {
+    for (const html of [listHtml(builder), choice(builder)]) {
+      assert.doesNotMatch(visible(html), /GitHub first/i);
+    }
+  }
 });
 
 test("the Build step without a builder only says the sandbox comes with the first push", () => {

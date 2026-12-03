@@ -9,6 +9,7 @@ import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { PLAIN_KIND_MEANINGS } from "@/lib/readings/trace-signals/self-corrections/kinds";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import type { KindRow, StatView } from "@/lib/views/health/self-corrections/page-model";
+import { NOT_MEASURED_WORDS } from "@/lib/views/project-profile/copy";
 
 /**
  * The page's details, one click from the hero (`?peek=details`): what each
@@ -21,11 +22,14 @@ export function DetailsPanel({
   kinds,
   computedAt,
   now,
+  wordsNotMeasured = false,
 }: {
   stats: readonly StatView[];
   kinds: readonly KindRow[];
   computedAt: string | null;
   now: string;
+  /** The project sends no words by what it is (RTL-410): a reading that needs them is not measured, not missing capture. */
+  wordsNotMeasured?: boolean;
 }) {
   const peek = usePeek();
   const open = peek.id === DETAILS_PEEK;
@@ -38,7 +42,13 @@ export function DetailsPanel({
       title="Self-corrections in detail"
       subtitle={computedAt ? <>Read {formatRelativeTime(computedAt, now)}</> : undefined}
     >
-      <DetailsBody stats={stats} kinds={kinds} computedAt={computedAt} now={now} />
+      <DetailsBody
+        stats={stats}
+        kinds={kinds}
+        computedAt={computedAt}
+        now={now}
+        wordsNotMeasured={wordsNotMeasured}
+      />
     </Panel>
   );
 }
@@ -49,11 +59,13 @@ export function DetailsBody({
   kinds,
   computedAt,
   now,
+  wordsNotMeasured = false,
 }: {
   stats: readonly StatView[];
   kinds: readonly KindRow[];
   computedAt: string | null;
   now: string;
+  wordsNotMeasured?: boolean;
 }) {
   const most = Math.max(0, ...kinds.map((row) => row.events));
   return (
@@ -97,7 +109,11 @@ export function DetailsBody({
                     {row.label}
                   </p>
                   <p className="text-xs text-fg-subtle">
-                    {row.measured ? PLAIN_KIND_MEANINGS[row.kind] : "Needs content capture."}
+                    {row.measured
+                      ? PLAIN_KIND_MEANINGS[row.kind]
+                      : wordsNotMeasured
+                        ? `${NOT_MEASURED_WORDS}.`
+                        : "Needs content capture."}
                   </p>
                 </div>
                 {row.measured ? (

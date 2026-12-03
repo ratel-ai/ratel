@@ -25,7 +25,7 @@ export default async function TraceComparePage({
 }) {
   if (!isDbConfigured()) {
     return (
-      <p className="rounded-lg border border-coral/40 bg-coral/10 p-3 font-mono text-xs text-cream-dim">
+      <p className="rounded-lg border border-accent-mark/40 bg-accent-mark/10 p-3 font-mono text-xs text-cream-dim">
         No database connected yet. Traces become available once setup finishes.
       </p>
     );

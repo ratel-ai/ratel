@@ -32,7 +32,7 @@ export function TraceCompareView({
         <div className="mt-3 grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <TraceIdentity trace={left} align="left" />
           <span
-            className="mx-auto grid size-8 place-items-center rounded-full border border-indigo-300/25 bg-indigo-300/10 font-mono text-xs text-indigo-300"
+            className="mx-auto grid size-8 place-items-center rounded-full border border-violet/25 bg-violet/10 font-mono text-xs text-violet"
             aria-hidden
           >
             ↔
@@ -43,7 +43,7 @@ export function TraceCompareView({
           Compare trace-level telemetry across two selected runs.
         </p>
         {truncatedLabels.length > 0 && (
-          <p className="mt-3 rounded-lg border border-coral/35 bg-coral/10 px-3 py-2 font-mono text-[11px] text-cream-dim">
+          <p className="mt-3 rounded-lg border border-accent-mark/35 bg-accent-mark/10 px-3 py-2 font-mono text-[11px] text-cream-dim">
             {truncatedLabels.length === 1 ? "Trace" : "Traces"} {truncatedLabels.join(" and ")}{" "}
             exceed
             {truncatedLabels.length === 1 ? "s" : ""} the {formatCount(spanLimit, "span")} load cap.
@@ -67,7 +67,7 @@ function TraceIdentity({
 }) {
   return (
     <div className={align === "right" ? "sm:text-right" : undefined}>
-      <span className="font-mono text-[10px] uppercase tracking-[0.09em] text-indigo-300">
+      <span className="font-mono text-[10px] uppercase tracking-[0.09em] text-violet">
         Trace {align === "left" ? "A" : "B"}
       </span>
       <h2 className="mt-1 truncate font-display text-xl font-semibold tracking-tight text-cream">

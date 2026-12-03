@@ -37,12 +37,12 @@ export function selectionLink(current: boolean): string {
 const MARKS = {
   icon: {
     link: {
-      pending: "group-has-[[data-link-pending]]/link:text-accent-mark",
+      pending: "group-has-[[data-link-pending]]/link:text-accent-glyph",
       released:
         "group-has-[[data-link-pending]]/selection:group-not-has-[[data-link-pending]]/link:text-fg-subtle",
     },
     branch: {
-      pending: "group-has-[[data-link-pending]]/branch:text-accent-mark",
+      pending: "group-has-[[data-link-pending]]/branch:text-accent-glyph",
       released:
         "group-has-[[data-link-pending]]/selection:group-not-has-[[data-link-pending]]/branch:text-fg-subtle",
     },

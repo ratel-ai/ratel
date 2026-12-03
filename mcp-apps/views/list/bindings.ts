@@ -965,7 +965,9 @@ const view: ViewBindings<ListBinding> = {
   // size regressions, not a host limit.
   // +70 KB since RW-26: Geist and Geist Mono, inlined in every view (~62 KB of base64).
   // +20 KB since RW-42: views compile the console's own app/globals.css (one stylesheet), ~17 KB more CSS.
-  budgetKb: 630,
+  // +10 KB since 0.12.0: the agent lists and project profile detail (#557, #571) add ~5 KB of
+  // bindings, and the semantic color tokens and light theme (#562, #563) ~3 KB more CSS.
+  budgetKb: 640,
   title: "List",
   description: "A filterable, sortable list of Ratel records; a row opens its detail.",
   bindings: listBindings,

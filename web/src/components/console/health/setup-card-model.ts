@@ -58,6 +58,18 @@ const COPY: Readonly<Record<SetupKey, FactCopy>> = {
     unlocks:
       "Each tool call arrives as its own trace, so one ask is not one run and tasks cannot form.",
   },
+  otel_agent_name: {
+    label: "Caller agent name",
+    unlocks: "Which agent (Claude Code, Codex) made each call, so one caller's misuse shows apart.",
+  },
+  otel_run_outcome: {
+    label: "Run outcome",
+    unlocks: "Whether each run ended well, so failed runs and failures by release are counted.",
+  },
+  otel_arg_hash: {
+    label: "Argument hash",
+    unlocks: "Repeated identical calls, told apart without sending the arguments.",
+  },
   sdk_tool_calls: {
     label: "Tool calls",
     unlocks: "Tasks and issues all start from tool calls.",

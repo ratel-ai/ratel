@@ -11,9 +11,9 @@ import { latencyDelta, outcomeTone } from "@/lib/synthesis/traces/calibration-vi
 import { formatDuration, formatTimestamp } from "@/lib/synthesis/traces/format";
 
 const TONE_DOT = {
-  ok: "bg-green",
-  warn: "bg-ctx-tools",
-  error: "bg-coral",
+  ok: "bg-brand-green",
+  warn: "bg-amber",
+  error: "bg-accent-mark",
   muted: "bg-warm-muted/50",
 } as const;
 export const COMPARISON_ROW_GRID =
@@ -73,7 +73,7 @@ export function ComparisonRow({
             <SummaryLink
               href={playgroundHref}
               title={`Test “${row.query}” in the Playground`}
-              className="line-clamp-2 text-left text-sm leading-snug text-cream decoration-indigo-300/50 underline-offset-4 hover:text-indigo-300 hover:underline"
+              className="line-clamp-2 text-left text-sm leading-snug text-cream decoration-violet/50 underline-offset-4 hover:text-violet hover:underline"
             >
               {row.query}
             </SummaryLink>
@@ -118,7 +118,7 @@ export function ComparisonRow({
         </div>
 
         <ChevronDown
-          className="size-4 justify-self-end text-warm-muted transition-transform duration-200 group-open:rotate-180 group-open:text-indigo-300"
+          className="size-4 justify-self-end text-warm-muted transition-transform duration-200 group-open:rotate-180 group-open:text-violet"
           strokeWidth={1.75}
           aria-hidden
         />
@@ -159,7 +159,7 @@ export function ComparisonRow({
               <Link
                 href={playgroundHref}
                 title="Test this query against the live catalog and try different descriptions"
-                className="font-mono text-xs text-warm-muted transition-colors hover:text-indigo-300"
+                className="font-mono text-xs text-warm-muted transition-colors hover:text-violet"
               >
                 test in playground →
               </Link>
@@ -167,7 +167,7 @@ export function ComparisonRow({
             {href && (
               <Link
                 href={href}
-                className="font-mono text-xs text-warm-muted transition-colors hover:text-indigo-300"
+                className="font-mono text-xs text-warm-muted transition-colors hover:text-violet"
               >
                 inspect →
               </Link>
@@ -251,7 +251,7 @@ function TopResult({
       <div
         className={cn(
           "mb-1 truncate font-mono text-[9px] uppercase tracking-[0.08em]",
-          tone === "served" ? "text-coral" : "text-indigo-300",
+          tone === "served" ? "text-accent-mark" : "text-violet",
         )}
         title={arm ?? undefined}
       >
@@ -297,9 +297,9 @@ function DiffSummaryChips({ row }: { row: RankingComparisonRowView }) {
         .filter(Boolean)
         .join(", ")}
     >
-      {added > 0 && <span className="text-green">+{added}</span>}
-      {dropped > 0 && <span className="text-coral">−{dropped}</span>}
-      {moved > 0 && <span className="text-indigo-300">↕{moved}</span>}
+      {added > 0 && <span className="text-brand-green">+{added}</span>}
+      {dropped > 0 && <span className="text-accent-mark">−{dropped}</span>}
+      {moved > 0 && <span className="text-violet">↕{moved}</span>}
     </div>
   );
 }
@@ -330,7 +330,10 @@ function LatencyDelta({
   const slower = delta.absolute > 0;
   return (
     <span
-      className={cn("font-mono text-xs tabular-nums", slower ? "text-coral" : "text-green")}
+      className={cn(
+        "font-mono text-xs tabular-nums",
+        slower ? "text-accent-mark" : "text-brand-green",
+      )}
       title={`shadow ${formatMs(shadowMs)} vs served ${formatMs(servedMs)}`}
     >
       {slower ? "+" : "−"}

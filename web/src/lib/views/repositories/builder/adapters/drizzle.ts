@@ -110,6 +110,7 @@ export function createDrizzleBuildStore(db: Db): BuildStore {
         .where(
           and(
             eq(sandboxBuilds.codeAgentId, codeAgentId),
+            eq(sandboxBuilds.kind, "simulated"),
             inArray(sandboxBuilds.state, ["waiting_for_traces", "queued"]),
             pullRequest === null
               ? isNull(sandboxBuilds.pullRequest)

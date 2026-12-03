@@ -233,6 +233,7 @@ function toCheck(row: PullRequestCheckRow): Check {
     runs: row.runs as CheckRun[],
     commentId: row.commentId,
     waitUntil: row.waitUntil,
+    sourceBuildId: row.sourceBuildId,
     createdAt: row.createdAt,
   };
 }

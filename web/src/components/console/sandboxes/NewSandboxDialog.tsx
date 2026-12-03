@@ -4,8 +4,14 @@ import { Button } from "@ratel/design-system/button";
 import { CodeBlock } from "@ratel/design-system/code";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Steps } from "@ratel/design-system/steps";
+import { ArrowLeft, FolderGit2, Terminal } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import {
+  NEW_SANDBOX_WORDS,
+  type SandboxCreateEntry,
+  type SandboxEntryWords,
+} from "@/lib/console/sandboxes/entry-words";
 
 /** A short `ratel.yaml`: the sandbox name, the image, the input, the params, the tools, the secrets. */
 const RATEL_YAML = `name: support-agent
@@ -32,33 +38,117 @@ EXPOSE 8080
 CMD ["node", "server.js"]`;
 
 /**
- * How a sandbox comes to exist: a push from the folder of the agent. The dialog only explains; it
- * creates nothing. The values are the real ones of this project and this server.
+ * How a sandbox comes to exist. With the flag off (`create` null), the dialog shows the three push
+ * steps. With `githubRepositories` on, it opens a choice of two equal options (decision
+ * sandbox-entry-choice): `Push your image` shows the same steps, and `Connect a GitHub repository`
+ * opens the wizard. The dialog creates nothing. The values are the real ones of this project.
  */
 export function NewSandboxDialog({
   projectId,
   projectName,
   ratelUrl,
+  create = null,
+  words,
 }: {
   projectId: string;
   projectName: string;
   /** The public address of this server. */
   ratelUrl: string;
+  create?: SandboxCreateEntry;
+  /** The entry words (`sandboxEntryWords`). Needed with `create` only. */
+  words?: SandboxEntryWords;
 }) {
   const [open, setOpen] = useState(false);
+  const [pushing, setPushing] = useState(false);
+  const pushDescription = `A sandbox is the image of your agent. A push from its folder makes the sandbox in ${projectName}, and each next push makes a new version.`;
+  const steps = (
+    <NewSandboxSteps projectId={projectId} projectName={projectName} ratelUrl={ratelUrl} />
+  );
+  const choosing = create !== null && !pushing;
   return (
     <>
-      <Button onClick={() => setOpen(true)}>New sandbox</Button>
+      <Button
+        variant={create ? "primary" : undefined}
+        onClick={() => {
+          setPushing(false);
+          setOpen(true);
+        }}
+      >
+        {NEW_SANDBOX_WORDS.button}
+      </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          title="New sandbox"
-          description={`A sandbox is the image of your agent. A push from its folder makes the sandbox in ${projectName}, and each next push makes a new version.`}
+          title={create && pushing ? NEW_SANDBOX_WORDS.pushImage : NEW_SANDBOX_WORDS.button}
+          description={choosing ? NEW_SANDBOX_WORDS.choiceLine : pushDescription}
           className="max-w-2xl"
-          footer={<DialogClose render={<Button variant="secondary" />}>Close</DialogClose>}
+          footer={
+            <>
+              {create && pushing ? (
+                <Button onClick={() => setPushing(false)}>
+                  <ArrowLeft aria-hidden />
+                  Back
+                </Button>
+              ) : null}
+              <DialogClose render={<Button variant="secondary" />}>Close</DialogClose>
+            </>
+          }
         >
-          <NewSandboxSteps projectId={projectId} projectName={projectName} ratelUrl={ratelUrl} />
+          {choosing ? (
+            <NewSandboxChoice
+              wizardHref={create.href}
+              githubLine={words?.githubLine ?? ""}
+              onPush={() => setPushing(true)}
+            />
+          ) : (
+            steps
+          )}
         </DialogContent>
       </Dialog>
+    </>
+  );
+}
+
+/** The two equal options of `New sandbox`: the push steps, or the GitHub wizard. */
+export function NewSandboxChoice({
+  wizardHref,
+  githubLine,
+  onPush,
+}: {
+  wizardHref: string;
+  githubLine: string;
+  onPush: () => void;
+}) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <button type="button" onClick={onPush} className={OPTION_CLASS}>
+        <OptionBody
+          icon={<Terminal aria-hidden strokeWidth={1.5} />}
+          title={NEW_SANDBOX_WORDS.pushImage}
+          line={NEW_SANDBOX_WORDS.pushImageLine}
+        />
+      </button>
+      <Link href={wizardHref} className={OPTION_CLASS}>
+        <OptionBody
+          icon={<FolderGit2 aria-hidden strokeWidth={1.5} />}
+          title={NEW_SANDBOX_WORDS.connectRepository}
+          line={githubLine}
+        />
+      </Link>
+    </div>
+  );
+}
+
+const OPTION_CLASS =
+  "flex flex-col items-start gap-2 rounded-lg border border-line p-4 text-left outline-none transition-colors hover:border-line-strong hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus";
+
+function OptionBody({ icon, title, line }: { icon: ReactNode; title: string; line: string }) {
+  return (
+    <>
+      <span className="flex size-8 items-center justify-center rounded-md border border-line text-fg-subtle [&_svg]:size-4">
+        {icon}
+      </span>
+      <span className="text-ui font-medium text-fg">{title}</span>
+      <span className="text-xs text-fg-subtle">{line}</span>
     </>
   );
 }

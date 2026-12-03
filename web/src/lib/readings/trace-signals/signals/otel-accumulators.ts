@@ -11,7 +11,11 @@ import {
   type StartedBy,
 } from "@/lib/readings/trace-signals/signals/otel-facts";
 import { Reservoir } from "@/lib/readings/trace-signals/signals/severity";
-import { type InvokeStep, isInvoke } from "@/lib/readings/trace-signals/signals/turn-facts";
+import {
+  type InvokeStep,
+  isInvoke,
+  isLoaderTool,
+} from "@/lib/readings/trace-signals/signals/turn-facts";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 import type { TurnSourceMix } from "@/lib/readings/trace-signals/view";
 
@@ -43,7 +47,7 @@ export interface OtelToolStats {
   empty: number;
   /** Calls failing with a tool-not-found error type. */
   unknownByError: number;
-  /** Calls of a tool missing from its trace's captured menu. */
+  /** Calls of a tool missing from its trace's captured menu that vouch for nothing (`vouchesNothing`), before any loader call. */
   unknownByMenu: number;
   /** Calls counted by both of the above, and the turns that had a call of each kind. */
   unknownByBoth: number;
@@ -268,8 +272,11 @@ export function accumulateOtelTurn(stats: OtelStats, turn: SignalTurn, facts: Ot
   addSwitches(stats, turn, calls, factOf);
   addRetries(stats, turn, calls, factOf);
   addTime(stats, turn, calls);
-  addAgents(stats, turn, calls, factOf);
-  if (trace?.startedBy) addStarted(stats, turn, calls, trace.startedBy);
+  // Imported history's failures open no failure card: they are not what the agent does now.
+  if (!turn.imported) {
+    addAgents(stats, turn, calls, factOf);
+    if (trace?.startedBy) addStarted(stats, turn, calls, trace.startedBy);
+  }
   if (trace) {
     addMenus(stats, trace);
     addModelCalls(stats, turn, calls, trace);
@@ -313,6 +320,17 @@ export function onMenu(menus: ReadonlySet<string>, toolId: string): boolean {
   return colon > 0 && menus.has(toolId.slice(0, colon));
 }
 
+/**
+ * Whether a call says nothing about its tool existing, so a menu miss of it
+ * can count: it failed, its outcome is unknown, or its result said the tool
+ * does not exist. A call that ran and returned is not of a missing tool,
+ * whatever the captured menu says: the menu is one model call's (the main
+ * agent's, often), and sub-agents and tools loaded mid-run have their own.
+ */
+function vouchesNothing(call: InvokeStep, fact: OtelStepFact | undefined): boolean {
+  return call.outcome !== "ok" || fact?.resultNoSuchTool === true;
+}
+
 function addCalls(
   stats: OtelStats,
   turn: SignalTurn,
@@ -321,6 +339,8 @@ function addCalls(
   trace: OtelTraceFact | undefined,
 ): void {
   const flagged = new Set<string>();
+  // Once a loader ran, the menu captured at the start of the turn is out of date.
+  let loaded = false;
   for (const call of calls) {
     const tool = toolOf(stats, call.targetId);
     const fact = factOf(call);
@@ -347,7 +367,12 @@ function addCalls(
       );
     }
     const byMenu =
-      trace !== undefined && trace.menuCalls > 0 && !onMenu(trace.menus, call.targetId);
+      trace !== undefined &&
+      trace.menuCalls > 0 &&
+      !onMenu(trace.menus, call.targetId) &&
+      !loaded &&
+      vouchesNothing(call, fact);
+    if (isLoaderTool(call.targetId)) loaded = true;
     if (byError) {
       tool.unknownByError += 1;
       once(flagged, `error:${tool.id}`, () =>
