@@ -5,7 +5,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { isClaudeModel } from "./vendors";
 
 /**
- * What one of Ratel's own model calls counts against a budget (ADR-0009 §8). `MODEL_PRICES` is
+ * What one of Ratel's own model calls counts against a budget (ADR-0018 §8). `MODEL_PRICES` is
  * read first: JSON of model id to `{ input, output, cachedInput? }` in dollars per million
  * tokens, where 0 is a price (a local model). Then the vendors' list prices, and Ratel's own rates
  * for Claude. A model none of them prices is charged at the fallback rate, so an unknown hosted model can never run past a cap.

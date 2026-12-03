@@ -3,8 +3,10 @@ import { test } from "node:test";
 import { detectInTurn } from "@/lib/readings/trace-signals/self-corrections/detect";
 import { fresh, signalTurns, statsOf } from "@/lib/readings/trace-signals/signals/test-fixtures";
 import {
+  callRounds,
   classifyOtelTurnShape,
   classifyTurnShape,
+  isInvoke,
   turnWaste,
 } from "@/lib/readings/trace-signals/signals/turn-facts";
 
@@ -52,6 +54,23 @@ test("wasted-call retries are the module's retries after an error; the other cal
   );
 });
 
+test("calls of one tool issued together are one round, not repeats", () => {
+  // One agent records each worker's hours with its own call, all in one
+  // model step: back to back, with no model round trip between them.
+  const [fanOut, rounds] = signalTurns([
+    fresh({ stepMs: 50 }).invoke("upsert").invoke("upsert").invoke("upsert"),
+    fresh().invoke("upsert").invoke("upsert").invoke("upsert"),
+  ]);
+  assert.deepEqual(turnWaste(fanOut!, 0), { repeats: 0, retries: 0, noFollow: 0 }, "one batch");
+  assert.deepEqual(
+    turnWaste(rounds!, 0),
+    { repeats: 2, retries: 0, noFollow: 0 },
+    "three rounds, a second apart",
+  );
+  assert.equal(callRounds(fanOut!.steps.filter(isInvoke)), 1);
+  assert.equal(callRounds(rounds!.steps.filter(isInvoke)), 3);
+});
+
 test("the retry shape is a turn with a retry after an error", () => {
   for (const turn of TURNS) {
     const shape = classifyTurnShape(turn);
@@ -85,4 +104,22 @@ test("error_loop's retries per tool are the module's retries after an error", ()
     assert.equal(entry.retries, byTool.get(node) ?? 0, entry.key);
   }
   assert.equal(stats.entries.get("tool:a")?.retries, 4);
+});
+
+test("framework bookkeeping calls again are no wasted repeats; another tool's are", () => {
+  const [tasks, plain, failing] = signalTurns([
+    fresh()
+      .invoke("TaskCreate")
+      .invoke("TaskCreate")
+      .invoke("TaskCreate")
+      .invoke("TaskCreate")
+      .invoke("TaskCreate"),
+    fresh().invoke("note").invoke("note").invoke("note"),
+    fresh().invoke("Bash").error("Bash").invoke("Bash").invoke("note").invoke("note"),
+  ]);
+  assert.deepEqual(turnWaste(tasks!, 0), { repeats: 0, retries: 0, noFollow: 0 });
+  assert.equal(turnWaste(plain!, 0).repeats, 2);
+  const mixed = turnWaste(failing!, 0);
+  assert.equal(mixed.retries, 1, "a framework tool's retry after an error still counts");
+  assert.equal(mixed.repeats, 1, "and does not eat another tool's repeat");
 });

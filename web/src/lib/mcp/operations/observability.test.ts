@@ -37,6 +37,7 @@ const stubDeps = {
   getTracesIngestDiagnostics: async () => ({}),
   getDailyAggregates: async () => [],
   getToolMetrics: async () => [],
+  countToolCalls: async () => new Map(),
   listRunTools: async () => new Map(),
   listRunAsks: async () => new Map(),
   loadTraceViewProps: async () => null,
@@ -455,20 +456,33 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
     { Bash: { calls: 2, tokens: 300 }, Read: { calls: 0, tokens: 50 } },
     { Bash: { calls: 1, tokens: 100 }, search_capabilities: { calls: 1, tokens: 20 } },
   ];
+  // Tool spans per tool: the calls that ran. Ingest saw 3 of the 7 Bash calls in the prompts.
+  const countToolCalls = async () =>
+    new Map([
+      ["Bash", 7],
+      ["search_capabilities", 1],
+    ]);
   const result = (await dispatchWith(
     "get_cost_by_tool",
     {},
-    { getToolMetrics },
+    { getToolMetrics, countToolCalls },
   )) as DispatchSuccess & {
-    data: { count: number; total: number; tools: Array<Record<string, unknown>> };
+    data: {
+      callsSource: string;
+      count: number;
+      total: number;
+      tools: Array<Record<string, unknown>>;
+    };
   };
 
   assert.equal(result.ok, true);
+  assert.equal(result.data.callsSource, "spans", "calls names its own pipeline");
   assert.deepEqual(result.data.tools, [
     {
       name: "Bash",
       isGatewayMetaTool: false,
-      calls: 3,
+      calls: 7,
+      promptCalls: 3,
       tokens: 400,
       usedTokens: 400,
       unusedTokens: 0,
@@ -477,6 +491,7 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
       name: "Read",
       isGatewayMetaTool: false,
       calls: 0,
+      promptCalls: 0,
       tokens: 50,
       usedTokens: 0,
       unusedTokens: 50,
@@ -485,6 +500,7 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
       name: "search_capabilities",
       isGatewayMetaTool: true,
       calls: 1,
+      promptCalls: 1,
       tokens: 20,
       usedTokens: 20,
       unusedTokens: 0,
@@ -495,7 +511,7 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
   const capped = (await dispatchWith(
     "get_cost_by_tool",
     { limit: 1 },
-    { getToolMetrics },
+    { getToolMetrics, countToolCalls },
   )) as DispatchSuccess & {
     data: { count: number; total: number; tools: Array<{ name: string }> };
   };
@@ -504,6 +520,70 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
     ["Bash"],
   );
   assert.deepEqual([capped.data.count, capped.data.total, capped.truncated], [1, 3, true]);
+});
+
+test("get_cost_by_tool counts the tool spans of its own window (RP-1115)", async () => {
+  const seen: Array<{ projectId: string; since: Date; until?: Date }> = [];
+  const countToolCalls = async (projectId: string, since: Date, until?: Date) => {
+    seen.push({ projectId, since, until });
+    return new Map<string, number>();
+  };
+  await dispatchWith(
+    "get_cost_by_tool",
+    { since: "2026-11-23T00:00:00.000Z", until: "2026-11-30T00:00:00.000Z" },
+    { countToolCalls },
+  );
+
+  assert.deepEqual(seen, [
+    {
+      projectId: PROJECT,
+      since: new Date("2026-11-23T00:00:00.000Z"),
+      until: new Date("2026-11-30T00:00:00.000Z"),
+    },
+  ]);
+});
+
+test("get_cost_by_tool lists a tool that ran but that no stored prompt shows (RP-1115)", async () => {
+  const result = (await dispatchWith(
+    "get_cost_by_tool",
+    {},
+    {
+      getToolMetrics: async (): Promise<ToolsByName[]> => [{ Read: { calls: 1, tokens: 50 } }],
+      countToolCalls: async () =>
+        new Map([
+          ["Read", 4],
+          ["classify_docs", 9],
+        ]),
+    },
+  )) as DispatchSuccess & { data: { total: number; tools: Array<Record<string, unknown>> } };
+
+  assert.deepEqual(result.data.tools, [
+    {
+      name: "Read",
+      isGatewayMetaTool: false,
+      calls: 4,
+      promptCalls: 1,
+      tokens: 50,
+      usedTokens: 50,
+      unusedTokens: 0,
+    },
+    {
+      name: "classify_docs",
+      isGatewayMetaTool: false,
+      calls: 9,
+      promptCalls: 0,
+      tokens: 0,
+      usedTokens: 0,
+      unusedTokens: 0,
+    },
+  ]);
+  assert.equal(result.data.total, 2);
+});
+
+test("get_cost_by_tool says what a call is (RP-1115)", () => {
+  const description = operations.get("get_cost_by_tool")?.description ?? "";
+  assert.match(description, /calls counts the tool calls that ran/);
+  assert.match(description, /promptCalls counts the tool calls that the stored prompts show/);
 });
 
 /** AOBS-5: `list_span_groups` takes the coding-agent groupings. */

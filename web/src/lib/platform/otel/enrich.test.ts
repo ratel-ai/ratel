@@ -33,6 +33,20 @@ test("request context maps to stable span attribute names", () => {
   });
 });
 
+test("the Ratel client maps to ratel.client.name and ratel.client.version", () => {
+  let captured: Record<string, unknown> | undefined;
+  const activeSpan = {
+    setAttributes(attributes: Record<string, unknown>) {
+      captured = attributes;
+      return this;
+    },
+  };
+
+  annotateActiveSpan({ client_name: "cli", client_version: "0.9.0" }, () => activeSpan);
+
+  assert.deepEqual(captured, { "ratel.client.name": "cli", "ratel.client.version": "0.9.0" });
+});
+
 test("request context enriches the request root instead of the active child", () => {
   let activeAttributes: Record<string, unknown> | undefined;
   let rootAttributes: Record<string, unknown> | undefined;

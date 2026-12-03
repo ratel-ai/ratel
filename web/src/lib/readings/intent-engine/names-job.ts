@@ -138,7 +138,7 @@ export function maxNamesPerRun(config: Pick<Config, "intentEngine"> = getConfig(
   return config.intentEngine.maxNames;
 }
 
-/** The names completion over any text model (ADR-0009): a refusal and a cut-off keep their own errors. */
+/** The names completion over any text model (ADR-0018): a refusal and a cut-off keep their own errors. */
 export function namesCompleteOver(text: TextModel): NamesComplete {
   return async (system, user, keyed) => {
     const reply = await text.complete({

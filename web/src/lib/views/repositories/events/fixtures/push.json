@@ -1,0 +1,55 @@
+{
+  "ref": "refs/heads/main",
+  "before": "1111111111111111111111111111111111111111",
+  "after": "2222222222222222222222222222222222222222",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "compare": "https://github.com/acme/support-agent/compare/111111111111...222222222222",
+  "pusher": {
+    "name": "octo",
+    "email": "octo@example.com"
+  },
+  "commits": [
+    {
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "message": "Tighten the refund tool",
+      "timestamp": "2026-11-30T09:58:00Z",
+      "added": [
+        "agents/support/tools/refund.py"
+      ],
+      "removed": [],
+      "modified": [
+        "agents/support/agent.py"
+      ]
+    },
+    {
+      "id": "2222222222222222222222222222222222222222",
+      "message": "Fix README typo\n\nLonger body",
+      "timestamp": "2026-11-30T10:00:00Z",
+      "added": [],
+      "removed": [],
+      "modified": [
+        "README.md"
+      ]
+    }
+  ],
+  "head_commit": {
+    "id": "2222222222222222222222222222222222222222",
+    "message": "Fix README typo\n\nLonger body",
+    "timestamp": "2026-11-30T07:00:00Z"
+  },
+  "repository": {
+    "id": 4242,
+    "full_name": "acme/support-agent",
+    "default_branch": "main",
+    "pushed_at": 1796032830
+  },
+  "installation": {
+    "id": 77
+  },
+  "sender": {
+    "login": "octo",
+    "type": "User"
+  }
+}

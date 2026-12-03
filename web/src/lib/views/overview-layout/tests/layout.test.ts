@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   changeLayout,
-  DEFAULT_LAYOUT,
+  defaultLayout,
+  WIDGET_CATALOG as EVERY_WIDGET,
   type OfferedWidgets,
-  OVERVIEW_WIDGETS,
   type OverviewLayout,
   type OverviewLayoutChange,
   type OverviewWidgetId,
@@ -12,7 +12,6 @@ import {
   sameLayout,
   stepChange,
   visibleWidgets,
-  WIDGET_CATALOG,
 } from "../domain/layout";
 import {
   changeArrangement,
@@ -20,6 +19,11 @@ import {
   readArrangement,
   storeArrangement,
 } from "../domain/stored";
+
+/** Four of the widgets: the fixture most cases read. */
+const WIDGET_CATALOG: OfferedWidgets = EVERY_WIDGET.filter(({ id }) => id !== "alerts");
+const DEFAULT_LAYOUT = defaultLayout(WIDGET_CATALOG);
+const OVERVIEW_WIDGETS = WIDGET_CATALOG.map(({ id }) => id);
 
 const places = (layout: OverviewLayout) =>
   Object.fromEntries(
@@ -146,7 +150,7 @@ test("a keyboard step is an arrange, null with no room, and reset is the default
   const layout = changeLayout(DEFAULT_LAYOUT, change);
   assert.deepEqual(order(layout), ["topology", "metrics", "health", "attention"]);
   assert.equal(stepChange(DEFAULT_LAYOUT, "metrics", "up"), null);
-  assert.deepEqual(changeLayout(layout, { kind: "reset" }), DEFAULT_LAYOUT);
+  assert.deepEqual(changeLayout(layout, { kind: "reset" }, WIDGET_CATALOG), DEFAULT_LAYOUT);
 });
 
 test("one widget alone is as wide as the grid, whatever a layout holds", () => {
@@ -173,9 +177,17 @@ test("a change from outside is checked", () => {
     );
 });
 
+test("the alerts are under the rest, and no widget is below its minimum", () => {
+  assert.deepEqual(places(defaultLayout(EVERY_WIDGET)), {
+    ...places(DEFAULT_LAYOUT),
+    alerts: [0, 16, 12, 4],
+  });
+  for (const { min, place } of EVERY_WIDGET) assert.ok(place.w >= min.w && place.h >= min.h);
+});
+
 /* A later widget, behind a flag. */
 
-const ALERTS = "alerts" as OverviewWidgetId;
+const ALERTS = "alerts" satisfies OverviewWidgetId;
 const FIVE: OfferedWidgets = [
   ...WIDGET_CATALOG,
   { id: ALERTS, min: { w: 3, h: 3 }, place: { x: 0, y: 16, w: 6, h: 4 } },
@@ -273,4 +285,23 @@ test("a change for a widget that is not offered is refused; an open page's place
   const drag = { kind: "arrange", places: [{ id: ALERTS, x: 0, y: 0, w: 6, h: 4 }] };
   assert.ok(schema.safeParse(drag).success);
   assert.ok(layoutChangeSchema(FIVE).safeParse({ kind: "add", widget: ALERTS }).success);
+});
+
+test("a stored layout that names the retired Needs you widget loads without it", () => {
+  const saved = storeLayout(DEFAULT_LAYOUT);
+  const stored = {
+    ...saved,
+    widgets: [...saved.widgets, { id: "needs_you", x: 0, y: 20, w: 12, h: 7, hidden: false }],
+  };
+  const layout = readLayout(stored);
+  assert.equal(
+    layout.some(({ id }) => (id as string) === "needs_you"),
+    false,
+  );
+  assert.deepEqual(layout.map(({ id }) => id).sort(), DEFAULT_LAYOUT.map(({ id }) => id).sort());
+  assert.equal(
+    layoutChangeSchema(EVERY_WIDGET).safeParse({ kind: "add", widget: "needs_you" }).success,
+    false,
+    "it cannot be added again",
+  );
 });

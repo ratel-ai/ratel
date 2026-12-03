@@ -86,7 +86,7 @@ function backendOf(meta: Pick<ModelCallMeta, "provider" | "backend">): string {
   return meta.provider === "anthropic" ? anthropicBackend() : "api";
 }
 
-/** Hears every call's outcome, its error included (the console's model status, ADR-0009 §13). */
+/** Hears every call's outcome, its error included (the console's model status, ADR-0018 §13). */
 export type ModelCallListener = (record: ModelCallRecord) => void;
 
 const listeners = new Set<ModelCallListener>();

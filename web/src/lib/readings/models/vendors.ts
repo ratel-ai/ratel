@@ -4,7 +4,7 @@ import type { ModelTier } from "@/lib/contracts/models";
 type VendorKeys = Pick<Config, "openai" | "vendors">;
 
 /**
- * Every vendor a deployment can name in `modelVendor.name` (MODEL_PROVIDER, ADR-0009 §3). A customer knows which
+ * Every vendor a deployment can name in `modelVendor.name` (MODEL_PROVIDER, ADR-0018 §3). A customer knows which
  * vendor they have an account with, not which wire format it speaks, so the vendor is the
  * setting and the format is this table's business.
  *

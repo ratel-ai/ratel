@@ -41,7 +41,7 @@ export function WorkflowFocusPanel({ projectId, row, onClear }: WorkflowFocusPan
         <button
           type="button"
           onClick={onClear}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-warm-muted outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-warm-muted outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
         >
           <X className="size-3.5" aria-hidden />
           Show the whole map
@@ -51,13 +51,13 @@ export function WorkflowFocusPanel({ projectId, row, onClear }: WorkflowFocusPan
       {(failing || slowest || row.build) && (
         <ul className="mt-3 flex flex-col gap-1.5 text-[12px] leading-5 text-warm-muted">
           {failing && (
-            <Fact icon={<CircleX className="size-3.5 text-coral" aria-hidden />} text={failing} />
+            <Fact
+              icon={<CircleX className="size-3.5 text-(--ds-accent-mark)" aria-hidden />}
+              text={failing}
+            />
           )}
           {slowest && (
-            <Fact
-              icon={<Clock3 className="size-3.5 text-ctx-tools" aria-hidden />}
-              text={slowest}
-            />
+            <Fact icon={<Clock3 className="size-3.5 text-amber" aria-hidden />} text={slowest} />
           )}
           {row.build && (
             <Fact

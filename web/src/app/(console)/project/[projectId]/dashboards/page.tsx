@@ -1,15 +1,13 @@
-import { permanentRedirect } from "next/navigation";
-import { projectRoot } from "@/lib/console/navigation";
+import { DashboardsList } from "./list";
 
-/**
- * Dashboards are gone: Overview carries the numbers, and its Spend opens the
- * context split this page used to show.
- */
+export const metadata = { title: "Dashboards" };
+
+/** The project's dashboards. */
 export default async function ScopedDashboardsPage({
   params,
 }: {
   params: Promise<{ projectId: string }>;
 }) {
   const { projectId } = await params;
-  permanentRedirect(`${projectRoot(projectId)}?peek=context`);
+  return <DashboardsList projectId={projectId} />;
 }

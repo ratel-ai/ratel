@@ -12,7 +12,7 @@ import { FAKE_MODEL } from "./config";
  * The fake provider (`MODEL_PROVIDER=fake`, local environments only): models that answer the
  * same thing every time, with no network. For the adapters' conformance tests and for a new
  * feature's tests. It is not the eval gate's stand-ins or the match-quality mock, which replay
- * recorded material and keep their own flags (ADR-0009 §12).
+ * recorded material and keep their own flags (ADR-0018 §12).
  */
 
 /** About four characters a token: enough for a test to see usage move. */

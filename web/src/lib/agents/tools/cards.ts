@@ -1,0 +1,274 @@
+import { type ToolSet, tool } from "ai";
+import { z } from "zod";
+import type { CardSeverity } from "@/lib/agents/cards/domain";
+import type { CardStore, FindingInput, FindingResult } from "@/lib/agents/cards/store";
+import { evidenceSchema, severitySchema, visualSchema } from "@/lib/agents/cards/types";
+import { findingKeyOf } from "@/lib/agents/memory/domain";
+import type { MemoryStore } from "@/lib/agents/memory/store";
+import type { AgentThread } from "@/lib/agents/threads/types";
+import type { McpOperation } from "@/lib/mcp/registry";
+import type { AgentToolset } from "./toolset";
+
+/**
+ * The agent's two `propose`-class tools (ADR-0016, spec section 8): `propose_action` makes a
+ * proposal card that holds one operation call, and `notify_team` makes a notification card. They
+ * change nothing else: the operation runs only when a member accepts the card.
+ *
+ * A proposal names an operation of the run's own toolset, so an operation that the flags or the
+ * identity leave out is unknown here too. Its params are checked against the operation's schema
+ * now, so an accepted card does not fail on its params; secret params are never stored. A run
+ * that requires it (the trace sweep) refuses a proposal without a visual. A finding that the team
+ * rejected (a live project memory item with its key, spec 7) is refused with the item's id, so the
+ * agent does not propose it again and cites the item.
+ */
+
+export const PROPOSE_TOOL_ID = "propose_action";
+export const NOTIFY_TOOL_ID = "notify_team";
+export const CARD_TOOL_IDS: readonly string[] = [PROPOSE_TOOL_ID, NOTIFY_TOOL_ID];
+
+export type CardToolsContext = {
+  thread: AgentThread;
+  store: Pick<CardStore, "recordFinding">;
+  limits: { dailyCap: number; minSeverity: CardSeverity };
+  now?: () => Date;
+  /**
+   * A proposal must have a visual (the system trace sweep): one without is refused with a
+   * message, so the model adds trace ids or a widget definition and tries again in the run.
+   */
+  requireVisual?: boolean;
+  /** The memory of the team's rejects; absent, no finding is refused for its feedback. */
+  memory?: Pick<MemoryStore, "rejectedFinding">;
+  /**
+   * A run on one code change (the code change watch): each card's title starts with the
+   * change's headline, and its dedupe key is the change's, so the change has one card at most.
+   */
+  change?: { headline: string; dedupeKey: string };
+};
+
+export type CardToolRefusal = {
+  isError: true;
+  error:
+    | "unknown_operation"
+    | "not_an_action"
+    | "invalid_params"
+    | "missing_visual"
+    | "below_min_severity"
+    | "daily_cap"
+    | "rejected_before";
+  message: string;
+  issues?: string[];
+  /** The memory item that holds the team's reject, for `rejected_before`. */
+  memoryId?: string;
+};
+
+export type CardToolResult =
+  | {
+      cardId: string;
+      outcome: "created" | "updated" | "unchanged";
+      status: string;
+      summary: string;
+      message?: string;
+    }
+  | CardToolRefusal;
+
+const TITLE_MAX = 120;
+
+const cardFields = {
+  title: z.string().trim().min(1).max(TITLE_MAX).describe("What needs the team, in a few words."),
+  summary: z.string().trim().min(1).max(600).describe("Two or three sentences: what you found."),
+  why: z.string().trim().max(600).optional().describe("Why it matters to the team."),
+  severity: severitySchema.describe("info, low, medium, high or critical."),
+  evidence: evidenceSchema.default([]).describe("The facts the card stands on, from your tools."),
+  visual: visualSchema
+    .optional()
+    .describe("What the console shows on the card: a widget definition, trace ids, an eval."),
+  dedupeKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      "A stable key for this finding. A card that is still open with the same key is updated, not repeated.",
+    ),
+  contextFor: z
+    .array(z.string().uuid())
+    .max(5)
+    .optional()
+    .describe("Ids of open cards that this card holds context for."),
+  supersedes: z
+    .array(z.string().uuid())
+    .max(5)
+    .optional()
+    .describe("Ids of cards this card replaces."),
+};
+
+const proposeInput = z.object({
+  operationId: z
+    .string()
+    .min(1)
+    .describe("The id of the tool that makes the change, from search_capabilities."),
+  params: z.record(z.string(), z.unknown()).describe("Its args, as invoke_tool would take them."),
+  ...cardFields,
+});
+
+const notifyInput = z.object(cardFields);
+
+/** The toolset with the two card tools beside the capability tools. */
+export function withCardTools(toolset: AgentToolset, context: CardToolsContext): AgentToolset {
+  const cardTools = buildCardTools(toolset, context);
+  return {
+    ...toolset,
+    tools: { ...toolset.tools, ...cardTools },
+    riskOf: (id) => (CARD_TOOL_IDS.includes(id) ? "propose" : toolset.riskOf(id)),
+  };
+}
+
+export function buildCardTools(
+  toolset: Pick<AgentToolset, "registry">,
+  context: CardToolsContext,
+): ToolSet {
+  return {
+    [PROPOSE_TOOL_ID]: tool({
+      description:
+        "Propose one change to the team as a card: one tool that changes state (an act tool) and its args. Nothing runs now; it runs when a member accepts the card. Use it for a change you recommend, or when a tool answered needs_proposal.",
+      inputSchema: proposeInput,
+      execute: async (input) => propose(toolset, context, input),
+    }),
+    [NOTIFY_TOOL_ID]: tool({
+      description:
+        "Tell the team something that needs no change, as a card that members ack: a finding, a risk, a result. Use it only for what the team must see.",
+      inputSchema: notifyInput,
+      execute: async (input) =>
+        record(context, { ...findingFields(input, context.change), kind: "notification" }),
+    }),
+  };
+}
+
+async function propose(
+  toolset: Pick<AgentToolset, "registry">,
+  context: CardToolsContext,
+  input: z.infer<typeof proposeInput>,
+): Promise<CardToolResult> {
+  const operation = toolset.registry.get(input.operationId);
+  if (!operation) {
+    return refusal(
+      "unknown_operation",
+      `No tool ${input.operationId} is available in this project. Find one with search_capabilities.`,
+    );
+  }
+  if (!operation.mutates) {
+    return refusal(
+      "not_an_action",
+      `${operation.id} changes nothing, so it needs no proposal. Call it with invoke_tool.`,
+    );
+  }
+  if (context.requireVisual && !input.visual) {
+    return refusal(
+      "missing_visual",
+      'This run\'s proposals need a visual: add trace ids or a widget definition. Set `visual` to the failing traces ({ type: "traces", traceIds }) or to a widget definition that shows the pattern, then call propose_action again. No card was made.',
+    );
+  }
+  const params = withoutSecrets(operation, input.params);
+  const parsed = operation.params.safeParse(params);
+  if (!parsed.success) {
+    return {
+      ...refusal("invalid_params", `The args do not fit ${operation.id}. No card was made.`),
+      issues: parsed.error.issues.map(
+        (issue) => `${issue.path.join(".") || "(args)"}: ${issue.message}`,
+      ),
+    };
+  }
+  return record(context, {
+    ...findingFields(input, context.change),
+    kind: "proposal",
+    action: { operationId: operation.id, params },
+  });
+}
+
+async function record(
+  context: CardToolsContext,
+  finding: Omit<
+    FindingInput,
+    "projectId" | "organizationId" | "threadId" | "runJobId" | "privateTo"
+  >,
+): Promise<CardToolResult> {
+  const now = context.now?.() ?? new Date();
+  const { thread } = context;
+  const rejected = await context.memory?.rejectedFinding(
+    thread.projectId,
+    findingKeyOf({ dedupeKey: finding.dedupeKey ?? null, title: finding.title }),
+    now,
+  );
+  if (rejected) {
+    return {
+      ...refusal(
+        "rejected_before",
+        `The team rejected this finding before [memory:${rejected.id}]: ${rejected.content} No card was made. Do not propose it again; tell the member and cite [memory:${rejected.id}].`,
+      ),
+      memoryId: rejected.id,
+    };
+  }
+  const result = await context.store.recordFinding(
+    {
+      ...finding,
+      projectId: thread.projectId,
+      organizationId: thread.organizationId,
+      threadId: thread.id,
+      runJobId: thread.runJobId,
+      // A card of a member's private thread is theirs alone (plan decision private-cards).
+      privateTo: thread.privateTo,
+    },
+    { ...context.limits, dayStart: utcDayStart(now) },
+  );
+  return toolResult(result);
+}
+
+function toolResult(result: FindingResult): CardToolResult {
+  if (result.outcome === "refused") return refusal(result.reason, result.message);
+  const verb = { created: "Made", updated: "Updated", unchanged: "Kept" }[result.outcome];
+  return {
+    cardId: result.card.id,
+    outcome: result.outcome,
+    status: result.card.status,
+    summary: `${verb} card: ${result.card.title}`,
+    ...(result.outcome === "unchanged" ? { message: result.message } : {}),
+  };
+}
+
+function findingFields(input: z.infer<typeof notifyInput>, change?: CardToolsContext["change"]) {
+  return {
+    severity: input.severity,
+    title: change ? headlined(change.headline, input.title) : input.title,
+    summary: input.summary,
+    why: input.why,
+    evidence: input.evidence,
+    visual: input.visual,
+    dedupeKey: change?.dedupeKey ?? input.dedupeKey,
+    contextFor: input.contextFor,
+    supersedes: input.supersedes,
+  };
+}
+
+/** The title with the headline first, cut to the title's longest length. */
+function headlined(headline: string, title: string): string {
+  if (title.startsWith(headline)) return title;
+  const full = `${headline}: ${title}`;
+  return full.length > TITLE_MAX ? `${full.slice(0, TITLE_MAX - 1).trimEnd()}…` : full;
+}
+
+function refusal(error: CardToolRefusal["error"], message: string): CardToolRefusal {
+  return { isError: true, error, message };
+}
+
+function withoutSecrets(
+  operation: McpOperation,
+  params: Record<string, unknown>,
+): Record<string, unknown> {
+  const secrets = operation.secretParams ?? [];
+  return Object.fromEntries(Object.entries(params).filter(([key]) => !secrets.includes(key)));
+}
+
+function utcDayStart(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}

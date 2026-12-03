@@ -232,6 +232,27 @@ function flagsFor({ kind, subjectIds, names, steps, events }: StoryInput): Flags
     }
     case "self_correcting":
       return selfCorrectionFlags(subjectIds, steps);
+    case "release_failing":
+    case "gave_up_after_failure": {
+      const failed = steps.findLastIndex((s) => isInvoke(s) && s.outcome === "error");
+      if (failed >= 0) flags.set(failed, "Failed");
+      break;
+    }
+    case "caller_misuse":
+    case "tool_mostly_failing":
+      for (const i of callsOf(steps, subjectIds[0]).filter((i) => steps[i]!.outcome === "error"))
+        flags.set(i, "Failed");
+      break;
+    case "stalled_calls": {
+      const slowest = callsOf(steps, subjectIds[0]).sort(
+        (x, y) => (steps[y]!.tookMs ?? 0) - (steps[x]!.tookMs ?? 0),
+      )[0];
+      if (slowest !== undefined)
+        flags.set(slowest, `Hung ${duration(steps[slowest]!.tookMs ?? 0)}`);
+      break;
+    }
+    case "telemetry_gap":
+      break;
   }
   return flags;
 }

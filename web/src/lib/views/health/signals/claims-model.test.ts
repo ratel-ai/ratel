@@ -110,6 +110,39 @@ test("every kind renders a claim, figure, cost and fix without two-decimal numbe
   }
 });
 
+test("sequence_chain states the stronger direction, at or above the always floor", () => {
+  // After list_x the agent runs assign in 94% of turns; list_x precedes only 2% of assign's turns.
+  const strong = { n: 47, turnsA: 50, turnsB: 2_350, conditional: 0.94, shareOfB: 0.02 };
+  const after = claimModel(
+    record("sequence_chain", { metrics: { ...strong, strongSide: "after_a" } }),
+    NAMES,
+    30,
+  );
+  assert.equal(after.claim, "After Find task, the agent runs Assign task in 94% of turns.");
+  assert.equal(after.figure?.value, 0.94);
+  const legacy = claimModel(record("sequence_chain", { metrics: strong }), NAMES, 30);
+  assert.equal(legacy.claim, after.claim, "rows stored before strongSide read the same");
+  const before = claimModel(
+    record("sequence_chain", {
+      metrics: {
+        n: 47,
+        turnsA: 2_350,
+        turnsB: 50,
+        conditional: 0.02,
+        shareOfB: 0.94,
+        strongSide: "before_b",
+      },
+    }),
+    NAMES,
+    30,
+  );
+  assert.equal(
+    before.claim,
+    "Find task precedes Assign task in 94% of the turns that run Assign task.",
+  );
+  for (const model of [after, legacy, before]) assert.ok((model.figure?.value ?? 0) >= 0.75);
+});
+
 test("subject chips carry catalog names and ids in claim order", () => {
   const model = claimModel(record("sequence_chain"), NAMES, 30);
   // The share is of the second tool's turns (`shareOfB`), so the sentence has
@@ -141,9 +174,28 @@ test("the fixture's tone: magnet, latency and dead tools", () => {
   const latency = claimModel(record("latency_outlier"), NAMES, 30);
   assert.equal(
     latency.claim,
-    "Create task's slowest calls take 12.4 s, against 1.4 s for a typical call.",
+    "Create task's slowest calls take 12.4 s, against 1.4 s for a typical call in this project.",
+    "a reading from before toolMedianMs",
   );
   assert.equal(latency.cost, "About 26 minutes of waiting.");
+  const own = claimModel(
+    record("latency_outlier", {
+      impact: 5_400,
+      metrics: { p95Ms: 12_400, medianMs: 1_400, toolMedianMs: 6_900, calls: 900 },
+    }),
+    NAMES,
+    30,
+  );
+  assert.equal(
+    own.claim,
+    "Create task's slowest calls take 12.4 s; a typical call of it takes 6.9 s.",
+    "the tool's own typical call",
+  );
+  assert.equal(
+    own.cost,
+    "About 90 minutes of waiting in Create task.",
+    "the time really spent in it",
+  );
   const dead = claimModel(record("dead_tool"), NAMES, 30);
   assert.equal(dead.claim, "23 tools were never listed and never run.");
   assert.equal(dead.fixRoute, "retire_tool");

@@ -1,7 +1,7 @@
 import type { ModelTier } from "@/lib/contracts/models";
 
 /**
- * Every feature that calls a model, in one table (ADR-0009 §5). A feature's id is the name its
+ * Every feature that calls a model, in one table (ADR-0018 §5). A feature's id is the name its
  * spend line carries. A text or chat feature asks for a tier; on Claude it keeps the default and
  * the settings it has always read (`settings`, first one set wins); every vendor has a model per
  * tier (`vendors.ts`), and `config.ts` holds the order. A decision feature runs on the deployment's

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ToolsByName } from "@/lib/ingest/categorize";
 import { isGatewayTool } from "@/lib/ingest/gateway-tools";
 import { getDailyAggregates, getToolMetrics } from "@/lib/ingest/otlp/queries";
 import { notFound } from "@/lib/mcp/errors";
@@ -28,9 +29,12 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
 import { getLogger } from "@/lib/platform/logger";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import { buildToolUsage } from "@/lib/synthesis/dashboard";
 import { AGENT_DIMENSIONS } from "@/lib/synthesis/traces/agent-dimensions";
 import {
+  countToolCalls,
   getSpanAggregates,
   getTraceDailyAggregates,
   getTraceFacets,
@@ -44,6 +48,7 @@ import {
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
 import { runStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
+import { profileLabel } from "@/lib/views/project-profile/copy";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 import type { TraceViewProps } from "@/lib/views/traces/trace-view-types";
 import { withoutCapturedText } from "@/lib/views/traces/without-captured-text";
@@ -66,6 +71,10 @@ import { withoutCapturedText } from "@/lib/views/traces/without-captured-text";
  * below therefore names its own `source`, and every description says which
  * questions belong to it and which tool to prefer otherwise. An agent choosing
  * between five overlapping tools by name alone will otherwise pick by vibe.
+ *
+ * `get_cost_by_tool` reads both: its tokens are event metrics, and its `calls`
+ * are tool spans, because only a span records each tool call that ran. It
+ * names the second source in `callsSource` (see `toolCostRows`).
  *
  * Everything here is summarized on the way out. A trace's raw spans carry full
  * prompt and response payloads: returning them verbatim would hand an agent
@@ -107,13 +116,50 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   getTracesIngestDiagnostics: typeof getTracesIngestDiagnostics;
   getDailyAggregates: typeof getDailyAggregates;
   getToolMetrics: typeof getToolMetrics;
+  countToolCalls: typeof countToolCalls;
   listRunTools: typeof listRunTools;
   listRunAsks: typeof listRunAsks;
   /**
    * The console trace page's TraceView props (lib/traces/v2/trace-view-props.ts),
    * for get_trace's view; null when the read fails (the call answers without them).
    */
-  loadTraceViewProps: (projectId: string, traceId: string) => Promise<TraceViewProps | null>;
+  loadTraceViewProps: (
+    projectId: string,
+    traceId: string,
+    profile?: ResolvedProfile | null,
+  ) => Promise<TraceViewProps | null>;
+  /**
+   * What the project is (RTL-410), as the console reads it: null when
+   * unreadable. Optional, so a stub without it reads none.
+   */
+  projectProfile?: (
+    projectId: string,
+    organizationId: string | null,
+  ) => Promise<ResolvedProfile | null>;
+}
+
+/** The profile's one line for a tool's hint, or null without one. */
+function profileHint(profile: ResolvedProfile | null): string | null {
+  return profile ? `Project read as ${profileLabel(profile)}.` : null;
+}
+
+/** get_trace's hint, by whether content may be read. */
+function getTraceHint(content: boolean): string | undefined {
+  return content
+    ? "get_span opens one span with its attributes and tool payloads; get_run_summary tells the run as a conversation; get_trace_conversation shows its messages; get_trace_ranking lists its experiment records."
+    : contentHint(
+        false,
+        "Search queries are left out here. get_span opens one span's timing, model, tokens, status and error type, without its attributes or tool payloads; get_run_summary lists the run's steps; get_trace_ranking lists its experiment records.",
+      );
+}
+
+function withProfileHint(
+  profile: ResolvedProfile | null,
+  hint: string | undefined,
+): string | undefined {
+  const line = profileHint(profile);
+  if (!line) return hint;
+  return hint ? `${line} ${hint}` : line;
 }
 
 const logger = getLogger("mcp/observability");
@@ -121,10 +167,12 @@ const logger = getLogger("mcp/observability");
 async function readTraceViewProps(
   projectId: string,
   traceId: string,
+  profile?: ResolvedProfile | null,
 ): Promise<TraceViewProps | null> {
   const tracesPath = `/project/${encodeURIComponent(projectId)}/traces`;
   try {
     return await loadTraceViewProps(projectId, traceId, {
+      profile: profile ?? null,
       listHref: tracesPath,
       compareHref: `${tracesPath}?compare=${encodeURIComponent(traceId)}`,
       tab: undefined,
@@ -150,9 +198,11 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   getTracesIngestDiagnostics,
   getDailyAggregates,
   getToolMetrics,
+  countToolCalls,
   listRunTools,
   listRunAsks,
   loadTraceViewProps: readTraceViewProps,
+  projectProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
   contentOptIn: readContentOptIn,
 };
 
@@ -248,7 +298,7 @@ export function observabilityOperations(
         const { window, token } = resolvePagedWindow(params, WINDOW_PRESETS.traces);
         const query = resolveRunListQuery(ctx.projectId, params, window);
         const cursor = requireCursor(token, (raw) => parseTraceCursor(raw, query.filters));
-        const [page, facets] = await Promise.all([
+        const [page, facets, profile] = await Promise.all([
           deps.listTraces(ctx.projectId, {
             ...query.queryOptions,
             ...(cursor ? { cursor } : {}),
@@ -257,6 +307,7 @@ export function observabilityOperations(
           params.includeFacets
             ? deps.getTraceFacets(ctx.projectId, query.facetOptions)
             : Promise.resolve(undefined),
+          deps.projectProfile?.(ctx.projectId, ctx.organizationId) ?? Promise.resolve(null),
         ]);
 
         // The Runs page's two extra columns, read for this page's runs only.
@@ -307,14 +358,19 @@ export function observabilityOperations(
             })),
             ...(facets ? { facets: capFacets(facets, tracker) } : {}),
             ...withheldMarker(content),
+            // RTL-410: what the project is; null when unreadable.
+            ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
           window: window.toJSON(),
-          hint: contentHint(
-            content,
-            page.hasMore
-              ? "Pass nextCursor as cursor, with the same filters, for the next page. get_run_summary opens one run."
-              : "get_run_summary tells one run as a conversation; get_trace lists its spans. list_span_groups aggregates across runs.",
+          hint: withProfileHint(
+            profile,
+            contentHint(
+              content,
+              page.hasMore
+                ? "Pass nextCursor as cursor, with the same filters, for the next page. get_run_summary opens one run."
+                : "get_run_summary tells one run as a conversation; get_trace lists its spans. list_span_groups aggregates across runs.",
+            ),
           ),
         };
       },
@@ -339,12 +395,15 @@ export function observabilityOperations(
         const load = await deps.getTraceSpansWithTruncation(ctx.projectId, traceId);
         if (load.spans.length === 0) throw notFound("trace");
         const content = await mayReadContent(ctx, deps);
+        const profile = (await deps.projectProfile?.(ctx.projectId, ctx.organizationId)) ?? null;
 
         const tracker = new TruncationTracker();
         tracker.mark(load.truncated);
         const spans = tracker.take(capRows(load.spans, params.limit));
         // The view renders the console's TraceView from the trace page's own props, text withheld as here.
-        const props = ctx.forView ? await deps.loadTraceViewProps(ctx.projectId, traceId) : null;
+        const props = ctx.forView
+          ? await deps.loadTraceViewProps(ctx.projectId, traceId, profile)
+          : null;
         const root = load.spans.find((span) => span.parentSpanId === null) ?? load.spans[0]!;
 
         return {
@@ -373,14 +432,11 @@ export function observabilityOperations(
               ...spanFacts(span, tracker, content),
             })),
             ...withheldMarker(content),
+            // RTL-410: what the project is; null when unreadable.
+            ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
-          hint: content
-            ? "get_span opens one span with its attributes and tool payloads; get_run_summary tells the run as a conversation; get_trace_conversation shows its messages; get_trace_ranking lists its experiment records."
-            : contentHint(
-                false,
-                "Search queries are left out here. get_span opens one span's timing, model, tokens, status and error type, without its attributes or tool payloads; get_run_summary lists the run's steps; get_trace_ranking lists its experiment records.",
-              ),
+          hint: withProfileHint(profile, getTraceHint(content)),
         };
       },
     }),
@@ -489,13 +545,14 @@ export function observabilityOperations(
       domain: "observability",
       title: "Cost and tokens per tool",
       description:
-        "Calls and context tokens per tool over a window, one row per tool name, largest first, from the derived event metrics: the source to quote for per-tool spend. usedTokens counts the model calls that called the tool, unusedTokens those that only declared it. Ratel gateway meta-tools are marked. Use list_span_groups by tool for latency or error counts.",
+        "Context tokens and calls for each tool in a window, largest token footprint first. Tokens come from the derived event metrics: quote them for per-tool spend. calls counts the tool calls that ran, from the tool spans. promptCalls counts the tool calls that the stored prompts show. usedTokens and unusedTokens split the tokens by promptCalls. Use list_span_groups by tool for latency or errors.",
       keywords: [
         "cost per tool",
         "which tool costs most",
         "per tool",
         "overhead",
         "gateway meta-tools",
+        "tool calls",
       ],
       scope: "project",
       mutates: false,
@@ -503,25 +560,19 @@ export function observabilityOperations(
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.aggregates);
         const tracker = new TruncationTracker();
-        // One map per model call: merged into one row per tool, as the dashboard does.
-        const { tools } = buildToolUsage(
-          (await deps.getToolMetrics(ctx.projectId, window.since, window.until)) ?? [],
-          0,
-        );
+        const [perEvent, executedCalls] = await Promise.all([
+          deps.getToolMetrics(ctx.projectId, window.since, window.until),
+          deps.countToolCalls(ctx.projectId, window.since, window.until),
+        ]);
+        const tools = toolCostRows(perEvent ?? [], executedCalls);
         const page = tracker.take(capRows(tools, params.limit));
         return {
           data: {
             source: METRICS_SOURCE,
+            callsSource: SPAN_SOURCE,
             count: page.length,
             total: tools.length,
-            tools: page.map((tool) => ({
-              name: tool.name,
-              isGatewayMetaTool: isGatewayTool(tool.name),
-              calls: tool.calls,
-              tokens: tool.usedTokens + tool.unusedTokens,
-              usedTokens: tool.usedTokens,
-              unusedTokens: tool.unusedTokens,
-            })),
+            tools: page,
           },
           truncated: tracker.value,
           window: window.toJSON(),
@@ -554,4 +605,34 @@ function capFacets(facets: TraceFacets, tracker: TruncationTracker): TraceFacets
       tracker.take(capRows(values, FACET_VALUE_CAP)),
     ]),
   ) as TraceFacets;
+}
+
+/**
+ * One row per tool for get_cost_by_tool, largest token footprint first.
+ *
+ * `calls` is the count of tool spans: the calls that ran. `promptCalls` is the
+ * count in `event_metrics.tools_by_name`: the calls that ingest found in the
+ * stored prompt of each model call. Ingest reads one export batch at a time, so
+ * it does not see a tool span that arrived before its model call (RP-1115), and
+ * `promptCalls` can be lower than `calls`. The used and unused tokens follow
+ * `promptCalls`, because both come from the same row. A tool that ran, but that
+ * no stored prompt shows, has a row with zero tokens.
+ */
+function toolCostRows(perEvent: ToolsByName[], executedCalls: ReadonlyMap<string, number>) {
+  // One map per model call: merged into one row per tool, as the dashboard does.
+  const { tools } = buildToolUsage(perEvent, 0);
+  const inMetrics = new Set(tools.map((tool) => tool.name));
+  const spansOnly = [...executedCalls.keys()]
+    .filter((name) => !inMetrics.has(name))
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => ({ name, calls: 0, usedTokens: 0, unusedTokens: 0 }));
+  return [...tools, ...spansOnly].map((tool) => ({
+    name: tool.name,
+    isGatewayMetaTool: isGatewayTool(tool.name),
+    calls: executedCalls.get(tool.name) ?? 0,
+    promptCalls: tool.calls,
+    tokens: tool.usedTokens + tool.unusedTokens,
+    usedTokens: tool.usedTokens,
+    unusedTokens: tool.unusedTokens,
+  }));
 }

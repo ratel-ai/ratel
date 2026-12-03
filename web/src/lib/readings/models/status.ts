@@ -9,7 +9,7 @@ import { featureRow, isCheck, isFeature } from "./features";
 import { type ModelFailureRow, modelFailures } from "./schema";
 
 /**
- * The model status of a running deployment (ADR-0009 §13): at start, one log line per kind of
+ * The model status of a running deployment (ADR-0018 §13): at start, one log line per kind of
  * model; on each failed call, one sentence that names the setting to fix, logged and kept for the
  * console's Models settings. Started at boot by the open-source edition only: an edition with its
  * own models has its own reporting, and maybe no `model_failures` table.

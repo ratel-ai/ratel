@@ -22,7 +22,7 @@
  * Agent health's anchor, `data-tour="agent-health"`, is rendered by the rail
  * only while the `cloud-agent-health` flag is on, so the flag gates the step
  * with no second check here; until the rail renders it, the step is simply
- * dropped. Agent health is a top-level project entry right under Overview, so
+ * dropped. Agent health is a top-level project entry in Monitor, so
  * its row is on screen wherever the tour runs (a folded entry would be
  * skipped, see `isSpotlightable`).
  */
@@ -47,14 +47,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "v2-overview",
     target: "nav-overview",
     title: "Overview: how this project is doing",
-    body: "Runs, first try, latency and cost at a glance, and the few things that need you right now.",
+    body: "The numbers, your agents and MCP servers, the Health score and what needs attention. Edit to add, remove, move and resize the widgets.",
     placement: "right",
   },
   {
     id: "agent-health",
     target: "agent-health",
     title: "Agent health: what your agent gets wrong",
-    body: "Right under Overview. It reads your agent's own traces and names what trips it up: detours, tools that crowd out the right one, and what in your catalog to change.",
+    body: "It reads your agent's own traces and names what trips it up: detours, tools that crowd out the right one, and what in your catalog to change.",
     placement: "right",
   },
   {
@@ -94,19 +94,6 @@ export const TOUR_STEPS: readonly TourStep[] = [
     placement: "right",
   },
 ];
-
-/** The tour's steps; with `focusedConsole`, the first one says what the recap Overview shows. */
-export function tourSteps(focusedConsole: boolean): readonly TourStep[] {
-  if (!focusedConsole) return TOUR_STEPS;
-  return TOUR_STEPS.map((step) =>
-    step.id === "v2-overview"
-      ? {
-          ...step,
-          body: "The numbers, your agents and MCP servers, the Health score and what needs attention. Edit to add, remove, move and resize the widgets.",
-        }
-      : step,
-  );
-}
 
 /**
  * The steps that can actually run: those whose target is on the page, in

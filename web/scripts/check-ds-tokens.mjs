@@ -2,7 +2,7 @@
 // DESIGN.md token check for the design system and the v2 views: class strings use the semantic
 // tokens (bg-app, text-fg-muted, border-line, bg-accent, ...) and nothing else. Ported from the
 // ESLint rule the Cloud app used; biome has no custom rules, so this runs as a test.
-//   node scripts/check-ds-tokens.mjs            from src; scans the scoped folders below
+//   node scripts/check-ds-tokens.mjs            from web; raw colors anywhere in src, every rule in the scoped folders
 // `findDsViolations(value)` is exported on its own so it can be tested without a file tree.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -11,9 +11,15 @@ import { fileURLToPath } from "node:url";
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "src");
 
-/** Folders held to the rule; v1 screens are untouched until they are rebuilt. */
+/** Folders held to every rule; elsewhere only raw colors are refused, as they cannot follow a theme. */
 export const SCOPED = ["components/shell", "components/intent-map"];
 const SCOPED_GLOB = /(^|\/)v2\//;
+/** The print reports: a fixed paper palette on purpose, outside the theme. */
+export const PRINT_REPORTS = [
+  "components/console/health/report",
+  "components/console/quality/report",
+  "app/(report)",
+];
 
 const COLOR_UTILITY =
   "(?:bg|text|border(?:-[trblxy])?|ring|ring-offset|fill|stroke|from|via|to|outline|divide|placeholder|decoration|shadow|accent|caret)";
@@ -74,10 +80,6 @@ export function scanSource(text) {
   return out;
 }
 
-function inScope(rel) {
-  return SCOPED.some((s) => rel === s || rel.startsWith(`${s}/`)) || SCOPED_GLOB.test(rel);
-}
-
 export function scanTree(root = APP_ROOT) {
   const hits = [];
   const visit = (dir) => {
@@ -87,18 +89,30 @@ export function scanTree(root = APP_ROOT) {
       if (statSync(full).isDirectory()) visit(full);
       else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) {
         const rel = relative(root, full).split("\\").join("/");
-        if (!inScope(rel)) continue;
-        for (const h of scanSource(readFileSync(full, "utf8"))) hits.push({ path: rel, ...h });
+        const kinds = kindsFor(rel);
+        if (kinds === null) continue;
+        for (const h of scanSource(readFileSync(full, "utf8")))
+          if (kinds === "all" || h.kind === "raw") hits.push({ path: rel, ...h });
       }
     }
   };
-  for (const top of ["components", "app"]) if (existsSync(join(root, top))) visit(join(root, top));
+  if (existsSync(root)) visit(root);
   return hits;
+}
+
+/** Which rules hold for a file: "all", "raw" only, or none (a print report). */
+function kindsFor(rel) {
+  if (PRINT_REPORTS.some((p) => under(rel, p))) return null;
+  return SCOPED.some((s) => under(rel, s)) || SCOPED_GLOB.test(rel) ? "all" : "raw";
+}
+
+function under(rel, folder) {
+  return rel === folder || rel.startsWith(`${folder}/`);
 }
 
 if (process.argv[1] != null && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const hits = scanTree();
   for (const h of hits) console.error(`${h.path}:${h.line}  ${MESSAGES[h.kind]}`);
   if (hits.length > 0) process.exit(1);
-  console.log("design tokens clean in the scoped folders");
+  console.log("design tokens clean: no raw colors in src, every rule in the scoped folders");
 }

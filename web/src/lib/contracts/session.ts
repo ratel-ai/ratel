@@ -66,6 +66,27 @@ export type SessionPort = {
   getOrganization(id: string): Promise<Organization | null>;
   /** For the `maxMembers` quota. */
   countMembers(organizationId: string): Promise<number>;
+  /**
+   * The email of a member of an organization, by their `externalId`, for a send with no session
+   * (the Slack DM at the end of a sandbox build). Null when they are no member or have no email.
+   * Absent, no email is known and such a DM is not sent (`no_email`).
+   */
+  memberEmail?(organizationId: string, externalId: string): Promise<string | null>;
+  /**
+   * Whether a project API key with full access (`*`) acts as an admin of its organization in MCP
+   * tools that need an admin (the repository setup, `Use Ratel Cloud for simulated sandboxes`).
+   * True only when no one but an admin can make such a key: the open-source edition has one person,
+   * its admin. Absent (an edition where a member can make a full key), no key acts as an admin and
+   * a person signs in instead.
+   */
+  keysActAsAdmin?(organizationId: string): Promise<boolean>;
+  /**
+   * Every organization one user belongs to, by the user's `externalId` (the agents key people on
+   * it, as their threads, cards and Slack links do), for work with no session: the agents'
+   * requests and the User Agent's background runs. Absent, a user has none, so nothing reaches
+   * them.
+   */
+  userMemberships?(userId: string): Promise<SessionMembership[]>;
   actingAs(): Promise<ActingAs>;
   /**
    * Whether the request carries a support-session marker at all, valid or not. Upstream refuses

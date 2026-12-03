@@ -210,6 +210,8 @@ test("MCP refuses it at the door with 403, and nothing runs", async () => {
     authenticate: (req) => authenticateMcpRequest(req, mcpDeps),
     credentialLimiter: createTokenBucketRateLimiter({ limitPerMinute: 10, burst: 10 }),
     perKeyLimiter: createTokenBucketRateLimiter({ limitPerMinute: 10, burst: 10 }),
+    projectLimiter: createTokenBucketRateLimiter({ limitPerMinute: 10, burst: 10 }),
+    organizationLimiter: createTokenBucketRateLimiter({ limitPerMinute: 10, burst: 10 }),
     globalLimiter: createTokenBucketRateLimiter({ limitPerMinute: 10, burst: 10 }),
     trackServerEvent: async () => {},
     launchAccess: async () => {

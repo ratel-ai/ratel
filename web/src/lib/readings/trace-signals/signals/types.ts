@@ -52,6 +52,13 @@ export interface SignalTurn
    * (`linked-runs.ts`). Absent on OTLP-lane turns and on runs nothing linked to.
    */
   linked?: LinkedRunFact;
+  /**
+   * Set when the turn came from a one-off history import (Langfuse, LangSmith),
+   * not live traffic. Its failures open no failure card (`error_loop`,
+   * `agent_failing`, `system_turn_failing`, `self_correcting`,
+   * `workflow_failing`): they are history, not what the agent does now.
+   */
+  imported?: true;
 }
 
 /** A catalog entry as the detectors need it: id, display name, searchable text. */

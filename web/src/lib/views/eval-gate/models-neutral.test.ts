@@ -19,7 +19,7 @@ import {
 const cfg = (env: Record<string, string | undefined> = {}) => resolveConfig({ env });
 
 /**
- * The eval gate on a vendor whose model is not Claude (ADR-0009 §11). The Claude path is held by
+ * The eval gate on a vendor whose model is not Claude (ADR-0018 §11). The Claude path is held by
  * `models.golden.test.ts`.
  */
 

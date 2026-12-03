@@ -8,7 +8,7 @@ import { models, modelsConfigured } from "./index";
 const cfg = (env: Record<string, string | undefined> = {}) => resolveConfig({ env });
 
 /**
- * ADR-0009 §4: the selection is explicit and fails closed. Every environment below must give
+ * ADR-0018 §4: the selection is explicit and fails closed. Every environment below must give
  * no model for every feature, and building nothing must call nothing.
  */
 const NO_MODEL: ReadonlyArray<[string, Record<string, string>, string]> = [

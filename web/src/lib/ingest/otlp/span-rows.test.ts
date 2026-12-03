@@ -483,6 +483,21 @@ test("a span attribute of the same key wins over the resource", () => {
   assert.equal(row.attributes["deployment.environment.name"], "canary");
 });
 
+test("the commit of the span or of its resource is stored, the span's first (A5-2)", () => {
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  const [fromResource] = toOtelSpanRows("project-1", [
+    span({ resourceAttributes: { ...PROD_RESOURCE, "vcs.ref.head.revision": sha } }),
+  ]);
+  assert.equal(fromResource.attributes["vcs.ref.head.revision"], sha);
+  const [fromSpan] = toOtelSpanRows("project-1", [
+    span({
+      resourceAttributes: { "vcs.ref.head.revision": "f".repeat(40) },
+      attributes: { "vcs.ref.head.revision": sha },
+    }),
+  ]);
+  assert.equal(fromSpan.attributes["vcs.ref.head.revision"], sha);
+});
+
 test("the legacy deployment.environment is kept when .name is absent", () => {
   const [row] = toOtelSpanRows("project-1", [
     span({ resourceAttributes: { "deployment.environment": "staging" } }),
@@ -652,4 +667,34 @@ test("a batch whose prices are unknown stores no cost, emitter cost included", (
     { prices: "unknown" },
   );
   assert.equal(row.costUsd, null);
+});
+
+test("the session falls back to the MCP transport session, and the end user comes from the resource", () => {
+  const rows = toOtelSpanRows("project-1", [
+    span({
+      attributes: { "mcp.session.id": "mcp-1" },
+      resourceAttributes: { "enduser.id": "user-9" },
+    }),
+    span({
+      spanId: "1123456789abcdef",
+      attributes: { "gen_ai.conversation.id": "conv-1", "mcp.session.id": "mcp-1" },
+    }),
+  ]);
+
+  assert.deepEqual(
+    rows.map((row) => [row.sessionId, row.endUserId]),
+    [
+      ["mcp-1", "user-9"],
+      ["conv-1", null],
+    ],
+  );
+});
+
+test("a session or end-user id longer than 256 characters is cut, as on trace_events", () => {
+  const [row] = toOtelSpanRows("project-1", [
+    span({ attributes: { "session.id": "s".repeat(300), "user.id": "u".repeat(300) } }),
+  ]);
+
+  assert.equal(row.sessionId, "s".repeat(256));
+  assert.equal(row.endUserId, "u".repeat(256));
 });

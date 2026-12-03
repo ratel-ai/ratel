@@ -66,7 +66,7 @@ export interface LabelJobResult {
   decisions: DecideResult | null;
 }
 
-/** The label completion over any text model (ADR-0009). A refusal throws; the call is already recorded. */
+/** The label completion over any text model (ADR-0018). A refusal throws; the call is already recorded. */
 export function labelCompleteOver(text: TextModel): NonNullable<LabelJobDeps["complete"]> {
   return async (system, user) => {
     const reply = await text.complete({

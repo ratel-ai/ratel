@@ -35,7 +35,7 @@ test("every Anthropic SDK call in lib sends its params through wellFormedJson", 
     }
   }
   // The eval gate makes all its calls through one `tracked` (lib/eval-gate/models.ts), so it counts once.
-  // Owned: the JSON features call Claude through the model kit's adapter (ADR-0009), which
+  // Owned: the JSON features call Claude through the model kit's adapter (ADR-0018), which
   // holds their two calls (`create`, and `stream` for a long answer), so the floor is lower than
   // upstream's 8. The analyst is on the kit too; the floor drops again as the eval gate moves.
   assert.ok(calls.length >= 5, `found only ${calls.length} calls: the scan no longer sees them`);
@@ -63,7 +63,7 @@ test("the Anthropic judge sends no lone surrogate", async () => {
   assert.doesNotMatch(JSON.stringify(sent), /\\ud[89ab-f]/i);
 });
 
-// Owned (ADR-0009): a feature asks the model kit for a model and never talks to a vendor. A
+// Owned (ADR-0018): a feature asks the model kit for a model and never talks to a vendor. A
 // vendor SDK may be imported by the Claude client, its error mapping, and the kit's adapters.
 const VENDOR_SDK =
   /from "(@anthropic-ai\/[^"]*|openai|@ai-sdk\/[^"]*|@google\/(?:genai|generative-ai)|@aws-sdk\/client-bedrock[^"]*|@mistralai\/[^"]*|cohere-ai|ollama)"/;
@@ -75,7 +75,11 @@ const VENDOR_SDK_ALLOWED = new Set([
   "readings/models/providers/claude-hosts.ts",
   "readings/models/providers/cloud-auth.ts",
   // Not on the kit yet. Remove each as it moves.
+  "agents/runtime/model.ts",
+  "views/ask/model.ts",
   "views/eval-gate/models.ts",
+  "views/repositories/code-agents/adapters/claude-facts-model.ts",
+  "views/repositories/code-agents/fixtures.ts",
 ]);
 
 test("only the Claude client and the model kit's adapters import a vendor SDK", () => {
@@ -123,6 +127,8 @@ const VENDOR_HOST_ALLOWED = [
   "readings/models/providers/claude-hosts.ts",
   "readings/models/providers/index.ts",
   "readings/models/vendors.ts",
+  // A sandbox template's network rules name a model host as an example: text, not a call.
+  "views/repositories/setup/templates.ts",
 ];
 
 test("only the vendor tables and the adapters name a vendor's address", () => {

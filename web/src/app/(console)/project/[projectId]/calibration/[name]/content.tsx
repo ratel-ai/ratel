@@ -72,7 +72,7 @@ export default async function ExperimentDetailContent({
 
   if (!isDbConfigured()) {
     return (
-      <p className="rounded-lg border border-coral/40 bg-coral/10 p-3 font-mono text-xs text-cream-dim">
+      <p className="rounded-lg border border-accent-mark/40 bg-accent-mark/10 p-3 font-mono text-xs text-cream-dim">
         {copy.unavailable}
       </p>
     );
@@ -179,8 +179,8 @@ export default async function ExperimentDetailContent({
       </div>
 
       {comparison.mode === "mixed" && (
-        <div className="rounded-xl border border-coral/25 bg-coral/[0.055] px-4 py-3 text-xs leading-relaxed text-cream-dim">
-          <span className="font-mono text-[10px] uppercase tracking-wide text-coral">
+        <div className="rounded-xl border border-accent-mark/25 bg-accent-mark/[0.055] px-4 py-3 text-xs leading-relaxed text-cream-dim">
+          <span className="font-mono text-[10px] uppercase tracking-wide text-accent-mark">
             Mixed execution
           </span>
           <span className="ml-2">

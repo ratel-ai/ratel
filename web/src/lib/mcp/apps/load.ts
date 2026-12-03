@@ -45,11 +45,11 @@ export function readGeneratedViews(
 export const defaultMcpAppLoadDeps: McpAppLoadDeps = {
   readViews: readGeneratedViews,
   // The full set, writes included: a binding is checked against every tool the
-  // server can register, not against what one caller happens to reach.
+  // server can register (behind any flag), not against what one caller happens to reach.
   toolIds: () =>
     new Set([
       "whoami",
-      ...assembleOperations({ focusedConsole: true }).map((operation) => operation.id),
+      ...assembleOperations({ evals: true, agents: true }).map((operation) => operation.id),
     ]),
 };
 

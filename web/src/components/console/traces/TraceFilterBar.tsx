@@ -55,6 +55,9 @@ export function TraceFilterBar({
   end,
   searchable = true,
   entities = false,
+  only,
+  more,
+  anchor,
 }: {
   tab: TraceTab;
   /** The current query string, with its `?`. */
@@ -69,12 +72,25 @@ export function TraceFilterBar({
   searchable?: boolean;
   /** `cloud-project-entities`: the rollup bar has the Agent and MCP server filters (RC-790). Off, their parameters are not filters. */
   entities?: boolean;
+  /** The fields it offers; every one of the tab without it. */
+  only?: readonly FilterField["id"][];
+  /** More ways to add a filter, after "Filter": the trace property pickers of a console form. */
+  more?: ReactNode;
+  /** The bar's name for the agent's page tools (`data-agent-anchor`), on the bar itself. */
+  anchor?: string;
 }) {
-  const options = useMemo(() => ({ entities }), [entities]);
+  const taskNames = useMemo(
+    () =>
+      facets.task
+        ? Object.fromEntries(facets.task.map(({ value, label }) => [value, label ?? value]))
+        : undefined,
+    [facets.task],
+  );
+  const options = useMemo(() => ({ entities, taskNames }), [entities, taskNames]);
   const chips = useMemo(() => filterChips(tab, search, options), [tab, search, options]);
   const fields = useMemo(
-    () => filterFields(tab, search, facets, options),
-    [tab, search, facets, options],
+    () => filterFields(tab, search, facets, options).filter(({ id }) => !only || only.includes(id)),
+    [tab, search, facets, options, only],
   );
   const filtered = hasFilters(tab, search, options);
 
@@ -106,6 +122,7 @@ export function TraceFilterBar({
 
   return (
     <FilterBar
+      data-agent-anchor={anchor}
       search={
         searchable ? (
           <NameSearch
@@ -126,6 +143,7 @@ export function TraceFilterBar({
               key={chip.key}
               field={chip.field}
               value={chip.value}
+              title={chip.value}
               onRemove={() => onSearchChange((current) => withoutChip(current, chip))}
             />
           ))}
@@ -139,6 +157,7 @@ export function TraceFilterBar({
               onSearchChange((current) => withFilterToggled(tab, current, field, value))
             }
           />
+          {more}
           {filtered ? (
             <Button
               variant="ghost"

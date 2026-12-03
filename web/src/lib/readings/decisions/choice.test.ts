@@ -13,7 +13,7 @@ import { judgeFromConfig } from "./resolve";
 const cfg = (env: Record<string, string | undefined> = {}) => resolveConfig({ env });
 
 /**
- * The decision vendors of the System One family (ADR-0009 §9), from the environment variables to
+ * The decision vendors of the System One family (ADR-0018 §9), from the environment variables to
  * the request on the wire.
  */
 

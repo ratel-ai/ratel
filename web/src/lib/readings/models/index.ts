@@ -11,7 +11,7 @@ import { claudeHostClient, claudeHostName } from "./providers/claude-hosts";
 import { isClaudeModel, VENDORS, type VendorName } from "./vendors";
 
 /**
- * The model kit (ADR-0009): where a feature gets a model. It names what it is
+ * The model kit (ADR-0018): where a feature gets a model. It names what it is
  * (`models.text("workflow_label")`), never a provider or a model id, and gets the deployment's
  * model for it, or null when the deployment has none. Null is not an error: the feature reports
  * itself as not available, as it does today without a key.

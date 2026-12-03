@@ -9,7 +9,7 @@ import {
 
 /** The small outlined button look shared by the workflow row's two actions. */
 export const TRACES_BUTTON =
-  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-forest-300 bg-base-deep/50 px-3 py-1.5 text-[13px] font-medium text-cream outline-none transition-colors hover:border-warm-muted/50 hover:bg-forest focus-visible:ring-2 focus-visible:ring-coral/60";
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-forest-300 bg-base-deep/50 px-3 py-1.5 text-[13px] font-medium text-cream outline-none transition-colors hover:border-warm-muted/50 hover:bg-forest focus-visible:ring-2 focus-visible:ring-accent-mark/60";
 
 /**
  * "Open in Traces": an example turn's calls in Traces, one by one, with the
@@ -50,7 +50,7 @@ export function OpenInTraces({
       className={cn(
         variant === "button"
           ? TRACES_BUTTON
-          : "inline-flex items-center gap-1 whitespace-nowrap rounded text-[12px] text-warm-muted outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60",
+          : "inline-flex items-center gap-1 whitespace-nowrap rounded text-[12px] text-warm-muted outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60",
         className,
       )}
     >

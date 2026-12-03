@@ -57,6 +57,12 @@ export interface ModelCallRecord extends ModelCallMeta, ModelCallUsage {
   error?: unknown;
   /** How many calls the record stands for: refusals in one simulation are one record with their count. */
   calls?: number;
+  /**
+   * The cost in USD that the caller already knows, for a record of many calls with no token counts
+   * (the sandbox builder of the repositories reports only its spend). A recorder that prices
+   * tokens uses it when the record has none.
+   */
+  costUsd?: number;
 }
 
 /** The core's log context when the call was recorded: the request or the job it belongs to. */

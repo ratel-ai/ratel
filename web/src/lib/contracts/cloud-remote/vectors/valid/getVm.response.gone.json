@@ -1,0 +1,13 @@
+{
+  "vm": {
+    "id": "vm_7Hq2kLmN",
+    "deploymentId": "install-01",
+    "purpose": "run",
+    "state": "gone",
+    "labels": {
+      "ratel-version": "ver_1"
+    },
+    "createdAt": "2026-12-01T10:00:00Z",
+    "expiresAt": "2026-12-01T22:00:00Z"
+  }
+}

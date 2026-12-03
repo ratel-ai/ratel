@@ -1,6 +1,6 @@
 /**
  * Golden test: pins the request the engine's cluster namer sends today, so the
- * provider-neutral model kit (ADR-0009) can be proven identical on the Claude
+ * provider-neutral model kit (ADR-0018) can be proven identical on the Claude
  * path. A diff here means the wire request changed.
  */
 import assert from "node:assert/strict";

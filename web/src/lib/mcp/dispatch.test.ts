@@ -95,6 +95,37 @@ test("invalid params are rejected with per-field issues", async () => {
   assert.equal(result.issues?.[0]?.path, "count");
 });
 
+test("params with the key __proto__ are refused, at any depth, before the operation runs", async () => {
+  let ran = 0;
+  const filtered = op({
+    params: z.object({
+      projectId: z.string().uuid().optional(),
+      filters: z.object({ properties: z.record(z.string(), z.array(z.string())) }).optional(),
+    }),
+    async execute() {
+      ran += 1;
+      return { data: {} };
+    },
+  });
+  const call = (params: unknown) =>
+    dispatchOperation("demo_op", params as Record<string, unknown>, {
+      registry: registryOf(filtered),
+      auth: apiKeyAuth,
+    });
+  assert.ok((await call({ filters: { properties: { plan: ["pro"] } } })).ok);
+  for (const text of [
+    '{"filters":{"properties":{"__proto__":["x"]}}}',
+    '{"filters":{"__proto__":{"properties":{}}}}',
+    '{"__proto__":{}}',
+  ]) {
+    const result = await call(JSON.parse(text));
+    assert.ok(!result.ok, text);
+    assert.equal(result.error, "invalid_params");
+    assert.match(result.message, /"__proto__" is a reserved name/);
+  }
+  assert.equal(ran, 1);
+});
+
 test("an operation error surfaces its own code", async () => {
   const failing = op({
     id: "missing_op",

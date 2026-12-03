@@ -1,0 +1,195 @@
+import type { EvalTarget } from "../selection/select";
+import type {
+  BeforeAfterDeps,
+  Check,
+  CheckStore,
+  CommitFacts,
+  EvalRuns,
+  VersionFacts,
+} from "./check";
+
+/** In-memory stand-ins of the before/after's ports, for tests. */
+
+export function fakeCheckStore(clock: () => Date): CheckStore & { all: Check[] } {
+  const all: Check[] = [];
+  let n = 0;
+  const unfinished = (check: Check) => check.state === "waiting_image" || check.state === "running";
+  return {
+    all,
+    async open(key, waitUntil) {
+      const found = all.find(
+        (one) =>
+          one.projectId === key.projectId &&
+          one.repositoryId === key.repositoryId &&
+          one.pullRequest === key.pullRequest &&
+          one.headSha === key.headSha,
+      );
+      if (found) return { ...found };
+      n += 1;
+      const check: Check = {
+        ...key,
+        id: `check-${n}`,
+        state: "waiting_image",
+        reason: null,
+        selection: null,
+        beforeVersionId: null,
+        afterVersionId: null,
+        runs: [],
+        commentId: null,
+        waitUntil,
+        createdAt: new Date(clock().getTime() + n),
+      };
+      all.push(check);
+      return { ...check };
+    },
+    async get(id) {
+      const found = all.find((one) => one.id === id);
+      return found ? { ...found } : null;
+    },
+    async claim(id, startBy) {
+      const found = all.find((one) => one.id === id);
+      if (found?.state !== "waiting_image") return false;
+      Object.assign(found, { state: "running", waitUntil: startBy });
+      return true;
+    },
+    async update(id, patch) {
+      const found = all.find((one) => one.id === id);
+      if (found) Object.assign(found, patch);
+    },
+    async supersede(check) {
+      const samePr = all.filter(
+        (one) =>
+          one.id !== check.id &&
+          one.projectId === check.projectId &&
+          one.repositoryId === check.repositoryId &&
+          one.pullRequest === check.pullRequest,
+      );
+      if (samePr.some((one) => one.createdAt > check.createdAt)) return "stale";
+      for (const one of samePr) {
+        if (one.createdAt < check.createdAt && unfinished(one)) {
+          Object.assign(one, { state: "skipped", reason: "superseded", waitUntil: null });
+        }
+      }
+      return "current";
+    },
+    async waitingFor(projectId, repositoryId, sha) {
+      return all.filter(
+        (one) =>
+          one.projectId === projectId &&
+          one.repositoryId === repositoryId &&
+          one.headSha === sha &&
+          one.state === "waiting_image",
+      );
+    },
+    async active(limit) {
+      return all.filter(unfinished).slice(0, limit);
+    },
+    async newest(projectId, repositoryId, pullRequest) {
+      const ofPr = all.filter(
+        (one) =>
+          one.projectId === projectId &&
+          one.repositoryId === repositoryId &&
+          one.pullRequest === pullRequest,
+      );
+      const found = ofPr.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+      return found ? { ...found } : null;
+    },
+    async recent(projectId, limit) {
+      return all
+        .filter((one) => one.projectId === projectId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, limit);
+    },
+  };
+}
+
+export type FakeRuns = EvalRuns & {
+  started: Array<{ evalIds: readonly string[]; versionId: string }>;
+  states: Map<string, "running" | "completed">;
+  /** Finished runs to reuse, by `${evalId}@${versionId}`. */
+  finishedRuns: Map<string, string>;
+};
+
+export function fakeRuns(): FakeRuns {
+  const started: FakeRuns["started"] = [];
+  const states = new Map<string, "running" | "completed">();
+  const finishedRuns = new Map<string, string>();
+  return {
+    started,
+    states,
+    finishedRuns,
+    async finished(_projectId, evalId, versionId) {
+      return finishedRuns.get(`${evalId}@${versionId}`) ?? null;
+    },
+    async start(_projectId, evalIds, versionId) {
+      started.push({ evalIds, versionId });
+      return evalIds.map((evalId) => {
+        const id = `exp-${evalId}@${versionId}`;
+        states.set(id, "running");
+        return { evalId, experimentId: id, error: null };
+      });
+    },
+    async state(_projectId, experimentId) {
+      return states.get(experimentId) ?? null;
+    },
+  };
+}
+
+export type FakeWorld = {
+  commits: Map<string, CommitFacts & { branch?: string }>;
+  versions: Map<string, VersionFacts>;
+  evals: EvalTarget[];
+};
+
+/** Deps over a fake world: commits by sha, versions by id, the project's evals. */
+export function fakeDeps(
+  world: FakeWorld,
+  over: Partial<BeforeAfterDeps> = {},
+): BeforeAfterDeps & { checks: ReturnType<typeof fakeCheckStore>; runs: FakeRuns } {
+  const now = () => new Date("2026-11-30T10:00:00Z");
+  return {
+    enabled: async () => true,
+    link: async () => ({
+      fullName: "acme/agents",
+      installationId: 77,
+      defaultBranch: "main",
+      configPath: "ratel.yaml",
+    }),
+    app: null,
+    checks: fakeCheckStore(now),
+    commits: {
+      find: async (_p, _r, sha) => world.commits.get(sha) ?? null,
+      newestReadyOnBranch: async (_p, _r, branch) => {
+        for (const commit of [...world.commits.values()].reverse()) {
+          const version = commit.sandboxVersionId
+            ? world.versions.get(commit.sandboxVersionId)
+            : null;
+          if (commit.branch === branch && version?.status === "ready") return version.id;
+        }
+        return null;
+      },
+    },
+    versions: { get: async (_p, id) => world.versions.get(id) ?? null },
+    evals: { targets: async () => world.evals },
+    classify: null,
+    runs: fakeRuns(),
+    now,
+    ...(over as object),
+  } as BeforeAfterDeps & { checks: ReturnType<typeof fakeCheckStore>; runs: FakeRuns };
+}
+
+/** A unified diff that changes the given files. */
+export function diffOf(...paths: string[]): string {
+  return paths
+    .map((path) =>
+      [
+        `diff --git a/${path} b/${path}`,
+        `--- a/${path}`,
+        `+++ b/${path}`,
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+      ].join("\n"),
+    )
+    .join("\n");
+}
