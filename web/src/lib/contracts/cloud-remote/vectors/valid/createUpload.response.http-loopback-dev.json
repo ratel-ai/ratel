@@ -1,0 +1,10 @@
+{
+  "target": {
+    "url": "http://localhost:3100/api/cloud/v1/uploads/abc?sig=xyz",
+    "method": "PUT",
+    "headers": {
+      "content-type": "application/octet-stream"
+    },
+    "expiresAt": "2026-12-01T22:00:00Z"
+  }
+}

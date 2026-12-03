@@ -18,7 +18,7 @@ import { pendingHealthModel } from "@/lib/views/health/page-model";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
 import { findDsViolations } from "../../../../../eslint-rules/ds-tokens.mjs";
 
-/** Agent health with `focusedConsole`: the score and its four categories, in every state. */
+/** Agent health: the score and its four categories, in every state. */
 
 const PROJECT = "6b64f504-f84f-447a-afe4-fb84054735fb";
 const PILLARS: PillarReading[] = [
@@ -62,10 +62,8 @@ const REMOVED = [
   "Open issues",
 ];
 
-type Props = Omit<SummaryViewProps, "corrections">;
-
-function page(over: Partial<Props> = {}, search = ""): string {
-  const props: Props = {
+function page(over: Partial<SummaryViewProps> = {}, search = ""): string {
+  const props: SummaryViewProps = {
     projectId: PROJECT,
     projectName: "Site Copilot",
     model: MODEL,
@@ -291,12 +289,14 @@ test("before a reading: today's states, and no section the page no longer has", 
   }
 });
 
+const StubShareDialog = () => createElement("div", { "data-share-dialog": "" });
+
 test("shared: the edition's dialog stays in the header", () => {
   const html = page({
     share: {
       link: null,
       canManage: true,
-      Dialog: () => createElement("div", { "data-share-dialog": "" }),
+      Dialog: StubShareDialog,
     },
   });
   assert.match(html, /data-share-dialog/);

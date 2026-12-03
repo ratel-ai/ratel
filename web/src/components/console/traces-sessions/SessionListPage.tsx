@@ -1,4 +1,6 @@
+import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
+import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import {
@@ -6,6 +8,7 @@ import {
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {
   defaultTraceFilterFacetWindow,
@@ -24,6 +27,8 @@ import {
   type SessionsEmptyKind,
   sessionsEmptyKind,
 } from "@/lib/synthesis/traces-sessions/view";
+import { exploreTracesHref } from "@/lib/views/explore/links";
+import { askCopy, firstMessageFallback, readsAsRuns } from "@/lib/views/project-profile/copy";
 import { SessionListView } from "./SessionListView";
 
 /**
@@ -52,7 +57,7 @@ export async function SessionListPage({
   // `cloud-project-entities` flag.
   const filterOptions = { entities: true };
   const traces = traceFilterFromSearch(search, filterOptions);
-  const [page, filterFacets] = await Promise.all([
+  const [page, filterFacets, profile] = await Promise.all([
     loadSessionListPage(project.id, { filter, now, traces }),
     loadOrFallback({
       operation: "trace_filter_facets",
@@ -75,6 +80,8 @@ export async function SessionListPage({
           },
         ),
     }),
+    // RTL-410: null with an unreadable profile, and the list reads as a chat.
+    projectProfileFor(project.id),
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".
   let empty: SessionsEmptyKind | null = null;
@@ -91,16 +98,24 @@ export async function SessionListPage({
       hasSpans: diagnostics.hasSpans,
     });
   }
+  // Nothing sent yet: the empty state points at the key onboarding made, or asks for one.
+  const hasApiKey = empty === "no-telemetry" && (await hasUsableApiKey(project.id));
+
   return (
     <SessionListView
       projectId={project.id}
+      actions={<ExploreLink href={exploreTracesHref(project.id, search, null)} />}
       filter={filter}
       rows={page.items}
       nextCursor={page.nextCursor}
       now={now.toISOString()}
       empty={empty}
+      hasApiKey={hasApiKey}
       filterFacets={filterFacets}
       entities={filterOptions.entities}
+      emptyMessage={firstMessageFallback(profile)}
+      askNote={askCopy(profile)}
+      asRuns={readsAsRuns(profile)}
     />
   );
 }

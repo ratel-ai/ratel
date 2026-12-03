@@ -1,4 +1,5 @@
 import type { Config } from "@/config";
+import { SANDBOX_DEFAULT_LIMITS } from "@/lib/contracts/usage-limits";
 import { WORKFLOW_THRESHOLDS as WF } from "@/lib/readings/trace-signals/workflows/detect";
 
 /**
@@ -44,12 +45,22 @@ export const CONFIG_DEFAULTS = {
   },
   selfTelemetry: {},
   ingest: {
+    queue: "direct",
+    kafka: {
+      security: "plaintext",
+      groupId: "ratel-ingest",
+      deadLetterTopic: "ratel-ingest-dead-letters",
+    },
     publishableKeyLimitPerMinute: 6_000,
     publishableSourceLimitPerMinute: 120,
     successSampleRate: 100,
     rejectionSampleRate: 100,
     otlpRawDailyBytes: 1024 ** 3,
     otlpRawRetentionDays: 30,
+    experimentalQueue: false,
+    persistPerProject: 1,
+    persistConcurrency: 2,
+    batchMaxAttempts: 5,
   },
   anthropic: {},
   openai: {},
@@ -57,7 +68,15 @@ export const CONFIG_DEFAULTS = {
   vendors: {},
   decisions: {},
   embeddings: {},
+  slack: { url: "https://slack.com" },
+  ratelCloud: { url: "https://app.ratel.sh" },
   models: {},
+  agents: {
+    runBudgetUsd: 0.5,
+    runMaxSteps: 16,
+    cardDailyCap: 20,
+    cardMinSeverity: "low",
+  },
   evalGate: {
     mockModel: false,
     replayBudgetUsd: 1,
@@ -79,6 +98,8 @@ export const CONFIG_DEFAULTS = {
     sameAskJaccard: 0.5,
     askedAgainGapMs: 10 * 60_000,
     askedAgainTextJaccard: 0.8,
+    askedAgainMinWords: 3,
+    fanOutGapMs: 250,
     pairToolMinTurns: 20,
     maxQueryHashes: 20_000,
     windowDays: 30,
@@ -111,6 +132,9 @@ export const CONFIG_DEFAULTS = {
         minConditional: 0.4,
         dependencyShare: 0.8,
         workflowViaSearch: 0.5,
+        // The card says the two "always run together": at least this share of the turns of one
+        // of them must hold the pair (one MCP server's reading showed 7%).
+        alwaysShare: 0.75,
       },
       sibling_confusion: { minCoHitShare: 0.3, minSwaps: 5, minSplit: 0.2 },
       error_loop: { minErrors: 5, minLoopTurns: 3, minLow: 0.2 },
@@ -152,6 +176,19 @@ export const CONFIG_DEFAULTS = {
       token_heavy: { minTurns: 30, topShare: 0.05, minTokenShare: 0.4, minRatio: 5 },
       system_turn_failing: { minTurns: 20, minLow: 0.1, minRatio: 2 },
       agent_failing: { minCalls: 30, minLow: 0.05, minRatio: 2 },
+      // The run-level kinds (`detect-host.ts`, RTL-410).
+      release_failing: { minRuns: 30, minLow: 0.03, minRatio: 2 },
+      caller_misuse: { minCalls: 20, minLow: 0.05, minRatio: 2 },
+      tool_mostly_failing: { minCalls: 20, minLow: 0.25 },
+      gave_up_after_failure: { minFailedRuns: 20, minLow: 0.4, withinMs: 15 * 60_000 },
+      stalled_calls: {
+        minCalls: 20,
+        minStalls: 5,
+        maxMedianMs: 2_000,
+        minStallMs: 30_000,
+        medianMultiple: 100,
+      },
+      telemetry_gap: { minUnits: 50, minShare: 0.1 },
       workflow_failing: {
         minRuns: WF.failing.minRuns,
         maxCompletion: WF.failing.maxCompletion,
@@ -194,6 +231,13 @@ export const CONFIG_DEFAULTS = {
     intentGroupRelevance: 0.4,
     maxSessions: 100_000,
     maxCallsPerSession: 500,
+  },
+  sandboxes: {
+    boatApiUrl: "https://boat.dev/api/v1",
+    boatVmType: "small",
+    vmIdleSeconds: 300,
+    keepVersions: 5,
+    limits: SANDBOX_DEFAULT_LIMITS,
   },
   topics: {
     maxTurns: 20_000,

@@ -6,7 +6,7 @@ import type { EmbeddingProviderPort } from "@/lib/contracts/embedding-provider";
  * Two providers behind one port. An OpenAI-compatible embeddings endpoint when one is
  * configured, else a hashing vectorizer.
  *
- * The endpoint has its own settings (ADR-0009), so embeddings and decisions can use different
+ * The endpoint has its own settings (ADR-0018), so embeddings and decisions can use different
  * providers: `embeddings.baseUrl` (any server that speaks `/embeddings`; alone it is a server
  * that asks for no key), `embeddings.apiKey` (alone it is OpenAI's endpoint) and
  * `embeddings.model`. With neither of the first two, `openai.apiKey` (OPENAI_API_KEY) selects the
@@ -88,7 +88,7 @@ export function createOpenAiEmbeddingProvider(
         redirect: "error",
       });
       if (!response.ok) {
-        // The status alone: the console's model status reads it (ADR-0009 §13).
+        // The status alone: the console's model status reads it (ADR-0018 §13).
         throw Object.assign(new Error(`embeddings endpoint answered ${response.status}`), {
           status: response.status,
         });

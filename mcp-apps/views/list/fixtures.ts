@@ -1,4 +1,13 @@
 import {
+  agentMemory,
+  agentRoutineRuns,
+  agentRoutines,
+  agentThreadDetail,
+  agentThreads,
+  alertDestinations,
+  alertDetail,
+  alerts,
+  dashboards,
   declaredTools,
   declaredToolsResult,
   fixDetail,
@@ -9,20 +18,25 @@ import {
   intentDetail,
   intents,
   invokedTools,
+  locationAttributes,
   logs,
   projectOverview,
   projects,
+  scorerDetail,
+  scorers,
   sdkEventDetail,
   sdkEvents,
   sdkEventsResult,
   shipments,
   skillDetail,
   skills,
+  slackChannels,
   spanGroups,
   taskDetail,
   tasks,
   tasksResult,
   traceDetail,
+  traceProperties,
   traces,
 } from "../../harness/data";
 import { okResult, type ViewFixture, type ViewFixtures } from "../../shell/types";
@@ -363,6 +377,216 @@ const fixtures: ViewFixtures = {
       result: okResult(declaredToolsResult(declaredTools(40, 5)), cut),
     },
     { tool: "list_declared_tools", input, result: okResult(declaredToolsResult([])) },
+  ),
+  ...scenarios(
+    "list_scorers",
+    {
+      tool: "list_scorers",
+      input,
+      result: okResult({ count: 6, scorers: scorers(6), href: "/project/p1/scorers" }),
+      calls: { get_scorer: okResult(scorerDetail(scorers(6)[0])) },
+    },
+    {
+      tool: "list_scorers",
+      input,
+      result: okResult({ count: 40, scorers: scorers(25), href: "/project/p1/scorers" }, cut),
+    },
+    {
+      tool: "list_scorers",
+      input,
+      result: okResult({ count: 0, scorers: [], href: "/project/p1/scorers" }),
+    },
+  ),
+  ...scenarios(
+    "list_alerts",
+    {
+      tool: "list_alerts",
+      input,
+      result: okResult({ count: 5, alerting: 1, alerts: alerts(5), href: "/project/p1/alerts" }),
+      calls: { get_alert: okResult(alertDetail(alerts(1)[0])) },
+    },
+    {
+      tool: "list_alerts",
+      input,
+      result: okResult({ count: 40, alerting: 5, alerts: alerts(25) }, cut),
+    },
+    { tool: "list_alerts", input, result: okResult({ count: 0, alerting: 0, alerts: [] }) },
+  ),
+  ...scenarios(
+    "list_alert_destinations",
+    {
+      tool: "list_alert_destinations",
+      input,
+      result: okResult({ count: 3, destinations: alertDestinations(3) }),
+    },
+    {
+      tool: "list_alert_destinations",
+      input,
+      result: okResult({ count: 20, destinations: alertDestinations(20) }),
+    },
+    { tool: "list_alert_destinations", input, result: okResult({ count: 0, destinations: [] }) },
+  ),
+  ...scenarios(
+    "list_slack_channels",
+    {
+      tool: "list_slack_channels",
+      input,
+      result: okResult({ count: 4, channels: slackChannels(4) }),
+    },
+    {
+      tool: "list_slack_channels",
+      input,
+      result: okResult({ count: 40, channels: slackChannels(25) }, cut),
+    },
+    { tool: "list_slack_channels", input, result: okResult({ count: 0, channels: [] }) },
+  ),
+  ...scenarios(
+    "get_location_attributes",
+    { tool: "get_location_attributes", input, result: okResult(locationAttributes()) },
+    {
+      tool: "get_location_attributes",
+      input,
+      result: okResult(locationAttributes("app.request.", 4)),
+    },
+    { tool: "get_location_attributes", input, result: okResult({ attributes: {}, rows: [] }) },
+  ),
+  ...scenarios(
+    "list_trace_properties",
+    { tool: "list_trace_properties", input, result: okResult(traceProperties(8)) },
+    { tool: "list_trace_properties", input, result: okResult(traceProperties(40)) },
+    {
+      tool: "list_trace_properties",
+      input,
+      result: okResult({ summary: "No trace property yet", count: 0, rows: [], href: "/p" }),
+    },
+  ),
+  ...scenarios(
+    "list_agent_threads",
+    {
+      tool: "list_agent_threads",
+      input,
+      result: okResult({ count: 4, threads: agentThreads(4), href: "/project/p1/agent" }),
+      calls: { get_agent_thread: okResult(agentThreadDetail(agentThreads(1)[0])) },
+    },
+    {
+      tool: "list_agent_threads",
+      input,
+      result: okResult({ count: 30, threads: agentThreads(30), href: "/project/p1/agent" }),
+    },
+    { tool: "list_agent_threads", input, result: okResult({ count: 0, threads: [] }) },
+  ),
+  ...scenarios(
+    "list_agent_routines",
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({
+        summary:
+          "4 routines: Trace sweep (periodic 0 */6 * * *, on); Scorer watch (triggered, on); Event triage (triggered, on); Error rate check (periodic 0 */6 * * *, paused).",
+        count: 4,
+        routines: agentRoutines(4),
+        href: "/project/p1/agent/routines",
+      }),
+      calls: {
+        list_agent_routine_runs: okResult({
+          summary:
+            "Trace sweep: 3 runs. The last one succeeded (schedule), cost $0.05, made 1 card.",
+          routine: agentRoutines(1)[0],
+          count: 3,
+          runs: agentRoutineRuns(3),
+        }),
+      },
+    },
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({
+        summary: "24 routines.",
+        count: 24,
+        routines: agentRoutines(24),
+        href: "/project/p1/agent/routines",
+      }),
+    },
+    {
+      tool: "list_agent_routines",
+      input,
+      result: okResult({ summary: "No routine yet.", count: 0, routines: [] }),
+    },
+  ),
+  ...scenarios(
+    "list_agent_memory",
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({
+        summary: "5 memory items: 4 of the project, 1 of your own.",
+        count: 5,
+        items: agentMemory(5),
+        href: "/project/p1/agent/memory",
+      }),
+    },
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({
+        summary: "40 memory items: 32 of the project, 8 of your own.",
+        count: 40,
+        items: agentMemory(40),
+        href: "/project/p1/agent/memory",
+      }),
+    },
+    {
+      tool: "list_agent_memory",
+      input,
+      result: okResult({ summary: "The agent remembers nothing yet.", count: 0, items: [] }),
+    },
+  ),
+  ...scenarios(
+    "list_agent_routine_runs",
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: 5 runs. The last one succeeded (schedule), cost $0.05, made 1 card.",
+        routine: agentRoutines(1)[0],
+        count: 5,
+        runs: agentRoutineRuns(5),
+      }),
+    },
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: 50 runs.",
+        routine: agentRoutines(1)[0],
+        count: 50,
+        runs: agentRoutineRuns(50),
+      }),
+    },
+    {
+      tool: "list_agent_routine_runs",
+      input: { ...input, routineId: agentRoutines(1)[0]?.id },
+      result: okResult({
+        summary: "Trace sweep: no run yet.",
+        routine: agentRoutines(1)[0],
+        count: 0,
+        runs: [],
+      }),
+    },
+  ),
+  ...scenarios(
+    "list_dashboards",
+    {
+      tool: "list_dashboards",
+      input,
+      result: okResult({ count: 4, dashboards: dashboards(4), href: "/project/p1/dashboards" }),
+    },
+    {
+      tool: "list_dashboards",
+      input,
+      result: okResult({ count: 40, dashboards: dashboards(25) }, cut),
+    },
+    { tool: "list_dashboards", input, result: okResult({ count: 0, dashboards: [] }) },
   ),
 };
 

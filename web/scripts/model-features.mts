@@ -1,5 +1,5 @@
 /**
- * The feature check (ADR-0009): every feature that calls a model, through its own prompt and its
+ * The feature check (ADR-0018): every feature that calls a model, through its own prompt and its
  * own answer reader (`src/lib/console/model-features`), against every vendor the environment has
  * what it needs for. One table per kind: a row per feature, a column per vendor. No database.
  *

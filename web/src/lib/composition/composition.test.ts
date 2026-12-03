@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { CompositionPorts } from "@/lib/contracts/composition";
+import { createFakeSandboxBuilder } from "@/lib/contracts/sandbox-builder.fake";
+import { createFakeSimulatorModel } from "@/lib/contracts/simulator-model.fake";
 
 process.env.RATEL_COMPOSITION = "oss";
 const { createComposition } = await import("@/lib/composition");
 const { drainSteps, jobHandlers, liveJobIds } = await import("@/lib/composition/registry");
 const { allowsInward, scanEeBoundary } = await import("../../../../scripts/check-ee-boundary.mjs");
+
+const Nothing = () => null;
 
 /** Stand-in commercial ports so tests do not reach into ee/ through the core tree. */
 const cloudPorts: CompositionPorts = {
@@ -140,9 +144,9 @@ describe("createComposition", () => {
 
   it("hands the edition's UI loader over, and the open-source edition has none", async () => {
     const ui = {
-      RootProvider: () => null,
-      AccountMenuItems: () => null,
-      OrganizationBillingPage: () => null,
+      RootProvider: Nothing,
+      AccountMenuItems: Nothing,
+      OrganizationBillingPage: Nothing,
       hiddenOrganizationNav: async () => ["billing"],
     };
     const cloud = createComposition("cloud", {
@@ -181,6 +185,19 @@ describe("createComposition", () => {
     const cloud = createComposition("cloud", { eeComposition: { ...cloudPorts, mcpOAuth } });
     assert.equal(cloud.mcpOAuth, mcpOAuth);
     assert.equal(createComposition("oss", { eeComposition: null }).mcpOAuth, undefined);
+  });
+
+  it("hands the edition's sandbox builder and simulator model over, and the open-source edition has neither", () => {
+    const sandboxBuilder = createFakeSandboxBuilder();
+    const simulatorModel = createFakeSimulatorModel();
+    const cloud = createComposition("cloud", {
+      eeComposition: { ...cloudPorts, sandboxBuilder, simulatorModel },
+    });
+    assert.equal(cloud.sandboxBuilder, sandboxBuilder);
+    assert.equal(cloud.simulatorModel, simulatorModel);
+    const oss = createComposition("oss", { eeComposition: null });
+    assert.equal(oss.sandboxBuilder, undefined);
+    assert.equal(oss.simulatorModel, undefined);
   });
 
   it("throws when a port is missing or the edition key is unknown", () => {
@@ -258,6 +275,7 @@ describe("registry root", () => {
 
   it("the core modules landed so far register their jobs and steps in layer order", () => {
     assert.deepEqual(Object.keys(jobHandlers()).sort(), [
+      "agent_run",
       "assign_topics",
       "build_trace_turns",
       "categorize_queries",
@@ -266,10 +284,16 @@ describe("registry root", () => {
       "craft_tools",
       "draft_fix",
       "explore_tool_usage",
+      "fill_trace_properties",
       "fold_intent_graph",
       "label_workflows",
       "match_quality_run",
       "refresh_task_eval_set",
+      "repository_before_after",
+      "repository_detect",
+      "repository_sandbox_build",
+      "repository_source_build",
+      "sandbox_image_build",
       "score_tasks",
       "simulate_fix_eval",
       "simulate_task_eval",
@@ -279,17 +303,34 @@ describe("registry root", () => {
     // can carry events through turns, recurring asks, the graph and the engine, then the daily
     // task-score sweep, as upstream orders them. After-steps are
     // the retention passes, ingest first, then the signal sweep and the trace-summary refresh.
-    // What-if's prune runs with retention off: a timed-out run must free its budget hold.
+    // What-if's prune runs with retention off: a timed-out run must free its budget hold. The
+    // ingest queue (ADR-0009) reaps and reports first, and drains and prunes with ingest's steps,
+    // whatever retention says. The alert history's prune is the views' last step, with retention
+    // off as well: it is the alerts' own log and outbox.
     assert.deepEqual(
       drainSteps().map((s) => `${s.phase}:${s.name}${s.retentionOnly ? ":retention" : ""}`),
       [
+        "before:ingest_batches_reap",
+        "before:ingest_queue_depth",
         "before:trace_turns_build_enqueue",
         "before:query_categorizations_enqueue",
         "before:intent_graph_fold_enqueue",
         "before:intent_engine_enqueue",
+        "before:agent_system_routines_install",
+        "before:agent_events_collect",
+        "before:agent_routines_due",
+        "before:agent_routines_triggered",
         "before:task_scores_enqueue",
+        "before:sandbox_builds",
+        "before:sandbox_runs",
+        "before:sandbox_run_tasks",
+        "before:sandbox_snapshots",
+        "before:alerts_evaluate",
+        "before:eval_experiments",
         "after:runtime_events_prune:retention",
         "after:runtime_event_rejects_prune:retention",
+        "after:ingest_batches_drain",
+        "after:ingest_batches_prune",
         "after:intent_graph_revisions_prune:retention",
         "after:intent_engine_expire:retention",
         "after:trace_signal_sweep",
@@ -300,7 +341,16 @@ describe("registry root", () => {
         "after:trace_summary_prune:retention",
         "after:quality_snapshot_refresh",
         "after:match_quality_sweep",
+        "after:agent_events_prune",
         "after:what_if_prune",
+        "after:code_agent_links",
+        "after:trace_commits",
+        "after:pull_request_checks",
+        "after:simulated_sandbox_builds",
+        "after:tool_recordings",
+        "after:github_events_sweep",
+        "after:scorers_sweep",
+        "after:alert_events_prune",
       ],
     );
   });

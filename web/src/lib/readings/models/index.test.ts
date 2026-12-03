@@ -90,7 +90,7 @@ test("no provider, no model: nothing is built in production without a setting", 
 });
 
 test("Claude has no chat model in the kit yet: a tool-using feature takes it through claudeFor", () => {
-  // The README and AGENTS.md say so (ADR-0009 §11). When Claude gets a chat adapter, they change.
+  // The README and AGENTS.md say so (ADR-0018 §11). When Claude gets a chat adapter, they change.
   const claude = cfg({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const options = { config: claude, environment: "production" };
   assert.ok(models.text("workflow_label", options));

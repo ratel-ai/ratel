@@ -96,6 +96,12 @@ const SUBJECT_ROUTE_PHASE: Readonly<
   workflow_fixed_chain: ["workflow", "workflow_skill", 1],
   // Per tool, and per task with subject kind `workflow`; the route follows the pattern.
   self_correcting: ["tool", "show_turns", 1],
+  release_failing: ["project", "show_turns", 1],
+  caller_misuse: ["project", "rewrite_description", 1],
+  tool_mostly_failing: ["tool", "rewrite_description", 1],
+  gave_up_after_failure: ["project", "show_turns", 1],
+  stalled_calls: ["tool", "none", 1],
+  telemetry_gap: ["project", "none", 1],
 };
 
 /** The catalog under a set of floors. */

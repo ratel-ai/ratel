@@ -7,7 +7,7 @@ import { canCheckModels, loadModelSettings, OSS_EDITION } from "@/lib/console/se
 export const metadata = { title: "Models" };
 export const dynamic = "force-dynamic";
 
-/** The deployment's models (ADR-0009 §13): read-only, the open-source edition's. */
+/** The deployment's models (ADR-0018 §13): read-only, the open-source edition's. */
 export default async function OrganizationModelsPage({
   params,
 }: {

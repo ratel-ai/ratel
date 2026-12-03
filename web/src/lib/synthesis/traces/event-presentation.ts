@@ -9,14 +9,14 @@ export const EVENT_PRESENTATIONS: Readonly<Record<string, EventPresentation>> = 
   "ratel.experiment.results": {
     label: "Results",
     description: "Arm results recorded",
-    markerClass: "bg-green",
-    badgeClass: "border-green/25 bg-green/8 text-green",
+    markerClass: "bg-brand-green",
+    badgeClass: "border-brand-green/25 bg-brand-green/8 text-brand-green",
   },
   "ratel.experiment.comparison": {
     label: "Comparison",
     description: "Serving and shadow results compared",
-    markerClass: "bg-indigo-300",
-    badgeClass: "border-indigo-300/25 bg-indigo-300/8 text-indigo-300",
+    markerClass: "bg-violet",
+    badgeClass: "border-violet/25 bg-violet/8 text-violet",
   },
   "ratel.experiment.skip": {
     label: "Skip",
@@ -27,20 +27,20 @@ export const EVENT_PRESENTATIONS: Readonly<Record<string, EventPresentation>> = 
   "ratel.experiment.fallback": {
     label: "Fallback",
     description: "Serving moved to another arm",
-    markerClass: "bg-ctx-tools",
-    badgeClass: "border-ctx-tools/25 bg-ctx-tools/8 text-ctx-tools",
+    markerClass: "bg-amber",
+    badgeClass: "border-amber/25 bg-amber/8 text-amber",
   },
   "ratel.experiment.drop": {
     label: "Drop",
     description: "Arm result excluded",
-    markerClass: "bg-coral",
-    badgeClass: "border-coral/25 bg-coral/8 text-coral",
+    markerClass: "bg-accent-mark",
+    badgeClass: "border-accent-mark/25 bg-accent-mark/8 text-accent-mark",
   },
   "ratel.experiment.outcome": {
     label: "Outcome",
     description: "Delayed outcome recorded",
-    markerClass: "bg-ctx-memory",
-    badgeClass: "border-ctx-memory/25 bg-ctx-memory/8 text-ctx-memory",
+    markerClass: "bg-steel",
+    badgeClass: "border-steel/25 bg-steel/8 text-steel",
   },
 };
 

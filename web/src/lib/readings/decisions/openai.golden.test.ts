@@ -1,6 +1,6 @@
 /**
  * Golden test: pins the requests one tuned decision sends to OpenAI today, so
- * the provider-neutral model kit (ADR-0009) can be proven identical on this
+ * the provider-neutral model kit (ADR-0018) can be proven identical on this
  * path. A diff here means the wire request changed.
  */
 import assert from "node:assert/strict";

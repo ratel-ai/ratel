@@ -37,7 +37,7 @@ import { testProposalSchema } from "@/lib/views/task-evals/test-proposal";
 import * as F from "./fixtures";
 
 /**
- * The live feature check (ADR-0009): each feature that calls a model, through its own prompt and
+ * The live feature check (ADR-0018): each feature that calls a model, through its own prompt and
  * its own answer reader, on one small example a working model gets right. No database: only the
  * model call. Run by `scripts/model-features.mts` against each vendor; tested on canned answers.
  */

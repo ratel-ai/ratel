@@ -1,4 +1,5 @@
 import type { Logger } from "pino";
+import { reservedKeyProblem } from "@/lib/contracts/json-text";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { authOrganizationId, membershipFor } from "@/lib/mcp/auth";
 import {
@@ -17,6 +18,7 @@ import { apiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import { mcpOperationScope } from "@/lib/platform/api-keys/routes";
 import { missingScopeMessage } from "@/lib/platform/api-keys/scopes";
 import { getLogger } from "@/lib/platform/logger";
+import { organizationOnHold, projectOnHold } from "@/lib/platform/org-hold/state";
 
 export interface DispatchSuccess {
   ok: true;
@@ -46,6 +48,8 @@ export interface DispatchDeps {
     truncated: boolean;
   }) => void;
   now?: () => number;
+  /** Whether the project or organization is on hold; absent, the stored holds. */
+  onHold?: (scope: ResolvedScope, auth: McpAuthContext) => Promise<boolean>;
   /** The result renders in an MCP Apps view (OperationContext.forView). */
   forView?: boolean;
 }
@@ -76,6 +80,17 @@ export function resolveScope(
 ): ResolvedScope {
   if (operation.scope === "none") {
     return { projectId: "", organizationId: authOrganizationId(auth) };
+  }
+
+  if (auth.kind === "project-agent") {
+    // The project's agent acts as the project's service identity (ADR-0016): its own project only.
+    if (operation.scope === "organization") {
+      throw forbidden("The project agent cannot use organization-wide operations.");
+    }
+    if (requested && requested !== auth.projectId) {
+      throw forbidden("The project agent acts on its own project only. Omit projectId.");
+    }
+    return { projectId: auth.projectId, organizationId: authOrganizationId(auth) };
   }
 
   if (auth.kind === "api-key") {
@@ -122,6 +137,14 @@ export async function authorizeProject(
   return { projectId: scope.projectId, organizationId: owner.organizationId };
 }
 
+async function scopeOnHold(scope: ResolvedScope, auth: McpAuthContext): Promise<boolean> {
+  const organizationId = scope.organizationId ?? authOrganizationId(auth);
+  if (organizationId !== null && (await organizationOnHold(organizationId))) return true;
+  return scope.projectId
+    ? projectOnHold({ id: scope.projectId, organizationId: organizationId ?? "" })
+    : false;
+}
+
 export async function dispatchOperation(
   operationId: string,
   rawParams: unknown,
@@ -156,16 +179,25 @@ export async function dispatchOperation(
     // An API key reaches only the tools its scopes allow (RC-585): reading
     // tools need `mcp:read`, changing ones `mcp:write`. Checked before the
     // project is resolved, so a refusal reveals nothing about it.
-    if (deps.auth.kind === "api-key") {
-      const needed = mcpOperationScope(operation);
-      if (!apiKeyPolicy(deps.auth.scopes).allows(needed))
-        throw forbidden(missingScopeMessage(needed));
-    }
+    const missingScope = apiKeyScopeRefusal(deps.auth, operation);
+    if (missingScope) throw missingScope;
     let scope = resolveScope(deps.auth, operation, requestedProjectId);
     if (deps.projectOwner) {
       scope = await authorizeProject(deps.auth, scope, deps.projectOwner);
     }
 
+    // On hold until it opens (lib/platform/org-hold): a project key may read, nobody else may call.
+    if (
+      (operation.mutates || deps.auth.kind === "oauth") &&
+      (await (deps.onHold ?? scopeOnHold)(scope, deps.auth))
+    ) {
+      throw new McpOperationError("unavailable", "This workspace is not open yet.", {
+        reason: "on_hold",
+      });
+    }
+
+    const reserved = reservedKeyProblem(params);
+    if (reserved) return finish(invalidParams(reserved).toBody());
     const parsed = operation.params.safeParse(params);
     if (!parsed.success) {
       return finish(
@@ -179,18 +211,22 @@ export async function dispatchOperation(
       );
     }
 
-    const call = { toolName: operation.id, args: parsed.data, auth: deps.auth, ...scope };
+    const ctx = {
+      auth: deps.auth,
+      projectId: scope.projectId,
+      organizationId: scope.organizationId,
+      logger,
+      ...(deps.forView ? { forView: true } : {}),
+    };
+    await operation.authorize?.(ctx, parsed.data);
+    const call = {
+      toolName: operation.id,
+      args: withoutSecrets(parsed.data, operation.secretParams),
+      auth: deps.auth,
+      ...scope,
+    };
     const result: OperationResult = await traceMcpToolCall(call, () =>
-      operation.execute(
-        {
-          auth: deps.auth,
-          projectId: scope.projectId,
-          organizationId: scope.organizationId,
-          logger,
-          ...(deps.forView ? { forView: true } : {}),
-        },
-        parsed.data,
-      ),
+      operation.execute(ctx, parsed.data),
     );
 
     return finish({
@@ -216,4 +252,32 @@ export async function dispatchOperation(
       ).toBody(),
     );
   }
+}
+
+/**
+ * An API key reaches only the tools its scopes allow (RC-585): reading tools need `mcp:read`,
+ * changing ones `mcp:write`, and a tool with a feature scope needs that too. Null for any other
+ * credential, or when the key has every scope it needs.
+ */
+export function apiKeyScopeRefusal(
+  auth: McpAuthContext,
+  operation: Pick<McpOperation, "mutates" | "apiKeyScope">,
+): McpOperationError | null {
+  if (auth.kind !== "api-key") return null;
+  const policy = apiKeyPolicy(auth.scopes);
+  for (const needed of [mcpOperationScope(operation), operation.apiKeyScope]) {
+    if (needed && !policy.allows(needed)) return forbidden(missingScopeMessage(needed));
+  }
+  return null;
+}
+
+/** The args as telemetry records them. */
+function withoutSecrets(
+  args: Record<string, unknown>,
+  secretParams: readonly string[] = [],
+): Record<string, unknown> {
+  const held = secretParams.filter((name) => args[name] !== undefined);
+  return held.length === 0
+    ? args
+    : { ...args, ...Object.fromEntries(held.map((name) => [name, "[secret]"])) };
 }

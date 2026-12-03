@@ -51,9 +51,15 @@ export function ContentOptIn({
         disabled={!canChange || pending}
       />
       <p className="text-ui text-fg-muted">
-        {canChange
-          ? "On, the session page shows the message text the agent's model calls kept, and What-if can replay the model on it. Off, both show counts only."
-          : "Only organization admins can change content reading."}
+        {canChange ? (
+          <>
+            On, the session page shows the message text the agent's model calls kept, and What-if
+            can replay the model on it.
+            <span data-help-extra> Off, both show counts only.</span>
+          </>
+        ) : (
+          "Only organization admins can change content reading."
+        )}
       </p>
       {error ? (
         <p role="alert" className="text-ui text-danger">

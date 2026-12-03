@@ -1,0 +1,264 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { z } from "zod";
+import { type AuditStore, createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import { approverRefusal } from "@/lib/agents/cards/rights";
+import { type CardStore, createDrizzleCardStore } from "@/lib/agents/cards/store";
+import type { McpAuthContext } from "@/lib/mcp/auth";
+import { McpOperationError } from "@/lib/mcp/errors";
+import { buildRegistry, defineOperation, type OperationContext } from "@/lib/mcp/registry";
+import type { getDb } from "@/lib/platform/db/client";
+import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { getLogger } from "@/lib/platform/logger";
+import { agentCardOperations } from "./agent-cards";
+
+/** A coding agent lists the cards and resolves one through MCP (spec 9.5). */
+
+const ORG = "22222222-2222-4222-8222-222222222222";
+const PROJECT = "11111111-1111-4111-8111-111111111111";
+const THREAD = "44444444-4444-4444-8444-444444444444";
+
+let client: PGlite;
+let store: CardStore;
+let audit: AuditStore;
+const ran: string[] = [];
+
+const auth: McpAuthContext = {
+  kind: "oauth",
+  externalUserId: "user_ana",
+  userId: "u-1",
+  memberships: [
+    {
+      organizationId: ORG,
+      role: "member",
+      organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
+    },
+  ],
+};
+const ctx: OperationContext = {
+  auth,
+  projectId: PROJECT,
+  organizationId: ORG,
+  logger: getLogger("test"),
+};
+
+before(async () => {
+  client = await createMigratedPGlite();
+  await client.exec(`
+    insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
+    insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'Agent', 'agent');
+    insert into agent_threads (id, project_id, organization_id, title) values ('${THREAD}', '${PROJECT}', '${ORG}', 'Scorers');
+  `);
+  const db = drizzle(client) as unknown as ReturnType<typeof getDb>;
+  store = createDrizzleCardStore(db);
+  audit = createDrizzleAuditStore(db);
+});
+
+after(async () => {
+  await client.close();
+});
+
+/** The Project Agent's operations as the cards here hold them: one needs `evals:write`. */
+const agentRegistry = buildRegistry(
+  [
+    { id: "change_scorer", apiKeyScope: undefined },
+    { id: "run_eval", apiKeyScope: "evals:write" as const },
+  ].map(({ id, apiKeyScope }) =>
+    defineOperation({
+      id,
+      domain: "writes",
+      title: id,
+      description: id,
+      scope: "project",
+      mutates: true,
+      ...(apiKeyScope ? { apiKeyScope } : {}),
+      params: z.object({ projectId: z.string().optional(), name: z.string() }),
+      execute: async () => ({ data: {} }),
+    }),
+  ),
+);
+
+function operations(enabled = true) {
+  const list = agentCardOperations({
+    enabled: async () => enabled,
+    cardDeps: (access, approver) => ({
+      ...access,
+      store,
+      audit,
+      checkApprover: async (card, subject) =>
+        approverRefusal(card, await approver(subject), {
+          registry: agentRegistry,
+          organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
+        }),
+      applyOperation: async (card) => {
+        ran.push(card.action?.operationId ?? "");
+        return { ok: true, data: { id: "scorer-1" } };
+      },
+      postToThread: async () => {},
+      surface: "mcp",
+      now: () => new Date("2026-11-30T10:00:00Z"),
+    }),
+  });
+  return new Map(list.map((operation) => [operation.id, operation]));
+}
+
+async function run(
+  id: string,
+  params: Record<string, unknown>,
+  enabled = true,
+  as: OperationContext = ctx,
+) {
+  const operation = operations(enabled).get(id);
+  assert.ok(operation, id);
+  return operation.execute(as, operation.params.parse({ projectId: PROJECT, ...params }));
+}
+
+const ben: OperationContext = {
+  ...ctx,
+  auth: { ...auth, externalUserId: "user_ben", userId: "u-2" },
+};
+const apiKey: OperationContext = {
+  ...ctx,
+  auth: {
+    kind: "api-key",
+    projectId: PROJECT,
+    apiKeyId: "key-1",
+    scopes: ["*"],
+    organization: { id: ORG, slug: "acme", effectivePlan: "pro" },
+  },
+};
+
+test("list_agent_cards then resolve_agent_card accepts one, audited with the surface mcp", async () => {
+  const made = await store.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "proposal",
+      severity: "high",
+      title: "Add a refunds scorer",
+      summary: "Refund answers are not scored.",
+      evidence: [],
+      action: { operationId: "change_scorer", params: { name: "refunds" } },
+    },
+    { dailyCap: 10, minSeverity: "low", dayStart: new Date(0) },
+  );
+  assert.ok(made.outcome === "created");
+
+  const listed = (await run("list_agent_cards", {})).data as {
+    count: number;
+    cards: Array<{ id: string; actions: string[]; threadHref: string }>;
+  };
+  assert.equal(listed.count, 1);
+  assert.deepEqual(listed.cards[0]?.actions, ["accept", "reject", "skip", "defer"]);
+  assert.equal(listed.cards[0]?.threadHref, `/project/${PROJECT}/agent?thread=${THREAD}`);
+
+  const accepted = (await run("resolve_agent_card", { cardId: made.card.id, action: "accept" }))
+    .data as { status: string; resolution: { by: string; via: string } };
+  assert.equal(accepted.status, "resolved");
+  assert.deepEqual(
+    { by: accepted.resolution.by, via: accepted.resolution.via },
+    { by: "user_ana", via: "mcp" },
+  );
+  assert.deepEqual(ran, ["change_scorer"]);
+  const [entry] = await audit.listForCard(made.card.id);
+  assert.equal(entry?.surface, "mcp");
+  assert.equal(entry?.approverId, "user_ana");
+
+  await assert.rejects(
+    run("resolve_agent_card", { cardId: made.card.id, action: "reject" }),
+    (error: unknown) =>
+      error instanceof McpOperationError &&
+      error.code === "conflict" &&
+      /^Already resolved by A member, through MCP: accepted through MCP/.test(error.message),
+  );
+  const read = (await run("get_agent_card", { cardId: made.card.id })).data as {
+    myState: { status: string };
+  };
+  assert.equal(read.myState.status, "resolved_by_me");
+});
+
+test("with the flag off for the caller, the card operations refuse", async () => {
+  await assert.rejects(
+    run("list_agent_cards", {}, false),
+    (error: unknown) => error instanceof McpOperationError && error.code === "forbidden",
+  );
+});
+
+test("a private card reaches only its member through MCP: not another member, not a project key", async () => {
+  const made = await store.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "notification",
+      severity: "low",
+      title: "Your answer",
+      summary: "The checkout alert is the noisy one.",
+      evidence: [],
+      privateTo: "user_ana",
+    },
+    { dailyCap: 10, minSeverity: "low", dayStart: new Date(0) },
+  );
+  assert.ok(made.outcome === "created");
+  const titles = async (as: OperationContext) =>
+    (
+      (await run("list_agent_cards", {}, true, as)).data as { cards: Array<{ title: string }> }
+    ).cards.map((card) => card.title);
+  assert.ok((await titles(ctx)).includes("Your answer"));
+  assert.ok(!(await titles(ben)).includes("Your answer"));
+  assert.ok(!(await titles(apiKey)).includes("Your answer"));
+  for (const as of [ben, apiKey]) {
+    await assert.rejects(
+      run("get_agent_card", { cardId: made.card.id }, true, as),
+      (error: unknown) => error instanceof McpOperationError && error.code === "not_found",
+    );
+  }
+});
+
+test("resolve_agent_card: a project key without the scope of the card's operation cannot accept it", async () => {
+  ran.length = 0;
+  const made = await store.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "proposal",
+      severity: "high",
+      title: "Run the refunds eval",
+      summary: "Refund answers drifted.",
+      evidence: [],
+      action: { operationId: "run_eval", params: { name: "refunds" } },
+    },
+    { dailyCap: 10, minSeverity: "low", dayStart: new Date(0) },
+  );
+  assert.ok(made.outcome === "created");
+  const narrowKey: OperationContext = {
+    ...apiKey,
+    auth: {
+      ...(apiKey.auth as Extract<McpAuthContext, { kind: "api-key" }>),
+      scopes: ["mcp:read", "mcp:write"],
+    },
+  };
+
+  await assert.rejects(
+    run("resolve_agent_card", { cardId: made.card.id, action: "accept" }, true, narrowKey),
+    (error: unknown) =>
+      error instanceof McpOperationError &&
+      error.code === "forbidden" &&
+      /^You cannot accept this card: .*"evals:write"/.test(error.message),
+  );
+  assert.deepEqual(ran, []);
+  assert.equal((await store.getCard(PROJECT, made.card.id))?.status, "open");
+
+  const accepted = (
+    await run("resolve_agent_card", { cardId: made.card.id, action: "accept" }, true, apiKey)
+  ).data as { status: string };
+  assert.equal(accepted.status, "resolved", "a key with the scope accepts it");
+  assert.deepEqual(ran, ["run_eval"]);
+});

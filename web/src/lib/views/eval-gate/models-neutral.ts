@@ -30,7 +30,7 @@ import {
 } from "@/lib/views/eval-gate/models";
 
 /**
- * The eval gate's models on a vendor whose model is not Claude (ADR-0009 §11): the same
+ * The eval gate's models on a vendor whose model is not Claude (ADR-0018 §11): the same
  * interfaces, prompts and limits as the Claude code in `models.ts`, over the model kit. Each is
  * null when the deployment has no model for it.
  */

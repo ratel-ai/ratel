@@ -9,8 +9,9 @@ import { Callout } from "@ratel/design-system/states";
 import { Tabs } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import type { RawSpanView, TraceRawRouteResponse } from "@/lib/ingest/otlp-raw/trace-raw-route";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import {
   buildTraceContentView,
   preferSpanContent,
@@ -31,8 +32,11 @@ import {
   withQueryUpdates,
 } from "@/lib/synthesis/traces/v2/url-writer";
 import type { TraceWaterfallView } from "@/lib/synthesis/traces/waterfall";
+import { readsAsRuns } from "@/lib/views/project-profile/copy";
 import type { TraceSession } from "@/lib/views/session-chat/trace-session";
+import { buildRunTimeline } from "@/lib/views/traces/run-timeline";
 import { KIND_ORDER } from "./kind";
+import { RunTimeline } from "./RunTimeline";
 import { SpanDetails, SpanInspector } from "./SpanInspector";
 import { type RawState, SpanIOPanel } from "./SpanIOPanel";
 import { TraceAgents } from "./TraceAgents";
@@ -42,7 +46,7 @@ import { TraceRunMetrics } from "./TraceRunMetrics";
 import { TraceSessionBar } from "./TraceSessionBar";
 import { TraceTimeline } from "./TraceTimeline";
 
-export type TraceTab = "timeline" | "conversation" | "details" | "ranking";
+export type TraceTab = "timeline" | "conversation" | "run" | "details" | "ranking";
 
 export interface TraceViewProps {
   projectId: string;
@@ -73,12 +77,22 @@ export interface TraceViewProps {
   embedded?: boolean;
   /** The session this turn is part of, and its turns (RC-472). */
   session?: TraceSession | null;
+  /** The scorers' results of this trace, under its numbers. */
+  scores?: ReactNode;
+  /** The commit that produced this trace, under its numbers (`githubRepositories`). */
+  commit?: ReactNode;
   /**
    * Read the run's raw spans from the app's raw route (views redesign). Off in
    * an MCP view, which cannot reach the app's routes: the span pane keeps the
    * stored spans, as when the read fails.
    */
   fetchRaw?: boolean;
+  /**
+   * What the project is (RTL-410): an agent host or a tool server reads as a
+   * Run timeline instead of a Conversation, and the copy says where the ask
+   * lives. Absent or null (unreadable): as a chat, as before.
+   */
+  profile?: ResolvedProfile | null;
 }
 
 /**
@@ -107,9 +121,23 @@ export function TraceView(props: TraceViewProps) {
     }
     return bySpan;
   }, [runMetrics]);
-  const [tab, setTab] = useState<TraceTab>(
-    props.lifecycle.length === 0 && props.initialTab === "ranking" ? "timeline" : props.initialTab,
+  // RTL-410: an agent host's or a tool server's run reads as a Run timeline, not a conversation.
+  const profile = props.profile ?? null;
+  const asRuns = readsAsRuns(profile);
+  const runTimeline = useMemo(
+    () => (asRuns ? buildRunTimeline(rows.map((row) => row.span)) : null),
+    [asRuns, rows],
   );
+  const hasModelCalls = useMemo(() => rows.some((row) => stepKind(row.span) === "model"), [rows]);
+  const [tab, setTab] = useState<TraceTab>(() => {
+    const initial =
+      props.lifecycle.length === 0 && props.initialTab === "ranking"
+        ? "timeline"
+        : props.initialTab;
+    if (runTimeline && initial === "conversation") return "run";
+    if (!runTimeline && initial === "run") return "conversation";
+    return initial;
+  });
   const [selected, setSelected] = useState(() => {
     const index = rows.findIndex((row) => row.span.spanId === props.initialSpanId);
     return index >= 0 ? index : 0;
@@ -256,6 +284,9 @@ export function TraceView(props: TraceViewProps) {
         ]}
       />
 
+      {props.commit}
+      {props.scores}
+
       <Tabs
         value={tab}
         onValueChange={changeTab}
@@ -308,6 +339,8 @@ export function TraceView(props: TraceViewProps) {
                         descendants={descendants}
                         turnHasContent={content.contentCaptured}
                         onSelectSpan={selectSpan}
+                        profile={profile}
+                        hasModelCalls={hasModelCalls}
                       />
                     </SpanInspector>
                   ) : null}
@@ -315,11 +348,26 @@ export function TraceView(props: TraceViewProps) {
               </div>
             ),
           },
-          {
-            value: "conversation",
-            label: "Conversation",
-            content: <TraceConversation content={content} />,
-          },
+          runTimeline
+            ? {
+                value: "run",
+                label: "Run",
+                content: (
+                  <RunTimeline
+                    timeline={runTimeline}
+                    selectedSpanId={selectedRow?.span.spanId ?? null}
+                    onSelect={(spanId) => {
+                      selectSpan(spanId);
+                      changeTab("timeline");
+                    }}
+                  />
+                ),
+              }
+            : {
+                value: "conversation",
+                label: "Conversation",
+                content: <TraceConversation content={content} profile={profile} />,
+              },
           {
             value: "details",
             label: "Details",

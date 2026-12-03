@@ -147,7 +147,7 @@ function PresetSelector({
               <span
                 className={cn(
                   "inline-block h-1.5 w-1.5 rounded-full",
-                  p.id === active ? "bg-coral" : "bg-transparent",
+                  p.id === active ? "bg-accent-mark" : "bg-transparent",
                 )}
                 aria-hidden
               />
@@ -174,7 +174,7 @@ function PresetSelector({
                 <span
                   className={cn(
                     "inline-block h-1.5 w-1.5 rounded-full",
-                    active === "custom" ? "bg-coral" : "bg-transparent",
+                    active === "custom" ? "bg-accent-mark" : "bg-transparent",
                   )}
                   aria-hidden
                 />
@@ -330,9 +330,9 @@ function DateRangePicker({
                   className={cn(
                     "mx-auto flex h-9 w-9 items-center justify-center rounded-md transition-colors",
                     endpoint
-                      ? "bg-coral font-semibold text-paper"
+                      ? "bg-accent-mark font-semibold text-on-accent-mark"
                       : inRange
-                        ? "bg-coral/20 text-cream"
+                        ? "bg-accent-mark/20 text-cream"
                         : "hover:bg-forest/60",
                     !endpoint && !inRange && (inMonth ? "text-cream-dim" : "text-warm-muted/50"),
                   )}
@@ -359,7 +359,7 @@ function DateRangePicker({
             className={cn(
               "mt-4 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
               canApply
-                ? "bg-coral text-paper hover:bg-coral/90"
+                ? "bg-accent-mark text-on-accent-mark hover:bg-accent-mark/90"
                 : "cursor-not-allowed bg-forest/40 text-warm-muted",
             )}
           >

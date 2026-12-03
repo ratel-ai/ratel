@@ -9,7 +9,7 @@ import type { ModelFailureRow } from "@/lib/readings/models/schema";
 import { ModelCheckPanel } from "./ModelCheckPanel";
 
 /**
- * Organization settings > Models (ADR-0009 §13): the deployment's models, read-only. Each kind's
+ * Organization settings > Models (ADR-0018 §13): the deployment's models, read-only. Each kind's
  * vendor and model, or why it is off; each feature's model and its last failure, in the words the
  * worker log uses; and a check that asks each kind once.
  */

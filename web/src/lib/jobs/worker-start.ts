@@ -1,6 +1,8 @@
+import { workerLanes } from "@/lib/composition/registry";
+import type { WorkerLane } from "@/lib/contracts/registry";
 import { runDrainTick } from "@/lib/jobs/drain";
 import { type DrainObserverDeps, drainTimeoutMs, timedDrain } from "@/lib/jobs/drain-observer";
-import { RUN_IMPORT_JOB } from "@/lib/jobs/kinds";
+import { LONG_JOB_KINDS, RUN_IMPORT_JOB, SANDBOX_IMAGE_BUILD_JOB } from "@/lib/jobs/kinds";
 import { drainProjectJobs } from "@/lib/jobs/store";
 import { startWorker, type WorkerDeps, type WorkerHandle } from "@/lib/jobs/worker";
 import { getDb } from "@/lib/platform/db/client";
@@ -12,10 +14,14 @@ const logger = getLogger("jobs/worker");
 const GLOBAL_KEY = Symbol.for("ratel.platform.worker");
 
 export interface BackgroundWorkerDeps {
-  /** The analysis lane: every queued kind but imports. */
+  /** The analysis lane: every queued kind but the long ones. */
   drain: WorkerDeps["drain"];
   /** The import lane (RC-40): `run_import` only, so a long import never holds analysis back. */
   drainImports?: WorkerDeps["drainImports"];
+  /** The build lane: `sandbox_image_build` only, so the builds of one project hold back no import. */
+  drainBuilds?: WorkerDeps["drainBuilds"];
+  /** The registrations' lanes (the ingest queue's persist lane, RTL-314). Read once, at start. */
+  lanes?: () => readonly WorkerLane[];
   /** The day's most expensive statements, logged once a day (`reportTopQueries`). */
   reportTopQueries?: () => Promise<void>;
   /** One cron tick (`runDrainTick`): the sweeps and safety nets, plus a drain. */
@@ -26,9 +32,18 @@ export interface BackgroundWorkerDeps {
   warn: (fields: Record<string, unknown>, message: string) => void;
 }
 
+/** The job kinds of each lane. */
+export const LANE_KINDS = {
+  analysis: { except: LONG_JOB_KINDS },
+  imports: { only: [RUN_IMPORT_JOB] },
+  builds: { only: [SANDBOX_IMAGE_BUILD_JOB] },
+} as const;
+
 const defaultDeps = (): BackgroundWorkerDeps => ({
-  drain: () => drainProjectJobs(undefined, undefined, { kinds: { except: [RUN_IMPORT_JOB] } }),
-  drainImports: () => drainProjectJobs(undefined, undefined, { kinds: { only: [RUN_IMPORT_JOB] } }),
+  drain: () => drainProjectJobs(undefined, undefined, { kinds: LANE_KINDS.analysis }),
+  drainImports: () => drainProjectJobs(undefined, undefined, { kinds: LANE_KINDS.imports }),
+  drainBuilds: () => drainProjectJobs(undefined, undefined, { kinds: LANE_KINDS.builds }),
+  lanes: () => workerLanes(),
   reportTopQueries: () => reportTopQueries(),
   tick: workerTick(),
   startWorker,
@@ -49,24 +64,36 @@ const defaultDeps = (): BackgroundWorkerDeps => ({
  * first. A job cut short is marked as an error by the reaper
  * (`reapStaleRunningJobs`); the cron safety nets queue its work again.
  *
- * Two lanes, as upstream: analysis drains every kind but imports, and imports (`run_import`,
- * which can take many minutes) drain in a lane of their own. Once a day it logs the database's
+ * Three lanes: analysis drains every kind but the long ones, and imports (`run_import`) and image
+ * builds, which can take many minutes, each drain in a lane of their own. Once a day it logs the database's
  * most expensive statements (`reportTopQueries`).
  *
  * `beforeExit` runs between the last step and the exit: the self-telemetry flush, when this
  * process exports its own traces and logs. A failure there never keeps the process alive.
+ * `beside` runs next to the loop and is stopped with it, before that flush: the ingest queue's
+ * consumer, which finishes the message in hand.
  */
 export function startBackgroundWorker(
   deps: BackgroundWorkerDeps = defaultDeps(),
-  options: { beforeExit?: () => Promise<void> } = {},
+  options: {
+    beforeExit?: () => Promise<void>;
+    /** A persist-only process (APP_ROLE=persist): the registrations' lanes and nothing else. */
+    lanesOnly?: boolean;
+    /** Runs next to the loop and is stopped with it (the Kafka consumer). */
+    beside?: WorkerHandle;
+  } = {},
 ): WorkerHandle {
   const globals = globalThis as Record<symbol, WorkerHandle | undefined>;
   const existing = globals[GLOBAL_KEY];
   if (existing) return existing;
-  const drainImports = deps.drainImports;
+  const { drainImports, drainBuilds } = deps;
+  const lanesOnly = options.lanesOnly === true;
   const handle = deps.startWorker({
+    ...(lanesOnly ? { analysis: false } : {}),
+    extraLanes: deps.lanes?.() ?? [],
     drain: () => deps.drain(),
     ...(drainImports ? { drainImports: () => drainImports() } : {}),
+    ...(drainBuilds ? { drainBuilds: () => drainBuilds() } : {}),
     sweep: async () => {
       const tick = await deps.tick();
       if (!tick.ok) deps.warn({ error: tick.error }, "worker sweep finished with an error");
@@ -76,15 +103,22 @@ export function startBackgroundWorker(
   });
   globals[GLOBAL_KEY] = handle;
   const topQueries = deps.reportTopQueries;
-  const report = topQueries ? setInterval(() => void topQueries(), TOP_QUERIES_EVERY_MS) : null;
+  const report =
+    topQueries && !lanesOnly ? setInterval(() => void topQueries(), TOP_QUERIES_EVERY_MS) : null;
   report?.unref();
+  const stopBeside = async () => {
+    try {
+      await options.beside?.stop();
+    } catch (error) {
+      deps.warn({ error: String(error) }, "worker stop failed");
+    }
+  };
   let stopping = false;
   const stop = () => {
     if (stopping) return deps.exit(1);
     stopping = true;
     if (report) clearInterval(report);
-    void handle
-      .stop()
+    void Promise.all([handle.stop(), stopBeside()])
       .then(async () => {
         try {
           await options.beforeExit?.();

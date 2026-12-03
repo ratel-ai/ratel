@@ -1,6 +1,6 @@
 import { composition } from "@/lib/composition/ports";
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { getLogger } from "@/lib/platform/logger";
 
 /**
@@ -46,7 +46,7 @@ export async function mcpLaunchAccess(
   auth: McpAuthContext,
   deps: LaunchAccessDeps = defaultLaunchAccessDeps,
 ): Promise<boolean> {
-  if (auth.kind === "api-key") return true;
+  if (isProjectBound(auth)) return true;
 
   const cached = decisions.get(auth.externalUserId);
   if (cached && deps.now() - cached.at < CACHE_MS) return cached.allowed;

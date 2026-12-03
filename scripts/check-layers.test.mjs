@@ -23,6 +23,12 @@ describe("check-layers", () => {
     assert.equal(layerOf("runtime.ts"), null);
   });
 
+  it("puts the agents beside the MCP operations, so each may import the other", () => {
+    file("agents/tools/toolset.ts", 'import { x } from "@/lib/mcp/operations";\n');
+    file("mcp/operations/agents.ts", 'import { y } from "@/lib/agents/threads";\n');
+    assert.deepEqual(scanLayers({ libRoot: lib }).violations, []);
+  });
+
   it("classifies alias, relative, UI and external specifiers", () => {
     assert.deepEqual(classifySpecifier("@/lib/platform/db", "readings/x.ts"), { kind: "lib", rel: "platform/db" });
     assert.deepEqual(classifySpecifier("../platform/db", "readings/x.ts"), { kind: "lib", rel: "platform/db" });

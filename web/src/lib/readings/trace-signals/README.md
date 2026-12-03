@@ -26,7 +26,7 @@ when it found workflows and a model key is set, and the readings that follow thr
 `computeSeams`.
 
 **Model use.** Workflow names need a text model from the model kit (`readings/models`,
-ADR-0009): Claude with `ANTHROPIC_API_KEY` (`TRACE_WORKFLOW_LABEL_MODEL`, default
+ADR-0018): Claude with `ANTHROPIC_API_KEY` (`TRACE_WORKFLOW_LABEL_MODEL`, default
 `readings/model-defaults.ts`), or the provider `MODEL_PROVIDER` names (its model for the feature); the placement of recent asks in workflows and the "does any tool
 do this" check need `OPENAI_API_KEY` through `readings/decisions` (OpenAI is the one judge
 engine in this edition; `TRACE_WORKFLOW_MAX_JEV_TOKENS`, upstream's name, caps a job's spend,
@@ -37,6 +37,43 @@ decision model chooses between leads with its model-written name (`decide.ts`,
 `decisionOptions`), so an ask in the user's own words ("close out release 4.2") meets it; without
 the name, decision vendors other than OpenAI answered "none" for most asks. Changing that text
 bumps `FRAMING_VERSION`, so cached verdicts are asked again once.
+
+**Evidence guards.** Every detector stays on for every project and checks its own evidence
+before it shows a problem (upstream `ff774dda`): an `asked_again` ask needs a user message to
+open its trace and at least `traceSignals.askedAgainMinWords` content words; repeats count
+rounds, so calls of one tool within `traceSignals.fanOutGapMs` of each other are a fan-out;
+`latency_outlier` compares a tool with its own typical call and skips tools built to wait;
+`sequence_chain` needs the pair in `alwaysShare` of one tool's turns; `workflow_slow` stays quiet
+when timed tools explain under 20% of a run and no model calls are linked; `Bash:<cmd>` is on
+the menu when `Bash` is; `fragmented_intents` is measured, never shown.
+
+Round two (`GUARDS_VERSION` 2): `unknown_tool` counts a menu miss only for a call that failed,
+had an unknown outcome or said the tool does not exist, and not after a loader call
+(`isLoaderTool`); framework bookkeeping tools (`isFrameworkTool`, `signals/turn-facts.ts`) never
+open `repeat_invoke` or `sequence_chain` and are no wasted repeats; `latency_outlier` also skips
+waits for a person in any language, approval tools, sub-agent calls and a wait's shape;
+`sequence_chain` states its stronger side (`metrics.strongSide`); turns from a history import
+(`SignalTurn.imported`) open no failure card; the Completed tile reads the run's own outcome
+and prefers the customer's (`ratel.run.outcome`, `agent.turn.outcome`); and a tool's
+self-corrections that only repeat its `error_loop` fold into it (`self-corrections/fold.ts`).
+
+Stored signals carry
+`metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
+release resolves at its first miss instead of its second.
+
+**Project profiles (RTL-410).** Not every project is a chat. `project-profile.ts` reads two
+axes from the setup counts every run already takes: who we watch (`conversational`,
+`agent_host`, `tool_server`, `search_gateway`, `pipeline`) and what content exists (`text`,
+`structure_only`, `none_by_design`, `partial`); the run stores it as `summary.profile`.
+`profile-store.ts` resolves it with the project's override (`project_profile_overrides`, set by
+an admin through `profile-actions.ts`); unreadable, it is null and every page reads as a chat. The setup facts follow it (`setupFactsFor`: an agent host is asked
+for `gen_ai.agent.name`, `ratel.run.outcome` and argument hashes, never content or tool
+definitions). `signals/detect-host.ts` adds the run-level issues a tool
+provider has without any content: failures by release, one caller misusing a tool, a tool
+failing on many calls, people giving up after a failed run, stalled calls against the tool's
+own median (long-polls left out), and `gen_ai.agent.name` / `ratel.run.*` coverage gaps. They
+read the root spans of `otel_spans` (`otel-facts-query.ts`): a run fails when its last call
+failed, its root errored or its `ratel.run.outcome` says so, which the Completed tile counts too.
 
 **Seams.** `register.ts` fills the ledger's `ledgerSeams` (`enqueueReading`,
 `onBacklogDrained`) when the registry loads. `signals/compute-job.ts` exports `computeSeams`:

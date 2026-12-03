@@ -128,9 +128,9 @@ const FILL_LIT: Record<"intent" | "group" | "way", Record<Tone, string>> = {
 };
 const RING =
   "ring fill-none stroke-accent-mark [stroke-width:1.5px] transition-opacity duration-120";
-/** A dark halo hugging the letters, tight then wide, so a name reads over any tint. */
+/** A halo hugging the letters, tight then wide, so a name reads over any tint (`--ds-halo`). */
 const HALO =
-  "[text-shadow:0_0_1px_rgb(0_0_0/0.95),0_0_4px_rgb(0_0_0/0.85),0_1px_10px_rgb(0_0_0/0.7)]";
+  "[text-shadow:0_0_1px_color-mix(in_srgb,var(--ds-halo)_95%,transparent),0_0_4px_color-mix(in_srgb,var(--ds-halo)_85%,transparent),0_1px_10px_color-mix(in_srgb,var(--ds-halo)_70%,transparent)]";
 
 const n = (value: number) => value.toLocaleString("en-US");
 const pct = (value: number) => `${Math.round(value * 100)}%`;
@@ -743,7 +743,7 @@ export function AsksPack({
  * A label on the layer above the drawing, by its mode: a name and its count
  * at a circle's centre, over a soft dark glow with no edge; a name along the
  * top edge of a circle whose own circles carry theirs; or a count alone.
- * Every one wears a dark halo hugging its letters, so it reads over any tint.
+ * Every one wears a halo hugging its letters, so it reads over any tint.
  */
 function Label({
   spot,

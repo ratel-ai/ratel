@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import {
   type Context,
   context,
+  isSpanContextValid,
   type Span,
   SpanKind,
   SpanStatusCode,
@@ -65,6 +66,12 @@ export function agentRunParent(tracer: Tracer): Context | undefined {
   if (!state) return undefined;
   state.root ??= startRoot(tracer, state);
   return trace.setSpan(context.active(), state.root);
+}
+
+/** The trace id of the current run's root span, once a model call made it; undefined before or outside a run. */
+export function currentAgentRunTraceId(): string | undefined {
+  const context = runs.getStore()?.root?.spanContext();
+  return context && isSpanContextValid(context) ? context.traceId : undefined;
 }
 
 function startRoot(tracer: Tracer, state: AgentRunState): Span {

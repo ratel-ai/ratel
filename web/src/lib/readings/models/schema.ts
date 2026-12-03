@@ -1,7 +1,7 @@
 import { integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
- * The last failure of each feature's model calls (ADR-0009 §13), for the console's Models settings:
+ * The last failure of each feature's model calls (ADR-0018 §13), for the console's Models settings:
  * one row per feature, rewritten on each failure. Its sentence names settings, a vendor, a model
  * and a status code, never a key or a provider's own words (`explain.ts`). Deployment-wide: the
  * models are the deployment's, not a project's.

@@ -9,9 +9,8 @@ import type { AttrMap, AttrValue, DecodedSpan } from "./types";
  * keeps every *content* attribute — prompt messages, tool catalog, tool call
  * args/results — under its own `ai.*` namespace, which nothing downstream here
  * understands. Untranslated, such a span still ingests with a correct token
- * TOTAL, but the categorizer finds no content to segment and folds the whole
- * input budget into `user_input` (`categorize.ts`: `if (estTotal === 0 && budget
- * > 0) est.user_input = budget`). Every AI SDK host used to hand-roll this
+ * TOTAL, but the categorizer finds no content to segment and puts the whole
+ * input budget in `unattributed` (`categorize.ts`). Every AI SDK host used to hand-roll this
  * re-key before export; doing it once here lets those clients drop their copy
  * independently, at their own pace.
  *

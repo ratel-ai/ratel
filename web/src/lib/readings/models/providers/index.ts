@@ -8,7 +8,7 @@ import { awsSigned, googleToken } from "./cloud-auth";
 import type { HttpOptions } from "./http";
 import { responses } from "./responses";
 
-/** Which adapter serves each vendor, and what each vendor does its own way (ADR-0009 §3). */
+/** Which adapter serves each vendor, and what each vendor does its own way (ADR-0018 §3). */
 
 export interface ProviderOptions extends HttpOptions {
   googleAuth?: () => Promise<AuthClient>;

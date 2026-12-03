@@ -292,7 +292,10 @@ test("an answer that fits the schema between two misses starts the count again",
   const model = textModel(fetchImpl);
   const request = { system: "s", user: "u", maxTokens: 10, schema: SCHEMA };
   for (let call = 0; call < 5; call++) await model.complete(request);
-  assert.equal((seen.at(-1)?.body.response_format as { type: string }).type, "json_schema");
+  assert.equal(
+    (seen.at(-1)?.body.response_format as { type?: string } | undefined)?.type,
+    "json_schema",
+  );
 });
 
 test("an answer cut off, refused, or that never fits is handed back as it is", async () => {

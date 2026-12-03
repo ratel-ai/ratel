@@ -120,7 +120,7 @@ export interface JudgeEngineSettings {
 }
 
 /**
- * The judge over any decision client (ADR-0009 §10): the same budget, deadline, concurrency
+ * The judge over any decision client (ADR-0018 §10): the same budget, deadline, concurrency
  * and abstention rules, with the thresholds of the engine it runs on.
  */
 export function judgeEngineOver(

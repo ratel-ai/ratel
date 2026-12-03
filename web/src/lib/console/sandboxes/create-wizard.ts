@@ -1,0 +1,156 @@
+/**
+ * The wizard of Sandboxes that adds an agent from GitHub: its steps, their addresses and the choices
+ * that the query carries, so a reload and the Back button keep them. Pure, for the tests.
+ */
+
+export const WIZARD_STEPS = ["repository", "agent", "sandbox", "build"] as const;
+export type WizardStep = (typeof WIZARD_STEPS)[number];
+
+export const STEP_LABELS: Record<WizardStep, string> = {
+  repository: "Repository",
+  agent: "Agent",
+  sandbox: "Sandbox",
+  build: "Build",
+};
+
+export type SandboxChoice = "simulated" | "image";
+
+/** What the person chose so far. `since`: when `Find agents` started, in ms. */
+export type WizardChoices = {
+  repo: number | null;
+  agent: string | null;
+  path: SandboxChoice | null;
+  since: number | null;
+};
+
+type Search = Record<string, string | readonly string[] | undefined>;
+
+/**
+ * The wizard's root: `/project/<id>/sandbox-builds/new`. Not under `/sandboxes/`: there a segment
+ * is a sandbox's name, and `new` is a valid one.
+ */
+export function wizardRoot(projectId: string): string {
+  return `/project/${projectId}/sandbox-builds/new`;
+}
+
+/**
+ * The paths the Sandbox step offers, the one it selects first, the paths it shows as disabled
+ * rows (the edition does not have them), and the paths that need the project's setting
+ * `Use Ratel Cloud for simulated sandboxes` first.
+ */
+export type SandboxOptions = {
+  paths: SandboxChoice[];
+  proposed: SandboxChoice;
+  disabled: SandboxChoice[];
+  needsConsent: SandboxChoice[];
+};
+
+/**
+ * What the Sandbox step offers. With a builder (`sandboxBuilderAvailable`) both paths and the
+ * proposed one. With a Ratel Cloud key and the project's setting off (`consentNeeded`), both
+ * paths too, and `Simulated` asks to turn Ratel Cloud on for the project. Without either (the
+ * open-source edition with no key) only `Your image`, and `Simulated` as a disabled row that says
+ * it is part of Ratel Cloud.
+ */
+export function sandboxOptions(
+  proposed: SandboxChoice,
+  builderAvailable: boolean,
+  consentNeeded = false,
+): SandboxOptions {
+  if (builderAvailable) {
+    return { paths: ["simulated", "image"], proposed, disabled: [], needsConsent: [] };
+  }
+  if (consentNeeded) {
+    return { paths: ["simulated", "image"], proposed, disabled: [], needsConsent: ["simulated"] };
+  }
+  return { paths: ["image"], proposed: "image", disabled: ["simulated"], needsConsent: [] };
+}
+
+/** The address of one step with the choices made, in step order. */
+export function wizardHref(
+  projectId: string,
+  step: WizardStep,
+  choices: Partial<WizardChoices> = {},
+): string {
+  const query = new URLSearchParams();
+  if (choices.repo != null) query.set("repo", String(choices.repo));
+  if (choices.agent) query.set("agent", choices.agent);
+  if (choices.path) query.set("path", choices.path);
+  if (choices.since != null) query.set("since", String(choices.since));
+  const text = query.toString();
+  return `${wizardRoot(projectId)}/${step}${text ? `?${text}` : ""}`;
+}
+
+/** The page of one build: its stages, its status and the notify card. */
+export function buildPageHref(projectId: string, buildId: string): string {
+  return `/project/${projectId}/sandbox-builds/${encodeURIComponent(buildId)}`;
+}
+
+/** The step of a path segment, or null for an unknown one. */
+export function parseStep(segment: string): WizardStep | null {
+  return (WIZARD_STEPS as readonly string[]).includes(segment) ? (segment as WizardStep) : null;
+}
+
+/** The choices of the query; a malformed value counts as not chosen. */
+export function parseChoices(search: Search): WizardChoices {
+  const first = (key: string) => {
+    const value = search[key];
+    return typeof value === "string" ? value : value?.[0];
+  };
+  const repo = Number(first("repo"));
+  const since = Number(first("since"));
+  const path = first("path");
+  const agent = first("agent");
+  return {
+    repo: Number.isSafeInteger(repo) && repo > 0 ? repo : null,
+    agent: agent && /^[0-9a-f-]{36}$/i.test(agent) ? agent : null,
+    path: path === "simulated" || path === "image" ? path : null,
+    since: Number.isSafeInteger(since) && since > 0 ? since : null,
+  };
+}
+
+/**
+ * The step to show: the asked one, or the first earlier step whose choice is missing (a step
+ * needs every choice before it). An agent step needs a repository, a sandbox step an agent, a
+ * build step a sandbox choice.
+ */
+export function reachableStep(asked: WizardStep, choices: WizardChoices): WizardStep {
+  const needs: Array<[WizardStep, boolean]> = [
+    ["repository", choices.repo !== null],
+    ["agent", choices.agent !== null],
+    ["sandbox", choices.path !== null],
+  ];
+  const limit = WIZARD_STEPS.indexOf(asked);
+  for (const [step, chosen] of needs) {
+    if (WIZARD_STEPS.indexOf(step) >= limit) break;
+    if (!chosen) return step;
+  }
+  return asked;
+}
+
+/** The trail: each step with its state; a done step links back with the choices made before it. */
+export function wizardTrail(
+  projectId: string,
+  current: WizardStep,
+  choices: WizardChoices,
+): Array<{
+  step: WizardStep;
+  label: string;
+  state: "done" | "current" | "todo";
+  href: string | null;
+}> {
+  const index = WIZARD_STEPS.indexOf(current);
+  return WIZARD_STEPS.map((step, i) => ({
+    step,
+    label: STEP_LABELS[step],
+    state: i < index ? "done" : i === index ? "current" : "todo",
+    href: i < index ? wizardHref(projectId, step, choicesBefore(step, choices)) : null,
+  }));
+}
+
+function choicesBefore(step: WizardStep, choices: WizardChoices): Partial<WizardChoices> {
+  if (step === "repository") return {};
+  if (step === "agent") return { repo: choices.repo };
+  if (step === "sandbox") return { repo: choices.repo, agent: choices.agent };
+  return { repo: choices.repo, agent: choices.agent, path: choices.path };
+}

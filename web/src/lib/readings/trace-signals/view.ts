@@ -2,6 +2,7 @@ import type { PlanLimits } from "@/lib/platform/entitlements";
 import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import type { WorkflowsView } from "@/lib/readings/trace-signals/view-workflows";
@@ -72,6 +73,13 @@ export const SIGNAL_KINDS = [
   "workflow_fixed_chain",
   // Read from self-corrections (`self-corrections/`): a tool or a task the agent often corrects itself after.
   "self_correcting",
+  // Read from runs without content (`detect-host.ts`, RTL-410): what a tool provider needs to know.
+  "release_failing",
+  "caller_misuse",
+  "tool_mostly_failing",
+  "gave_up_after_failure",
+  "stalled_calls",
+  "telemetry_gap",
 ] as const;
 
 export type SignalKind = (typeof SIGNAL_KINDS)[number];
@@ -360,7 +368,9 @@ export type TurnShapeKind = (typeof TURN_SHAPE_KINDS)[number];
  * and "blind" would be wrong: `otel_direct` one call, `otel_chain` two or more
  * calls that all worked, `otel_retry` a failed call run again,
  * `otel_switched` a failed call and then a different tool, `otel_failed` the
- * last call failed. The last three are self-corrections after an error
+ * last call failed, `otel_aborted` the last model call was cut off and the
+ * agent gave no answer (`modelCallCutOff` in `signals/otel-facts.ts`). Retry,
+ * switched and failed are self-corrections after an error
  * (`self-corrections/detect.ts`). Prefixed so they never collide with the
  * SDK's `direct` and `retry`.
  */
@@ -370,11 +380,12 @@ export const OTEL_TURN_SHAPE_KINDS = [
   "otel_retry",
   "otel_switched",
   "otel_failed",
+  "otel_aborted",
 ] as const;
 
 export type OtelTurnShapeKind = (typeof OTEL_TURN_SHAPE_KINDS)[number];
 
-/** Any shape the page can draw: the SDK six or the OpenTelemetry five. */
+/** Any shape the page can draw: the SDK six or the OpenTelemetry six. */
 export type AnyTurnShapeKind = TurnShapeKind | OtelTurnShapeKind;
 
 export interface TurnShapeView {
@@ -593,6 +604,8 @@ export interface HealthPageModel {
    * the page then falls back to the capture nudge.
    */
   setup?: StoredSetup | null;
+  /** What the project is (RTL-410, `project-profile.ts`); absent when unreadable. */
+  profile?: ResolvedProfile;
   /** When the signals were last computed; null before the first run. */
   computedAt: string | null;
   /**

@@ -1,0 +1,12 @@
+{
+  "deploymentId": "install-01",
+  "purpose": "prepare",
+  "ttlS": 1800,
+  "network": {
+    "inbound": "open",
+    "outbound": {
+      "mode": "open"
+    }
+  },
+  "keepSnapshots": true
+}

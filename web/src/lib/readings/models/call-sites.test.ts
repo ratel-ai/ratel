@@ -20,7 +20,7 @@ import { resetJsonModes } from "./providers/chat-completions";
 const cfg = (env: Record<string, string | undefined> = {}) => resolveConfig({ env });
 
 /**
- * The features that moved onto the kit (ADR-0009), on a model that is not Claude: what each
+ * The features that moved onto the kit (ADR-0018), on a model that is not Claude: what each
  * asks for, and that a stop keeps the feature's own error. Their golden tests hold the Claude
  * path to what it sent before.
  */

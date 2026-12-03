@@ -20,7 +20,7 @@ import type { ModelFailureRow } from "@/lib/readings/models/schema";
 import { dbModelFailureStore } from "@/lib/readings/models/status";
 
 /**
- * Organization settings > Models (ADR-0009 §13): which vendor and model each kind and feature
+ * Organization settings > Models (ADR-0018 §13): which vendor and model each kind and feature
  * runs on, or why none does; each feature's last failure; and a check that asks each kind once.
  * Read-only: the models are chosen in the environment. The open-source edition's page.
  */

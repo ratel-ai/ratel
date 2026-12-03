@@ -70,6 +70,7 @@ function loaded(eventId: string, names: string[]): Composition {
       history: 0,
       tool_results: 0,
       user_input: 100,
+      unattributed: 0,
     },
     loadedTools: names.map((name) => ({ name, tokens: 10, calls: 0 })),
     gaps: [],

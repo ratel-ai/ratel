@@ -28,6 +28,10 @@ export const OSS_EDITION = "Ratel OSS";
 /** The rail's glyph keys; the console maps each to an icon. Declared here so an edition's nav can name one. */
 export type NavIconName =
   | "overview"
+  | "dashboards"
+  | "explore"
+  | "scorers"
+  | "alerts"
   | "health"
   | "tasks"
   | "intents"
@@ -44,6 +48,9 @@ export type NavIconName =
   | "ship"
   | "self-corrections"
   | "apis"
+  | "evals"
+  | "datasets"
+  | "agent"
   | "edition";
 
 /** An organization page an edition adds: `/org/<slug>/<path>`. */

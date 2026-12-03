@@ -25,7 +25,7 @@ import type { ToolDef } from "@/lib/views/eval-gate/types";
  * - the **tool stand-in**: answers a tool call the recording has no result for;
  * - the **judge**: reads a run's path against the person's criteria.
  *
- * Real calls go to the deployment's vendor, which the model kit (`lib/readings/models`, ADR-0009)
+ * Real calls go to the deployment's vendor, which the model kit (`lib/readings/models`, ADR-0018)
  * resolves for each feature: a Claude model through the code below, wherever Claude is hosted;
  * any other model through `models-neutral.ts`. With no vendor there is no model and callers say
  * so. `EVAL_GATE_MOCK_MODEL=1` swaps in the deterministic
@@ -69,7 +69,7 @@ export interface AgentReply {
 
 export interface AgentModel {
   model: string;
-  /** Owned (ADR-0009): who is billed, on a refused call's spend line; absent is Anthropic. */
+  /** Owned (ADR-0018): who is billed, on a refused call's spend line; absent is Anthropic. */
   provider?: string;
   standIn: boolean;
   /** RC-653: the most one answer may be; absent: `AGENT_MAX_TOKENS`. */
@@ -186,7 +186,7 @@ export class SpendMeter {
   /** What this usage costs (nothing for the local stand-ins; an unpriced model at a list price, so the cap holds). */
   price(model: string, usage: ModelUsage): number {
     if (model === STAND_IN_MODEL) return 0;
-    // Owned (ADR-0009): the kit's budget prices, so another vendor's model has its own price and
+    // Owned (ADR-0018): the kit's budget prices, so another vendor's model has its own price and
     // `modelVendor.prices` is read. A Claude model costs what it always has.
     return budgetCostFor(model, usage);
   }
@@ -528,7 +528,7 @@ export type EvalGateFeature =
 /** The features an agent call may be logged under: a fix replay, or a What-if sample (RC-176). */
 export type AgentFeature = Extract<EvalGateFeature, "eval_gate_replay" | "eval_gate_what_if">;
 
-/** Owned (ADR-0009): the features a judge's spend line can carry. */
+/** Owned (ADR-0018): the features a judge's spend line can carry. */
 export type JudgeFeature = Extract<EvalGateFeature, "eval_gate_judge" | "eval_gate_task_judge">;
 
 /** One Messages API call, reported through the model-call seam. */

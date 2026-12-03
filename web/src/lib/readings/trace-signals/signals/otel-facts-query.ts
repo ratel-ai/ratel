@@ -1,6 +1,9 @@
-import { and, asc, eq, gte, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
+import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
+import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
@@ -10,6 +13,8 @@ import {
   OTLP_MODEL_CALL_TYPE,
   type OtelFactRow,
   type OtelFacts,
+  type OtelRootFact,
+  rootFailed,
   type StartedBy,
 } from "@/lib/readings/trace-signals/signals/otel-facts";
 
@@ -59,13 +64,15 @@ async function readPage(
   const carriesFact =
     type === OTLP_MODEL_CALL_TYPE
       ? undefined
-      : or(
-          isNotNull(traceEvents.errorMessage),
-          sql`jsonb_typeof(${traceEvents.payload} -> 'result_empty') = 'boolean'`,
-          sql`${traceEvents.payload} ->> 'result_no_such_tool' = 'true'`,
-          sql`jsonb_typeof(${traceEvents.payload} -> 'arg_hash') = 'string'`,
-          sql`jsonb_typeof(${traceEvents.payload} -> 'agent') = 'string'`,
-        );
+      : type === AGENT_RUN_EVENT_TYPE
+        ? sql`jsonb_typeof(${traceEvents.payload} -> 'reported_outcome') = 'string'`
+        : or(
+            isNotNull(traceEvents.errorMessage),
+            sql`jsonb_typeof(${traceEvents.payload} -> 'result_empty') = 'boolean'`,
+            sql`${traceEvents.payload} ->> 'result_no_such_tool' = 'true'`,
+            sql`jsonb_typeof(${traceEvents.payload} -> 'arg_hash') = 'string'`,
+            sql`jsonb_typeof(${traceEvents.payload} -> 'agent') = 'string'`,
+          );
   return db
     .select({
       id: traceEvents.id,
@@ -84,6 +91,8 @@ async function readPage(
       >`case jsonb_typeof(${traceEvents.payload} -> 'menu') when 'array' then ${traceEvents.payload} -> 'menu' end`,
       agent: sql<string | null>`${traceEvents.payload} ->> 'agent'`,
       startedBy: sql<StartedBy | null>`case when ${traceEvents.payload} ->> 'started_by' = 'system' then 'system' when jsonb_typeof(${traceEvents.payload} -> 'prompt') = 'string' then 'person' end`,
+      reportedOutcome: sql<ReportedOutcome | null>`case when ${traceEvents.payload} ->> 'reported_outcome' in ('completed', 'failed', 'stopped') then ${traceEvents.payload} ->> 'reported_outcome' end`,
+      finishReason: sql<string | null>`${traceEvents.payload} ->> 'finish_reason'`,
       atRaw: sql<string>`${eventTime}::text`,
     })
     .from(traceEvents)
@@ -116,6 +125,8 @@ function toFactRow(row: RawRow): OtelFactRow {
     menu: row.menu,
     agent: row.agent ?? null,
     startedBy: row.startedBy ?? null,
+    ...(row.reportedOutcome ? { reportedOutcome: row.reportedOutcome } : {}),
+    finishReason: row.finishReason ?? null,
   };
 }
 
@@ -141,6 +152,127 @@ async function readType(
   return read;
 }
 
+const RUN_ATTRS = sql`array['ratel.run.outcome', 'ratel.run.tool_calls', 'ratel.run.tool_errors', 'ratel.run.place']`;
+
+/**
+ * The window's root spans (RTL-410), paged by start time on
+ * `otel_spans_project_roots_started_idx`: how each run ended, its release,
+ * and whether it sent `ratel.run.*`. Bounded by the rows left in the budget.
+ */
+interface RootRow {
+  id: string;
+  traceId: string;
+  statusCode: number;
+  operation: string | null;
+  outcome: string | null;
+  version: string | null;
+  runAttrs: boolean;
+  atRaw: string;
+}
+
+async function readRoots(
+  projectId: string,
+  range: { from: Date; to: Date },
+  budget: number,
+  db: OtelFactsDb,
+): Promise<Map<string, OtelRootFact>> {
+  const roots = new Map<string, OtelRootFact>();
+  let after: { atRaw: string; id: string } | null = null;
+  while (roots.size < budget) {
+    const keyset: ReturnType<typeof sql> | undefined = after
+      ? sql`(${otelSpans.startedAt}, ${otelSpans.id}) > (${after.atRaw}::timestamptz, ${after.id}::uuid)`
+      : undefined;
+    const rows: RootRow[] = await db
+      .select({
+        id: otelSpans.id,
+        traceId: otelSpans.traceId,
+        statusCode: otelSpans.statusCode,
+        operation: otelSpans.operationName,
+        outcome: sql<string | null>`${otelSpans.attributes} ->> 'ratel.run.outcome'`,
+        version: sql<string | null>`${otelSpans.attributes} ->> 'service.version'`,
+        runAttrs: sql<boolean>`${otelSpans.attributes} ?| ${RUN_ATTRS}`,
+        atRaw: sql<string>`${otelSpans.startedAt}::text`,
+      })
+      .from(otelSpans)
+      .where(
+        and(
+          eq(otelSpans.projectId, projectId),
+          isNull(otelSpans.parentSpanId),
+          gte(otelSpans.startedAt, range.from),
+          lt(otelSpans.startedAt, range.to),
+          keyset,
+        ),
+      )
+      .orderBy(asc(otelSpans.startedAt), asc(otelSpans.id))
+      .limit(Math.min(PAGE_SIZE, budget - roots.size));
+    for (const row of rows) {
+      roots.set(row.traceId, {
+        failed: rootFailed(row.statusCode, row.outcome),
+        version: row.version?.trim() ? row.version.trim().slice(0, 64) : null,
+        runAttrs: row.runAttrs === true,
+        agentRun: row.operation === "invoke_agent",
+      });
+    }
+    const last: RootRow | undefined = rows.at(-1);
+    if (!last || rows.length < PAGE_SIZE) break;
+    after = { atRaw: last.atRaw, id: last.id };
+  }
+  return roots;
+}
+
+/**
+ * Per trace, its `execute_tool` spans and those naming no
+ * `gen_ai.agent.name` (RTL-410): a host whose callers do not say who they are
+ * cannot tell one caller's misuse from another's. One grouped read, bounded.
+ */
+async function readToolNaming(
+  projectId: string,
+  range: { from: Date; to: Date },
+  budget: number,
+  db: OtelFactsDb,
+): Promise<Map<string, { tools: number; unnamed: number }>> {
+  if (budget <= 0) return new Map();
+  const rows = await db
+    .select({
+      traceId: otelSpans.traceId,
+      tools: sql<number>`count(*)::int`,
+      unnamed: sql<number>`count(*) filter (where not (${otelSpans.attributes} ? 'gen_ai.agent.name'))::int`,
+    })
+    .from(otelSpans)
+    .where(
+      and(
+        eq(otelSpans.projectId, projectId),
+        eq(otelSpans.operationName, "execute_tool"),
+        gte(otelSpans.startedAt, range.from),
+        lt(otelSpans.startedAt, range.to),
+      ),
+    )
+    .groupBy(otelSpans.traceId)
+    .limit(budget);
+  return new Map(rows.map((row) => [row.traceId, { tools: row.tools, unnamed: row.unnamed }]));
+}
+
+/** A read of extra facts that may fail on its own: logged and reported, then empty. */
+async function bestEffort<T>(
+  projectId: string,
+  what: "roots" | "tool_naming",
+  read: () => Promise<Map<string, T>>,
+): Promise<Map<string, T>> {
+  try {
+    return await read();
+  } catch (err) {
+    logger.error(
+      { err, project_id: projectId, what },
+      "otel root facts unreadable for trace signals",
+    );
+    reportServerException(err, "system:trace-signals", {
+      project_id: projectId,
+      operation: `trace_signals_load_otel_${what}`,
+    });
+    return new Map();
+  }
+}
+
 /**
  * The OTel facts of a run window. Null when the read fails: the failure is
  * logged and reported, and the OTel signals are then simply not measured.
@@ -161,13 +293,22 @@ export async function loadOtelFacts(
     for (const type of OTEL_FACT_TYPES) {
       read += await readType(projectId, type, range, maxRows - read, (row) => builder.add(row), db);
     }
+    // Root spans are extra facts (RTL-410): a failed read drops them, never the facts above.
+    const roots = await bestEffort(projectId, "roots", () =>
+      readRoots(projectId, range, maxRows - read, db),
+    );
+    read += roots.size;
+    const toolNaming = await bestEffort(projectId, "tool_naming", () =>
+      readToolNaming(projectId, range, Math.max(0, maxRows - read), db),
+    );
+    read += toolNaming.size;
     if (read >= maxRows) {
       logger.warn(
         { project_id: projectId, max_rows: maxRows },
         "otel facts truncated for trace signals",
       );
     }
-    return builder.finish();
+    return { ...builder.finish(), roots, toolNaming };
   } catch (err) {
     logger.error({ err, project_id: projectId }, "otel facts unreadable for trace signals");
     reportServerException(err, "system:trace-signals", {
