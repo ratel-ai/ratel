@@ -8,8 +8,8 @@ import { AgentComposer } from "./AgentComposer";
 import { NeedsYouCards } from "./NeedsYouCards";
 
 /**
- * The project agent at the top of the Overview (plan decision overview-agent-panel), in the page's
- * own grid and colors: the waiting cards as the large stack, the composer right below. With no
+ * The project agent at the top of the Overview (plan decision overview-agent-panel), on the agent
+ * stage (`agent-stage`: the brand's dot grid lit by a slowly drifting orb), the full page width: the waiting cards as the large stack, the composer right below. With no
  * card it is a one-line title, the composer and the suggested prompts. Enter works with the member
  * here; Cmd+Enter asks in the background and the answer arrives as a private card on the stack.
  * One IntersectionObserver tells the floating pill when the composer leaves the screen, so the
@@ -47,7 +47,7 @@ export function OverviewAgentPanel({
   return (
     <section
       aria-label="The project agent"
-      className="mb-8 flex w-full flex-col gap-3"
+      className="agent-stage mb-8 flex w-full flex-col gap-4 px-5 py-7 sm:px-8 sm:py-9"
       data-overview-agent
     >
       {cards.length > 0 ? (
@@ -61,7 +61,7 @@ export function OverviewAgentPanel({
         </div>
       ) : (
         <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="flex items-center gap-2 text-ui font-medium text-fg">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-fg">
             <Sparkles aria-hidden className="size-4 text-accent-mark" />
             Ask the project agent
           </h2>

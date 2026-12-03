@@ -455,3 +455,103 @@ button:not(:disabled),
   border-radius: 0.75rem;
   background-color: var(--ds-app);
 }
+
+/*
+ * The agent's stage on the Overview: the brand's dot grid, lit by a soft coral orb that drifts
+ * slowly behind it, with a cool counter-glow. The dots near the orb glow and fade away from it.
+ * CSS only (no canvas, no script): the orb's place is two registered properties that one
+ * keyframe animation moves. Still with reduced motion. Its content sits above both layers.
+ */
+@property --orb-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 22%;
+}
+@property --orb-y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 30%;
+}
+@keyframes orb-drift {
+  0% {
+    --orb-x: 22%;
+    --orb-y: 30%;
+  }
+  35% {
+    --orb-x: 58%;
+    --orb-y: 18%;
+  }
+  70% {
+    --orb-x: 78%;
+    --orb-y: 62%;
+  }
+  100% {
+    --orb-x: 34%;
+    --orb-y: 74%;
+  }
+}
+@utility agent-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--ds-line);
+  border-radius: 1.25rem;
+  background-color: var(--ds-app);
+  animation: orb-drift 24s ease-in-out infinite alternate;
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  /* The orb: coral where it is, a cool glow across from it. */
+  &::before {
+    background-image:
+      radial-gradient(
+        42% 75% at var(--orb-x) var(--orb-y),
+        color-mix(in oklab, var(--ds-accent-mark) 55%, transparent),
+        transparent 72%
+      ),
+      radial-gradient(
+        34% 60% at calc(100% - var(--orb-x)) calc(100% - var(--orb-y)),
+        color-mix(in oklab, var(--ds-info) 28%, transparent),
+        transparent 70%
+      );
+    filter: blur(22px);
+  }
+  /* The dot grid, lit near the orb and faded away from it. */
+  &::after {
+    background-image: radial-gradient(
+      circle,
+      color-mix(in oklab, var(--ds-fg) 42%, transparent) 1px,
+      transparent 1.5px
+    );
+    background-size: 14px 14px;
+    -webkit-mask-image: radial-gradient(
+      55% 90% at var(--orb-x) var(--orb-y),
+      black,
+      color-mix(in oklab, black 18%, transparent) 75%
+    );
+    mask-image: radial-gradient(
+      55% 90% at var(--orb-x) var(--orb-y),
+      black,
+      color-mix(in oklab, black 18%, transparent) 75%
+    );
+  }
+  /* The stage's own composer is frosted, so the orb shows through it. */
+  & form {
+    background-color: color-mix(in oklab, var(--ds-raised) 72%, transparent);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    & form {
+      background-color: var(--ds-raised);
+    }
+  }
+}

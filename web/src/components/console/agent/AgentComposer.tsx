@@ -140,7 +140,7 @@ export function AgentComposer({
                 disabled={sending}
                 title={prompt}
                 onClick={() => void send(prompt)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-app px-3 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
               >
                 <Icon className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
                 {title}
