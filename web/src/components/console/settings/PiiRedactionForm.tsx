@@ -6,12 +6,17 @@ import { Checkbox, Switch } from "@ratel/design-system/checkbox";
 import { Textarea } from "@ratel/design-system/input";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
+import { Tabs } from "@ratel/design-system/tabs";
 import { toast } from "@ratel/design-system/toast";
 import { useId, useMemo, useState, useTransition } from "react";
 import { savePiiSettingsAction } from "@/app/(console)/project/[projectId]/settings/privacy/actions";
-import { piiTypeInfo } from "@/lib/ingest/pii/catalogue";
+import { PII_PRESETS, type PiiType, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
+import { PRESET_LABELS } from "@/lib/ingest/pii/presets";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
+  CUSTOM_NOTE,
+  PAGE_TABS,
+  type PageState,
   PII_FIELD_ONLY,
   PII_FREE_TEXT_NOTE,
   PII_INTRO,
@@ -20,25 +25,27 @@ import {
   PII_PREVIEW_NOTE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
+  PRESET_NOTES,
+  PRESET_TAB_NOTE,
   PREVIEW_SAMPLE,
+  type PresetChoice,
   pageSettings,
-  presetChoice,
-  presetSummaries,
+  pageStateOf,
   previewOf,
   STRICT_NOTE,
   sameSettings,
+  settingsOfPage,
   typeGroups,
   withPreset,
   withType,
 } from "@/lib/ingest/pii/settings-view";
 
 const PANE = "min-h-64 w-full rounded-md border font-mono text-xs leading-5";
-const PRESETS = presetSummaries();
 
 /**
- * Settings > Privacy: whether the project redacts, the preset and what each one holds, the
- * single types, and a preview that runs the rules of ingest on the page. A value is masked as
- * the name of its type (`[EMAIL]`).
+ * Settings > Privacy: whether the project redacts, what it identifies (a tab per preset, where the
+ * types are fixed, and Custom, where the reader picks them), and a preview that runs the rules of
+ * ingest on the page. A value is masked as the name of its type (`[EMAIL]`).
  */
 export function PiiRedactionForm({
   projectId,
@@ -50,17 +57,18 @@ export function PiiRedactionForm({
   canChange: boolean;
 }) {
   const [saved, setSaved] = useState(() => pageSettings(initial));
-  const [settings, setSettings] = useState(() => pageSettings(initial));
+  const [state, setState] = useState<PageState>(() => pageStateOf(initial));
   const [text, setText] = useState(PREVIEW_SAMPLE);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const originalId = useId();
-  const presetName = useId();
 
-  const custom = presetChoice(settings) === "custom";
-  const groups = useMemo(() => typeGroups(settings), [settings]);
+  const settings = settingsOfPage(state);
   const preview = useMemo(() => previewOf(text, settings), [text, settings]);
   const dirty = !sameSettings(settings, saved);
+
+  const switchType = (type: PiiType, on: boolean) =>
+    setState({ ...state, custom: withType(state.custom, type, on) });
 
   return (
     <form
@@ -83,9 +91,9 @@ export function PiiRedactionForm({
       <Section title="PII Redaction" description={PII_INTRO}>
         <Switch
           label={PII_SWITCH_LABEL}
-          checked={settings.enabled}
+          checked={state.enabled}
           disabled={!canChange}
-          onCheckedChange={(enabled) => setSettings({ ...settings, enabled })}
+          onCheckedChange={(enabled) => setState({ ...state, enabled })}
         />
         <Callout title={PII_NEW_DATA_TITLE} className="max-w-3xl">
           <p>{PII_NEW_DATA_NOTE}</p>
@@ -94,55 +102,30 @@ export function PiiRedactionForm({
       </Section>
 
       <Section
-        title="Preset"
-        description="Each preset holds the one before it. Pick one, then switch single types below if you need to."
+        title="What to identify"
+        description="Pick a preset, or Custom to choose the types yourself. The open tab is what Save stores."
       >
-        <fieldset className="grid gap-3 lg:grid-cols-3" data-presets>
-          <legend className="sr-only">Preset</legend>
-          {PRESETS.map((summary) => {
-            const selected = settings.preset === summary.preset;
-            return (
-              <label
-                key={summary.preset}
-                data-preset={summary.preset}
-                className={`flex cursor-pointer flex-col gap-3 rounded-lg border p-4 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus has-[:disabled]:cursor-default ${
-                  selected
-                    ? "border-accent bg-accent-subtle/40"
-                    : "border-line hover:border-line-active"
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name={presetName}
-                    value={summary.preset}
-                    checked={selected}
-                    disabled={!canChange}
-                    onChange={() => setSettings(withPreset(settings, summary.preset))}
-                    className="size-4 accent-accent-mark"
-                  />
-                  <span className="text-sm font-semibold text-fg">{summary.label}</span>
-                  {selected && custom ? <Badge tone="accent">With your changes</Badge> : null}
-                </span>
-                <span className="text-ui text-fg-muted">{summary.note}</span>
-                <span className="flex flex-col gap-2 text-ui">
-                  {summary.adds ? (
-                    <span className="text-fg-muted">Everything in {summary.adds}, and:</span>
-                  ) : null}
-                  {summary.groups.map((group) => (
-                    <span key={group.label} className="flex flex-col gap-0.5">
-                      <span className="font-medium text-fg">{group.label}</span>
-                      <span className="text-fg-muted">{group.items.join(", ")}</span>
-                    </span>
-                  ))}
-                  {summary.preset === "strict" ? (
-                    <span className="text-fg-muted">{STRICT_NOTE}</span>
-                  ) : null}
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
+        <div data-pii-tabs={state.tab}>
+          <Tabs
+            value={state.tab}
+            onValueChange={(tab) => setState({ ...state, tab: tab as PresetChoice })}
+            items={PAGE_TABS.map((tab) => ({
+              value: tab.value,
+              label: tab.label,
+              content: (
+                <TypeList
+                  tab={tab.value}
+                  state={state}
+                  canChange={canChange}
+                  onSwitch={switchType}
+                  onStartFrom={(preset) =>
+                    setState({ ...state, custom: withPreset(state.custom, preset) })
+                  }
+                />
+              ),
+            }))}
+          />
+        </div>
       </Section>
 
       <Section title="Preview" description={PII_PREVIEW_NOTE}>
@@ -187,44 +170,6 @@ export function PiiRedactionForm({
         </div>
       </Section>
 
-      <Section
-        title="What to identify"
-        description="Each type with an example: the original, then how it is stored."
-      >
-        <div className="flex flex-col gap-6">
-          {groups.map((group) => (
-            <fieldset key={group.id} className="flex flex-col gap-1" data-pii-group={group.id}>
-              <legend className="mb-1 text-ui font-medium text-fg-muted">{group.label}</legend>
-              {group.types.map((type) => (
-                <div
-                  key={type.id}
-                  data-pii-type={type.id}
-                  className="grid items-center gap-x-4 gap-y-0.5 py-0.5 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Checkbox
-                      label={type.label}
-                      checked={type.checked}
-                      disabled={!canChange}
-                      onCheckedChange={(on) => setSettings(withType(settings, type.id, on))}
-                    />
-                    {type.fieldOnly ? <Badge>{PII_FIELD_ONLY}</Badge> : null}
-                  </div>
-                  <p className="min-w-0 truncate font-mono text-xs text-fg-muted max-md:pl-6">
-                    <span>{type.original}</span>
-                    <span aria-hidden className="px-1.5 text-fg-faint">
-                      →
-                    </span>
-                    <span className="sr-only"> is stored as </span>
-                    <span className="text-fg">{type.masked}</span>
-                  </p>
-                </div>
-              ))}
-            </fieldset>
-          ))}
-        </div>
-      </Section>
-
       {error ? (
         <p role="alert" className="text-ui text-danger">
           {error}
@@ -243,5 +188,85 @@ export function PiiRedactionForm({
         <p className="text-ui text-fg-muted">{PII_READ_ONLY}</p>
       )}
     </form>
+  );
+}
+
+/** One tab: a preset's fixed types, or Custom's, which the reader switches. */
+function TypeList({
+  tab,
+  state,
+  canChange,
+  onSwitch,
+  onStartFrom,
+}: {
+  tab: PresetChoice;
+  state: PageState;
+  canChange: boolean;
+  onSwitch: (type: PiiType, on: boolean) => void;
+  onStartFrom: (preset: (typeof PII_PRESETS)[number]) => void;
+}) {
+  const custom = tab === "custom";
+  const groups = typeGroups(settingsOfPage(state, tab));
+  const count = groups.flatMap((group) => group.types).filter((type) => type.checked).length;
+  return (
+    <div className="flex flex-col gap-5 pt-2" data-pii-tab={tab}>
+      <div className="flex flex-col gap-2">
+        <p className="text-ui text-fg">
+          {custom ? CUSTOM_NOTE : PRESET_NOTES[tab]}{" "}
+          <span className="text-fg-muted">
+            {count} types{custom ? " chosen." : ". "}
+            {custom ? null : PRESET_TAB_NOTE}
+          </span>
+        </p>
+        {tab === "strict" ? <p className="text-ui text-fg-muted">{STRICT_NOTE}</p> : null}
+        {custom && canChange ? (
+          <div className="flex flex-wrap items-center gap-2" data-start-from>
+            <span className="text-ui text-fg-muted">Start from</span>
+            {PII_PRESETS.map((preset) => (
+              <Button
+                key={preset}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onStartFrom(preset)}
+              >
+                {PRESET_LABELS[preset]}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {groups.map((group) => (
+        <fieldset key={group.id} className="flex flex-col gap-1" data-pii-group={group.id}>
+          <legend className="mb-1 text-ui font-medium text-fg-muted">{group.label}</legend>
+          {group.types.map((type) => (
+            <div
+              key={type.id}
+              data-pii-type={type.id}
+              data-checked={type.checked ? "" : undefined}
+              className="grid items-center gap-x-4 gap-y-0.5 py-0.5 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <Checkbox
+                  label={type.label}
+                  checked={type.checked}
+                  disabled={!custom || !canChange}
+                  onCheckedChange={(on) => onSwitch(type.id, on)}
+                />
+                {type.fieldOnly ? <Badge>{PII_FIELD_ONLY}</Badge> : null}
+              </div>
+              <p className="min-w-0 truncate font-mono text-xs text-fg-muted max-md:pl-6">
+                <span>{type.original}</span>
+                <span aria-hidden className="px-1.5 text-fg-faint">
+                  →
+                </span>
+                <span className="sr-only"> is stored as </span>
+                <span className="text-fg">{type.masked}</span>
+              </p>
+            </div>
+          ))}
+        </fieldset>
+      ))}
+    </div>
   );
 }

@@ -52,7 +52,7 @@ which plugs in as a second detector.
 | `settings.ts` | `PiiSettings` (on or off, preset, the switches that differ from the preset, mask style), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
 | `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0082`); no row means off. The row holds the project's salt, made once and never sent to the browser. |
 | `actions.ts` | `changePiiSettings`: an organization admin, outside a support session, where the `piiRedaction` flag is on. |
-| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), what each preset adds to the one before it (`presetSummaries`), the sample text, each type's example before and after, and the preview. The page masks with labels only (`pageSettings`). |
+| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the tabs (one per preset, with its types fixed, and Custom, whose types are kept apart while another tab is open: `pageStateOf`, `settingsOfPage`), the sample text, each type's example before and after, and the preview. The page masks with labels only (`pageSettings`). |
 
 ## In ingest
 

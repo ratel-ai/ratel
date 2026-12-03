@@ -33,6 +33,12 @@ const textOf = (html: string) =>
     .replace(/&amp;/g, "&")
     .replace(/&#x27;/g, "'");
 
+/** The boxes in some markup that the reader can switch. */
+const switchable = (html: string) =>
+  [...html.matchAll(/<span[^>]*role="checkbox"[^>]*>/g)].filter(
+    (match) => !match[0].includes('data-disabled=""'),
+  ).length;
+
 const slice = (html: string, marker: string, end: string) => {
   const from = html.indexOf(marker);
   assert.ok(from >= 0, `${marker} is on the page`);
@@ -73,22 +79,33 @@ test("every type is listed once under its group, with its example before and aft
   assert.ok(!email.includes(PII_FIELD_ONLY));
 });
 
-test("the top of the page says what each preset holds, and which one is chosen", () => {
+test("the stored preset's tab is open, its types are fixed, and the tabs come first", () => {
   const html = form();
-  const card = (preset: string) => slice(html, `data-preset="${preset}"`, "</label>");
-  assert.match(
-    textOf(card("relaxed")),
-    /Card numbers.*National ID numbers of \d+ countries.*API keys/,
+  assert.match(html, /data-pii-tabs="default"/);
+  assert.deepEqual(
+    [...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((match) => match[1]),
+    ["Relaxed", "Default", "Strict", "Custom"],
   );
-  assert.match(textOf(card("default")), /Everything in Relaxed, and:.*Email addresses.*Names/);
+  const tab = slice(html, 'data-pii-tab="default"', "data-masked-text");
+  assert.match(textOf(tab), /Relaxed, and who the person is\..*types\..*use Custom/);
+  // Fixed: no box in a preset's tab can be switched.
+  assert.equal(switchable(tab), 0);
+  assert.match(slice(tab, 'data-pii-type="EMAIL"', "</div>"), /data-checked=""/);
+  assert.ok(!/data-checked/.test(slice(tab, 'data-pii-type="IP_ADDRESS"', ">")));
+  assert.ok(html.indexOf("data-pii-tabs") < html.indexOf("data-masked-text"));
+});
+
+test("a choice that differs from its preset opens on Custom, where each type can be switched", () => {
+  const html = form({ overrides: { IP_ADDRESS: true } });
+  assert.match(html, /data-pii-tabs="custom"/);
+  const tab = slice(html, 'data-pii-tab="custom"', "data-masked-text");
+  assert.match(textOf(tab), /Pick the types yourself/);
   assert.match(
-    textOf(card("strict")),
-    /Everything in Default, and:.*IP addresses.*check digit alone/,
+    textOf(slice(tab, "data-start-from", "</div>")),
+    /Start from.*Relaxed.*Default.*Strict/,
   );
-  assert.match(card("default"), /checked=""/);
-  assert.ok(!/checked=""/.test(card("strict")));
-  // The presets come before the preview and the list.
-  assert.ok(html.indexOf("data-presets") < html.indexOf("data-masked-text"));
+  assert.match(slice(tab, 'data-pii-type="IP_ADDRESS"', ">"), /data-checked=""/);
+  assert.equal(switchable(tab), tab.match(/role="checkbox"/g)?.length);
 });
 
 test("values are masked as labels only: there is no style to choose, and no counts", () => {
@@ -114,12 +131,6 @@ test("the preview follows the preset and the single types", () => {
   assert.match(masked({ preset: "relaxed" }), /refund the card \[CARD\]/);
   // One type switched off against the preset.
   assert.match(masked({ overrides: { EMAIL: false } }), /ana\.rios@example\.com.*\[PHONE\]/);
-});
-
-test("a preset with a type switched against it says so", () => {
-  assert.ok(!textOf(form()).includes("With your changes"));
-  const custom = form({ overrides: { IP_ADDRESS: true } });
-  assert.match(textOf(slice(custom, 'data-preset="default"', "</label>")), /With your changes/);
 });
 
 test("a member who is not an admin reads the choice and cannot change it", () => {

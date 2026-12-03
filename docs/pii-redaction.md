@@ -6,7 +6,7 @@ Ratel can mask personal data and credentials in the telemetry a project sends, b
 
 1. Make the feature available to the deployment: set `FF_PII_REDACTION=1` (or `flags.piiRedaction` in the config file).
 2. Open the project, then Settings > Privacy. Only an organization admin can change this page.
-3. Choose a preset. Each preset card lists what it holds. Switch single types on or off if you need to. The preview shows your own text before and after.
+3. Open a tab: Relaxed, Default or Strict show the types of that preset, fixed. In Custom you pick the types yourself, starting from a preset if you like. The open tab is what Save stores. The preview shows your own text before and after.
 4. Switch on "Redact personal data before it is stored", then Save.
 
 Ingest reads the choice within one minute. It applies to the traces, logs and runtime events that arrive from then on. Data that is already stored stays as it is.

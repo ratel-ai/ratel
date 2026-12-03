@@ -3,12 +3,14 @@ import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
+  PAGE_TABS,
   PREVIEW_SAMPLE,
   pageSettings,
+  pageStateOf,
   presetChoice,
-  presetSummaries,
   previewOf,
   sameSettings,
+  settingsOfPage,
   typeGroups,
   withPreset,
   withType,
@@ -48,35 +50,36 @@ test("the page masks with labels only, whatever style a stored choice holds", ()
   }
 });
 
-test("each preset says what it adds to the one before it", () => {
-  const summaries = presetSummaries();
+test("a tab per preset with its types fixed, and Custom with the reader's own", () => {
+  const custom = withType(settings, "IP_ADDRESS", true);
+  const state = pageStateOf(custom);
+  // A stored choice that differs from its preset opens on Custom.
+  assert.equal(state.tab, "custom");
+  assert.equal(pageStateOf(settings).tab, "default");
+
+  // A preset tab saves the preset alone; Custom keeps its types while another tab is open.
+  assert.deepEqual(settingsOfPage({ ...state, tab: "strict" }), {
+    ...settings,
+    preset: "strict",
+    overrides: {},
+  });
+  assert.deepEqual(settingsOfPage(state).overrides, { IP_ADDRESS: true });
+  assert.deepEqual(settingsOfPage({ ...state, tab: "relaxed" }, "custom").overrides, {
+    IP_ADDRESS: true,
+  });
+
+  // Each tab lists different types as chosen.
+  const chosen = (tab: Parameters<typeof settingsOfPage>[1]) =>
+    typeGroups(settingsOfPage(state, tab))
+      .flatMap((group) => group.types)
+      .filter((row) => row.checked).length;
+  assert.ok(chosen("relaxed") < chosen("default") && chosen("default") < chosen("strict"));
+  assert.equal(chosen("custom"), chosen("default") + 1);
+  assert.equal(chosen("strict"), PII_TYPE_IDS.length);
   assert.deepEqual(
-    summaries.map((summary) => [summary.label, summary.adds]),
-    [
-      ["Relaxed", null],
-      ["Default", "Relaxed"],
-      ["Strict", "Default"],
-    ],
+    PAGE_TABS.map((tab) => tab.label),
+    ["Relaxed", "Default", "Strict", "Custom"],
   );
-  const listed = (preset: string) =>
-    summaries
-      .find((summary) => summary.preset === preset)
-      ?.groups.map((group) => `${group.label}: ${group.items.join(", ")}`);
-  assert.deepEqual(listed("default"), [
-    "Contact: Email addresses, Phone numbers",
-    "Personal fields: Names, Street addresses, Postal codes, Dates of birth",
-  ]);
-  // National IDs are one line, with the number of countries.
-  assert.ok(
-    listed("relaxed")?.some((line) =>
-      /^Government IDs: National ID numbers of \d+ countries, Passport numbers/.test(line),
-    ),
-  );
-  assert.ok(listed("strict")?.some((line) => line.includes("IP addresses")));
-  // Every type is in exactly one preset's list, so the three cards say everything.
-  const items = summaries.flatMap((summary) => summary.groups.flatMap((group) => group.items));
-  const national = PII_TYPES.filter((type) => /^[^:]+:/.test(type.label)).length;
-  assert.equal(items.length, PII_TYPE_IDS.length - national + 1);
 });
 
 test("the list has every type once, each with an example that the rules mask", () => {

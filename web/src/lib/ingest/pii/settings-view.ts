@@ -2,7 +2,6 @@ import {
   PII_GROUPS,
   PII_PRESETS,
   PII_TYPE_IDS,
-  PII_TYPES,
   type PiiPreset,
   type PiiType,
   piiTypesOf,
@@ -10,6 +9,7 @@ import {
 import {
   isCustom,
   overridesFor,
+  type PiiSelection,
   PRESET_LABELS,
   policyOf,
   selectedTypes,
@@ -39,7 +39,7 @@ export const PII_PREVIEW_NOTE = "The text you type here stays in your browser. I
 export const PII_FIELD_ONLY = "Structured fields only";
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
 
-/** One sentence per preset: what it is for. The list of what it holds is `presetSummaries`. */
+/** One sentence per preset: what it is for. Its tab lists the types it holds. */
 export const PRESET_NOTES: Record<PiiPreset, string> = {
   relaxed: "What nobody needs to read to debug an agent.",
   default: "Relaxed, and who the person is.",
@@ -63,49 +63,6 @@ export function pageSettings(settings: PiiSettings): PiiSettings {
 
 /** A fixed salt: a project's own salt stays on the server. Label style does not use it. */
 export const PREVIEW_SALT = "preview";
-
-export interface PresetSummary {
-  preset: PiiPreset;
-  label: string;
-  note: string;
-  /** The preset this one adds to; null for the first. */
-  adds: string | null;
-  /** What this preset adds, by group, in list order. */
-  groups: { label: string; items: string[] }[];
-}
-
-/** "United States: SSN and ITIN": a national ID, named after its country. */
-const NATIONAL = /^([^:]+):/;
-
-/**
- * What each preset holds, for the top of the page: each one adds a few groups of types to the one
- * before it. National IDs are one line, with the number of countries.
- */
-export function presetSummaries(): PresetSummary[] {
-  return PII_PRESETS.map((preset, index) => {
-    const types = PII_TYPES.filter((type) => type.since === preset);
-    const groups = PII_GROUPS.flatMap((group) => {
-      const labels = types.filter((type) => type.group === group.id).map((type) => type.label);
-      if (labels.length === 0) return [];
-      const countries = new Set(labels.flatMap((label) => NATIONAL.exec(label)?.[1] ?? []));
-      const items =
-        countries.size > 0
-          ? [
-              `National ID numbers of ${countries.size} countries`,
-              ...labels.filter((label) => !NATIONAL.test(label)),
-            ]
-          : labels;
-      return [{ label: group.label, items }];
-    });
-    return {
-      preset,
-      label: PRESET_LABELS[preset],
-      note: PRESET_NOTES[preset],
-      adds: index === 0 ? null : PRESET_LABELS[PII_PRESETS[index - 1]],
-      groups,
-    };
-  });
-}
 
 /** Made of parts, so that no scanner reads the sample as a leaked token. */
 const SAMPLE_TOKEN = [
@@ -137,18 +94,58 @@ export const PREVIEW_SAMPLE = [
 
 export type PresetChoice = PiiPreset | "custom";
 
-/** What the preset control shows: the preset, or Custom when a type differs from it. */
+/** Which tab a stored choice opens on: its preset, or Custom when a type differs from it. */
 export function presetChoice(settings: PiiSettings): PresetChoice {
   return isCustom(settings) ? "custom" : settings.preset;
 }
 
+/** The tabs of the page: one per preset, then Custom. */
+export const PAGE_TABS: readonly { value: PresetChoice; label: string }[] = [
+  ...PII_PRESETS.map((preset) => ({ value: preset, label: PRESET_LABELS[preset] })),
+  { value: "custom", label: "Custom" },
+];
+
+export const PRESET_TAB_NOTE = "A preset's types are fixed. To switch single types, use Custom.";
+export const CUSTOM_NOTE =
+  "Pick the types yourself. Start from a preset, then switch types on or off.";
+
+/**
+ * What the page holds while the reader works: the tab, and the Custom selection apart from it, so
+ * that a look at a preset tab does not lose the reader's own types.
+ */
+export interface PageState {
+  enabled: boolean;
+  tab: PresetChoice;
+  /** Custom's types, as a preset and the switches that differ from it. */
+  custom: PiiSelection;
+}
+
+export function pageStateOf(settings: PiiSettings): PageState {
+  return {
+    enabled: settings.enabled,
+    tab: presetChoice(settings),
+    custom: { preset: settings.preset, overrides: settings.overrides },
+  };
+}
+
+/** What the page saves: the open tab's types, with the label style. */
+export function settingsOfPage(state: PageState, tab: PresetChoice = state.tab): PiiSettings {
+  const selection: PiiSelection = tab === "custom" ? state.custom : { preset: tab, overrides: {} };
+  return {
+    enabled: state.enabled,
+    preset: selection.preset,
+    overrides: overridesFor(selection.preset, selectedTypes(selection)),
+    maskStyle: PAGE_MASK_STYLE,
+  };
+}
+
 /** A preset picked: the project's own switches are dropped. */
-export function withPreset(settings: PiiSettings, preset: PiiPreset): PiiSettings {
+export function withPreset<T extends PiiSelection>(settings: T, preset: PiiPreset): T {
   return { ...settings, preset, overrides: {} };
 }
 
 /** One type switched on or off, kept as a difference from the preset. */
-export function withType(settings: PiiSettings, type: PiiType, on: boolean): PiiSettings {
+export function withType<T extends PiiSelection>(settings: T, type: PiiType, on: boolean): T {
   const types = selectedTypes(settings);
   if (on) types.add(type);
   else types.delete(type);
@@ -195,7 +192,7 @@ function oneLine(text: string): string {
  * example is masked whether the type is on or off: it shows what
  * switching it on does.
  */
-export function typeGroups(settings: PiiSettings): TypeGroup[] {
+export function typeGroups(settings: PiiSelection): TypeGroup[] {
   const chosen = selectedTypes(settings);
   const policy = {
     types: new Set(PII_TYPE_IDS),
