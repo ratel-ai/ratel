@@ -29,7 +29,6 @@ import {
   mayCopyContent,
   notFound,
   readJson,
-  secretsRefusal,
   urlOf,
 } from "./experiments-api";
 import { datasetsView, evalHistory, evalsOverview, withPinnedRuns } from "./history-view";
@@ -38,6 +37,7 @@ import type { DatasetStore, NewRow } from "./ports/dataset-store";
 import type { EvalStore } from "./ports/eval-store";
 import { rowOfSandboxRun } from "./sandbox-rows";
 import { scorerFromRef } from "./scorer-library";
+import { secretsRefusal } from "./secrets-refusal";
 import { EVALS_SETUP_GUIDE } from "./setup-guide";
 
 /**
@@ -234,7 +234,7 @@ export function handleStartEvalRunByKey(
     );
     if (!result.ok) {
       return (
-        secretsRefusal(result, subject.projectId, deps) ??
+        secretsRefusal(STATUS[result.reason], result, subject.projectId, deps.publicUrl) ??
         refuse(STATUS[result.reason], result.reason, result.message)
       );
     }
@@ -262,7 +262,7 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
     );
     if (!result.ok) {
       return (
-        secretsRefusal(result, subject.projectId, deps) ??
+        secretsRefusal(STATUS[result.reason], result, subject.projectId, deps.publicUrl) ??
         refuse(STATUS[result.reason], result.reason, result.message)
       );
     }
