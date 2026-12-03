@@ -4,6 +4,7 @@ import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { TabNavSkeleton } from "@ratel/design-system/tabs";
 import { tracesCrumbs } from "@/lib/console/crumbs";
 import { TURN_NOUN } from "@/lib/synthesis/traces/v2/run-noun";
+import { TRACE_TAB_LABELS } from "./trace-tabs";
 
 /**
  * Loading for the v2 Traces pages (DESIGN.md, Loading): the final layout's
@@ -22,9 +23,6 @@ export const TRACES_TAB_LABELS: Record<TracesTab, string> = {
   spans: "Spans",
   logs: "Logs",
 };
-
-/** A trace's own tabs, the same in TraceView and its skeleton (Ranking joins them when recorded). */
-export const TRACE_TAB_LABELS = ["Timeline", "Conversation", "Details"] as const;
 
 /** Sessions and Turns: header and tabs, filter row, key numbers, chart, then the table's rows. */
 export function RunsSkeleton({
