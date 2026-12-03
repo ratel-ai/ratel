@@ -267,7 +267,6 @@ export function chatContent(request: ChatRequest): ModelCallContent<ChatReply> {
   };
 }
 
-/** A schema put into words, for a server that takes no schema. */
 /** The shape of an answer to a schema, with a placeholder for each value: what to write, not the schema. */
 export function schemaShape(schema: unknown, depth = 0): unknown {
   if (!isRecord(schema) || depth > 6) return "<value>";
@@ -285,6 +284,7 @@ export function schemaShape(schema: unknown, depth = 0): unknown {
   return "<text>";
 }
 
+/** A schema put into words, for a server that takes no schema. */
 export function schemaInstruction(schema: Json): string {
   return [
     "Answer with one JSON object and nothing else: no words before or after it, no code fence.",

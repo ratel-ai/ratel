@@ -7,6 +7,7 @@ import type {
   TextRequest,
 } from "@/lib/contracts/models";
 import { FAKE_MODEL } from "./config";
+import { estimateTokens as tokens } from "./providers/http";
 
 /**
  * The fake provider (`MODEL_PROVIDER=fake`, local environments only): models that answer the
@@ -14,16 +15,6 @@ import { FAKE_MODEL } from "./config";
  * feature's tests. It is not the eval gate's stand-ins or the match-quality mock, which replay
  * recorded material and keep their own flags (ADR-0018 §12).
  */
-
-/** About four characters a token: enough for a test to see usage move. */
-function tokens(...parts: unknown[]): number {
-  let chars = 0;
-  for (const part of parts) {
-    if (part === undefined || part === null) continue;
-    chars += typeof part === "string" ? part.length : JSON.stringify(part).length;
-  }
-  return Math.ceil(chars / 4);
-}
 
 /** The smallest value that fits a JSON schema: required properties only, empty where it can be. */
 export function minimalInstance(schema: unknown): unknown {
