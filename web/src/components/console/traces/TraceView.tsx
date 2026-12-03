@@ -45,8 +45,8 @@ import { TraceConversation } from "./TraceConversation";
 import { type LifecycleRecord, TraceRanking } from "./TraceRanking";
 import { TraceRunMetrics } from "./TraceRunMetrics";
 import { TraceSessionBar } from "./TraceSessionBar";
-import { TRACE_TAB_LABELS } from "./TracesSkeletons";
 import { TraceTimeline } from "./TraceTimeline";
+import { TRACE_TAB_LABELS } from "./trace-tabs";
 
 export type TraceTab = "timeline" | "conversation" | "run" | "details" | "ranking";
 

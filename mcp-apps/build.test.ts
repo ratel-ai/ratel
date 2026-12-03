@@ -40,9 +40,11 @@ test("every view is built", () => {
  * its floating-ui hooks: about 25 KB more in the one view that renders both (list). Every view
  * also carries the settings' defaults (web/src/config-defaults.ts, the browser's config: about
  * 3 KB), which the list view, already at its limit, needs room for. The views' own bindings.ts
- * are copied, so the allowance lives here.
+ * are copied, so the allowance lives here. The trace view renders the console's own TraceView,
+ * whose header and tabs share their words with the page skeletons and draw the selection while a
+ * tab loads (link-selection, crumbs without a link): about 1 KB over a view already at its limit.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, trace: 5 };
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {
