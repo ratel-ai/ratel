@@ -20,7 +20,7 @@ this package.
 ## Light palette
 
 The console's light theme (`[data-theme="light"]` in `@ratel/design-system/styles.css`) is built
-on neutral surfaces (a light gray page `#f5f5f3`, white cards, a light gray rail `#eeedea`) and
+on near-white neutral surfaces (a page `#fafaf9`, white cards, a light gray rail `#f2f1ef`) and
 these brand colors:
 
 | Name | Value | Role in light |
