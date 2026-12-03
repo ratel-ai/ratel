@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { resolveConfig } from "@/config";
 import type { ChatModel, TextModel, TextRequest } from "@/lib/contracts/models";
 import { type ModelContext, withProviders } from "@/lib/readings/models";
+import { FEATURES, type FeatureRow, isFeature } from "@/lib/readings/models/features";
 import { ModelHttpError } from "@/lib/readings/models/providers/http";
-import { CHECKS, draftBudgetAllows, runCheck, type Target } from "./checks";
+import { CHECKS, type CheckResult, draftBudgetAllows, runCheck, type Target } from "./checks";
 
 /** The checks on canned answers: a good answer passes each, a bad one fails it, an error is told. */
 
@@ -133,7 +134,7 @@ async function runAll(
   answers: Record<string, string>,
   call: string,
   pick: "right" | "wrong",
-): Promise<Map<string, { ok: boolean; answer: string }>> {
+): Promise<Map<string, CheckResult>> {
   const restore = withProviders({
     custom: {
       text: (context) => textModel(answers, context),
@@ -146,7 +147,7 @@ async function runAll(
       environment: "production",
       fetch: decisionServer(pick),
     };
-    const results = new Map<string, { ok: boolean; answer: string }>();
+    const results = new Map<string, CheckResult>();
     for (const check of CHECKS) results.set(check.id, await runCheck(check, target));
     return results;
   } finally {
@@ -156,25 +157,47 @@ async function runAll(
 
 test("every feature that calls a model has a check, under its own feature name", () => {
   const ids = CHECKS.map((check) => check.id);
-  for (const feature of [
-    "workflow_label",
-    "intent_names",
-    "topics_names",
-    "match_quality_analyst",
-    "eval_gate_fix_draft",
-    "eval_gate_replay",
-    "eval_gate_what_if",
-    "eval_gate_stand_in",
-    "eval_gate_judge",
-    "eval_gate_task_judge",
-    "eval_gate_task_test_draft",
-    "match_quality_judge",
-    "workflow_decide",
-    "topics_place",
-    "topics_sentiment",
-  ])
-    assert.ok(ids.includes(feature), feature);
+  // From the registry, so a new feature fails here until it has a check. Left out: the on-demand
+  // check of Settings > Models (`check`) and `decision`, a choice with no surface of its own.
+  const features = (FEATURES as readonly FeatureRow[]).filter(
+    (row) => !row.check && row.id !== "decision",
+  );
+  assert.ok(features.length >= 15);
+  for (const { id } of features) assert.ok(ids.includes(id), id);
   assert.equal(new Set(ids).size, ids.length);
+  for (const check of CHECKS) assert.ok(isFeature(check.feature), check.feature);
+});
+
+test("a key the vendor refuses marks the vendor down; a bad answer does not", async () => {
+  const restore = withProviders({
+    custom: {
+      text: (context) => ({
+        provider: "custom",
+        model: context.model,
+        complete: async () => {
+          throw new ModelHttpError(context.feature === "workflow_label" ? 401 : 404, "nope");
+        },
+      }),
+    },
+  });
+  try {
+    const target = {
+      config: resolveConfig({ env: { ...ENV, MODEL_API_KEY: "k" } }),
+      environment: "production",
+    };
+    const byId = (id: string) => {
+      const check = CHECKS.find((candidate) => candidate.id === id);
+      assert.ok(check);
+      return check;
+    };
+    assert.equal((await runCheck(byId("workflow_label"), target)).vendorDown, true);
+    // A 404 is the feature's model, not the vendor: the other checks still run.
+    assert.equal((await runCheck(byId("intent_names"), target)).vendorDown, undefined);
+  } finally {
+    restore();
+  }
+  const bad = await runAll(BAD, "change_seat", "wrong");
+  for (const [id, result] of bad) assert.equal(result.vendorDown, undefined, id);
 });
 
 test("a model that serves every feature passes every check, and each says what it read", async () => {
@@ -232,14 +255,32 @@ test("a call that fails is told in the words of the error messages", async () =>
 });
 
 test("a vendor with no model for a feature says so, and nothing is called", async () => {
-  const check = CHECKS.find((candidate) => candidate.id === "topics_names");
-  assert.ok(check);
-  const result = await runCheck(check, {
-    config: resolveConfig({ env: { MODEL_PROVIDER: "custom", MODEL_BASE_URL: "http://x/v1" } }),
-    environment: "production",
+  let called = false;
+  const restore = withProviders({
+    custom: {
+      text: (context) => ({
+        provider: "custom",
+        model: context.model,
+        complete: async () => {
+          called = true;
+          throw new Error("no call expected");
+        },
+      }),
+    },
   });
-  assert.equal(result.ok, false);
-  assert.match(result.answer, /no model for topics_names/);
+  try {
+    const check = CHECKS.find((candidate) => candidate.id === "topics_names");
+    assert.ok(check);
+    const result = await runCheck(check, {
+      config: resolveConfig({ env: { MODEL_PROVIDER: "custom", MODEL_BASE_URL: "http://x/v1" } }),
+      environment: "production",
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.answer, /no model for topics_names/);
+    assert.equal(called, false);
+  } finally {
+    restore();
+  }
 });
 
 test("a fix draft on a model its job refuses is told as refused, and nothing is called", async () => {

@@ -4,13 +4,16 @@
  * what it needs for. One table per kind: a row per feature, a column per vendor. No database.
  *
  *   pnpm --filter @ratel/platform models:features
- *   pnpm --filter @ratel/platform models:features --vendors=vercel,openrouter --skip=analyst
+ *   pnpm --filter @ratel/platform models:features --vendors=vercel,openrouter --skip=costly
  *   pnpm --filter @ratel/platform models:features --vendors=ollama --model=llama3.3   (MODEL_BASE_URL set)
  *
  * Options: --vendors=a,b (text and decision vendors by name), --model=id (one model for every text
- * feature), --skip=id,… (features to leave out; `analyst` is match_quality_analyst, the costly one),
- * --max-usd=n (stop a vendor's checks once it has spent this much, default 1), --out=file.md.
+ * feature), --skip=id,… (features to leave out by id; `costly` leaves out every check marked costly,
+ * today the match-quality analyst), --max-usd=n (start no further check for a vendor once it has
+ * spent this much, default 1; the check running when it is reached still finishes), --out=file.md.
  * Keys come from the environment, `.env.local` and `.env` (a vendor without one is skipped).
+ * When a vendor's key, login or address fails, its remaining checks are skipped: they would fail
+ * with the same sentence.
  * ⛔ marks a feature whose own job refuses the vendor's model (a fix draft runs only on a priced
  * Claude Sonnet): a known limit, so it does not fail the run.
  * Exit 1 when a check failed, 2 when nothing could be checked.
@@ -33,7 +36,6 @@ const TEXT_VENDORS = ["claude", "openai", "gcp", "bedrock", "openrouter", "verce
 const SERVERS = ["ollama", "llama.cpp", "litellm", "custom"];
 /** Every decision vendor the table has; `custom` only with its address. */
 const DECISION_NAMES = Object.keys(DECISION_VENDOR_TABLE);
-const SKIP_ALIASES: Record<string, string> = { analyst: "match_quality_analyst" };
 
 function option(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -46,7 +48,7 @@ const list = (value: string | undefined) =>
     .filter(Boolean);
 
 const askedVendors = list(option("vendors"));
-const skipped = new Set(list(option("skip")).map((id) => SKIP_ALIASES[id] ?? id));
+const skipped = new Set(list(option("skip")));
 const maxUsd = Number(option("max-usd") ?? 1);
 const outFile = option("out");
 const model = option("model");
@@ -140,20 +142,27 @@ onModelCall((record) => {
 });
 
 const checksFor = (kind: Column["kind"]): Check[] =>
-  CHECKS.filter((check) => check.kind === kind && !skipped.has(check.id));
+  CHECKS.filter(
+    (check) =>
+      check.kind === kind && !skipped.has(check.id) && !(check.costly && skipped.has("costly")),
+  );
 
 for (const col of runnable) {
   current = col;
   console.error(`checking ${col.label}…`);
+  let down: CheckResult | null = null;
   for (const check of checksFor(col.kind)) {
+    if (down) {
+      col.results.set(check.id, { skipped: `same error as ${down.label}` });
+      continue;
+    }
     if (col.usd >= maxUsd) {
       col.results.set(check.id, { skipped: `--max-usd=${maxUsd} reached` });
       continue;
     }
-    col.results.set(
-      check.id,
-      await runCheck(check, { config: col.config, environment: ENVIRONMENT }),
-    );
+    const result = await runCheck(check, { config: col.config, environment: ENVIRONMENT });
+    col.results.set(check.id, result);
+    if (result.vendorDown) down = result;
   }
 }
 current = null;

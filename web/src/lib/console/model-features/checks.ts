@@ -63,6 +63,8 @@ export interface CheckResult {
   answer: string;
   /** Not run: the feature's own job refuses this model, a known limit rather than a fault. */
   refused?: boolean;
+  /** The vendor's key, login or address failed: every other check on it would fail the same way. */
+  vendorDown?: boolean;
 }
 
 export interface Check {
@@ -71,7 +73,7 @@ export interface Check {
   /** The feature it runs, for the error sentence. */
   feature: string;
   kind: "text" | "decision";
-  /** The costly one, which `--skip=analyst` leaves out. */
+  /** Costs much more than the others; `--skip=costly` leaves out every check marked so. */
   costly?: boolean;
   run(target: Target): Promise<{ ok: boolean; answer: string; refused?: boolean }>;
 }
@@ -415,6 +417,19 @@ export async function runCheck(check: Check, target: Target): Promise<CheckResul
             },
             at(target),
           );
-    return { id: check.id, label: check.label, ok: false, answer };
+    const vendorDown = !(error instanceof NoModel) && VENDOR_DOWN.test(answer);
+    return {
+      id: check.id,
+      label: check.label,
+      ok: false,
+      answer,
+      ...(vendorDown ? { vendorDown } : {}),
+    };
   }
 }
+
+/**
+ * The sentences of `explainModelError` that are about the vendor, not the feature's model: a login
+ * missing, a key refused (401), no credit (402), the address unreachable.
+ */
+const VENDOR_DOWN = /login is missing|refused the key in|has no credit left|couldn't reach/;

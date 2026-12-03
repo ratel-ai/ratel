@@ -117,9 +117,12 @@ own prompt and its own answer reader, on one small example a working model gets 
 table: a row per feature, a column per vendor, with what the feature read out of each answer and
 what the run cost (about $0.10 to $0.15 a vendor). No database. A failure is told in the words the
 log and Settings › Models use. `--vendors=vercel,openai` picks vendors, `--model=id` names one
-model, `--skip=analyst` leaves the costly row out, `--max-usd=1` stops a vendor at that spend, and
+model, `--skip=costly` leaves out the checks marked costly (the match-quality analyst) and
+`--skip=<id>` any one check, `--max-usd=1` starts no further check for a vendor once it has spent
+that much (the check running then still finishes, so a run can end a little above it), and
 `--out=report.md` writes the table to a file. A server is checked when it is named in
-`--vendors` (or `MODEL_PROVIDER`) and `MODEL_BASE_URL` is set.
+`--vendors` (or `MODEL_PROVIDER`) and `MODEL_BASE_URL` is set. When a vendor's key, login or
+address fails, its other rows say "same error as" the first one and make no call.
 
 A row passes only when the feature itself would keep the answer. A decision below the confidence
 threshold fails, even when it leans the right way: the feature stores that ask as unclear. The fix
