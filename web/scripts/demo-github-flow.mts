@@ -22,8 +22,8 @@
  * `DEMO_STEP_PAUSE_MS=<ms>` after each step, for a recording.
  *
  * `DEMO_DATABASE_URL=<postgres url>` runs the demo on that Postgres instead of PGlite, so a local
- * open-source console on the same database (`DATABASE_URL`, `FF_AGENTS=1`,
- * `FF_GITHUB_REPOSITORIES=1`) shows its project and the agent's card. The database must be
+ * open-source console on the same database (`DATABASE_URL`, `FF_GITHUB_REPOSITORIES=1`) shows
+ * its project and the agent's card. The database must be
  * migrated (`pnpm --dir web migrate`) and hold no demo project yet. The project belongs to the
  * open-source edition's organization, and the Project Agent gets its real toolset. With
  * `DEMO_MCP_URL=<console origin>/api/mcp` too, step 11 reads the card from that console's MCP
@@ -258,7 +258,6 @@ async function openDatabase(): Promise<{ client: DemoClient; db: unknown }> {
   if (!DEMO_DATABASE_URL) return createEvalsDb();
   // The services that read `getDb()` (the agent's MCP tools) reach the same database.
   process.env.DATABASE_URL = DEMO_DATABASE_URL;
-  process.env.FF_AGENTS ??= "1";
   process.env.FF_GITHUB_REPOSITORIES ??= "1";
   resetConfigForTests();
   const pool = new Pool({ connectionString: DEMO_DATABASE_URL });
@@ -1623,8 +1622,8 @@ async function agentReactsToPush(): Promise<Watch> {
   const routines = createDrizzleRoutineStore(db);
   await routines.installSystem(
     GITHUB_SYSTEM_ROUTINES,
-    allowAll,
     new Date(pushedAt.getTime() - 5 * 60_000),
+    allowAll,
   );
   const installed = (await routines.list(PROJECT_ID, USER)).filter(
     (routine) => routine.systemKey === "code_change_watch",
@@ -1677,12 +1676,12 @@ async function agentReactsToPush(): Promise<Watch> {
     "outbox (agent_events)",
     events.map((e) => `${e.type} ${short(String(e.payload.sha))} ${e.payload.branch}`),
   );
-  const early = await routines.matchTriggered(new Date(pushedAt.getTime() + 5 * 60_000), allowAll);
+  const early = await routines.matchTriggered(new Date(pushedAt.getTime() + 5 * 60_000));
   fact(
     "5 minutes after the push",
     early.length ? `${early.length} run` : "no run: the burst window is open",
   );
-  const started = await routines.matchTriggered(ranAt, allowAll);
+  const started = await routines.matchTriggered(ranAt);
   fact("20 minutes after the push", `${started.length} run of the code change watch`);
   if (started.length !== 1) {
     await verdict("11. agent reacts to push", false, `${started.length} runs started, 1 expected`);
@@ -1749,7 +1748,7 @@ async function quietPush(watch: Watch) {
   const now = new Date();
   await collectOutbox(watch.ranAt, now);
   const routines = createDrizzleRoutineStore(db);
-  const started = await routines.matchTriggered(now, allowAll);
+  const started = await routines.matchTriggered(now);
   fact("runs started", started.length);
   if (started.length !== 1) {
     await verdict("12. quiet push", false, `${started.length} runs started, 1 expected`);
@@ -1784,7 +1783,7 @@ const WINDOW_MS =
   )?.fields.triggers.find((trigger) => trigger.type === "github.push")?.windowMinutes ?? 15) *
   60_000;
 
-/** The demo turns `githubRepositories` and `agents` on for every organization. */
+/** The demo turns `githubRepositories` on for every organization. */
 const allowAll = async (ids: string[]) => ids;
 
 /**
@@ -2012,7 +2011,6 @@ async function readCardThroughMcp(
     }
   }
   const operations = agentCardOperations({
-    enabled: async () => true,
     cardDeps: (access) => ({
       ...access,
       store: createDrizzleCardStore(db),

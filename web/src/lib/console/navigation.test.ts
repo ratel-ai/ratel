@@ -60,6 +60,7 @@ test("with a project, the rail links every core destination to that project", ()
       { id: "ship", href: `/project/${P1}/ship` },
       { id: "catalog", href: `/project/${P1}/catalogs` },
       { id: "mcp-setup", href: `/project/${P1}/mcp-setup` },
+      { id: "agent", href: `/project/${P1}/agent` },
       { id: "settings", href: `/project/${P1}/settings` },
     ],
   );
@@ -158,6 +159,7 @@ test("outside a project, the organization rail lists its projects page", () => {
       "ship",
       "catalog",
       "mcp-setup",
+      "agent",
       "settings",
     ],
   );
@@ -174,7 +176,7 @@ test("composition additions follow the core destinations with stable ids", () =>
     icon: "edition",
     section: "edition",
   });
-  assert.equal(withProject.length, 15);
+  assert.equal(withProject.length, 16);
   assert.deepEqual(
     without.map(({ id }) => id),
     ["edition:/admin"],
@@ -204,6 +206,7 @@ test("the OSS composition adds no destination", () => {
       "ship",
       "catalog",
       "mcp-setup",
+      "agent",
       "settings",
     ],
   );
@@ -248,6 +251,7 @@ test("an edition's project group sits between the core pages and Settings, under
       "group:apis:project-models/tool-picker:",
       "settings:catalog:",
       "footer:mcp-setup:",
+      "settings:agent:",
       "settings:settings:",
     ],
   );
@@ -307,6 +311,7 @@ test("an edition's group placed in setup is one collapsible row between Catalog 
       "settings:catalog:",
       "settings:group-apis:",
       "footer:mcp-setup:",
+      "settings:agent:",
       "settings:settings:",
     ],
   );
@@ -351,7 +356,7 @@ test("the Cloud edition's rail matches upstream's: the APIs row in setup, Member
   const project = consoleNav({ projectId: P1, additions: [], projectGroups: cloud.projectNav });
   assert.deepEqual(
     project.filter(({ section }) => section === "settings").map(({ id }) => id),
-    ["catalog", "group-apis", "settings"],
+    ["catalog", "group-apis", "agent", "settings"],
   );
   assert.deepEqual(
     project.filter(({ section }) => section === "footer").map(({ id }) => id),
@@ -417,6 +422,7 @@ test("Settings sits in a section of its own in both rails, MCP in the footer, th
       "group:ship:ship",
       "settings:catalog",
       "footer:mcp-setup",
+      "settings:agent",
       "settings:settings",
       "edition:edition:/admin",
     ],
@@ -479,8 +485,8 @@ test("Dashboards, Explore and Alerts are Monitor items; no item lists scorers", 
     ],
   );
   assert.equal(items.find(({ id }) => id === "overview")?.children, undefined);
-  // DESIGN.md's budget: at most 13 items in the list. The footer's MCP does not count.
-  assert.ok(items.filter(({ section }) => section !== "footer").length <= 13);
+  // DESIGN.md's budget: at most 14 items in the list. The footer's MCP does not count.
+  assert.ok(items.filter(({ section }) => section !== "footer").length <= 14);
   assert.equal(
     items.some(({ id }) => id === "scorers"),
     false,
@@ -593,6 +599,7 @@ test("the command menu lists the project's pages, the organization's, then every
       `Project|Skills|/project/${P1}/catalogs/skills`,
       `Project|Test a search|/project/${P1}/playground`,
       `Project|MCP|/project/${P1}/mcp-setup`,
+      `Project|Agent|/project/${P1}/agent`,
       `Project|Settings|/project/${P1}/settings`,
       `Pages|Admin|/admin`,
       `Settings|API keys|/project/${P1}/settings/api-keys`,
@@ -718,6 +725,7 @@ test("g then a letter jumps to the rail item that owns it, in either rail", () =
       "ship:l",
       "catalog:c",
       "mcp-setup:",
+      "agent:k",
       "settings:s",
       "edition:/admin:",
     ],
@@ -768,6 +776,7 @@ test("the project rail groups into Monitor, Insights, Improve and Ship, then set
       "project-models/x|group:apis|APIs",
       "catalog|settings|",
       "mcp-setup|footer|",
+      "agent|settings|",
       "settings|settings|",
     ],
   );
@@ -863,12 +872,10 @@ test("MCP sits in the rail footer of every project rail, and Settings stays last
   );
 });
 
-test("with the agents flag on, Agent sits right before Settings in every project rail; off, it is absent", () => {
+test("Agent sits right before Settings in every project rail", () => {
   const cloud = createComposition("cloud", { eeComposition: createComposition("oss") });
   for (const projectGroups of [[], cloud.projectNav]) {
-    const on = railParts(
-      consoleNav({ projectId: P1, additions: [], projectGroups, agentPage: true }),
-    );
+    const on = railParts(consoleNav({ projectId: P1, additions: [], projectGroups }));
     const ids = on.list.map(({ id }) => id);
     assert.deepEqual(ids.slice(-2), ["agent", "settings"]);
     assert.notEqual(ids[0], "agent", "the agent no longer heads the rail");
@@ -877,11 +884,6 @@ test("with the agents flag on, Agent sits right before Settings in every project
     assert.equal(agent?.href, `/project/${P1}/agent`);
     assert.equal(
       on.footer.some(({ id }) => id === "agent"),
-      false,
-    );
-    const off = flattenNav(consoleNav({ projectId: P1, additions: [], projectGroups }));
-    assert.equal(
-      off.some(({ id }) => id === "agent"),
       false,
     );
   }
@@ -909,6 +911,7 @@ test("railParts splits a rail into the scrolling list and the pinned footer, in 
       "improvements",
       "ship",
       "catalog",
+      "agent",
       "settings",
       "edition:/admin",
     ],

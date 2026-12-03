@@ -1,13 +1,11 @@
 import { AgentCardChannel } from "@/components/console/agent/AgentCardChannel";
 import { SlackDestinations } from "@/components/console/alerts/SlackDestinations";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { getDb } from "@/lib/platform/db/client";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
-import { getSessionContext } from "@/lib/platform/session";
 import { listDestinations } from "@/lib/views/alerts/destinations";
 import { slackAppStatus } from "@/lib/views/slack/app";
 import { installNotice } from "@/lib/views/slack/notice";
@@ -32,25 +30,15 @@ export default async function NotificationsPage({
         Notifications become available once setup finishes.
       </DatabaseUnavailable>
     );
-  const [{ organization, role }, destinations, app, connection, query, session] = await Promise.all(
-    [
-      requireProjectScope(page.projectId),
-      listDestinations(page.projectId),
-      slackAppStatus(page.organizationId),
-      getSlackConnection(page.organizationId),
-      searchParams,
-      getSessionContext(),
-    ],
-  );
-  const agentsOn =
-    session !== null &&
-    (await agentsEnabled({
-      projectId: page.projectId,
-      organizationId: page.organizationId,
-      actor: session.user.externalId,
-    }).catch(() => false));
+  const [{ organization, role }, destinations, app, connection, query] = await Promise.all([
+    requireProjectScope(page.projectId),
+    listDestinations(page.projectId),
+    slackAppStatus(page.organizationId),
+    getSlackConnection(page.organizationId),
+    searchParams,
+  ]);
   const cardChannel =
-    agentsOn && connection && !connection.lost
+    connection && !connection.lost
       ? await createDrizzleSlackCardStore(getDb()).channel(page.projectId)
       : undefined;
   return (

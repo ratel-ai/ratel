@@ -30,7 +30,6 @@ async function setup(actor = "user_ana", mode: "interactive" | "chat" = "interac
   const deps: PageCommandDeps = {
     getSession: async () => ({ user: { id: actor, externalId: actor, name: actor } }),
     findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: ORG } }),
-    enabled: async () => true,
     isRestricted: async () => false,
     threads: threads.store,
     commands,

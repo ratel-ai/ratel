@@ -110,6 +110,18 @@ test("a flag-off operation is absent: with `evals` off, no sandbox or eval tool 
   assert.ok(evalTools.some((id) => on.registry.has(id)));
 });
 
+test("the agent's own toolset holds the routine tools, never the thread, card and memory tools", async () => {
+  const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => false });
+  const listed = assembleOperations().map(({ id }) => id);
+  for (const id of ["send_agent_message", "list_agent_cards", "save_agent_memory"]) {
+    assert.ok(listed.includes(id), id);
+    assert.equal(toolset.registry.has(id), false, id);
+  }
+  for (const id of ["list_agent_routines", "create_agent_routine"]) {
+    assert.equal(toolset.registry.has(id), true, id);
+  }
+});
+
 test("each tool's risk class comes from mutates", async () => {
   assert.equal(riskClass(listFailures), "read");
   assert.equal(riskClass(createAlert), "act");

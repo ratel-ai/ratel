@@ -1,9 +1,7 @@
-import { notFound } from "next/navigation";
 import { AgentTab } from "@/components/console/agent/AgentTab";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { listAgentThreads, readAgentThread } from "@/lib/agents/threads/actions";
 import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
@@ -35,17 +33,9 @@ export default async function AgentPage({
     );
   }
   const scope = await requireProjectScope(projectId);
-  const subject = {
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor: scope.user.externalId,
-  };
-  if (!(await agentsEnabled(subject))) notFound();
-
   const deps = {
     getSession: async () => ({ user: scope.user }),
     findProjectScope: async () => ({ project: scope.project, organization: scope.organization }),
-    enabled: async () => true,
     isRestricted: async () => false,
     store: createDrizzleThreadStore(getDb()),
     approvals: createDrizzleApprovalStore(getDb()),

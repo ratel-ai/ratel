@@ -28,11 +28,8 @@ export function SlackAppSettings({
   /** Null: none saved. */
   clientId: string | null;
   redirectUrl: string;
-  /**
-   * With the agents on: each setting of an app that exists already (`slackAgentAppSetup`), with
-   * the URLs to copy. Null: the app posts alerts only, and needs no Signing Secret.
-   */
-  agentSetup: SlackAppSetting[] | null;
+  /** Each setting of an app that exists already (`slackAgentAppSetup`), with the URLs to copy. */
+  agentSetup: SlackAppSetting[];
   /** Slack's create-app page with everything filled in. */
   manifestUrl: string;
   /** Whether this deployment can keep the secret. */
@@ -94,38 +91,28 @@ export function SlackAppSettings({
           >
             Create the app in Slack
           </a>
-          {agentSetup ? (
-            <>
-              <p className="text-xs text-fg-muted">
-                For an app that exists already, set these in Slack. Without them, Slack never sends
-                a button press or a DM to Ratel.
-              </p>
-              <ol className="flex flex-col gap-3">
-                {agentSetup.map((setting) =>
-                  setting.urls.length > 0 ? (
-                    <li key={setting.where}>
-                      <CopyField
-                        label={setting.where}
-                        description={setting.what}
-                        values={setting.urls}
-                      />
-                    </li>
-                  ) : (
-                    <li key={setting.where} className="text-sm">
-                      <span className="font-medium">{setting.where}</span>
-                      <span className="text-fg-muted">: {setting.what}</span>
-                    </li>
-                  ),
-                )}
-              </ol>
-            </>
-          ) : (
-            <CopyField
-              label="Redirect URL"
-              description="For an app that exists already."
-              values={[redirectUrl]}
-            />
-          )}
+          <p className="text-xs text-fg-muted">
+            For an app that exists already, set these in Slack. Without them, Slack never sends a
+            button press or a DM to Ratel.
+          </p>
+          <ol className="flex flex-col gap-3">
+            {agentSetup.map((setting) =>
+              setting.urls.length > 0 ? (
+                <li key={setting.where}>
+                  <CopyField
+                    label={setting.where}
+                    description={setting.what}
+                    values={setting.urls}
+                  />
+                </li>
+              ) : (
+                <li key={setting.where} className="text-sm">
+                  <span className="font-medium">{setting.where}</span>
+                  <span className="text-fg-muted">: {setting.what}</span>
+                </li>
+              ),
+            )}
+          </ol>
           {redirectUrl.startsWith("https://") ? null : (
             <Callout tone="warning" title="Slack needs an https address">
               Set APP_PUBLIC_URL or BASE_URL to this deployment's https address and restart it.
@@ -168,28 +155,26 @@ export function SlackAppSettings({
                 />
               )}
             </Field>
-            {agentSetup ? (
-              <Field
-                label="Signing Secret"
-                description={
-                  savedId
-                    ? "Enter it again with the Client Secret. Ratel checks that each button press comes from Slack with it."
-                    : "Ratel checks that each button press comes from Slack with it."
-                }
-              >
-                {(control) => (
-                  <Input
-                    {...control}
-                    type="password"
-                    value={signingSecret}
-                    placeholder={savedId ? "••••••••••••••••" : undefined}
-                    autoComplete="new-password"
-                    spellCheck={false}
-                    onChange={(event) => setSigningSecret(event.currentTarget.value)}
-                  />
-                )}
-              </Field>
-            ) : null}
+            <Field
+              label="Signing Secret"
+              description={
+                savedId
+                  ? "Enter it again with the Client Secret. Ratel checks that each button press comes from Slack with it."
+                  : "Ratel checks that each button press comes from Slack with it."
+              }
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  type="password"
+                  value={signingSecret}
+                  placeholder={savedId ? "••••••••••••••••" : undefined}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  onChange={(event) => setSigningSecret(event.currentTarget.value)}
+                />
+              )}
+            </Field>
             {error ? (
               <p role="alert" className="text-xs text-danger">
                 {error}

@@ -9,7 +9,6 @@ import type { MemoryItemDto } from "@/lib/agents/memory/dto";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { agentAuditEntries } from "@/lib/agents/schema";
 import type { McpAuthContext } from "@/lib/mcp/auth";
-import { McpOperationError } from "@/lib/mcp/errors";
 import type { OperationContext } from "@/lib/mcp/registry";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -56,9 +55,8 @@ after(async () => {
   await client.close();
 });
 
-function operations(enabled = true) {
+function operations() {
   const list = agentMemoryOperations({
-    enabled: async () => enabled,
     memoryDeps: (access) => ({
       ...access,
       store: createDrizzleMemoryStore(db),
@@ -70,8 +68,8 @@ function operations(enabled = true) {
   return new Map(list.map((operation) => [operation.id, operation]));
 }
 
-async function run(id: string, params: Record<string, unknown>, enabled = true) {
-  const operation = operations(enabled).get(id);
+async function run(id: string, params: Record<string, unknown>) {
+  const operation = operations().get(id);
   assert.ok(operation, id);
   return operation.execute(ctx, operation.params.parse({ projectId: PROJECT, ...params }));
 }
@@ -107,11 +105,4 @@ test("save, list with a query, change and delete an item through MCP, audited wi
     ["delete_agent_memory", "mcp"],
     ["save_agent_memory", "mcp"],
   ]);
-});
-
-test("with the flag off, the memory operations refuse", async () => {
-  await assert.rejects(
-    () => run("list_agent_memory", {}, false),
-    (error) => error instanceof McpOperationError,
-  );
 });

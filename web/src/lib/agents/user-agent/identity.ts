@@ -19,7 +19,7 @@ export type UserAgentIdentity = {
   externalUserId: string;
   /** How other agents' threads show the User Agent. */
   name: string;
-  /** The organizations with the agents on, of those the user belongs to. */
+  /** The organizations the user belongs to. */
   memberships: readonly UserAgentMembership[];
 };
 

@@ -4,11 +4,7 @@ import { cardChannelDeps } from "@/lib/agents/slack/channel-wiring";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import {
-  agentRefusal,
-  defaultProjectAgentDeps,
-  mcpAgentAccess,
-} from "@/lib/mcp/operations/project-agent";
+import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 
 /**
@@ -17,12 +13,10 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
  */
 
 export interface AgentSlackOperationDeps {
-  enabled: AgentAccessDeps["enabled"];
   channelDeps(access: AgentAccessDeps, isAdmin: CardChannelDeps["isAdmin"]): CardChannelDeps;
 }
 
 export const defaultAgentSlackDeps: AgentSlackOperationDeps = {
-  enabled: defaultProjectAgentDeps.enabled,
   channelDeps: cardChannelDeps,
 };
 
@@ -43,7 +37,7 @@ export function agentSlackOperations(
       async execute(ctx) {
         const read = await readCardChannel(
           { projectId: ctx.projectId },
-          deps.channelDeps(mcpAgentAccess(ctx, deps.enabled), async () => false),
+          deps.channelDeps(mcpAgentAccess(ctx), async () => false),
         );
         if (!read.ok) throw agentRefusal(read.error);
         return {
@@ -74,7 +68,7 @@ export function agentSlackOperations(
         const set = await setCardChannel(
           { projectId: ctx.projectId, channelId: params.channelId },
           deps.channelDeps(
-            mcpAgentAccess(ctx, deps.enabled),
+            mcpAgentAccess(ctx),
             async () => ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin",
           ),
         );

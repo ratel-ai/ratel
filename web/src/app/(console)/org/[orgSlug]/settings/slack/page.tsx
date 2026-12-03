@@ -28,16 +28,13 @@ export default async function OrganizationSlackPage({
   const { orgSlug } = await params;
   const admin = await slackAppAdmin(orgSlug, slackAppAccess);
   if (!admin) notFound();
-  // The agents' buttons, DMs and Sign in with Slack: only with their flag on.
-  const agents = await slackAppAccess.agents(admin).catch(() => false);
   return (
     <SlackAppSettings
       orgSlug={orgSlug}
       clientId={await savedClientId(admin.organizationId)}
       redirectUrl={slackRedirectUrl()}
-      agentSetup={agents ? slackAgentAppSetup() : null}
+      agentSetup={slackAgentAppSetup()}
       manifestUrl={slackManifestUrl(APP_NAME, {
-        agents,
         directMessages: await featureEnabled("githubRepositories", {
           organizationId: admin.organizationId,
         }),

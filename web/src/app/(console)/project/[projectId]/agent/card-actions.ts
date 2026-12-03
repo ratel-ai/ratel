@@ -10,7 +10,6 @@ import {
 import { type CardDto, cardDto } from "@/lib/agents/cards/dto";
 import type { UserCardSettings } from "@/lib/agents/cards/store";
 import { cardActionDeps } from "@/lib/agents/cards/wiring";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
@@ -25,7 +24,6 @@ function deps() {
     {
       getSession: getSessionContext,
       findProjectScope: (projectId) => findProjectScope(projectId),
-      enabled: (subject) => agentsEnabled(subject),
       isRestricted: isRestrictedBySupportSession,
     },
     "ui",

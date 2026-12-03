@@ -17,7 +17,6 @@ import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
  * The caller's own agent over MCP (spec 3.2, 9.4, D13): send it a message, list its threads, read
  * one. It is a person's: only a signed-in user (the `oauth` caller) has one; a project key and a
  * project's agent are refused. Its threads are its user's only, across their organizations.
- * Listed with the other agent tools, only with the `agents` flag on for the caller.
  */
 
 const threadIdParam = z

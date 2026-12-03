@@ -21,7 +21,7 @@ import {
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const operations = new Map(
-  assembleOperations({ evals: true, repositories: true, agents: true }).map((operation) => [
+  assembleOperations({ evals: true, repositories: true }).map((operation) => [
     operation.id,
     operation,
   ]),

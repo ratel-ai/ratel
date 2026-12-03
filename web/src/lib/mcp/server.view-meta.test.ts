@@ -64,9 +64,7 @@ function stubbed(operation: McpOperation): McpOperation {
 }
 
 // Every tool behind any flag, as the app catalog checks its bindings (`apps/load.ts`).
-const registry = buildRegistry(
-  [...buildRequestRegistry({ evals: true, agents: true }).values()].map(stubbed),
-);
+const registry = buildRegistry([...buildRequestRegistry({ evals: true }).values()].map(stubbed));
 const catalog = buildMcpAppCatalog(VIEWS, new Set(["whoami", ...registry.keys()]));
 
 async function callTool(flagOn: boolean, name: string, clientRendersViews = true) {

@@ -80,7 +80,7 @@ export type AgentAsks = {
 
 const Context = createContext<AgentAsks | null>(null);
 
-/** The agent asks of the open project, if the `agents` flag shows the agent here. */
+/** The agent asks of the open project; null outside a project. */
 export function useAgentAsks(): AgentAsks | null {
   return useContext(Context);
 }

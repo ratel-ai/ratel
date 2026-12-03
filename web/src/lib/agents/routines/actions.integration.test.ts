@@ -36,7 +36,6 @@ function deps(member: Member = { id: "user_1" }): RoutineActionDeps & { schedule
     }),
     findProjectScope: async (projectId) =>
       projectId === PROJECT ? { project: { id: PROJECT }, organization: { id: ORG } } : null,
-    enabled: async () => true,
     isRestricted: async () => false,
     isAdmin: async () => member.admin === true,
     store: createDrizzleRoutineStore(db),

@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (RTL-448). The code lands behind the `agents` flag (`FF_AGENTS`), off by default.
+Accepted (RTL-448). The code landed behind the `agents` flag (`FF_AGENTS`), off by default.
+RTL-471 removed the flag: the Project Agent and the User Agent are always on.
 
 ## Context
 
@@ -85,7 +86,7 @@ Cloud edition keeps the Free tier's weekly budget behind the port.
 operations, and the agent operations call the agents' actions, so the two folders may import each
 other.
 
-**The agent is quiet in the rail and loud on the Overview.** With the flag on, the Agent item sits
+**The agent is quiet in the rail and loud on the Overview.** The Agent item sits
 at the foot of the project rail, right before Settings, not at its head. The member meets the agent
 first on the Overview: the open card, then one composer. The Agent page is where a thread
 continues, so it is a destination like Settings. Both surfaces use the same composer, with no
@@ -103,4 +104,4 @@ model or effort picker: the platform picks the model.
   of the next call must fit. System routine budgets have that headroom.
 - The queue has no cancel and no retry, so a run is not resumed after a crash; the failed thread
   waits for a new message.
-- One flag removal (`agents`) turns the whole feature on for everyone.
+- One flag removal (`agents`) turned the whole feature on for everyone (RTL-471).

@@ -1,7 +1,6 @@
 import { actOnAgentCard } from "@/lib/agents/cards/actions";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { cardActionDeps } from "@/lib/agents/cards/wiring";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { organizationOnHold, projectOnHold } from "@/lib/platform/org-hold/state";
@@ -19,7 +18,7 @@ import { isSlackResponseUrl } from "./interactions";
 const logger = getLogger("agents/slack");
 const RESPOND_TIMEOUT_MS = 5_000;
 
-/** The interactivity endpoint on the database, Slack and the flag. */
+/** The interactivity endpoint on the database and Slack. */
 export function slackInteractionDeps(later: InteractionDeps["later"]): InteractionDeps {
   const workspace = slackWorkspace();
   return {
@@ -33,7 +32,6 @@ export function slackInteractionDeps(later: InteractionDeps["later"]): Interacti
       const project = await getProjectById(projectId);
       return project ? { id: project.id, organizationId: project.organizationId } : null;
     },
-    enabled: (subject) => agentsEnabled(subject).catch(() => false),
     actor: (who) => slackActor(who, { find: (key) => findSlackUserLink(key) }),
     getCard: (projectId, cardId) => createDrizzleCardStore(getDb()).getCard(projectId, cardId),
     memberRole: async (organizationId, userId) =>

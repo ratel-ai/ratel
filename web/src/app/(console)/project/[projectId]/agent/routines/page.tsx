@@ -1,7 +1,5 @@
-import { notFound } from "next/navigation";
 import { AgentRoutinesView } from "@/components/console/agent/AgentRoutines";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { agentsEnabled } from "@/lib/agents/gate";
 import { routineDto, routineRunDto } from "@/lib/agents/routines/dto";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { agentSectionLinks } from "@/lib/agents/sections";
@@ -30,13 +28,6 @@ export default async function AgentRoutinesPage({
     );
   }
   const scope = await requireProjectScope(projectId);
-  const subject = {
-    projectId: scope.project.id,
-    organizationId: scope.organization.id,
-    actor: scope.user.externalId,
-  };
-  if (!(await agentsEnabled(subject))) notFound();
-
   const store = createDrizzleRoutineStore(getDb());
   const routines = await store.list(scope.project.id, scope.user.externalId);
   const runs = Object.fromEntries(

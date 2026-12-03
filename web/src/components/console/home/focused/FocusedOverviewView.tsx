@@ -57,7 +57,7 @@ export function FocusedOverviewView({
   setup: ReactNode;
   /** The `?peek=context` panel, rendered by the page. */
   contextPanel?: ReactNode;
-  /** The project agent's panel above the widgets (the `agents` flag): its cards, then its composer. */
+  /** The project agent's panel above the widgets: its cards, then its composer. */
   agentPanel?: ReactNode;
 }) {
   const { project, root, hasTelemetry } = data;
