@@ -3,6 +3,7 @@ import { detectOnPushHandler } from "./detect-on-push";
 import { installationHandler } from "./installation";
 import { rebuildHandler } from "./rebuild";
 import { recordCommitHandler } from "./record-commit";
+import { sourceBuildHandler } from "./source-build";
 import { storeEventHandler } from "./store-event";
 import type { WebhookHandler } from "./types";
 
@@ -22,6 +23,7 @@ export const webhookHandlers: readonly WebhookHandler[] = [
   installationHandler(),
   detectOnPushHandler,
   rebuildHandler,
+  sourceBuildHandler,
   beforeAfterHandler,
   storeEventHandler,
 ];

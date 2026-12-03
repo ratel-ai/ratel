@@ -79,7 +79,7 @@ export function TurnDetailView({
             {turn.calls.length} {turn.calls.length === 1 ? "call" : "calls"} over{" "}
             {formatDuration(spanMs)}
             {errors > 0 && (
-              <span className="text-coral">
+              <span className="text-accent-mark">
                 {" "}
                 · {errors} {errors === 1 ? "error" : "errors"}
               </span>
@@ -167,7 +167,7 @@ function NavLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-1.5 rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+      className="inline-flex items-center gap-1.5 rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
     >
       {children}
     </Link>
@@ -250,7 +250,7 @@ function CallRow({
               </>
             )}
             <dt className="text-warm-muted">Outcome</dt>
-            <dd className={failed ? "text-coral" : "text-cream-dim"}>
+            <dd className={failed ? "text-accent-mark" : "text-cream-dim"}>
               {call.outcome === "error"
                 ? "Failed"
                 : call.outcome === "ok"
@@ -263,7 +263,7 @@ function CallRow({
             {call.errorMessage && (
               <>
                 <dt className="text-warm-muted">Error</dt>
-                <dd className="whitespace-pre-wrap font-mono text-[11px] text-coral/90 [overflow-wrap:anywhere]">
+                <dd className="whitespace-pre-wrap font-mono text-[11px] text-accent-mark/90 [overflow-wrap:anywhere]">
                   {call.errorMessage}
                 </dd>
               </>
@@ -277,7 +277,7 @@ function CallRow({
           {call.traceId && (
             <Link
               href={`${evidenceTraceHref(projectId, call.traceId)}${call.spanId ? `?span=${encodeURIComponent(call.spanId)}` : ""}`}
-              className="inline-flex items-center gap-1 rounded font-sans text-[12px] text-cream-dim underline decoration-forest-300 underline-offset-4 outline-none hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+              className="inline-flex items-center gap-1 rounded font-sans text-[12px] text-cream-dim underline decoration-forest-300 underline-offset-4 outline-none hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
             >
               Open trace
               <ArrowUpRight className="size-3" aria-hidden />

@@ -229,6 +229,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
     account: data.account,
     accountMenuItems: data.accountMenuItems,
     accountMenuEndItems: data.accountMenuEndItems,
+    theme: data.theme,
     scopeSwitcher: data.scopeSwitcher,
     onSearch: () => setCommandOpen(true),
     onShortcuts: () => setShortcutsOpen(true),

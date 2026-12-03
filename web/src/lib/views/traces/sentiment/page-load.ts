@@ -2,6 +2,7 @@ import { type Config, getConfig } from "@/config";
 import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { getDb } from "@/lib/platform/db/client";
+import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import {
   buildSentimentPage,
@@ -38,7 +39,7 @@ export function sentimentMinSessions(config: Pick<Config, "traceOutcomes"> = get
 
 /** Whether the model that reads the person's words can be asked: an edition's question engine, configured. */
 export function outcomeModelConfigured(
-  port: ClosedQuestionsPort | undefined = composition.closedQuestions,
+  port: ClosedQuestionsPort | undefined = closedQuestionsPort(composition.closedQuestions),
 ): boolean {
   return port?.configured() ?? false;
 }

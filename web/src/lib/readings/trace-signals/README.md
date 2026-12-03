@@ -14,7 +14,7 @@ the next run rewrites it, and nothing stores query text, error text or an end-us
 | `signals/` | the detectors (`detect-*`), accumulators, pairs, prerequisites, journey and flow models, the OpenTelemetry facts, the compute pass (`compute.ts`, `compute-job.ts`), the run and signal queries, the analysis context a run reads besides turns | `trace_signal_runs`, `trace_signals`, `trace_turns.workflow_id` |
 | `workflows/` | mining (`itemsets`, `mine`, `assign`, `order`, `health`, `detect`), placement (`place`), model names (`label*`), judge decisions (`decide*`) | `trace_workflow_labels`, `trace_workflow_verdicts`, `trace_workflow_insights` |
 | `self-corrections/` | the one definition of a retry, switch, give-up, repeated search or repeated ask (`detect`), reply phrases, the per-run reading (`run`, `run-job`, `run-queries`) | `trace_self_corrections` |
-| `outcomes/` | Sentiment analysis's reading (ratel-cloud #553, RC-357), run with each signal run when `sentimentAnalysis` is on for the project's organization: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. `gate.ts` and `questions-gate.ts` are the switch (the page's and the job's). Without `composition.closedQuestions`, or with one that is not configured, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
+| `outcomes/` | Sentiment analysis's reading (ratel-cloud #553, RC-357), run with each signal run when `sentimentAnalysis` is on for the project's organization: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. `gate.ts` and `questions-gate.ts` are the switch (the page's and the job's). The questions go to an edition's own engine (`composition.closedQuestions`) while it is configured, else to the decision vendor (`decisions/closed-questions.ts`); with neither, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
 | root | the view-model vocabulary the signals are stored in (`view.ts`), claims and their templates (with the shared figures, `figures.ts`), the Health score and its pillar math (`health-score.ts`, `health-outcomes.ts`, `health-pillars.ts`), setup facts, the sweep policy and service, `schema.ts`, `register.ts` | — |
 
 **How a run happens.** `compute_trace_signals` is enqueued three ways: the daily sweep
@@ -27,13 +27,18 @@ persists signals and the run in one transaction. After it, the run queues `label
 when it found workflows and a model key is set, and the readings that follow through
 `computeSeams`.
 
-**Model use.** Workflow names need `ANTHROPIC_API_KEY` (`TRACE_WORKFLOW_LABEL_MODEL`, default
-`readings/model-defaults.ts`); the placement of recent asks in workflows and the "does any tool
+**Model use.** Workflow names need a text model from the model kit (`readings/models`,
+ADR-0018): Claude with `ANTHROPIC_API_KEY` (`TRACE_WORKFLOW_LABEL_MODEL`, default
+`readings/model-defaults.ts`), or the provider `MODEL_PROVIDER` names (its model for the feature); the placement of recent asks in workflows and the "does any tool
 do this" check need `OPENAI_API_KEY` through `readings/decisions` (OpenAI is the one judge
 engine in this edition; `TRACE_WORKFLOW_MAX_JEV_TOKENS`, upstream's name, caps a job's spend,
 and `TRACE_WORKFLOW_MAX_JUDGE_TOKENS` is read as an alias). With no key the
 run completes, workflows keep their tool-order names, and the label job reports `no_model` and
-`no_judge`; nothing leaves the process (`readings/no-outbound-without-key.test.ts`).
+`no_judge`; nothing leaves the process (`readings/no-outbound-without-key.test.ts`). Each workflow the
+decision model chooses between leads with its model-written name (`decide.ts`,
+`decisionOptions`), so an ask in the user's own words ("close out release 4.2") meets it; without
+the name, decision vendors other than OpenAI answered "none" for most asks. Changing that text
+bumps `FRAMING_VERSION`, so cached verdicts are asked again once.
 
 **Evidence guards.** Every detector stays on for every project and checks its own evidence
 before it shows a problem (upstream `ff774dda`): an `asked_again` ask needs a user message to
@@ -100,8 +105,9 @@ and `share/` are not part of this edition.
 
 In `outcomes/`: `gate.ts`, `questions-gate.ts` and their tests (the switch is the core's
 `sentimentAnalysis`, read through `featureEnabled`, with upstream's names and arguments);
-`run-job.ts` (the engine is `composition.closedQuestions`, `lib/contracts/closed-questions.ts`,
-where upstream built its client from the environment); `ask.ts`, `question-content.ts`,
+`run-job.ts` (the engine is `composition.closedQuestions` while it is configured, else the
+decision vendor through `decisions/closed-questions.ts`, where upstream built its client from the
+environment); `ask.ts`, `question-content.ts`,
 `search-runs.ts` (their limits are `traceOutcomes.*` in `web/src/config.ts`); `questions.ts` (a
 comment); `ask.test.ts`, `ask-queries.integration.test.ts`, `model-read.test.ts`,
 `model.integration.test.ts` (a neutral model id for the fake engine); `run.test.ts` (the ledger's

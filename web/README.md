@@ -100,8 +100,8 @@ server's interactive `ui://` views ([`lib/mcp/apps`](src/lib/mcp/apps/README.md)
 insights (tasks from small projects, a derived ask for a tool-only run, an OTel `invoke_agent` root
 as an agent run with its own turn and task, and an Agent health reading from 10 turns marked low
 confidence), and Sentiment analysis (the page under Traces, task completion on Agent health with
-its Root cause analysis, a turn's User / Agent chat; read by rules and the sentiment lexicon, since
-this edition has no question engine). Cloud ignores it and reads each flag (`evalGate`,
+its Root cause analysis, a turn's User / Agent chat; read by rules and the sentiment lexicon, and
+by the decision vendor's closed questions where `DECISION_PROVIDER` names one). Cloud ignores it and reads each flag (`evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`) on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout answers a real 404 with the feature off, above
 the project's loading boundary. Everything else is on for everyone, as upstream retired its flags:

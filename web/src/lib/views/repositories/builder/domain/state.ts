@@ -6,6 +6,9 @@ export const BUILDER_UNAVAILABLE_MESSAGE = "Simulated sandboxes are part of Rate
 /** The states of a build: see `sandbox_builds`. */
 export type BuildState = "waiting_for_traces" | "queued" | "building" | "ready" | "failed";
 
+/** What a build makes: a simulated sandbox, or the customer's image from the source. */
+export type BuildKind = "simulated" | "source";
+
 /** The steps of `building`: the builder, the pushed version's image, the replay. */
 export type BuildPhase = "builder" | "image" | "replay";
 
@@ -17,7 +20,9 @@ export type BuildPhase = "builder" | "image" | "replay";
  * `superseded`: a newer commit took its place; `not_configured`: no builder or no VM provider;
  * `service_off` and `quota_exceeded`: the service that builds (Ratel Cloud) refused the build for
  * its organization; `wrong_sandbox`: the version names a sandbox that is not the code agent's own;
- * `error`: an error of Ratel.
+ * `error`: an error of Ratel. A source build (decision source-build-limits): `build_failed`: the
+ * Dockerfile or the smoke check failed; `timeout`: it passed 20 minutes; `build_limit_reached`:
+ * the organization's source builds for today are used.
  */
 export type BuildReason =
   | "budget_reached"
@@ -31,7 +36,10 @@ export type BuildReason =
   | "service_off"
   | "quota_exceeded"
   | "wrong_sandbox"
-  | "error";
+  | "error"
+  | "build_failed"
+  | "timeout"
+  | "build_limit_reached";
 
 /** Why a build failed, for a person. */
 export const REASON_TEXT: Readonly<Record<BuildReason, string>> = {
@@ -51,6 +59,10 @@ export const REASON_TEXT: Readonly<Record<BuildReason, string>> = {
   wrong_sandbox:
     "The builder named another sandbox of the project. A build pushes only to the sandbox of its code agent. Read the log.",
   error: "The build stopped on an error of Ratel. Build again.",
+  build_failed: "The image did not build or did not pass its smoke check. Read the log.",
+  timeout: "The build passed its limit of 20 minutes. The last good version stays active.",
+  build_limit_reached:
+    "The organization's builds on Ratel for today are used. The last good version stays active.",
 };
 
 /** One real trace that the replay runs again on the new version. */

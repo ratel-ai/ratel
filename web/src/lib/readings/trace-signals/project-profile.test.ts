@@ -115,8 +115,8 @@ const PILLAR: SetupCounts = {
   sdk: NO_SDK,
 };
 
-/** kestral-mcp: a search gateway, Ratel search spans with their queries only. */
-const KESTRAL: SetupCounts = {
+/** A search gateway MCP server: Ratel search spans with their queries only. */
+const SEARCH_GATEWAY: SetupCounts = {
   otel: otel({
     spans: { ...NO_SPANS, roots: 928, searchSpans: 83, searchSpansWithQuery: 83 },
   }),
@@ -155,8 +155,8 @@ test("a chat sending some of its words reads as partial", () => {
   assert.deepEqual(detectProfile(vibiz), { watch: "conversational", content: "partial" });
 });
 
-test("kestral-mcp reads as a search gateway whose query is the ask", () => {
-  assert.deepEqual(detectProfile(KESTRAL), { watch: "search_gateway", content: "text" });
+test("a search gateway MCP server reads as a search gateway whose query is the ask", () => {
+  assert.deepEqual(detectProfile(SEARCH_GATEWAY), { watch: "search_gateway", content: "text" });
 });
 
 test("Moonby and DeepTree: a chat that sends no conversation id is still a chat, not a pipeline", () => {

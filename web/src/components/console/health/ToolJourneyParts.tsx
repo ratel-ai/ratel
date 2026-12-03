@@ -51,23 +51,14 @@ import {
  */
 
 /**
- * The eight family colours, in slot order: blue, olive, violet, cyan,
- * magenta, azure, crimson, orchid. Picked in OKLCH for the dark canvas (L
- * 0.52 to 0.66) and checked with the dataviz validator: lightness band, chroma
- * floor, colour-blind separation of neighbours (worst 11.6) and normal-vision
- * separation (worst 15.5) all pass, and every one clears 3:1 on the canvas.
- * Hues sit away from red, amber and green, which only ever mark state.
+ * The eight family colours, in slot order: the design system's `--ds-family-*`
+ * tokens (see its styles.css for how they were picked). Hues sit away from red,
+ * amber and green, which only ever mark state.
  */
-export const FAMILY_COLORS: readonly string[] = [
-  "#3a81d7",
-  "#9d9631",
-  "#794db6",
-  "#00a7af",
-  "#ab3f84",
-  "#379ecc",
-  "#af3d60",
-  "#af70bd",
-];
+export const FAMILY_COLORS: readonly string[] = Array.from(
+  { length: 8 },
+  (_, i) => `var(--ds-family-${i + 1})`,
+);
 export const FAMILY_GREY = "var(--ds-fg-subtle)";
 
 export function familyColor(family: number): string {

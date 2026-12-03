@@ -17,7 +17,7 @@ export function DeltaChip({
     if (delta && display === "relative" && delta.absolute !== 0) {
       return (
         <span
-          className="inline-flex rounded-md border border-indigo-300/25 bg-indigo-300/10 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300"
+          className="inline-flex rounded-md border border-violet/25 bg-violet/10 px-1.5 py-0.5 font-mono text-[10px] text-violet"
           title="Baseline was zero; relative change is undefined"
         >
           new
@@ -45,10 +45,10 @@ export function DeltaChip({
         "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5",
         "font-mono text-[10px] font-medium tabular-nums",
         improved === null
-          ? "border-indigo-300/25 bg-indigo-300/10 text-indigo-300"
+          ? "border-violet/25 bg-violet/10 text-violet"
           : improved
-            ? "border-green/25 bg-green/10 text-green"
-            : "border-coral/25 bg-coral/10 text-coral",
+            ? "border-brand-green/25 bg-brand-green/10 text-brand-green"
+            : "border-accent-mark/25 bg-accent-mark/10 text-accent-mark",
       )}
       title={`${formatDelta(value, display)} versus baseline${
         improved === null ? "" : improved ? " (improved)" : " (regressed)"

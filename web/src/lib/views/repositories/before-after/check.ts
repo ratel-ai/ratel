@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type BuildReason, REASON_TEXT } from "../builder/domain/state";
 import type { GitHubApp } from "../github/port";
 import {
   type ChangeClassifier,
@@ -43,6 +44,11 @@ export const FINAL_STATES: readonly CheckState[] = ["done", "skipped", "timed_ou
 
 /** How long a check waits for the image of its head commit (decision image-wait). */
 export const IMAGE_WAIT_MS = 30 * 60_000;
+/**
+ * How long a check of a `Build on Ratel` agent waits while the source build of its head commit is
+ * open: the 20 minutes of the build and the slack of its backstop. The build's end queues it again.
+ */
+export const SOURCE_BUILD_WAIT_MS = 35 * 60_000;
 /**
  * How long a claimed check may run with no runs: the job starts them right after the claim. Past
  * it, the drain step fails the check (a worker died, or the start threw before the update).
@@ -89,6 +95,8 @@ export type Check = CheckKey & {
   runs: CheckRun[];
   commentId: number | null;
   waitUntil: Date | null;
+  /** The source build of the head commit it waits for (`Build on Ratel`), or null. */
+  sourceBuildId?: string | null;
   createdAt: Date;
 };
 
@@ -103,6 +111,7 @@ export type CheckPatch = Partial<
     | "runs"
     | "commentId"
     | "waitUntil"
+    | "sourceBuildId"
   >
 >;
 
@@ -164,6 +173,17 @@ export type CheckLink = {
   configPath: string;
 };
 
+/**
+ * How the image of a repository's commit comes: `ci` (`ratel push --ci`), or `ratel_build` with the
+ * source build of that commit (null: no build, the change does not touch the agent's folder).
+ */
+export type SourceBuildFacts =
+  | { mode: "ci" }
+  | {
+      mode: "ratel_build";
+      build: { id: string; state: string; reason: BuildReason | null } | null;
+    };
+
 export type BeforeAfterDeps = {
   enabled(projectId: string): Promise<boolean>;
   link(projectId: string, repositoryId: number): Promise<CheckLink | null>;
@@ -184,6 +204,8 @@ export type BeforeAfterDeps = {
   runs: EvalRuns;
   /** Writes the PR comment of the check. A failure never fails the job. */
   post?(checkId: string): Promise<unknown>;
+  /** How the image of the head commit comes. Without it, every repository is `ci`. */
+  sourceBuild?(projectId: string, repositoryId: number, sha: string): Promise<SourceBuildFacts>;
   now(): Date;
 };
 
@@ -246,6 +268,31 @@ async function advance(
       : await select(key, link, head, versionTools, deps);
   if (selection.mode === "none") return end(deps, check, "skipped", selection.reason, selection);
 
+  const source = deps.sourceBuild
+    ? await deps.sourceBuild(projectId, key.repositoryId, key.headSha)
+    : ({ mode: "ci" } as const);
+  if (source.mode === "ratel_build" && after?.status !== "ready") {
+    const build = source.build;
+    if (!build) {
+      const reason = `Ratel has no build of ${short(key.headSha)}`;
+      return end(deps, check, "skipped", reason, selection);
+    }
+    if (build.state === "failed") {
+      const reason = REASON_TEXT[build.reason ?? "error"];
+      return end(deps, check, "failed", reason, selection, { sourceBuildId: build.id });
+    }
+    if (build.state !== "ready") {
+      const reason = `Ratel builds the image of ${short(key.headSha)}`;
+      await deps.checks.update(check.id, {
+        reason,
+        selection,
+        sourceBuildId: build.id,
+        waitUntil: new Date(now.getTime() + SOURCE_BUILD_WAIT_MS),
+      });
+      return { checkId: check.id, state: "waiting_image", reason };
+    }
+  }
+
   if (after?.status === "failed") {
     const reason = `the version of ${short(key.headSha)} failed to build`;
     return end(deps, check, "failed", reason, selection);
@@ -295,12 +342,14 @@ async function end(
   state: CheckState,
   reason: string,
   selection?: CheckSelection,
+  extra: Pick<CheckPatch, "sourceBuildId"> = {},
 ): Promise<BeforeAfterResult> {
   await deps.checks.update(check.id, {
     state,
     reason,
     waitUntil: null,
     ...(selection ? { selection } : {}),
+    ...extra,
   });
   return { checkId: check.id, state, reason };
 }
