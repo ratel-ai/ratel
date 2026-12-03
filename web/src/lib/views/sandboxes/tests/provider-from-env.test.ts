@@ -48,10 +48,16 @@ test("local-docker is refused in production, and the provider is not set up", ()
   assert.equal(sandboxProviderConfigured(config, "production"), false);
 });
 
-test("local-docker is refused in the Cloud composition, also outside production", () => {
+test("the Cloud composition runs local-docker only on a development server (next dev)", () => {
   const env = { SANDBOX_PROVIDER: "local-docker", RATEL_COMPOSITION: "cloud" };
-  assert.equal(kindOf(env).kind, "refused");
-  assert.equal(sandboxProvider(resolveConfig({ env }), "development"), null);
+  assert.deepEqual(kindOf(env, "development"), { kind: "local-docker" });
+  assert.ok(sandboxProvider(resolveConfig({ env }), "development"));
+  for (const nodeEnv of ["production", "test", undefined]) {
+    const picked = sandboxProviderKind(resolveConfig({ env }), nodeEnv);
+    assert.equal(picked.kind, "refused", `NODE_ENV=${nodeEnv}`);
+  }
+  assert.equal(sandboxProvider(resolveConfig({ env }), "test"), null);
+  assert.equal(sandboxProviderConfigured(resolveConfig({ env }), "test"), false);
 });
 
 test("BOAT_API_KEY with no SANDBOX_PROVIDER picks boat; nothing set is no provider", () => {
