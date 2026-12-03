@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { agentHref } from "@/lib/agents/paths";
 import type { ApprovalDto } from "@/lib/agents/threads/dto";
+import { operationLabel } from "@/lib/views/home/card-buttons";
 import type { SessionThread } from "./AgentAsks";
 import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
@@ -121,11 +122,21 @@ function InlineApproval({
     >
       <p className="flex items-center gap-2 text-ui font-medium text-fg">
         <ShieldQuestion aria-hidden className="size-4 text-accent-mark" />
-        The agent wants to run {approval.operationId}
+        Approve: {operationLabel(approval.operationId)}?
       </p>
-      <pre className="max-h-32 overflow-auto rounded bg-app p-2 text-xs text-fg-muted">
-        {JSON.stringify(approval.params, null, 2)}
-      </pre>
+      <dl
+        className="grid max-h-32 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 overflow-auto rounded bg-app p-2 text-xs"
+        title={approval.operationId}
+      >
+        {Object.entries(approval.params).map(([key, value]) => (
+          <div key={key} className="contents">
+            <dt className="text-fg-subtle">{key}</dt>
+            <dd className="min-w-0 truncate font-mono text-fg-muted">
+              {typeof value === "string" ? value : JSON.stringify(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
       {refused ? (
         <p role="alert" className="text-xs text-danger">
           {refused}

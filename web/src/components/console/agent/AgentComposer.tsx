@@ -6,6 +6,7 @@ import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { Activity, ArrowUp, CalendarClock, Inbox, type LucideIcon, Wrench } from "lucide-react";
 import { useEffect, useState } from "react";
+import { sendTarget } from "@/lib/views/agent-chat/keys";
 
 /** A prompt the composer offers on an empty thread: a short title and the question it sends. */
 export type SuggestedPrompt = { title: string; prompt: string; icon: LucideIcon };
@@ -24,9 +25,10 @@ export const AGENT_SUGGESTED_PROMPTS: readonly SuggestedPrompt[] = [
 
 /**
  * The one input to the project agent (plan decision one-composer-no-model), on the Overview, in
- * the floating agent and on the Agent page: a text box and a send button. Enter runs `onSend` and
- * Shift+Enter breaks the line. With `onSendHere`, Cmd+Enter (Ctrl+Enter outside macOS) runs
- * it, and a small hint names both keys. On an empty thread it offers the suggested prompts. There
+ * the floating agent and on the Agent page: a text box and a send button. Shift+Enter breaks the
+ * line. With `onSendHere`, Enter, the send button and a suggested prompt run it (work with me
+ * here), and Cmd+Enter (Ctrl+Enter outside macOS) runs `onSend` (ask in the background); a small
+ * hint names both keys (`sendTarget`). Without it, every send runs `onSend`. On an empty thread it offers the suggested prompts. There
  * is no model or effort picker: the platform picks the model. `compact` is the floating agent's.
  *
  * A send returns whether the message went out; the draft clears only then, so a failed send keeps
@@ -46,7 +48,7 @@ export function AgentComposer({
   className,
 }: {
   onSend: (text: string) => Promise<boolean>;
-  /** Cmd+Enter (Ctrl+Enter outside macOS); absent, it sends as Enter does. */
+  /** Enter, the button and the prompts; Cmd+Enter then runs `onSend`. Absent, all run `onSend`. */
   onSendHere?: (text: string) => Promise<boolean>;
   /** What the two keys do, shown under the box when `onSendHere` is set. */
   hint?: { send: string; here: string };
@@ -65,10 +67,11 @@ export function AgentComposer({
   const [draft, setDraft] = useState("");
   const mac = useIsMac();
 
-  const send = async (text: string, here = false) => {
+  const send = async (text: string, modifier = false) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
-    const run = here && onSendHere ? onSendHere : onSend;
+    const target = sendTarget({ modifier, hasHere: Boolean(onSendHere) });
+    const run = target === "here" && onSendHere ? onSendHere : onSend;
     if (await run(trimmed)) setDraft("");
   };
   const compact = size === "compact";
@@ -110,10 +113,10 @@ export function AgentComposer({
           {onSendHere && hint ? (
             <p className="mr-auto flex items-center gap-3 text-xs text-fg-subtle">
               <span>
-                <Kbd>↵</Kbd> {hint.send}
+                <Kbd>↵</Kbd> {hint.here}
               </span>
               <span>
-                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.here}
+                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.send}
               </span>
             </p>
           ) : null}
