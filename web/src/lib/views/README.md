@@ -170,3 +170,11 @@ browser, rows, census tiles, ranking diff, arm mix, and the generic experiment d
 conversion and lifecycle panels); the components live in `components/console/calibration` and
 the read models are `synthesis/experiments` and `synthesis/traces`. Owned: `ranking-ui.test.ts`
 (the trace calibration card case is left out; the Traces pages here do not carry that card).
+
+`fix-drafts/model.ts` gets its model from the model kit (`lib/readings/models`, ADR-0018), but
+`fix-drafts/job.ts` reserves a draft's budget only for a priced `claude-sonnet-*` model: on any
+other model (another vendor's, or Claude behind a gateway id such as `anthropic/claude-sonnet-5.5`)
+the draft is `budget_refused` and no call is made. The eval gate's models run on whichever vendor
+the deployment names:
+`eval-gate/models.ts` holds the interfaces and the Claude code, `eval-gate/models-neutral.ts` the
+same on any other vendor.

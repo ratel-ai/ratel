@@ -234,6 +234,10 @@ can happen first and then goes unreported.
 unreadable sets `reason` on the error it throws; its optional `noteUnavailable` is told when a
 run wanted vectors with no key, so the edition can record the call it skipped.
 
+`models.ts` is not a port: it is what a model is to the platform, whoever serves it (ADR-0018).
+`TextModel`, `ChatModel` and `DecisionClient` are implemented once per provider under
+`lib/readings/models`, and both editions choose a provider by environment, not by composition.
+It lives here so that nothing above it, and nothing in an edition, has to name a vendor's types.
 `ingest-queue.ts` is the queue that a worker reads telemetry from (ADR-0010): `publish` and `consume`,
 with what a handler answers. It is not part of a composition: the core's driver is in
 `lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on.

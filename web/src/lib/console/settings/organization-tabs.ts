@@ -10,14 +10,27 @@ import type { OrgRole } from "@/lib/contracts/session";
  * the Danger zone page is the edition's here, so the tab also needs the edition to have it. Slack
  * shows to those who may configure the organization's app (`slackAppAdmin`). Ratel Cloud shows to
  * everyone outside the Cloud composition: the connection of this install to Ratel Cloud, read-only.
+ * Models (ADR-0018 §13) is the open-source edition's: the deployment's own models, after General.
  */
 export function organizationSettingsTabsFor(
   slug: string,
-  reader: { role: OrgRole; hasDangerPage: boolean; slackApp: boolean; ratelCloud?: boolean },
+  reader: {
+    role: OrgRole;
+    hasDangerPage: boolean;
+    slackApp: boolean;
+    ratelCloud?: boolean;
+    hasModelsPage?: boolean;
+  },
 ): SettingsSection[] {
   const [general, ...rest] = organizationSettingsTabs(slug, {
     danger: reader.hasDangerPage && reader.role === "admin",
   });
+  const models: SettingsSection = {
+    href: `${organizationSettingsRoot(slug)}/models`,
+    label: "Models",
+    icon: "models",
+    description: "The models this deployment runs on, their last failures, and a check.",
+  };
   const slack: SettingsSection = {
     href: `${organizationSettingsRoot(slug)}/slack`,
     label: "Slack",
@@ -32,6 +45,7 @@ export function organizationSettingsTabsFor(
   };
   return [
     general,
+    ...(reader.hasModelsPage ? [models] : []),
     ...(reader.slackApp ? [slack] : []),
     ...(reader.ratelCloud ? [ratelCloud] : []),
     ...rest,

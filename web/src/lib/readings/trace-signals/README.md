@@ -25,13 +25,18 @@ persists signals and the run in one transaction. After it, the run queues `label
 when it found workflows and a model key is set, and the readings that follow through
 `computeSeams`.
 
-**Model use.** Workflow names need `ANTHROPIC_API_KEY` (`TRACE_WORKFLOW_LABEL_MODEL`, default
-`readings/model-defaults.ts`); the placement of recent asks in workflows and the "does any tool
+**Model use.** Workflow names need a text model from the model kit (`readings/models`,
+ADR-0018): Claude with `ANTHROPIC_API_KEY` (`TRACE_WORKFLOW_LABEL_MODEL`, default
+`readings/model-defaults.ts`), or the provider `MODEL_PROVIDER` names (its model for the feature); the placement of recent asks in workflows and the "does any tool
 do this" check need `OPENAI_API_KEY` through `readings/decisions` (OpenAI is the one judge
 engine in this edition; `TRACE_WORKFLOW_MAX_JEV_TOKENS`, upstream's name, caps a job's spend,
 and `TRACE_WORKFLOW_MAX_JUDGE_TOKENS` is read as an alias). With no key the
 run completes, workflows keep their tool-order names, and the label job reports `no_model` and
-`no_judge`; nothing leaves the process (`readings/no-outbound-without-key.test.ts`).
+`no_judge`; nothing leaves the process (`readings/no-outbound-without-key.test.ts`). Each workflow the
+decision model chooses between leads with its model-written name (`decide.ts`,
+`decisionOptions`), so an ask in the user's own words ("close out release 4.2") meets it; without
+the name, decision vendors other than OpenAI answered "none" for most asks. Changing that text
+bumps `FRAMING_VERSION`, so cached verdicts are asked again once.
 
 **Evidence guards.** Every detector stays on for every project and checks its own evidence
 before it shows a problem (upstream `ff774dda`): an `asked_again` ask needs a user message to

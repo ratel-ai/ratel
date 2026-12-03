@@ -48,7 +48,7 @@ export const WORKFLOW_FRAMING: JudgeFraming = {
 };
 
 /** Bump with the framing, so cached verdicts are asked again under the new wording. */
-const FRAMING_VERSION = 2;
+const FRAMING_VERSION = 3;
 
 export interface DecisionWorkflow {
   id: string;
@@ -150,11 +150,15 @@ export function decisionOptions(
   const entries = workflows.map((w) => {
     const steps = `Runs ${w.typicalOrder.join(", then ")}.`;
     const description = workflowDescription(w, labels);
+    // The decision model reads the text, not the name field: a model-written name leads it, so an
+    // ask in the user's words meets the workflow's. One made of tool ids says no more than `steps`.
+    const label = labels?.get(w.id)?.name;
+    const text = description ? `${description} ${steps}` : steps;
     return {
       entryId: w.id,
       name: workflowDisplayName(w, undefined, labels),
-      description: description ? `${description} ${steps}` : steps,
-      searchable: steps,
+      description: label ? `${label}: ${text}` : text,
+      searchable: label ? `${label}. ${steps}` : steps,
       source: "description",
       matchesAgentDescription: false,
       tags: [],
