@@ -7,8 +7,11 @@ import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { Sparkles } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { pageIdentity } from "@/lib/agents/page/context";
 import { agentHref } from "@/lib/agents/paths";
+import { pageExamples } from "@/lib/views/agent-chat/examples";
 import { askStatus, isToggleKey, ownsShortcut, pillPhase } from "@/lib/views/agent-widget/machine";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
 import { AgentComposer, useIsMac } from "./AgentComposer";
@@ -18,15 +21,16 @@ import { NeedsYouCards } from "./NeedsYouCards";
 /**
  * The floating agent (plan decision floating-agent): a small pill at the bottom of each project
  * page. Cmd+E (Ctrl+E outside macOS) opens the waiting cards as a compact stack, a second press
- * the compact composer. Enter asks in the background: the composer closes, the pill shows the
- * run's latest step, and the answer arrives as a private card on top of the stack. Cmd+Enter works
- * with the member here: the composer closes, the route
- * stays, the agent works on this page, and a click on the pill opens the small chat with its
- * answer. On the Overview the pill fades out while the page's own composer is on screen, and
- * Cmd+E goes to that composer. The state is `AgentAsks`'s.
+ * the compact composer (the stack also has an "Ask the agent" button for it). Enter works with the
+ * member here: the composer closes, the route stays, the agent works on this page, and the small
+ * chat opens at once with its steps and its answer. Cmd+Enter asks in the background: the pill shows
+ * the run's latest step, and the answer arrives as a private card on top of the stack. Escape or
+ * a click outside closes what is open. On the Overview the pill fades out while the page's own
+ * composer is on screen, and Cmd+E goes to that composer. The state is `AgentAsks`'s.
  */
 export function FloatingAgent() {
   const mac = useIsMac();
+  const pathname = usePathname();
   const asks = useAgentAsks();
   const root = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLButtonElement>(null);
@@ -69,6 +73,20 @@ export function FloatingAgent() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mac, count, view, hidden, dispatch]);
 
+  // A click outside closes what is open, as a popover does. A dialog of the page keeps its clicks.
+  useEffect(() => {
+    if (view === "closed") return;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (!target || root.current?.contains(target)) return;
+      if ((target as HTMLElement).closest?.('[role="dialog"], [role="alertdialog"], [role="menu"]'))
+        return;
+      dispatch?.({ type: "escape" });
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [view, dispatch]);
+
   // Closing hands the focus back to the pill when it was inside the widget.
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -108,9 +126,14 @@ export function FloatingAgent() {
             onAct={asks.act}
             size="compact"
           />
-          <p className="surface-glass self-center rounded-full px-3 py-1 text-xs text-fg-muted">
-            Press <Kbd>{modKey}E</Kbd> again to chat instead
-          </p>
+          <button
+            type="button"
+            onClick={() => asks.dispatch({ type: "toggle", cards: waiting.length })}
+            className="surface-glass flex items-center gap-2 self-center rounded-full px-3 py-1 text-xs text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <Sparkles aria-hidden className="size-3.5" /> Ask the agent
+            <Kbd>{modKey}E</Kbd>
+          </button>
         </section>
       ) : null}
       {state.view === "composer" ? (
@@ -119,11 +142,13 @@ export function FloatingAgent() {
             size="compact"
             autoFocus
             empty={false}
+            examples={pageExamples(pageIdentity(pathname, projectId)?.id ?? null)}
+            placeholder="Ask, or tell it what to do on this page…"
             sending={sending}
             error={error}
             onSend={(text) => asks.ask(text, "background")}
             onSendHere={(text) => asks.ask(text, "interactive")}
-            hint={{ send: "in the background", here: "work with me here" }}
+            hint={{ send: "ask in the background", here: "work with me here" }}
             className="surface-glass p-2"
           />
         </section>
