@@ -8,7 +8,7 @@ import {
   type AgentRunPayload,
   createDrizzleThreadStore,
 } from "@/lib/agents/threads/store";
-import type { Registration } from "@/lib/contracts/registry";
+import type { DrainStep, Registration } from "@/lib/contracts/registry";
 import { JOB_ASKS, jobAskFor } from "@/lib/jobs/job-ask";
 import { inProjectLogContext } from "@/lib/jobs/project-context";
 import { getDb } from "@/lib/platform/db/client";
@@ -24,19 +24,26 @@ export const RUN_HEARTBEAT_MS = 3 * 60_000;
  * agents cannot run anywhere (the flag off for everyone, or no model), the steps and the
  * heartbeats return before any database read (`drain-gate.ts`).
  */
+let drainStepsBuilt: DrainStep[] | undefined;
+
 export const agentsRegistration: Registration = {
   jobs: {
     [AGENT_RUN_JOB]: inProjectLogContext(jobAskFor<AgentRunPayload>(JOB_ASKS.agent_run), (job) =>
       agentRunJob(job),
     ),
   },
-  drainSteps: onlyWhenAgentsCanRun([
-    systemRoutinesInstallStep(),
-    eventsCollectStep(),
-    routinesDueStep(),
-    routinesTriggeredStep(),
-    eventsPruneStep(),
-  ]),
+  // Built on first read, not at load: the step modules import the composition registry, which
+  // imports this file, so building them here would run code of a module still loading.
+  get drainSteps() {
+    drainStepsBuilt ??= onlyWhenAgentsCanRun([
+      systemRoutinesInstallStep(),
+      eventsCollectStep(),
+      routinesDueStep(),
+      routinesTriggeredStep(),
+      eventsPruneStep(),
+    ]);
+    return drainStepsBuilt;
+  },
   liveJobs: async () =>
     agentsCanRun()
       ? createDrizzleThreadStore(getDb()).liveRunJobIds(new Date(Date.now() - RUN_HEARTBEAT_MS))

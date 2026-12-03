@@ -9,6 +9,7 @@ import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { type NavItem, railParts } from "@/lib/console/navigation";
 import type { ConsoleAccount, ConsoleProject } from "@/lib/console/shell-data";
+import type { ThemeChoice } from "@/lib/console/theme/theme";
 import { AccountMenu } from "./AccountMenu";
 import { AnalysisFreshness } from "./AnalysisFreshness";
 import { NAV_ICONS } from "./nav-icons";
@@ -24,6 +25,8 @@ export type SidebarProps = {
   account: ConsoleAccount | null;
   accountMenuItems?: ReactNode;
   accountMenuEndItems?: ReactNode;
+  /** The reader's stored theme choice. */
+  theme: ThemeChoice;
   /** The edition's switcher, one rendering per rail width; the project switcher otherwise. */
   scopeSwitcher?: { expanded: ReactNode; collapsed: ReactNode } | null;
   collapsed: boolean;
@@ -49,6 +52,7 @@ export function SidebarContent({
   account,
   accountMenuItems,
   accountMenuEndItems,
+  theme,
   scopeSwitcher,
   collapsed,
   onToggleCollapsed,
@@ -180,6 +184,7 @@ export function SidebarContent({
               collapsed={collapsed}
               editionItems={accountMenuItems}
               editionEndItems={accountMenuEndItems}
+              theme={theme}
               onShortcuts={onShortcuts}
             />
           ) : null}
@@ -244,7 +249,7 @@ function RailLink({
         strokeWidth={1.5}
         className={cn(
           "size-4 shrink-0 transition-colors duration-120",
-          active ? "text-accent-mark" : "text-fg-subtle group-hover:text-fg-muted",
+          active ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
         )}
       />
       {collapsed ? null : <span className="truncate">{item.label}</span>}
@@ -303,7 +308,7 @@ function RailGroup({
             strokeWidth={1.5}
             className={cn(
               "size-4 shrink-0 transition-colors duration-120",
-              inside ? "text-accent-mark" : "text-fg-subtle group-hover:text-fg-muted",
+              inside ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
             )}
           />
           <span className="truncate">{item.label}</span>

@@ -5,6 +5,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { codeAgentLinks } from "../links/schema";
 import type { LinkSource } from "../links/score";
 import { projectRepositories } from "../schema";
+import type { ImageSource } from "../source-build/image-source";
 import type { CodeAgentPrompt, CodeAgentTool } from "./domain/facts";
 import { TOOL_KINDS } from "./domain/facts";
 import { EDITABLE_FIELDS, type ManualFields } from "./domain/merge";
@@ -38,6 +39,8 @@ export type CodeAgentView = {
   dockerfilePath: string | null;
   configPath: string | null;
   sandboxPath: string | null;
+  /** Where the image of an `image` agent comes from; null is `ci`. */
+  imageSource: ImageSource | null;
   status: string;
   detectedAtSha: string;
   detectedAt: string;
@@ -154,6 +157,7 @@ export async function listCodeAgents(
       dockerfilePath: agent.dockerfilePath,
       configPath: agent.configPath,
       sandboxPath: agent.sandboxPath,
+      imageSource: agent.imageSource,
       status: agent.status,
       detectedAtSha: agent.detectedAtSha,
       detectedAt: agent.detectedAt.toISOString(),

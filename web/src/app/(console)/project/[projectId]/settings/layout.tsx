@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { SettingsChrome } from "@/components/console/settings/SettingsChrome";
 import { projectSettingsTabs } from "@/lib/console/settings/tabs";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 
 /**
@@ -16,7 +16,7 @@ export default async function ProjectSettingsLayout({
   children: ReactNode;
   params: Promise<{ projectId: string }>;
 }) {
-  if (!isDbConfigured()) return children;
+  if (!(await dbConfigured())) return children;
   const { projectId } = await params;
   const repositories = await repositoriesEnabledForProject(projectId).catch(() => false);
   return (

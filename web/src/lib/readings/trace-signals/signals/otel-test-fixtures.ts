@@ -4,6 +4,7 @@ import {
   OTLP_MODEL_CALL_TYPE,
   type OtelFactRow,
   type OtelFacts,
+  type OtelRootFact,
 } from "@/lib/readings/trace-signals/signals/otel-facts";
 import { signalTurns } from "@/lib/readings/trace-signals/signals/test-fixtures";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
@@ -46,8 +47,12 @@ export interface OtelTraceSpec {
   session?: string;
   /** Time between the trace's calls, so a turn's wall time can be set. */
   stepMs?: number;
+  /** Event time of the trace's first call (epoch ms), to order runs of one conversation. */
+  start?: number;
   /** Who started the turn, as its model calls' captured prompt says. */
   startedBy?: "system" | "person";
+  /** The trace's root span (RTL-410): how the run ended, its release, its `ratel.run.*`. */
+  root?: Partial<OtelRootFact>;
   /**
    * How each model call ended, in order. Sets `modelCalls` when that is
    * omitted. A call without an entry reports 10 output tokens and no finish
@@ -89,6 +94,7 @@ function fixtureOf(spec: OtelTraceSpec, traceId: string): TurnFixture {
     traceId,
     session: spec.session ?? traceId,
     ...(spec.stepMs ? { stepMs: spec.stepMs } : {}),
+    ...(spec.start !== undefined ? { start: spec.start } : {}),
   });
   for (const c of spec.calls) {
     const opts = c.tookMs !== undefined ? { tookMs: c.tookMs } : {};
@@ -158,5 +164,26 @@ export function otelWorld(specs: readonly OtelTraceSpec[]): OtelWorld {
     const t = byKey.get(`otlp:${ids[i]}`);
     return [...(t ? stepRows(spec, t) : []), ...modelRows(spec, ids[i]!)];
   });
-  return { turns, rows, facts: buildOtelFacts(rows) };
+  const facts = buildOtelFacts(rows);
+  if (specs.some((spec) => spec.root)) {
+    facts.roots = new Map(
+      specs.flatMap((spec, i) =>
+        spec.root
+          ? [
+              [
+                ids[i]!,
+                {
+                  failed: false,
+                  version: null,
+                  runAttrs: false,
+                  agentRun: true,
+                  ...spec.root,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+    );
+  }
+  return { turns, rows, facts };
 }

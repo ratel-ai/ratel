@@ -6,6 +6,8 @@ import { createApiKey, listApiKeysForProject } from "@/lib/platform/projects/que
 import { startSandboxBuild } from "../builder/view";
 import { sandboxBuilderAvailable } from "../builder/wiring";
 import { configuredGitHubApp } from "../github/app";
+import { startSourceBuild } from "../source-build/build";
+import { sourceBuildDeps } from "../source-build/wiring";
 import type { RepositorySetupDeps } from "./service";
 import {
   revokeProjectKey,
@@ -15,6 +17,7 @@ import {
   setupCodeAgents,
   setupHeldElsewhere,
   setupLink,
+  storeImageSource,
   storeSandboxPath,
 } from "./store";
 
@@ -64,6 +67,25 @@ export function repositorySetupDeps(access: {
     queueSimulatedBuild: async (projectId, codeAgentId) => {
       const started = await startSandboxBuild(projectId, codeAgentId);
       if (!started.ok) throw new Error(`The build did not start: ${started.reason}.`);
+    },
+    setImageSource: (projectId, codeAgentId, source) =>
+      storeImageSource(projectId, codeAgentId, source),
+    startSourceBuild: async (projectId, codeAgentId) => {
+      const agent = await setupCodeAgent(projectId, codeAgentId);
+      const link = agent ? await setupLink(projectId, agent.repositoryId) : null;
+      const app = configuredGitHubApp();
+      if (!agent || !link || !app || link.installationId === null) {
+        throw new Error("The repository of the agent is not readable.");
+      }
+      const commitSha = await app.branchHead(
+        { installationId: link.installationId, fullName: link.fullName },
+        link.defaultBranch,
+      );
+      const { build } = await startSourceBuild(
+        { projectId, codeAgentId, commitSha, trigger: "setup" },
+        sourceBuildDeps(),
+      );
+      return { buildId: build.id };
     },
     log: (fields, message) => logger.info(fields, message),
   };

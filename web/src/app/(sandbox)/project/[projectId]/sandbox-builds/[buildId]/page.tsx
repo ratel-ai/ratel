@@ -4,7 +4,7 @@ import { BuildProgress } from "@/components/console/sandboxes/create/BuildProgre
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   buildStages,
@@ -25,7 +25,7 @@ export default async function SandboxBuildPage({
 }) {
   const { projectId, buildId } = await params;
   if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Sandboxes">
         Sandboxes become available once setup finishes.

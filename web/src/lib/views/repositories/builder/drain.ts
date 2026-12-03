@@ -1,4 +1,5 @@
 import { getLogger } from "@/lib/platform/logger";
+import { advanceSourceBuild } from "../source-build/drain";
 import { WITHDRAWN } from "./build";
 import type { BuildDrainDeps, SandboxBuild } from "./build-ports";
 import {
@@ -47,6 +48,9 @@ async function advance(
   build: SandboxBuild,
   deps: BuildDrainDeps,
 ): Promise<"queued" | "ready" | "failed" | null> {
+  if (build.kind === "source") {
+    return deps.sourceBuilds ? advanceSourceBuild(build, deps.sourceBuilds) : null;
+  }
   if (build.state === "waiting_for_traces") return waitForTraces(build, deps);
   if (build.state === "queued") return requeue(build, deps);
   if (build.state !== "building") return null;

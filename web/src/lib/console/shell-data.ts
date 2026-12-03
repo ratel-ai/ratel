@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { ensureSampleProject } from "@/lib/console/onboarding/provision-sample";
 import { timed } from "@/lib/contracts/timing-spans";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import type { OrgRole } from "@/lib/platform/organization";
 import {
   listProjectsForOrganization,
@@ -69,7 +69,7 @@ const toConsoleProject = ({ id, name, organizationId, slug, isDemo }: Project): 
 export const getConsoleScope = cache(
   (): Promise<ConsoleScope | null> =>
     timed("console.scope", async () => {
-      if (!isDbConfigured()) return null;
+      if (!(await dbConfigured())) return null;
       const context = await timed("console.session", () => getSessionContext());
       if (!context) return null;
       return loadConsoleScope(context, {

@@ -19,6 +19,7 @@ import {
 } from "@/components/console/traces-sessions/SessionListView";
 import type { RunRow } from "@/lib/synthesis/traces/v2/runs";
 import type { SessionListRow } from "@/lib/synthesis/traces/v2/sessions-list";
+import { type AskCopy, askCopy } from "@/lib/views/project-profile/copy";
 
 /** RC-472: Traces lists turns and has a Sessions tab; a turn's trace links to its session. */
 
@@ -235,6 +236,57 @@ test("the session Panel shows every turn of the session as chat, each linking to
     assert.equal(html.split(text).length - 1, 1, text);
   assert.match(html, new RegExp(`href="${ROOT}/${"a".repeat(32)}"[^>]*>Open turn 1`));
   assert.match(html, /href="[^"]*sessions\/session-0123456789[^"]*"[^>]*>Open turn 2/);
+});
+
+function panelWith(extra: { askNote?: AskCopy | null; asRuns?: boolean }): string {
+  const work = { actions: 2, tookMs: 1000, problems: 0, label: "2 actions · 1 s" };
+  const turn = (turnIndex: number) => ({
+    turnIndex,
+    ask: null,
+    reply: null,
+    startedAt: "2026-11-02T09:00:00.000Z",
+    endedAt: "2026-11-02T09:00:01.000Z",
+    work,
+    traceId: "b".repeat(32),
+  });
+  return renderToStaticMarkup(
+    inRouter(
+      ROOT,
+      createElement(SessionListPanelBody, {
+        projectId: PROJECT,
+        row: SESSION,
+        onRetry: () => {},
+        result: { ok: true, chat: { textOff: false, turns: [turn(1), turn(2), turn(3)] } },
+        ...extra,
+      }),
+    ),
+  );
+}
+
+test("RTL-410: with content off the session Panel says so once, never per bubble", () => {
+  const html = panelWith({
+    askNote: askCopy({ watch: "conversational", content: "structure_only" }),
+  });
+  assert.equal(html.split("Message content isn&#x27;t captured").length - 1, 1);
+  assert.doesNotMatch(html, /The message was not captured/);
+  assert.equal(html.match(/data-chat-bubble="person"/g)?.length, 3, "the bubbles stay, quiet");
+});
+
+test("RTL-410: an agent host's session Panel lists runs, no bubbles, and never says not captured", () => {
+  const html = panelWith({
+    askNote: askCopy({ watch: "agent_host", content: "none_by_design" }),
+    asRuns: true,
+  });
+  assert.equal(html.match(/data-chat-bubble=/g), null);
+  assert.match(html, /Run 1/);
+  assert.match(html, /Run 3/);
+  assert.match(html, /The ask went to the calling agent/);
+  assert.doesNotMatch(html, /not captured|isn&#x27;t captured/i);
+});
+
+test("RTL-410: without a profile the session Panel reads as before", () => {
+  const html = panelWith({});
+  assert.equal(html.split("The message was not captured.").length - 1, 3);
 });
 
 // RC-752: an empty Sessions list with turns points at Turns and says how to get sessions.

@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { SandboxToolNote } from "@/lib/contracts/sandbox-builder";
@@ -14,7 +15,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import { sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { codeAgents } from "../code-agents/schema";
 import type { BuildNotify, NotifyError } from "./domain/notify";
-import type { BuildPhase, BuildReason, BuildState, ReplayCase } from "./domain/state";
+import type { BuildKind, BuildPhase, BuildReason, BuildState, ReplayCase } from "./domain/state";
 
 /**
  * One build of the simulated sandbox of a code agent at a commit (behind `githubRepositories`).
@@ -34,6 +35,11 @@ export const sandboxBuilds = pgTable(
       .notNull()
       .references(() => codeAgents.id, { onDelete: "cascade" }),
     commitSha: text("commit_sha").notNull(),
+    /**
+     * `simulated`: the builder makes a simulated sandbox. `source`: Ratel builds the Dockerfile of
+     * the agent at the commit (`Build on Ratel`, `source-build/`).
+     */
+    kind: text("kind").$type<BuildKind>().notNull().default("simulated"),
     /** What asked for it: `push`, `pull_request`, `manual`, `traces`. */
     trigger: text("trigger").notNull(),
     /** The pull request of a `pull_request` build. */
@@ -72,6 +78,10 @@ export const sandboxBuilds = pgTable(
   },
   (t) => [
     index("sandbox_builds_agent_created_idx").on(t.codeAgentId, t.createdAt),
+    // One source build of an agent at a commit while it is not failed (`startSourceBuild`).
+    uniqueIndex("sandbox_builds_source_commit_idx")
+      .on(t.codeAgentId, t.commitSha)
+      .where(sql`${t.kind} = 'source' and ${t.state} <> 'failed'`),
     index("sandbox_builds_open_idx")
       .on(t.state)
       .where(sql`${t.state} in ('waiting_for_traces', 'queued', 'building')`),

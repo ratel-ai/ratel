@@ -118,6 +118,11 @@ const SHARE_FLOORS: ReadonlySet<string> = new Set([
   "workflow_failing.minFailureLow",
   "workflow_fixed_chain.minOrderStability",
   "self_correcting.minLow",
+  "release_failing.minLow",
+  "caller_misuse.minLow",
+  "tool_mostly_failing.minLow",
+  "gave_up_after_failure.minLow",
+  "telemetry_gap.minShare",
 ]);
 
 const CONFIG_SCHEMA = schema({
@@ -670,6 +675,11 @@ const CONFIG_SCHEMA = schema({
         "SANDBOX_ACCOUNT_VM_STARTS_PER_DAY",
         atMost(HARD.sandbox_account_vm_starts_per_day),
         D.sandboxes.limits.sandbox_account_vm_starts_per_day,
+      ),
+      sandbox_org_source_builds_per_day: setting(
+        "SANDBOX_ORG_SOURCE_BUILDS_PER_DAY",
+        atMost(HARD.sandbox_org_source_builds_per_day),
+        D.sandboxes.limits.sandbox_org_source_builds_per_day,
       ),
     },
     /** A run VM with no run for this time is deleted. */

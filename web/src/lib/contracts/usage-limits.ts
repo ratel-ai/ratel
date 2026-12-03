@@ -22,6 +22,9 @@ export const SANDBOX_HARD_LIMITS = {
   sandbox_account_vm_starts_per_minute: 1_000,
   sandbox_account_vm_starts_per_hour: 20_000,
   sandbox_account_vm_starts_per_day: 100_000,
+  // The builds of an image from the repository (`Build on Ratel`) of all projects of one
+  // organization in one UTC day. Ratel pays for them on Cloud.
+  sandbox_org_source_builds_per_day: 1_000,
 };
 
 /**
@@ -35,13 +38,19 @@ export const SANDBOX_DEFAULT_LIMITS = {
   sandbox_account_vm_starts_per_minute: 12,
   sandbox_account_vm_starts_per_hour: 60,
   sandbox_account_vm_starts_per_day: 200,
+  sandbox_org_source_builds_per_day: 50,
 } satisfies Record<keyof typeof SANDBOX_HARD_LIMITS, number>;
 
 export type UsageLimitName = keyof typeof SANDBOX_HARD_LIMITS;
 export type UsageLimitValues = Readonly<Record<UsageLimitName, number>>;
 
 /** What a project consumes. */
-export type UsageKind = "sandbox_run" | "sandbox_version" | "sandbox_vm_start";
+export type UsageKind =
+  | "sandbox_run"
+  | "sandbox_version"
+  | "sandbox_vm_start"
+  /** One build of an image from the repository; `seconds`: its build time. */
+  | "sandbox_source_build";
 
 /**
  * A budget that Ratel pays from, for each organization and UTC day: `eval_judge` for the judge of
@@ -84,7 +93,7 @@ export type UsageRecord = {
   amount?: number;
   /** What was consumed (a run id, a version id). One kind and reference counts one time. */
   reference: string;
-  /** The VM seconds that a run used, rounded up. Only a `sandbox_run` has it. */
+  /** The VM seconds that a run or a source build used, rounded up. */
   seconds?: number;
 };
 

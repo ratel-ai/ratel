@@ -25,12 +25,12 @@ const SWITCHES = ["CONFIG_PATH", "RATEL_EXPERIMENTAL_FEATURES", "DATABASE_URL"] 
 
 test("with a database the page is the project; without one it is null and no project is read", async () => {
   const deps: ScorersPageDeps = {
-    isDbConfigured: () => true,
+    dbConfigured: async () => true,
     requireProjectScope: async () => scope,
   };
   assert.deepEqual(await resolveScorersPage("p1", deps), { projectId: "p1" });
   const none: ScorersPageDeps = {
-    isDbConfigured: () => false,
+    dbConfigured: async () => false,
     requireProjectScope: async () => {
       throw new Error("the project must not be read");
     },
