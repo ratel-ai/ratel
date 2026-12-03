@@ -12,11 +12,16 @@ import { toast } from "@ratel/design-system/toast";
 import { Info } from "lucide-react";
 import { useId, useMemo, useState, useTransition } from "react";
 import { savePiiSettingsAction } from "@/app/(console)/project/[projectId]/settings/privacy/actions";
-import { PII_PRESETS, type PiiGroup, type PiiType, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
+import {
+  PII_TIERS,
+  type PiiGroup,
+  type PiiTier,
+  type PiiType,
+  piiTypeInfo,
+} from "@/lib/ingest/pii/catalogue";
 import { PRESET_LABELS } from "@/lib/ingest/pii/presets";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
-  CUSTOM_NOTE,
   PAGE_TABS,
   type PageState,
   PII_FIELD_ONLY,
@@ -28,7 +33,6 @@ import {
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
   PRESET_NOTES,
-  PRESET_TAB_NOTE,
   PREVIEW_SAMPLE,
   type PresetChoice,
   pageSettings,
@@ -37,6 +41,8 @@ import {
   STRICT_NOTE,
   sameSettings,
   settingsOfPage,
+  startFrom,
+  TAB_NOTE,
   type TypeGroup,
   typeGroups,
   withGroup,
@@ -71,10 +77,12 @@ export function PiiRedactionForm({
   const preview = useMemo(() => previewOf(text, settings), [text, settings]);
   const dirty = !sameSettings(settings, saved);
 
-  const switchType = (type: PiiType, on: boolean) =>
-    setState({ ...state, custom: withType(state.custom, type, on) });
-  const switchGroup = (group: PiiGroup, on: boolean) =>
-    setState({ ...state, custom: withGroup(state.custom, group, on) });
+  /** The open tab's types, changed. */
+  const change = (next: (selection: PageState["selections"][PresetChoice]) => typeof selection) =>
+    setState({
+      ...state,
+      selections: { ...state.selections, [state.tab]: next(state.selections[state.tab]) },
+    });
 
   return (
     <form
@@ -109,7 +117,7 @@ export function PiiRedactionForm({
 
       <Section
         title="What to identify"
-        description="Pick a preset, or Custom to choose the categories yourself. The open tab is what Save stores."
+        description="Pick Relax or Strict and change it as you like, or build your own in Custom."
       >
         <div data-pii-tabs={state.tab}>
           <Tabs
@@ -123,11 +131,10 @@ export function PiiRedactionForm({
                   tab={tab.value}
                   state={state}
                   canChange={canChange}
-                  onSwitchGroup={switchGroup}
-                  onSwitch={switchType}
-                  onStartFrom={(preset) =>
-                    setState({ ...state, custom: withPreset(state.custom, preset) })
-                  }
+                  onSwitchGroup={(group, on) => change((it) => withGroup(it, group, on))}
+                  onSwitch={(type, on) => change((it) => withType(it, type, on))}
+                  onStartFrom={(tier) => change((it) => startFrom(it, tier))}
+                  onReset={() => change((it) => withPreset(it, it.preset))}
                 />
               ),
             }))}
@@ -200,8 +207,8 @@ export function PiiRedactionForm({
 
 /**
  * One tab: a row per category, with one box for the whole category and an info button. The info
- * button opens the category's types with their examples. A preset's boxes are fixed; Custom's
- * switch, the category at once or one type at a time.
+ * button opens the category's types with their examples. Every tab switches, the category at once
+ * or one type at a time; Relax and Strict start full, Custom starts empty.
  */
 function CategoryList({
   tab,
@@ -210,17 +217,20 @@ function CategoryList({
   onSwitchGroup,
   onSwitch,
   onStartFrom,
+  onReset,
 }: {
   tab: PresetChoice;
   state: PageState;
   canChange: boolean;
   onSwitchGroup: (group: PiiGroup, on: boolean) => void;
   onSwitch: (type: PiiType, on: boolean) => void;
-  onStartFrom: (preset: (typeof PII_PRESETS)[number]) => void;
+  onStartFrom: (tier: PiiTier) => void;
+  onReset: () => void;
 }) {
   const [open, setOpen] = useState<PiiGroup | null>(null);
   const custom = tab === "custom";
-  const switchable = custom && canChange;
+  const switchable = canChange;
+  const changed = !custom && Object.keys(state.selections[tab].overrides).length > 0;
   const groups = typeGroups(settingsOfPage(state, tab));
   const count = groups.flatMap((group) => group.types).filter((type) => type.checked).length;
   const opened = groups.find((group) => group.id === open);
@@ -228,17 +238,21 @@ function CategoryList({
     <div className="flex flex-col gap-5 pt-2" data-pii-tab={tab}>
       <div className="flex flex-col gap-2">
         <p className="text-ui text-fg">
-          {custom ? CUSTOM_NOTE : PRESET_NOTES[tab]}{" "}
-          <span className="text-fg-muted">
-            {count} types{custom ? " chosen." : ". "}
-            {custom ? null : PRESET_TAB_NOTE}
-          </span>
+          {PRESET_NOTES[tab]} <span className="text-fg-muted">{count} types chosen.</span>
         </p>
+        {switchable ? <p className="text-ui text-fg-muted">{TAB_NOTE}</p> : null}
         {tab === "strict" ? <p className="text-ui text-fg-muted">{STRICT_NOTE}</p> : null}
-        {switchable ? (
+        {switchable && changed ? (
+          <div data-reset>
+            <Button type="button" size="sm" variant="outline" onClick={onReset}>
+              Reset to {PRESET_LABELS[tab]}
+            </Button>
+          </div>
+        ) : null}
+        {switchable && custom ? (
           <div className="flex flex-wrap items-center gap-2" data-start-from>
             <span className="text-ui text-fg-muted">Start from</span>
-            {PII_PRESETS.map((preset) => (
+            {PII_TIERS.map((preset) => (
               <Button
                 key={preset}
                 type="button"
@@ -290,11 +304,7 @@ function CategoryList({
         {opened ? (
           <DialogContent
             title={opened.label}
-            description={
-              switchable
-                ? `${opened.note} Switch single types on or off.`
-                : `${opened.note} ${custom ? "" : PRESET_TAB_NOTE}`.trim()
-            }
+            description={switchable ? `${opened.note} Switch single types on or off.` : opened.note}
             className="w-[min(44rem,calc(100vw-2rem))]"
             footer={
               <Button type="button" variant="primary" onClick={() => setOpen(null)}>

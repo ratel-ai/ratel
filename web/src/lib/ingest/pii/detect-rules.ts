@@ -71,6 +71,9 @@ export function ruleNeedsContext(rule: PiiRule, strict: boolean): boolean {
   return rule.needs === "always" || !strict;
 }
 
+/** An international dialing prefix just before a match: the digits after it are a phone number. */
+const DIALING_PREFIX = /\+\d{1,3}[ .-]?$/;
+
 /** A field name as words: `registreNational` and `registre_national` are "registre national". */
 const wordsOf = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ");
 
@@ -127,6 +130,14 @@ export function findWithRule(
       !rule.validate(text.slice(start, end), { text, index, strict: policy.strict })
     ) {
       re.lastIndex = index + 1;
+      continue;
+    }
+    // In Strict a check digit alone counts, so "+34 612 345 678" would pass as a Canadian SIN.
+    if (
+      !wanted &&
+      rule.needs === "unless-strict" &&
+      DIALING_PREFIX.test(text.slice(Math.max(0, index - 5), index))
+    ) {
       continue;
     }
     if (wanted && !named) {

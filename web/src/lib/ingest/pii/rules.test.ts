@@ -521,3 +521,13 @@ test("presets: Strict holds Relax and every other type", () => {
   assert.equal(strict.size, PII_TYPE_IDS.length);
   assert.ok(relaxed.has("API_KEY") && !relaxed.has("EMAIL") && !relaxed.has("IP_ADDRESS"));
 });
+
+test("in Strict, a number after a dialing prefix is a phone, not an ID on its check digit", () => {
+  const found = (text: string) =>
+    findWithRule(ruleOf("CA_SIN"), { text, key: null }, { strict: true }).map((finding) =>
+      text.slice(finding.start, finding.end),
+    );
+  assert.deepEqual(found("my phone is +34 612 345 678"), []);
+  assert.deepEqual(found("my phone is +1-612 345 678"), []);
+  assert.deepEqual(found("ref 612 345 678"), ["612 345 678"]);
+});

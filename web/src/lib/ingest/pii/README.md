@@ -21,8 +21,8 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 | write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
 
 `catalogue.ts` is the list of PII types (group, label, placeholder, example, the preset each one
-starts in). `presets.ts` turns a project's choice (Relax or Strict, plus the switches that
-differ) into a `PiiPolicy`. `hash.ts` is SHA-256 in plain TypeScript, because the browser has
+starts in). `presets.ts` turns a project's choice (Relax, Strict or Custom, which holds no
+type, plus the switches that differ) into a `PiiPolicy`. `hash.ts` is SHA-256 in plain TypeScript, because the browser has
 no synchronous digest.
 
 ## Rules (`rules/`)
@@ -52,7 +52,7 @@ which plugs in as a second detector.
 | `settings.ts` | `PiiSettings` (on or off, preset, the switches that differ from the preset, mask style), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
 | `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0082`); no row means off. The row holds the project's salt, made once and never sent to the browser. |
 | `actions.ts` | `changePiiSettings`: an organization admin, outside a support session, where the `piiRedaction` flag is on. |
-| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the tabs (one per preset, with its categories fixed, and Custom, where a whole category switches at once (`withGroup`) or one type in the category's dialog, whose types are kept apart while another tab is open: `pageStateOf`, `settingsOfPage`), the sample text, each type's example before and after, and the preview. The page masks with labels only (`pageSettings`). |
+| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the tabs (Relax and Strict, which start as their preset, and Custom, which starts empty; on each a whole category switches at once (`withGroup`) or one type in the category's dialog, and each tab keeps its own choice while another is open: `pageStateOf`, `settingsOfPage`), the sample text, each type's example before and after, and the preview. The page masks with labels only (`pageSettings`). |
 
 ## In ingest
 

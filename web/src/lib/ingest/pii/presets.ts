@@ -8,12 +8,13 @@ import {
 import type { MaskStyle, PiiPolicy } from "@/lib/ingest/pii/types";
 
 /**
- * The two presets, and a project's own choice on top of one (Custom). Safe for the browser.
+ * The presets, and a project's own switches on top of one. Safe for the browser.
  *
  * - Relax: what nobody needs to read to debug an agent. Secrets, payment data, government IDs.
  * - Strict: everything. Relax, and emails, phones, names, addresses, birth dates, IP addresses,
  *   coordinates, devices and cities; a digit-only ID counts on its check digit alone, without a
  *   context word.
+ * - Custom: no type to start with; the project picks every one.
  *
  * A project stores its preset and only the types it switched against it (`overrides`), so a type
  * that a later version adds to a preset reaches the project without a migration.
@@ -26,11 +27,12 @@ export interface PiiSelection {
   overrides: PiiOverrides;
 }
 
-const RANK: Record<PiiPreset, number> = { relaxed: 0, strict: 1 };
+const RANK: Record<PiiPreset, number> = { custom: -1, relaxed: 0, strict: 1 };
 
 export const PRESET_LABELS: Record<PiiPreset, string> = {
   relaxed: "Relax",
   strict: "Strict",
+  custom: "Custom",
 };
 
 export function isPiiPreset(value: unknown): value is PiiPreset {

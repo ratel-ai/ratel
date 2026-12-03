@@ -113,7 +113,7 @@ test("the info dialog lists a category's types, each with its example before and
   assert.ok(!/data-checked/.test(slice(relax, 'data-pii-type="EMAIL"', ">")));
 });
 
-test("the stored preset's tab is open, its categories are fixed, and the tabs come first", () => {
+test("the stored choice's tab is open, the tabs come first, and every tab can be switched", () => {
   const html = form();
   assert.match(html, /data-pii-tabs="strict"/);
   assert.deepEqual(
@@ -123,14 +123,15 @@ test("the stored preset's tab is open, its categories are fixed, and the tabs co
   const tab = slice(html, 'data-pii-tab="strict"', "data-masked-text");
   assert.match(
     textOf(tab),
-    /Everything Ratel can find: Relax, and who the person is.*types\..*use Custom/,
+    /Everything Ratel can find: Relax, and who the person is.*types chosen/,
   );
-  // Fixed: no box in a preset's tab can be switched.
-  assert.equal(switchable(tab), 0);
+  assert.equal(switchable(tab), PII_GROUPS.length);
   assert.deepEqual(
     [...tab.matchAll(/data-chosen="([^"]+)"/g)].map((match) => match[1]),
     PII_GROUPS.map(() => "all"),
   );
+  // Nothing changed yet: no reset, and "Start from" is Custom's alone.
+  assert.ok(!tab.includes("data-reset") && !tab.includes("data-start-from"));
   // Relax holds part of a category: its box shows it.
   const relax = form({ preset: "relaxed" });
   assert.match(relax, /data-pii-group="financial" data-chosen="some"/);
@@ -138,14 +139,20 @@ test("the stored preset's tab is open, its categories are fixed, and the tabs co
   assert.ok(html.indexOf("data-pii-tabs") < html.indexOf("data-masked-text"));
 });
 
-test("a choice that differs from its preset opens on Custom, where each category can be switched", () => {
+test("a preset with switches opens on its own tab with a reset; Custom starts empty", () => {
   const html = form({ overrides: { IP_ADDRESS: false } });
-  assert.match(html, /data-pii-tabs="custom"/);
-  const tab = slice(html, 'data-pii-tab="custom"', "data-masked-text");
-  assert.match(textOf(tab), /Pick the categories yourself/);
-  assert.match(textOf(slice(tab, "data-start-from", "</div>")), /Start from.*Relax.*Strict/);
+  assert.match(html, /data-pii-tabs="strict"/);
+  const tab = slice(html, 'data-pii-tab="strict"', "data-masked-text");
   assert.match(tab, /data-pii-group="network" data-chosen="some"/);
-  assert.equal(switchable(tab), PII_GROUPS.length);
+  assert.match(textOf(slice(tab, "data-reset", "</div>")), /Reset to Strict/);
+
+  const custom = form({ preset: "custom", overrides: { EMAIL: true } });
+  assert.match(custom, /data-pii-tabs="custom"/);
+  const own = slice(custom, 'data-pii-tab="custom"', "data-masked-text");
+  assert.match(textOf(own), /Nothing is chosen to start with/);
+  assert.match(textOf(slice(own, "data-start-from", "</div>")), /Start from.*Relax.*Strict/);
+  assert.match(own, /data-pii-group="contact" data-chosen="some"/);
+  assert.match(own, /data-pii-group="secret" data-chosen="none"/);
 });
 
 test("values are masked as labels only: there is no style to choose, and no counts", () => {

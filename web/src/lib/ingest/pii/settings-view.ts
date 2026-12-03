@@ -4,15 +4,16 @@ import {
   PII_TYPE_IDS,
   type PiiGroup,
   type PiiPreset,
+  type PiiTier,
   type PiiType,
   piiTypesOf,
 } from "@/lib/ingest/pii/catalogue";
 import {
-  isCustom,
   overridesFor,
   type PiiSelection,
   PRESET_LABELS,
   policyOf,
+  presetTypes,
   selectedTypes,
 } from "@/lib/ingest/pii/presets";
 import { previewRedaction, type RedactionPreview } from "@/lib/ingest/pii/redact";
@@ -40,8 +41,9 @@ export const PII_PREVIEW_NOTE = "The text you type here stays in your browser. I
 export const PII_FIELD_ONLY = "Structured fields only";
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
 
-/** One sentence per preset: what it is for. Its tab lists the types it holds. */
+/** One sentence per tab: what it is for. */
 export const PRESET_NOTES: Record<PiiPreset, string> = {
+  custom: "Nothing is chosen to start with. Pick the categories yourself, or start from a preset.",
   relaxed: "Secrets, payment data and government IDs: what nobody needs to read to debug an agent.",
   strict:
     "Everything Ratel can find: Relax, and who the person is, where they are and their devices.",
@@ -93,22 +95,21 @@ export const PREVIEW_SAMPLE = [
   `Authorization: Bearer ${SAMPLE_TOKEN}`,
 ].join("\n");
 
-export type PresetChoice = PiiPreset | "custom";
+export type PresetChoice = PiiPreset;
 
-/** Which tab a stored choice opens on: its preset, or Custom when a type differs from it. */
+/** Which tab a stored choice opens on: the one it was saved from. */
 export function presetChoice(settings: PiiSettings): PresetChoice {
-  return isCustom(settings) ? "custom" : settings.preset;
+  return settings.preset;
 }
 
-/** The tabs of the page: one per preset, then Custom. */
-export const PAGE_TABS: readonly { value: PresetChoice; label: string }[] = [
-  ...PII_PRESETS.map((preset) => ({ value: preset, label: PRESET_LABELS[preset] })),
-  { value: "custom", label: "Custom" },
-];
+/** The tabs of the page: Relax, Strict, Custom. */
+export const PAGE_TABS: readonly { value: PresetChoice; label: string }[] = PII_PRESETS.map(
+  (preset) => ({ value: preset, label: PRESET_LABELS[preset] }),
+);
 
-export const PRESET_TAB_NOTE = "A preset's categories are fixed. To choose your own, use Custom.";
-export const CUSTOM_NOTE =
-  "Pick the categories yourself. Start from a preset, then switch a category on or off. Its info button lists its types, to switch one by one.";
+/** How every tab is used: the same words on each. */
+export const TAB_NOTE =
+  "Switch a category on or off, or use its info button to switch single types. The open tab is what Save stores.";
 
 /** What each category holds, in a few words. Its info button lists every type with an example. */
 export const GROUP_NOTES: Record<PiiGroup, string> = {
@@ -122,33 +123,40 @@ export const GROUP_NOTES: Record<PiiGroup, string> = {
 };
 
 /**
- * What the page holds while the reader works: the tab, and the Custom selection apart from it, so
- * that a look at a preset tab does not lose the reader's own types.
+ * What the page holds while the reader works: the open tab, and each tab's own types, so that a
+ * look at another tab does not lose what the reader switched.
  */
 export interface PageState {
   enabled: boolean;
   tab: PresetChoice;
-  /** Custom's types, as a preset and the switches that differ from it. */
-  custom: PiiSelection;
+  /** Each tab's types, as its preset and the switches that differ from it. */
+  selections: Record<PresetChoice, PiiSelection>;
 }
 
 export function pageStateOf(settings: PiiSettings): PageState {
-  return {
-    enabled: settings.enabled,
-    tab: presetChoice(settings),
-    custom: { preset: settings.preset, overrides: settings.overrides },
-  };
+  const selections = Object.fromEntries(
+    PII_PRESETS.map((preset) => [
+      preset,
+      { preset, overrides: preset === settings.preset ? settings.overrides : {} },
+    ]),
+  ) as Record<PresetChoice, PiiSelection>;
+  return { enabled: settings.enabled, tab: presetChoice(settings), selections };
 }
 
 /** What the page saves: the open tab's types, with the label style. */
 export function settingsOfPage(state: PageState, tab: PresetChoice = state.tab): PiiSettings {
-  const selection: PiiSelection = tab === "custom" ? state.custom : { preset: tab, overrides: {} };
+  const selection = state.selections[tab];
   return {
     enabled: state.enabled,
     preset: selection.preset,
     overrides: overridesFor(selection.preset, selectedTypes(selection)),
     maskStyle: PAGE_MASK_STYLE,
   };
+}
+
+/** A preset's own types, in place of what the selection holds: "Start from" in Custom. */
+export function startFrom<T extends PiiSelection>(settings: T, tier: PiiTier): T {
+  return { ...settings, overrides: overridesFor(settings.preset, new Set(presetTypes(tier))) };
 }
 
 /** A preset picked: the project's own switches are dropped. */

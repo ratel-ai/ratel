@@ -57,13 +57,13 @@ context word before the value, or the name of the field that holds it. Names, ad
 postal codes are found by field name only (`{"first_name": "…"}`). The id of a record
 (`span_id`, `order_id`) is left alone.
 
-**A project chooses** a preset (Relax or Strict, Strict when nothing is saved) and its own switches per type on top. A
+**A project chooses** a preset (Relax or Strict, Strict when nothing is saved; or Custom, which starts with no type) and its own switches per type on top. A
 value is masked as the name of its type (`[EMAIL]`). The pipeline also knows a `partial` style
 (`a***@e***.com`) and a `hashed` one (`[EMAIL_3f9a1c]`); the page does not offer them, to keep the
 choice simple, and saves `label`. The choice is one row in `pii_redaction_settings` (no row: off),
 with a salt per project that never leaves the server. Ingest reads the choice once a minute. The
-page is Settings > Privacy: a tab per preset with its categories fixed, a Custom tab where the
-reader picks categories, or single types in a category's dialog, and a preview that runs the same rules in
+page is Settings > Privacy: a tab per preset and a Custom tab, where the reader switches
+categories, or single types in a category's dialog, and a preview that runs the same rules in
 the browser; the text typed there is not sent.
 
 **Session and end-user ids are hashed, not removed.** An email used as `user.id` becomes one long

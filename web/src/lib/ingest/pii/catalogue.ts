@@ -2,12 +2,18 @@
  * What PII Redaction can identify: one entry per type a project switches on or off. Safe for the
  * browser: the settings page lists these, and ingest reads the same list.
  *
- * `since` is the loosest preset that holds the type (`relaxed` is in both). `found` says how
+ * `since` is the loosest preset that holds the type (`relaxed` is in Strict too; Custom starts with
+ * no type). `found` says how
  * phase 1 finds it: by a `pattern` anywhere in text, or only as the value of a named `field`
  * (`{"first_name": "…"}`); a model can find the `field` types in free text later, under the same id.
  */
 
-export const PII_PRESETS = ["relaxed", "strict"] as const;
+/** The presets a type starts in, loosest first. */
+export const PII_TIERS = ["relaxed", "strict"] as const;
+export type PiiTier = (typeof PII_TIERS)[number];
+
+/** What a project picks: a preset, or Custom, which starts with no type. */
+export const PII_PRESETS = [...PII_TIERS, "custom"] as const;
 export type PiiPreset = (typeof PII_PRESETS)[number];
 
 export const PII_GROUPS = [
@@ -30,7 +36,7 @@ interface Entry {
   label: string;
   /** The text between the brackets: `[EMAIL]`. */
   placeholder: string;
-  since: PiiPreset;
+  since: PiiTier;
   partial: PartialKind;
   found: "pattern" | "field";
   /** A made-up value the rules find, with the context word it needs. */

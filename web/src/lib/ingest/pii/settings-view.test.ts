@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES } from "@/lib/ingest/pii/catalogue";
+import { selectedTypes } from "@/lib/ingest/pii/presets";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   PAGE_TABS,
@@ -11,6 +12,7 @@ import {
   previewOf,
   sameSettings,
   settingsOfPage,
+  startFrom,
   typeGroups,
   withGroup,
   withPreset,
@@ -19,15 +21,28 @@ import {
 
 const settings: PiiSettings = { ...DEFAULT_PII_SETTINGS, enabled: true };
 
-test("a type switched against its preset shows as Custom, and a preset picked drops the switch", () => {
+test("a type switched against its preset stays on that preset's tab, and a preset picked drops the switch", () => {
   assert.equal(presetChoice(settings), "strict");
   const noIp = withType(settings, "IP_ADDRESS", false);
   assert.deepEqual(noIp.overrides, { IP_ADDRESS: false });
-  assert.equal(presetChoice(noIp), "custom");
+  assert.equal(presetChoice(noIp), "strict");
   // Switched back: it is the preset again, and nothing is stored about it.
   assert.deepEqual(withType(noIp, "IP_ADDRESS", true).overrides, {});
   assert.deepEqual(withType(settings, "EMAIL", false).overrides, { EMAIL: false });
   assert.deepEqual(withPreset(noIp, "relaxed"), { ...settings, preset: "relaxed", overrides: {} });
+  // Custom starts with no type, and "Start from" copies a preset's types into it.
+  const custom = withPreset(settings, "custom");
+  assert.equal(
+    typeGroups(custom)
+      .flatMap((group) => group.types)
+      .filter((row) => row.checked).length,
+    0,
+  );
+  assert.equal(presetChoice(custom), "custom");
+  assert.deepEqual(
+    selectedTypes(startFrom(custom, "relaxed")),
+    selectedTypes(withPreset(settings, "relaxed")),
+  );
 });
 
 test("two choices are the same when they identify the same types the same way", () => {
@@ -51,32 +66,40 @@ test("the page masks with labels only, whatever style a stored choice holds", ()
   }
 });
 
-test("a tab per preset with its types fixed, and Custom with the reader's own", () => {
-  const custom = withType(settings, "IP_ADDRESS", false);
-  const state = pageStateOf(custom);
-  // A stored choice that differs from its preset opens on Custom.
-  assert.equal(state.tab, "custom");
-  assert.equal(pageStateOf(settings).tab, "strict");
+test("every tab keeps its own types, and the open tab is what the page saves", () => {
+  const stored = withType(settings, "IP_ADDRESS", false);
+  const state = pageStateOf(stored);
+  // A stored choice opens on the tab it was saved from, with its switches.
+  assert.equal(state.tab, "strict");
+  assert.deepEqual(settingsOfPage(state).overrides, { IP_ADDRESS: false });
 
-  // A preset tab saves the preset alone; Custom keeps its types while another tab is open.
+  // The other tabs start as their preset: Relax full, Custom empty.
   assert.deepEqual(settingsOfPage({ ...state, tab: "relaxed" }), {
     ...settings,
     preset: "relaxed",
     overrides: {},
   });
-  assert.deepEqual(settingsOfPage(state).overrides, { IP_ADDRESS: false });
-  assert.deepEqual(settingsOfPage({ ...state, tab: "relaxed" }, "custom").overrides, {
-    IP_ADDRESS: false,
-  });
+  // A change on one tab stays on that tab while another is open.
+  const edited: typeof state = {
+    ...state,
+    tab: "relaxed",
+    selections: {
+      ...state.selections,
+      relaxed: withGroup(state.selections.relaxed, "contact", true),
+      custom: withType(state.selections.custom, "EMAIL", true),
+    },
+  };
+  assert.deepEqual(settingsOfPage(edited).overrides, { EMAIL: true, PHONE: true });
+  assert.deepEqual(settingsOfPage(edited, "strict").overrides, { IP_ADDRESS: false });
+  assert.deepEqual(settingsOfPage(edited, "custom").overrides, { EMAIL: true });
 
-  // Each tab lists different types as chosen.
   const chosen = (tab: Parameters<typeof settingsOfPage>[1]) =>
     typeGroups(settingsOfPage(state, tab))
       .flatMap((group) => group.types)
       .filter((row) => row.checked).length;
-  assert.ok(chosen("relaxed") < chosen("custom") && chosen("custom") < chosen("strict"));
-  assert.equal(chosen("custom"), chosen("strict") - 1);
-  assert.equal(chosen("strict"), PII_TYPE_IDS.length);
+  assert.equal(chosen("custom"), 0);
+  assert.equal(chosen("strict"), PII_TYPE_IDS.length - 1);
+  assert.ok(chosen("relaxed") > 0 && chosen("relaxed") < chosen("strict"));
   assert.deepEqual(
     PAGE_TABS.map((tab) => tab.label),
     ["Relax", "Strict", "Custom"],
