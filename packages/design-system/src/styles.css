@@ -457,37 +457,17 @@ button:not(:disabled),
 }
 
 /*
- * The agent's stage on the Overview: the brand's dot grid, lit by a soft coral orb that drifts
- * slowly behind it, with a cool counter-glow. The dots near the orb glow and fade away from it.
- * CSS only (no canvas, no script): the orb's place is two registered properties that one
- * keyframe animation moves. Still with reduced motion. Its content sits above both layers.
+ * The agent's panel on the Overview: a solid raised surface; the brand's dot grid in one neutral
+ * tone on its right side only, fading out before the content; and one hairline of the accent along
+ * the top edge that a slow sheen crosses. No blur and no tinted glow, so text reads as on any
+ * card. The sheen stops with reduced motion.
  */
-@property --orb-x {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 22%;
-}
-@property --orb-y {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 30%;
-}
-@keyframes orb-drift {
-  0% {
-    --orb-x: 22%;
-    --orb-y: 30%;
+@keyframes stage-sheen {
+  from {
+    background-position: -40% 0;
   }
-  35% {
-    --orb-x: 58%;
-    --orb-y: 18%;
-  }
-  70% {
-    --orb-x: 78%;
-    --orb-y: 62%;
-  }
-  100% {
-    --orb-x: 34%;
-    --orb-y: 74%;
+  to {
+    background-position: 140% 0;
   }
 }
 @utility agent-stage {
@@ -495,63 +475,51 @@ button:not(:disabled),
   isolation: isolate;
   overflow: hidden;
   border: 1px solid var(--ds-line);
-  border-radius: 1.25rem;
-  background-color: var(--ds-app);
-  animation: orb-drift 24s ease-in-out infinite alternate;
+  border-radius: 1rem;
+  background-color: var(--ds-raised);
   &::before,
   &::after {
     content: "";
     position: absolute;
-    inset: 0;
     z-index: -1;
     pointer-events: none;
   }
-  /* The orb: coral where it is, a cool glow across from it. */
+  /* The dot grid: neutral, on the right, gone before the text. */
   &::before {
-    background-image:
-      radial-gradient(
-        42% 75% at var(--orb-x) var(--orb-y),
-        color-mix(in oklab, var(--ds-accent-mark) 55%, transparent),
-        transparent 72%
-      ),
-      radial-gradient(
-        34% 60% at calc(100% - var(--orb-x)) calc(100% - var(--orb-y)),
-        color-mix(in oklab, var(--ds-info) 28%, transparent),
-        transparent 70%
-      );
-    filter: blur(22px);
-  }
-  /* The dot grid, lit near the orb and faded away from it. */
-  &::after {
+    inset: 0;
     background-image: radial-gradient(
       circle,
-      color-mix(in oklab, var(--ds-fg) 42%, transparent) 1px,
-      transparent 1.5px
+      color-mix(in oklab, var(--ds-fg) 14%, transparent) 1px,
+      transparent 1.25px
     );
-    background-size: 14px 14px;
-    -webkit-mask-image: radial-gradient(
-      55% 90% at var(--orb-x) var(--orb-y),
-      black,
-      color-mix(in oklab, black 18%, transparent) 75%
-    );
-    mask-image: radial-gradient(
-      55% 90% at var(--orb-x) var(--orb-y),
-      black,
-      color-mix(in oklab, black 18%, transparent) 75%
-    );
+    background-size: 16px 16px;
+    background-position: right 8px top 8px;
+    -webkit-mask-image: linear-gradient(to left, black, transparent 45%);
+    mask-image: linear-gradient(to left, black, transparent 45%);
   }
-  /* The stage's own composer is frosted, so the orb shows through it. */
+  /* The accent hairline on the top edge, with a slow sheen. */
+  &::after {
+    inset: 0 0 auto;
+    height: 1px;
+    background-color: color-mix(in oklab, var(--ds-accent-mark) 35%, transparent);
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      var(--ds-accent-mark) 50%,
+      transparent
+    );
+    background-size: 40% 100%;
+    background-repeat: no-repeat;
+    animation: stage-sheen 6s ease-in-out infinite;
+  }
+  /* Its composer is an inset field on the panel. */
   & form {
-    background-color: color-mix(in oklab, var(--ds-raised) 72%, transparent);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
+    background-color: var(--ds-app);
   }
   @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-  @media (prefers-reduced-transparency: reduce) {
-    & form {
-      background-color: var(--ds-raised);
+    &::after {
+      animation: none;
+      background-image: none;
     }
   }
 }

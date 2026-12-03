@@ -9,7 +9,7 @@ import { NeedsYouCards } from "./NeedsYouCards";
 
 /**
  * The project agent at the top of the Overview (plan decision overview-agent-panel), on the agent
- * stage (`agent-stage`: the brand's dot grid lit by a slowly drifting orb), the full page width: the waiting cards as the large stack, the composer right below. With no
+ * stage (`agent-stage`: a solid surface, the neutral dot grid, an accent hairline), full width: the waiting cards as the large stack, the composer right below. With no
  * card it is a one-line title, the composer and the suggested prompts. Enter works with the member
  * here; Cmd+Enter asks in the background and the answer arrives as a private card on the stack.
  * One IntersectionObserver tells the floating pill when the composer leaves the screen, so the
