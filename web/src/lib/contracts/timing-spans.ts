@@ -9,7 +9,7 @@ import { getConfig } from "@/config";
  * runs untraced and nothing leaves the process.
  *
  * In development (or with `logging.perfSpans`, RATEL_PERF_LOG) each mark also prints one line,
- * `[perf] console.scope 12.3 ms`, to the server's output.
+ * `[perf] console.scope 12.3 ms` and its attributes, to the server's output.
  *
  * Names and attributes are code identifiers, ids and numbers only, never customer text: a name
  * or a string attribute that does not look like an identifier is dropped, and a failure records
@@ -47,22 +47,19 @@ export async function timed<T>(
   { attributes, tracer = trace.getTracer(PERF_TRACER) }: TimedOptions = {},
 ): Promise<T> {
   const spanName = SPAN_NAME.test(name) ? name : UNNAMED_SPAN;
+  const kept = safeAttributes(attributes);
   const started = performance.now();
-  return tracer.startActiveSpan(
-    spanName,
-    { attributes: safeAttributes(attributes) },
-    async (span) => {
-      try {
-        return await work(span);
-      } catch (error) {
-        recordFailure(span, error);
-        throw error;
-      } finally {
-        span.end();
-        if (printEnabled()) print(spanName, performance.now() - started);
-      }
-    },
-  );
+  return tracer.startActiveSpan(spanName, { attributes: kept }, async (span) => {
+    try {
+      return await work(span);
+    } catch (error) {
+      recordFailure(span, error);
+      throw error;
+    } finally {
+      span.end();
+      if (printEnabled()) print(perfLine(spanName, performance.now() - started, kept));
+    }
+  });
 }
 
 /** The attributes kept: numbers, booleans and identifier-like strings. */
@@ -97,9 +94,15 @@ export function setPerfPrinter(next: PerfPrinter | undefined, enabled?: boolean)
   };
 }
 
-/** `[perf] console.scope 12.3 ms` */
-export function perfLine(name: string, ms: number): string {
-  return `[perf] ${name} ${ms.toFixed(1)} ms`;
+/**
+ * `[perf] console.scope 12.3 ms`, then the span's own attributes, if any:
+ * `[perf] flag.enabled 0.4 ms flag.key=agentsPages flag.subject=organization:…`.
+ */
+export function perfLine(name: string, ms: number, attributes: Attributes = {}): string {
+  const tail = Object.entries(attributes)
+    .map(([key, value]) => ` ${key}=${value}`)
+    .join("");
+  return `[perf] ${name} ${ms.toFixed(1)} ms${tail}`;
 }
 
 function printEnabled(): boolean {
@@ -111,8 +114,7 @@ function printEnabled(): boolean {
   }
 }
 
-function print(name: string, ms: number): void {
-  const line = perfLine(name, ms);
+function print(line: string): void {
   if (printer) {
     printer(line);
     return;

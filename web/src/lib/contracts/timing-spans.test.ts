@@ -172,6 +172,13 @@ test("each mark prints one line when printing is on, none when it is off", async
   await timed("health.model", async () => null, { tracer });
   assert.equal(silent.length, 0);
   assert.equal(perfLine("console.scope", 12.345), "[perf] console.scope 12.3 ms");
+  assert.equal(
+    perfLine("flag.enabled", 0.42, {
+      "flag.key": "agentsPages",
+      "flag.subject": "organization:o-1",
+    }),
+    "[perf] flag.enabled 0.4 ms flag.key=agentsPages flag.subject=organization:o-1",
+  );
 });
 
 test("printing is on in development, unless logging.perfSpans says otherwise", () => {

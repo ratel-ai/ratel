@@ -16,8 +16,9 @@ export type FeatureFlagDeps = {
   edition: string;
   port: FeatureFlagsPort | undefined;
   /**
-   * Where decisions are kept. The request's own by default; none when a caller brings its own port
-   * or config, since those decisions are not the request's.
+   * Where decisions are kept. The request's own by default, also when the config passed is the
+   * request's own `getConfig()`; none when a caller brings its own port, another config or another
+   * edition, since those decisions are not the request's.
    */
   decisions: FlagDecisions | undefined;
 };
@@ -27,6 +28,17 @@ export type FeatureFlagDeps = {
  * flag for the same subject share one answer. Outside a render it is a new map each call.
  */
 const requestFlagDecisions = cache((): FlagDecisions => new Map());
+
+let decisionsForTests: FlagDecisions | undefined;
+
+/** Tests only: the map that stands for one request's decisions outside a render. Returns the restore. */
+export function setRequestFlagDecisionsForTests(next: FlagDecisions | undefined): () => void {
+  const previous = decisionsForTests;
+  decisionsForTests = next;
+  return () => {
+    decisionsForTests = previous;
+  };
+}
 
 /** The key of one decision: the flag and every part of the subject. */
 export function flagDecisionKey(flag: CoreFlag, subject: FlagSubject): string {
@@ -38,17 +50,31 @@ export function flagDecisionKey(flag: CoreFlag, subject: FlagSubject): string {
   ]);
 }
 
+/** What a decision says about its subject on its span: the most specific part, with its id. */
+export function flagSubjectAttribute(subject: FlagSubject): string {
+  if (subject.actor) return `actor:${subject.actor}`;
+  if (subject.projectId) return `project:${subject.projectId}`;
+  if (subject.organizationId) return `organization:${subject.organizationId}`;
+  return "none";
+}
+
+/**
+ * The request's decisions when the caller reads what the request reads: the composition's port,
+ * the request's own config (a helper's `getConfig()` default counts) and edition.
+ */
 function decisionsFor(deps: Partial<FeatureFlagDeps>): FlagDecisions | undefined {
   if ("decisions" in deps) return deps.decisions;
-  return "port" in deps || deps.config ? undefined : requestFlagDecisions();
+  if ("port" in deps) return undefined;
+  if (deps.config && deps.config !== getConfig()) return undefined;
+  if (deps.edition !== undefined && deps.edition !== composition.edition) return undefined;
+  return decisionsForTests ?? requestFlagDecisions();
 }
 
 /**
  * Whether a core switch is on for whoever asks, decided once per request for each flag and
  * subject. Without the edition's `featureFlags` port, it is `experimentalFeatureEnabled`: the
- * deployment's configuration. With the port, a value the
- * configuration forces comes first, either way; otherwise the edition decides for this subject,
- * and a failed read is off.
+ * deployment's configuration. With the port, a value the configuration forces comes first, either
+ * way; otherwise the edition decides for this subject, and a failed read is off.
  */
 export function featureEnabled(
   flag: CoreFlag,
@@ -92,7 +118,7 @@ async function decideFeature(
         return false;
       }
     },
-    { attributes: { "flag.key": flag } },
+    { attributes: { "flag.key": flag, "flag.subject": flagSubjectAttribute(subject) } },
   );
 }
 

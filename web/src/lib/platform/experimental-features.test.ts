@@ -185,3 +185,72 @@ test("organizationIdsWithFeature shares the request's decisions", async () => {
   assert.equal(await featureEnabled("mcpApps", { organizationId: "org-1" }, deps), true);
   assert.equal(asked, 2);
 });
+
+// RTL-1770: a helper that passes the request's own getConfig() still shares the request's decisions.
+test("the rail's check and the page's projectEntitiesEnabled ask the port once in one request", async (t) => {
+  const { setRequestFlagDecisionsForTests } = await import("@/lib/platform/experimental-features");
+  const { composition } = await import("@/lib/composition/ports");
+  const { getConfig } = await import("@/config");
+  const { projectEntitiesEnabled } = await import("@/lib/views/project-entities/flag");
+  const { entityPagesOrganizationIds } = await import("@/lib/views/project-entities/nav");
+  const asked: unknown[] = [];
+  const ports = composition as { featureFlags?: unknown };
+  const previous = ports.featureFlags;
+  ports.featureFlags = {
+    async enabled(flag: string, subject: unknown) {
+      asked.push([flag, subject]);
+      return true;
+    },
+  };
+  const restore = setRequestFlagDecisionsForTests(new Map());
+  t.after(() => {
+    ports.featureFlags = previous;
+    restore();
+  });
+  if (getConfig().flags.agentsPages !== undefined) return t.skip("agentsPages is forced here");
+
+  const organization = { id: "org-1" };
+  assert.deepEqual(await entityPagesOrganizationIds([organization]), ["org-1"]);
+  assert.equal(await projectEntitiesEnabled(organization), true);
+  assert.equal(await projectEntitiesEnabled(organization, getConfig()), true);
+  assert.deepEqual(asked, [["agentsPages", { organizationId: "org-1" }]]);
+
+  // Another config is not the request's: it asks for itself.
+  await projectEntitiesEnabled(organization, settings());
+  assert.equal(asked.length, 2);
+});
+
+test("each decision's span names its flag and its subject", async () => {
+  const { featureEnabled, flagSubjectAttribute } = await import(
+    "@/lib/platform/experimental-features"
+  );
+  const { setPerfPrinter } = await import("@/lib/contracts/timing-spans");
+  assert.equal(flagSubjectAttribute({ organizationId: "org-1" }), "organization:org-1");
+  assert.equal(flagSubjectAttribute({ organizationId: "org-1", projectId: "p-1" }), "project:p-1");
+  assert.equal(
+    flagSubjectAttribute({ projectId: "p-1", actor: "project:p-1" }),
+    "actor:project:p-1",
+  );
+  assert.equal(flagSubjectAttribute({}), "none");
+
+  const lines: string[] = [];
+  const restore = setPerfPrinter((line) => lines.push(line), true);
+  try {
+    await featureEnabled(
+      "evalGate",
+      { organizationId: "org-1" },
+      {
+        config: settings(),
+        edition: CLOUD,
+        port: { enabled: async () => true },
+      },
+    );
+  } finally {
+    restore();
+  }
+  assert.equal(lines.length, 1);
+  assert.match(
+    lines[0] ?? "",
+    /^\[perf\] flag\.enabled [0-9.]+ ms flag\.key=evalGate flag\.subject=organization:org-1$/,
+  );
+});
