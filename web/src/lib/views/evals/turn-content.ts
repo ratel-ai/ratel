@@ -1,5 +1,5 @@
+import { buildTraceContentView, preferSpanContent } from "@/lib/ingest/otlp/content-view";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import { buildTraceContentView, preferSpanContent } from "@/lib/synthesis/traces/content-view";
 import { loadPayloadCalls, loadPayloadContentSafely } from "@/lib/synthesis/traces/payload-content";
 import { getTraceSpansWithTruncation } from "@/lib/synthesis/traces/queries";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";

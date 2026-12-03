@@ -45,6 +45,7 @@ import { issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { lowConfidenceCopy } from "@/lib/views/health/low-confidence-copy";
 import { type HealthPageState, stateReadiness } from "@/lib/views/health/page-state";
 import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
+import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 
@@ -91,6 +92,8 @@ export interface SummaryViewProps {
   reportHref: string | null;
   /** Null when the importer is off (no edition importer, or its read failed). */
   imports: SummaryImports | null;
+  /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
+  taskCompletion?: TaskCompletionCard | null;
   /** Null when sharing is not offered (no edition dialog, or its read failed). */
   share?: SummaryShare | null;
   /**

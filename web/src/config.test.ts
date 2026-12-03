@@ -169,6 +169,7 @@ test("each flag has its own env var and file key", () => {
     FF_MCP_APPS: "1",
     FF_AGENTS_PAGES: "1",
     FF_TOOL_RUN_INSIGHTS: "1",
+    FF_SENTIMENT_ANALYSIS: "1",
     FF_EVALS: "1",
     FF_GITHUB_REPOSITORIES: "1",
     FF_AGENTS: "1",
@@ -199,6 +200,7 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       // switch for sandboxes or evals themselves.
       "githubRepositories",
       "agents",
+      "sentimentAnalysis",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

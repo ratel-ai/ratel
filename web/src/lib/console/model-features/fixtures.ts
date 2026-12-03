@@ -221,3 +221,5 @@ export const TOPIC_EXPECTED = "t_delivery";
 
 export const SENTIMENT_ASK = "That's still wrong, the inspection is not booked and I asked twice";
 export const SENTIMENT_EXPECTED = "negative";
+/** The outcome questions' check reads the same message as a reaction to the turn before it. */
+export const OUTCOME_EXPECTED = "unsatisfied";

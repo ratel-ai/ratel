@@ -1,5 +1,6 @@
 import type { Config } from "@/config";
 import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
+import { CLOSED_QUESTION_ABOUT } from "@/lib/readings/decisions/closed-questions";
 import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
 import type { CorpusEntry, JudgeCase, JudgeFraming } from "@/lib/readings/decisions/judge";
 import { judgeFromConfig } from "@/lib/readings/decisions/resolve";
@@ -360,6 +361,31 @@ function decision(
   };
 }
 
+/** The outcome questions' check: how the person took the turn before this message. */
+const OUTCOME_CHECK_QUESTION =
+  "The person sent this message after the agent's last turn. Were they satisfied with that turn?";
+const outcomeOption = (entryId: string, name: string, description: string): CorpusEntry => ({
+  entryId,
+  name,
+  description,
+  searchable: description,
+  source: "description",
+  matchesAgentDescription: false,
+  tags: [],
+});
+const OUTCOME_CHECK_OPTIONS: readonly CorpusEntry[] = [
+  outcomeOption(
+    "satisfied",
+    "Satisfied",
+    "The person is satisfied: they thank the agent or move on to something new.",
+  ),
+  outcomeOption(
+    "unsatisfied",
+    "Unsatisfied",
+    "The person is frustrated: they say the agent got it wrong or that something still does not work.",
+  ),
+];
+
 const DECISION_CHECKS: Check[] = [
   decision("match_quality_judge", "Decision: which tool", () => ({
     options: F.TOOL_CORPUS,
@@ -383,6 +409,12 @@ const DECISION_CHECKS: Check[] = [
     options: [...SENTIMENT_OPTIONS],
     cases: askCases([{ hash: askHash({ ask: F.SENTIMENT_ASK }), text: F.SENTIMENT_ASK }]),
     expected: F.SENTIMENT_EXPECTED,
+  })),
+  decision("outcome_questions", "Decision: how a turn was taken", () => ({
+    framing: { about: CLOSED_QUESTION_ABOUT, question: OUTCOME_CHECK_QUESTION },
+    options: [...OUTCOME_CHECK_OPTIONS],
+    cases: askCases([{ hash: askHash({ ask: F.SENTIMENT_ASK }), text: F.SENTIMENT_ASK }]),
+    expected: F.OUTCOME_EXPECTED,
   })),
 ];
 

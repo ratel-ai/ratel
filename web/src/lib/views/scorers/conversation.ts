@@ -1,4 +1,4 @@
-import { buildTraceContentView, preferSpanContent } from "@/lib/synthesis/traces/content-view";
+import { buildTraceContentView, preferSpanContent } from "@/lib/ingest/otlp/content-view";
 import { loadPayloadContentSafely } from "@/lib/synthesis/traces/payload-content";
 import { getTraceSpansWithTruncation } from "@/lib/synthesis/traces/queries";
 import { conversationMessages } from "@/lib/synthesis/traces/v2/conversation";

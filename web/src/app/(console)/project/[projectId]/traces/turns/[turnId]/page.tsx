@@ -11,9 +11,8 @@ import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
-import { sessionReplayHref } from "@/lib/views/session-replay/view";
 import { runIsInEvalSet } from "@/lib/views/task-evals/run-to-test";
-import { loadTurnDetail } from "@/lib/views/traces/turn-detail";
+import { loadTurnView } from "@/lib/views/traces/turn-view";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Turn" };
@@ -43,10 +42,9 @@ export default async function TurnTracePage({
 
   const { project, organization } = await requireProjectScope(projectId);
 
-  const turn = await withStatementTimeout((db) => loadTurnDetail(project.id, turnId, db), {
-    operation: "trace_turn_detail",
-  });
-  if (!turn) notFound();
+  const focus = (Array.isArray(search.focus) ? search.focus[0] : search.focus)?.trim() || null;
+  const view = await loadTurnView(project.id, turnId, organization);
+  if (!view) notFound();
 
   const testAction = (await evalGateEnabledFor(organization))
     ? await withStatementTimeout(
@@ -82,8 +80,6 @@ export default async function TurnTracePage({
   const saveAction = canSave ? (
     <SaveAsEvalCase projectId={project.id} source={{ turnId }} pageTaskId={pageTask ?? null} />
   ) : null;
-  const focus = Array.isArray(search.focus) ? search.focus[0] : search.focus;
-  const sessionHref = sessionReplayHref(project.id, turn.sessionId);
   return (
     <>
       {testAction || saveAction ? (
@@ -94,9 +90,10 @@ export default async function TurnTracePage({
       ) : null}
       <TurnDetailView
         projectId={project.id}
-        turn={turn}
-        focusEventId={focus?.trim() || null}
-        sessionHref={sessionHref}
+        turn={view.turn}
+        focusEventId={focus}
+        sessionHref={view.sessionHref}
+        conversation={view.conversation}
       />
     </>
   );

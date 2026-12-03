@@ -8,6 +8,7 @@ import {
   type SummaryViewProps,
   TrailingCallouts,
 } from "@/components/console/health/v2/SummaryView";
+import { TaskCompletionRow } from "@/components/console/health/v2/TaskCompletionRow";
 import { issueCategories } from "@/lib/views/health/issue-categories";
 
 /**
@@ -43,6 +44,8 @@ function FocusedReading(props: SummaryViewProps) {
         imports={imports}
         score={score}
       />
+      {/* Behind `sentimentAnalysis`: what the window's tasks came to, right above the issues. */}
+      {props.taskCompletion ? <TaskCompletionRow card={props.taskCompletion} /> : null}
       <IssueCategories
         projectId={projectId}
         categories={issueCategories(rows, score)}

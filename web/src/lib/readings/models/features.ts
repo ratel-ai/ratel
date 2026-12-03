@@ -144,6 +144,11 @@ export const FEATURES = [
   { id: "workflow_decide", kind: "decision", does: "Decides what a workflow was for" },
   { id: "topics_place", kind: "decision", does: "Places an ask under a topic" },
   { id: "topics_sentiment", kind: "decision", does: "Reads how an ask was meant" },
+  {
+    id: "outcome_questions",
+    kind: "decision",
+    does: "Reads how a person took a turn and what a task came to (Sentiment analysis)",
+  },
 ] as const satisfies readonly FeatureRow[];
 
 type Row = (typeof FEATURES)[number];

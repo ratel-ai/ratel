@@ -25,6 +25,7 @@ import {
   loadInferredToolShare,
   toolCallsInferred,
 } from "@/lib/readings/trace-signals/inferred-tools-query";
+import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { type PartialReading, partialReading } from "@/lib/readings/trace-signals/partial-reading";
 import { loadPartialFacts } from "@/lib/readings/trace-signals/partial-reading-query";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
@@ -42,6 +43,10 @@ import { turnsPerIssue } from "@/lib/views/health/issue-examples";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
+import {
+  loadTaskCompletionCard,
+  type TaskCompletionCard,
+} from "@/lib/views/health/root-causes/completion-card";
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
 import { loadTasksInputs } from "@/lib/views/tasks/page-model";
@@ -84,37 +89,48 @@ export default async function AgentHealthPage({
   const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))
     ? LOW_CONFIDENCE_FLOOR
     : undefined;
-  const [loaded, imports, share, inSupportSession, tasks, fixes] = await Promise.all([
-    loadOrFallback({
-      operation: "agent_health_model",
-      distinctId,
-      fallback: fallbackModel,
-      // Example turns are not read with the page: an issue reads its own when opened.
-      load: () =>
-        loadHealthPageModel(
-          { projectId: project.id, windowDays, lowConfidenceFloor, profile },
-          process.env.NODE_ENV,
-          {
-            getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
-          },
-        ),
-    }),
-    loadImportState(project.id, importsSlot),
-    loadShareState(project.id, editionUi?.HealthShare, limits.agentHealthWindowDays),
-    isRestrictedBySupportSession(),
-    loadOrFallback<TaskListModel | null>({
-      operation: "agent_health_tasks",
-      distinctId,
-      fallback: null,
-      load: async () => buildTaskList(await loadTasksInputs(project.id)),
-    }),
-    loadOrFallback<Pick<FixesModel, "open" | "applied"> | null>({
-      operation: "agent_health_fixes",
-      distinctId,
-      fallback: null,
-      load: () => loadFixes({ projectId: project.id, organization, topics: false }),
-    }),
-  ]);
+  const [loaded, imports, share, inSupportSession, tasks, fixes, taskCompletion] =
+    await Promise.all([
+      loadOrFallback({
+        operation: "agent_health_model",
+        distinctId,
+        fallback: fallbackModel,
+        // Example turns are not read with the page: an issue reads its own when opened.
+        load: () =>
+          loadHealthPageModel(
+            { projectId: project.id, windowDays, lowConfidenceFloor, profile },
+            process.env.NODE_ENV,
+            {
+              getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
+            },
+          ),
+      }),
+      loadImportState(project.id, importsSlot),
+      loadShareState(project.id, editionUi?.HealthShare, limits.agentHealthWindowDays),
+      isRestrictedBySupportSession(),
+      loadOrFallback<TaskListModel | null>({
+        operation: "agent_health_tasks",
+        distinctId,
+        fallback: null,
+        load: async () => buildTaskList(await loadTasksInputs(project.id)),
+      }),
+      loadOrFallback<Pick<FixesModel, "open" | "applied"> | null>({
+        operation: "agent_health_fixes",
+        distinctId,
+        fallback: null,
+        load: () => loadFixes({ projectId: project.id, organization, topics: false }),
+      }),
+      // Behind `sentimentAnalysis`, with the Root cause analysis it leads to. A failed read hides the row.
+      loadOrFallback<TaskCompletionCard | null>({
+        operation: "agent_health_task_completion",
+        distinctId,
+        fallback: null,
+        load: async () =>
+          (await sentimentAnalysisEnabled(organization))
+            ? loadTaskCompletionCard(project.id, windowDays)
+            : null,
+      }),
+    ]);
   // The example allowance, kept for when an issue is opened (the model carries none).
   const model = {
     ...applyPlanLimits(loaded, limits),
@@ -200,6 +216,7 @@ export default async function AgentHealthPage({
       partial={partial}
       inferredTools={inferredTools}
       hasApiKey={hasApiKey}
+      taskCompletion={taskCompletion}
     />
   );
 }
