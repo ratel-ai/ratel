@@ -38,6 +38,7 @@
   --color-accent-fg: var(--ds-accent-fg);
   --color-switch-thumb-on: var(--ds-switch-thumb-on);
   --color-accent-mark: var(--ds-accent-mark);
+  --color-paper: var(--ds-paper);
   /* Tailwind reads text colors from --text-color-* before --color-*: `text-accent-mark` is the
      orange for letters, darker than the marks in light. `text-accent-glyph` is the mark's own
      orange for an icon or a dot drawn in currentColor. Opacity modifiers work on both. */
@@ -118,6 +119,8 @@
   /* The thumb of a checked switch, on the accent fill. */
   --ds-switch-thumb-on: var(--ds-fg);
   --ds-accent-mark: #ed5126;
+  /* The engraving's paper: the agent's portrait plate, the same in both themes. */
+  --ds-paper: #ece2cf;
   /* Orange text. In dark it is the mark. */
   --ds-accent-text: var(--ds-accent-mark);
   /* `text-accent`. In dark it is the fill. */
@@ -238,6 +241,7 @@
      clear 4.5:1 on app / raised / rail / hover / selected (6.6 / 6.9 / 6.1 / 5.7 / 5.3), and on
      its own subtle chip over any of them (4.5 or more). */
   --ds-accent-mark: #f6572c;
+  --ds-paper: #ece2cf;
   --ds-accent-text: #ab2800;
   --ds-accent-link: var(--ds-accent-text);
   --ds-accent-subtle: color-mix(in oklab, #f6572c 14%, transparent);

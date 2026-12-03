@@ -1,6 +1,5 @@
 "use client";
 
-import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { type ReactNode, useEffect, useRef } from "react";
 import { pageExamples } from "@/lib/views/agent-chat/examples";
@@ -11,7 +10,7 @@ import { NeedsYouCards } from "./NeedsYouCards";
 
 /**
  * The project agent at the top of the Overview (plan decision overview-agent-panel), one card the
- * page's width: the agent's mark and its state (ready, working, cards waiting) on top; then the waiting cards as the large stack, the composer right below. With no
+ * page's width, with the agent's portrait (the brand's engraved badger on its paper); then the waiting cards as the large stack, the composer right below. With no
  * card it is a one-line title, the composer and the suggested prompts. Enter works with the member
  * here; Cmd+Enter asks in the background and the answer arrives as a private card on the stack.
  * One IntersectionObserver tells the floating pill when the composer leaves the screen, so the
@@ -45,9 +44,11 @@ export function OverviewAgentPanel({
 
   if (!asks) return null;
   const cards = asks.loaded ? asks.waiting : initial.filter((card) => card.actions.length > 0);
-  const status = agentStatus(asks.state.asks.at(-1), asks.state.session, cards.length);
+  const working = asks.state.session?.working
+    ? `Working with you on “${asks.state.session.question}”`
+    : workingLine(asks.state.asks.at(-1));
   const composerBlock = (
-    <div ref={composer} className="scroll-away w-full" data-overview-composer>
+    <div ref={composer} className="scroll-away flex w-full flex-col gap-2" data-overview-composer>
       <AgentComposer
         inset
         empty={false}
@@ -59,6 +60,11 @@ export function OverviewAgentPanel({
         hint={{ send: "ask in the background", here: "work with me here" }}
         placeholder="Ask, or tell it what to do…"
       />
+      {working ? (
+        <p className="truncate text-xs text-fg-muted" aria-live="polite">
+          {working}
+        </p>
+      ) : null}
     </div>
   );
   return (
@@ -67,31 +73,12 @@ export function OverviewAgentPanel({
       className="surface-card mb-8 flex w-full flex-col gap-6 p-5 sm:p-7"
       data-overview-agent
     >
-      <header className="flex items-center gap-3">
-        <span className="flex size-7 items-center justify-center rounded-lg bg-app text-fg ring-1 ring-line">
-          <BadgerMark aria-hidden className="h-2.5 w-auto" />
-        </span>
-        <span className="text-ui font-medium text-fg">Project agent</span>
-        <span
-          className="flex min-w-0 items-center gap-2 text-xs text-fg-muted"
-          aria-live="polite"
-          data-agent-status={status.tone}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              status.tone === "working" &&
-                "animate-pulse bg-accent-mark motion-reduce:animate-none",
-              status.tone === "waiting" && "bg-accent-mark",
-              status.tone === "ready" && "bg-success",
-            )}
-          />
-          <span className="truncate">{status.label}</span>
-        </span>
-      </header>
       {cards.length > 0 ? (
         <>
+          <header className="flex items-center gap-3">
+            <AgentPortrait className="size-9 rounded-lg" />
+            <h2 className="text-ui font-medium text-fg">The project agent needs you</h2>
+          </header>
           <NeedsYouCards
             key={asks.state.arrived ?? "stack"}
             projectId={asks.projectId}
@@ -102,16 +89,19 @@ export function OverviewAgentPanel({
           {composerBlock}
         </>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-12 lg:gap-10">
-          <div className="flex flex-col gap-3 lg:col-span-5">
-            <h2 className="max-w-[16ch] text-3xl leading-[1.1] font-semibold tracking-[-0.02em] text-balance text-fg">
-              What should we look at today?
-            </h2>
-            <p className="max-w-[42ch] text-ui leading-relaxed text-fg-muted">
-              The agent reads this project's traces, cost and quality. Ask it a question, or have it
-              change what you see: filter, open, compare.
-            </p>
-            {notice}
+        <div className="grid gap-6 lg:grid-cols-12 lg:items-center lg:gap-10">
+          <div className="flex items-center gap-5 lg:col-span-5">
+            <AgentPortrait className="size-28 shrink-0 rounded-2xl" />
+            <div className="flex min-w-0 flex-col gap-2">
+              <h2 className="text-2xl leading-[1.15] font-semibold tracking-[-0.02em] text-balance text-fg">
+                What should we look at today?
+              </h2>
+              <p className="max-w-[44ch] text-ui leading-relaxed text-fg-muted">
+                The agent reads this project's traces, cost and quality. Ask it a question, or have
+                it change what you see.
+              </p>
+              {notice}
+            </div>
           </div>
           <div className="lg:col-span-7">{composerBlock}</div>
         </div>
@@ -120,22 +110,25 @@ export function OverviewAgentPanel({
   );
 }
 
-type StatusTone = "ready" | "working" | "waiting";
+/**
+ * The agent's portrait: the engraved honey badger of the brand on its paper, cropped to the head
+ * and the goggles, so it reads the same on a dark and a light page.
+ */
+function AgentPortrait({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("block bg-paper bg-no-repeat ring-1 ring-line", className)}
+      style={{
+        backgroundImage: "url(/agent/portrait.png)",
+        backgroundSize: "138%",
+        backgroundPosition: "60% 0%",
+      }}
+    />
+  );
+}
 
-/** One line of the agent's state, in the header: what it works on, what waits, or ready. */
-function agentStatus(
-  latest: { question: string; status: string | null } | undefined,
-  session: { question: string; working: boolean } | null,
-  waiting: number,
-): { tone: StatusTone; label: string } {
-  if (session?.working)
-    return { tone: "working", label: `Working with you on “${session.question}”` };
-  if (latest)
-    return { tone: "working", label: `${latest.status ?? "Starting"}: “${latest.question}”` };
-  if (waiting > 0)
-    return {
-      tone: "waiting",
-      label: `${waiting} ${waiting === 1 ? "card waits" : "cards wait"} for you`,
-    };
-  return { tone: "ready", label: "Ready" };
+/** What a background question is at, while one runs. */
+function workingLine(latest: { question: string; status: string | null } | undefined) {
+  return latest ? `${latest.status ?? "Starting"}: “${latest.question}”` : null;
 }
