@@ -1,7 +1,9 @@
 import { agentsOrganizationIds } from "@/lib/agents/gate";
 import type { DrainStep } from "@/lib/contracts/registry";
 import { getDb } from "@/lib/platform/db/client";
-import { repositoryOrganizationIds } from "@/lib/views/repositories";
+// The gate file and not the module's index: the index reaches the composition registry, which
+// imports the agents' registration, and that one calls this file's step while it loads.
+import { repositoryOrganizationIds } from "@/lib/views/repositories/gate";
 import { createDrizzleRoutineStore, type RoutineStore } from "../store";
 import { GITHUB_SYSTEM_ROUTINES, SYSTEM_ROUTINES } from "./definitions";
 

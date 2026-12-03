@@ -9,7 +9,7 @@ import { type SandboxGitHub, SandboxView } from "@/components/console/sandboxes/
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { getConfig } from "@/config";
 import { buildPageHref, wizardHref } from "@/lib/console/sandboxes/create-wizard";
-import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
+import { sandboxCreateEntry, sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
@@ -60,7 +60,7 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
   const builderAvailable = offer === "builder";
   const [create, pending] = await Promise.all([
     createEntry(project.id, context.userId),
-    builderAvailable ? pendingRows(project.id) : [],
+    pendingRows(project.id),
   ]);
   const model = await withFeatureSpan(
     "sandboxes",
@@ -195,17 +195,19 @@ async function pendingRows(projectId: string): Promise<PendingRow[]> {
 }
 
 /**
- * The list's way into the wizard that adds an agent from GitHub (`githubRepositories` on): the wizard
- * once GitHub is connected, else the GitHub connection, which comes back to the wizard.
+ * The `Connect a GitHub repository` option of `New sandbox` (`githubRepositories` on): the wizard at
+ * its Repository step, which connects GitHub first when no account is connected.
  */
 async function createEntry(projectId: string, userId: string): Promise<SandboxCreateEntry> {
   if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return null;
   const repositories = await listProjectRepositories(projectId, repositoryLinkDeps());
-  if (repositories.installations.length > 0 || repositories.linked.length > 0) {
-    return { kind: "wizard", href: wizardHref(projectId, "repository") };
-  }
-  const url = installLink({ projectId, userId, returnTo: wizardHref(projectId, "repository") });
-  return url ? { kind: "connect", url } : null;
+  const href = wizardHref(projectId, "repository");
+  return sandboxCreateEntry({
+    enabled: true,
+    connected: repositories.installations.length > 0 || repositories.linked.length > 0,
+    installUrl: installLink({ projectId, userId, returnTo: href }),
+    wizardHref: href,
+  });
 }
 
 async function pageContext(projectId: string) {

@@ -14,6 +14,7 @@ import {
   channelListed,
   codeAgentPatchSchema,
   finishedSetup,
+  type ImageSource,
   type LinkedRepository,
   linkProjectRepository,
   loadSetupStatus,
@@ -28,11 +29,13 @@ import {
   repositorySetupDeps,
   type SandboxPath,
   type SetupRefusal,
+  setImageSource,
   setRatelCloudSimulatedFor,
   setSandboxBuildNotify,
   setSandboxPath,
   slackNotifyOptions,
   startSandboxBuild,
+  startSourceBuildFor,
   unlinkProjectRepository,
   updateCodeAgent,
 } from "@/lib/views/repositories";
@@ -43,6 +46,12 @@ export type RepositoryActionResult =
 
 const NOT_FOUND = { ok: false, error: "This project was not found." } as const;
 const NOT_A_CHANNEL = "Choose a Slack channel from the list.";
+/** Linking lets Ratel read a repository's code: an organization admin's decision (MCP: the same). */
+const ADMIN_ONLY = {
+  ok: false,
+  error:
+    "Only an organization admin links or unlinks a repository. Ask an admin of this organization.",
+} as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Links a repository of an installation granted to the project (MCP: `repository_link`). */
@@ -52,6 +61,7 @@ export async function linkRepositoryAction(
 ): Promise<RepositoryActionResult> {
   const scope = await writableScope(projectId);
   if ("error" in scope) return scope;
+  if (scope.role !== "admin") return ADMIN_ONLY;
   const result = await linkProjectRepository(
     { projectId: scope.project.id, repositoryId, linkedBy: scope.user.id },
     repositoryLinkDeps(),
@@ -85,6 +95,7 @@ export async function unlinkRepositoryAction(
 ): Promise<RepositoryActionResult> {
   const scope = await writableScope(projectId);
   if ("error" in scope) return scope;
+  if (scope.role !== "admin") return ADMIN_ONLY;
   const removed = await unlinkProjectRepository(
     { projectId: scope.project.id, repositoryId },
     repositoryLinkDeps(),
@@ -331,6 +342,47 @@ export async function setSandboxPathAction(
       buildQueued: result.buildQueued,
       fields: { code_agent_id: codeAgentId, path, build_queued: result.buildQueued },
     };
+  });
+}
+
+/**
+ * Sets where the image of a code agent comes from: `ratel_build` (`Build on Ratel`, which also
+ * starts the first build) or `ci` (`Build in your CI`) (MCP: `repository_set_image_source`).
+ */
+export async function setImageSourceAction(
+  projectId: string,
+  codeAgentId: string,
+  source: ImageSource,
+): Promise<SetupActionResult & { buildId?: string | null }> {
+  return setupWrite(projectId, "feature.repositories.image_source_set", async (scope, deps) => {
+    const result = await setImageSource(
+      { projectId: scope.project.id, codeAgentId, source, userId: scope.user.id },
+      deps,
+    );
+    if (!result.ok) return result;
+    return {
+      ok: true,
+      buildId: result.buildId,
+      fields: { code_agent_id: codeAgentId, image_source: source, build_started: !!result.buildId },
+    };
+  });
+}
+
+/**
+ * Starts the source build of a `Build on Ratel` agent at the head of its default branch, or gives
+ * the build of that commit (MCP: `repository_start_source_build`).
+ */
+export async function startSourceBuildAction(
+  projectId: string,
+  codeAgentId: string,
+): Promise<SetupActionResult & { buildId?: string | null }> {
+  return setupWrite(projectId, "feature.repositories.source_build_started", async (scope, deps) => {
+    const result = await startSourceBuildFor(
+      { projectId: scope.project.id, codeAgentId, userId: scope.user.id },
+      deps,
+    );
+    if (!result.ok) return result;
+    return { ok: true, buildId: result.buildId, fields: { code_agent_id: codeAgentId } };
   });
 }
 

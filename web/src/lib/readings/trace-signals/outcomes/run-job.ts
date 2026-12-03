@@ -1,6 +1,7 @@
 import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
+import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
 import {
   type AskDeps,
   OUTCOME_MAX_ASK_TOKENS,
@@ -66,7 +67,7 @@ export const OUTCOME_QUESTIONS_FEATURE = "outcome_questions";
 export function modelReadDeps(
   projectId: string,
   budget: OutcomeBudget,
-  port: ClosedQuestionsPort | undefined = composition.closedQuestions,
+  port: ClosedQuestionsPort | undefined = closedQuestionsPort(composition.closedQuestions),
 ): ModelReadDeps {
   const ask: AskDeps = {
     client: port?.configured()

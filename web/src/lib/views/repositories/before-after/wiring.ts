@@ -8,6 +8,7 @@ import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { repositoriesEnabledForProject } from "../gate";
 import { configuredGitHubApp } from "../github/app";
 import { engineClassifier } from "../selection/classify";
+import { sourceBuildFacts } from "../source-build/adapters/drizzle";
 import { listRepositoryLinks } from "../store";
 import type { BeforeAfterDeps, VersionFacts } from "./check";
 import type { DrainDeps } from "./drain";
@@ -34,6 +35,7 @@ export function beforeAfterDeps(): BeforeAfterDeps {
       mayCopyContent: (projectId) => contentOptIn(projectId),
     }),
     post: (checkId) => postComment(checkId, postDeps()),
+    sourceBuild: sourceBuildFacts(db),
     now: () => new Date(),
   };
 }

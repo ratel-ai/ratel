@@ -33,15 +33,63 @@ test("a long message is cut with an ellipsis", () => {
 test("a routine run is the origin, with the event of an event run", () => {
   assert.deepEqual(
     pickOrigin(
-      { name: "Watch errors", trigger: "event", runKey: "event:alert_fired:42", at: at(1) },
+      {
+        name: "Watch errors",
+        trigger: "event",
+        runKey: "event:0:2026-11-30T10:00:00.000Z",
+        triggers: [{ source: "alerts", type: "alert.fired" }],
+        at: at(1),
+      },
       null,
     ),
-    { kind: "routine", name: "Watch errors", trigger: "event", event: "alert_fired", at: at(1) },
+    { kind: "routine", name: "Watch errors", trigger: "event", event: "alert.fired", at: at(1) },
   );
   assert.deepEqual(
     pickOrigin({ name: "Weekly", trigger: "schedule", runKey: "schedule:2026", at: at(1) }, null),
     { kind: "routine", name: "Weekly", trigger: "schedule", event: null, at: at(1) },
   );
+});
+
+test("an event run names the event type of its trigger, read by the index in its run key", () => {
+  const triggers = [
+    { source: "github", type: "github.push" },
+    { source: "github", type: "github.deployment" },
+  ];
+  assert.deepEqual(
+    pickOrigin(
+      {
+        name: "Code change watch",
+        trigger: "event",
+        runKey: "event:1:2026-12-01T19:00:00.000Z",
+        triggers,
+        at: at(1),
+      },
+      null,
+    ),
+    {
+      kind: "routine",
+      name: "Code change watch",
+      trigger: "event",
+      event: "github.deployment",
+      at: at(1),
+    },
+  );
+});
+
+test("an event run whose trigger is gone, or with no triggers, names no event, never its index", () => {
+  for (const triggers of [undefined, [], [{ source: "github" }], "not a list"]) {
+    const origin = pickOrigin(
+      {
+        name: "Code change watch",
+        trigger: "event",
+        runKey: "event:0:2026-12-01T19:00:00.000Z",
+        triggers,
+        at: at(1),
+      },
+      null,
+    );
+    assert.equal(origin?.kind === "routine" && origin.event, null);
+  }
 });
 
 test("with both, the later one wins; a message with no text does not count", () => {

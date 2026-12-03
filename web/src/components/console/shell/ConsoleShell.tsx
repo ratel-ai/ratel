@@ -8,6 +8,7 @@ import {
   parseSidebarCollapsedCookie,
   SIDEBAR_COLLAPSED_COOKIE,
 } from "@/lib/console/sidebar-cookie";
+import { getThemeChoice } from "@/lib/console/theme/server";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
@@ -18,10 +19,11 @@ import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
 /** The console's rail and page, with its data resolved on the server. */
 export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children: ReactNode }) {
-  const [scope, cookieStore, accountNote] = await Promise.all([
+  const [scope, cookieStore, accountNote, theme] = await Promise.all([
     getConsoleScope(),
     cookies(),
     ui?.accountNote?.(),
+    getThemeChoice(),
   ]);
   const AccountMenuItems = ui?.AccountMenuItems;
   const AccountMenuEndItems = ui?.AccountMenuEndItems;
@@ -89,6 +91,7 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
             : null,
           accountMenuItems: AccountMenuItems ? <AccountMenuItems /> : null,
           accountMenuEndItems: AccountMenuEndItems ? <AccountMenuEndItems /> : null,
+          theme,
           overlays: ConsoleOverlays ? <ConsoleOverlays /> : null,
           commandActions: ui?.commandActions ?? [],
           initiallyCollapsed: parseSidebarCollapsedCookie(

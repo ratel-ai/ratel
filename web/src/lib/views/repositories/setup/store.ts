@@ -3,6 +3,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { apiKeys } from "@/lib/platform/projects/schema";
 import { codeAgents } from "../code-agents/schema";
 import { projectGithubInstallations, projectRepositories } from "../schema";
+import type { ImageSource } from "../source-build/image-source";
 import type { CodeAgentForSetup, SandboxPath, SetupLink, SetupWorkflow } from "./service";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "update">;
@@ -135,6 +136,7 @@ const agentColumns = {
   configPath: codeAgents.configPath,
   dockerfilePath: codeAgents.dockerfilePath,
   sandboxPath: codeAgents.sandboxPath,
+  imageSource: codeAgents.imageSource,
   status: codeAgents.status,
 };
 
@@ -172,6 +174,19 @@ export async function storeSandboxPath(
   await db
     .update(codeAgents)
     .set({ sandboxPath: path })
+    .where(and(eq(codeAgents.id, codeAgentId), eq(codeAgents.projectId, projectId)));
+}
+
+/** Stores where the image of an agent comes from, on the `image` path. */
+export async function storeImageSource(
+  projectId: string,
+  codeAgentId: string,
+  source: ImageSource,
+  db: Db = getDb(),
+): Promise<void> {
+  await db
+    .update(codeAgents)
+    .set({ sandboxPath: "image", imageSource: source })
     .where(and(eq(codeAgents.id, codeAgentId), eq(codeAgents.projectId, projectId)));
 }
 

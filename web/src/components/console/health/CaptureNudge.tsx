@@ -89,7 +89,7 @@ export function CaptureNudge({
       style={{ animationDelay: "60ms" }}
     >
       <div className="flex items-start gap-3">
-        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-ctx-memory/35 bg-ctx-memory/10 text-ctx-memory">
+        <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-steel/35 bg-steel/10 text-steel">
           <ScanText className="size-4" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
@@ -131,7 +131,7 @@ export function CaptureNudge({
           onClick={toggleDiff}
           aria-expanded={showDiff}
           aria-controls={panelId}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-forest-300 bg-base-deep/50 px-3 py-1.5 text-[13px] font-medium text-cream outline-none transition-colors hover:border-warm-muted/50 hover:bg-forest focus-visible:ring-2 focus-visible:ring-coral/60"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-forest-300 bg-base-deep/50 px-3 py-1.5 text-[13px] font-medium text-cream outline-none transition-colors hover:border-warm-muted/50 hover:bg-forest focus-visible:ring-2 focus-visible:ring-accent-mark/60"
         >
           Show me the change
           <ChevronDown
@@ -145,7 +145,7 @@ export function CaptureNudge({
         <button
           type="button"
           onClick={notNow}
-          className="rounded-lg px-3 py-1.5 text-[13px] text-warm-muted outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+          className="rounded-lg px-3 py-1.5 text-[13px] text-warm-muted outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
         >
           Not now
         </button>
@@ -186,13 +186,16 @@ function CaptureDiff({ lines, otel }: { lines: readonly DiffLine[]; otel: boolea
           {lines.map((line, index) => (
             <span
               key={index}
-              className={cn("flex px-3", line.added ? "bg-green/10 text-cream" : "text-warm-muted")}
+              className={cn(
+                "flex px-3",
+                line.added ? "bg-brand-green/10 text-cream" : "text-warm-muted",
+              )}
             >
               <span
                 aria-hidden
                 className={cn(
                   "w-4 shrink-0 select-none",
-                  line.added ? "text-green" : "text-warm-muted",
+                  line.added ? "text-brand-green" : "text-warm-muted",
                 )}
               >
                 {line.added ? "+" : " "}

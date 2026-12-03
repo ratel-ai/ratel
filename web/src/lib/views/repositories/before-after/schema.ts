@@ -41,6 +41,11 @@ export const pullRequestChecks = pgTable(
     commentId: bigint("comment_id", { mode: "number" }),
     /** While `waiting_image`: past it, the check is `timed_out`. */
     waitUntil: timestamp("wait_until", { withTimezone: true }),
+    /**
+     * The source build of the head commit that the check waits for (`Build on Ratel`), or null: the
+     * check waits for a push of the customer's CI. No foreign key: the comment only links it.
+     */
+    sourceBuildId: uuid("source_build_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

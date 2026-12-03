@@ -159,7 +159,7 @@ function LockedLine({ count, shared }: { count: number; shared: boolean }) {
       </p>
       <Link
         href={UPGRADE_HREF}
-        className="inline-flex items-center gap-1 rounded text-[13px] text-cream-dim outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+        className="inline-flex items-center gap-1 rounded text-[13px] text-cream-dim outline-none transition-colors hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
       >
         See plans
         <ArrowRight className="size-3.5" aria-hidden />

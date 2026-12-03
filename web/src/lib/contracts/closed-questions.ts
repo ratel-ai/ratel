@@ -1,8 +1,9 @@
 /**
  * Closed questions (yes/no, choice) about one piece of content, each answered
- * with a probability: the contract of a question engine an edition may supply
- * (ADR-0004). The core has no engine of its own: without the port, or with one
- * that is not configured, nothing is asked and a reading stays rule-only.
+ * with a probability: the contract of a question engine. An edition may supply
+ * its own (ADR-0004); else the core asks the deployment's decision vendor
+ * (`readings/decisions/closed-questions.ts`, `DECISION_PROVIDER`). With neither
+ * configured, nothing is asked and a reading stays rule-only.
  *
  * Owned: the contract half of upstream's decision client (the request, answer
  * and usage types, the failure, the request sizing). The HTTP client, its
@@ -120,8 +121,9 @@ export interface ClosedQuestionClientOptions {
 }
 
 /**
- * The question engine an edition supplies (`CompositionPorts.closedQuestions`).
- * Absent in the open-source edition. The edition's client records each call
+ * The question engine an edition supplies (`CompositionPorts.closedQuestions`),
+ * asked ahead of the decision vendor while it is configured. Absent in the
+ * open-source edition. The edition's client records each call
  * through the core's model-call seam (`lib/platform/model-call.ts`).
  */
 export type ClosedQuestionsPort = {

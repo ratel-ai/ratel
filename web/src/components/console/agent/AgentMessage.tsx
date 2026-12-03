@@ -6,6 +6,7 @@ import { ChevronRight, CircleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { MessageDto } from "@/lib/agents/threads/dto";
 import { type ChatItem, chatItems, elapsedLabel } from "@/lib/views/agent-chat/turns";
+import { AgentMarkdown } from "./AgentMarkdown";
 
 /**
  * A thread as a quiet chat (plan decision agent-ui-quiet): a member's message is a bubble on the
@@ -69,7 +70,7 @@ function PersonMessage({ message, viewerId }: { message: MessageDto; viewerId: s
   return (
     <li className="flex flex-col gap-1 rounded-lg border border-line px-3 py-2">
       <span className="text-xs text-fg-subtle">{from}</span>
-      <p className="text-ui whitespace-pre-wrap text-fg-muted">{text}</p>
+      <AgentMarkdown text={text} className="text-fg-muted" />
     </li>
   );
 }
@@ -102,6 +103,14 @@ function AgentTurn({ turn }: { turn: Extract<ChatItem, { type: "turn" }> }) {
               </span>
             ) : null}
           </button>
+          {open && turn.notes.length > 0 ? (
+            <div className="ml-5 flex flex-col gap-1 border-l border-line pl-3 text-xs text-fg-subtle italic">
+              {turn.notes.map((note, position) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: notes are fixed once the turn is read.
+                <p key={position}>{note}</p>
+              ))}
+            </div>
+          ) : null}
           {open ? (
             <ul className="ml-5 flex flex-col gap-0.5 border-l border-line pl-3">
               {tools.calls.map((call) => (
@@ -119,7 +128,7 @@ function AgentTurn({ turn }: { turn: Extract<ChatItem, { type: "turn" }> }) {
           ) : null}
         </div>
       ) : null}
-      {turn.text ? <p className="text-ui whitespace-pre-wrap text-fg">{turn.text}</p> : null}
+      {turn.text ? <AgentMarkdown text={turn.text} /> : null}
     </li>
   );
 }

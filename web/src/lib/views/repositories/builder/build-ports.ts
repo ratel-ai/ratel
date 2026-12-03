@@ -8,8 +8,9 @@ import type {
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
 import type { SandboxProvider } from "@/lib/views/sandboxes/ports/sandbox-provider";
 import type { DailySpend } from "../budget/daily-spend";
+import type { SourceDrainDeps } from "../source-build/drain";
 import type { BuildNotify, NotifyError } from "./domain/notify";
-import type { BuildPhase, BuildReason, BuildState, ReplayCase } from "./domain/state";
+import type { BuildKind, BuildPhase, BuildReason, BuildState, ReplayCase } from "./domain/state";
 
 /** One row of `sandbox_builds`. */
 export type SandboxBuild = {
@@ -17,6 +18,8 @@ export type SandboxBuild = {
   projectId: string;
   codeAgentId: string;
   commitSha: string;
+  /** `simulated` when not set. */
+  kind?: BuildKind;
   trigger: string;
   pullRequest: number | null;
   state: BuildState;
@@ -57,7 +60,7 @@ export type BuildPatch = Partial<
 export type NewBuild = Pick<
   SandboxBuild,
   "projectId" | "codeAgentId" | "commitSha" | "trigger" | "pullRequest" | "state" | "reason"
-> & { notify?: BuildNotify | null };
+> & { notify?: BuildNotify | null; kind?: BuildKind };
 
 export interface BuildStore {
   create(build: NewBuild): Promise<SandboxBuild>;
@@ -216,4 +219,6 @@ export type BuildDrainDeps = {
   observeReady(build: SandboxBuild): Promise<void>;
   enabled(projectId: string): Promise<boolean>;
   now(): Date;
+  /** The part of the step for source builds (`source-build/drain.ts`). Without it they wait. */
+  sourceBuilds?: SourceDrainDeps;
 };
