@@ -4,8 +4,19 @@ import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
-import { Activity, ArrowUp, CalendarClock, Inbox, type LucideIcon, Wrench } from "lucide-react";
+import {
+  Activity,
+  ArrowUp,
+  CalendarClock,
+  Inbox,
+  type LucideIcon,
+  MessageCircleQuestion,
+  MousePointerClick,
+  Wrench,
+} from "lucide-react";
 import { useEffect, useState } from "react";
+import type { PageExample } from "@/lib/views/agent-chat/examples";
+import { sendTarget } from "@/lib/views/agent-chat/keys";
 
 /** A prompt the composer offers on an empty thread: a short title and the question it sends. */
 export type SuggestedPrompt = { title: string; prompt: string; icon: LucideIcon };
@@ -24,9 +35,10 @@ export const AGENT_SUGGESTED_PROMPTS: readonly SuggestedPrompt[] = [
 
 /**
  * The one input to the project agent (plan decision one-composer-no-model), on the Overview, in
- * the floating agent and on the Agent page: a text box and a send button. Enter runs `onSend` and
- * Shift+Enter breaks the line. With `onSendHere`, Cmd+Enter (Ctrl+Enter outside macOS) runs
- * it, and a small hint names both keys. On an empty thread it offers the suggested prompts. There
+ * the floating agent and on the Agent page: a text box and a send button. Shift+Enter breaks the
+ * line. With `onSendHere`, Enter, the send button and a suggested prompt run it (work with me
+ * here), and Cmd+Enter (Ctrl+Enter outside macOS) runs `onSend` (ask in the background); a small
+ * hint names both keys (`sendTarget`). Without it, every send runs `onSend`. On an empty thread it offers the suggested prompts. There
  * is no model or effort picker: the platform picks the model. `compact` is the floating agent's.
  *
  * A send returns whether the message went out; the draft clears only then, so a failed send keeps
@@ -37,20 +49,24 @@ export function AgentComposer({
   onSendHere,
   hint,
   size = "full",
+  inset = false,
   autoFocus = false,
   sending = false,
   working = false,
   empty,
+  examples,
   error,
   placeholder,
   className,
 }: {
   onSend: (text: string) => Promise<boolean>;
-  /** Cmd+Enter (Ctrl+Enter outside macOS); absent, it sends as Enter does. */
+  /** Enter, the button and the prompts; Cmd+Enter then runs `onSend`. Absent, all run `onSend`. */
   onSendHere?: (text: string) => Promise<boolean>;
   /** What the two keys do, shown under the box when `onSendHere` is set. */
   hint?: { send: string; here: string };
   size?: "full" | "compact";
+  /** The field sits in a card: the page's color, a shade off the card's. */
+  inset?: boolean;
   autoFocus?: boolean;
   /** A send is in flight: the button spins and a second send waits. */
   sending?: boolean;
@@ -58,6 +74,8 @@ export function AgentComposer({
   working?: boolean;
   /** The thread has no message yet: the suggested prompts show. */
   empty: boolean;
+  /** Short examples for the page in view (`pageExamples`); a click sends one as Enter does. */
+  examples?: readonly PageExample[];
   error?: string | null;
   placeholder?: string;
   className?: string;
@@ -65,10 +83,11 @@ export function AgentComposer({
   const [draft, setDraft] = useState("");
   const mac = useIsMac();
 
-  const send = async (text: string, here = false) => {
+  const send = async (text: string, modifier = false) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
-    const run = here && onSendHere ? onSendHere : onSend;
+    const target = sendTarget({ modifier, hasHere: Boolean(onSendHere) });
+    const run = target === "here" && onSendHere ? onSendHere : onSend;
     if (await run(trimmed)) setDraft("");
   };
   const compact = size === "compact";
@@ -77,7 +96,8 @@ export function AgentComposer({
     <div className={cn("flex flex-col gap-2", className)}>
       <form
         className={cn(
-          "flex flex-col rounded-lg border border-line-strong bg-raised focus-within:border-line-active",
+          "flex flex-col rounded-lg border border-line-strong focus-within:border-line-active",
+          inset ? "bg-app" : "bg-raised",
           compact ? "gap-1 px-2.5 pt-2 pb-1.5" : "gap-2 px-3 pt-3 pb-2",
         )}
         onSubmit={(event) => {
@@ -102,7 +122,7 @@ export function AgentComposer({
           }
           aria-label="Message the agent"
           className={cn(
-            "w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle",
+            "w-full resize-none bg-transparent text-ui text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none",
             compact ? "min-h-6" : "min-h-12",
           )}
         />
@@ -110,10 +130,10 @@ export function AgentComposer({
           {onSendHere && hint ? (
             <p className="mr-auto flex items-center gap-3 text-xs text-fg-subtle">
               <span>
-                <Kbd>↵</Kbd> {hint.send}
+                <Kbd>↵</Kbd> {hint.here}
               </span>
               <span>
-                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.here}
+                <Kbd>{mac ? "⌘" : "Ctrl+"}↵</Kbd> {hint.send}
               </span>
             </p>
           ) : null}
@@ -129,26 +149,52 @@ export function AgentComposer({
         </div>
       </form>
       {empty ? (
-        <ul
-          className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
-          aria-label="Suggested prompts"
-        >
+        <ul className="flex flex-wrap gap-2" aria-label="Suggested prompts">
           {AGENT_SUGGESTED_PROMPTS.map(({ title, prompt, icon: Icon }) => (
             <li key={title}>
               <button
                 type="button"
                 disabled={sending}
+                title={prompt}
                 onClick={() => void send(prompt)}
-                className="flex h-full w-full items-start gap-2 rounded-md border border-line bg-raised px-3 py-2 text-left outline-none hover:border-line-active hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-app px-3 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
               >
-                <Icon className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden />
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-ui font-medium text-fg">{title}</span>
-                  <span className="truncate text-xs text-fg-subtle">{prompt}</span>
-                </span>
+                <Icon className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
+                {title}
               </button>
             </li>
           ))}
+        </ul>
+      ) : null}
+      {examples && examples.length > 0 ? (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Examples for this page">
+          {examples.map((example) => {
+            const Icon = example.acts ? MousePointerClick : MessageCircleQuestion;
+            return (
+              <li key={example.label}>
+                <button
+                  type="button"
+                  disabled={sending}
+                  title={
+                    example.acts
+                      ? `${example.prompt} The agent does it on this page.`
+                      : example.prompt
+                  }
+                  onClick={() => void send(example.prompt)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-app px-2.5 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
+                >
+                  <Icon
+                    aria-hidden
+                    className={cn(
+                      "size-3.5 shrink-0",
+                      example.acts ? "text-accent-mark" : "text-fg-subtle",
+                    )}
+                  />
+                  {example.label}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {error ? <p className="text-ui text-danger">{error}</p> : null}

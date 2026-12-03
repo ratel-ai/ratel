@@ -66,6 +66,36 @@ test("the tools of several agent messages fold into one group with its count, te
   ]);
 });
 
+test("the text between tool calls is narration and folds with the tools; the answer is what follows the last call", () => {
+  const items = chatItems([
+    msg("h", "human", [text("Which tools fail most?")]),
+    msg("a1", "agent", [text("Let me look at failing traces."), tool("list_span_groups")], 1),
+    msg("a2", "agent", [text("Now the error types."), tool("get_trace")], 2),
+    msg("a3", "agent", [text("track_material_delivery fails most.")], 3),
+  ]);
+  const turn = items[1];
+  assert.ok(turn?.type === "turn");
+  assert.equal(turn.text, "track_material_delivery fails most.");
+  assert.deepEqual(turn.notes, ["Let me look at failing traces.", "Now the error types."]);
+  assert.equal(turn.tools?.count, 2);
+});
+
+test("a turn that ends on a tool call keeps its last words as the answer, not as narration", () => {
+  const items = chatItems([
+    msg("h", "human", [text("Propose a fix")]),
+    msg(
+      "a1",
+      "agent",
+      [text("I made a card for it."), tool("create_card", "ok", {}, "propose")],
+      1,
+    ),
+  ]);
+  const turn = items[1];
+  assert.ok(turn?.type === "turn");
+  assert.equal(turn.text, "I made a card for it.");
+  assert.deepEqual(turn.notes, []);
+});
+
 test("a failed or refused call is marked, and the group counts it", () => {
   const items = chatItems([
     msg("a1", "agent", [tool("get_trace", "error", { traceId: "abc" }, "read")]),
