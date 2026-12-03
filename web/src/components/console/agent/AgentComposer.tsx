@@ -49,6 +49,7 @@ export function AgentComposer({
   onSendHere,
   hint,
   size = "full",
+  inset = false,
   autoFocus = false,
   sending = false,
   working = false,
@@ -64,6 +65,8 @@ export function AgentComposer({
   /** What the two keys do, shown under the box when `onSendHere` is set. */
   hint?: { send: string; here: string };
   size?: "full" | "compact";
+  /** The field sits in a card: the page's color, a shade off the card's. */
+  inset?: boolean;
   autoFocus?: boolean;
   /** A send is in flight: the button spins and a second send waits. */
   sending?: boolean;
@@ -93,7 +96,8 @@ export function AgentComposer({
     <div className={cn("flex flex-col gap-2", className)}>
       <form
         className={cn(
-          "flex flex-col rounded-lg border border-line-strong bg-raised focus-within:border-line-active",
+          "flex flex-col rounded-lg border border-line-strong focus-within:border-line-active",
+          inset ? "bg-app" : "bg-raised",
           compact ? "gap-1 px-2.5 pt-2 pb-1.5" : "gap-2 px-3 pt-3 pb-2",
         )}
         onSubmit={(event) => {
