@@ -5,7 +5,7 @@ import {
 } from "@/components/console/settings/RatelCloudSettings";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
@@ -29,7 +29,7 @@ export default async function OrganizationRatelCloudPage({
 }: {
   params: Promise<{ orgSlug: string }>;
 }) {
-  if (!isDbConfigured())
+  if (!(await dbConfigured()))
     return (
       <DatabaseUnavailable title="Settings">
         Ratel Cloud becomes available once setup finishes.

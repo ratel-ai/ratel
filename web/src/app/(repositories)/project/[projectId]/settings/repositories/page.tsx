@@ -6,7 +6,7 @@ import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { SearchParamsRecord } from "@/lib/console/settings/tabs";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   installLink,
@@ -32,7 +32,7 @@ export default async function RepositoriesSettingsPage({
   params: Promise<{ projectId: string }>;
   searchParams: Promise<SearchParamsRecord>;
 }) {
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">
         Repositories become available once setup finishes.

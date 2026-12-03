@@ -120,7 +120,10 @@ export type LinkPreview = {
  * component replaces what the open-source console shows in its place, which is the default.
  */
 export type EditionUi = {
-  /** Wraps the whole app, in the root layout. */
+  /**
+   * Wraps the whole app inside the root layout's request boundary: it renders per request, after
+   * `connection()`, so it may read the environment and the request (a publishable key, a cookie).
+   */
   RootProvider: ComponentType<{ children: ReactNode }>;
   /**
    * The upsell beside the agent's limit state in the Agent tab (ADR-0016), shown when a cap
@@ -133,8 +136,8 @@ export type EditionUi = {
     organizationId: string;
   }>;
   /**
-   * The link preview, read per request by the root layout. Absent, it names this deployment
-   * (`APP_NAME`, `BASE_URL`).
+   * The link preview, read per request by the root layout's metadata, after `connection()`.
+   * Absent, it names this deployment (`APP_NAME`, `BASE_URL`).
    */
   linkPreview?: () => LinkPreview;
   /** Menu items above the docs in the account menu. */

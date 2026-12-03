@@ -1,6 +1,6 @@
 import { TasksNoDatabase, TasksView } from "@/components/console/tasks/TasksView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { loadPageProgress } from "@/lib/views/freshness/page";
 import { buildTaskList } from "@/lib/views/tasks/model";
 import { loadTaskFixes, loadTasksInputs } from "@/lib/views/tasks/page-model";
@@ -12,7 +12,7 @@ export const metadata = { title: "Tasks" };
  * Tasks at the project level. Owned (ADR-0004): the project comes from the console scope.
  */
 export default async function TasksPage({ params }: { params: Promise<{ projectId: string }> }) {
-  if (!isDbConfigured()) return <TasksNoDatabase />;
+  if (!(await dbConfigured())) return <TasksNoDatabase />;
   const { projectId } = await params;
   const { project, organization } = await requireProjectScope(projectId);
   const [inputs, fixes, progress] = await Promise.all([

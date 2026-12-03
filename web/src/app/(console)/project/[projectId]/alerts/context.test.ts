@@ -24,7 +24,7 @@ const SWITCHES = ["CONFIG_PATH", "RATEL_EXPERIMENTAL_FEATURES", "DATABASE_URL"];
 
 test("with a database, the page is the reader's project", async () => {
   const deps: FeaturePageDeps = {
-    isDbConfigured: () => true,
+    dbConfigured: async () => true,
     requireProjectScope: async () =>
       ({
         project: { id: "p1" },
