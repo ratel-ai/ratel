@@ -24,11 +24,16 @@ export function isRecord(value: unknown): value is Json {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** The server answered with an error status. The message is the server's own text. */
+/**
+ * The server answered with an error status. The message names only who answered and the status,
+ * since it is stored and shown (ADR-0018 §13); the server's own text is on `body`, for the code
+ * that reads why a request was turned down.
+ */
 export class ModelHttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly body?: string,
   ) {
     super(message);
     this.name = "ModelHttpError";
@@ -52,7 +57,25 @@ export function bearer(apiKey: string | undefined): Authorize {
   return () => headers;
 }
 
+/**
+ * A call that would fail the same way if asked again: a refused redirect, or a sign-in that
+ * failed. The message is built from the vendor's label alone; what went wrong is on `cause`.
+ */
+export class ModelCallFinal extends Error {
+  constructor(message: string, cause: unknown) {
+    super(message, { cause });
+    this.name = "ModelCallFinal";
+  }
+}
+
+/** `fetch` refusing a redirect: a `TypeError` whose cause says so. */
+function isRedirect(error: unknown): boolean {
+  const cause = error instanceof TypeError ? error.cause : undefined;
+  return cause instanceof Error && /redirect/i.test(cause.message);
+}
+
 function retryable(error: unknown): boolean {
+  if (error instanceof ModelCallFinal) return false;
   if (error instanceof ModelHttpError)
     return error.status === 408 || error.status === 429 || error.status >= 500;
   // Anything else `fetch` threw: the network, or the time limit.
@@ -77,20 +100,34 @@ export function poster(
 
   async function once(payload: string, timeoutMs: number): Promise<string> {
     const base = { "content-type": "application/json" };
-    const headers = { ...base, ...(await authorize({ url, headers: base, body: payload })) };
-    const response = await doFetch(url, {
-      method: "POST",
-      headers,
-      body: payload,
-      // A redirect would carry the prompt, and on some hosts the key, to another address.
-      redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    let signed: Record<string, string>;
+    try {
+      signed = await authorize({ url, headers: base, body: payload });
+    } catch (error) {
+      throw new ModelCallFinal(`${label}: the sign-in failed`, error);
+    }
+    const headers = { ...base, ...signed };
+    let response: Response;
+    try {
+      response = await doFetch(url, {
+        method: "POST",
+        headers,
+        body: payload,
+        // A redirect would carry the prompt, and on some hosts the key, to another address.
+        redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      if (isRedirect(error))
+        throw new ModelCallFinal(`${label} answered with a redirect, which is not followed`, error);
+      throw error;
+    }
     const text = await response.text();
     if (!response.ok)
       throw new ModelHttpError(
         response.status,
-        `${label} answered ${response.status}: ${text.slice(0, 500)}`,
+        `${label} answered ${response.status}`,
+        text.slice(0, 500),
       );
     const error = failed?.(text, payload);
     if (error) throw error;
@@ -242,7 +279,6 @@ export function chatContent(request: ChatRequest): ModelCallContent<ChatReply> {
   };
 }
 
-/** A schema put into words, for a server that takes no schema. */
 /** The shape of an answer to a schema, with a placeholder for each value: what to write, not the schema. */
 export function schemaShape(schema: unknown, depth = 0): unknown {
   if (!isRecord(schema) || depth > 6) return "<value>";
@@ -260,6 +296,7 @@ export function schemaShape(schema: unknown, depth = 0): unknown {
   return "<text>";
 }
 
+/** A schema put into words, for a server that takes no schema. */
 export function schemaInstruction(schema: Json): string {
   return [
     "Answer with one JSON object and nothing else: no words before or after it, no code fence.",

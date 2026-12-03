@@ -139,17 +139,10 @@ export interface DecisionResult {
   inputTokens: number;
 }
 
-/** What an engine can be relied on for; the judge reads its thresholds from these. */
+/** What an engine can be relied on for. */
 export interface DecisionCapabilities {
   /** The engine may decline a question. */
   refusals: boolean;
-  /**
-   * What `confidence` means: a probability measured against an answer key (`calibrated`), a
-   * relevance score that only orders the options (`score`), or nothing usable (`none`).
-   */
-  confidence: "calibrated" | "score" | "none";
-  /** The most options one question may carry. */
-  maxOptions: number;
 }
 
 /** One closed-set choice: which of these options fits, and how surely. */
