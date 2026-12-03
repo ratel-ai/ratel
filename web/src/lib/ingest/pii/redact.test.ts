@@ -311,12 +311,14 @@ test("preview: the masked text in parts, each found value with its type", () => 
 });
 
 test("a project's choice: its preset, and only the switches that differ from it", () => {
-  const selection = { preset: "default", overrides: { EMAIL: false, IP_ADDRESS: true } } as const;
+  const selection = { preset: "relaxed", overrides: { EMAIL: true, API_KEY: false } } as const;
   const types = selectedTypes(selection);
-  assert.ok(!types.has("EMAIL") && types.has("IP_ADDRESS") && types.has("PHONE"));
-  assert.deepEqual(overridesFor("default", types), { EMAIL: false, IP_ADDRESS: true });
+  assert.ok(
+    types.has("EMAIL") && !types.has("API_KEY") && types.has("IBAN") && !types.has("PHONE"),
+  );
+  assert.deepEqual(overridesFor("relaxed", types), { EMAIL: true, API_KEY: false });
   assert.equal(isCustom(selection), true);
-  assert.equal(isCustom({ preset: "default", overrides: { EMAIL: true } }), false);
+  assert.equal(isCustom({ preset: "strict", overrides: { EMAIL: true } }), false);
   assert.equal(
     policyOf({ preset: "strict", overrides: {}, maskStyle: "hashed" }, "s").strict,
     true,

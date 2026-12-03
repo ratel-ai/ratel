@@ -57,7 +57,7 @@ context word before the value, or the name of the field that holds it. Names, ad
 postal codes are found by field name only (`{"first_name": "…"}`). The id of a record
 (`span_id`, `order_id`) is left alone.
 
-**A project chooses** a preset (Relaxed, Default, Strict) and its own switches per type on top. A
+**A project chooses** a preset (Relax or Strict, Strict when nothing is saved) and its own switches per type on top. A
 value is masked as the name of its type (`[EMAIL]`). The pipeline also knows a `partial` style
 (`a***@e***.com`) and a `hashed` one (`[EMAIL_3f9a1c]`); the page does not offer them, to keep the
 choice simple, and saves `label`. The choice is one row in `pii_redaction_settings` (no row: off),
@@ -98,8 +98,8 @@ gives the same rows.
   sent, so that a redelivery is the same row. It is one-way and is not shown.
 - **Catalog definitions in log rows are not redacted.** They describe tools, not conversations.
 - **What rules do not find stays readable**: a name, an address, a city or a health term in free
-  text, and a digit-only national number with no word next to it (Default; Strict takes it on its
-  check digit alone, at the cost of false matches). The page says so.
+  text, and a digit-only national number with no word next to it (Relax and Custom; Strict takes it
+  on its check digit alone, at the cost of false matches). The page says so.
 - **The numbers are a floor, not a promise.** `pnpm pii:eval` scores the rules on a made-up labelled
   corpus (`__fixtures__/corpus/`), and `evaluate.test.ts` fails when a number falls below
   `baseline.json`. The corpus is written by the people who write the rules. A private mode reads

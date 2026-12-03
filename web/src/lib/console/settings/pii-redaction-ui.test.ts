@@ -81,30 +81,30 @@ test("every type is listed once under its group, with its example before and aft
 
 test("the stored preset's tab is open, its types are fixed, and the tabs come first", () => {
   const html = form();
-  assert.match(html, /data-pii-tabs="default"/);
+  assert.match(html, /data-pii-tabs="strict"/);
   assert.deepEqual(
     [...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((match) => match[1]),
-    ["Relaxed", "Default", "Strict", "Custom"],
+    ["Relax", "Strict", "Custom"],
   );
-  const tab = slice(html, 'data-pii-tab="default"', "data-masked-text");
-  assert.match(textOf(tab), /Relaxed, and who the person is\..*types\..*use Custom/);
+  const tab = slice(html, 'data-pii-tab="strict"', "data-masked-text");
+  assert.match(
+    textOf(tab),
+    /Everything Ratel can find: Relax, and who the person is.*types\..*use Custom/,
+  );
   // Fixed: no box in a preset's tab can be switched.
   assert.equal(switchable(tab), 0);
   assert.match(slice(tab, 'data-pii-type="EMAIL"', "</div>"), /data-checked=""/);
-  assert.ok(!/data-checked/.test(slice(tab, 'data-pii-type="IP_ADDRESS"', ">")));
+  assert.match(slice(tab, 'data-pii-type="IP_ADDRESS"', ">"), /data-checked=""/);
   assert.ok(html.indexOf("data-pii-tabs") < html.indexOf("data-masked-text"));
 });
 
 test("a choice that differs from its preset opens on Custom, where each type can be switched", () => {
-  const html = form({ overrides: { IP_ADDRESS: true } });
+  const html = form({ overrides: { IP_ADDRESS: false } });
   assert.match(html, /data-pii-tabs="custom"/);
   const tab = slice(html, 'data-pii-tab="custom"', "data-masked-text");
   assert.match(textOf(tab), /Pick the types yourself/);
-  assert.match(
-    textOf(slice(tab, "data-start-from", "</div>")),
-    /Start from.*Relaxed.*Default.*Strict/,
-  );
-  assert.match(slice(tab, 'data-pii-type="IP_ADDRESS"', ">"), /data-checked=""/);
+  assert.match(textOf(slice(tab, "data-start-from", "</div>")), /Start from.*Relax.*Strict/);
+  assert.ok(!/data-checked/.test(slice(tab, 'data-pii-type="IP_ADDRESS"', ">")));
   assert.equal(switchable(tab), tab.match(/role="checkbox"/g)?.length);
 });
 
@@ -126,7 +126,7 @@ test("the preview follows the preset and the single types", () => {
   const masked = (settings: Partial<PiiSettings>) =>
     textOf(slice(form(settings), "data-masked-text", "</pre>"));
   assert.match(masked({}), /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
-  // Relaxed leaves who the person is, and masks payment data.
+  // Relax leaves who the person is, and masks payment data.
   assert.match(masked({ preset: "relaxed" }), /My email is ana\.rios@example\.com/);
   assert.match(masked({ preset: "relaxed" }), /refund the card \[CARD\]/);
   // One type switched off against the preset.

@@ -9,15 +9,15 @@ import {
 
 const CHOICE: PiiSettings = {
   enabled: true,
-  preset: "default",
-  overrides: { IP_ADDRESS: true, PHONE: false },
+  preset: "relaxed",
+  overrides: { IP_ADDRESS: true, IBAN: false },
   maskStyle: "hashed",
 };
 
-test("a project with no row has redaction off, on the Default preset", () => {
+test("a project with no row has redaction off, on the Strict preset", () => {
   assert.deepEqual(DEFAULT_PII_SETTINGS, {
     enabled: false,
-    preset: "default",
+    preset: "strict",
     overrides: {},
     maskStyle: "label",
   });
@@ -25,7 +25,7 @@ test("a project with no row has redaction off, on the Default preset", () => {
 
 test("a valid choice is kept; a switch that says what the preset says is dropped", () => {
   assert.deepEqual(parsePiiSettings(CHOICE), { ok: true, settings: CHOICE });
-  const same = parsePiiSettings({ ...CHOICE, overrides: { EMAIL: true, IP_ADDRESS: true } });
+  const same = parsePiiSettings({ ...CHOICE, overrides: { API_KEY: true, IP_ADDRESS: true } });
   assert.deepEqual(same, { ok: true, settings: { ...CHOICE, overrides: { IP_ADDRESS: true } } });
 });
 
@@ -67,7 +67,7 @@ test("a stored row is read without trust: what is not valid falls back to the de
       overrides: { GONE: true, CITY: 1 },
       maskStyle: "y",
     }),
-    { enabled: true, preset: "default", overrides: {}, maskStyle: "label" },
+    { enabled: true, preset: "strict", overrides: {}, maskStyle: "label" },
   );
   assert.deepEqual(
     settingsOfRow({ enabled: false, preset: "relaxed", overrides: null, maskStyle: "label" }),

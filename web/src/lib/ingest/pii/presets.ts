@@ -8,12 +8,12 @@ import {
 import type { MaskStyle, PiiPolicy } from "@/lib/ingest/pii/types";
 
 /**
- * The three presets, and a project's own choice on top of one. Safe for the browser.
+ * The two presets, and a project's own choice on top of one (Custom). Safe for the browser.
  *
- * - Relaxed: what nobody needs to read to debug an agent. Secrets, payment data, government IDs.
- * - Default: Relaxed, and who the person is. Emails, phones, names, addresses, birth dates.
- * - Strict: everything. IP addresses, coordinates, devices, cities, and a digit-only ID counts
- *   on its check digit alone, without a context word.
+ * - Relax: what nobody needs to read to debug an agent. Secrets, payment data, government IDs.
+ * - Strict: everything. Relax, and emails, phones, names, addresses, birth dates, IP addresses,
+ *   coordinates, devices and cities; a digit-only ID counts on its check digit alone, without a
+ *   context word.
  *
  * A project stores its preset and only the types it switched against it (`overrides`), so a type
  * that a later version adds to a preset reaches the project without a migration.
@@ -26,11 +26,10 @@ export interface PiiSelection {
   overrides: PiiOverrides;
 }
 
-const RANK: Record<PiiPreset, number> = { relaxed: 0, default: 1, strict: 2 };
+const RANK: Record<PiiPreset, number> = { relaxed: 0, strict: 1 };
 
 export const PRESET_LABELS: Record<PiiPreset, string> = {
-  relaxed: "Relaxed",
-  default: "Default",
+  relaxed: "Relax",
   strict: "Strict",
 };
 

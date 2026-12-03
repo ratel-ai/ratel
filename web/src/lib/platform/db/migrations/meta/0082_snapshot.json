@@ -1,5 +1,5 @@
 {
-  "id": "b76cf42c-7b88-4dd1-8bbc-48d2ecd490db",
+  "id": "f31f849c-ce16-42ea-a54e-a11e8d05a64e",
   "prevId": "0086bc1c-d2c0-44aa-82ff-e8a806f16516",
   "version": "7",
   "dialect": "postgresql",
@@ -2245,7 +2245,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'default'"
+          "default": "'strict'"
         },
         "overrides": {
           "name": "overrides",

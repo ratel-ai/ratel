@@ -21,8 +21,8 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 | write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
 
 `catalogue.ts` is the list of PII types (group, label, placeholder, example, the preset each one
-starts in). `presets.ts` turns a project's choice (Relaxed, Default or Strict, plus the switches
-that differ) into a `PiiPolicy`. `hash.ts` is SHA-256 in plain TypeScript, because the browser has
+starts in). `presets.ts` turns a project's choice (Relax or Strict, plus the switches that
+differ) into a `PiiPolicy`. `hash.ts` is SHA-256 in plain TypeScript, because the browser has
 no synchronous digest.
 
 ## Rules (`rules/`)
@@ -33,7 +33,7 @@ A rule is a pattern, plus what makes a match believable:
   for an IBAN, the check digit of each national number, base 58 for a Bitcoin address.
 - **Context words**: a value with no shape of its own (a CVV, a birth date, a national phone
   number) counts only when a word just before it says what it is. A digit-only national number
-  with a valid check digit needs its word in Default and not in Strict.
+  with a valid check digit needs its word, except in Strict.
 - **Field names** (`field-names.ts`): `{"first_name": "Ana"}` is a name whatever it looks like.
   Names, addresses, cities and postal codes are found this way only. `name` alone counts next to a
   field about a person and not under a place or a company.
@@ -102,8 +102,8 @@ value characters left readable, and whether every JSON document is still valid. 
 what was not found, `--strict` measures Strict, `--write-baseline` stores the numbers in
 `__fixtures__/baseline.json`. `evaluate.test.ts` fails when a number falls below that file.
 
-The numbers today, every type on: precision 100.0%, recall 99.0%, no false match in Default;
-precision 99.0%, recall 99.9% in Strict. What Default misses is by design: a digit-only number
+The numbers today, every type on: precision 100.0%, recall 99.0%, no false match outside Strict;
+precision 99.0%, recall 99.9% in Strict. What the rules miss outside Strict is by design: a digit-only number
 with no word next to it. The corpus is written by the people who write the rules, so these numbers
 are a floor against regressions, not a promise about real data.
 

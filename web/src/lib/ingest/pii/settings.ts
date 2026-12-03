@@ -24,7 +24,7 @@ export interface PiiSettings {
 /** A project with no row: nothing is redacted. */
 export const DEFAULT_PII_SETTINGS: PiiSettings = {
   enabled: false,
-  preset: "default",
+  preset: "strict",
   overrides: {},
   maskStyle: "label",
 };

@@ -19,14 +19,14 @@ import {
 const settings: PiiSettings = { ...DEFAULT_PII_SETTINGS, enabled: true };
 
 test("a type switched against its preset shows as Custom, and a preset picked drops the switch", () => {
-  assert.equal(presetChoice(settings), "default");
-  const withIp = withType(settings, "IP_ADDRESS", true);
-  assert.deepEqual(withIp.overrides, { IP_ADDRESS: true });
-  assert.equal(presetChoice(withIp), "custom");
+  assert.equal(presetChoice(settings), "strict");
+  const noIp = withType(settings, "IP_ADDRESS", false);
+  assert.deepEqual(noIp.overrides, { IP_ADDRESS: false });
+  assert.equal(presetChoice(noIp), "custom");
   // Switched back: it is the preset again, and nothing is stored about it.
-  assert.deepEqual(withType(withIp, "IP_ADDRESS", false).overrides, {});
+  assert.deepEqual(withType(noIp, "IP_ADDRESS", true).overrides, {});
   assert.deepEqual(withType(settings, "EMAIL", false).overrides, { EMAIL: false });
-  assert.deepEqual(withPreset(withIp, "strict"), { ...settings, preset: "strict", overrides: {} });
+  assert.deepEqual(withPreset(noIp, "relaxed"), { ...settings, preset: "relaxed", overrides: {} });
 });
 
 test("two choices are the same when they identify the same types the same way", () => {
@@ -51,21 +51,21 @@ test("the page masks with labels only, whatever style a stored choice holds", ()
 });
 
 test("a tab per preset with its types fixed, and Custom with the reader's own", () => {
-  const custom = withType(settings, "IP_ADDRESS", true);
+  const custom = withType(settings, "IP_ADDRESS", false);
   const state = pageStateOf(custom);
   // A stored choice that differs from its preset opens on Custom.
   assert.equal(state.tab, "custom");
-  assert.equal(pageStateOf(settings).tab, "default");
+  assert.equal(pageStateOf(settings).tab, "strict");
 
   // A preset tab saves the preset alone; Custom keeps its types while another tab is open.
-  assert.deepEqual(settingsOfPage({ ...state, tab: "strict" }), {
+  assert.deepEqual(settingsOfPage({ ...state, tab: "relaxed" }), {
     ...settings,
-    preset: "strict",
+    preset: "relaxed",
     overrides: {},
   });
-  assert.deepEqual(settingsOfPage(state).overrides, { IP_ADDRESS: true });
+  assert.deepEqual(settingsOfPage(state).overrides, { IP_ADDRESS: false });
   assert.deepEqual(settingsOfPage({ ...state, tab: "relaxed" }, "custom").overrides, {
-    IP_ADDRESS: true,
+    IP_ADDRESS: false,
   });
 
   // Each tab lists different types as chosen.
@@ -73,12 +73,12 @@ test("a tab per preset with its types fixed, and Custom with the reader's own", 
     typeGroups(settingsOfPage(state, tab))
       .flatMap((group) => group.types)
       .filter((row) => row.checked).length;
-  assert.ok(chosen("relaxed") < chosen("default") && chosen("default") < chosen("strict"));
-  assert.equal(chosen("custom"), chosen("default") + 1);
+  assert.ok(chosen("relaxed") < chosen("custom") && chosen("custom") < chosen("strict"));
+  assert.equal(chosen("custom"), chosen("strict") - 1);
   assert.equal(chosen("strict"), PII_TYPE_IDS.length);
   assert.deepEqual(
     PAGE_TABS.map((tab) => tab.label),
-    ["Relaxed", "Default", "Strict", "Custom"],
+    ["Relax", "Strict", "Custom"],
   );
 });
 
@@ -95,7 +95,12 @@ test("the list has every type once, each with an example that the rules mask", (
   );
   const email = rows.find((row) => row.id === "EMAIL");
   assert.deepEqual([email?.checked, email?.masked], [true, "[EMAIL]"]);
-  assert.equal(rows.find((row) => row.id === "IP_ADDRESS")?.checked, false);
+  assert.equal(
+    typeGroups(withPreset(settings, "relaxed"))
+      .flatMap((group) => group.types)
+      .find((row) => row.id === "EMAIL")?.checked,
+    false,
+  );
 });
 
 test("the sample text shows what each preset masks, and what the rules do not find", () => {
@@ -108,19 +113,17 @@ test("the sample text shows what each preset masks, and what the rules do not fi
     "IBAN",
     "AUTH_TOKEN",
   ]);
-  assert.deepEqual(types("default"), [
+  for (const type of [
     "EMAIL",
     "PHONE",
     "PERSON_NAME",
     "ADDRESS",
     "POSTAL_CODE",
-    "CREDIT_CARD",
-    "CARD_CVV",
-    "CARD_EXPIRY",
-    "IBAN",
-    "AUTH_TOKEN",
-  ]);
-  assert.ok(types("strict").includes("IP_ADDRESS") && types("strict").includes("CITY"));
+    "IP_ADDRESS",
+    "CITY",
+  ]) {
+    assert.ok(types("strict").includes(type as never), type);
+  }
 
   const preview = previewOf(PREVIEW_SAMPLE, settings);
   const masked = preview.parts.map((part) => part.text).join("");

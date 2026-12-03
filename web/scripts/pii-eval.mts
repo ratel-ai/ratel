@@ -237,7 +237,7 @@ async function privateRun(data: string, out: string) {
       }
       lookAgain(record, null, {
         probe: (name, key, match) => {
-          // Strict finds it: Default left it on purpose (a team mailbox, a number with no word).
+          // Strict finds it: the other mode left it on purpose (a team mailbox, a number with no word).
           const why = findSpans(match, strictRules).length > 0 ? "found in Strict" : "no rule finds it";
           bump(left, `${name}, ${why}`);
           bump(leftShapes, `${name}: ${shapeOf(match)} (${Math.floor(match.length / 10) * 10}+ characters)`);

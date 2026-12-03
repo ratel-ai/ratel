@@ -41,9 +41,9 @@ export const PII_READ_ONLY = "Only organization admins can change PII Redaction.
 
 /** One sentence per preset: what it is for. Its tab lists the types it holds. */
 export const PRESET_NOTES: Record<PiiPreset, string> = {
-  relaxed: "What nobody needs to read to debug an agent.",
-  default: "Relaxed, and who the person is.",
-  strict: "Everything Ratel can find.",
+  relaxed: "Secrets, payment data and government IDs: what nobody needs to read to debug an agent.",
+  strict:
+    "Everything Ratel can find: Relax, and who the person is, where they are and their devices.",
 };
 
 /** What Strict does on top of its types. */

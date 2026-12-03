@@ -403,7 +403,7 @@ const IDS: readonly NationalId[] = [
   { type: "CRYPTO_ADDRESS", value: () => `bc1q${from("acdefghjklmnpqrstuvwxyz023456789", 38)}`, words: [] },
 ];
 
-/** A national number in a sentence. One in seven stands without its words: Default does not find it. */
+/** A national number in a sentence. One in seven stands without its words: only Strict finds it. */
 function nationalId(): string {
   const id = pick(IDS);
   const value = mark(id.type, retry(id.value));

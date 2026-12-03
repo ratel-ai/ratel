@@ -6,7 +6,7 @@ Ratel can mask personal data and credentials in the telemetry a project sends, b
 
 1. Make the feature available to the deployment: set `FF_PII_REDACTION=1` (or `flags.piiRedaction` in the config file).
 2. Open the project, then Settings > Privacy. Only an organization admin can change this page.
-3. Open a tab: Relaxed, Default or Strict show the types of that preset, fixed. In Custom you pick the types yourself, starting from a preset if you like. The open tab is what Save stores. The preview shows your own text before and after.
+3. Open a tab: Relax or Strict show the types of that preset, fixed. In Custom you pick the types yourself, starting from a preset if you like. The open tab is what Save stores. The preview shows your own text before and after.
 4. Switch on "Redact personal data before it is stored", then Save.
 
 Ingest reads the choice within one minute. It applies to the traces, logs and runtime events that arrive from then on. Data that is already stored stays as it is.
@@ -15,9 +15,10 @@ Ingest reads the choice within one minute. It applies to the traces, logs and ru
 
 | Preset | Holds |
 |---|---|
-| Relaxed | Secrets and keys, payment data, government IDs |
-| Default | Relaxed, and who the person is: emails, phones, names, addresses, postal codes, birth dates |
-| Strict | Everything: IP addresses, coordinates, cities, devices, crypto wallets. An ID number counts on its check digit alone |
+| Relax | Secrets and keys, payment data, government IDs |
+| Strict | Everything: Relax, and who the person is (emails, phones, names, addresses, postal codes, birth dates), IP addresses, coordinates, cities, devices, crypto wallets. An ID number counts on its check digit alone |
+
+A project with no choice saved starts on Strict.
 
 The page lists every type with an example. Types that have a shape (an email, a card, an IBAN, a national number, a key) are found anywhere in text. A number with no shape of its own (a CVV, a birth date, a national phone number) counts when a word before it says what it is.
 

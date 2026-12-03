@@ -8,7 +8,7 @@ import { type PiiDetector, PiiDetectorUnavailableError } from "@/lib/ingest/pii/
 
 const ON: StoredPiiSettings = {
   enabled: true,
-  preset: "default",
+  preset: "strict",
   overrides: {},
   maskStyle: "label",
   salt: "salt-of-project",

@@ -374,7 +374,7 @@ const BENIGN = [
   '{"name":"search_orders","description":"Search orders by customer","input_tokens":1200}',
 ].join("\n");
 
-test("benign telemetry text: no finding in Default", () => {
+test("benign telemetry text: no finding outside Strict", () => {
   const findings = detectSegment(segmentOf(BENIGN), all(false)).map(
     (finding) => `${finding.rule}:${BENIGN.slice(finding.start, finding.end)}`,
   );
@@ -514,13 +514,10 @@ test("every type can be found, and its example changes", () => {
   }
 });
 
-test("presets: each one holds the one before it", () => {
+test("presets: Strict holds Relax and every other type", () => {
   const relaxed = policyOf({ preset: "relaxed", overrides: {}, maskStyle: "label" }, "s").types;
-  const standard = policyOf({ preset: "default", overrides: {}, maskStyle: "label" }, "s").types;
   const strict = policyOf({ preset: "strict", overrides: {}, maskStyle: "label" }, "s").types;
-  for (const type of relaxed) assert.ok(standard.has(type));
-  for (const type of standard) assert.ok(strict.has(type));
+  for (const type of relaxed) assert.ok(strict.has(type));
   assert.equal(strict.size, PII_TYPE_IDS.length);
-  assert.ok(relaxed.has("API_KEY") && !relaxed.has("EMAIL"));
-  assert.ok(standard.has("EMAIL") && !standard.has("IP_ADDRESS"));
+  assert.ok(relaxed.has("API_KEY") && !relaxed.has("EMAIL") && !relaxed.has("IP_ADDRESS"));
 });

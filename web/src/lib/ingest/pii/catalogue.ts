@@ -2,12 +2,12 @@
  * What PII Redaction can identify: one entry per type a project switches on or off. Safe for the
  * browser: the settings page lists these, and ingest reads the same list.
  *
- * `since` is the loosest preset that holds the type (`relaxed` is in all three). `found` says how
+ * `since` is the loosest preset that holds the type (`relaxed` is in both). `found` says how
  * phase 1 finds it: by a `pattern` anywhere in text, or only as the value of a named `field`
  * (`{"first_name": "…"}`); a model can find the `field` types in free text later, under the same id.
  */
 
-export const PII_PRESETS = ["relaxed", "default", "strict"] as const;
+export const PII_PRESETS = ["relaxed", "strict"] as const;
 export type PiiPreset = (typeof PII_PRESETS)[number];
 
 export const PII_GROUPS = [
@@ -62,7 +62,7 @@ export const PII_TYPES = [
     group: "contact",
     label: "Email addresses",
     placeholder: "EMAIL",
-    since: "default",
+    since: "strict",
     partial: "email",
     found: "pattern",
     example: "ana.rios@example.com",
@@ -72,7 +72,7 @@ export const PII_TYPES = [
     group: "contact",
     label: "Phone numbers",
     placeholder: "PHONE",
-    since: "default",
+    since: "strict",
     partial: "last2",
     found: "pattern",
     example: "+34 612 345 678",
@@ -82,7 +82,7 @@ export const PII_TYPES = [
     group: "personal",
     label: "Names",
     placeholder: "NAME",
-    since: "default",
+    since: "strict",
     partial: "initial",
     found: "field",
     example: '{"first_name": "Ana", "last_name": "Rios"}',
@@ -92,7 +92,7 @@ export const PII_TYPES = [
     group: "personal",
     label: "Street addresses",
     placeholder: "ADDRESS",
-    since: "default",
+    since: "strict",
     partial: "label",
     found: "field",
     example: '{"address": "Calle Mayor 12"}',
@@ -102,7 +102,7 @@ export const PII_TYPES = [
     group: "personal",
     label: "Postal codes",
     placeholder: "POSTAL_CODE",
-    since: "default",
+    since: "strict",
     partial: "label",
     found: "field",
     example: '{"postal_code": "28013"}',
@@ -122,7 +122,7 @@ export const PII_TYPES = [
     group: "personal",
     label: "Dates of birth",
     placeholder: "DATE_OF_BIRTH",
-    since: "default",
+    since: "strict",
     partial: "label",
     found: "pattern",
     example: "born 1985-12-10",
