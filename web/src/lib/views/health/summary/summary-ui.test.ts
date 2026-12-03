@@ -23,6 +23,7 @@ import {
   windowOptionsForPlan,
 } from "@/lib/readings/trace-signals/view";
 import type { Fix } from "@/lib/views/fixes/types";
+import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/rate-card";
 import { issueRows, rowOfIssue } from "@/lib/views/health/issue-rows";
 import { MOCK_HEALTH_MODEL, MOCK_NO_TELEMETRY } from "@/lib/views/health/mock-fixture";
 import { pendingHealthModel } from "@/lib/views/health/page-model";

@@ -31,6 +31,8 @@ export type ShellData = {
   entityPagesOrganizations?: readonly string[];
   /** `sentimentAnalysis` (RC-357): the organizations whose projects show Sentiment analysis under Traces. */
   sentimentOrganizations?: readonly string[];
+  /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Agent health. */
+  hallucinationOrganizations?: readonly string[];
   /** The organizations with `sandboxes` on: their rail shows Sandboxes. */
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */

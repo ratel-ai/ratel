@@ -96,6 +96,7 @@ export function consoleNav({
   projectGroups = [],
   entityPages = false,
   sentiment = false,
+  hallucinations = false,
   sandboxPage = false,
   evalsPage = false,
   agentPage = false,
@@ -118,6 +119,8 @@ export function consoleNav({
   entityPages?: boolean;
   /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment analysis under Traces. */
   sentiment?: boolean;
+  /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
+  hallucinations?: boolean;
   /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
@@ -395,6 +398,7 @@ export function consoleNav({
           sandboxPage,
           evalsPage,
           agentPage,
+          hallucinations,
         })
       : core),
     ...additions.map((item) => ({
@@ -414,7 +418,8 @@ export function consoleNav({
  * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
  * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
  * Catalog, the edition's setup rows, Agent (with the `agents` flag) and Settings close the list,
- * unlabelled; MCP sits in the footer.
+ * unlabelled; MCP sits in the footer. With `hallucinationDetection`, Hallucinations follows
+ * Self-corrections under Insights.
  */
 function stageRailNav(
   root: string,
@@ -426,12 +431,14 @@ function stageRailNav(
     sandboxPage,
     evalsPage,
     agentPage,
+    hallucinations,
   }: {
     entityPages: boolean;
     sentiment: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
     agentPage: boolean;
+    hallucinations: boolean;
   },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
@@ -506,7 +513,12 @@ function stageRailNav(
   };
   return [
     ...stage("monitor", "Monitor", withMonitoringPages(root, { overview, health, traces })),
-    ...stage("insights", "Insights", [tasks, pick("intents"), selfCorrections]),
+    ...stage("insights", "Insights", [
+      tasks,
+      pick("intents"),
+      selfCorrections,
+      ...(hallucinations ? [hallucinationsItem(root)] : []),
+    ]),
     ...stage("improve", "Improve", [pick("improvements")]),
     ...stage("ship", "Ship", [ship]),
     ...classic.filter((item) => item.section?.startsWith("group:")),
@@ -548,6 +560,25 @@ function stageRailNav(
     ...(agentPage ? [agent] : []),
     pick("settings"),
   ];
+}
+
+/** Hallucinations (`hallucinationDetection`): what the agent made up, an Insights page. */
+function hallucinationsItem(root: string): NavItem {
+  return {
+    id: "health-hallucinations",
+    label: "Hallucinations",
+    href: `${root}/health/hallucinations`,
+    icon: "hallucinations",
+    keywords: [
+      "hallucination",
+      "made up",
+      "wrong tool",
+      "tool that doesn't exist",
+      "not found",
+      "false done",
+      "claimed done",
+    ],
+  };
 }
 
 /** Sentiment analysis (`sentimentAnalysis`, RC-357), a child of Traces. */

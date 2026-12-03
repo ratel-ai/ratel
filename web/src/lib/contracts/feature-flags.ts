@@ -25,6 +25,7 @@ export const CORE_FLAGS = [
   // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
   "agents",
   "sentimentAnalysis",
+  "hallucinationDetection",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

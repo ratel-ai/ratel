@@ -827,6 +827,13 @@
       "when": 1796311575251,
       "tag": "0117_trace_outcomes",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1796311946736,
+      "tag": "0118_trace_hallucinations",
+      "breakpoints": true
     }
   ]
 }

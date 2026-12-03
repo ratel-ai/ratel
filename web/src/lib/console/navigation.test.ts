@@ -880,6 +880,38 @@ test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and R
   );
 });
 
+test("Hallucinations follows Self-corrections under Insights only with hallucinationDetection on", () => {
+  const root = `/project/${P1}`;
+  const commands = (items: ReturnType<typeof consoleNav>) =>
+    commandEntries({ items, projectId: P1, projects: PROJECTS, pathname: root });
+  const off = consoleNav({ projectId: P1, additions: [] });
+  assert.ok(
+    !off.some((item) => item.id === "health-hallucinations"),
+    "off by default: no rail item",
+  );
+  assert.ok(
+    !consoleNav({ projectId: P1, additions: [], sentiment: true }).some(
+      (item) => item.id === "health-hallucinations",
+    ),
+    "its own flag, not Sentiment analysis's",
+  );
+  assert.ok(
+    !commands(off).some((entry) => entry.href === `${root}/health/hallucinations`),
+    "and nothing in ⌘K",
+  );
+
+  const nav = consoleNav({ projectId: P1, additions: [], hallucinations: true });
+  const insights = nav.filter((item) => item.section === "group:insights").map((item) => item.id);
+  assert.deepEqual(insights.slice(-2), ["self-corrections", "health-hallucinations"]);
+  assert.equal(
+    nav.find((item) => item.id === "health-hallucinations")?.href,
+    `${root}/health/hallucinations`,
+  );
+  assert.equal(activeNavItemId(`${root}/health/hallucinations`, nav), "health-hallucinations");
+  assert.equal(activeNavItemId(`${root}/health`, nav), "health");
+  assert.ok(commands(nav).some((entry) => entry.href === `${root}/health/hallucinations`));
+});
+
 test("the command menu finds Self-corrections by its keywords", () => {
   const entries = commandEntries({
     items: consoleNav({ projectId: P1, additions: [] }),
