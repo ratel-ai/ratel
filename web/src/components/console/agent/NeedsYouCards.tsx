@@ -63,6 +63,14 @@ const DEFER_PRESETS: Array<{ preset: Exclude<DeferChoice["preset"], "custom">; l
 const EDGES_BEHIND = 2;
 /** Position marks drawn at most; the count says the rest. */
 const MAX_MARKS = 8;
+/**
+ * The card's surface: solid in the page (the Overview), glass where it floats over the page (the
+ * floating agent).
+ */
+const CARD_SURFACE = {
+  large: { card: "surface-card", inner: "surface-card-inner" },
+  compact: { card: "surface-glass", inner: "surface-glass-inner" },
+} as const;
 /** How much lower each card behind sits, in px. */
 const EDGE_STEP = { large: 12, compact: 8 } as const;
 
@@ -136,7 +144,10 @@ export function NeedsYouCards({
             type="button"
             onClick={() => go(position)}
             aria-label={`Show the card ${card.title}`}
-            className="surface-glass absolute inset-0 origin-bottom transition-transform duration-200 ease-enter hover:brightness-110 motion-reduce:transition-none"
+            className={cn(
+              CARD_SURFACE[size].card,
+              "absolute inset-0 origin-bottom transition-transform duration-200 ease-enter hover:brightness-110 motion-reduce:transition-none",
+            )}
             style={{
               zIndex: -step,
               transform: `translateY(${step * stepPx}px) scale(${1 - step * 0.05})`,
@@ -208,7 +219,11 @@ function CardItem({
 
   return (
     <article
-      className={cn("surface-glass flex flex-col", size === "large" ? "gap-3 p-5" : "gap-2 p-3")}
+      className={cn(
+        CARD_SURFACE[size].card,
+        "flex flex-col",
+        size === "large" ? "gap-3 p-5" : "gap-2 p-3",
+      )}
       data-card={card.id}
       data-card-status={card.status}
     >
@@ -223,7 +238,7 @@ function CardItem({
       {card.why && size === "large" ? (
         <Clamped text={card.why} className="text-ui text-fg-muted" />
       ) : null}
-      <VisualPanel projectId={projectId} card={card} />
+      <VisualPanel projectId={projectId} card={card} inner={CARD_SURFACE[size].inner} />
       <Resolution card={card} />
       {error ? (
         <p role="alert" className="text-ui text-danger">
@@ -376,7 +391,10 @@ function originText(origin: NeedsYouCard["origin"]): { Icon: typeof Bot; text: s
     return { Icon: MessageSquare, text: `${origin.by ?? "A member"} asked “${origin.text}”` };
   }
   if (origin?.kind === "routine") {
-    const when = origin.event ? `after ${origin.event}` : TRIGGER_LABEL[origin.trigger];
+    // A trigger may name a family of events (`scorer.definition.*`): name the family.
+    const when = origin.event
+      ? `after ${origin.event.replace(/\.\*$/, "")}`
+      : TRIGGER_LABEL[origin.trigger];
     return { Icon: Repeat, text: `${origin.name}, ${when}` };
   }
   return { Icon: Bot, text: "The project agent found this" };
@@ -403,13 +421,22 @@ function Clamped({ text, className }: { text: string; className: string }) {
 }
 
 /** The evidence, the visuals and a proposal's change, in one panel. */
-function VisualPanel({ projectId, card }: { projectId: string; card: NeedsYouCard }) {
+function VisualPanel({
+  projectId,
+  card,
+  inner,
+}: {
+  projectId: string;
+  card: NeedsYouCard;
+  /** The inner panel's surface class, matching the card's. */
+  inner: string;
+}) {
   const [allEvidence, setAllEvidence] = useState(false);
   if (card.evidence.length === 0 && !card.visual && !card.action) return null;
   const hidden = allEvidence ? 0 : Math.max(0, card.evidence.length - EVIDENCE_SHOWN);
   const evidence = hidden > 0 ? card.evidence.slice(0, EVIDENCE_SHOWN) : card.evidence;
   return (
-    <div className="surface-glass-inner flex flex-col gap-2 p-3">
+    <div className={cn(inner, "flex flex-col gap-2 p-3")}>
       {card.evidence.length > 0 ? (
         <ul className="flex flex-col gap-0.5 text-ui text-fg-muted">
           {evidence.map((item) => (

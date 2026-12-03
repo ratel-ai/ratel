@@ -1,5 +1,6 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { useAgentAsks } from "./AgentAsks";
@@ -7,10 +8,10 @@ import { AgentComposer } from "./AgentComposer";
 import { NeedsYouCards } from "./NeedsYouCards";
 
 /**
- * The project agent at the top of the Overview (plan decision overview-agent-panel), on a soft
- * backdrop: the waiting cards as the large stack, the composer right below. With no card it is
- * the composer alone with a heading and the suggested prompts. Enter asks in the background and
- * the answer arrives as a private card on the stack; Cmd+Enter opens the thread on the Agent page.
+ * The project agent at the top of the Overview (plan decision overview-agent-panel), in the page's
+ * own grid and colors: the waiting cards as the large stack, the composer right below. With no
+ * card it is a one-line title, the composer and the suggested prompts. Enter works with the member
+ * here; Cmd+Enter asks in the background and the answer arrives as a private card on the stack.
  * One IntersectionObserver tells the floating pill when the composer leaves the screen, so the
  * pill fades in; the composer's own move up is a scroll-driven animation (`.scroll-away`).
  */
@@ -46,11 +47,11 @@ export function OverviewAgentPanel({
   return (
     <section
       aria-label="The project agent"
-      className="surface-soft mb-6 flex flex-col items-center gap-5 px-4 py-8 sm:px-8"
+      className="mb-8 flex w-full max-w-4xl flex-col gap-3"
       data-overview-agent
     >
       {cards.length > 0 ? (
-        <div className="w-full max-w-3xl">
+        <div className="w-full">
           <NeedsYouCards
             key={asks.state.arrived ?? "stack"}
             projectId={asks.projectId}
@@ -59,15 +60,18 @@ export function OverviewAgentPanel({
           />
         </div>
       ) : (
-        <header className="flex flex-col items-center gap-1 text-center">
-          <h2 className="text-xl font-semibold text-fg">What can the agent do for you?</h2>
-          <p className="text-ui text-fg-muted">
-            It reads this project's traces, cost and quality, and brings back a card.
+        <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="flex items-center gap-2 text-ui font-medium text-fg">
+            <Sparkles aria-hidden className="size-4 text-accent-mark" />
+            Ask the project agent
+          </h2>
+          <p className="text-xs text-fg-subtle">
+            It reads this project's traces, cost and quality, and answers with a card.
           </p>
         </header>
       )}
       {notice}
-      <div ref={composer} className="scroll-away w-full max-w-3xl" data-overview-composer>
+      <div ref={composer} className="scroll-away w-full" data-overview-composer>
         <AgentComposer
           empty={cards.length === 0}
           sending={asks.sending}

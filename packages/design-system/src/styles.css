@@ -438,21 +438,20 @@ button:not(:disabled),
   }
 }
 /*
- * A soft tinted backdrop for a region that holds glass surfaces (the Overview's agent panel), so
- * the glass has something to show through. It mixes the theme's accent and info tokens.
+ * A card that sits in the page, such as the agent's cards on the Overview: a solid raised surface,
+ * a hairline border and a short shadow. Glass (`surface-glass`) is for what floats over the page.
  */
-@utility surface-soft {
-  border-radius: 1.25rem;
+@utility surface-card {
+  border: 1px solid var(--ds-line);
+  border-radius: 1rem;
+  background-color: var(--ds-raised);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--ds-shadow-ink) 10%, transparent),
+    0 12px 28px -20px color-mix(in srgb, var(--ds-shadow-ink) 45%, transparent);
+}
+/* A panel inside a `surface-card`: evidence, a diff. */
+@utility surface-card-inner {
+  border: 1px solid var(--ds-line);
+  border-radius: 0.75rem;
   background-color: var(--ds-app);
-  background-image:
-    radial-gradient(
-      120% 80% at 50% 0%,
-      color-mix(in oklab, var(--ds-accent-mark) 14%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      80% 70% at 100% 100%,
-      color-mix(in oklab, var(--ds-info) 10%, transparent),
-      transparent 70%
-    );
 }

@@ -132,23 +132,18 @@ export function AgentComposer({
         </div>
       </form>
       {empty ? (
-        <ul
-          className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
-          aria-label="Suggested prompts"
-        >
+        <ul className="flex flex-wrap gap-2" aria-label="Suggested prompts">
           {AGENT_SUGGESTED_PROMPTS.map(({ title, prompt, icon: Icon }) => (
             <li key={title}>
               <button
                 type="button"
                 disabled={sending}
+                title={prompt}
                 onClick={() => void send(prompt)}
-                className="flex h-full w-full items-start gap-2 rounded-md border border-line bg-raised px-3 py-2 text-left outline-none hover:border-line-active hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
               >
-                <Icon className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden />
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-ui font-medium text-fg">{title}</span>
-                  <span className="truncate text-xs text-fg-subtle">{prompt}</span>
-                </span>
+                <Icon className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
+                {title}
               </button>
             </li>
           ))}
