@@ -10,7 +10,8 @@ import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
 import { messageDto, threadDto } from "@/lib/agents/threads/dto";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { getDb, isDbConfigured } from "@/lib/platform/db/client";
+import { getDb } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent" };
@@ -27,7 +28,7 @@ export default async function AgentPage({
   searchParams: Promise<{ thread?: string }>;
 }) {
   const [{ projectId }, query] = await Promise.all([params, searchParams]);
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Agent">
         The agent needs a database. Set DATABASE_URL to connect one.

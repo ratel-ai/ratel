@@ -7,7 +7,8 @@ import { readAgentUsage } from "@/lib/agents/usage/actions";
 import { agentUsageByAgent } from "@/lib/agents/usage/store";
 import { composition } from "@/lib/composition";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { getDb, isDbConfigured } from "@/lib/platform/db/client";
+import { getDb } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export default async function AgentUsagePage({
   searchParams: Promise<{ window?: string }>;
 }) {
   const [{ projectId }, query] = await Promise.all([params, searchParams]);
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Agent">
         The agent needs a database. Set DATABASE_URL to connect one.

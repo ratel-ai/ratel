@@ -12,7 +12,8 @@ import { buildPageHref, wizardHref } from "@/lib/console/sandboxes/create-wizard
 import { sandboxCreateEntry, sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
-import { getDb, isDbConfigured } from "@/lib/platform/db/client";
+import { getDb } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { publicBaseUrl } from "@/lib/platform/public-url";
 import { sealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { getSessionContext } from "@/lib/platform/session";
@@ -212,7 +213,7 @@ async function createEntry(projectId: string, userId: string): Promise<SandboxCr
 
 async function pageContext(projectId: string) {
   if (!(await sandboxesEnabledForProject(projectId))) notFound();
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return {
       unavailable: (
         <DatabaseUnavailable title="Sandboxes">
