@@ -1,6 +1,6 @@
 import { type Config, getConfig } from "@/config";
 import {
-  DEFAULT_OPENAI_EMBEDDING_MODEL,
+  embeddingEndpoint,
   OPENAI_EMBEDDINGS_BASE_URL as OPENAI_EMBEDDINGS_URL,
 } from "@/lib/adapters/oss/embedding-provider";
 import { ModelNotEnabledError } from "@/lib/platform/anthropic-errors";
@@ -8,7 +8,7 @@ import { deploymentEnvironment } from "@/lib/platform/environment";
 import { type DecisionEngineName, resolveDecisionEngine } from "@/lib/readings/decisions/engine";
 import { OPENAI_DECISIONS_MODEL, OPENAI_DEFAULT_BASE_URL } from "@/lib/readings/decisions/openai";
 import { DECISION_VENDORS, decisionVendorNamed } from "@/lib/readings/decisions/vendors";
-import { modelIdFor, type ResolvedVendor, resolveModelVendor } from "./config";
+import { lacksGeography, modelIdFor, type ResolvedVendor, resolveModelVendor } from "./config";
 import { featureRow, featureVariable, isFeature, MODEL_FEATURES } from "./features";
 import { VENDORS, type VendorName, vendorNamed } from "./vendors";
 
@@ -99,15 +99,16 @@ function notAVendor(
   return `${variable}=${value.trim()} is not a vendor.${suggestion} The names are: ${names.join(", ")}.`;
 }
 
-/** An address as it can be shown: without the user and password some URLs carry. */
+/**
+ * An address as it can be shown: its origin and path only. The user, password, query and fragment
+ * are dropped, since some gateways take their key there; a value that is no URL is not repeated.
+ */
 function shown(url: string): string {
   try {
-    const parsed = new URL(url);
-    parsed.username = "";
-    parsed.password = "";
-    return parsed.toString().replace(/\/+$/, "");
+    const { origin, pathname } = new URL(url);
+    return `${origin}${pathname}`.replace(/\/+$/, "");
   } catch {
-    return url;
+    return "(not an address)";
   }
 }
 
@@ -165,7 +166,7 @@ function whyNoTextVendor(config: Config, environment: string): string {
   }
   const ownUrl = modelVendor.baseUrl;
   if (ownUrl !== undefined && !isUrl(ownUrl))
-    return `MODEL_BASE_URL=${ownUrl} is not an address: write it with http:// or https://.`;
+    return "MODEL_BASE_URL is not an address: write it with http:// or https://.";
   if (vendor.baseUrl) {
     if (ownUrl && !modelVendor.apiKey)
       return `MODEL_BASE_URL is set, so the ${vendor.label} key is not sent there: set MODEL_API_KEY for that address.`;
@@ -187,12 +188,16 @@ function textWhere(vendor: ResolvedVendor, config: Config): string | undefined {
     case "gcp":
       return `${vendor.project}, ${vendor.location}`;
     case "bedrock":
-      return `${vendor.region}, ${vendor.profile} profile`;
+      return vendor.profile ? `${vendor.region}, ${vendor.profile} profile` : vendor.region;
     case "fake":
       return undefined;
     default:
       return vendor.baseUrl ? shown(vendor.baseUrl) : undefined;
   }
+}
+
+function noGeography(vendor: ResolvedVendor, model: string): string {
+  return `AWS_REGION=${vendor.region} has no Claude geography of its own, so ${model} is not called: set BEDROCK_PROFILE to global, us, eu, jp or au, or name a model that is not Claude in MODEL.`;
 }
 
 function textVendorLabel(vendor: ResolvedVendor, config: Config): string {
@@ -222,6 +227,13 @@ export function explainTextSetup(
   }
   const features = rows.map((row): FeatureSetup => {
     const model = modelIdFor(row, vendor, config);
+    if (model && lacksGeography(vendor, model))
+      return {
+        feature: row.id,
+        does: row.does,
+        model: null,
+        reason: noGeography(vendor, model),
+      };
     return model
       ? { feature: row.id, does: row.does, model }
       : {
@@ -296,25 +308,28 @@ export function explainDecisionSetup(config: Config = getConfig()): KindSetup {
 
 /** Where the Playground's embeddings come from. Never off: the local hash needs nothing. */
 export function explainEmbeddingSetup(config: Config = getConfig()): KindSetup {
-  const { embeddings, openai } = config;
-  const model = embeddings.model ?? openai.embeddingModel ?? DEFAULT_OPENAI_EMBEDDING_MODEL;
-  if (embeddings.baseUrl)
-    return {
-      on: true,
-      asked: true,
-      vendor: "Embedding server",
-      where: shown(embeddings.baseUrl),
-      model,
-    };
-  if (embeddings.apiKey || openai.apiKey)
-    return {
-      on: true,
-      asked: true,
-      vendor: "OpenAI",
-      where: shown(openai.baseUrl && !embeddings.apiKey ? openai.baseUrl : OPENAI_EMBEDDINGS_URL),
-      model,
-    };
-  return { on: true, asked: false, vendor: "Local hashing (no outbound call)" };
+  const endpoint = embeddingEndpoint(config);
+  const local = "Local hashing (no outbound call)";
+  switch (endpoint.kind) {
+    case "server":
+    case "openai":
+      return {
+        on: true,
+        asked: true,
+        vendor: endpoint.kind === "server" ? "Embedding server" : "OpenAI",
+        where: shown(endpoint.baseUrl ?? OPENAI_EMBEDDINGS_URL),
+        model: endpoint.model,
+      };
+    case "invalid":
+      return {
+        on: true,
+        asked: true,
+        vendor: local,
+        reason: "EMBEDDING_BASE_URL is not an address: write it with http:// or https://.",
+      };
+    case "local":
+      return { on: true, asked: false, vendor: local };
+  }
 }
 
 /* - Startup ---------------------------------------------------------------- */
@@ -322,6 +337,12 @@ export function explainEmbeddingSetup(config: Config = getConfig()): KindSetup {
 export interface SetupLine {
   level: "info" | "warn";
   message: string;
+}
+
+/** What to set for the features with no model: a missing geography says so, anything else is MODEL. */
+function missingHint(missing: FeatureSetup[]): string {
+  const geography = missing.find((row) => row.reason?.includes("BEDROCK_PROFILE"));
+  return geography ? "set BEDROCK_PROFILE, or a MODEL that is not Claude" : "set MODEL";
 }
 
 function modelCounts(features: FeatureSetup[]): string {
@@ -353,7 +374,7 @@ export function setupLines(
       message:
         `text models: ${text.vendor}${place}: ${modelCounts(text.features) || "no model named"}` +
         (missing.length > 0
-          ? `; no model for ${missing.map((row) => row.feature).join(", ")}: set MODEL`
+          ? `; no model for ${missing.map((row) => row.feature).join(", ")}: ${missingHint(missing)}`
           : ""),
     });
   }
@@ -370,8 +391,8 @@ export function setupLines(
   );
   const embedPlace = embeddings.where ? ` at ${embeddings.where}` : "";
   lines.push({
-    level: "info",
-    message: `embeddings: ${embeddings.vendor}${embeddings.model ? `, ${embeddings.model}` : ""}${embedPlace}`,
+    level: embeddings.reason ? "warn" : "info",
+    message: `embeddings: ${embeddings.vendor}${embeddings.model ? `, ${embeddings.model}` : ""}${embedPlace}${embeddings.reason ? `: ${embeddings.reason}` : ""}`,
   });
   return lines;
 }
@@ -488,12 +509,12 @@ function decisionHints(config: Config): Hints {
 
 function embeddingHints(config: Config): Hints {
   const own = config.embeddings.baseUrl;
+  const endpoint = embeddingEndpoint(config);
+  const base = "baseUrl" in endpoint ? endpoint.baseUrl : undefined;
   return {
     label: own ? "the embedding server" : "OpenAI",
     key: config.embeddings.apiKey ? "EMBEDDING_API_KEY" : "OPENAI_API_KEY",
-    address: own
-      ? `EMBEDDING_BASE_URL=${shown(own)}`
-      : shown(config.openai.baseUrl ?? OPENAI_EMBEDDINGS_URL),
+    address: own ? `EMBEDDING_BASE_URL=${shown(own)}` : shown(base ?? OPENAI_EMBEDDINGS_URL),
     model: "EMBEDDING_MODEL",
   };
 }

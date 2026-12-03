@@ -97,7 +97,7 @@ const ABOUT_THE_FORMAT =
 function refusesFormat(error: unknown, known: boolean): boolean {
   if (!(error instanceof ModelHttpError) || (error.status !== 400 && error.status !== 422))
     return false;
-  return !known || ABOUT_THE_FORMAT.test(error.message);
+  return !known || ABOUT_THE_FORMAT.test(error.body ?? "");
 }
 
 /** Forget what each server took (tests). */

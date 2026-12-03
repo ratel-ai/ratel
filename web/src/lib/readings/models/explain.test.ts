@@ -52,7 +52,8 @@ const TEXT_CASES: Array<[Record<string, string>, RegExp | null]> = [
   ],
   [{ MODEL_PROVIDER: "gcp", GOOGLE_CLOUD_PROJECT: "acme", GOOGLE_CLOUD_LOCATION: "eu" }, null],
   [{ MODEL_PROVIDER: "bedrock" }, /AWS_REGION/],
-  [{ MODEL_PROVIDER: "bedrock", AWS_REGION: "sa-east-1" }, /BEDROCK_PROFILE/],
+  // No Claude geography: the vendor runs, and each Claude feature says why it has no model.
+  [{ MODEL_PROVIDER: "bedrock", AWS_REGION: "sa-east-1" }, null],
   [
     { MODEL_PROVIDER: "bedrock", AWS_REGION: "eu-west-1", BEDROCK_PROFILE: "mars" },
     /BEDROCK_PROFILE/,
@@ -94,6 +95,22 @@ test("the text setup names the model of each feature, and says which have none",
   assert.match(label?.reason ?? "", /MODEL\b.*MODEL_FEATURE_WORKFLOW_LABEL/);
 });
 
+test("Bedrock in a region with no Claude geography: Claude features name BEDROCK_PROFILE, another model runs", () => {
+  const env = { MODEL_PROVIDER: "bedrock", AWS_REGION: "ap-south-1" };
+  const claude = explainTextSetup(cfg(env), "production");
+  for (const row of claude.features) {
+    assert.equal(row.model, null, row.feature);
+    assert.match(row.reason ?? "", /AWS_REGION=ap-south-1.*BEDROCK_PROFILE/, row.feature);
+  }
+  const line = setupLines(cfg(env), "production")[0];
+  assert.equal(line.level, "warn");
+  assert.match(line.message, /BEDROCK_PROFILE/);
+  assert.doesNotMatch(line.message, /set MODEL$/);
+  const other = explainTextSetup(cfg({ ...env, MODEL: "openai.gpt-oss-120b-1:0" }), "production");
+  for (const row of other.features) assert.equal(row.model, "openai.gpt-oss-120b-1:0", row.feature);
+  assert.equal(other.where, "ap-south-1");
+});
+
 test("a known vendor's defaults fill every feature", () => {
   const setup = explainTextSetup(cfg({ ANTHROPIC_API_KEY: KEY }), "production");
   assert.equal(setup.vendor, "Claude");
@@ -107,6 +124,57 @@ test("an address shown never carries its credentials", () => {
     "production",
   );
   assert.equal(setup.where, "https://gw.test/v1");
+});
+
+test("embeddings on another server name their own model, never OpenAI's", () => {
+  const setup = explainEmbeddingSetup(
+    cfg({
+      EMBEDDING_BASE_URL: "http://ollama:11434/v1",
+      OPENAI_EMBEDDING_MODEL: "text-embedding-3-large",
+    }),
+  );
+  assert.equal(setup.model, "text-embedding-3-small");
+});
+
+test("an EMBEDDING_BASE_URL that is no address: the local hash, and the startup log says why", () => {
+  const config = cfg({ EMBEDDING_BASE_URL: "ollama:11434" });
+  const setup = explainEmbeddingSetup(config);
+  assert.equal(setup.vendor, "Local hashing (no outbound call)");
+  assert.match(setup.reason ?? "", /EMBEDDING_BASE_URL is not an address/);
+  const line = setupLines(config, "production").find((row) => row.message.startsWith("embeddings"));
+  assert.equal(line?.level, "warn");
+  assert.match(line?.message ?? "", /EMBEDDING_BASE_URL is not an address/);
+  assert.ok(!line?.message.includes("ollama:11434"));
+});
+
+test("an address shown never carries its query or fragment, where a gateway may take its key", () => {
+  const config = cfg({
+    MODEL_PROVIDER: "litellm",
+    MODEL_BASE_URL: `https://gw.test/v1?api_key=${KEY}#${KEY}`,
+    MODEL: "m",
+    DECISION_PROVIDER: "custom",
+    DECISION_BASE_URL: `https://decide.test/v1?key=${KEY}`,
+    EMBEDDING_BASE_URL: `https://embed.test/v1?token=${KEY}`,
+  });
+  assert.equal(explainTextSetup(config, "production").where, "https://gw.test/v1");
+  const shownAnywhere = JSON.stringify([
+    explainTextSetup(config, "production"),
+    explainDecisionSetup(config),
+    explainEmbeddingSetup(config),
+    setupLines(config, "production"),
+  ]);
+  assert.ok(!shownAnywhere.includes(KEY), shownAnywhere);
+});
+
+test("a MODEL_BASE_URL that is no address is named, not repeated", () => {
+  const text = JSON.stringify(
+    setupLines(
+      cfg({ MODEL_PROVIDER: "litellm", MODEL_BASE_URL: `gw.test?api_key=${KEY}` }),
+      "production",
+    ),
+  );
+  assert.ok(!text.includes(KEY), text);
+  assert.match(text, /MODEL_BASE_URL is not an address/);
 });
 
 const DECISION_CASES: Array<[Record<string, string>, RegExp | null]> = [

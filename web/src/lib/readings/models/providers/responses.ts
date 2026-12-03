@@ -61,8 +61,10 @@ interface Answer {
 function readAnswer(body: Json): Answer {
   // A failed response is an HTTP success whose body says what went wrong.
   if (body.status === "failed") {
-    const error = isRecord(body.error) ? body.error : {};
-    throw new Error(`the model failed: ${String(error.code ?? error.message ?? "unknown")}`);
+    // Only the code, and only when it is one word: the provider's own text is never shown (ADR-0018 §13).
+    const code = isRecord(body.error) ? body.error.code : undefined;
+    const shown = typeof code === "string" && /^[a-z0-9_.-]{1,64}$/i.test(code) ? code : "unknown";
+    throw new Error(`the model failed: ${shown}`);
   }
   const output = Array.isArray(body.output) ? body.output.filter(isRecord) : [];
   const parts = output

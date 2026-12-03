@@ -3,7 +3,7 @@ import type { ChatModel, TextModel } from "@/lib/contracts/models";
 import type { ModelCallPayer } from "@/lib/contracts/telemetry";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { type AnthropicClient, anthropicClient } from "@/lib/readings/anthropic/client";
-import { modelIdFor, type ResolvedVendor, resolveModelVendor } from "./config";
+import { lacksGeography, modelIdFor, type ResolvedVendor, resolveModelVendor } from "./config";
 import { fakeChatModel, fakeTextModel } from "./fake";
 import { type ChatFeatureId, type FeatureId, featureRow, type TextFeatureId } from "./features";
 import { vendorAdapters } from "./providers";
@@ -72,7 +72,7 @@ function contextFor(feature: FeatureId, options: ModelOptions): ModelContext | n
   const vendor = resolveModelVendor(config, options.environment ?? deploymentEnvironment());
   if (!vendor) return null;
   const model = options.model ?? modelIdFor(featureRow(feature), vendor, config);
-  if (!model) return null;
+  if (!model || lacksGeography(vendor, model)) return null;
   return { model, feature, payer: options.payer ?? "ratel", vendor, config };
 }
 

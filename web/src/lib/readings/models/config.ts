@@ -2,7 +2,7 @@ import { type Config, getConfig } from "@/config";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { anthropicConfigured } from "@/lib/readings/anthropic/client";
 import type { ClaudeModelSetting, FeatureRow } from "./features";
-import { VENDORS, type VendorName, vendorNamed } from "./vendors";
+import { isClaudeModel, VENDORS, type VendorName, vendorNamed } from "./vendors";
 
 /**
  * Which vendor serves this deployment's text and chat models, read from the settings
@@ -83,10 +83,11 @@ export function resolveModelVendor(
   if (name === "bedrock") {
     const region = vendors.awsRegion;
     if (!region || !CLOUD_WORD.test(region)) return null;
+    // A named geography must be one; a region without its own has none, which only a Claude model needs.
     const profile = vendors.bedrockProfile ?? bedrockProfileOf(region);
-    if (!profile || !BEDROCK_PROFILES.has(profile)) return null;
+    if (profile !== undefined && !BEDROCK_PROFILES.has(profile)) return null;
     const apiKey = config.anthropic.bedrockBearerToken;
-    return { name, region, profile, ...(apiKey ? { apiKey } : {}) };
+    return { name, region, ...(profile ? { profile } : {}), ...(apiKey ? { apiKey } : {}) };
   }
 
   const ownKey = modelVendor.apiKey;
@@ -102,6 +103,20 @@ export function resolveModelVendor(
   return ownKey ? { name, baseUrl, apiKey: ownKey } : { name, baseUrl };
 }
 
+/**
+ * Whether this model needs a Bedrock geography the vendor does not have: a Claude model named
+ * without one (`anthropic.` in an id already says where it runs). Nothing is routed worldwide by
+ * default, so such a call is not made.
+ */
+export function lacksGeography(vendor: ResolvedVendor, model: string): boolean {
+  return (
+    vendor.name === "bedrock" &&
+    !vendor.profile &&
+    isClaudeModel(model) &&
+    !model.includes("anthropic.")
+  );
+}
+
 function claudeSetting(config: Config, setting: ClaudeModelSetting): string | undefined {
   const [group, key] = setting.split(".") as [string, string];
   return (config as unknown as Record<string, Record<string, string | undefined>>)[group]?.[key];
@@ -110,7 +125,7 @@ function claudeSetting(config: Config, setting: ClaudeModelSetting): string | un
 /**
  * The model a feature runs on with this vendor, or null when the deployment names none: the
  * feature's own setting; on a vendor that serves Claude, the settings the feature has always read;
- * the model set for every feature (MODEL); the vendor's model for the feature's tier (on one that
+ * the model set for every feature (MODEL, once a vendor is named); the vendor's model for the feature's tier (on one that
  * serves Claude, the feature's own Claude model). A server has no models of its own.
  */
 export function modelIdFor(
@@ -126,7 +141,9 @@ export function modelIdFor(
     ...(vendor.servesClaude
       ? (feature.settings ?? []).map((setting) => claudeSetting(config, setting))
       : []),
-    modelVendor.model,
+    // `MODEL` is a common name for other tools to set: it counts only once a vendor is named, so
+    // with nothing named Claude's models are what they were.
+    modelVendor.name ? modelVendor.model : undefined,
   ].find(Boolean);
   if (named) return named;
   if (vendor.servesClaude) return feature.claudeDefault ?? null;

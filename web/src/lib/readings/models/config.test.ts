@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveConfig } from "@/config";
-import { modelIdFor, resolveModelVendor } from "./config";
+import { lacksGeography, modelIdFor, resolveModelVendor } from "./config";
 import { FEATURES, featureRow } from "./features";
 import { VENDORS } from "./vendors";
 
@@ -174,14 +174,25 @@ test("bedrock needs its region, and keeps Claude calls in the region's own geogr
   assert.equal(at("us-east-1")?.profile, "us");
   assert.equal(at("ap-northeast-1")?.profile, "jp");
   assert.equal(at("ap-southeast-2")?.profile, "au");
-  // Elsewhere the geography must be said: nothing is routed worldwide by default.
-  assert.equal(at("sa-east-1"), null);
+  // Elsewhere the vendor runs, with no geography: nothing is routed worldwide by default, so a
+  // Claude model there needs BEDROCK_PROFILE (`lacksGeography`), and another model does not.
+  assert.deepEqual(at("sa-east-1"), { name: "bedrock", region: "sa-east-1" });
   assert.equal(at("sa-east-1", { BEDROCK_PROFILE: "global" })?.profile, "global");
   assert.equal(at("eu-west-1", { BEDROCK_PROFILE: "global" })?.profile, "global");
   assert.equal(at("eu-west-1", { BEDROCK_PROFILE: "mars" }), null);
   assert.equal(resolve({ MODEL_PROVIDER: "bedrock" }), null);
   assert.equal(at("evil.test/"), null);
   assert.equal(at("eu-west-1", { AWS_BEARER_TOKEN_BEDROCK: "token" })?.apiKey, "token");
+});
+
+test("on Bedrock, only a Claude model named without its geography lacks one", () => {
+  const nowhere = { name: "bedrock", region: "ap-south-1" } as const;
+  const eu = { name: "bedrock", region: "eu-west-1", profile: "eu" } as const;
+  assert.equal(lacksGeography(nowhere, "claude-haiku-5-5"), true);
+  assert.equal(lacksGeography(nowhere, "openai.gpt-oss-120b-1:0"), false);
+  assert.equal(lacksGeography(nowhere, "global.anthropic.claude-haiku-5-5"), false);
+  assert.equal(lacksGeography(eu, "claude-haiku-5-5"), false);
+  assert.equal(lacksGeography({ name: "gcp" }, "claude-haiku-5-5"), false);
 });
 
 test("an unknown vendor gives nothing, whatever else is set", () => {
@@ -264,18 +275,31 @@ test("a vendor that serves Claude runs the same model as today", () => {
   }
 });
 
-test("MODEL is the model of every feature, on every vendor", () => {
+test("MODEL is the model of every feature, on every vendor that is named", () => {
   for (const vendor of [claude, openai, ollama, { name: "gcp" }, { name: "bedrock" }] as const) {
+    const env = { MODEL_PROVIDER: vendor.name, MODEL: "one" };
     for (const row of FEATURES.filter((r) => r.kind !== "decision"))
-      assert.equal(modelIdFor(row, vendor, cfg({ MODEL: "one" })), "one", vendor.name);
+      assert.equal(modelIdFor(row, vendor, cfg(env)), "one", vendor.name);
   }
+});
+
+test("with MODEL_PROVIDER unset, a MODEL set for something else leaves Claude's models as they were", () => {
+  for (const row of FEATURES.filter((r) => r.kind !== "decision"))
+    assert.equal(
+      modelIdFor(row, claude, cfg({ MODEL: "something-else" })),
+      modelIdFor(row, claude, cfg({})),
+      row.id,
+    );
 });
 
 test("the settings a feature has always read on Claude are ahead of MODEL", () => {
   const analyst = featureRow("match_quality_analyst");
   const env = { MODEL: "one", ANTHROPIC_MODEL: "claude-opus-5" };
-  assert.equal(modelIdFor(analyst, claude, cfg(env)), "claude-opus-5");
-  assert.equal(modelIdFor(analyst, openai, cfg(env)), "one");
+  assert.equal(
+    modelIdFor(analyst, claude, cfg({ ...env, MODEL_PROVIDER: "claude" })),
+    "claude-opus-5",
+  );
+  assert.equal(modelIdFor(analyst, openai, cfg({ ...env, MODEL_PROVIDER: "openai" })), "one");
 });
 
 test("a feature's size is Ratel's own: MODEL_DEEP, MODEL_STANDARD and MODEL_FAST are not settings", () => {
@@ -294,11 +318,22 @@ test("a feature's own variable changes that feature alone, ahead of everything",
   };
   for (const vendor of [claude, openai, ollama])
     assert.equal(
-      modelIdFor(featureRow("eval_gate_judge"), vendor, cfg(env)),
+      modelIdFor(
+        featureRow("eval_gate_judge"),
+        vendor,
+        cfg({ ...env, MODEL_PROVIDER: vendor.name }),
+      ),
       "picked",
       vendor.name,
     );
-  assert.equal(modelIdFor(featureRow("eval_gate_task_judge"), openai, cfg(env)), "one");
+  assert.equal(
+    modelIdFor(
+      featureRow("eval_gate_task_judge"),
+      openai,
+      cfg({ ...env, MODEL_PROVIDER: "openai" }),
+    ),
+    "one",
+  );
 });
 
 test("a Claude model named for a feature is not sent to a vendor that has no Claude", () => {
@@ -312,7 +347,7 @@ test("a self-hosted server has no model until one is named: for every feature, o
   const analyst = featureRow("match_quality_analyst");
   const label = featureRow("workflow_label");
   assert.equal(modelIdFor(analyst, ollama, cfg({})), null);
-  const own = { MODEL_FEATURE_MATCH_QUALITY_ANALYST: "qwen-big" };
+  const own = { MODEL_PROVIDER: "ollama", MODEL_FEATURE_MATCH_QUALITY_ANALYST: "qwen-big" };
   assert.equal(modelIdFor(analyst, ollama, cfg(own)), "qwen-big");
   assert.equal(modelIdFor(label, ollama, cfg(own)), null);
   assert.equal(modelIdFor(label, ollama, cfg({ ...own, MODEL: "llama3.3" })), "llama3.3");

@@ -5,7 +5,7 @@ import { resolveConfig } from "@/config";
 import type { ChatRequest } from "@/lib/contracts/models";
 import { setModelCallSink } from "@/lib/platform/model-call";
 import { resolveModelVendor } from "../config";
-import { models, withProviders } from "../index";
+import { claudeFor, models, withProviders } from "../index";
 import { resetStructuredOutputs } from "./claude-hosts";
 import { vendorAdapters } from "./index";
 
@@ -210,6 +210,26 @@ test("openai: why it stopped", async () => {
       await assert.rejects(
         async () => models.text("workflow_label", at(OPENAI))?.complete(ASK),
         /server_error/,
+      );
+    },
+  );
+  // Without a code, the provider's own words stay out of the error (ADR-0018 §13).
+  await on(
+    [json(response([], { status: "failed", error: { message: "your key sk-abc is revoked" } }))],
+    async () => {
+      await assert.rejects(
+        async () => models.text("workflow_label", at(OPENAI))?.complete(ASK),
+        (error: Error) => error.message === "the model failed: unknown",
+      );
+    },
+  );
+  // A code that is not a plain word is not shown either.
+  await on(
+    [json(response([], { status: "failed", error: { code: "see sk-abc for details" } }))],
+    async () => {
+      await assert.rejects(
+        async () => models.text("workflow_label", at(OPENAI))?.complete(ASK),
+        (error: Error) => error.message === "the model failed: unknown",
       );
     },
   );
@@ -460,6 +480,23 @@ test("bedrock: another model by name, signed the same way over the body that is 
   assert.equal(seen[0].body.model, "openai.gpt-oss-120b-1:0");
 });
 
+test("bedrock: in a region with no Claude geography, another model runs and Claude does not", async () => {
+  const nowhere = { ...BEDROCK, AWS_REGION: "ap-south-1" };
+  const seen = await on([completion({ content: "Hello" })], async () => {
+    const model = models.text(
+      "workflow_label",
+      at({ ...nowhere, MODEL: "openai.gpt-oss-120b-1:0" }),
+    );
+    await model?.complete(ASK);
+  });
+  assert.equal(
+    seen[0].url,
+    "https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1/chat/completions",
+  );
+  assert.equal(models.text("workflow_label", at(nowhere)), null);
+  assert.equal(claudeFor("eval_gate_judge", at(nowhere)), null);
+});
+
 test("bedrock: an OpenAI model thinks within its cap, so a small cap is raised", async () => {
   const seen = await on([completion({ content: "Hello" })], async () => {
     await models
@@ -479,6 +516,20 @@ test("bedrock: a Bedrock API key signs in place of the AWS login", async () => {
       ?.complete(ASK);
   });
   assert.equal(seen[0].headers.authorization, "Bearer bedrock-key");
+});
+
+test("bedrock: Claude signs with the AWS login the settings give, not a token the SDK finds itself", async () => {
+  const before = process.env.AWS_BEARER_TOKEN_BEDROCK;
+  process.env.AWS_BEARER_TOKEN_BEDROCK = "token-from-the-process";
+  try {
+    const seen = await on([claudeMessage()], async () => {
+      await models.text("workflow_label", at(BEDROCK))?.complete(ASK);
+    });
+    assert.match(seen[0].headers.authorization, /^AWS4-HMAC-SHA256 /);
+  } finally {
+    if (before === undefined) delete process.env.AWS_BEARER_TOKEN_BEDROCK;
+    else process.env.AWS_BEARER_TOKEN_BEDROCK = before;
+  }
 });
 
 /* - Servers the customer runs ----------------------------------------------- */

@@ -39,8 +39,7 @@ const SYSTEM_ONE: ChoiceWire = {
   state: "state",
   key: (apiKey) => ({ authorization: `Bearer ${apiKey}` }),
   usage: "input_tokens",
-  // A score until the judge benchmark has run on the engine here.
-  capabilities: { refusals: false, confidence: "score", maxOptions: 150 },
+  capabilities: { refusals: false },
 };
 
 export const CHOICE_WIRE: Readonly<Record<Exclude<DecisionVendorName, "openai">, ChoiceWire>> = {
@@ -53,7 +52,7 @@ export const CHOICE_WIRE: Readonly<Record<Exclude<DecisionVendorName, "openai">,
     key: (apiKey) => ({ "x-goog-api-key": apiKey }),
     usage: "total_input_tokens",
     // It answers a blocked input with a safety error in place of an answer.
-    capabilities: { refusals: true, confidence: "score", maxOptions: 150 },
+    capabilities: { refusals: true },
   },
 };
 

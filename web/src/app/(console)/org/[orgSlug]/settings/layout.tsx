@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 import { SettingsChrome } from "@/components/console/settings/SettingsChrome";
 import { getConfig } from "@/config";
-import { composition } from "@/lib/composition";
+import { composition, OSS_EDITION } from "@/lib/composition";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
-import { OSS_EDITION } from "@/lib/console/settings/models";
 import { organizationSettingsTabsFor } from "@/lib/console/settings/organization-tabs";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { featureEnabled } from "@/lib/platform/experimental-features";
