@@ -123,7 +123,11 @@ test("Vercel AI Gateway is known by the names people write", () => {
 
 test("a gateway runs Claude by default, under the gateway's names, and any model it is given", () => {
   const model = (id: Parameters<typeof featureRow>[0], env = {}) =>
-    modelIdFor(featureRow(id), { name: "openrouter" }, cfg(env));
+    modelIdFor(
+      featureRow(id),
+      { name: "openrouter" },
+      cfg({ MODEL_PROVIDER: "openrouter", ...env }),
+    );
   for (const name of ["openrouter", "vercel"] as const) {
     const of = (id: Parameters<typeof featureRow>[0]) =>
       modelIdFor(featureRow(id), { name }, cfg({}));

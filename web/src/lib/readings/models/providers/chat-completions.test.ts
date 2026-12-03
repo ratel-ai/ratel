@@ -524,7 +524,11 @@ test("an error inside a 200 answer is the call's error, with the status it names
   await assert.rejects(
     textModel(fetchImpl).complete({ system: "s", user: "u", maxTokens: 10 }),
     (error: unknown) =>
-      error instanceof ModelHttpError && error.status === 402 && /Insufficient/.test(error.message),
+      error instanceof ModelHttpError &&
+      error.status === 402 &&
+      // The gateway's words are kept on `body`, never in the message (ADR-0018 §13).
+      /Insufficient/.test(error.body ?? "") &&
+      !/Insufficient/.test(error.message),
   );
   assert.equal(seen.length, 1);
 });

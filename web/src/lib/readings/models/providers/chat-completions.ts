@@ -157,7 +157,8 @@ function bodyError(label: string, error: unknown): ModelHttpError {
   const told = isRecord(error) ? error : { message: error };
   const message = typeof told.message === "string" ? told.message : "an error";
   const status = errorStatus(told);
-  return new ModelHttpError(status, `${label} answered ${status}: ${message.slice(0, 500)}`);
+  // The upstream's words go on `body` alone: the message is stored and shown (ADR-0018 §13).
+  return new ModelHttpError(status, `${label} answered ${status}`, message.slice(0, 500));
 }
 
 const hasChoices = (body: Json) => Array.isArray(body.choices) && body.choices.length > 0;
