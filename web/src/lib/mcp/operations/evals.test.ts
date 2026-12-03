@@ -632,6 +632,27 @@ test("evals_get_run: shows for each case the input, the outputs and the raw coun
   assert.match(result.hint ?? "", /evals_compare/);
 });
 
+test("evals_get_run: gives each case its expected output and each trial its variant, for the run grid", async () => {
+  const result = ok<{
+    cases: Array<{ expectedOutput: unknown; trials: Array<{ variant: number }> }>;
+  }>(
+    await call(
+      "evals_get_run",
+      { runId: RUN },
+      {
+        caseVersion: async () => caseVersion({ expectedOutput: "A refund in 5 days." }),
+        trials: async (id) => (id === RUN ? [trial(), trial({ id: "t-2", variant: 1 })] : []),
+      },
+    ),
+  );
+  const [row] = result.data.cases;
+  assert.equal(row?.expectedOutput, "A refund in 5 days.");
+  assert.deepEqual(
+    row?.trials.map(({ variant }) => variant),
+    [0, 1],
+  );
+});
+
 test("evals_get_run: waits for a running run to end", async () => {
   let reads = 0;
   const result = ok<{ state: string }>(
@@ -704,6 +725,69 @@ test("evals_compare: gives the verdict, the rule and the changed cases with both
   assert.equal(changed?.change, "improved");
   assert.deepEqual(changed?.baseline.output, { reply: "No." });
   assert.deepEqual(changed?.candidate.output, { reply: "Here is your refund." });
+});
+
+test("evals_compare: totals each scorer in both runs, paired by its content, with the delta", async () => {
+  const result = ok<{
+    scorers: Array<{
+      name: string;
+      gating: boolean;
+      baseline: { pass: number; fail: number; passRate: number | null } | null;
+      candidate: { pass: number; fail: number; passRate: number | null };
+      delta: number | null;
+    }>;
+  }>(
+    await call(
+      "evals_compare",
+      { runId: RUN },
+      {
+        compareWithBaseline: async () => ({
+          ok: true,
+          pin: { evalId: null, experimentId: BASE_RUN, pinnedBy: "x", pinnedAt: T0 },
+          baseline: {
+            experiment: baseline,
+            trials: [
+              trial({
+                id: BASE_TRIAL,
+                experimentId: BASE_RUN,
+                caseVersionId: BASE_VERSION,
+                result: "fail",
+                scorers: [
+                  {
+                    scorerId: "s1",
+                    name: "mentions refund",
+                    kind: "check",
+                    gating: true,
+                    status: "fail",
+                    reason: "no refund in the output",
+                  },
+                ],
+              }),
+            ],
+          },
+          candidate: { experiment: experiment(), trials: [trial()] },
+          comparison: {
+            ok: true,
+            verdict: "improved",
+            rule: VERDICT_RULE.improved,
+            excluded: [],
+            excludedMessage: null,
+            cases: [],
+          },
+        }),
+      },
+    ),
+  );
+  assert.deepEqual(
+    result.data.scorers.map(({ name, gating, baseline: before, candidate, delta }) => ({
+      name,
+      gating,
+      before: before && [before.pass, before.fail, before.passRate],
+      after: [candidate.pass, candidate.fail, candidate.passRate],
+      delta,
+    })),
+    [{ name: "mentions refund", gating: true, before: [0, 1, 0], after: [1, 0, 1], delta: 1 }],
+  );
 });
 
 test("evals_compare: two runs with different scorers are refused with the reason", async () => {

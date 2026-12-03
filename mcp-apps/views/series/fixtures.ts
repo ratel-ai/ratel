@@ -1,4 +1,5 @@
 import { costByDay, traceHealth } from "../../harness/data";
+import { evalHistory } from "../../harness/evals-data";
 import { okResult, type ViewFixtures } from "../../shell/types";
 
 const window = (days: number) => ({
@@ -48,6 +49,30 @@ const fixtures: ViewFixtures = {
   "get_trace_health · no daily": {
     tool: "get_trace_health",
     result: okResult({ source: spans, ...kpisOnly }, { window: window(7) }),
+  },
+  evals_get_history: {
+    tool: "evals_get_history",
+    input: { eval: "Order status" },
+    result: okResult(evalHistory(12), {
+      hint: "Call evals_get_run with a runId for its cases and outputs.",
+    }),
+  },
+  "evals_get_history · dense": {
+    tool: "evals_get_history",
+    input: { eval: "Order status" },
+    result: okResult(evalHistory(60, { seed: 103, baselineAt: 17, running: true })),
+  },
+  "evals_get_history · empty": {
+    tool: "evals_get_history",
+    input: { eval: "Order status" },
+    result: okResult(evalHistory(0, { baselineAt: null }), {
+      hint: 'No run yet. Call evals_start_run with eval "Order status".',
+    }),
+  },
+  "evals_get_history · no baseline": {
+    tool: "evals_get_history",
+    input: { eval: "Order status" },
+    result: okResult(evalHistory(8, { seed: 105, baselineAt: null })),
   },
 };
 

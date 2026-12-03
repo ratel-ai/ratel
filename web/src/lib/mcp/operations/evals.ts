@@ -75,7 +75,12 @@ import {
   trialsOfCase,
 } from "@/lib/views/evals/domain/experiment";
 import { type CaseFromTurn, caseFromTurn } from "@/lib/views/evals/domain/from-turn";
-import { deltaKey } from "@/lib/views/evals/domain/suite";
+import {
+  deltaKey,
+  evalScores,
+  type ScoredRun,
+  type ScorerScore,
+} from "@/lib/views/evals/domain/suite";
 import {
   type EachRunPart,
   type EvalRunChanges,
@@ -1181,6 +1186,8 @@ type Compared = {
   comparison: Comparison;
   baselineTrials: Trial[];
   candidateTrials: Trial[];
+  baseline: Experiment;
+  candidate: Experiment;
 };
 
 async function requireEvals(deps: EvalsOperationDeps, projectId: string): Promise<void> {
@@ -1521,6 +1528,8 @@ async function runView(
           return {
             trialId: trial.id,
             index: trial.index,
+            // The variant of the matrix (0 with no matrix): the run's variants give its params.
+            variant: trial.variant,
             state: trial.state,
             result: trial.result,
             output: output?.value ?? null,
@@ -1530,12 +1539,14 @@ async function runView(
         }),
       );
       const input = version ? preview(version.input, INPUT_CHARS) : null;
-      if (input?.truncated) truncated = true;
+      const expected = version?.expectedOutput ? preview(version.expectedOutput, TEXT_CHARS) : null;
+      if (input?.truncated || expected?.truncated) truncated = true;
       return {
         caseId: frozen.caseId,
         name: frozen.name,
         version: frozen.number,
         input: input?.value ?? null,
+        expectedOutput: expected?.value ?? null,
         counts: frozen.counts,
         trials: rows,
       };
@@ -1617,6 +1628,8 @@ async function pinnedComparison(
     comparison: result.comparison,
     baselineTrials: result.baseline.trials,
     candidateTrials: result.candidate.trials,
+    baseline: result.baseline.experiment,
+    candidate: result.candidate.experiment,
   };
 }
 
@@ -1648,6 +1661,8 @@ async function compareTwo(
     comparison,
     baselineTrials,
     candidateTrials,
+    baseline,
+    candidate,
   };
 }
 
@@ -1699,11 +1714,49 @@ async function comparisonView(
     candidateRunId: compared.candidateRunId,
     changedCases: changed,
     excludedMessage: comparison.excludedMessage,
+    scorers: scorerTotals(
+      { experiment: compared.baseline, trials: compared.baselineTrials },
+      { experiment: compared.candidate, trials: compared.candidateTrials },
+    ),
     unchangedCases: comparison.cases
       .filter(({ change }) => change === "unchanged")
       .map(({ caseId, name, candidate }) => ({ caseId, name, status: candidate?.status ?? null })),
     ...(readable ? {} : { contentWithheld: true }),
   };
+}
+
+/**
+ * Each scorer of the candidate with its totals in both runs and the change of its pass rate. A
+ * scorer pairs with the baseline scorer of the same eval and the same content (its hash), as the
+ * suite pairs them; one with no pair has no baseline side.
+ */
+function scorerTotals(baseline: ScoredRun, candidate: ScoredRun) {
+  const key = (evalId: string | null, hash: string) => `${evalId ?? ""}:${hash}`;
+  const side = ({ pass, fail, notScored, passRate }: ScorerScore) => ({
+    pass,
+    fail,
+    notScored,
+    passRate,
+  });
+  const before = new Map(
+    evalScores(baseline).flatMap(({ evalId, scorers }) =>
+      scorers.map((scorer) => [key(evalId, scorer.hash), scorer] as const),
+    ),
+  );
+  return evalScores(candidate).flatMap(({ evalId, name: evalName, scorers }) =>
+    scorers.map((scorer) => {
+      const old = before.get(key(evalId, scorer.hash));
+      return {
+        evalName,
+        name: scorer.name,
+        gating: scorer.gating,
+        baseline: old ? side(old) : null,
+        candidate: side(scorer),
+        delta:
+          old?.passRate != null && scorer.passRate !== null ? scorer.passRate - old.passRate : null,
+      };
+    }),
+  );
 }
 
 /** The scorers of a request: a library reference gets the definition that the library has now. */
