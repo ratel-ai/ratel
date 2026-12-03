@@ -11,6 +11,8 @@
  * feature), --skip=id,… (features to leave out; `analyst` is match_quality_analyst, the costly one),
  * --max-usd=n (stop a vendor's checks once it has spent this much, default 1), --out=file.md.
  * Keys come from the environment, `.env.local` and `.env` (a vendor without one is skipped).
+ * ⛔ marks a feature whose own job refuses the vendor's model (a fix draft runs only on a priced
+ * Claude Sonnet): a known limit, so it does not fail the run.
  * Exit 1 when a check failed, 2 when nothing could be checked.
  */
 import "./load-env";
@@ -174,7 +176,7 @@ function table(kind: Column["kind"]): string[] {
       const result = col.results.get(check.id);
       if (!result) return "—";
       if ("skipped" in result) return `— ${cell(result.skipped)}`;
-      return `${result.ok ? "✅" : "❌"} ${cell(result.answer)}`;
+      return `${result.ok ? "✅" : result.refused ? "⛔" : "❌"} ${cell(result.answer)}`;
     });
     lines.push(`| ${check.label} | ${cells.join(" | ")} |`);
   }
@@ -205,7 +207,7 @@ if (outFile) writeFileSync(outFile, report);
 
 const failed = runnable.flatMap((col) =>
   [...col.results.values()]
-    .filter((result) => "ok" in result && !result.ok)
+    .filter((result) => "ok" in result && !result.ok && !result.refused)
     .map((result) => `${col.name}: ${(result as CheckResult).label}`),
 );
 if (failed.length > 0) {

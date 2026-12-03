@@ -1,4 +1,5 @@
 import type { Config } from "@/config";
+import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
 import type { CorpusEntry, JudgeCase, JudgeFraming } from "@/lib/readings/decisions/judge";
 import { judgeFromConfig } from "@/lib/readings/decisions/resolve";
@@ -32,7 +33,11 @@ import {
   resolveTestDraftModel,
 } from "@/lib/views/eval-gate/models";
 import { recordedView } from "@/lib/views/eval-gate/simulate";
-import { DRAFT_MAX_TOKENS, draftModelFromEnv } from "@/lib/views/fix-drafts/model";
+import {
+  DRAFT_BUDGET_USD,
+  DRAFT_MAX_TOKENS,
+  draftModelFromEnv,
+} from "@/lib/views/fix-drafts/model";
 import { testProposalSchema } from "@/lib/views/task-evals/test-proposal";
 import * as F from "./fixtures";
 
@@ -56,6 +61,8 @@ export interface CheckResult {
   ok: boolean;
   /** What the feature read out of the answer, in a few words; or why it failed. */
   answer: string;
+  /** Not run: the feature's own job refuses this model, a known limit rather than a fault. */
+  refused?: boolean;
 }
 
 export interface Check {
@@ -66,7 +73,7 @@ export interface Check {
   kind: "text" | "decision";
   /** The costly one, which `--skip=analyst` leaves out. */
   costly?: boolean;
-  run(target: Target): Promise<{ ok: boolean; answer: string }>;
+  run(target: Target): Promise<{ ok: boolean; answer: string; refused?: boolean }>;
 }
 
 const short = (text: string, length = 60) =>
@@ -85,6 +92,20 @@ class NoModel extends Error {
   constructor(feature: string) {
     super(`no model for ${feature}: set MODEL or the feature's own`);
   }
+}
+
+/**
+ * The budget rule of `views/fix-drafts/job.ts`, which reserves a draft's budget only when the
+ * model is a `claude-sonnet-*` priced within `DRAFT_BUDGET_USD` for this prompt; any other model's
+ * draft is `budget_refused` before a call. Kept in step with the job by hand: it is main's code.
+ */
+export function draftBudgetAllows(model: string, system: string, user: string): boolean {
+  const inputBound = Buffer.byteLength(system + user, "utf8") + 1024;
+  const worstCost = ratelBudgetCostFor(model, {
+    input_tokens: inputBound,
+    output_tokens: DRAFT_MAX_TOKENS,
+  });
+  return /^claude-sonnet-/.test(model) && worstCost !== null && worstCost <= DRAFT_BUDGET_USD;
 }
 
 /* - Text and chat ----------------------------------------------------------- */
@@ -156,6 +177,12 @@ const TEXT_CHECKS: Check[] = [
       const draft = draftModelFromEnv(target.config, target.environment, F.ANALYST_CONTEXT.corpus);
       if (!draft) throw new NoModel("eval_gate_fix_draft");
       const { system, user } = buildAnalystPrompt(F.ANALYST_CONTEXT);
+      if (!draftBudgetAllows(draft.model, system, user))
+        return {
+          ok: false,
+          refused: true,
+          answer: `refused: the fix-draft job reserves a budget only for a priced Claude Sonnet model, not ${draft.model}`,
+        };
       const reply = await draft.complete({ system, user, maxTokens: DRAFT_MAX_TOKENS });
       const corpus = F.ANALYST_CONTEXT.corpus;
       const result = parseAnalystResponse(
@@ -322,12 +349,11 @@ function decision(
         verdict?.confidence === undefined ? "" : ` (${verdict.confidence.toFixed(2)})`;
       if (leaning !== expected)
         return { ok: false, answer: `chose ${leaning || "nothing"}, not ${expected}${confidence}` };
-      return {
-        ok: true,
-        answer: chosen
-          ? `${chosen}${confidence}`
-          : `${leaning}, below the confidence threshold${confidence}`,
-      };
+      // Below the threshold the engine abstains and the feature stores the ask as unclear, so a
+      // right leaning is still no answer.
+      return chosen
+        ? { ok: true, answer: `${chosen}${confidence}` }
+        : { ok: false, answer: `${leaning}, but below the confidence threshold${confidence}` };
     },
   };
 }
@@ -371,8 +397,8 @@ function modelOf(check: Check, target: Target): string {
 /** One check, with any failure told in the words the log and Settings > Models use. */
 export async function runCheck(check: Check, target: Target): Promise<CheckResult> {
   try {
-    const { ok, answer } = await check.run(target);
-    return { id: check.id, label: check.label, ok, answer };
+    const { ok, answer, refused } = await check.run(target);
+    return { id: check.id, label: check.label, ok, answer, ...(refused ? { refused } : {}) };
   } catch (error) {
     const answer =
       error instanceof NoModel

@@ -121,6 +121,12 @@ model, `--skip=analyst` leaves the costly row out, `--max-usd=1` stops a vendor 
 `--out=report.md` writes the table to a file. A server is checked when it is named in
 `--vendors` (or `MODEL_PROVIDER`) and `MODEL_BASE_URL` is set.
 
+A row passes only when the feature itself would keep the answer. A decision below the confidence
+threshold fails, even when it leans the right way: the feature stores that ask as unclear. The fix
+draft applies its job's budget rule first (`fix-drafts/job.ts`: a priced `claude-sonnet-*` only),
+and on any other model it shows ⛔ refused without a call; a refusal is a known limit and does not
+fail the run.
+
 ## Tests that hold it
 
 `call-sites.test.ts` runs the features on a model that is not Claude, and

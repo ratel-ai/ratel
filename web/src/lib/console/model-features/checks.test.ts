@@ -4,7 +4,7 @@ import { resolveConfig } from "@/config";
 import type { ChatModel, TextModel, TextRequest } from "@/lib/contracts/models";
 import { type ModelContext, withProviders } from "@/lib/readings/models";
 import { ModelHttpError } from "@/lib/readings/models/providers/http";
-import { CHECKS, runCheck, type Target } from "./checks";
+import { CHECKS, draftBudgetAllows, runCheck, type Target } from "./checks";
 
 /** The checks on canned answers: a good answer passes each, a bad one fails it, an error is told. */
 
@@ -12,6 +12,8 @@ const ENV = {
   MODEL_PROVIDER: "custom",
   MODEL_BASE_URL: "http://llm.test/v1",
   MODEL: "served-model",
+  // The fix-draft job reserves a budget only for a priced Claude Sonnet.
+  MODEL_FEATURE_EVAL_GATE_FIX_DRAFT: "claude-sonnet-5-5",
   DECISION_PROVIDER: "custom",
   DECISION_BASE_URL: "http://decide.test",
   DECISION_MODEL: "decider",
@@ -99,7 +101,7 @@ function chatModel(
 }
 
 /** A System One server that picks the option whose words the ask names, or the first one. */
-function decisionServer(pick: "right" | "wrong"): typeof fetch {
+function decisionServer(pick: "right" | "wrong", sure = 0.95): typeof fetch {
   const hints: Array<[RegExp, RegExp]> = [
     [/money back/i, /Refund a payment/],
     [/release/i, /release/i],
@@ -115,7 +117,7 @@ function decisionServer(pick: "right" | "wrong"): typeof fetch {
     const right = keys.find((key) => hint?.test(question.criteria[key])) ?? keys[0];
     const chosen = pick === "right" ? right : keys.find((key) => key !== right);
     const probabilities = Object.fromEntries(
-      keys.map((key) => [key, key === chosen ? 0.95 : 0.01]),
+      keys.map((key) => [key, key === chosen ? sure : 0.01]),
     );
     return new Response(
       JSON.stringify({
@@ -238,6 +240,59 @@ test("a vendor with no model for a feature says so, and nothing is called", asyn
   });
   assert.equal(result.ok, false);
   assert.match(result.answer, /no model for topics_names/);
+});
+
+test("a fix draft on a model its job refuses is told as refused, and nothing is called", async () => {
+  let called = false;
+  const restore = withProviders({
+    custom: {
+      text: (context) => ({
+        ...textModel(GOOD, context),
+        complete: async () => {
+          called = true;
+          throw new Error("no call expected");
+        },
+      }),
+    },
+  });
+  try {
+    const check = CHECKS.find((candidate) => candidate.id === "eval_gate_fix_draft");
+    assert.ok(check);
+    for (const model of ["gpt-6.2-sol", "anthropic/claude-sonnet-5.5"]) {
+      const result = await runCheck(check, {
+        config: resolveConfig({ env: { ...ENV, MODEL_FEATURE_EVAL_GATE_FIX_DRAFT: model } }),
+        environment: "production",
+      });
+      assert.equal(result.ok, false, model);
+      assert.equal(result.refused, true, model);
+      assert.match(
+        result.answer,
+        new RegExp(`only for a priced Claude Sonnet model, not ${model}`),
+      );
+    }
+    assert.equal(called, false);
+  } finally {
+    restore();
+  }
+});
+
+test("the draft budget rule is the job's: a priced Claude Sonnet within the budget only", () => {
+  assert.equal(draftBudgetAllows("claude-sonnet-5-5", "system", "user"), true);
+  assert.equal(draftBudgetAllows("claude-opus-5-5", "system", "user"), false);
+  assert.equal(draftBudgetAllows("gpt-6.2-sol", "system", "user"), false);
+  assert.equal(draftBudgetAllows("claude-sonnet-5-5", "x".repeat(200_000), "user"), false);
+});
+
+test("a right decision below the confidence threshold fails: the feature stores the ask as unclear", async () => {
+  const check = CHECKS.find((candidate) => candidate.id === "topics_sentiment");
+  assert.ok(check);
+  const result = await runCheck(check, {
+    config: resolveConfig({ env: ENV }),
+    environment: "production",
+    fetch: decisionServer("right", 0.3),
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.answer, /^negative, but below the confidence threshold/);
 });
 
 test("a tool call to the right tool with the wrong arguments fails: the model read the schema, not the ask", async () => {
