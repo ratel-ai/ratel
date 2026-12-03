@@ -1,15 +1,23 @@
+import type { ReactNode } from "react";
+
 type ProjectRouteSkeletonProps = {
   variant?: "detail" | "overview" | "settings" | "table" | "teaser";
+  /**
+   * The page's real header (its own words, a `TextPlaceholder` where they are data). It holds
+   * still while the body pulses; without it, a generic gray header.
+   */
+  header?: ReactNode;
 };
 
 const ROWS = Array.from({ length: 7 });
 
-export function ProjectRouteSkeleton({ variant = "table" }: ProjectRouteSkeletonProps) {
+export function ProjectRouteSkeleton({ variant = "table", header }: ProjectRouteSkeletonProps) {
   return (
-    <div role="status" aria-busy="true" className="mx-auto w-full max-w-6xl">
+    <div role="status" aria-busy="true" className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <span className="sr-only">Loading page…</span>
+      {header}
       <div aria-hidden className="flex flex-col gap-6 motion-safe:animate-pulse">
-        <SkeletonHeader />
+        {header ? null : <SkeletonHeader />}
         {variant === "overview" && <OverviewBody />}
         {variant === "table" && <TableBody />}
         {variant === "detail" && <DetailBody />}

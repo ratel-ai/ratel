@@ -1,5 +1,5 @@
-import { ProjectRouteSkeleton } from "@/components/console/calibration/ProjectRouteSkeleton";
+import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
 
 export default function TraceCompareLoading() {
-  return <ProjectRouteSkeleton variant="detail" />;
+  return <TraceCompareSkeleton />;
 }

@@ -45,6 +45,7 @@ import {
   sortToolsCatalogRows,
   type ToolsCatalogSortKey,
 } from "@/lib/console/catalog/table-view";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import { CATALOG_STALE_DAYS } from "@/lib/ingest/catalogs/vocabulary";
 import { APP_NAME } from "@/lib/platform/app-config";
 import { CatalogItemDetail } from "./CatalogItemDetail";
@@ -237,7 +238,7 @@ export function ToolsCatalog({
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Catalog", href: `${root}/catalogs` }]}
+        crumbs={catalogCrumbs(projectId)}
         title="Tools"
         actions={
           <Link href={`${root}/playground`} className={buttonVariants({ variant: "secondary" })}>

@@ -1,10 +1,11 @@
-import { Skeleton } from "@ratel/design-system/states";
+import { PageHeader } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
+import type { ReactNode } from "react";
+import { MCP_DESCRIPTION_LEAD } from "@/components/console/org/copy";
 import {
   SkeletonBody,
   SkeletonCode,
   SkeletonField,
-  SkeletonHeader,
-  SkeletonRoot,
   SkeletonSection,
   SkeletonTable,
 } from "@/components/console/settings/skeleton-parts";
@@ -14,13 +15,45 @@ export type OrgSkeletonVariant =
   | "members"
   | "billing"
   | "integrations"
+  | "mcp"
   | "settings"
   | "danger";
 
+type HeaderVariant = Exclude<OrgSkeletonVariant, "settings" | "danger">;
+
+/** The MCP guide's sentence, the organization's name held. */
+const MCP_DESCRIPTION = (
+  <>
+    {MCP_DESCRIPTION_LEAD} <TextPlaceholder className="w-28" />.
+  </>
+);
+
 /**
- * An organization page while it loads: the same header, sections and rows
- * the page draws, so nothing moves when it lands. `body` draws only the
- * page body, for tabs under the settings layout's header.
+ * The header each organization page draws while it loads: its own title and sentence, a
+ * placeholder only where the organization's data goes (its name, its plan), and the place of a
+ * button that needs the organization held. A project's MCP page draws the Integrations guide
+ * under its own title.
+ */
+const HEADERS: Record<HeaderVariant, { title: string; description?: ReactNode; button?: string }> =
+  {
+    projects: { title: "Projects", button: "w-32" },
+    members: { title: "Members", button: "w-36" },
+    billing: {
+      title: "Billing",
+      description: (
+        <>
+          <TextPlaceholder className="w-28" /> is on the <TextPlaceholder className="w-12" /> plan.
+        </>
+      ),
+    },
+    integrations: { title: "Integrations", description: MCP_DESCRIPTION },
+    mcp: { title: "MCP", description: MCP_DESCRIPTION },
+  };
+
+/**
+ * An organization page while it loads: the page's real header, then the sections and rows it
+ * draws, so nothing moves when it lands. `body` draws only the page body, for tabs under the
+ * settings layout's header (Settings and Danger zone have no header of their own).
  */
 export function OrgSkeleton({
   variant,
@@ -29,18 +62,28 @@ export function OrgSkeleton({
   variant: OrgSkeletonVariant;
   body?: boolean;
 }) {
+  const header = variant === "settings" || variant === "danger" || body ? null : HEADERS[variant];
   return (
-    <SkeletonRoot label="Loading…" page={!body}>
-      {body ? null : (
-        <SkeletonHeader
-          action={variant === "projects" || variant === "members"}
-          description={variant === "billing" || variant === "integrations"}
+    <div
+      data-page={header ? "v2" : undefined}
+      role="status"
+      aria-busy="true"
+      className="flex min-h-full flex-col"
+    >
+      <span className="sr-only">Loading…</span>
+      {header ? (
+        <PageHeader
+          title={header.title}
+          description={header.description}
+          actions={header.button ? <Skeleton className={`h-8 ${header.button}`} /> : undefined}
         />
-      )}
-      <SkeletonBody>
-        <OrgSkeletonBody variant={variant} />
-      </SkeletonBody>
-    </SkeletonRoot>
+      ) : null}
+      <div aria-hidden className="flex flex-col">
+        <SkeletonBody>
+          <OrgSkeletonBody variant={variant} />
+        </SkeletonBody>
+      </div>
+    </div>
   );
 }
 
@@ -86,6 +129,7 @@ function OrgSkeletonBody({ variant }: { variant: OrgSkeletonVariant }) {
         </>
       );
     case "integrations":
+    case "mcp":
       return (
         <>
           <SkeletonSection>

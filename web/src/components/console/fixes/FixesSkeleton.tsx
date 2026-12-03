@@ -1,7 +1,10 @@
+import { PageHeader } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
+import { improvementsCrumbs } from "@/lib/console/crumbs";
+import { FIXES_DESCRIPTION } from "./FixesPage";
 
 /**
- * Fixes while it loads: the header, the numbers with their marks, the
+ * Fixes while it loads: the real header, the numbers with their marks, the
  * filters and two tables in their final places, so nothing moves when the
  * data lands (DESIGN.md, Loading).
  */
@@ -9,15 +12,8 @@ export function FixesSkeleton() {
   return (
     <div data-page="v2" role="status" aria-busy="true" className="flex min-h-full flex-col">
       <span className="sr-only">Loading fixes…</span>
-      <div aria-hidden className="border-b border-line px-6 lg:px-8">
-        <div className="flex min-h-13 items-center gap-2 py-2">
-          <Skeleton className="h-5 w-28" />
-          <Skeleton className="h-5 w-14" />
-        </div>
-        <div className="pb-3">
-          <Skeleton className="h-4 w-80 max-w-full" />
-        </div>
-      </div>
+      {/* The header is the page's own: nothing in it waits on data. */}
+      <PageHeader title="Fixes" crumbs={improvementsCrumbs()} description={FIXES_DESCRIPTION} />
       <div aria-hidden className="flex flex-col gap-8 px-6 py-6 lg:px-8">
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-3 max-lg:[&>*:last-child]:col-span-2">
           {Array.from({ length: 3 }, (_, cell) => (

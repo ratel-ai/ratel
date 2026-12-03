@@ -6,6 +6,7 @@ import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
+import { fixesCrumbs } from "@/lib/console/crumbs";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { EvalGatePageModel, EvalRunSummary } from "@/lib/views/eval-gate/page-model";
 import { MIN_REPLAY_FIDELITY } from "@/lib/views/eval-gate/score";
@@ -23,6 +24,10 @@ import { ReplayPathsSection } from "./ReplayPaths";
 /** The callout's reason a fix can't be simulated, which the disabled "Run simulation" points to (RC-77). */
 const BLOCKED_REASON_ID = "eval-blocked-reason";
 
+/** The eval gate page's one line, also drawn by its skeleton. */
+export const EVAL_GATE_DESCRIPTION =
+  "The fix's eval gate: your past runs, replayed with the fix applied.";
+
 /**
  * One fix's eval gate (DESIGN.md, One question per page): "Does this fix make
  * my agent better on my own runs?" Before and after lead, said to be a
@@ -38,11 +43,11 @@ export function EvalGatePage({ model }: { model: EvalGatePageModel }) {
     <Page>
       <PageHeader
         title={title}
-        crumbs={[
-          { label: "Improvements", href: `${root}/improvement` },
-          { label: "Fixes", href: model.fix?.href ?? `${root}/improvement/fixes` },
-        ]}
-        description="The fix's eval gate: your past runs, replayed with the fix applied."
+        crumbs={fixesCrumbs(model.projectId).map((crumb) =>
+          // Fixes opens this fix in the list when it is still open.
+          crumb.label === "Fixes" && model.fix ? { ...crumb, href: model.fix.href } : crumb,
+        )}
+        description={EVAL_GATE_DESCRIPTION}
         actions={
           model.set ? (
             <RunSimulationButton

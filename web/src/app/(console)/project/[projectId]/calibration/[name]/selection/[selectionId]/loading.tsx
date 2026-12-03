@@ -1,5 +1,5 @@
-import { ProjectRouteSkeleton } from "@/components/console/calibration/ProjectRouteSkeleton";
+import { SelectionSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
 
 export default function SelectionInspectorLoading() {
-  return <ProjectRouteSkeleton variant="detail" />;
+  return <SelectionSkeleton />;
 }

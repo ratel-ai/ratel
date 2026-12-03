@@ -43,6 +43,7 @@ import {
   skillUpdatedAt,
   sortSkillItems,
 } from "@/lib/console/catalog/skills-view";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 import { createSkill, editSkill } from "@/lib/console/explore/client";
 import { explainMutationError } from "@/lib/console/explore/errors";
 import type { CreateSkillBody, EditSkillBody } from "@/lib/console/explore/forms";
@@ -360,7 +361,7 @@ export function SkillsCatalog({
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Catalog", href: `${root}/catalogs` }]}
+        crumbs={catalogCrumbs(projectId)}
         title="Skills"
         actions={
           <>

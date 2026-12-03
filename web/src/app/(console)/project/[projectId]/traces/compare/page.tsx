@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/console/traces/compare/BackLink";
-import { TraceCompareView } from "@/components/console/traces/compare/TraceCompareView";
+import {
+  TRACE_COMPARE_BACK_LABEL,
+  TraceCompareView,
+} from "@/components/console/traces/compare/TraceCompareView";
 import { TraceLifecycleComparison } from "@/components/console/traces/compare/TraceLifecycleEvents";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getProjectById } from "@/lib/platform/projects/queries";
@@ -58,7 +61,7 @@ export default async function TraceComparePage({
 
   return (
     <div className="flex flex-col gap-5">
-      <BackLink href={backHref}>All traces</BackLink>
+      <BackLink href={backHref}>{TRACE_COMPARE_BACK_LABEL}</BackLink>
       <TraceCompareView
         left={summarizeTraceForComparison(leftLoad.spans)}
         right={summarizeTraceForComparison(rightLoad.spans)}

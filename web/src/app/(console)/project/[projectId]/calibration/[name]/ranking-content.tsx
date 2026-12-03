@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { ArmRoleMix } from "@/components/console/calibration/ArmRoleMix";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
+import {
+  CALIBRATION_BACK_LABEL,
+  DetailHeader,
+} from "@/components/console/calibration/DetailHeader";
 import { RankingExperimentBadge } from "@/components/console/calibration/ExperimentBadge";
 import { LatencyOutcomePanel } from "@/components/console/calibration/LatencyOutcomePanel";
 import { RankingKpiBand } from "@/components/console/calibration/RankingKpiBand";
-import { BackLink } from "@/components/console/traces/compare/BackLink";
 import type { RankingCalibrationView } from "@/lib/synthesis/experiments/calibration-types";
 import type { ExperimentLifecycleArmMetrics } from "@/lib/synthesis/experiments/types";
 import { calibrationMismatchesPath } from "@/lib/synthesis/traces/calibration-view";
@@ -49,17 +52,13 @@ export function RankingCalibrationContent({
 
   return (
     <div className="flex flex-col gap-7">
-      <div className="pixel-header card-enter flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <BackLink href={indexHref}>All calibration experiments</BackLink>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="eyebrow">Calibration comparison</span>
-            <RankingExperimentBadge label="ranking shadow" />
-          </div>
-          <h1 className="mt-1.5 break-words font-display text-2xl font-bold tracking-tight text-cream">
-            {calibration.name}
-          </h1>
-          <p className="mt-1.5 break-words text-sm text-warm-muted [overflow-wrap:anywhere]">
+      <DetailHeader
+        back={{ label: CALIBRATION_BACK_LABEL, href: indexHref }}
+        eyebrow="Calibration comparison"
+        beside={<RankingExperimentBadge label="ranking shadow" />}
+        title={calibration.name}
+        summary={
+          <>
             {calibration.arms.length.toLocaleString("en-US")} arm
             {calibration.arms.length === 1 ? "" : "s"}
             {" · "}
@@ -68,35 +67,37 @@ export function RankingCalibrationContent({
             {" · "}
             {calibration.mismatchCount.toLocaleString("en-US")} mismatch
             {calibration.mismatchCount === 1 ? "" : "es"}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={mismatchesHref}
-            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-violet/35 bg-violet/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-violet transition-colors hover:border-violet/60 hover:bg-violet/15"
-          >
-            View mismatches
-            <span className="tabular-nums text-cream-dim">
-              {calibration.mismatchCount.toLocaleString("en-US")}
-            </span>
-            <span aria-hidden>→</span>
-          </Link>
-          <Link
-            href={reportHref}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-accent-mark/40 bg-accent-mark/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-accent-mark transition-colors hover:bg-accent-mark/20"
-          >
-            Partner report (PDF)
-          </Link>
-          <DateRangeControl
-            preset={view.range.preset}
-            from={view.range.from}
-            to={view.range.to}
-            preserveLiveParams
-          />
-        </div>
-      </div>
+          </>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={mismatchesHref}
+              className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-violet/35 bg-violet/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-violet transition-colors hover:border-violet/60 hover:bg-violet/15"
+            >
+              View mismatches
+              <span className="tabular-nums text-cream-dim">
+                {calibration.mismatchCount.toLocaleString("en-US")}
+              </span>
+              <span aria-hidden>→</span>
+            </Link>
+            <Link
+              href={reportHref}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-accent-mark/40 bg-accent-mark/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-accent-mark transition-colors hover:bg-accent-mark/20"
+            >
+              Partner report (PDF)
+            </Link>
+            <DateRangeControl
+              preset={view.range.preset}
+              from={view.range.from}
+              to={view.range.to}
+              preserveLiveParams
+            />
+          </div>
+        }
+      />
 
       <ArmRoleMix arms={calibration.arms} />
 

@@ -1,8 +1,8 @@
 import { cn } from "@ratel/design-system/cn";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DetailHeader, SELECTION_EYEBROW } from "@/components/console/calibration/DetailHeader";
 import { SelectionRankingDiff } from "@/components/console/calibration/SelectionRankingDiff";
-import { BackLink } from "@/components/console/traces/compare/BackLink";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
@@ -107,38 +107,37 @@ export default async function SelectionInspectorPage({
 
   return (
     <div className="flex flex-col gap-7">
-      <div className="pixel-header card-enter flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <BackLink href={backHref}>Back to {name}</BackLink>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="eyebrow">Selection inspector</span>
-            {ranking && (
-              <span className="font-mono text-[10px] text-warm-muted">
-                {formatTimestamp(ranking.occurredAt)}
-              </span>
-            )}
-          </div>
-          <h1 className="mt-1.5 break-all font-mono text-lg font-semibold tracking-tight text-cream">
-            {detail.selectionId}
-          </h1>
-        </div>
-        {traceHref && detail.traceId ? (
-          <Link
-            href={traceHref}
-            title={`Open trace ${detail.traceId}`}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-forest-300 px-3 py-1.5 text-xs font-medium text-cream-dim transition-colors hover:border-violet/40 hover:bg-violet/10 hover:text-violet"
-          >
-            Trace {shortId(detail.traceId)} <span aria-hidden>→</span>
-          </Link>
-        ) : (
-          <span
-            className="inline-flex min-h-8 items-center rounded-lg border border-dashed border-forest-300 px-3 py-1.5 font-mono text-[10px] text-warm-muted"
-            title="Comparison records are a census; arm spans are trace-sampled, so most selections have no stored trace."
-          >
-            trace not sampled
-          </span>
-        )}
-      </div>
+      <DetailHeader
+        back={{ label: <>Back to {name}</>, href: backHref }}
+        eyebrow={SELECTION_EYEBROW}
+        beside={
+          ranking && (
+            <span className="font-mono text-[10px] text-warm-muted">
+              {formatTimestamp(ranking.occurredAt)}
+            </span>
+          )
+        }
+        title={detail.selectionId}
+        titleStyle="mono"
+        actions={
+          traceHref && detail.traceId ? (
+            <Link
+              href={traceHref}
+              title={`Open trace ${detail.traceId}`}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-forest-300 px-3 py-1.5 text-xs font-medium text-cream-dim transition-colors hover:border-violet/40 hover:bg-violet/10 hover:text-violet"
+            >
+              Trace {shortId(detail.traceId)} <span aria-hidden>→</span>
+            </Link>
+          ) : (
+            <span
+              className="inline-flex min-h-8 items-center rounded-lg border border-dashed border-forest-300 px-3 py-1.5 font-mono text-[10px] text-warm-muted"
+              title="Comparison records are a census; arm spans are trace-sampled, so most selections have no stored trace."
+            >
+              trace not sampled
+            </span>
+          )
+        }
+      />
 
       <QueryPanel
         query={queryText}

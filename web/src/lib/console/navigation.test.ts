@@ -950,3 +950,14 @@ test("with evals on, Evals, Datasets and Sandboxes come before Catalog, within D
   const icons = list.map(({ icon }) => icon);
   assert.equal(new Set(icons).size, icons.length, "no two items share an icon");
 });
+
+test("with entity pages, All traces is the current item on the Traces list, like any group's first page", () => {
+  const items = consoleNav({ projectId: P1, additions: [], entityPages: true });
+  assert.deepEqual(
+    items.find(({ id }) => id === "traces")?.children?.map(({ id }) => id),
+    ["traces-all", "agents", "mcp-servers"],
+  );
+  assert.equal(activeNavItemId(`/project/${P1}/traces`, items), "traces-all");
+  assert.equal(activeNavItemId(`/project/${P1}/traces/abc`, items), "traces-all");
+  assert.equal(activeNavItemId(`/project/${P1}/agents/a1`, items), "agents");
+});

@@ -8,6 +8,7 @@ import { readingSinceText } from "@/components/console/health/section-preview-mo
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { TasksTable } from "@/components/console/tasks/TasksTable";
 import { TopLevelTasksTable } from "@/components/console/tasks/TopLevelTasksTable";
+import { agentHealthCrumbs } from "@/lib/console/crumbs";
 import { DEFAULT_WORKFLOW_CONFIG } from "@/lib/readings/trace-signals/workflows/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
 import { formatRate } from "@/lib/views/health/self-corrections/page-model";
@@ -19,10 +20,6 @@ import type { TaskListModel } from "@/lib/views/tasks/model";
 import { agentHealthHref } from "@/lib/views/tasks/paths";
 
 export const TASKS_TITLE = "Tasks";
-
-export function tasksCrumbs(projectId: string) {
-  return [{ label: "Agent health", href: agentHealthHref(projectId) }];
-}
 
 const FRAME = "rounded-lg border border-line dot-grid-backdrop";
 
@@ -52,7 +49,7 @@ export function TasksView({
     <Page>
       <PageHeader
         title={TASKS_TITLE}
-        crumbs={topLevel ? undefined : tasksCrumbs(projectId)}
+        crumbs={topLevel ? undefined : agentHealthCrumbs(projectId)}
         actions={<AnalysisStatus projectId={projectId} section="tasks" initial={progress} />}
       />
       <PageBody wide className={model.state === "ready" ? undefined : "flex-1"}>
