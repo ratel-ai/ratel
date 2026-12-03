@@ -47,7 +47,7 @@ export function OverviewAgentPanel({
   return (
     <section
       aria-label="The project agent"
-      className="mb-8 flex w-full max-w-4xl flex-col gap-3"
+      className="mb-8 flex w-full flex-col gap-3"
       data-overview-agent
     >
       {cards.length > 0 ? (

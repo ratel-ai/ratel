@@ -233,12 +233,17 @@ function CardItem({
       </h3>
       <div className="flex flex-col items-start gap-1.5">
         <Badge tone={BADGE_TONE[face.badge.tone]}>{face.badge.label}</Badge>
-        <Clamped text={card.summary} className="text-ui text-fg" />
+        <Clamped text={card.summary} className="max-w-3xl text-ui text-fg" />
       </div>
       {card.why && size === "large" ? (
-        <Clamped text={card.why} className="text-ui text-fg-muted" />
+        <Clamped text={card.why} className="max-w-3xl text-ui text-fg-muted" />
       ) : null}
-      <VisualPanel projectId={projectId} card={card} inner={CARD_SURFACE[size].inner} />
+      <VisualPanel
+        projectId={projectId}
+        card={card}
+        inner={CARD_SURFACE[size].inner}
+        wide={size === "large"}
+      />
       <Resolution card={card} />
       {error ? (
         <p role="alert" className="text-ui text-danger">
@@ -425,11 +430,14 @@ function VisualPanel({
   projectId,
   card,
   inner,
+  wide,
 }: {
   projectId: string;
   card: NeedsYouCard;
   /** The inner panel's surface class, matching the card's. */
   inner: string;
+  /** The large card: the evidence takes two columns on a wide screen. */
+  wide: boolean;
 }) {
   const [allEvidence, setAllEvidence] = useState(false);
   if (card.evidence.length === 0 && !card.visual && !card.action) return null;
@@ -438,7 +446,9 @@ function VisualPanel({
   return (
     <div className={cn(inner, "flex flex-col gap-2 p-3")}>
       {card.evidence.length > 0 ? (
-        <ul className="flex flex-col gap-0.5 text-ui text-fg-muted">
+        <ul
+          className={cn("grid gap-x-8 gap-y-0.5 text-ui text-fg-muted", wide && "lg:grid-cols-2")}
+        >
           {evidence.map((item) => (
             <li key={JSON.stringify(item)}>
               {item.label}
