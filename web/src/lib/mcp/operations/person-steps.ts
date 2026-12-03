@@ -1,6 +1,6 @@
 import { consoleUrl } from "@/lib/mcp/public-origin";
 import { sandboxesHref, sandboxHref } from "@/lib/views/sandboxes";
-import { CONTENT_PERSON_STEP, contentSettingsPath } from "./content-access";
+import { contentPersonStep } from "./content-access";
 
 /**
  * The dead ends of the sandbox and evals loop that only a person can lift, as a tool result says
@@ -49,7 +49,7 @@ export function personStepOf(
     case "no_ready_version":
       return { personStep: PUSH_STEP, consoleUrl: link(sandboxesHref(projectId)) };
     case "no_content_access":
-      return { personStep: CONTENT_PERSON_STEP, consoleUrl: link(contentSettingsPath(projectId)) };
+      return contentPersonStep(projectId, link);
     default:
       return null;
   }

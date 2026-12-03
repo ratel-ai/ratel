@@ -103,6 +103,8 @@ configured public origin (`public-origin.ts` `consoleUrl`) and is left out when 
 none. `sandbox_run` and `evals_start_run` name missing secrets and link the sandbox's Secrets
 section; a missing or unready version says `ratel push` and links Sandboxes; a refused copy of
 captured text links project Settings, and a result with text withheld adds that link to its hint.
+`list_traces` and `evals_preview_dataset` with text withheld also return `personStep` and
+`consoleUrl`, from one helper (`content-access.ts` `contentPersonStep`).
 A secret is named, never valued: no result carries a value.
 
 ## Adding an operation

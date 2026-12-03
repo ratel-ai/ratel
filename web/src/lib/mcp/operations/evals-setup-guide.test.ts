@@ -143,3 +143,16 @@ test("the guide names environment variables and never asks for a secret value", 
     /\b(paste|send me|give me|enter)\b[^.]*\b(key|secret|token)\b/i,
   );
 });
+
+test("the dataset step names content:read next to the evals scopes, as a person's step", () => {
+  const start = EVALS_SETUP_GUIDE.indexOf("## 6. Build a dataset from recent traces");
+  assert.ok(start >= 0, "the dataset step is in the guide");
+  const end = EVALS_SETUP_GUIDE.indexOf("\n## ", start + 1);
+  const step = EVALS_SETUP_GUIDE.slice(start, end < 0 ? undefined : end);
+  // A key made with the evals scopes alone cannot copy a turn (the Otto proof stopped there).
+  for (const scope of ["`evals:read`", "`evals:write`", "`content:read`"]) {
+    assert.ok(step.includes(scope), `the dataset step names ${scope}`);
+  }
+  assert.match(step, /person/i, "a person grants it, as with the secrets");
+  assert.match(step, /Settings/, "and where: project Settings");
+});
