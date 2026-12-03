@@ -3,6 +3,13 @@
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
+import { LinkPending } from "@ratel/design-system/link-pending";
+import {
+  SELECTION_BRANCH,
+  SELECTION_SCOPE,
+  selectionLink,
+  selectionMark,
+} from "@ratel/design-system/link-selection";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ChevronRight, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import Link from "next/link";
@@ -41,6 +48,11 @@ export type SidebarProps = {
 /**
  * The left of the inverted L (DESIGN.md, Layout): where you are, search, the rail, and you. The
  * rail's `footer` items (MCP) are pinned at its foot, above the analysis line and the account. Dimmer than the page; the selection mark is the only color on it.
+ *
+ * The selection moves on click: a rail link whose page is loading takes the current look at once
+ * (surface, text, its icon or dot) and the current link lets go of it, across the list and the
+ * footer (`@ratel/design-system/link-selection`). aria-current stays on the page actually shown
+ * until the new one lands.
  */
 export function SidebarContent({
   items,
@@ -64,7 +76,7 @@ export function SidebarContent({
   const isActive = (item: NavItem) =>
     item.id === activeId || Boolean(item.children?.some(({ id: childId }) => childId === activeId));
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={cn(SELECTION_SCOPE, "flex h-full min-h-0 flex-col")}>
       <div
         className={cn("flex h-13 shrink-0 items-center gap-1 px-2", collapsed && "justify-center")}
       >
@@ -242,6 +254,7 @@ function RailLink({
         "group flex h-8 items-center gap-2 rounded-md px-2 text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
         collapsed && "w-8 justify-center px-0",
         active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
+        selectionLink(active),
       )}
     >
       <Icon
@@ -250,9 +263,11 @@ function RailLink({
         className={cn(
           "size-4 shrink-0 transition-colors duration-120",
           active ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
+          selectionMark("icon", active),
         )}
       />
       {collapsed ? null : <span className="truncate">{item.label}</span>}
+      <LinkPending />
     </Link>
   );
   if (!collapsed) return link;
@@ -286,7 +301,7 @@ function RailGroup({
   const open = toggled ?? inside;
   const Icon = NAV_ICONS[item.icon];
   return (
-    <div className="flex flex-col">
+    <div className={cn(SELECTION_BRANCH, "flex flex-col")}>
       <div className="group relative flex items-center">
         <Link
           href={item.href}
@@ -301,6 +316,7 @@ function RailGroup({
             item.id === activeId
               ? "bg-selected text-fg"
               : "text-fg-muted hover:bg-hover hover:text-fg",
+            selectionLink(item.id === activeId),
           )}
         >
           <Icon
@@ -309,9 +325,12 @@ function RailGroup({
             className={cn(
               "size-4 shrink-0 transition-colors duration-120",
               inside ? "text-accent-glyph" : "text-fg-subtle group-hover:text-fg-muted",
+              // The row's icon marks the whole group: lit while any of its pages loads.
+              selectionMark("icon", inside, "branch"),
             )}
           />
           <span className="truncate">{item.label}</span>
+          <LinkPending />
         </Link>
         <button
           type="button"
@@ -353,6 +372,7 @@ function RailGroup({
                       active
                         ? "bg-selected font-medium text-fg"
                         : "text-fg-muted hover:bg-hover hover:text-fg",
+                      selectionLink(active),
                     )}
                   >
                     <span
@@ -360,9 +380,11 @@ function RailGroup({
                       className={cn(
                         "size-1 shrink-0 rounded-full",
                         active ? "bg-accent-mark" : "bg-line-strong",
+                        selectionMark("dot", active),
                       )}
                     />
                     <span className="truncate">{child.label}</span>
+                    <LinkPending />
                   </Link>
                 </li>
               );
