@@ -158,10 +158,10 @@ test("one option is the answer, and nothing is asked", async () => {
   assert.equal(seen.length, 0);
 });
 
-test("what it can be relied on for: no refusals, a score until it is measured", () => {
+test("what it can be relied on for: no refusals", () => {
   const { capabilities, model } = client(server().fetchImpl);
   assert.equal(model, "decider-1");
-  assert.deepEqual(capabilities, { refusals: false, confidence: "score", maxOptions: 150 });
+  assert.deepEqual(capabilities, { refusals: false });
 });
 
 test("failures carry the same reasons as the OpenAI engine's", async () => {
