@@ -121,3 +121,67 @@ test("with a port, a failed read is off", async () => {
     false,
   );
 });
+
+// RTL-862: the shell and the page that check the same flag for the same subject share one answer.
+test("two decisions of the same flag and subject in one request ask the port once", async () => {
+  const { featureEnabled } = await import("@/lib/platform/experimental-features");
+  const asked: unknown[] = [];
+  const port = {
+    async enabled(flag: string, subject: unknown) {
+      asked.push([flag, subject]);
+      return true;
+    },
+  };
+  const decisions = new Map<string, Promise<boolean>>();
+  const deps = { config: settings(), edition: CLOUD, port, decisions };
+  const [first, second] = await Promise.all([
+    featureEnabled("mcpApps", { organizationId: "org-1" }, deps),
+    featureEnabled("mcpApps", { organizationId: "org-1" }, deps),
+  ]);
+  assert.equal(first, true);
+  assert.equal(second, true);
+  assert.equal(await featureEnabled("mcpApps", { organizationId: "org-1" }, deps), true);
+  assert.deepEqual(asked, [["mcpApps", { organizationId: "org-1" }]]);
+
+  // Another flag, or another subject, is its own decision.
+  await featureEnabled("evalGate", { organizationId: "org-1" }, deps);
+  await featureEnabled("mcpApps", { organizationId: "org-2" }, deps);
+  await featureEnabled("mcpApps", { organizationId: "org-1", actor: "user_1" }, deps);
+  assert.equal(asked.length, 4);
+});
+
+test("another request, or a caller with its own port and no decisions, asks again", async () => {
+  const { featureEnabled } = await import("@/lib/platform/experimental-features");
+  let asked = 0;
+  const port = {
+    async enabled() {
+      asked += 1;
+      return false;
+    },
+  };
+  const subject = { projectId: "p-1" };
+  const base = { config: settings(), edition: CLOUD, port };
+  await featureEnabled("evalGate", subject, { ...base, decisions: new Map() });
+  await featureEnabled("evalGate", subject, { ...base, decisions: new Map() });
+  await featureEnabled("evalGate", subject, base);
+  await featureEnabled("evalGate", subject, base);
+  assert.equal(asked, 4);
+});
+
+test("organizationIdsWithFeature shares the request's decisions", async () => {
+  const { featureEnabled, organizationIdsWithFeature } = await import(
+    "@/lib/platform/experimental-features"
+  );
+  let asked = 0;
+  const port = {
+    async enabled(_flag: string, subject: { organizationId?: string }) {
+      asked += 1;
+      return subject.organizationId === "org-1";
+    },
+  };
+  const deps = { config: settings(), edition: CLOUD, port, decisions: new Map() };
+  const organizations = [{ id: "org-1" }, { id: "org-2" }];
+  assert.deepEqual(await organizationIdsWithFeature("mcpApps", organizations, deps), ["org-1"]);
+  assert.equal(await featureEnabled("mcpApps", { organizationId: "org-1" }, deps), true);
+  assert.equal(asked, 2);
+});

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { type Config, getConfig } from "@/config";
 import { composition } from "@/lib/composition/ports";
 import type { CoreFlag, FeatureFlagsPort, FlagSubject } from "@/lib/contracts/feature-flags";
@@ -6,23 +7,69 @@ import { timed } from "@/lib/contracts/timing-spans";
 /** The settings a flag reads (`web/src/config.ts`): its forced value, and `experimentalFeatures`. */
 export type FlagConfig = Pick<Config, "flags" | "experimentalFeatures">;
 
+/** Decisions already made, keyed by flag and subject: one per request by default. */
+export type FlagDecisions = Map<string, Promise<boolean>>;
+
 /** What `featureEnabled` reads; the composition's by default, a test's own otherwise. */
 export type FeatureFlagDeps = {
   config: FlagConfig;
   edition: string;
   port: FeatureFlagsPort | undefined;
+  /**
+   * Where decisions are kept. The request's own by default; none when a caller brings its own port
+   * or config, since those decisions are not the request's.
+   */
+  decisions: FlagDecisions | undefined;
 };
 
 /**
- * Whether a core switch is on for whoever asks. Without the edition's `featureFlags` port, it is
- * `experimentalFeatureEnabled`: the deployment's configuration. With the port, a value the
+ * The decisions this request made (React `cache`): the shell and the page that check the same
+ * flag for the same subject share one answer. Outside a render it is a new map each call.
+ */
+const requestFlagDecisions = cache((): FlagDecisions => new Map());
+
+/** The key of one decision: the flag and every part of the subject. */
+export function flagDecisionKey(flag: CoreFlag, subject: FlagSubject): string {
+  return JSON.stringify([
+    flag,
+    subject.organizationId ?? null,
+    subject.projectId ?? null,
+    subject.actor ?? null,
+  ]);
+}
+
+function decisionsFor(deps: Partial<FeatureFlagDeps>): FlagDecisions | undefined {
+  if ("decisions" in deps) return deps.decisions;
+  return "port" in deps || deps.config ? undefined : requestFlagDecisions();
+}
+
+/**
+ * Whether a core switch is on for whoever asks, decided once per request for each flag and
+ * subject. Without the edition's `featureFlags` port, it is `experimentalFeatureEnabled`: the
+ * deployment's configuration. With the port, a value the
  * configuration forces comes first, either way; otherwise the edition decides for this subject,
  * and a failed read is off.
  */
-export async function featureEnabled(
+export function featureEnabled(
   flag: CoreFlag,
   subject: FlagSubject,
   deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  const decisions = decisionsFor(deps);
+  if (!decisions) return decideFeature(flag, subject, deps);
+  const key = flagDecisionKey(flag, subject);
+  const known = decisions.get(key);
+  if (known) return known;
+  const decided = decideFeature(flag, subject, deps);
+  decisions.set(key, decided);
+  return decided;
+}
+
+/** One decision, under its own `flag.enabled` span: a request makes it once per flag and subject. */
+async function decideFeature(
+  flag: CoreFlag,
+  subject: FlagSubject,
+  deps: Partial<FeatureFlagDeps>,
 ): Promise<boolean> {
   return timed(
     "flag.enabled",
