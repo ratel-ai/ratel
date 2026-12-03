@@ -5,7 +5,7 @@ import { resolveConfig } from "@/config";
 import type { ChatRequest } from "@/lib/contracts/models";
 import { setModelCallSink } from "@/lib/platform/model-call";
 import { resolveModelVendor } from "../config";
-import { models, withProviders } from "../index";
+import { claudeFor, models, withProviders } from "../index";
 import { resetStructuredOutputs } from "./claude-hosts";
 import { vendorAdapters } from "./index";
 
@@ -478,6 +478,23 @@ test("bedrock: another model by name, signed the same way over the body that is 
   assert.match(seen[0].headers.authorization, /^AWS4-HMAC-SHA256 .*SignedHeaders=.*host/);
   assert.ok(seen[0].headers["x-amz-date"]);
   assert.equal(seen[0].body.model, "openai.gpt-oss-120b-1:0");
+});
+
+test("bedrock: in a region with no Claude geography, another model runs and Claude does not", async () => {
+  const nowhere = { ...BEDROCK, AWS_REGION: "ap-south-1" };
+  const seen = await on([completion({ content: "Hello" })], async () => {
+    const model = models.text(
+      "workflow_label",
+      at({ ...nowhere, MODEL: "openai.gpt-oss-120b-1:0" }),
+    );
+    await model?.complete(ASK);
+  });
+  assert.equal(
+    seen[0].url,
+    "https://bedrock-runtime.ap-south-1.amazonaws.com/openai/v1/chat/completions",
+  );
+  assert.equal(models.text("workflow_label", at(nowhere)), null);
+  assert.equal(claudeFor("eval_gate_judge", at(nowhere)), null);
 });
 
 test("bedrock: an OpenAI model thinks within its cap, so a small cap is raised", async () => {

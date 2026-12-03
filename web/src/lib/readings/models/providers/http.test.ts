@@ -72,7 +72,13 @@ test("a failed sign-in is not asked again, and is never sent", async () => {
       signIns++;
       throw login;
     },
-    { fetch: async () => (fetched++, new Response("{}")), sleep: async () => {} },
+    {
+      fetch: async () => {
+        fetched++;
+        return new Response("{}");
+      },
+      sleep: async () => {},
+    },
   );
   const error = await post({}, { maxRetries: 2 }).catch((thrown: unknown) => thrown);
   assert.equal(signIns, 1);

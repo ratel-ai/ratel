@@ -8,7 +8,7 @@ import { deploymentEnvironment } from "@/lib/platform/environment";
 import { type DecisionEngineName, resolveDecisionEngine } from "@/lib/readings/decisions/engine";
 import { OPENAI_DECISIONS_MODEL, OPENAI_DEFAULT_BASE_URL } from "@/lib/readings/decisions/openai";
 import { DECISION_VENDORS, decisionVendorNamed } from "@/lib/readings/decisions/vendors";
-import { modelIdFor, type ResolvedVendor, resolveModelVendor } from "./config";
+import { lacksGeography, modelIdFor, type ResolvedVendor, resolveModelVendor } from "./config";
 import { featureRow, featureVariable, isFeature, MODEL_FEATURES } from "./features";
 import { VENDORS, type VendorName, vendorNamed } from "./vendors";
 
@@ -185,12 +185,16 @@ function textWhere(vendor: ResolvedVendor, config: Config): string | undefined {
     case "gcp":
       return `${vendor.project}, ${vendor.location}`;
     case "bedrock":
-      return `${vendor.region}, ${vendor.profile} profile`;
+      return vendor.profile ? `${vendor.region}, ${vendor.profile} profile` : vendor.region;
     case "fake":
       return undefined;
     default:
       return vendor.baseUrl ? shown(vendor.baseUrl) : undefined;
   }
+}
+
+function noGeography(vendor: ResolvedVendor, model: string): string {
+  return `AWS_REGION=${vendor.region} has no Claude geography of its own, so ${model} is not called: set BEDROCK_PROFILE to global, us, eu, jp or au, or name a model that is not Claude in MODEL.`;
 }
 
 function textVendorLabel(vendor: ResolvedVendor, config: Config): string {
@@ -220,6 +224,13 @@ export function explainTextSetup(
   }
   const features = rows.map((row): FeatureSetup => {
     const model = modelIdFor(row, vendor, config);
+    if (model && lacksGeography(vendor, model))
+      return {
+        feature: row.id,
+        does: row.does,
+        model: null,
+        reason: noGeography(vendor, model),
+      };
     return model
       ? { feature: row.id, does: row.does, model }
       : {
@@ -325,6 +336,12 @@ export interface SetupLine {
   message: string;
 }
 
+/** What to set for the features with no model: a missing geography says so, anything else is MODEL. */
+function missingHint(missing: FeatureSetup[]): string {
+  const geography = missing.find((row) => row.reason?.includes("BEDROCK_PROFILE"));
+  return geography ? "set BEDROCK_PROFILE, or a MODEL that is not Claude" : "set MODEL";
+}
+
 function modelCounts(features: FeatureSetup[]): string {
   const counts = new Map<string, number>();
   for (const row of features)
@@ -354,7 +371,7 @@ export function setupLines(
       message:
         `text models: ${text.vendor}${place}: ${modelCounts(text.features) || "no model named"}` +
         (missing.length > 0
-          ? `; no model for ${missing.map((row) => row.feature).join(", ")}: set MODEL`
+          ? `; no model for ${missing.map((row) => row.feature).join(", ")}: ${missingHint(missing)}`
           : ""),
     });
   }

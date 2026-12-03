@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveConfig } from "@/config";
-import { modelIdFor, resolveModelVendor } from "./config";
+import { lacksGeography, modelIdFor, resolveModelVendor } from "./config";
 import { FEATURES, featureRow } from "./features";
 import { VENDORS } from "./vendors";
 
@@ -131,14 +131,25 @@ test("bedrock needs its region, and keeps Claude calls in the region's own geogr
   assert.equal(at("us-east-1")?.profile, "us");
   assert.equal(at("ap-northeast-1")?.profile, "jp");
   assert.equal(at("ap-southeast-2")?.profile, "au");
-  // Elsewhere the geography must be said: nothing is routed worldwide by default.
-  assert.equal(at("sa-east-1"), null);
+  // Elsewhere the vendor runs, with no geography: nothing is routed worldwide by default, so a
+  // Claude model there needs BEDROCK_PROFILE (`lacksGeography`), and another model does not.
+  assert.deepEqual(at("sa-east-1"), { name: "bedrock", region: "sa-east-1" });
   assert.equal(at("sa-east-1", { BEDROCK_PROFILE: "global" })?.profile, "global");
   assert.equal(at("eu-west-1", { BEDROCK_PROFILE: "global" })?.profile, "global");
   assert.equal(at("eu-west-1", { BEDROCK_PROFILE: "mars" }), null);
   assert.equal(resolve({ MODEL_PROVIDER: "bedrock" }), null);
   assert.equal(at("evil.test/"), null);
   assert.equal(at("eu-west-1", { AWS_BEARER_TOKEN_BEDROCK: "token" })?.apiKey, "token");
+});
+
+test("on Bedrock, only a Claude model named without its geography lacks one", () => {
+  const nowhere = { name: "bedrock", region: "ap-south-1" } as const;
+  const eu = { name: "bedrock", region: "eu-west-1", profile: "eu" } as const;
+  assert.equal(lacksGeography(nowhere, "claude-haiku-5-5"), true);
+  assert.equal(lacksGeography(nowhere, "openai.gpt-oss-120b-1:0"), false);
+  assert.equal(lacksGeography(nowhere, "global.anthropic.claude-haiku-5-5"), false);
+  assert.equal(lacksGeography(eu, "claude-haiku-5-5"), false);
+  assert.equal(lacksGeography({ name: "gcp" }, "claude-haiku-5-5"), false);
 });
 
 test("an unknown vendor gives nothing, whatever else is set", () => {

@@ -2,7 +2,7 @@ import { type Config, getConfig } from "@/config";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { anthropicConfigured } from "@/lib/readings/anthropic/client";
 import type { ClaudeModelSetting, FeatureRow } from "./features";
-import { VENDORS, type VendorName, vendorNamed } from "./vendors";
+import { isClaudeModel, VENDORS, type VendorName, vendorNamed } from "./vendors";
 
 /**
  * Which vendor serves this deployment's text and chat models, read from the settings
@@ -83,10 +83,11 @@ export function resolveModelVendor(
   if (name === "bedrock") {
     const region = vendors.awsRegion;
     if (!region || !CLOUD_WORD.test(region)) return null;
+    // A named geography must be one; a region without its own has none, which only a Claude model needs.
     const profile = vendors.bedrockProfile ?? bedrockProfileOf(region);
-    if (!profile || !BEDROCK_PROFILES.has(profile)) return null;
+    if (profile !== undefined && !BEDROCK_PROFILES.has(profile)) return null;
     const apiKey = config.anthropic.bedrockBearerToken;
-    return { name, region, profile, ...(apiKey ? { apiKey } : {}) };
+    return { name, region, ...(profile ? { profile } : {}), ...(apiKey ? { apiKey } : {}) };
   }
 
   const ownKey = modelVendor.apiKey;
@@ -100,6 +101,20 @@ export function resolveModelVendor(
   const baseUrl = serverUrl(ownUrl, vendor.path);
   if (!baseUrl) return null;
   return ownKey ? { name, baseUrl, apiKey: ownKey } : { name, baseUrl };
+}
+
+/**
+ * Whether this model needs a Bedrock geography the vendor does not have: a Claude model named
+ * without one (`anthropic.` in an id already says where it runs). Nothing is routed worldwide by
+ * default, so such a call is not made.
+ */
+export function lacksGeography(vendor: ResolvedVendor, model: string): boolean {
+  return (
+    vendor.name === "bedrock" &&
+    !vendor.profile &&
+    isClaudeModel(model) &&
+    !model.includes("anthropic.")
+  );
 }
 
 function claudeSetting(config: Config, setting: ClaudeModelSetting): string | undefined {

@@ -45,7 +45,8 @@ const TEXT_CASES: Array<[Record<string, string>, RegExp | null]> = [
   ],
   [{ MODEL_PROVIDER: "gcp", GOOGLE_CLOUD_PROJECT: "acme", GOOGLE_CLOUD_LOCATION: "eu" }, null],
   [{ MODEL_PROVIDER: "bedrock" }, /AWS_REGION/],
-  [{ MODEL_PROVIDER: "bedrock", AWS_REGION: "sa-east-1" }, /BEDROCK_PROFILE/],
+  // No Claude geography: the vendor runs, and each Claude feature says why it has no model.
+  [{ MODEL_PROVIDER: "bedrock", AWS_REGION: "sa-east-1" }, null],
   [
     { MODEL_PROVIDER: "bedrock", AWS_REGION: "eu-west-1", BEDROCK_PROFILE: "mars" },
     /BEDROCK_PROFILE/,
@@ -85,6 +86,22 @@ test("the text setup names the model of each feature, and says which have none",
   const label = setup.features.find((row) => row.feature === "workflow_label");
   assert.equal(label?.model, null);
   assert.match(label?.reason ?? "", /MODEL\b.*MODEL_FEATURE_WORKFLOW_LABEL/);
+});
+
+test("Bedrock in a region with no Claude geography: Claude features name BEDROCK_PROFILE, another model runs", () => {
+  const env = { MODEL_PROVIDER: "bedrock", AWS_REGION: "ap-south-1" };
+  const claude = explainTextSetup(cfg(env), "production");
+  for (const row of claude.features) {
+    assert.equal(row.model, null, row.feature);
+    assert.match(row.reason ?? "", /AWS_REGION=ap-south-1.*BEDROCK_PROFILE/, row.feature);
+  }
+  const line = setupLines(cfg(env), "production")[0];
+  assert.equal(line.level, "warn");
+  assert.match(line.message, /BEDROCK_PROFILE/);
+  assert.doesNotMatch(line.message, /set MODEL$/);
+  const other = explainTextSetup(cfg({ ...env, MODEL: "openai.gpt-oss-120b-1:0" }), "production");
+  for (const row of other.features) assert.equal(row.model, "openai.gpt-oss-120b-1:0", row.feature);
+  assert.equal(other.where, "ap-south-1");
 });
 
 test("a known vendor's defaults fill every feature", () => {
