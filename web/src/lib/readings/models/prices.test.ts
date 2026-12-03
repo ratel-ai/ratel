@@ -116,3 +116,17 @@ test("a gateway's id nobody prices is charged at the fallback, and MODEL_PRICES 
   };
   assert.equal(budgetCostFor("anthropic/claude-sonnet-5.5", USAGE, cfg(env)), 2);
 });
+
+test("a price set for the model behind a gateway's id is its price too, unless the id has its own", () => {
+  const behind = {
+    MODEL_PRICES: JSON.stringify({ "gpt-6.2-sol": { input: 1, output: 1 } }),
+  };
+  assert.equal(budgetCostFor("openai/gpt-6.2-sol", USAGE, cfg(behind)), 2);
+  const both = {
+    MODEL_PRICES: JSON.stringify({
+      "gpt-6.2-sol": { input: 1, output: 1 },
+      "openai/gpt-6.2-sol": { input: 2, output: 2 },
+    }),
+  };
+  assert.equal(budgetCostFor("openai/gpt-6.2-sol", USAGE, cfg(both)), 4);
+});

@@ -237,9 +237,6 @@ function readStream(text: string): Completion {
   };
 }
 
-/** A request that asked for a stream, as its payload says it. */
-const STREAMED = /"stream":true/;
-
 /** One server: how to send to it, and how its models generate. */
 function serverOf(
   context: ModelContext,
@@ -250,8 +247,8 @@ function serverOf(
   const { model, config } = context;
   const vendor = VENDORS[context.vendor.name];
   const url = `${context.vendor.baseUrl}/chat/completions`;
-  const post = poster(url, vendor.label, authorize, http, (text, payload) =>
-    errorIn(vendor.label, text, STREAMED.test(payload)),
+  const post = poster(url, vendor.label, authorize, http, (text, body) =>
+    errorIn(vendor.label, text, body.stream === true),
   );
   const reasons = dialect.reasons?.(model) || namedAsReasoning(model, config);
 

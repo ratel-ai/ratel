@@ -92,13 +92,13 @@ export function poster(
   label: string,
   authorize: Authorize,
   options: HttpOptions,
-  failed?: (text: string, payload: string) => ModelHttpError | null,
+  failed?: (text: string, body: Json) => ModelHttpError | null,
 ) {
   const doFetch = options.fetch ?? fetch;
   const sleep =
     options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
 
-  async function once(payload: string, timeoutMs: number): Promise<string> {
+  async function once(body: Json, payload: string, timeoutMs: number): Promise<string> {
     const base = { "content-type": "application/json" };
     let signed: Record<string, string>;
     try {
@@ -129,7 +129,7 @@ export function poster(
         `${label} answered ${response.status}`,
         text.slice(0, 500),
       );
-    const error = failed?.(text, payload);
+    const error = failed?.(text, body);
     if (error) throw error;
     return text;
   }
@@ -142,7 +142,7 @@ export function poster(
     const retries = Math.max(0, limits.maxRetries ?? DEFAULT_MAX_RETRIES);
     for (let attempt = 0; ; attempt++) {
       try {
-        return await once(payload, limits.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+        return await once(body, payload, limits.timeoutMs ?? DEFAULT_TIMEOUT_MS);
       } catch (error) {
         if (attempt >= retries || !retryable(error)) throw error;
         await sleep(Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt));
