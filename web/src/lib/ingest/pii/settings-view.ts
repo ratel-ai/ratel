@@ -2,6 +2,7 @@ import {
   PII_GROUPS,
   PII_PRESETS,
   PII_TYPE_IDS,
+  type PiiGroup,
   type PiiPreset,
   type PiiType,
   piiTypesOf,
@@ -105,9 +106,20 @@ export const PAGE_TABS: readonly { value: PresetChoice; label: string }[] = [
   { value: "custom", label: "Custom" },
 ];
 
-export const PRESET_TAB_NOTE = "A preset's types are fixed. To switch single types, use Custom.";
+export const PRESET_TAB_NOTE = "A preset's categories are fixed. To choose your own, use Custom.";
 export const CUSTOM_NOTE =
-  "Pick the types yourself. Start from a preset, then switch types on or off.";
+  "Pick the categories yourself. Start from a preset, then switch a category on or off. Its info button lists its types, to switch one by one.";
+
+/** What each category holds, in a few words. Its info button lists every type with an example. */
+export const GROUP_NOTES: Record<PiiGroup, string> = {
+  contact: "Email addresses and phone numbers.",
+  personal: "Names, street addresses, postal codes, cities and dates of birth.",
+  financial: "Card numbers, CVVs and expiry dates, IBANs, bank accounts and crypto wallets.",
+  government: "National ID numbers of 24 countries, passports and driver licenses.",
+  secret: "API keys, access tokens, private keys and passwords.",
+  network: "IP and MAC addresses, and map coordinates.",
+  device: "Device IMEIs and vehicle VINs.",
+};
 
 /**
  * What the page holds while the reader works: the tab, and the Custom selection apart from it, so
@@ -144,6 +156,16 @@ export function withPreset<T extends PiiSelection>(settings: T, preset: PiiPrese
   return { ...settings, preset, overrides: {} };
 }
 
+/** Every type of a category switched on or off, kept as a difference from the preset. */
+export function withGroup<T extends PiiSelection>(settings: T, group: PiiGroup, on: boolean): T {
+  const types = selectedTypes(settings);
+  for (const type of piiTypesOf(group)) {
+    if (on) types.add(type.id);
+    else types.delete(type.id);
+  }
+  return { ...settings, overrides: overridesFor(settings.preset, types) };
+}
+
 /** One type switched on or off, kept as a difference from the preset. */
 export function withType<T extends PiiSelection>(settings: T, type: PiiType, on: boolean): T {
   const types = selectedTypes(settings);
@@ -174,8 +196,11 @@ export interface TypeRow {
 }
 
 export interface TypeGroup {
-  id: string;
+  id: PiiGroup;
   label: string;
+  note: string;
+  /** Whether the category is on: every type of it, some, or none. */
+  chosen: "all" | "some" | "none";
   types: TypeRow[];
 }
 
@@ -188,7 +213,7 @@ function oneLine(text: string): string {
 }
 
 /**
- * The list of the page: every type under its group, with its own example before and after. The
+ * The list of the page: every category, and every type under it, with its own example before and after. The
  * example is masked whether the type is on or off: it shows what
  * switching it on does.
  */
@@ -200,20 +225,26 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
     style: PAGE_MASK_STYLE,
     salt: PREVIEW_SALT,
   };
-  return PII_GROUPS.map((group) => ({
-    id: group.id,
-    label: group.label,
-    types: piiTypesOf(group.id).map((type) => ({
-      id: type.id,
-      label: type.label,
-      checked: chosen.has(type.id),
-      fieldOnly: type.found === "field",
-      original: oneLine(type.example),
-      masked: oneLine(
-        previewRedaction(type.example, policy)
-          .parts.map((part) => part.text)
-          .join(""),
-      ),
-    })),
-  }));
+  return PII_GROUPS.map((group) => {
+    const types = piiTypesOf(group.id);
+    const on = types.filter((type) => chosen.has(type.id)).length;
+    return {
+      id: group.id,
+      label: group.label,
+      note: GROUP_NOTES[group.id],
+      chosen: on === 0 ? "none" : on === types.length ? "all" : "some",
+      types: types.map((type) => ({
+        id: type.id,
+        label: type.label,
+        checked: chosen.has(type.id),
+        fieldOnly: type.found === "field",
+        original: oneLine(type.example),
+        masked: oneLine(
+          previewRedaction(type.example, policy)
+            .parts.map((part) => part.text)
+            .join(""),
+        ),
+      })),
+    };
+  });
 }

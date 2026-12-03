@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PiiRedactionForm } from "@/components/console/settings/PiiRedactionForm";
+import { CategoryTypes, PiiRedactionForm } from "@/components/console/settings/PiiRedactionForm";
 import { PII_GROUPS, PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
@@ -13,6 +13,7 @@ import {
   PII_PREVIEW_NOTE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
+  typeGroups,
 } from "@/lib/ingest/pii/settings-view";
 
 function form(settings: Partial<PiiSettings> = {}, canChange = true): string {
@@ -22,6 +23,17 @@ function form(settings: Partial<PiiSettings> = {}, canChange = true): string {
       initial: { ...DEFAULT_PII_SETTINGS, ...settings },
       canChange,
     }),
+  );
+}
+
+/** The info dialog's body for one category of a choice. */
+function categoryTypes(group: string, settings: Partial<PiiSettings> = {}, switchable = false) {
+  const found = typeGroups({ ...DEFAULT_PII_SETTINGS, ...settings }).find(
+    (row) => row.id === group,
+  );
+  assert.ok(found, group);
+  return renderToStaticMarkup(
+    createElement(CategoryTypes, { group: found, switchable, onSwitch: () => {} }),
   );
 }
 
@@ -61,25 +73,47 @@ test("the page says what redaction covers, and the two limits to know before rel
   assert.match(PII_PREVIEW_NOTE, /stays in your browser/);
 });
 
-test("every type is listed once under its group, with its example before and after", () => {
+test("each category is one row with one box and an info button, and no type is listed", () => {
   const html = form();
   assert.deepEqual(
     [...html.matchAll(/data-pii-group="([^"]+)"/g)].map((match) => match[1]),
     PII_GROUPS.map((group) => group.id),
   );
-  assert.deepEqual(
-    [...html.matchAll(/data-pii-type="([^"]+)"/g)].map((match) => match[1]).sort(),
-    [...PII_TYPE_IDS].sort(),
-  );
-  const email = textOf(slice(html, 'data-pii-type="EMAIL"', 'data-pii-type="PHONE"'));
-  assert.match(email, /Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL\]/);
-  // Names are found by field name only: the row says so.
-  const name = slice(html, 'data-pii-type="PERSON_NAME"', 'data-pii-type="ADDRESS"');
-  assert.ok(textOf(name).includes(PII_FIELD_ONLY));
-  assert.ok(!email.includes(PII_FIELD_ONLY));
+  assert.ok(!html.includes("data-pii-type="));
+  for (const group of PII_GROUPS) {
+    const row =
+      html.split('data-pii-group="').find((part) => part.startsWith(`${group.id}"`)) ?? "";
+    assert.equal(row.match(/role="checkbox"/g)?.length, 1, group.id);
+    assert.ok(row.includes(`aria-label="What ${group.label} covers"`), group.id);
+  }
+  const government = textOf(slice(html, 'data-pii-group="government"', 'data-pii-group="secret"'));
+  assert.match(government, /Government IDs.*24 countries.*28 of 28 types/);
 });
 
-test("the stored preset's tab is open, its types are fixed, and the tabs come first", () => {
+test("the info dialog lists a category's types, each with its example before and after", () => {
+  const contact = categoryTypes("contact");
+  assert.deepEqual(
+    [...contact.matchAll(/data-pii-type="([^"]+)"/g)].map((match) => match[1]),
+    ["EMAIL", "PHONE"],
+  );
+  const email = textOf(slice(contact, 'data-pii-type="EMAIL"', 'data-pii-type="PHONE"'));
+  assert.match(email, /Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL\]/);
+  assert.ok(!email.includes(PII_FIELD_ONLY));
+  // Names are found by field name only: the row says so.
+  assert.ok(textOf(categoryTypes("personal")).includes(PII_FIELD_ONLY));
+  // Every type is in one category's dialog.
+  const all = PII_GROUPS.flatMap((group) =>
+    [...categoryTypes(group.id).matchAll(/data-pii-type="([^"]+)"/g)].map((match) => match[1]),
+  );
+  assert.deepEqual(all.sort(), [...PII_TYPE_IDS].sort());
+  // Fixed in a preset's tab; switchable in Custom.
+  assert.equal(switchable(categoryTypes("government")), 0);
+  assert.equal(switchable(categoryTypes("government", {}, true)), 28);
+  const relax = categoryTypes("contact", { preset: "relaxed" });
+  assert.ok(!/data-checked/.test(slice(relax, 'data-pii-type="EMAIL"', ">")));
+});
+
+test("the stored preset's tab is open, its categories are fixed, and the tabs come first", () => {
   const html = form();
   assert.match(html, /data-pii-tabs="strict"/);
   assert.deepEqual(
@@ -93,27 +127,34 @@ test("the stored preset's tab is open, its types are fixed, and the tabs come fi
   );
   // Fixed: no box in a preset's tab can be switched.
   assert.equal(switchable(tab), 0);
-  assert.match(slice(tab, 'data-pii-type="EMAIL"', "</div>"), /data-checked=""/);
-  assert.match(slice(tab, 'data-pii-type="IP_ADDRESS"', ">"), /data-checked=""/);
+  assert.deepEqual(
+    [...tab.matchAll(/data-chosen="([^"]+)"/g)].map((match) => match[1]),
+    PII_GROUPS.map(() => "all"),
+  );
+  // Relax holds part of a category: its box shows it.
+  const relax = form({ preset: "relaxed" });
+  assert.match(relax, /data-pii-group="financial" data-chosen="some"/);
+  assert.match(relax, /data-pii-group="contact" data-chosen="none"/);
   assert.ok(html.indexOf("data-pii-tabs") < html.indexOf("data-masked-text"));
 });
 
-test("a choice that differs from its preset opens on Custom, where each type can be switched", () => {
+test("a choice that differs from its preset opens on Custom, where each category can be switched", () => {
   const html = form({ overrides: { IP_ADDRESS: false } });
   assert.match(html, /data-pii-tabs="custom"/);
   const tab = slice(html, 'data-pii-tab="custom"', "data-masked-text");
-  assert.match(textOf(tab), /Pick the types yourself/);
+  assert.match(textOf(tab), /Pick the categories yourself/);
   assert.match(textOf(slice(tab, "data-start-from", "</div>")), /Start from.*Relax.*Strict/);
-  assert.ok(!/data-checked/.test(slice(tab, 'data-pii-type="IP_ADDRESS"', ">")));
-  assert.equal(switchable(tab), tab.match(/role="checkbox"/g)?.length);
+  assert.match(tab, /data-pii-group="network" data-chosen="some"/);
+  assert.equal(switchable(tab), PII_GROUPS.length);
 });
 
 test("values are masked as labels only: there is no style to choose, and no counts", () => {
   const html = form({ maskStyle: "hashed" });
   assert.ok(!/Mask style|Masked data|Hashed label|Partial/.test(textOf(html)));
   assert.ok(!html.includes("data-preview-counts"));
+  const financial = categoryTypes("financial", { maskStyle: "hashed" });
   assert.match(
-    textOf(slice(html, 'data-pii-type="CREDIT_CARD"', 'data-pii-type="CARD_CVV"')),
+    textOf(slice(financial, 'data-pii-type="CREDIT_CARD"', 'data-pii-type="CARD_CVV"')),
     /is stored as \[CARD\]/,
   );
   assert.match(

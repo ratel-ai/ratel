@@ -62,8 +62,8 @@ value is masked as the name of its type (`[EMAIL]`). The pipeline also knows a `
 (`a***@e***.com`) and a `hashed` one (`[EMAIL_3f9a1c]`); the page does not offer them, to keep the
 choice simple, and saves `label`. The choice is one row in `pii_redaction_settings` (no row: off),
 with a salt per project that never leaves the server. Ingest reads the choice once a minute. The
-page is Settings > Privacy: a tab per preset with its types fixed, a Custom tab where the reader
-picks them, and a preview that runs the same rules in
+page is Settings > Privacy: a tab per preset with its categories fixed, a Custom tab where the
+reader picks categories, or single types in a category's dialog, and a preview that runs the same rules in
 the browser; the text typed there is not sent.
 
 **Session and end-user ids are hashed, not removed.** An email used as `user.id` becomes one long

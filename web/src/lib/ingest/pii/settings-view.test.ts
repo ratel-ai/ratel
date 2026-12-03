@@ -12,6 +12,7 @@ import {
   sameSettings,
   settingsOfPage,
   typeGroups,
+  withGroup,
   withPreset,
   withType,
 } from "@/lib/ingest/pii/settings-view";
@@ -132,4 +133,32 @@ test("the sample text shows what each preset masks, and what the rules do not fi
   // A name in a sentence is not found by rules: the page says so, and the sample shows it.
   assert.match(masked, /^Hi, I am Ana Rios\./);
   assert.ok(preview.parts.some((part) => part.type === "EMAIL" && part.text === "[EMAIL]"));
+});
+
+test("a category switches all its types at once, and shows whether it is on in full or in part", () => {
+  const relax = withPreset(settings, "relaxed");
+  const chosen = (selection: PiiSettings) =>
+    Object.fromEntries(typeGroups(selection).map((group) => [group.id, group.chosen]));
+  assert.deepEqual(chosen(relax), {
+    contact: "none",
+    personal: "none",
+    financial: "some",
+    government: "all",
+    secret: "all",
+    network: "none",
+    device: "none",
+  });
+  const withContact = withGroup(relax, "contact", true);
+  assert.deepEqual(withContact.overrides, { EMAIL: true, PHONE: true });
+  assert.equal(chosen(withContact).contact, "all");
+  assert.deepEqual(withGroup(withContact, "contact", false).overrides, {});
+  assert.deepEqual(
+    withGroup(settings, "government", false).overrides,
+    Object.fromEntries(
+      typeGroups(settings)
+        .find((group) => group.id === "government")
+        ?.types.map((type) => [type.id, false]) ?? [],
+    ),
+  );
+  for (const group of typeGroups(settings)) assert.ok(group.note.length > 0, group.id);
 });
