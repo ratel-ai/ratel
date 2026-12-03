@@ -1,5 +1,5 @@
 import type { PlanLimits } from "@/lib/platform/entitlements";
-import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
+import { formatSharePercent } from "@/lib/readings/trace-signals/figures";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
