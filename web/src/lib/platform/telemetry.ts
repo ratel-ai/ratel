@@ -141,6 +141,8 @@ export const SERVER_EVENT_NAMES = [
   "feature.repositories.sandbox_build_started",
   "feature.repositories.sandbox_build_notify_set",
   "feature.repositories.sandbox_path_set",
+  "feature.repositories.image_source_set",
+  "feature.repositories.source_build_started",
   "feature.repositories.ratel_cloud_simulated_set",
   "feature.repositories.ci_key_provisioned",
   "feature.repositories.setup_pr_opened",
@@ -229,7 +231,7 @@ export type ProductEventProperties = {
   organization_deleted: { organization_slug: string };
   project_created: { project_slug: string };
   project_settings_updated: {
-    field: "name" | "geo_attributes" | "trace_properties";
+    field: "name" | "geo_attributes" | "trace_properties" | "project_profile";
     // trace_properties: index, stop or erase (RTL-395).
     action?: "index" | "stop" | "erase";
   };

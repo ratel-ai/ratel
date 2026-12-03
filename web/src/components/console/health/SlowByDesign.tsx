@@ -13,7 +13,7 @@ import { type DismissedSignal, isDismissable } from "@/lib/readings/trace-signal
 import type { SignalView } from "@/lib/readings/trace-signals/view";
 
 const BUTTON =
-  "inline-flex items-center gap-1.5 rounded-full border border-forest-300 px-2.5 py-0.5 text-[12px] leading-5 text-cream-dim outline-none transition-colors hover:border-cream/40 hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60 disabled:cursor-wait disabled:opacity-60";
+  "inline-flex items-center gap-1.5 rounded-full border border-forest-300 px-2.5 py-0.5 text-[12px] leading-5 text-cream-dim outline-none transition-colors hover:border-cream/40 hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60 disabled:cursor-wait disabled:opacity-60";
 
 /**
  * Runs a status change; keeps the error to show beside the button. The action
@@ -116,7 +116,7 @@ function Dismissed({
         </span>
       ))}
       {error && (
-        <span role="alert" className="text-coral">
+        <span role="alert" className="text-accent-mark">
           {error}
         </span>
       )}

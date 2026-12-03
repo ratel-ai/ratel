@@ -100,6 +100,8 @@ function sequenceChains(stats: ProjectStats, pairs: PairStats, floors: Floors): 
         viaSearch: pair.viaSearch,
         viaShare: round4(viaShare),
         shareOfB: round4(pair.n / turnsB),
+        // The side the card states: the one the "always" floor held on.
+        strongSide: conditional >= pair.n / turnsB ? "after_a" : "before_b",
         low: round4(ofB?.low ?? 0),
         high: round4(ofB?.high ?? 1),
       },

@@ -36,7 +36,16 @@
   --color-accent: var(--ds-accent);
   --color-accent-hover: var(--ds-accent-hover);
   --color-accent-fg: var(--ds-accent-fg);
+  --color-switch-thumb-on: var(--ds-switch-thumb-on);
   --color-accent-mark: var(--ds-accent-mark);
+  /* Tailwind reads text colors from --text-color-* before --color-*: `text-accent-mark` is the
+     orange for letters, darker than the marks in light. `text-accent-glyph` is the mark's own
+     orange for an icon or a dot drawn in currentColor. Opacity modifiers work on both. */
+  --text-color-accent-mark: var(--ds-accent-text);
+  /* `text-accent`: orange letters in the fill's tone. In light the fill is under 4.5:1 on the
+     page, so the letters take the text tone. */
+  --text-color-accent: var(--ds-accent-link);
+  --text-color-accent-glyph: var(--ds-accent-mark);
   --color-accent-subtle: var(--ds-accent-subtle);
   --color-focus: var(--ds-focus);
   --color-scrim: var(--ds-scrim);
@@ -56,15 +65,24 @@
   --color-chart-4: var(--ds-chart-4);
   --color-chart-5: var(--ds-chart-5);
   --color-chart-6: var(--ds-chart-6);
+  --color-brand-green: var(--ds-brand-green);
+  --color-muted-teal: var(--ds-muted-teal);
+  --color-amber: var(--ds-amber);
+  --color-violet: var(--ds-violet);
+  --color-steel: var(--ds-steel);
+  --color-on-cream: var(--ds-on-cream);
+  --color-on-accent-mark: var(--ds-on-accent-mark);
+  --color-glow-rose: var(--ds-glow-rose);
+  --color-glow-indigo: var(--ds-glow-indigo);
+  --color-support-banner: var(--ds-support-banner);
+  --color-support-banner-fg: var(--ds-support-banner-fg);
 
   /* Dense UI size (rows, navigation, controls). Copy stays text-sm. */
   --text-ui: 0.8125rem;
   --text-ui--line-height: 1.125rem;
 
-  --shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.35), 0 4px 8px -2px rgb(0 0 0 / 0.35),
-    0 16px 32px -8px rgb(0 0 0 / 0.55);
-  --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.4), 0 8px 16px -4px rgb(0 0 0 / 0.4),
-    0 32px 64px -12px rgb(0 0 0 / 0.65);
+  --shadow-overlay: var(--ds-shadow-overlay);
+  --shadow-dialog: var(--ds-shadow-dialog);
 
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
@@ -97,7 +115,13 @@
   --ds-accent: #c4431f;
   --ds-accent-hover: #b83c1a;
   --ds-accent-fg: #ffffff;
+  /* The thumb of a checked switch, on the accent fill. */
+  --ds-switch-thumb-on: var(--ds-fg);
   --ds-accent-mark: #ed5126;
+  /* Orange text. In dark it is the mark. */
+  --ds-accent-text: var(--ds-accent-mark);
+  /* `text-accent`. In dark it is the fill. */
+  --ds-accent-link: var(--ds-accent);
   --ds-accent-subtle: color-mix(in oklab, #ed5126 12%, transparent);
   --ds-focus: #ed5126;
   /* Behind dialogs. */
@@ -123,6 +147,175 @@
   --ds-chart-4: #c98500;
   --ds-chart-5: #d55181;
   --ds-chart-6: #008300;
+
+  /* Tool-family identity hues for the tool journey and step flow, in slot order: blue,
+     olive, violet, cyan, magenta, azure, crimson, orchid. OKLCH L 0.52 to 0.66, checked
+     with the dataviz validator (colour-blind separation of neighbours worst 11.6, normal
+     vision worst 15.5, each clears 3:1 on the canvas). Hues sit away from red, amber and
+     green, which only ever mark state. */
+  --ds-family-1: #3a81d7;
+  --ds-family-2: #9d9631;
+  --ds-family-3: #794db6;
+  --ds-family-4: #00a7af;
+  --ds-family-5: #ab3f84;
+  --ds-family-6: #379ecc;
+  --ds-family-7: #af3d60;
+  --ds-family-8: #af70bd;
+
+  /* Identity hues the console screens used before the tokens: experiment arms, event kinds,
+     health tiles, the onboarding badger. Kept apart from status (success, warning, info) and
+     chart slots so dark stays exactly as it was. */
+  --ds-brand-green: #239452;
+  --ds-muted-teal: #7ba0a0;
+  --ds-amber: #e0922f;
+  --ds-violet: #9b8cff;
+  --ds-steel: #5b9bd5;
+
+  /* One-off colors the console screens used before the tokens, kept so dark stays exactly as
+     it was: text on a cream chip (brand ink) and on a coral fill (brand paper), the glows of
+     the calibration arms (Tailwind's rose-400 and indigo-300) and the admin support banner
+     (Tailwind's amber-500 and amber-200). */
+  --ds-on-cream: #111113;
+  --ds-on-accent-mark: #fafafa;
+  --ds-glow-rose: rgb(251 113 133);
+  --ds-glow-indigo: rgb(165 180 252);
+  --ds-support-banner: oklch(76.9% 0.188 70.08);
+  --ds-support-banner-fg: oklch(92.4% 0.12 95.746);
+
+  --ds-shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.35), 0 4px 8px -2px rgb(0 0 0 / 0.35),
+    0 16px 32px -8px rgb(0 0 0 / 0.55);
+  --ds-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.4), 0 8px 16px -4px rgb(0 0 0 / 0.4),
+    0 32px 64px -12px rgb(0 0 0 / 0.65);
+  /* The ink of a one-off shadow (a lifted card, a mascot's drop shadow): mix it toward transparent
+     for the strength, `color-mix(in srgb, var(--ds-shadow-ink) 80%, transparent)`. */
+  --ds-shadow-ink: rgb(0 0 0);
+  /* The halo that keeps a label readable over any tint (the intent map): the page's far end. */
+  --ds-halo: rgb(0 0 0);
+}
+
+/*
+ * Values (light), on <html data-theme="light"> from the reader's choice
+ * (web/src/lib/console/theme). Dark stays the default: without the attribute, no change.
+ * Built from the brand palette on whiter neutral surfaces: a near-white page, white cards, a
+ * light neutral gray rail, lines from Dust Gray #d2cfcf, Evergreen #023a2e
+ * the text, Ratel Orange #f6572c the mark. Contrast is WCAG 2 against app / raised / rail.
+ */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --ds-rail: #f2f1ef;
+  --ds-app: #fafaf9;
+  /* Cards are white: the line around them sets them off the near-white page. */
+  --ds-raised: #ffffff;
+  --ds-overlay: #ffffff;
+  /* Neutral grays a few steps below the rail. */
+  --ds-hover: #eae9e6;
+  --ds-selected: #e3e2df;
+  /* Dust Gray, a step lighter for the hairline and a step darker for the active line. The
+     hairline is 1.3:1 on the page and the cards, strong enough to outline a white card. */
+  --ds-line: #e0dedc;
+  --ds-line-strong: #d0cdcc;
+  --ds-line-active: #b3b0ae;
+  /* Evergreen and its steps toward the page. AA on every surface:
+     fg 12.2 / 12.8 / 11.3, fg-muted 9.9 / 10.3 / 9.1, fg-subtle 6.8 / 7.1 / 6.3,
+     fg-faint 5.5 / 5.8 / 5.1 (4.7 on hover): screens use it for real text (a step not reached
+     yet, "No run yet", the rail's section names), so it clears 4.5:1 like dark's 4.7 / 4.4 / 4.8. */
+  --ds-fg: #023a2e;
+  --ds-fg-muted: #1e4838;
+  --ds-fg-subtle: #405f49;
+  --ds-fg-faint: #586b52;
+
+  /* Ratel Orange carries white text at 3.3:1 only: the filled accent is the same hue, darker,
+     with white at 4.6:1 (5.3:1 on hover). Ratel Orange marks selection; focus is a step darker
+     so the ring reaches 3:1 on every surface (4.3 / 4.5 / 4.0). */
+  --ds-accent: #d93a01;
+  --ds-accent-hover: #cd2c00;
+  --ds-accent-fg: #ffffff;
+  /* Evergreen on the orange fill is too dark: the checked thumb is white. */
+  --ds-switch-thumb-on: #ffffff;
+  /* Marks (fills, borders, rings, strokes, icons) are Ratel Orange itself: 3.2 / 3.3 on app /
+     raised, 2.9 / 2.7 / 2.6 on rail / hover / selected. Text is Ratel Orange's hue, darkened to
+     clear 4.5:1 on app / raised / rail / hover / selected (6.6 / 6.9 / 6.1 / 5.7 / 5.3), and on
+     its own subtle chip over any of them (4.5 or more). */
+  --ds-accent-mark: #f6572c;
+  --ds-accent-text: #ab2800;
+  --ds-accent-link: var(--ds-accent-text);
+  --ds-accent-subtle: color-mix(in oklab, #f6572c 14%, transparent);
+  --ds-focus: #db3c05;
+  --ds-scrim: rgb(0 0 0 / 0.24);
+  /* The badger mark on a light surface: Evergreen, not cream. */
+  --ds-brand-cream: #023a2e;
+
+  /* Status, same hues as dark, darkened to 6.3:1 or more on the rail (6.8:1 on the page), so a
+     chip (the tone on its own subtle) clears 4.5:1 on a hovered or selected row too. Danger stays
+     rose red, away from the orange accent. */
+  --ds-success: #00671e;
+  --ds-success-subtle: color-mix(in oklab, #00671e 12%, transparent);
+  --ds-warning: #7a4900;
+  --ds-warning-subtle: color-mix(in oklab, #7a4900 12%, transparent);
+  --ds-danger: #aa1134;
+  --ds-danger-subtle: color-mix(in oklab, #aa1134 12%, transparent);
+  /* White on it: 4.8:1. */
+  --ds-danger-fill: #d63045;
+  --ds-info: #005990;
+  --ds-info-subtle: color-mix(in oklab, #005990 12%, transparent);
+
+  /* The dark order, each darkened to 3.5:1 or more on the page #fafaf9 (dataviz validator, run
+     on #f5f5f3: all pass, worst CVD ΔE 11.2, normal ΔE 17.6). */
+  --ds-chart-1: #3684e2;
+  --ds-chart-2: #019668;
+  --ds-chart-3: #8377da;
+  --ds-chart-4: #b87500;
+  --ds-chart-5: #d55181;
+  --ds-chart-6: #008300;
+
+  /* Neutral black, much lighter than dark: on a light gray page a strong shadow reads as dirt. */
+  --ds-shadow-overlay: 0 0 0 1px rgb(0 0 0 / 0.08), 0 4px 8px -2px rgb(0 0 0 / 0.06),
+    0 16px 32px -8px rgb(0 0 0 / 0.1);
+  --ds-shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.1), 0 8px 16px -4px rgb(0 0 0 / 0.08),
+    0 32px 64px -12px rgb(0 0 0 / 0.16);
+  /* Black at 18%: a mix of 80 to 95% lands near the dialog shadow's strength. */
+  --ds-shadow-ink: rgb(0 0 0 / 0.18);
+  /* The page: a light halo behind Evergreen letters. */
+  --ds-halo: #fafaf9;
+
+  /* Brand colors that do not alias to a token (packages/brand/src/theme.css), used as text in
+     web/src: 6.0:1 or more on the rail. Ink is the text on a cream fill, and cream is
+     Evergreen here, so ink turns to the page. */
+  --color-coral: #a13800;
+  --color-green: #006a2b;
+  --color-indigo-300: #5e49b6;
+  --color-teal: #3e6161;
+  --color-ink: var(--ds-app);
+
+  /* Context sources (skills, tools, history, memory, user input), re-stepped for light: the
+     dataviz validator passes every check on #f5f5f3, a step darker than the page (worst CVD
+     ΔE 8.1, normal ΔE 15.1). The reclaimable halves stay the same hue, paler. */
+  --color-ctx-skills: #ea4e23;
+  --color-ctx-tools: #934f00;
+  --color-ctx-history: #886de9;
+  --color-ctx-memory: #197cb3;
+  --color-ctx-user-input: #239452;
+  --color-ctx-tools-used: #934f00;
+  --color-ctx-tools-unused: #daad8a;
+  --color-ctx-history-cached: #886de9;
+  --color-ctx-history-uncached: #b6abf8;
+
+  /* Identity hues (#562): each clears 3:1 for marks on the page / raised / rail: brand-green
+     5.1 / 5.3 / 4.7, muted-teal 4.2 / 4.4 / 3.9, amber 4.4 / 4.6 / 4.1, violet 5.0 / 5.2 / 4.6,
+     steel 4.4 / 4.6 / 4.1. The one-off colors follow the tokens they stand beside. */
+  --ds-brand-green: #1f7a46;
+  --ds-muted-teal: #577f7f;
+  --ds-amber: #a8650a;
+  --ds-violet: #6a5ad6;
+  --ds-steel: #3d78b3;
+
+  --ds-on-cream: var(--ds-app);
+  --ds-on-accent-mark: var(--ds-accent-fg);
+  --ds-glow-rose: var(--ds-danger);
+  --ds-glow-indigo: var(--ds-violet);
+  --ds-support-banner: var(--ds-warning);
+  --ds-support-banner-fg: var(--ds-warning);
 }
 
 /* Tailwind v4 drops the default button pointer cursor: restore it. */
@@ -223,7 +416,7 @@ button:not(:disabled),
   background-color: var(--ds-hover);
   box-shadow:
     inset 0 1px 0 0 color-mix(in oklab, var(--ds-fg) 6%, transparent),
-    0 12px 32px -12px rgb(0 0 0 / 0.45);
+    0 12px 32px -12px color-mix(in srgb, var(--ds-shadow-ink) 45%, transparent);
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background-color: color-mix(in oklab, var(--ds-hover) 80%, transparent);
     -webkit-backdrop-filter: blur(16px) saturate(1.2);

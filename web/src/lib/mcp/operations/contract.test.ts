@@ -240,6 +240,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_slack_channels", false],
   ["get_location_attributes", false],
   ["change_location_attributes", true],
+  ["get_project_profile", false],
+  ["set_project_profile", true],
   // Custom monitoring: dashboards and the query tool (RTL-212).
   ["describe_monitoring_schema", false],
   ["query_monitoring", false],
@@ -263,6 +265,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["repository_unlink", true],
   ["repository_setup_status", false],
   ["repository_set_sandbox_path", true],
+  ["repository_set_image_source", true],
+  ["repository_start_source_build", true],
   ["repository_provision_ci_key", true],
   ["repository_open_setup_pr", true],
   ["code_agent_list", false],

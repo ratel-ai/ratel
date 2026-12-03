@@ -40,8 +40,8 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
   if (supportBlocked) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-canvas px-6 py-12 text-center">
-        <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-amber-500/10 px-7 py-8">
-          <p className="eyebrow text-amber-200">Admin support session</p>
+        <div className="w-full max-w-md rounded-2xl border border-support-banner/40 bg-support-banner/10 px-7 py-8">
+          <p className="eyebrow text-support-banner-fg">Admin support session</p>
           <p className="mt-3 text-sm leading-6 text-cream">{SUPPORT_BLOCKED_MESSAGE}</p>
           <button
             type="button"
@@ -62,20 +62,20 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
         className="absolute inset-0 opacity-35"
         style={{
           backgroundImage:
-            "radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--color-coral) 12%, transparent), transparent 28%), linear-gradient(to right, color-mix(in srgb, var(--color-forest-300) 30%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--color-forest-300) 30%, transparent) 1px, transparent 1px)",
+            "radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--color-accent-mark) 12%, transparent), transparent 28%), linear-gradient(to right, color-mix(in srgb, var(--color-forest-300) 30%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--color-forest-300) 30%, transparent) 1px, transparent 1px)",
           backgroundSize: "auto, 28px 28px, 28px 28px",
         }}
       />
-      <div className="card-enter relative flex w-full max-w-xl flex-col items-center overflow-hidden rounded-2xl border border-forest-300 bg-base-deep/92 px-7 py-10 shadow-[0_32px_100px_-40px_rgba(0,0,0,0.95)] sm:px-12">
+      <div className="card-enter relative flex w-full max-w-xl flex-col items-center overflow-hidden rounded-2xl border border-forest-300 bg-base-deep/92 px-7 py-10 shadow-[0_32px_100px_-40px_color-mix(in_srgb,var(--ds-shadow-ink,black)_95%,transparent)] sm:px-12">
         <div className="relative flex h-24 w-64 items-end justify-center text-cream-dim">
           <div
             aria-hidden
-            className="absolute bottom-0 h-14 w-44 rounded-[50%] bg-coral/[0.08] blur-2xl"
+            className="absolute bottom-0 h-14 w-44 rounded-[50%] bg-accent-mark/[0.08] blur-2xl"
           />
           <HoneybadgerImage
             src="/badgers/tangled.png"
             alt="Tangled honey badger"
-            className="relative z-10 max-h-24 w-auto drop-shadow-[0_10px_24px_rgba(0,0,0,0.7)]"
+            className="relative z-10 max-h-24 w-auto drop-shadow-[0_10px_24px_color-mix(in_srgb,var(--ds-shadow-ink,black)_70%,transparent)]"
             fallback={
               <BadgerMark
                 className="relative z-10 h-auto w-48"
@@ -86,7 +86,7 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
             }
           />
         </div>
-        <p className="mt-6 eyebrow text-coral">
+        <p className="mt-6 eyebrow text-accent-mark">
           {retryable ? "Retry available" : "Route unavailable"}
         </p>
         <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-cream">

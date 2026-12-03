@@ -1,3 +1,4 @@
+import { type ImageSource, proposedImageSource } from "../source-build/image-source";
 import { SANDBOX_PATHS, type SandboxPath } from "./service";
 import { setupPromptFor } from "./templates";
 
@@ -29,6 +30,7 @@ export type SetupStatusInput = {
     dockerfilePath: string | null;
     configPath: string | null;
     sandboxPath: string | null;
+    imageSource?: ImageSource | null;
   }>;
   builds: Array<{
     codeAgentId: string;
@@ -46,6 +48,10 @@ export type SetupAgent = {
   dockerfilePath: string | null;
   configPath: string | null;
   sandboxPath: SandboxPath | null;
+  /** Where the image comes from (`ratel_build` or `ci`); null is `ci`. */
+  imageSource: ImageSource | null;
+  /** The image source the Sandbox step selects first (`proposedImageSource`). */
+  proposedImageSource: ImageSource;
   /** `image` when the agent has a Dockerfile or the deployment has no builder, else `simulated`. */
   proposedPath: SandboxPath;
   /** The newest build of a simulated agent: its state and why it waits or failed. */
@@ -91,16 +97,27 @@ export function setupStatus(input: SetupStatusInput): SetupStatus {
           dockerfilePath: a.dockerfilePath,
           configPath: a.configPath,
           sandboxPath,
+          imageSource: a.imageSource ?? null,
+          proposedImageSource: proposedImageSource({
+            imageSource: a.imageSource ?? null,
+            dockerfilePath: a.dockerfilePath,
+          }),
           proposedPath: a.dockerfilePath || !builderAvailable ? "image" : "simulated",
           build:
             sandboxPath === "simulated" && latest
               ? { state: latest.state, reasonText: latest.reasonText }
               : null,
-          setupPrompt: sandboxPath === "image" ? setupPromptFor(a.folder || ".") : null,
+          setupPrompt:
+            sandboxPath === "image" && a.imageSource !== "ratel_build"
+              ? setupPromptFor(a.folder || ".")
+              : null,
         };
       });
     const covered = new Set(link.setupWorkflows.map((w) => w.codeAgentId));
-    const images = agents.filter((a) => a.sandboxPath === "image");
+    // A `Build on Ratel` agent needs no CI key and no workflow.
+    const images = agents.filter(
+      (a) => a.sandboxPath === "image" && a.imageSource !== "ratel_build",
+    );
     return {
       repositoryId: link.repositoryId,
       fullName: link.fullName,

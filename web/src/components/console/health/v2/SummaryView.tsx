@@ -8,6 +8,7 @@ import { HealthStateV2 } from "@/components/console/health/v2/HealthStateV2";
 import { InferredToolsCallout } from "@/components/console/health/v2/InferredToolsCallout";
 import { OpenImportButtonV2 } from "@/components/console/health/v2/OpenImportButtonV2";
 import { PartialReading } from "@/components/console/health/v2/PartialReading";
+import { ProfileNote } from "@/components/console/health/v2/ProfileNote";
 import { SetupCallout } from "@/components/console/health/v2/SetupCallout";
 import { SetupGuidePanel } from "@/components/console/health/v2/SetupGuidePanel";
 import { SummaryMenu } from "@/components/console/health/v2/SummaryMenu";
@@ -290,6 +291,7 @@ export function TrailingCallouts({
       };
   return (
     <>
+      <ProfileNote projectId={projectId} profile={model.profile} />
       {/* With the score leading, its ring and the issues say "still calculating" without a paragraph. */}
       {model.earlyReading && !score ? (
         <EarlyReadingNotice

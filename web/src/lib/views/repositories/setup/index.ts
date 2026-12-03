@@ -1,7 +1,13 @@
 export {
+  IMAGE_SOURCES,
+  type ImageSource,
+  proposedImageSource,
+} from "../source-build/image-source";
+export {
   CI_KEY_SCOPES,
   CI_SECRET_NAME,
   type CodeAgentForSetup,
+  type ImageSourceResult,
   openSetupPullRequest,
   type ProvisionResult,
   provisionCiKey,
@@ -13,7 +19,10 @@ export {
   type SetupLink,
   type SetupPullRequestResult,
   type SetupRefusal,
+  type SourceBuildStartResult,
+  setImageSource,
   setSandboxPath,
+  startSourceBuildFor,
 } from "./service";
 export {
   SETUP_STEPS,

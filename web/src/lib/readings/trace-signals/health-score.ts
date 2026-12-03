@@ -80,6 +80,10 @@ export const ISSUE_HARM: Readonly<Record<SignalKind, IssueHarm>> = {
   system_turn_failing: "breaks",
   agent_failing: "breaks",
   workflow_failing: "breaks",
+  release_failing: "breaks",
+  caller_misuse: "breaks",
+  tool_mostly_failing: "breaks",
+  gave_up_after_failure: "breaks",
   // The agent cannot find the right tool where it reads, or goes the wrong way and corrects itself.
   buried_tool: "misleads",
   sibling_confusion: "misleads",
@@ -106,6 +110,8 @@ export const ISSUE_HARM: Readonly<Record<SignalKind, IssueHarm>> = {
   unused_tool: "tidies",
   fragmented_intents: "tidies",
   cooccurring_intents: "tidies",
+  stalled_calls: "wastes",
+  telemetry_gap: "tidies",
 };
 
 /**

@@ -5,27 +5,36 @@
  */
 
 export type SandboxEntryWords = {
-  /** The list's button. */
-  create: string;
   /** The wizard's page title. */
   wizardTitle: string;
-  /** The list's empty state. */
-  emptyState: string;
+  /** The line under `Connect a GitHub repository` in the `New sandbox` choice. */
+  githubLine: string;
   /** The button of Settings > Repositories before the first agent. */
   firstAgent: string;
 };
 
+/**
+ * The way into a new sandbox with `githubRepositories` on (decision sandbox-entry-choice): one
+ * `New sandbox` button that opens a choice of two equal options. GitHub is not required.
+ */
+export const NEW_SANDBOX_WORDS = {
+  button: "New sandbox",
+  choiceLine: "A sandbox runs the image of your agent. GitHub is not required.",
+  pushImage: "Push your image",
+  pushImageLine: "Run ratel push from the folder of your agent.",
+  connectRepository: "Connect a GitHub repository",
+  emptyState: "Push your image with ratel push, or connect a GitHub repository.",
+} as const;
+
 const WITH_BUILDER: SandboxEntryWords = {
-  create: "Create simulated agent",
   wizardTitle: "Create simulated agent",
-  emptyState: "Create a simulated agent from your GitHub code, or push your agent with ratel push.",
+  githubLine: "Ratel finds your agents and makes a simulated agent or uses your image.",
   firstAgent: "Build your first simulated agent",
 };
 
 const WITHOUT_BUILDER: SandboxEntryWords = {
-  create: "Add agent from GitHub",
   wizardTitle: "Add agent from GitHub",
-  emptyState: "Add an agent from your GitHub code, or push your agent with ratel push.",
+  githubLine: "Ratel finds the agents in your code and sets up their sandbox.",
   firstAgent: "Add your first agent",
 };
 
@@ -44,8 +53,43 @@ export const SANDBOX_STEP_WORDS = {
   updateWorkflow: "Update the pull request",
 } as const;
 
+/**
+ * The two sources of the image of an agent with a Dockerfile (decision build-on-ratel). `Build on
+ * Ratel` is the default: no secret and no workflow. `Build in your CI` keeps the CI block above.
+ */
+export const IMAGE_SOURCE_WORDS = {
+  heading: "Image source",
+  ratelBuild: "Build on Ratel",
+  ratelBuildLine: (dockerfile: string) => `Ratel builds ${dockerfile} at each commit. No CI setup.`,
+  ci: "Build in your CI",
+  ciLine: "Your CI runs ratel push --ci. Use it for private dependencies.",
+  startBuild: "Build the image",
+} as const;
+
 export function sandboxEntryWords(builderAvailable: boolean): SandboxEntryWords {
   return builderAvailable ? WITH_BUILDER : WITHOUT_BUILDER;
+}
+
+/**
+ * The `New sandbox` entry of the list. Null: the flag is off, or GitHub cannot be connected here
+ * (no connection and no GitHub App), so the button shows only the push steps.
+ */
+export type SandboxCreateEntry = { kind: "wizard"; href: string } | null;
+
+/**
+ * The entry of the list. A wizard opens at the Repository step, which connects GitHub when no
+ * account is connected. Pure: the page reads the flag and the connection.
+ */
+export function sandboxCreateEntry(input: {
+  enabled: boolean;
+  connected: boolean;
+  /** The App's install address, or null: no GitHub App on this server. */
+  installUrl: string | null;
+  wizardHref: string;
+}): SandboxCreateEntry {
+  if (!input.enabled) return null;
+  if (!input.connected && !input.installUrl) return null;
+  return { kind: "wizard", href: input.wizardHref };
 }
 
 /**

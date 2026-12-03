@@ -33,6 +33,8 @@ import {
 import { signalsTitle } from "@/lib/readings/trace-signals/claims";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import { type RunTrigger, setSignalDismissed } from "@/lib/readings/trace-signals/signals/queries";
 import {
   agentHealthHref,
@@ -78,6 +80,7 @@ import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-correctio
 import { selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
+import { detectedLine, profileLabel } from "@/lib/views/project-profile/copy";
 
 /**
  * Agent health over MCP: the Summary page (`get_agent_health`), an issue's
@@ -104,7 +107,12 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     projectId: string,
     windowDays: WindowDays,
     limits: AgentHealthLimits,
+    profile?: ResolvedProfile | null,
   ) => Promise<HealthPageModel | null>;
+  /**
+   * What the project is (RTL-410), as the page reads it: null when unreadable. Optional: absent, no profile.
+   */
+  loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
   /** The project's recent imports; null when they could not be read (unknown, not none). */
   listImports: (projectId: string) => Promise<ImportSummary[] | null>;
   /**
@@ -134,6 +142,7 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   loadSelfCorrectionsCard: (
     projectId: string,
     windowDays: WindowDays,
+    profile?: ResolvedProfile | null,
   ) => Promise<SelfCorrectionsCardModel>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
@@ -143,14 +152,15 @@ export const defaultHealthDeps: HealthOperationDeps = {
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
-  loadHealthModel: (projectId, windowDays, limits) =>
+  loadProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  loadHealthModel: (projectId, windowDays, limits, profile = null) =>
     loadOrFallback<HealthPageModel | null>({
       operation: "mcp_agent_health_model",
       distinctId: `project:${projectId}`,
       fallback: null,
       // As the page reads it: example turns are read per issue (list_issue_examples).
       load: () =>
-        loadHealthPageModel({ projectId, windowDays }, process.env.NODE_ENV, {
+        loadHealthPageModel({ projectId, windowDays, profile }, process.env.NODE_ENV, {
           getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
         }),
     }),
@@ -182,12 +192,12 @@ export const defaultHealthDeps: HealthOperationDeps = {
     }),
   scheduleProjectDrain: (projectId) => scheduleProjectDrain(projectId),
   loadSelfCorrectionsPage: (request) => loadSelfCorrectionsPage(request),
-  loadSelfCorrectionsCard: (projectId, windowDays) =>
+  loadSelfCorrectionsCard: (projectId, windowDays, profile = null) =>
     loadOrFallback({
       operation: "mcp_self_corrections_card",
       distinctId: `project:${projectId}`,
       fallback: unavailableSelfCorrectionsCard(projectId, windowDays),
-      load: () => loadSelfCorrectionsCard(projectId, windowDays),
+      load: () => loadSelfCorrectionsCard(projectId, windowDays, undefined, profile),
     }),
   trackServerEvent,
   now: () => new Date(),
@@ -515,6 +525,17 @@ function stateView(
   return { ...state, title: copy.title, body: copy.body };
 }
 
+/** The profile as MCP returns it: both axes, what was detected, and whether a setting changed it. */
+export function profileView(profile: ResolvedProfile) {
+  return {
+    watch: profile.watch,
+    content: profile.content,
+    detected: profile.detected,
+    overridden: profile.overridden,
+    label: profileLabel(profile),
+  };
+}
+
 function healthHint(
   model: HealthPageModel,
   state: HealthPageState | null,
@@ -725,8 +746,10 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
         const tracker = new TruncationTracker();
+        // As the page: the project's profile (RTL-410) decides its setup facts; null when unreadable.
+        const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [loaded, imports, sourceLabel] = await Promise.all([
-          deps.loadHealthModel(ctx.projectId, windowDays, limits),
+          deps.loadHealthModel(ctx.projectId, windowDays, limits, profile),
           deps.listImports(ctx.projectId),
           deps.importSourceLabels?.() ?? {},
         ]);
@@ -773,6 +796,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               description: unlock.description,
             })),
             setup: model.setup ?? null,
+            ...(profile ? { profile: profileView(profile) } : {}),
             tiles: model.tiles.map(tileView),
             shapes: model.shapes.map((shape) => ({
               shape: shape.shape,
@@ -807,7 +831,9 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             href: agentHealthHref(ctx.projectId, windowDays),
           },
           truncated: tracker.value,
-          hint: healthHint(model, state, openIssues),
+          hint: profile
+            ? `${detectedLine(profile)} ${healthHint(model, state, openIssues)}`
+            : healthHint(model, state, openIssues),
         };
       },
     }),
@@ -1077,14 +1103,21 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           topic: params.intent ?? null,
         };
         const tracker = new TruncationTracker();
+        const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [page, card, content] = await Promise.all([
-          deps.loadSelfCorrectionsPage({ projectId: ctx.projectId, windowDays, filters }),
-          deps.loadSelfCorrectionsCard(ctx.projectId, windowDays),
+          deps.loadSelfCorrectionsPage({
+            projectId: ctx.projectId,
+            windowDays,
+            filters,
+            ...(profile ? { profile } : {}),
+          }),
+          deps.loadSelfCorrectionsCard(ctx.projectId, windowDays, profile),
           mayReadContent(ctx, deps),
         ]);
         return {
           data: {
             ...selfCorrectionsView(page, card, params.limit, tracker, content),
+            ...(profile ? { profile: profileView(profile) } : {}),
             ...(windowDays !== params.windowDays ? { requestedWindowDays: params.windowDays } : {}),
             href: selfCorrectionsHref(ctx.projectId, { days: windowDays, filters }),
             ...withheldMarker(content),

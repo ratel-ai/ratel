@@ -4,6 +4,7 @@ import { sandboxes, sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { codeAgents } from "../code-agents/schema";
 import { projectRepositories } from "../schema";
 import { type NotifyError, type NotifyView, notifyForReader } from "./domain/notify";
+import type { BuildKind } from "./domain/state";
 import {
   type BuildReason,
   type BuildState,
@@ -20,6 +21,10 @@ type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct" | "insert" 
 export type SandboxBuildPage = {
   id: string;
   codeAgentId: string;
+  /** `simulated`, or `source`: Ratel builds the agent's Dockerfile (`Build on Ratel`). */
+  kind: BuildKind;
+  /** The commit it builds. */
+  commitSha: string;
   /** The code agent's name. */
   name: string;
   /** `owner/name`, or null when the project no longer links the repository. */
@@ -61,6 +66,8 @@ export async function getSandboxBuild(
     .select({
       id: sandboxBuilds.id,
       codeAgentId: sandboxBuilds.codeAgentId,
+      kind: sandboxBuilds.kind,
+      commitSha: sandboxBuilds.commitSha,
       state: sandboxBuilds.state,
       reason: sandboxBuilds.reason,
       log: sandboxBuilds.log,
@@ -96,6 +103,8 @@ export async function getSandboxBuild(
   return {
     id: row.id,
     codeAgentId: row.codeAgentId,
+    kind: row.kind,
+    commitSha: row.commitSha,
     name: row.name,
     repository: row.repository,
     state: row.state,

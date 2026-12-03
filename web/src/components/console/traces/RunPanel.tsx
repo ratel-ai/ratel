@@ -10,6 +10,7 @@ import { Callout, Skeleton } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
 import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import {
   formatDuration,
@@ -27,8 +28,9 @@ import type { RunStep, RunSummary } from "@/lib/synthesis/traces/v2/run-summary"
 import type { RunSummaryResult } from "@/lib/synthesis/traces/v2/run-summary-route";
 import { INCOMPLETE_HINT, RUN_STATUS_LABEL, type RunRow } from "@/lib/synthesis/traces/v2/runs";
 import { KIND_DOT } from "./kind";
+import { CaptureDocsLink, ProfileAskNotice } from "./ProfileAskNotice";
 
-export const CONTENT_CAPTURE_DOCS = "https://docs.ratel.sh/observability#content-capture";
+export { CONTENT_CAPTURE_DOCS } from "./ProfileAskNotice";
 
 const LOAD_FAILED: RunSummaryResult = {
   ok: false,
@@ -60,6 +62,7 @@ export function RunPanel({
   loadSummary,
   onOpen,
   onClose,
+  profile = null,
 }: {
   projectId: string;
   /** The run in the URL's `?peek=`, or null when closed. */
@@ -70,6 +73,8 @@ export function RunPanel({
   loadSummary: LoadRunSummary;
   onOpen: (id: string) => void;
   onClose: () => void;
+  /** What the project is (RTL-410); null keeps today's copy. */
+  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
 }) {
   // Keep showing the last run while the Panel animates closed.
   const [lastId, setLastId] = useState(openId);
@@ -142,6 +147,7 @@ export function RunPanel({
             summary={result.summary}
             truncated={result.truncated}
             fullTraceHref={shownId ? traceHref(shownId) : null}
+            profile={profile}
           />
         ) : (
           <Callout
@@ -186,10 +192,13 @@ export function RunSummaryBody({
   summary,
   truncated,
   fullTraceHref,
+  profile = null,
 }: {
   summary: RunSummary;
   truncated: boolean;
   fullTraceHref: string | null;
+  /** What the project is (RTL-410); null keeps today's copy. */
+  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
 }) {
   const stepCount = summary.steps.length + summary.hiddenStepCount;
   return (
@@ -207,22 +216,15 @@ export function RunSummaryBody({
       />
 
       {!summary.contentCaptured ? (
-        <Callout
-          title="Message content isn't captured"
-          action={
-            <a
-              href={CONTENT_CAPTURE_DOCS}
-              target="_blank"
-              rel="noreferrer"
-              className="text-ui font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg-subtle"
-            >
-              How to turn it on
-            </a>
+        <ProfileAskNotice
+          profile={profile}
+          fallback={
+            <Callout title="Message content isn't captured" action={<CaptureDocsLink />}>
+              The steps below still show what the agent did. Turn on capture to also see what it was
+              asked and answered.
+            </Callout>
           }
-        >
-          The steps below still show what the agent did. Turn on capture to also see what it was
-          asked and answered.
-        </Callout>
+        />
       ) : null}
 
       {summary.ask ? <Message label="Asked" text={summary.ask} /> : null}

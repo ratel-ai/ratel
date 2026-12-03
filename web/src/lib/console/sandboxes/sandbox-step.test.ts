@@ -18,6 +18,10 @@ function step(
   builderAvailable: boolean,
   path: SandboxChoice | null,
   ciKeySet = false,
+  image: { dockerfilePath: string | null; proposedImageSource?: "ratel_build" | "ci" } = {
+    dockerfilePath: "Dockerfile",
+    proposedImageSource: "ci",
+  },
 ): { html: string; text: string } {
   const choices = { repo: 7, agent: AGENT, path, since: null };
   const html = renderWithRouter(
@@ -28,7 +32,7 @@ function step(
       agent: {
         id: AGENT,
         name: "support",
-        dockerfilePath: "Dockerfile",
+        ...image,
         proposedPath: "simulated",
         setupPrompt: null,
       },
@@ -95,4 +99,28 @@ test("with a builder both options can be picked and the CI block shows only for 
   assert.match(image.text, /Set up your CI/);
   assert.match(image.text, /Add RATEL_API_KEY to GitHub Actions/);
   assert.match(image.text, /Open a pull request with the workflow/);
+});
+
+test("an agent with a Dockerfile offers Build on Ratel, selected first, and Build in your CI; Build on Ratel shows no CI block", () => {
+  const { html, text } = step(false, "image", false, {
+    dockerfilePath: "agents/support/Dockerfile",
+  });
+  assert.match(text, /Build on Ratel/);
+  assert.match(text, /Ratel builds agents\/support\/Dockerfile at each commit\. No CI setup\./);
+  assert.match(text, /Build in your CI/);
+  const ratel = html.match(/<input[^>]*value="ratel_build"[^>]*>/)?.[0] ?? "";
+  assert.match(ratel, /checked/);
+  assert.doesNotMatch(text, /RATEL_API_KEY|Open a pull request with the workflow/);
+  assert.match(text, /Build the image/);
+});
+
+test("Build in your CI keeps the CI block; an agent with no Dockerfile has no image source choice", () => {
+  const ci = step(false, "image", false, {
+    dockerfilePath: "Dockerfile",
+    proposedImageSource: "ci",
+  });
+  assert.match(ci.text, /Add RATEL_API_KEY to GitHub Actions/);
+  const none = step(false, "image", false, { dockerfilePath: null });
+  assert.doesNotMatch(none.text, /Build on Ratel|Build in your CI/);
+  assert.match(none.text, /Set up your CI/);
 });

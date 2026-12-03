@@ -1,4 +1,5 @@
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import { loadPayloadContentSafely } from "@/lib/synthesis/traces/payload-content";
 import {
   getTraceSpansWithTruncation,
@@ -14,7 +15,13 @@ import { buildRunSummary } from "@/lib/synthesis/traces/v2/run-summary";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
 import type { TraceTab, TraceViewProps } from "@/lib/views/traces/trace-view-types";
 
-const TABS: ReadonlySet<string> = new Set(["timeline", "conversation", "details", "ranking"]);
+const TABS: ReadonlySet<string> = new Set([
+  "timeline",
+  "conversation",
+  "run",
+  "details",
+  "ranking",
+]);
 
 /**
  * One run's full-trace props: its spans and lifecycle records, read under
@@ -31,6 +38,8 @@ export async function loadTraceViewProps(
     compareHref: string;
     tab: string | undefined;
     spanId: string | null;
+    /** What the project is (RTL-410), read by the caller for its reader; absent or null, as before. */
+    profile?: ResolvedProfile | null;
   },
 ): Promise<TraceViewProps | null> {
   const id = traceId.toLowerCase();
@@ -78,6 +87,7 @@ export async function loadTraceViewProps(
     runtimeEventsRoot: runtimeEventsEnabled
       ? `/project/${encodeURIComponent(projectId)}/runtime-events`
       : null,
+    ...(options.profile ? { profile: options.profile } : {}),
   };
 }
 

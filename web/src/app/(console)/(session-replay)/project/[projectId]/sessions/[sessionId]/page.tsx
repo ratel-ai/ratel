@@ -6,14 +6,17 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { loadTraceViewProps } from "@/app/(console)/project/[projectId]/traces/[traceId]/trace-v2";
 import { SessionChatView } from "@/components/console/session-chat/SessionChatView";
+import { SessionRunsView } from "@/components/console/session-chat/SessionRunsView";
 import { SESSION_CRUMB, SessionSkeleton } from "@/components/console/session-chat/SessionSkeleton";
 import { SessionTraceView } from "@/components/console/session-chat/SessionTraceView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { firstParam } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath, sessionPageTitle } from "@/lib/synthesis/traces/v2/run-noun";
 import { loadFixes } from "@/lib/views/fixes/load";
+import { askCopy, readsAsRuns } from "@/lib/views/project-profile/copy";
 import { loadSessionChat } from "@/lib/views/session-chat/load";
 import type { SessionChat } from "@/lib/views/session-chat/model";
 import {
@@ -22,6 +25,7 @@ import {
   sessionTraceHref,
   traceViewTurn,
 } from "@/lib/views/session-chat/peek";
+import { loadSessionRuns } from "@/lib/views/session-chat/runs-load";
 import { loadTurnTraceIds } from "@/lib/views/session-chat/turn-traces";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import {
@@ -125,6 +129,7 @@ async function SessionReplayPageContent({
           compareHref: `${runsListPath(`${projectHref}/traces`)}?compare=${encodeURIComponent(traceId)}`,
           tab: firstParam(query.tab),
           spanId: firstParam(query.span) ?? null,
+          profile: await projectProfileFor(project.id, organization.id),
         })
       : null;
     return (
@@ -149,6 +154,29 @@ async function SessionReplayPageContent({
             traceId={traceId}
             trace={trace}
           />
+        </PageBody>
+      </Page>
+    );
+  }
+  // RTL-410: null with an unreadable profile, and the page reads as a chat.
+  const profile = await projectProfileFor(project.id, organization.id);
+  // An agent host or a tool server: the conversation's runs, no person or reply bubbles.
+  // With no stored spans for it, the chat below reads the session as before.
+  const runs = readsAsRuns(profile)
+    ? await withStatementTimeout((db) => loadSessionRuns(project.id, sessionId, db), {
+        operation: "session_runs_page",
+      })
+    : null;
+  if (runs && runs.runs.length > 0) {
+    return (
+      <Page>
+        <PageHeader
+          title={`Conversation ${sessionId}`}
+          description={`${runs.runs.length + runs.hiddenRuns} runs of an agent calling your tools`}
+          crumbs={crumbs}
+        />
+        <PageBody wide>
+          <SessionRunsView projectId={project.id} runs={runs} note={askCopy(profile)} />
         </PageBody>
       </Page>
     );
@@ -203,6 +231,7 @@ async function SessionReplayPageContent({
           settingsHref={`${projectHref}/settings`}
           synced
           whatIf={whatIf}
+          askNote={askCopy(profile)}
         />
       </PageBody>
     </Page>

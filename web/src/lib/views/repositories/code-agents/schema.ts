@@ -1,5 +1,6 @@
 import { bigint, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { projects } from "@/lib/platform/projects/schema";
+import type { ImageSource } from "../source-build/image-source";
 import type { CodeAgentPrompt, CodeAgentTool } from "./domain/facts";
 import type { ManualFields } from "./domain/merge";
 
@@ -33,6 +34,11 @@ export const codeAgents = pgTable(
     detectedAtSha: text("detected_at_sha").notNull(),
     /** How its sandbox runs: `image` (its Dockerfile), `simulated`, or not decided (null). */
     sandboxPath: text("sandbox_path"),
+    /**
+     * Where the image of an `image` agent comes from: `ratel_build` (`Build on Ratel`, a source
+     * build of each commit) or `ci` (`ratel push --ci` in the customer's CI). Null: `ci`, as before.
+     */
+    imageSource: text("image_source").$type<ImageSource>(),
     /** `detected`, `static` (no model facts) or `missing`. */
     status: text("status").notNull(),
     manual: jsonb("manual").$type<ManualFields>().notNull().default({}),

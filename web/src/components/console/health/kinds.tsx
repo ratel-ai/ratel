@@ -10,8 +10,10 @@ import {
   CircleX,
   Clock,
   Coins,
+  DoorOpen,
   EyeOff,
   Ghost,
+  GitBranch,
   Hourglass,
   Inbox,
   Layers,
@@ -81,6 +83,12 @@ export const SIGNAL_KIND_ICONS: { readonly [K in SignalKind]: LucideIcon } = {
   workflow_fixed_chain: Workflow,
   // The self-correction noun's own mark (NOUN_ICONS), as on its page.
   self_correcting: RotateCcw,
+  release_failing: GitBranch,
+  caller_misuse: Users,
+  tool_mostly_failing: CircleX,
+  gave_up_after_failure: DoorOpen,
+  stalled_calls: Hourglass,
+  telemetry_gap: EyeOff,
 };
 
 /**
@@ -88,8 +96,8 @@ export const SIGNAL_KIND_ICONS: { readonly [K in SignalKind]: LucideIcon } = {
  * worth a look, and a problem still too early to call stays a faint outline.
  */
 const TONE_ICON_CLASS: Record<SignalTone, string> = {
-  coral: "text-coral",
-  amber: "text-ctx-tools",
+  coral: "text-(--ds-accent-mark)",
+  amber: "text-amber",
   muted: "text-warm-muted/60",
 };
 
@@ -171,7 +179,7 @@ export function StepGlyph({
       data-step-glyph={glyph}
       className={cn(
         "size-3 shrink-0",
-        flagged ? (tone ?? "text-coral") : "text-warm-muted",
+        flagged ? (tone ?? "text-(--ds-accent-mark)") : "text-warm-muted",
         className,
       )}
     />
