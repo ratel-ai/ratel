@@ -1,8 +1,10 @@
 /**
  * The rule that says a model call was cut off: Agent health's "Aborted" turn
- * (`otel-facts.ts`) and Session issues' "Ended without an answer"
- * (`readings/trace-problems/detect-run.ts`) read a run with it. Pure, with no
- * import, so the rules that run in the browser bundle can share it.
+ * (`otel-facts.ts`) reads a run with it. Session issues' "Ended without an
+ * answer" (`readings/trace-problems/detect-run.ts`) and task completion
+ * (`outcomes/run.ts`, behind `noAnswerTaskCompletion`) read a run with
+ * {@link runEndedWithoutAnswer}, so both say the same of the same run. Pure,
+ * with no import, so the rules that run in the browser bundle can share it.
  */
 
 /** How one model call ended, as much as the cut-off rule reads. */
@@ -49,4 +51,64 @@ export function modelCallCutOff(call: ModelCallEnding, reportsEndings: boolean):
   const reason = call.finishReason?.trim().toLowerCase() ?? "";
   if (reason.length > 0) return ABORT_FINISH_REASONS.has(reason);
   return reportsEndings && (call.outputTokens ?? 0) === 0;
+}
+
+/** One model call of a run, in the order the run's calls are read. */
+export interface RunModelCall extends ModelCallEnding {
+  /** Epoch ms the call happened: the run's calls are read in this order. */
+  at: number;
+}
+
+/**
+ * How a project's runs are read as ended without an answer: by finish reason
+ * where any model call reports one, else by output tokens.
+ */
+export type EndingsRead = "finish_reason" | "tokens";
+
+/** Without finish reasons, no output tokens says the model did not answer only where at least this share of runs reports them. */
+export const MIN_TOKEN_SHARE = 0.8;
+/** The fewest runs that share is read over. */
+export const MIN_TOKEN_RUNS = 50;
+
+const hasFinishReason = (call: ModelCallEnding): boolean =>
+  (call.finishReason?.trim() ?? "") !== "";
+
+/**
+ * How the runs can be read, from their model calls: `finish_reason` where any
+ * call reports one; `tokens` where none does but at least
+ * {@link MIN_TOKEN_SHARE} of {@link MIN_TOKEN_RUNS} or more runs report output
+ * tokens; null where neither holds, and then no run is read as ended without
+ * an answer: the gaps prove nothing.
+ */
+export function endingsReadOf(runs: readonly (readonly ModelCallEnding[])[]): EndingsRead | null {
+  const read = runs.filter((calls) => calls.length > 0);
+  if (read.some((calls) => calls.some(hasFinishReason))) return "finish_reason";
+  if (read.length < MIN_TOKEN_RUNS) return null;
+  const withTokens = read.filter((calls) => calls.some((call) => (call.outputTokens ?? 0) > 0));
+  return withTokens.length >= MIN_TOKEN_SHARE * read.length ? "tokens" : null;
+}
+
+/**
+ * Whether a run ended without an answer: its last model call was cut off.
+ * Read by finish reason, call by call in time order as Agent health reads
+ * "Aborted" ({@link modelCallCutOff}); or, where the project reports no
+ * finish reasons, a last model call that did not fail and returned no output
+ * tokens. A run with no model call is never read as one.
+ */
+export function runEndedWithoutAnswer(
+  calls: readonly RunModelCall[],
+  endings: EndingsRead,
+): boolean {
+  const ordered = [...calls].sort((a, b) => a.at - b.at);
+  if (endings === "tokens") {
+    const last = ordered.at(-1);
+    return last !== undefined && !last.failed && (last.outputTokens ?? 0) === 0;
+  }
+  let aborted = false;
+  let reportsEndings = false;
+  for (const call of ordered) {
+    aborted = modelCallCutOff(call, reportsEndings);
+    reportsEndings ||= !call.failed && hasFinishReason(call) && (call.outputTokens ?? 0) > 0;
+  }
+  return aborted;
 }
