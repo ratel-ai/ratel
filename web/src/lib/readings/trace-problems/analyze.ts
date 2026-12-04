@@ -169,11 +169,7 @@ export function severityOf(
     case "segment_outlier":
       return num(m.rate) - num(m.otherRate) >= SEVERITY.segmentHighGap ? "high" : "medium";
     case "run_no_answer":
-      // Without task completion nothing says the tasks failed: never more than medium.
-      return m.completionRead === true &&
-        (num(m.noAnswerRate) >= 0.01 || problem.occurrences >= 100)
-        ? "high"
-        : "medium";
+      return num(m.noAnswerRate) >= 0.01 || problem.occurrences >= 100 ? "high" : "medium";
     case "change_point":
       return m.measure === "latency"
         ? num(m.after) >= SEVERITY.changeHighRatio * num(m.before)
@@ -359,9 +355,9 @@ export interface AnalyzeOptions {
    */
   ownedTools?: ReadonlySet<string> | null;
   /**
-   * The window's runs from their summaries, with what task completion says of
-   * each, for the run-level detector (`detect-run.ts`): read with the evidence
-   * check only. Left out, runs are not read.
+   * The window's runs from their summaries, for the run-level detector
+   * (`detect-run.ts`): read with the evidence check only. Left out, runs are
+   * not read.
    */
   runs?: readonly RunSummary[];
 }

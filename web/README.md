@@ -107,9 +107,9 @@ session replay; read by rules
 with every signal run, except one kind that stands on the outcome reading's model answers and is
 shown as not checked without them). `healthSessionIssues` gates Session issues (the page under Agent
 health and its row on the Summary: what goes wrong inside sessions, read by rules over the
-window's events on every load, with nothing stored and no model called; a run that ended without
-an answer is an issue only when task completion does not say its task was completed, and with
-`sentimentAnalysis` off the issue says that completion was not read; `get_session_issues` over
+window's events on every load, with nothing stored and no model called; runs that ended without
+an answer and without an error are read from the run alone, not from task completion;
+`get_session_issues` over
 MCP). Cloud ignores it and reads each flag (`evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`)
 on its own. The eval gate's pages live in the

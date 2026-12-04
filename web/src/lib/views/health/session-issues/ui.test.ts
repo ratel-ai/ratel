@@ -858,7 +858,7 @@ test("the row on Agent health's Summary: the few issues to look at first, or a l
   assert.match(noWaste, /data-health-session-issues="no_waste"/);
 });
 
-test("Ended without an answer: the Panel says what task completion read, and links to Root cause analysis only where it is on", () => {
+test("Ended without an answer: the Panel says how many runs, at what time, and how they were read", () => {
   // 120 runs of two model calls and three tool calls; every sixth ends on a model call that reports nothing.
   const start = ANCHOR - 7 * 86_400_000;
   const base = {
@@ -882,12 +882,7 @@ test("Ended without an answer: the Panel says what task completion read, and lin
     const sessionId = `ses-${i % 17}`;
     const cut = i % 6 === 0;
     const durationMs = cut ? 30_000 + (i % 4) * 30 : 5_000 + (i % 5) * 700;
-    runs.push({
-      traceId,
-      at,
-      durationMs,
-      completion: cut && i % 12 === 0 ? "completed" : cut ? "not_completed" : "completed",
-    });
+    runs.push({ traceId, at, durationMs, failed: false });
     rows.push({
       ...base,
       id: `${traceId}-a`,
@@ -930,53 +925,17 @@ test("Ended without an answer: the Panel says what task completion read, and lin
   assert.ok(model.list.view === "issues");
   const issue = model.list.rows[0]!;
   assert.equal(issue.kind, "run_no_answer");
-  assert.equal(
-    issue.occurrences,
-    10,
-    "20 ended without an answer; 10 had their task completed anyway",
-  );
+  assert.equal(issue.occurrences, 20);
 
-  const panel = (rootCausesHref: string | null) =>
-    renderWithRouter(
-      createElement(IssuePanelBody, {
-        projectId: PROJECT,
-        issue,
-        days: 30,
-        now: NOW,
-        rootCausesHref,
-      }),
-      { pathname: PAGE },
-    );
-  const href = `${ROOT}/health?panel=root-causes`;
-  const on = panel(href);
-  assertHouseRules(on, "ended without an answer panel");
-  const text = visibleText(on);
-  assert.match(text, /10 runs of 110 ended without an answer, 10 at 30(\.\d)? seconds/);
-  assert.match(
-    text,
-    /Of 20 runs that ended without an answer, the task was completed anyway in 10 \(not counted here\), not completed in 10 and not read in 0\./,
+  const panel = renderWithRouter(
+    createElement(IssuePanelBody, { projectId: PROJECT, issue, days: 30, now: NOW }),
+    { pathname: PAGE },
   );
+  assertHouseRules(panel, "ended without an answer panel");
+  const text = visibleText(panel);
+  assert.match(text, /20 runs of 120 ended without an answer, 20 at 30(\.\d)? seconds/);
+  assert.match(text, /A run counts when its last model call was cut off/);
+  assert.doesNotMatch(text, /[Tt]ask completion/);
   // No change is suggested: the cause is in the customer's code.
   assert.match(text, /Ratel does not see your code, so it suggests no change here/);
-  assert.match(on, /<h3[^>]*>Task completion/);
-  assert.ok(on.includes(`href="${escaped(href)}"`), "the link to Root cause analysis");
-
-  const off = panel(null);
-  assert.doesNotMatch(off, /data-issue-root-causes/);
-  assert.doesNotMatch(off, /<h3[^>]*>Task completion/);
-});
-
-test("the page hands the Panel its link to Root cause analysis only with task completion on", () => {
-  const page = readFileSync(
-    new URL(
-      "../../../../app/(console)/project/[projectId]/health/session-issues/page.tsx",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  assert.match(
-    page,
-    /\(await sentimentAnalysisEnabled\(organization\)\)\s*\?\s*rootCausesHref\(project\.id, \{ days: query\.days \}\)\s*:\s*null/,
-  );
-  assert.match(page, /rootCausesHref=\{rootCauses\}/);
 });

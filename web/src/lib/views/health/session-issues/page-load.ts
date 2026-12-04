@@ -42,7 +42,7 @@ export async function readProblemsPage(
   const { rows, truncated } = await readProblemEvents(db, projectId, { from, to }, rowLimit);
   const requireEvidence = request.requireEvidence !== false;
   const ownedTools = requireEvidence ? await readOwnedTools(db, projectId) : undefined;
-  // Runs that ended without an answer are read with what task completion says of each, with the evidence check only.
+  // Runs that ended without an answer are read from the runs' summaries, with the evidence check only.
   const runs = requireEvidence ? await readRunSummaries(db, projectId, { from, to }) : undefined;
   // Newest first: the last row is the oldest that was read.
   const since = rows.at(-1)?.at ?? from.getTime();

@@ -4,7 +4,7 @@ import {
   type TelemetryCapabilities,
   type TelemetryGapKey,
 } from "./capabilities";
-import { noAnswerCompletion, noAnswerDriver, problemAdvice } from "./copy";
+import { noAnswerDriver, noAnswerReading, problemAdvice } from "./copy";
 import type { TargetSpec } from "./target";
 import { DEFAULT_PROBLEM_THRESHOLDS, type ProblemThresholds } from "./thresholds";
 import type { ErrorClass, Problem, ProblemMetric } from "./types";
@@ -213,11 +213,11 @@ function causeOf(problem: Problem, c: TelemetryCapabilities, t: ProblemThreshold
             : "The tool started failing more from one day on, and kept failing.",
       };
     case "run_no_answer":
-      // The detector keeps a run only when its last model call was cut off and its task was not completed.
+      // The detector keeps a run only when its last model call was cut off and no span of it failed.
       return {
         ok: true,
         cause:
-          "The last model call of these runs was cut off before the model answered, and task completion does not say their task was completed.",
+          "The last model call of these runs was cut off before the model answered, and no span of them ended on an error.",
       };
     case "slow_call":
       return { ok: false, reason: "no_baseline_change", needs: null };
@@ -484,13 +484,13 @@ export function issueEvidence(problem: Problem, ctx: VerdictContext = {}): Issue
       const atLimit = limit ? `${count(num(m.atLimit))} of them stopped at ${limit} or later` : "";
       return build({
         scope: `${plural(problem.occurrences, "run")} of ${count(num(m.runs))}, in ${sessions}.`,
-        effect: `${plural(problem.occurrences, "run")} ended without an answer and with the task not completed, after ${duration(num(m.lostMs))} of waiting in all.`,
+        effect: `${plural(problem.occurrences, "run")} ended without an answer and without an error, after ${duration(num(m.lostMs))} of waiting in all.`,
         cause: what
           ? `Of ${plural(num(m.driverRuns), "run")} ${what}, ${pct(num(m.driverRate))} ended without an answer (${count(num(m.driverHit))}); of the ${count(num(m.otherRuns))} others, ${pct(num(m.otherRate))} (${count(num(m.otherHit))}).${limit ? ` ${atLimit}.` : ""}`
           : limit
             ? `${atLimit}: a limit ends them, not the work.`
             : "The last model call of each was cut off before the model answered.",
-        control: `${noAnswerCompletion(m)}${limit ? ` Of ${plural(num(m.answeredRuns), "run")} that answered, ${count(num(m.answeredOverLimit))} took ${limit} or longer.` : ""}`,
+        control: `${noAnswerReading(m)}${limit ? ` Of ${plural(num(m.answeredRuns), "run")} that answered, ${count(num(m.answeredOverLimit))} took ${limit} or longer.` : ""}`,
         target: {
           measure: "Share of runs that end without an answer",
           now: num(m.noAnswerRate),
