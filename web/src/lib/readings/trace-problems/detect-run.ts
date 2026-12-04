@@ -1,4 +1,4 @@
-import { modelCallCutOff } from "@/lib/readings/trace-signals/signals/otel-facts";
+import { modelCallCutOff } from "@/lib/readings/trace-signals/signals/cut-off";
 import type { WindowFindings } from "./detect-window";
 import type {
   ModelCall,
