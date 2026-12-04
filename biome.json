@@ -13,7 +13,8 @@
       "!**/dist",
       "packages/**/*.ts",
       "packages/**/*.tsx",
-      "!**/.next"
+      "!**/.next",
+      "!**/.perf"
     ]
   },
   "formatter": {

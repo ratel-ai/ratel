@@ -6,7 +6,8 @@
 // of pnpm perf:analyze. Writes docs/perf/console-baseline.md and .perf/baseline.json with the
 // commits it measured, of ratel and of ratel-platform.
 //
-// Locally (the default) it builds web/ as `pnpm build` does, starts it on PERF_PORT (3210) against
+// Locally (the default) it builds web/ as `pnpm build` does (without Next's type check), starts it
+// on PERF_PORT (3210) against
 // the database of pnpm perf:seed (run that first) and reads the project and dashboard from
 // .perf/seed.json. The Cloud edition when ratel-platform is checked out at ee/src: PERF_COMPOSITION
 // =cloud, the DEV_AUTH_BYPASS session of web/.env.local, ratel-platform's migrations applied to the
@@ -21,7 +22,12 @@
 //   PERF_DASHBOARD_ID  the dashboard to open (default: .perf/seed.json)
 //   PERF_DATABASE_URL  the local database (default: `ratel_perf` beside DATABASE_URL)
 //
+// A clean checkout (nothing changed in web/src, next.config.ts, package.json or packages, nor in
+// ee/src) is built in a kept worktree of its commits (builds.mjs, web/.perf/builds), reused by the
+// next run of the same commits and by perf:compare; with changes, web/ itself is built.
+//
 //   --runs <n>         runs per page (10)        --no-build    reuse web/.next as it is
+//   --rebuild          build the kept worktree again
 //   --no-analyze       leave first-load JS out   --no-write    print only
 //   --oss              the open-source edition   --out <file>  the Markdown (docs/perf/console-baseline.md)
 
@@ -31,6 +37,7 @@ import os from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { keptBuild, pruneBuilds } from "./builds.mjs";
 import { analyzeTable } from "./bundle.mjs";
 import { seededTarget, withEditionSection } from "./edition.mjs";
 import { baselinePages, spanMedians, summarize, timingTable } from "./measure.mjs";
@@ -39,6 +46,7 @@ import { buildWeb, measurePages, perfServerEnv, startServer } from "./run.mjs";
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ROOT = resolve(WEB, "..");
 const EE = join(ROOT, "ee/src");
+const BUILDS = join(WEB, ".perf/builds");
 
 const HEADER = `# Console performance baseline
 
@@ -59,6 +67,7 @@ const { values } = parseArgs({
     "no-write": { type: "boolean", default: false },
     out: { type: "string", default: join(ROOT, "docs/perf/console-baseline.md") },
     oss: { type: "boolean", default: false },
+    rebuild: { type: "boolean", default: false },
   },
 });
 const runs = Number(values.runs);
@@ -103,8 +112,26 @@ if (remote) {
     });
     if (migrated.status !== 0) throw new Error("ratel-platform's migrations failed");
   }
-  if (values.build && !values["no-build"]) buildWeb(WEB, env);
-  const server = await startServer(WEB, env);
+  let served = WEB;
+  if (values.build && !values["no-build"]) {
+    if (dirty || ee?.dirty) buildWeb(WEB, env);
+    else {
+      const eeRepo = cloud ? EE : null;
+      const kept = keptBuild({
+        builds: BUILDS,
+        root: ROOT,
+        eeRepo,
+        sha: commit,
+        ee: ee ? { sha: ee.commit } : null,
+        env,
+        rebuild: values.rebuild,
+        label: "this checkout",
+      });
+      pruneBuilds({ builds: BUILDS, root: ROOT, eeRepo, inUse: [kept.key] });
+      served = join(kept.dir, "web");
+    }
+  }
+  const server = await startServer(served, env);
   try {
     result = await measurePages(server.url, pages, { runs, server });
   } finally {

@@ -48,11 +48,18 @@ pnpm perf:seed               # a local database, ratel_perf, with the sample pro
 pnpm perf:seed --cloud       # the same in the Cloud edition dev user's organization
 pnpm perf:baseline           # time Overview, a dashboard, Traces and Agent health on a production build (Cloud with ee/src; --oss)
 pnpm perf:compare main HEAD  # the same on two refs (Cloud edition; --oss for open source), as a table for a pull request
+pnpm perf:compare main HEAD --rebuild  # the same, with both refs built again
 pnpm perf:analyze            # first-load JS (gzip) of the same four pages
 pnpm perf:analyze --reuse    # the same from the last analysis, without compiling again
 ```
 
 How they measure, and main's recorded baseline: [`docs/perf/`](../docs/perf/README.md).
+`perf:compare` builds each ref in a git worktree under `.perf/builds/<ratel sha>-<ratel-platform sha|oss>`
+and keeps it. A later run that asks for the same pair of commits reuses that build and prints
+`perf: reusing the build of …`. `perf:baseline` on a clean checkout does the same with the
+checked-out commit. `--rebuild` builds again. The scripts keep at most three builds and remove the
+least recently used. Their builds set `RATEL_PERF_BUILD=1`, which skips Next's type check
+(`next.config.ts`): `pnpm typecheck` checks the same code, and every other build still checks types.
 `perf:analyze` runs Turbopack's bundle analyzer (`next analyze --output`), which compiles its own
 production bundle under `.next/diagnostics/analyze` and leaves `next build` and `next.config.ts`
 as they are. For each baseline page it counts the client chunks of the route's non-async chunk
