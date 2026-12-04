@@ -26,6 +26,9 @@ export const CORE_FLAGS = [
   "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
+  // Agent health's Session issues page: what goes wrong inside sessions, read from the events by
+  // rules (`readings/trace-problems`). Owner: bercaakbayir. Remove once it is on for every organization.
+  "healthSessionIssues",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

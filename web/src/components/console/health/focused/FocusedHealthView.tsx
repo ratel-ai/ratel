@@ -1,6 +1,7 @@
 import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
 import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
+import { SessionIssuesSummary } from "@/components/console/health/v2/SessionIssuesSummary";
 import {
   LeadingCallouts,
   readyReading,
@@ -67,6 +68,8 @@ function FocusedReading(props: SummaryViewProps) {
         dismissed={model.dismissed ?? []}
         calculating={score && model.earlyReading ? { progress } : null}
       />
+      {/* Behind `healthSessionIssues`: what goes wrong inside sessions, under the issues, with the way to its page. */}
+      {props.sessionIssues ? <SessionIssuesSummary model={props.sessionIssues} /> : null}
     </>
   );
 }

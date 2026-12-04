@@ -1,0 +1,25 @@
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { getProjectScope } from "@/lib/console/scope/project-scope";
+import { isDbConfigured } from "@/lib/platform/db/client";
+import { sessionIssuesEnabled } from "@/lib/views/health/session-issues/gate";
+
+/**
+ * The switch's gate, above this route's loading skeleton: with
+ * `healthSessionIssues` off for the project's organization nothing of the
+ * page is sent, not even the skeleton that carries its name. The page checks
+ * again for itself.
+ */
+export default async function SessionIssuesLayout({
+  children,
+  params,
+}: {
+  children: ReactNode;
+  params: Promise<{ projectId: string }>;
+}) {
+  if (!isDbConfigured()) notFound();
+  const { projectId } = await params;
+  const { organization } = await getProjectScope(projectId);
+  if (!(await sessionIssuesEnabled(organization))) notFound();
+  return children;
+}
