@@ -112,6 +112,11 @@ test("every tool id the guide names exists in the registry", () => {
   }
 });
 
+test("the guide names the package of the ratel commands and its first version", () => {
+  assert.ok(EVALS_SETUP_GUIDE.includes("`@ratel-ai/cli`, version 0.4.0 or later"));
+  assert.ok(EVALS_SETUP_GUIDE.includes("`npx @ratel-ai/cli init`"));
+});
+
 test("the guide keeps its order, from the adapter to a comparison with the baseline", () => {
   const order = [
     "Lift the agent out of its app",
