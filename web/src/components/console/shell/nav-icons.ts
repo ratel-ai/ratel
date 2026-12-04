@@ -25,7 +25,7 @@ import {
   Sparkles,
   Table2,
   Users,
-  Workflow,
+  Waypoints,
 } from "lucide-react";
 import type { NavIconName } from "@/lib/console/navigation";
 import { SleepingBot } from "./SleepingBot";
@@ -53,7 +53,7 @@ export const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   ship: Rocket,
   "self-corrections": RotateCcw,
   hallucinations: SleepingBot,
-  flows: Workflow,
+  flows: Waypoints,
   apis: Plug,
   evals: FlaskConical,
   datasets: Table2,

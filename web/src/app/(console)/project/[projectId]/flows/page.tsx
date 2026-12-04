@@ -5,6 +5,7 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { flowsOn } from "@/lib/platform/flows-flag";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadFlowsPage } from "@/lib/views/flows/load";
+import { parseFlowIndex } from "@/lib/views/flows/paths";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Flows" };
@@ -13,7 +14,13 @@ export const metadata = { title: "Flows" };
  * Insights, Flows (RAT-1787): every run as the steps its traces show, with no project kind.
  * 404 unless `flows` (`FF_FLOWS`) is on for the project, off by default.
  */
-export default async function FlowsPage({ params }: { params: Promise<{ projectId: string }> }) {
+export default async function FlowsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   if (!isDbConfigured()) notFound();
   const { projectId } = await params;
   const { project, organization } = await getProjectScope(projectId);
@@ -25,5 +32,7 @@ export default async function FlowsPage({ params }: { params: Promise<{ projectI
     fallback: { state: "unavailable" as const, projectId: project.id },
     load: () => loadFlowsPage(project.id),
   });
-  return <FlowsView model={model} now={new Date().toISOString()} />;
+  const shapes = model.state === "ready" ? model.shapes.length : 0;
+  const selected = parseFlowIndex((await searchParams).flow, shapes);
+  return <FlowsView model={model} now={new Date().toISOString()} selected={selected} />;
 }

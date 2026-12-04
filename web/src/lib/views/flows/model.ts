@@ -3,6 +3,7 @@ import type {
   StoredFlowStep,
   StoredFlows,
 } from "@/lib/readings/trace-signals/flows/types";
+import { buildIntentFlow, type IntentFlowLayout } from "@/lib/views/tasks/flow-layout";
 
 /**
  * The Flows page (RAT-1787) from a signal run's `summary.flows`: the commonest flows with their
@@ -69,7 +70,12 @@ export type FlowsPageModel =
       shapes: FlowShapeView[];
       steps: FlowStepView[];
       hops: FlowHopView[];
+      /** The hops as the Tasks page draws them: a column per usual step, an arrow per hop. */
+      diagram: IntentFlowLayout;
     };
+
+/** A hop drawn on the diagram holds at least this share of the runs leaving its step. */
+export const DIAGRAM_MIN_SHARE = 0.2;
 
 /** Hops shown on the page, commonest first. */
 export const HOPS_SHOWN = 30;
@@ -118,6 +124,19 @@ export function buildFlowsPage(
     shapes,
     steps,
     hops: hops.slice(0, HOPS_SHOWN),
+    diagram: buildIntentFlow(
+      {
+        edges: flows.transitions.map((t) => ({
+          a: t.from,
+          b: t.to,
+          n: t.n,
+          na: outOf.get(t.from) ?? t.n,
+        })),
+        tools: flows.steps.map((s) => ({ toolId: s.key, n: s.calls })),
+        names: Object.fromEntries(flows.steps.map((s) => [s.key, s.label])),
+      },
+      { minP: DIAGRAM_MIN_SHARE },
+    ),
   };
 }
 
