@@ -168,6 +168,16 @@ test("Fixes' open fixes, or null when Fixes could not be read: the task pages th
     ),
     null,
   );
+  // Where Fixes does not list every draft, a failed read shows none instead of all of them.
+  assert.deepEqual(
+    await loadTaskFixes(
+      PROJECT_ID,
+      organization,
+      () => Promise.reject(new Error("connection reset")),
+      async () => true,
+    ),
+    [],
+  );
 });
 
 test("the project's self-corrections are read only for the list's tile, when asked for", async () => {

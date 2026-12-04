@@ -277,3 +277,22 @@ export async function loadCatalogNames(
     .orderBy(asc(runtimeCatalogEntries.kind), asc(runtimeCatalogEntries.entryId));
   return new Map(rows.map((r) => [r.entryId, r.name]));
 }
+
+/** The tools of the project's catalog with what they say: description and input schema. */
+export async function loadCatalogTools(
+  projectId: string,
+  db: Pick<SignalsDb, "select"> = getDb(),
+): Promise<{ id: string; name: string; description: string; inputSchema: unknown }[]> {
+  return db
+    .select({
+      id: runtimeCatalogEntries.entryId,
+      name: runtimeCatalogEntries.name,
+      description: runtimeCatalogEntries.description,
+      inputSchema: runtimeCatalogEntries.inputSchema,
+    })
+    .from(runtimeCatalogEntries)
+    .where(
+      and(eq(runtimeCatalogEntries.projectId, projectId), eq(runtimeCatalogEntries.kind, "tool")),
+    )
+    .orderBy(asc(runtimeCatalogEntries.entryId));
+}

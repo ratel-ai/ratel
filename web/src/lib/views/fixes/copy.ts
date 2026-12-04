@@ -133,6 +133,12 @@ export function fixTitle(kind: FixKind, ctx: TitleContext): string {
       return ctx.topK && ctx.topK.to < ctx.topK.from
         ? `Return ${ctx.topK.to} results per search instead of ${ctx.topK.from}`
         : "Return fewer results per search";
+    case "faster":
+      return `Make ${a} faster`;
+    case "rename":
+      return `Rename ${a} to the name the agent asks for`;
+    case "connect":
+      return `Connect the account ${a} needs`;
   }
 }
 
@@ -182,6 +188,12 @@ export function fixShortTitle(kind: FixKind, ctx: Omit<TitleContext, "sentence">
       return "Run the prerequisite first";
     case "fewer-results":
       return fixTitle(kind, ctx);
+    case "faster":
+      return "Make it faster";
+    case "rename":
+      return "Rename it to what the agent asks for";
+    case "connect":
+      return "Connect the account it needs";
   }
 }
 

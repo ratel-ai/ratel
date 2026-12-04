@@ -338,6 +338,7 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
       };
     case "issue":
     case "intent":
+    case "session":
       return { type: "agent_change", steps: detail.changes, caveat: detail.caveat };
   }
 }

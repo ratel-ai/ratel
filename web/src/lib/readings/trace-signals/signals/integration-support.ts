@@ -227,6 +227,8 @@ export function jobDeps(
     importRunning: async () => false,
     enqueueFullReading: async () => null,
     storeHealthScore: async () => undefined,
+    // Session issues are stored only when a test turns the step on; it never reaches a real database.
+    storeSessionIssues: async () => null,
     observability: {
       trackSystemEvent: async (event, _id, properties) => {
         tracked.push({ event, properties });

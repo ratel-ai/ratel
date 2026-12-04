@@ -29,6 +29,10 @@ export const CORE_FLAGS = [
   // Agent health's Session issues page: what goes wrong inside sessions, read from the events by
   // rules (`readings/trace-problems`). Owner: bercaakbayir. Remove once it is on for every organization.
   "healthSessionIssues",
+  // Fixes from session issues, and Fixes cut to changes stated without the customer's code: the
+  // signal run stores the session issues (`trace_session_issues`) so a fix keeps its status and is
+  // measured once applied. Owner: bercaakbayir. Remove once it is on for every organization.
+  "provenFixes",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

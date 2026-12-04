@@ -12,6 +12,7 @@ import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
+import { type RecentBurst, readRecentBursts } from "@/lib/readings/session-issues/bursts";
 import type {
   AgentHealthPlanLimits,
   HealthPageModel,
@@ -28,6 +29,7 @@ import {
 } from "@/lib/synthesis/traces/queries";
 import { countAlertRuleStates, listAlertingRules } from "@/lib/views/alerts/store";
 import type { AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
+import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { loadHealthPageModel } from "@/lib/views/health/page-model";
 import type { FixesSlice, IntentsRead, TasksRead } from "@/lib/views/home/glance";
@@ -111,6 +113,18 @@ export const readDailyTraces = (at: OverviewReadScope): Promise<TraceDailyAggreg
 
 export const readDailyAggregates = (at: OverviewReadScope): Promise<DailyAggregateRow[]> =>
   getDailyAggregates(at.projectId, at.current.since, at.current.until, at.db);
+
+/**
+ * The errors that hit several sessions at once in the last day, for the row that leads Needs
+ * attention. Behind `provenFixes` with `healthSessionIssues` (`sessionFixesEnabled`): off,
+ * nothing is read and the list is as it was.
+ */
+export const readBursts = async (at: OverviewReadScope): Promise<RecentBurst[]> =>
+  (await sessionFixesEnabled(at.organization))
+    ? supplementary(at, "overview_error_bursts", (db) =>
+        readRecentBursts(db, { projectId: at.projectId, now: at.now }),
+      )
+    : [];
 
 export const readPendingRewrites = (at: OverviewReadScope): Promise<number> =>
   supplementary(at, "overview_pending_rewrites", (db) => countPendingRewrites(at.projectId, db));

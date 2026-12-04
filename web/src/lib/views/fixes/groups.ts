@@ -29,6 +29,10 @@ export const FIX_KIND_GROUP: Readonly<Record<FixKind, FixGroup>> = {
   preload: "tools",
   split: "tools",
   prerequisite: "tools",
+  faster: "tools",
+  rename: "tools",
+  // The account is the user's to connect; saying that the tool needs one is a change to the tool.
+  connect: "tools",
   skill: "skills",
   "fewer-results": "ranking",
 };

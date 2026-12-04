@@ -175,6 +175,7 @@ test("each flag has its own env var and file key", () => {
     FF_AGENTS: "1",
     FF_HALLUCINATION_DETECTION: "1",
     FF_HEALTH_SESSION_ISSUES: "1",
+    FF_PROVEN_FIXES: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -205,6 +206,7 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "sentimentAnalysis",
       "hallucinationDetection",
       "healthSessionIssues",
+      "provenFixes",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

@@ -16,6 +16,7 @@ import { figureCaption, signalTitle } from "@/lib/readings/trace-signals/claims"
 import type { TraceSignalRow, TraceSignalRunRow } from "@/lib/readings/trace-signals/schema";
 import {
   loadCatalogNames,
+  loadCatalogTools,
   loadSucceededTools,
 } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { evidenceSpanDays } from "@/lib/readings/trace-signals/signals/project-metrics";
@@ -30,11 +31,20 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
+import {
+  type AppliedSessionIssue,
+  listAppliedSessionIssues,
+  listOpenSessionIssues,
+} from "@/lib/views/health/session-issues/stored";
 import { claimModel } from "@/lib/views/health/signals/claims-model";
 import { parseRunSummary, toSignalRecord } from "@/lib/views/health/signals/page-view";
 import { buildFixes, type IssueInput, type TaskInput, type TopicInput } from "./build";
+import type { CatalogTool } from "./code-free";
 import { NO_PRICE } from "./crafter-types";
+import { provenFixesEnabled, sessionFixesEnabled } from "./gate";
 import { type DraftFixInput, fixSeams, type RewriteRead } from "./seams";
+import { measureFix } from "./session-effect";
+import type { SessionIssueInput } from "./session-issues";
 import { type IntentGapInput, type PublishedSkill, SKILL_GAP_MIN_TURNS } from "./skill-gaps";
 import { loadTopicInputs } from "./topics";
 import type { FixesModel, FixSource, FixUsage } from "./types";
@@ -51,12 +61,22 @@ import { loadTaskUsage, storedTaskUsage } from "./usage";
  * Owned (ADR-0004): the issue and intent sources and the task usage are read here; the tool
  * crafter's drafts with their windows, quality's rewrites and the override adoption arrive
  * through `fixSeams`, each in a read of its own. Unset, a seam contributes nothing and is not a
- * failed source.
+ * failed source. With `provenFixes` on (`gate.ts`), Fixes lists only changes stated without the
+ * customer's code, and, where Session issues is on too, the stored session issues are read as
+ * fixes with the ones a person marked applied. Off, neither is read and the model is as before.
  */
 
 export interface LoadFixesDeps {
   /** The database the reads run on; the pool by default. */
   db?: BoundReadDb;
+  /**
+   * `provenFixes` with `healthSessionIssues` for the project's organization, as the signal run
+   * decides whether to store the session issues (`sessionFixesEnabled`). Off, the stored session
+   * issues are not read.
+   */
+  sessionIssuesEnabled?: (organization: Organization) => Promise<boolean>;
+  /** `provenFixes` for the project's organization: only fixes stated without the customer's code. */
+  provenFixesEnabled?: (organization: Organization) => Promise<boolean>;
 }
 
 const defaultDeps: LoadFixesDeps = {};
@@ -132,33 +152,67 @@ export async function loadFixes(input: {
     fixSeams.loadRewrites !== undefined && getLimits(organization).matchQualityRunsPerMonth > 0;
   const supplementary = supplementaryReadTimeoutMs();
 
-  const [names, run, labels, issueRows, topics, gaps] = await Promise.all([
-    read("fixes_catalog_names", new Map<string, string>(), (db) => loadCatalogNames(projectId, db)),
-    read<TraceSignalRunRow | null>("fixes_signal_run", null, (db) =>
-      latestSignalRun(projectId, db, "completed"),
-    ),
-    read<WorkflowLabels>(
-      "fixes_task_labels",
-      new Map(),
-      (db) => loadWorkflowLabels(projectId, db),
-      supplementary,
-    ),
-    read<TraceSignalRow[] | null>("fixes_issues", null, (db) => listOpenSignals(projectId, db)),
-    input.topics === false
-      ? Promise.resolve([] as TopicInput[])
-      : read<TopicInput[]>(
-          "fixes_topics",
-          [],
-          (db) => loadTopicInputs(projectId, db, now),
-          supplementary,
-        ),
-    read<SkillGapRead | null>(
-      "fixes_skill_gaps",
-      null,
-      (db) => loadSkillGapInputs(projectId, db),
-      supplementary,
-    ),
-  ]);
+  // Both fail closed: a flag that cannot be read costs the session issues' fixes, never the page.
+  const sessionIssuesOn = await (deps.sessionIssuesEnabled ?? sessionFixesEnabled)(organization);
+  const provenOnly = await (deps.provenFixesEnabled ?? provenFixesEnabled)(organization);
+
+  // What each tool's description and schema already say: asked only when Fixes states changes from errors alone.
+  const catalog = provenOnly
+    ? await read(
+        "fixes_catalog_tools",
+        [] as CatalogTool[],
+        (db) => loadCatalogTools(projectId, db),
+        supplementary,
+      )
+    : [];
+  const [names, run, labels, issueRows, topics, gaps, sessionIssues, sessionApplied] =
+    await Promise.all([
+      read("fixes_catalog_names", new Map<string, string>(), (db) =>
+        loadCatalogNames(projectId, db),
+      ),
+      read<TraceSignalRunRow | null>("fixes_signal_run", null, (db) =>
+        latestSignalRun(projectId, db, "completed"),
+      ),
+      read<WorkflowLabels>(
+        "fixes_task_labels",
+        new Map(),
+        (db) => loadWorkflowLabels(projectId, db),
+        supplementary,
+      ),
+      read<TraceSignalRow[] | null>("fixes_issues", null, (db) => listOpenSignals(projectId, db)),
+      input.topics === false
+        ? Promise.resolve([] as TopicInput[])
+        : read<TopicInput[]>(
+            "fixes_topics",
+            [],
+            (db) => loadTopicInputs(projectId, db, now),
+            supplementary,
+          ),
+      read<SkillGapRead | null>(
+        "fixes_skill_gaps",
+        null,
+        (db) => loadSkillGapInputs(projectId, db),
+        supplementary,
+      ),
+      // Stored by the signal run: one read of open rows, never the detection itself.
+      sessionIssuesOn
+        ? read<SessionIssueInput[] | null>(
+            "fixes_session_issues",
+            null,
+            (db) => listOpenSessionIssues(projectId, db),
+            supplementary,
+          )
+        : Promise.resolve([] as SessionIssueInput[]),
+      // The fixes a person marked applied, to say before and since. Not read, the open fixes are still listed.
+      sessionIssuesOn
+        ? read<AppliedSessionIssue[]>(
+            "fixes_session_applied",
+            [],
+            (db) => listAppliedSessionIssues(projectId, db),
+            supplementary,
+          )
+        : Promise.resolve(null),
+    ]);
 
   const summary = run ? parseRunSummary(run.summary) : null;
   const price = fixSeams.priceOf ? fixSeams.priceOf(summary?.daily ?? []) : NO_PRICE;
@@ -186,6 +240,7 @@ export async function loadFixes(input: {
   if (issueRows === null) failed.push("issue");
   if (rewritesOn && rewrites === null) failed.push("rewrite");
   if (gaps === null) failed.push("intent");
+  if (sessionIssues === null) failed.push("session");
 
   const shown = getAgentHealthLimits(organization).agentHealthSignalsShown;
   const spanDays =
@@ -258,6 +313,8 @@ export async function loadFixes(input: {
         : draft,
     ),
     issues,
+    provenOnly,
+    catalog,
     succeededToolIds,
     tasks: taskInputs(summary?.workflows, names, labels),
     taskUsage,
@@ -267,6 +324,18 @@ export async function loadFixes(input: {
     intentWindowDays: TOPIC_WINDOW_DAYS,
     overridesAdopted,
     failed,
+    sessionIssues,
+    sessionApplied:
+      sessionApplied?.map((applied) => ({
+        issue: applied.issue,
+        appliedAt: new Date(applied.fixedAt).toISOString(),
+        measured: measureFix(applied.baseline, applied.after),
+      })) ?? null,
+    // The page reads the plan's window, whatever the signal run read: the links ask for no more.
+    sessionIssueWindow: {
+      planDays: getAgentHealthLimits(organization).agentHealthWindowDays,
+      now: now.getTime(),
+    },
   });
 }
 

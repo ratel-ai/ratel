@@ -30,6 +30,7 @@ const SOURCE_WORDS: Record<FixSource, string> = {
   craft: "changes drafted from your tasks",
   issue: "issues from Agent health",
   intent: "skills for your intents",
+  session: "session issues",
 };
 
 export function FixesPage({
@@ -128,6 +129,22 @@ export function FixesPage({
  * how many stand on strong evidence (every strength as pixels), the issues
  * they resolve. The savings follow in their own table.
  */
+function issuesHint(model: FixesModel, root: string): Pick<StatProps, "hint" | "href"> {
+  const fromSessions = model.open.some(
+    (fix) =>
+      fix.source === "session" ||
+      fix.issues.some((issue) => issue.href.includes("/health/session-issues")),
+  );
+  const fromHealth = model.open.some((fix) =>
+    fix.issues.some((issue) => !issue.href.includes("/health/session-issues")),
+  );
+  if (fromSessions && !fromHealth)
+    return { hint: "On Session issues", href: `${root}/health/session-issues` };
+  if (fromSessions && fromHealth)
+    return { hint: "On Agent health and Session issues", href: `${root}/health` };
+  return { hint: "On Agent health", href: `${root}/health` };
+}
+
 export function fixStatProps(model: FixesModel, root: string): StatProps[] {
   const { stats } = model;
   const out: StatProps[] = [
@@ -141,8 +158,8 @@ export function fixStatProps(model: FixesModel, root: string): StatProps[] {
     {
       label: "Issues they resolve",
       value: compactCount(stats.issues),
-      hint: "On Agent health",
-      href: `${root}/health`,
+      // Where those issues are listed: Agent health's own, Session issues', or both.
+      ...issuesHint(model, root),
     },
   ];
   return out;

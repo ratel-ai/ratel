@@ -15,9 +15,12 @@ import {
   Merge,
   PackagePlus,
   PenLine,
+  Plug,
   ShieldAlert,
   SlidersHorizontal,
   Split,
+  Tag,
+  Timer,
 } from "lucide-react";
 import type { FixGroup } from "@/lib/views/fixes/groups";
 import type { FixKind } from "@/lib/views/fixes/kinds";
@@ -45,6 +48,9 @@ export const FIX_KIND_ICONS: Readonly<Record<FixKind, LucideIcon>> = {
   split: Split,
   prerequisite: ListOrdered,
   "fewer-results": ListFilter,
+  faster: Timer,
+  rename: Tag,
+  connect: Plug,
 };
 
 export const FIX_GROUP_ICONS: Readonly<Record<FixGroup, LucideIcon>> = {

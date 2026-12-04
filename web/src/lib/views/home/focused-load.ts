@@ -6,6 +6,7 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import type { RecentBurst } from "@/lib/readings/session-issues/bursts";
 import { toolRunInsightsEnabled } from "@/lib/readings/trace-signals/tool-run-insights";
 import {
   type AgentHealthPlanLimits,
@@ -73,6 +74,7 @@ import {
   type OverviewReadScope,
   readAlerting,
   readAlertRuleCounts,
+  readBursts,
   readDailyAggregates,
   readDailyTraces,
   readFixes,
@@ -235,6 +237,8 @@ export interface FocusedReads {
   topology: (at: OverviewReadScope) => Promise<Topology>;
   fixes: (at: OverviewReadScope) => Promise<FixesSlice>;
   pendingRewrites: (at: OverviewReadScope) => Promise<number>;
+  /** The day's error bursts, behind `provenFixes`; left out, none are read. */
+  bursts?: (at: OverviewReadScope) => Promise<readonly RecentBurst[]>;
   intents: (at: OverviewReadScope) => Promise<IntentsRead | null>;
   tasks: (at: OverviewReadScope) => Promise<TasksRead | null>;
   dailyAggregates: (at: OverviewReadScope) => Promise<DailyAggregateRow[]>;
@@ -451,8 +455,13 @@ export async function loadFocusedOverview({
       read("tasks", (run) => run(scope)),
       read("dailyAggregates", (run) => run(scope)),
     ]);
+    // A failed read drops the row, never the list; it does not make the list partial.
+    const bursts = reads.bursts
+      ? await read("bursts", (run) => (run ? run(scope) : Promise.resolve([])))
+      : [];
     const dashboard = buildDashboardModel(aggregates === FAILED ? [] : aggregates, [...range.days]);
     const attention = overviewAttention({
+      bursts: bursts === FAILED ? [] : bursts,
       projectId: project.id,
       window,
       traces: orNull(traces),
@@ -567,6 +576,7 @@ export const FOCUSED_READS: FocusedReads = {
     ),
   fixes: readFixes,
   pendingRewrites: readPendingRewrites,
+  bursts: readBursts,
   intents: readIntentsGlance,
   tasks: readTasksGlance,
   dailyAggregates: readDailyAggregates,
