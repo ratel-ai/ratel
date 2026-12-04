@@ -7,6 +7,7 @@ import {
   PiiRedactionForm,
   RuleLines,
   RuleTester,
+  syncPreviewAnimations,
 } from "@/components/console/settings/PiiRedactionForm";
 import { PII_GROUPS, PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
@@ -200,6 +201,20 @@ test("the preview is one box: each masked value is marked with no emoji and fade
   // A screen reader reads the mask, not the fading text.
   assert.match(email, /<span class="sr-only">\[EMAIL\]<\/span>/);
   assert.match(previewText(html), /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
+});
+
+test("every fade and haze of the preview runs on one beat, so a mark added later flashes with the others", () => {
+  const fade = { animationName: "pii-fade-in", startTime: 11890 as number | null };
+  const haze = { animationName: "pii-haze", startTime: null as number | null };
+  const synced = { animationName: "pii-fade-out", startTime: 0 as number | null };
+  const other = { animationName: "spin", startTime: 500 as number | null };
+  const root = { getAnimations: () => [fade, haze, synced, other] } as unknown as Element;
+  syncPreviewAnimations(root);
+  assert.deepEqual(
+    [fade.startTime, haze.startTime, synced.startTime, other.startTime],
+    [0, 0, 0, 500],
+  );
+  syncPreviewAnimations({} as Element);
 });
 
 test("the preview follows the single types", () => {

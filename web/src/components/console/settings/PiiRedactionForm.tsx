@@ -11,7 +11,7 @@ import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import { ChevronRight } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { savePiiSettingsAction } from "@/app/(console)/project/[projectId]/settings/privacy/actions";
 import type { PiiGroup, PiiType } from "@/lib/ingest/pii/catalogue";
 import { CUSTOM_LIMITS, labelProblem, type PiiCustomRule } from "@/lib/ingest/pii/custom-rules";
@@ -184,6 +184,12 @@ export function PreviewPane({
   const [editing, setEditing] = useState(false);
   const reduced = usePrefersReducedMotion();
   const parts = previewOf(text, settings);
+  const pane = useRef<HTMLPreElement>(null);
+  // A mark React makes anew (a type switched, the text edited) would start its fade from zero,
+  // out of step with the others. Every mark runs on the page's clock instead, so all flash together.
+  useLayoutEffect(() => {
+    if (pane.current) syncPreviewAnimations(pane.current);
+  });
 
   return (
     <div
@@ -210,6 +216,7 @@ export function PreviewPane({
         />
       ) : (
         <pre
+          ref={pane}
           data-preview-text
           className={`${PANE} overflow-auto whitespace-pre-wrap break-words border-line bg-raised px-2.5 py-2 text-fg`}
         >
@@ -241,6 +248,18 @@ export function PreviewPane({
       )}
     </div>
   );
+}
+
+/**
+ * Puts every preview fade and haze under `root` on one beat: each starts at the document
+ * timeline's zero, so a mark added later joins the beat and the others do not restart.
+ */
+export function syncPreviewAnimations(root: Element): void {
+  if (typeof root.getAnimations !== "function") return;
+  for (const animation of root.getAnimations({ subtree: true })) {
+    const name = (animation as Partial<CSSAnimation>).animationName ?? "";
+    if (name.startsWith("pii-") && animation.startTime !== 0) animation.startTime = 0;
+  }
 }
 
 /**

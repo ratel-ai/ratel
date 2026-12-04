@@ -2,6 +2,7 @@
  * The Privacy preview: a masked value flashes softly between the reader's text and its mask.
  * Both sides sit in one grid cell, so the line does not move; one fades out while the other
  * fades in, and a soft orange haze (no box) brightens while the mask shows. Reduced motion shows the mask only.
+ * `syncPreviewAnimations` starts every `pii-*` animation at the page's zero, so all marks flash together.
  */
 .pii-flip {
   display: inline-grid;
