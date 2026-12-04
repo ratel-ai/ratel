@@ -253,6 +253,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 | `Disclosure` | Detail on demand |
 | `Steps` | An ordered sequence |
 | `CodeBlock`, `CopyButton`, `KeyReveal` | Snippets, API keys shown once |
+| `ScrollArea` | A row or list that must not wrap: it scrolls, and an edge fades while there is more past it |
 | `ShareBar` | A share of a whole as one stacked bar |
 | `DotEmblem`, `DotLoader`, `DotMeter`, `DotSpark` | The brand marks |
 
