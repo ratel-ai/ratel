@@ -27,9 +27,16 @@ export function perfServerEnv(processEnv) {
   };
 }
 
-/** `pnpm build` in `web`, as the image builds it. */
+/**
+ * `pnpm build` in `web`, as the image builds it, without Next's own type check
+ * (RATEL_PERF_BUILD=1, next.config.ts): `pnpm typecheck` and CI check the same code.
+ */
 export function buildWeb(web, env) {
-  const result = spawnSync("pnpm", ["build"], { cwd: web, env, stdio: "inherit" });
+  const result = spawnSync("pnpm", ["build"], {
+    cwd: web,
+    env: { ...env, RATEL_PERF_BUILD: "1" },
+    stdio: "inherit",
+  });
   if (result.status !== 0) throw new Error(`pnpm build failed in ${web}`);
 }
 

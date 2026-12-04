@@ -37,6 +37,10 @@ const nextConfig: NextConfig = {
   // Next holds that much of each request body in memory before any route checks a key. A bundle
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   experimental: { useTypeScriptCli: false },
+  // The perf scripts' builds (web/scripts/perf, RATEL_PERF_BUILD=1) skip the type check: on a
+  // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. Every
+  // other build checks types as before.
+  typescript: { ignoreBuildErrors: process.env.RATEL_PERF_BUILD === "1" },
   // A self-contained server bundle for the image: `node web/server.js`, no pnpm at runtime.
   // The tracing root is the monorepo root so the workspace packages and the native
   // `@ratel-ai/sdk` addon are copied into .next/standalone.

@@ -36,9 +36,9 @@ the open-source edition. It asks each page once to warm up, then 10 times (`--ru
 edition: a run replaces its own and keeps the other. Everything it measured is in
 `web/.perf/baseline-<edition>.json`.
 
-`perf:compare <base> <head>` checks each ref out in a worktree under the system's temp folder
-(`ratel-perf-*/`), installs and builds it, then times both on the same port and database, one
-after the other. It measures the Cloud edition by default: each worktree gets a worktree of
+`perf:compare <base> <head>` checks each ref out in a worktree under
+`web/.perf/builds/<ratel sha>-<ratel-platform sha|oss>/`, installs and builds it, then times both
+on the same port and database, one after the other. It measures the Cloud edition by default: each worktree gets a worktree of
 ratel-platform at `ee/src`, linked with `scripts/link-ee.mjs`, whose own migrations are applied to
 the perf database, and the server signs in with the `DEV_AUTH_BYPASS` session of `web/.env.local`.
 The ratel-platform ref is `--ee-ref <ref>` (once for both, or twice: base, then head), else the
@@ -47,7 +47,13 @@ edition, without `ee/src`. The table has, per page, the median TTFB, shell and s
 median of each timing span the server printed, and how many times each lookup (`flag.enabled`,
 `flag.organizations`, the session) ran per page load. `--rounds 2` alternates the refs,
 `--analyze` adds first-load JS (about five minutes a ref) and `--out <file>` keeps the table.
-The worktrees are removed when it ends, also when it fails or is interrupted.
+The builds are kept: a later run with the same pair of commits reuses one and prints
+`perf: reusing the build of …`, and its `--analyze` reuses that build's analysis. `perf:baseline`
+on a clean checkout uses the same kept builds. `--rebuild` builds again. At most three builds stay;
+the least recently used go first, and a build that fails is removed. These builds set
+`RATEL_PERF_BUILD=1`, which skips Next's type check (`web/next.config.ts`); `pnpm typecheck` and CI
+check the same code. A ref from before that switch gets it added to its worktree's
+`next.config.ts`.
 
 ## The pages
 
