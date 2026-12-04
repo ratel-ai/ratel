@@ -26,12 +26,6 @@ import { CUSTOM_TYPE } from "@/lib/ingest/pii/types";
 
 export const PII_SWITCH_LABEL = "Redact personal data before it is stored";
 
-/** The two limits a reader must know before they rely on it. */
-export const PII_NEW_DATA_TITLE = "Applies to data received from now on";
-export const PII_NEW_DATA_NOTE = "Data that is already stored stays as it is.";
-export const PII_FREE_TEXT_NOTE =
-  'Names are found in structured fields and after phrases like "my name is". Addresses and cities are found in structured fields only. Elsewhere in free text they are not detected yet.';
-
 export const PII_FIELD_ONLY = "Structured fields only";
 export const PII_FIELD_AND_INTRO = 'Fields and "my name is"';
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
@@ -530,12 +524,90 @@ export function ruleSummary(row: RuleRow): { title: string; detail: string } {
   return { title: `[${row.label}]`, detail: parts.join(" · ") };
 }
 
-/** The rules as JSON, to copy to another project or keep in a repository. */
-export function rulesJson(rules: readonly PiiCustomRule[]): string {
-  return JSON.stringify({ rules }, null, 2);
+/** How JSON names the kind of a line in `read_as`. */
+const READ_AS: Record<ValueKind, string> = { terms: "word", fields: "field", patterns: "pattern" };
+const KIND_OF_READ_AS: Record<string, ValueKind> = {
+  word: "terms",
+  field: "fields",
+  pattern: "patterns",
+  terms: "terms",
+  fields: "fields",
+  patterns: "patterns",
+};
+
+/** What the JSON editor says about its format. */
+export const RULES_JSON_NOTE =
+  'One entry per rule, as in Add rule: a label and its values. Ratel reads each value as a word, a field name or a pattern. To read a value another way: "read_as": { "k-77": "pattern" }. A never-mask rule is { "never_mask": [ … ] }.';
+
+/** One entry of the JSON: a rule as the editor writes it. */
+type RuleJson =
+  | { label: string; values: string[]; read_as?: Record<string, string> }
+  | { never_mask: string[] };
+
+function jsonOfRow(row: RuleRow): RuleJson {
+  const values = row.values.map(({ value }) => value);
+  if (row.action === "allow") return { never_mask: values };
+  const readAs = Object.entries(draftOfRow(row).kinds).map(([value, kind]) => [
+    value,
+    READ_AS[kind],
+  ]);
+  return readAs.length > 0
+    ? { label: row.label ?? "", values, read_as: Object.fromEntries(readAs) }
+    : { label: row.label ?? "", values };
 }
 
-/** Rules pasted as JSON: `{ "rules": [...] }` or the list alone. */
+/**
+ * The rules as JSON, to copy to another project or keep in a repository: one entry per rule as
+ * the editor shows it, with no kind to write. Ratel reads each value as Add rule does.
+ */
+export function rulesJson(rules: readonly PiiCustomRule[]): string {
+  return JSON.stringify({ rules: ruleRows(rules).map(jsonOfRow) }, null, 2);
+}
+
+const isTexts = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** One entry of pasted JSON as the stored rules it makes, read as the editor reads a draft. */
+function rulesOfEntry(entry: unknown): RulesChange {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return { ok: false, error: 'write a rule as { "label": "ACCOUNT_ID", "values": [ … ] }.' };
+  }
+  // The stored form (`kind`, `label`, `values`) is still read, so an older copy pastes as it is.
+  if ("kind" in entry) return checkCustomRules([entry]);
+  if ("never_mask" in entry) {
+    const values = (entry as { never_mask: unknown }).never_mask;
+    if (!isTexts(values)) return { ok: false, error: '"never_mask" is a list of texts.' };
+    return checkCustomRules([{ kind: "allow", values: linesOf(values.join("\n")) }]);
+  }
+  const { label, values, read_as } = entry as Record<string, unknown>;
+  if (typeof label !== "string" || label.trim() === "") {
+    return { ok: false, error: 'needs a "label", like "ACCOUNT_ID".' };
+  }
+  if (!isTexts(values)) return { ok: false, error: '"values" is a list of texts.' };
+  const kinds: Record<string, ValueKind> = {};
+  if (read_as !== undefined) {
+    if (!read_as || typeof read_as !== "object" || Array.isArray(read_as)) {
+      return { ok: false, error: '"read_as" maps a value to "word", "field" or "pattern".' };
+    }
+    for (const [value, as] of Object.entries(read_as)) {
+      const kind = typeof as === "string" ? KIND_OF_READ_AS[as] : undefined;
+      if (!kind) return { ok: false, error: `read "${value}" as "word", "field" or "pattern".` };
+      if (!values.some((item) => item.trim() === value.trim())) {
+        return { ok: false, error: `"read_as" names "${value}", which is not in "values".` };
+      }
+      kinds[value.trim()] = kind;
+    }
+  }
+  const draft: RuleDraft = { action: "mask", label, values: values.join("\n"), kinds };
+  const broken = draftLines(draft).find((line) => line.problem);
+  if (broken?.problem) return { ok: false, error: broken.problem };
+  return checkCustomRules(rulesOfDraft(draft));
+}
+
+/**
+ * Rules pasted as JSON: `{ "rules": [...] }` or the list alone. Each entry is read as Add rule
+ * reads a rule; the whole list is then checked as Save checks it.
+ */
 export function rulesOfJson(text: string): RulesChange {
   let raw: unknown;
   try {
@@ -547,7 +619,28 @@ export function rulesOfJson(text: string): RulesChange {
     raw && typeof raw === "object" && !Array.isArray(raw) && "rules" in raw
       ? (raw as { rules: unknown }).rules
       : raw;
-  return checkCustomRules(list);
+  if (!Array.isArray(list)) return { ok: false, error: 'Write the rules as { "rules": [ … ] }.' };
+  const stored: PiiCustomRule[] = [];
+  for (const [index, entry] of list.entries()) {
+    const one = rulesOfEntry(entry);
+    if (!one.ok)
+      return { ok: false, error: `Rule ${index + 1}: ${one.error.replace(/^Rule \d+(: | )/, "")}` };
+    stored.push(...one.rules);
+  }
+  return checkCustomRules(stored);
+}
+
+/** Every value of the rules with how Ratel reads it: the JSON editor's read-out. */
+export function rulesReadout(
+  rules: readonly PiiCustomRule[],
+): { title: string; values: { value: string; reads: string }[] }[] {
+  return ruleRows(rules).map((row) => ({
+    title: row.action === "allow" ? NEVER_MASK.label : `[${row.label}]`,
+    values: row.values.map(({ value, kind }) => ({
+      value,
+      reads: kind === "allow" ? NEVER_MASK.label : kindInfo(kind).label,
+    })),
+  }));
 }
 
 /** What a draft rule does to a text, before it is added: the editor's test box. */

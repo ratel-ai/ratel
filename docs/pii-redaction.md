@@ -7,7 +7,7 @@ Ratel can mask personal data and credentials in the telemetry a project sends, b
 1. Make the feature available to the deployment: set `FF_PII_REDACTION=1` (or `flags.piiRedaction` in the config file).
 2. Open the project, then Settings > Privacy. Only an organization admin can change this page.
 3. Switch on "Redact personal data before it is stored". The rest of the page shows only when the switch is on.
-4. Change the template as you like: every type starts on. Switch a category off or on. Open a category's row to see its types, each with an example, and switch them one by one. "Reset to template" turns every type on again.
+4. Change the template as you like: every type starts on. Switch a category off or on. Open a category's row (it slides open) to see its types, each with an example, and switch them one by one. "Reset to template" turns every type on again.
 5. Check the preview, then Save. In the preview, each masked value has a soft orange haze and fades softly between your text and what is stored. "Edit text" lets you type or paste your own text.
 
 Ingest reads the choice within one minute. It applies to the traces, logs and runtime events that arrive from then on. Data that is already stored stays as it is.
@@ -36,18 +36,22 @@ Click "Save values" to see how the editor reads each line. The list does not cha
 
 The label of a rule is what a value becomes: a rule labelled `ACCOUNT_ID` stores `[ACCOUNT_ID]`. A label may be a built-in one, like `API_KEY`, to mask your own keys the way Ratel masks the ones it finds. A pattern runs in time that grows only with the length of the text, so no pattern can stall ingest. A pattern that starts with fixed text, like `rtl_`, runs many times faster than one that starts with a class like `[A-Z]`; the editor says so. The rule editor has a test box: paste a text, and it shows what the rule masks, in your browser. The limits are 50 rules, 500 values per rule, 100 characters per value, and 10 patterns of 200 characters per project.
 
-"Edit as JSON" shows the rules as JSON, to copy them to another project or to paste a list. There, a rule has one kind (`terms`, `fields`, `patterns` or `allow`); a rule of the editor that mixes kinds is one entry per kind under the same label:
+"How does it work?" opens the table above, with the limits.
+
+"Edit as JSON" shows the rules as JSON, to copy them to another project or to paste a list. An entry is a rule as the editor shows it: a label and its values, with no kind to write. Ratel reads each value as Add rule does. To read a value another way, name it in `read_as` (`word`, `field` or `pattern`). A never-mask rule is a `never_mask` list. "Check rules" lists how Ratel reads each value; Apply also checks them.
 
 ```json
 {
   "rules": [
-    { "kind": "fields", "label": "POLICY_NUMBER", "values": ["policy_number", "*_policy_id"] },
-    { "kind": "terms", "label": "PROJECT", "values": ["Project Falcon"] },
-    { "kind": "patterns", "label": "POLICY_NUMBER", "values": ["PN-[0-9]{5}"] },
-    { "kind": "allow", "values": ["support@acme.example"] }
+    { "label": "POLICY_NUMBER", "values": ["policy_number", "*_policy_id", "PN-[0-9]{5}"] },
+    { "label": "PROJECT", "values": ["Project Falcon"] },
+    { "label": "TICKET", "values": ["k-77"], "read_as": { "k-77": "pattern" } },
+    { "never_mask": ["support@acme.example"] }
   ]
 }
 ```
+
+An older copy, where each entry has a `kind` (`terms`, `fields`, `patterns` or `allow`), still pastes.
 
 Your rules apply on top of the types you chose, and the preview runs them. Save stores them with the rest of the page.
 

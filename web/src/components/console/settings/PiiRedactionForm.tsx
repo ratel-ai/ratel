@@ -7,7 +7,6 @@ import { Dialog, DialogContent } from "@ratel/design-system/dialog";
 import { Field, Input, Textarea } from "@ratel/design-system/input";
 import { Section } from "@ratel/design-system/section";
 import { Select } from "@ratel/design-system/select";
-import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import { ChevronRight } from "lucide-react";
@@ -27,9 +26,6 @@ import {
   NEVER_MASK,
   NEW_RULE,
   type PageState,
-  PII_FREE_TEXT_NOTE,
-  PII_NEW_DATA_NOTE,
-  PII_NEW_DATA_TITLE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
   PREVIEW_SAMPLE,
@@ -37,6 +33,7 @@ import {
   pageStateOf,
   previewOf,
   RULES_EMPTY,
+  RULES_JSON_NOTE,
   RULES_LIMIT_NOTE,
   RULES_PLAIN,
   RULES_TITLE,
@@ -47,6 +44,7 @@ import {
   ruleSummary,
   rulesJson,
   rulesOfJson,
+  rulesReadout,
   sameSettings,
   savedLines,
   settingsOfPage,
@@ -113,12 +111,6 @@ export function PiiRedactionForm({
           disabled={!canChange}
           onCheckedChange={(enabled) => setState({ ...state, enabled })}
         />
-        {state.enabled ? (
-          <Callout title={PII_NEW_DATA_TITLE} className="max-w-3xl">
-            <p>{PII_NEW_DATA_NOTE}</p>
-            <p>{PII_FREE_TEXT_NOTE}</p>
-          </Callout>
-        ) : null}
       </Section>
 
       {state.enabled ? (
@@ -346,11 +338,19 @@ function CategoryList({
                   {on} of {group.types.length} types
                 </button>
               </div>
-              {expanded ? (
-                <div id={panel} className="border-t border-line bg-raised/40 py-1 pr-3 pl-10">
-                  <CategoryTypes group={group} switchable={canChange} onSwitch={onSwitch} />
+              <div
+                id={panel}
+                data-pii-panel={expanded ? "open" : "closed"}
+                aria-hidden={!expanded}
+                inert={!expanded}
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div className="border-t border-line bg-raised/40 py-1 pr-3 pl-10">
+                    <CategoryTypes group={group} switchable={canChange} onSwitch={onSwitch} />
+                  </div>
                 </div>
-              ) : null}
+              </div>
             </div>
           );
         })}
@@ -426,6 +426,9 @@ export function CustomRules({
   const [sample, setSample] = useState("");
   const [json, setJson] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [guide, setGuide] = useState(false);
+  /** The JSON as last read with "Check rules": what the read-out lists. */
+  const [jsonRead, setJsonRead] = useState<string | null>(null);
   const rows = ruleRows(rules);
   const full = rules.length >= CUSTOM_LIMITS.rules;
   const draft = (next: Partial<RuleDraft>) =>
@@ -441,11 +444,11 @@ export function CustomRules({
     setJson(null);
     setError(null);
     setSample("");
+    setJsonRead(null);
   };
 
   return (
     <div className="flex max-w-3xl flex-col gap-3" data-pii-rules={rules.length}>
-      <RuleGuide />
       {rows.length === 0 ? (
         <p className="text-ui text-fg-muted">{RULES_EMPTY}</p>
       ) : (
@@ -503,11 +506,38 @@ export function CustomRules({
             Add rule
           </Button>
         ) : null}
-        <Button type="button" size="sm" variant="outline" onClick={() => setJson(rulesJson(rules))}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            const text = rulesJson(rules);
+            setJson(text);
+            setJsonRead(text);
+          }}
+        >
           {canChange ? "Edit as JSON" : "View as JSON"}
         </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setGuide(true)}>
+          How does it work?
+        </Button>
       </div>
-      <p className="text-xs text-fg-subtle">{RULES_LIMIT_NOTE}</p>
+
+      <Dialog open={guide} onOpenChange={setGuide}>
+        {guide ? (
+          <DialogContent
+            title="How rules work"
+            className="w-[min(56rem,calc(100vw-2rem))]"
+            footer={
+              <Button type="button" variant="primary" onClick={() => setGuide(false)}>
+                Done
+              </Button>
+            }
+          >
+            <RuleGuide />
+          </DialogContent>
+        ) : null}
+      </Dialog>
 
       <Dialog open={editing !== null} onOpenChange={(next) => (next ? null : close())}>
         {editing ? (
@@ -648,7 +678,8 @@ export function CustomRules({
                     variant="primary"
                     onClick={() => {
                       const next = rulesOfJson(json);
-                      if (!next.ok) return setError(next.error);
+                      // A failed read shows its reason in the read-out below the box.
+                      if (!next.ok) return setJsonRead(json);
                       onChange(next.rules);
                       close();
                     }}
@@ -663,22 +694,91 @@ export function CustomRules({
               )
             }
           >
-            <Field label="Rules" error={error}>
-              {(control) => (
-                <Textarea
-                  {...control}
-                  className="min-h-64 font-mono text-xs"
-                  value={json}
-                  readOnly={!canChange}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => setJson(event.currentTarget.value)}
-                />
-              )}
-            </Field>
+            <div className="flex flex-col gap-4" data-pii-rules-json>
+              <Field label="Rules" description={RULES_JSON_NOTE}>
+                {(control) => (
+                  <Textarea
+                    {...control}
+                    className="min-h-64 font-mono text-xs"
+                    value={json}
+                    readOnly={!canChange}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => {
+                      setError(null);
+                      setJson(event.currentTarget.value);
+                    }}
+                  />
+                )}
+              </Field>
+              <RulesReadout
+                text={jsonRead ?? json}
+                pending={jsonRead !== json}
+                onCheck={() => setJsonRead(json)}
+              />
+            </div>
           </DialogContent>
         ) : null}
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * The JSON editor's read-out: every value of the pasted rules with how Ratel reads it, as Add
+ * rule shows it. It reads the JSON when the reader clicks "Check rules" (or Apply), not on every key.
+ */
+export function RulesReadout({
+  text,
+  pending,
+  onCheck,
+}: {
+  text: string;
+  /** The box holds JSON the read-out has not read yet. */
+  pending: boolean;
+  onCheck: () => void;
+}) {
+  const read = rulesOfJson(text);
+  return (
+    <div className="flex flex-col gap-1" data-pii-rules-readout data-pending={pending || undefined}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-ui font-medium text-fg">How Ratel reads each value</p>
+        <Button type="button" size="sm" variant="outline" disabled={!pending} onClick={onCheck}>
+          Check rules
+        </Button>
+      </div>
+      {pending ? (
+        <p className="text-xs text-fg-subtle">Check the rules to see how Ratel reads each value.</p>
+      ) : null}
+      {read.ok ? (
+        read.rules.length === 0 ? (
+          <p className="text-xs text-fg-subtle">{RULES_EMPTY}</p>
+        ) : (
+          <div className="flex max-h-56 flex-col divide-y divide-line overflow-y-auto rounded-md border border-line">
+            {rulesReadout(read.rules).map((rule, index) => (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: a rule has no id; its place is its key.
+                key={index}
+                className="flex flex-col gap-0.5 px-3 py-1.5"
+              >
+                <span className="font-mono text-xs text-fg">{rule.title}</span>
+                {rule.values.map(({ value, reads }) => (
+                  <div
+                    key={value}
+                    data-pii-read={reads}
+                    className="flex items-center gap-3 pl-3 text-xs"
+                  >
+                    <span className="min-w-0 flex-1 truncate font-mono text-fg-muted">{value}</span>
+                    <span className="shrink-0 text-fg-subtle">{reads}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )
+      ) : pending ? null : (
+        <p className="text-xs text-danger">{read.error}</p>
+      )}
     </div>
   );
 }
@@ -792,6 +892,7 @@ export function RuleGuide() {
           </tbody>
         </table>
       </div>
+      <p className="text-xs text-fg-subtle">{RULES_LIMIT_NOTE}</p>
     </div>
   );
 }

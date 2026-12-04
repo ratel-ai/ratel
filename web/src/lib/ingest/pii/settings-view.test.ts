@@ -216,10 +216,75 @@ test("your rules: one line each, and as JSON both ways", () => {
   });
   assert.deepEqual(ruleSummary(rows[1]), { title: "Never mask", detail: "Acme Travel" });
   const json = rulesJson(rules as never);
+  assert.deepEqual(JSON.parse(json), {
+    rules: [
+      { label: "PROJECT", values: ["Falcon", "Bluebird", "Heron", "Osprey"] },
+      { never_mask: ["Acme Travel"] },
+    ],
+  });
   assert.deepEqual(rulesOfJson(json), { ok: true, rules });
+  // The stored form, with a kind, still pastes: an older copy keeps working.
   assert.deepEqual(rulesOfJson(JSON.stringify(rules)), { ok: true, rules });
   assert.deepEqual(rulesOfJson("{"), { ok: false, error: "The text is not JSON." });
   assert.ok(!rulesOfJson('{"rules":[{"kind":"regex"}]}').ok);
+});
+
+test("JSON reads each value as Add rule does, with no kind to write", () => {
+  const read = rulesOfJson(
+    JSON.stringify({
+      rules: [
+        {
+          label: "api key",
+          values: ["rtl_[0-9]{12}", "Project Falcon", "api_key", "k-77"],
+          read_as: { "k-77": "pattern" },
+        },
+        { never_mask: ["support@acme.example"] },
+      ],
+    }),
+  );
+  assert.deepEqual(read, {
+    ok: true,
+    rules: [
+      { kind: "terms", label: "API_KEY", values: ["Project Falcon"] },
+      { kind: "fields", label: "API_KEY", values: ["api_key"] },
+      { kind: "patterns", label: "API_KEY", values: ["rtl_[0-9]{12}", "k-77"] },
+      { kind: "allow", values: ["support@acme.example"] },
+    ],
+  });
+  assert.ok(read.ok);
+  // What it writes back names only the value read another way.
+  assert.deepEqual(JSON.parse(rulesJson(read.rules)).rules[0], {
+    label: "API_KEY",
+    values: ["Project Falcon", "api_key", "rtl_[0-9]{12}", "k-77"],
+    read_as: { "k-77": "pattern" },
+  });
+  const fail = (rules: unknown) => {
+    const out = rulesOfJson(JSON.stringify({ rules }));
+    assert.ok(!out.ok);
+    return out.error;
+  };
+  assert.match(fail([{ values: ["a"] }]), /^Rule 1: needs a "label"/);
+  assert.match(fail([{ label: "X", values: "a" }]), /"values" is a list of texts/);
+  assert.match(
+    fail([{ label: "X", values: ["a"], read_as: { a: "regex" } }]),
+    /"word", "field" or "pattern"/,
+  );
+  assert.match(
+    fail([{ label: "X", values: ["a"], read_as: { b: "word" } }]),
+    /names "b", which is not in "values"/,
+  );
+  assert.match(
+    fail([
+      { label: "OK", values: ["Bluebird"] },
+      { label: "X", values: ["rtl_[0-9"] },
+    ]),
+    /^Rule 2: "rtl_\[0-9" is not a pattern/,
+  );
+  assert.match(fail([{ never_mask: "a" }]), /"never_mask" is a list of texts/);
+  assert.match(
+    rulesOfJson('{"rules": 3}').ok ? "" : (rulesOfJson('{"rules": 3}') as { error: string }).error,
+    /\{ "rules": \[ … \] \}/,
+  );
 });
 
 test("your rules are in what Save stores, and in the preview", () => {

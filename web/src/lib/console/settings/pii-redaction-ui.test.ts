@@ -5,7 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   CategoryTypes,
   PiiRedactionForm,
+  RuleGuide,
   RuleLines,
+  RulesReadout,
   RuleTester,
   syncPreviewAnimations,
 } from "@/components/console/settings/PiiRedactionForm";
@@ -16,9 +18,6 @@ import {
   NEW_RULE,
   PII_FIELD_AND_INTRO,
   PII_FIELD_ONLY,
-  PII_FREE_TEXT_NOTE,
-  PII_NEW_DATA_NOTE,
-  PII_NEW_DATA_TITLE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
   RULES_EMPTY,
@@ -80,19 +79,14 @@ const slice = (html: string, marker: string, end: string) => {
   return html.slice(from, html.indexOf(end, from));
 };
 
-test("the page says the two limits to know before relying on it, and no title has a subtext", () => {
+test("the page has no notice box, and no title has a subtext", () => {
   const html = form();
   const text = textOf(html);
-  for (const copy of [
-    PII_SWITCH_LABEL,
-    PII_NEW_DATA_TITLE,
-    PII_NEW_DATA_NOTE,
-    PII_FREE_TEXT_NOTE,
-  ]) {
-    assert.ok(text.includes(copy), copy);
-  }
+  assert.ok(text.includes(PII_SWITCH_LABEL));
   assert.equal(PII_SWITCH_LABEL, "Redact personal data before it is stored");
-  assert.match(PII_FREE_TEXT_NOTE, /"my name is".*not detected yet/);
+  for (const gone of ["Applies to data received", "already stored stays", "not detected yet"]) {
+    assert.ok(!text.includes(gone), gone);
+  }
   // A Section's description is the line under its title.
   assert.ok(!html.includes('class="mt-0.5 text-ui text-fg-muted"'));
 });
@@ -103,7 +97,6 @@ test("with redaction off, the page shows the switch and nothing else", () => {
   for (const part of ["data-pii-on", "data-pii-group", "data-pii-rules", "data-preview-text"]) {
     assert.ok(!html.includes(part), part);
   }
-  assert.ok(!textOf(html).includes(PII_NEW_DATA_TITLE));
   // The switch can still be saved.
   assert.match(html, /<button[^>]*type="submit"/);
   assert.match(form(), /data-pii-on/);
@@ -133,10 +126,22 @@ test("each category is one row with one box that opens in place, with no emoji, 
     [...html.matchAll(/data-pii-group="([^"]+)"/g)].map((match) => match[1]),
     PII_GROUPS.map((group) => group.id),
   );
-  assert.ok(!html.includes("data-pii-type="));
+  // Each row's types are there, closed: no height, hidden from the reader and from the keyboard,
+  // so the row can grow open with a transition.
+  const panels = [...html.matchAll(/<div[^>]*data-pii-panel="([^"]+)"[^>]*>/g)];
+  assert.equal(panels.length, PII_GROUPS.length);
+  for (const [tag, state] of panels) {
+    assert.equal(state, "closed");
+    assert.match(tag, /aria-hidden="true"/);
+    assert.match(tag, /inert=""/);
+    assert.match(tag, /grid-rows-\[0fr\]/);
+    assert.match(tag, /transition-\[grid-template-rows,opacity\]/);
+    assert.match(tag, /motion-reduce:transition-none/);
+  }
   for (const group of PII_GROUPS) {
-    const row =
-      html.split('data-pii-group="').find((part) => part.startsWith(`${group.id}"`)) ?? "";
+    const row = (
+      html.split('data-pii-group="').find((part) => part.startsWith(`${group.id}"`)) ?? ""
+    ).split("data-pii-panel")[0];
     assert.equal(row.match(/role="checkbox"/g)?.length, 1, group.id);
     assert.match(
       row,
@@ -235,7 +240,7 @@ test("a member who is not an admin reads the choice and cannot change it", () =>
 
 test("your rules: a row each, with Edit and Remove for an admin only, and JSON for everyone", () => {
   const empty = textOf(form());
-  for (const copy of [RULES_TITLE, RULES_PLAIN, RULES_EMPTY, "Add rule", "Edit as JSON"]) {
+  for (const copy of [RULES_TITLE, RULES_EMPTY, "Add rule", "Edit as JSON", "How does it work?"]) {
     assert.ok(empty.includes(copy), copy);
   }
   const rules: PiiSettings["rules"] = [
@@ -270,8 +275,13 @@ test("the preview marks what your rules mask, with the rule's label as its title
   assert.match(mark, /<span data-side="masked">\[GREETING\]<\/span>/);
 });
 
-test("your rules say what a line can be, how Ratel tells it, and an example of each", () => {
-  const html = form();
+test("How does it work? shows what a line can be, how Ratel tells it, and an example of each", () => {
+  // The guide is in a dialog behind the button, not on the page.
+  assert.ok(!form().includes("data-pii-rule-guide"));
+  assert.ok(!textOf(form()).includes(RULES_PLAIN));
+  const html = renderToStaticMarkup(createElement(RuleGuide));
+  assert.ok(textOf(html).includes(RULES_PLAIN));
+  assert.match(textOf(html), /Up to 50 rules/);
   assert.deepEqual(
     [...html.matchAll(/data-pii-rule-kind="([^"]+)"/g)].map((match) => match[1]),
     ["terms", "fields", "patterns", "allow"],
@@ -384,4 +394,33 @@ test("the editor reads the lines when the values are saved, not on every key", (
     savedLines({ ...draft, values: " Project Falcon \n\n" }, draft.values).pending,
     false,
   );
+});
+
+test("the JSON read-out lists each value as Ratel reads it, once the rules are checked", () => {
+  const json = JSON.stringify({
+    rules: [
+      { label: "API_KEY", values: ["rtl_[0-9]{12}", "Project Falcon", "api_key"] },
+      { never_mask: ["support@acme.example"] },
+    ],
+  });
+  const read = renderToStaticMarkup(
+    createElement(RulesReadout, { text: json, pending: false, onCheck: () => {} }),
+  );
+  assert.deepEqual(
+    [...read.matchAll(/data-pii-read="([^"]+)"/g)].map((match) => match[1]),
+    ["Word or phrase", "Field name", "Pattern (regex)", "Never mask"],
+  );
+  assert.match(textOf(read), /\[API_KEY\]/);
+  const waiting = renderToStaticMarkup(
+    createElement(RulesReadout, { text: json, pending: true, onCheck: () => {} }),
+  );
+  assert.match(textOf(waiting), /Check the rules to see how Ratel reads each value\./);
+  const broken = renderToStaticMarkup(
+    createElement(RulesReadout, {
+      text: '{"rules":[{"label":"X_ID","values":["rtl_[0-9"]}]}',
+      pending: false,
+      onCheck: () => {},
+    }),
+  );
+  assert.match(textOf(broken), /Rule 1: "rtl_\[0-9" is not a pattern Ratel can run/);
 });
