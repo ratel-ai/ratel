@@ -24,15 +24,16 @@ The id of a record (`span_id`, `order_id`) is left alone.
 
 ## Your own rules
 
-Under "Your rules" on the Privacy page, an admin adds rules of three kinds:
+Under "Your rules" on the Privacy page, an admin adds rules of four kinds:
 
 | Kind | What it does | Example |
 |---|---|---|
 | Field names | Masks the whole value of a field with one of these names. Any spelling counts: `policy_number` is also `policyNumber`. `*_policy_id` matches the end of a name. | `policy_number`, `*_policy_id` |
 | Words | Masks these words and phrases wherever they are, as whole words, in any case. | `Project Falcon` |
 | Never mask | Keeps these exact values readable, even when a rule of Ratel finds them. | `support@acme.example` |
+| Patterns | Masks what these regular expressions match (RE2 syntax). Case-sensitive; start with `(?i)` to ignore case. No backreferences or lookaheads. | `rtl_[0-9]{12}` |
 
-The label of a rule is what a value becomes: a rule labelled `POLICY_NUMBER` stores `[POLICY_NUMBER]`. A rule is plain text: patterns (regex) are not supported, and a value that looks like one is refused with a message that says so. Each value is matched as it is written. The rule editor has a test box: paste a text, and it shows what the rule masks, in your browser. The limits are 50 rules, 500 values per rule and 100 characters per value.
+The label of a rule is what a value becomes: a rule labelled `POLICY_NUMBER` stores `[POLICY_NUMBER]`. Write a regex under Patterns only: the other kinds match a value as it is written, and refuse a value that looks like a regex. A pattern runs in time that grows only with the length of the text, so no pattern can stall ingest. A pattern that starts with fixed text, like `rtl_`, runs many times faster than one that starts with a class like `[A-Z]`; the editor says so. A project has at most 10 patterns of 200 characters. The rule editor has a test box: paste a text, and it shows what the rule masks, in your browser. The limits are 50 rules, 500 values per rule and 100 characters per value.
 
 "Edit as JSON" shows the rules as JSON, to copy them to another project or to paste a list:
 

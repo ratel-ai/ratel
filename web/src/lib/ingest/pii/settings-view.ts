@@ -224,7 +224,7 @@ export const RULES_EMPTY = "No rules yet.";
 
 /** What a rule is: plain text, never a pattern. Shown above the list and in the editor. */
 export const RULES_PLAIN =
-  "A rule is plain text: a field name, a word or an exact value. Patterns (regex) are not supported.";
+  "A rule is a field name, a word, an exact value, or a pattern (regex). Write a regex under the kind Patterns: the other kinds match what you write as it is.";
 
 export interface RuleKindInfo {
   value: CustomRuleKind;
@@ -277,6 +277,18 @@ export const RULE_KINDS: readonly RuleKindInfo[] = [
     },
     sample: "Write to support@acme.example or ana.rios@example.com",
   },
+  {
+    value: "patterns",
+    label: "Patterns",
+    note: "Masks what this regular expression matches, wherever it is.",
+    format: `A regular expression in RE2 syntax, up to ${CUSTOM_LIMITS.patternChars} characters, ${CUSTOM_LIMITS.patterns} per project. It is case-sensitive; start with (?i) to ignore case. No backreferences or lookaheads.`,
+    example: {
+      value: "rtl_[0-9]{12}",
+      before: "Account rtl_204816390527 is late",
+      after: "Account [ACCOUNT_ID] is late",
+    },
+    sample: "Account rtl_204816390527 is late",
+  },
 ];
 
 /** Signs that a value is a regular expression, which rules do not run. */
@@ -289,13 +301,32 @@ const PATTERN_SIGNS = [
   /\(\?|\([^)]*\|[^)]*\)/, // (?:…), (a|b)
 ];
 
+/** Fixed text at the start lets RE2 skip ahead; a class or a flag there makes it read every character. */
+const FIXED_START = /^(?:\\b)?[\p{L}\p{N}_\-#@:]{2}/u;
+
+/** A hint for a pattern that does not start with fixed text, or null. */
+export function patternSpeedHint(kind: CustomRuleKind, values: readonly string[]): string | null {
+  if (kind !== "patterns") return null;
+  const slow = values
+    .map((value) => value.trim())
+    .find((value) => value && !FIXED_START.test(value));
+  return slow
+    ? `"${slow}" does not start with fixed text, so it reads every character. It works, but a pattern that starts with fixed text, like rtl_, runs many times faster.`
+    : null;
+}
+
+/** A regex written under a kind that matches values as written, or null. */
+export function misplacedPattern(kind: CustomRuleKind, values: readonly string[]): string | null {
+  return kind === "patterns" ? null : patternIn(values);
+}
+
 /** The first value that looks like a pattern (regex), or null. */
 export function patternIn(values: readonly string[]): string | null {
   return values.find((value) => PATTERN_SIGNS.some((sign) => sign.test(value.trim()))) ?? null;
 }
 
 export function patternRefused(value: string): string {
-  return `"${value.trim()}" looks like a pattern (regex). Rules do not support patterns: a value is matched as written. Write the field name, word or value itself.`;
+  return `"${value.trim()}" looks like a pattern (regex). This kind matches a value as written: choose the kind Patterns to use it as a regex.`;
 }
 
 /** A rule as the editor holds it: the values as lines of text. */
@@ -343,7 +374,7 @@ export function withRule(
   index: number | null,
   draft: RuleDraft,
 ): RulesChange {
-  const pattern = patternIn(linesOf(draft.values));
+  const pattern = misplacedPattern(draft.kind, linesOf(draft.values));
   if (pattern !== null) return { ok: false, error: patternRefused(pattern) };
   const next: unknown[] = [...rules];
   if (index === null) next.push(ruleOfDraft(draft));
@@ -392,7 +423,8 @@ export function rulesOfJson(text: string): RulesChange {
     const texts = Array.isArray(values)
       ? values.filter((v): v is string => typeof v === "string")
       : [];
-    const pattern = patternIn(texts);
+    const kind = rule && typeof rule === "object" ? (rule as { kind?: unknown }).kind : null;
+    const pattern = kind === "patterns" ? null : patternIn(texts);
     if (pattern !== null) return { ok: false, error: `Rule ${at + 1}: ${patternRefused(pattern)}` };
   }
   return checkCustomRules(list);
@@ -417,7 +449,7 @@ function valueCount(n: number): string {
  * page has on, and says how many values it keeps readable.
  */
 export function testRule(draft: RuleDraft, text: string, selection: PiiSelection): RuleTest {
-  const pattern = patternIn(linesOf(draft.values));
+  const pattern = misplacedPattern(draft.kind, linesOf(draft.values));
   if (pattern !== null) return { ok: false, error: patternRefused(pattern) };
   const checked = checkCustomRules([ruleOfDraft(draft)]);
   if (!checked.ok) return { ok: false, error: checked.error.replace(/^Rule \d+(: | )/, "") };

@@ -1,3 +1,4 @@
+import type { RE2JS } from "re2js";
 import type { PiiType } from "@/lib/ingest/pii/catalogue";
 
 /**
@@ -18,7 +19,10 @@ export type MaskStyle = (typeof MASK_STYLES)[number];
 export const CUSTOM_TYPE = "CUSTOM";
 export type FindingType = PiiType | typeof CUSTOM_TYPE;
 
-/** A project's own rules, made ready to run (`compileCustomRules`). Lookups only, no pattern. */
+/**
+ * A project's own rules, made ready to run (`compileCustomRules`): lookups, and patterns on RE2,
+ * whose time grows only with the length of the text.
+ */
 export interface CustomMatcher {
   /** Field name (in `fieldName` form) to label. */
   fields: Map<string, string>;
@@ -28,6 +32,8 @@ export interface CustomMatcher {
   terms: Map<string, { words: string[]; label: string }[]>;
   /** Values that stay readable, trimmed, lower case, one space between words. */
   allow: Set<string>;
+  /** Patterns (regex), compiled on RE2, and their label. */
+  patterns: { pattern: RE2JS; label: string }[];
 }
 
 /** What a project asks for, resolved from its settings. */

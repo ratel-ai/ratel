@@ -72,11 +72,19 @@ single types in a category's row, which opens in place), the project's own rules
 rules in the browser, where each masked value fades between the text and its mask; the text
 typed there is not sent.
 
-**A project adds its own rules**, as plain lists, with no pattern: field names whose whole value
-is masked, words and phrases masked as whole words, and values that are never masked. A rule's
-label is its mask (`[POLICY_NUMBER]`). The page refuses a value that looks like a regex, with a
-message that says patterns are not supported, and tests a rule on pasted text before it is added. With no pattern, no rule a customer writes can make ingest
-slow, and a check of a list is all Save needs. The rules are stored readable in the same row
+**A project adds its own rules**: field names whose whole value is masked, words and phrases
+masked as whole words, values that are never masked, and patterns (regular expressions). A rule's
+label is its mask (`[POLICY_NUMBER]`). Patterns run on RE2 (`re2js`, MIT, no dependencies, the
+same engine in ingest and in the browser), whose time grows only with the length of the text: no
+pattern a customer writes can stall ingest. `(a+)+$` on 50,000 characters takes 9 ms there, and
+20 seconds on 29 characters in V8's engine. RE2 has no backreference and no lookahead; Save refuses
+those, a pattern that does not compile, and one that matches empty text. A pattern costs what it
+reads: one that starts with fixed text (`rtl_[0-9]{12}`) takes about 1 ms a megabyte, one that
+starts with a class or `(?i)` about 60 to 120 ms. So a project has at most 10 patterns of 200
+characters, and the editor says when a pattern does not start with fixed text. Each pattern runs
+on its own: one alternation of 20 patterns was slower than the 20 (about 0.9 s a megabyte). The
+page refuses a regex written under another kind, and tests a rule on pasted text before it is
+added. The rules are stored readable in the same row
 (`custom_rules`), so that an admin sees and copies them as JSON. A finding of a project's rule
 counts as `CUSTOM` in the batch log line, so that no label leaves the project.
 

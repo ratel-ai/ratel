@@ -1,3 +1,4 @@
+import { RE2JS } from "re2js";
 import { PII_TYPES } from "@/lib/ingest/pii/catalogue";
 import { FIELD_IN_TEXT, fieldName } from "@/lib/ingest/pii/rules/field-names";
 import {
@@ -14,23 +15,27 @@ export type { CustomMatcher };
  * A project's own rules, on top of the built-in ones. Safe for the browser: the settings preview
  * runs them as ingest does.
  *
- * No pattern and no code: a rule is a list of plain values, so a rule cannot make ingest slow or
- * stop it. Three kinds:
+ * No code, and no pattern that can stall ingest: a rule is a list of plain values, or of patterns
+ * that run on RE2 (`re2js`), whose time grows only with the length of the text. Four kinds:
  *
  * - `fields`: the whole value of a field with one of these names is masked. A name matches in
  *   every spelling (`policyNumber`, `policy-number`, `claim.policy_number`); `*_policy_id` matches
  *   the end of a name.
  * - `terms`: these words and phrases are masked wherever they stand, as whole words, in any case.
  * - `allow`: these exact values stay readable, even when a built-in rule finds them.
+ * - `patterns`: what these regular expressions (RE2 syntax) match is masked. RE2 has no
+ *   backreference and no lookahead; that is what keeps it linear. A pattern that starts with fixed
+ *   text (`rtl_[0-9]{12}`) costs about nothing; one that starts with a class costs about 0.1 s a
+ *   megabyte. `CUSTOM_LIMITS.patterns` bounds the sum.
  *
  * The label of a rule is its mask: `[POLICY_NUMBER]`.
  */
 
-export const CUSTOM_RULE_KINDS = ["fields", "terms", "allow"] as const;
+export const CUSTOM_RULE_KINDS = ["fields", "terms", "allow", "patterns"] as const;
 export type CustomRuleKind = (typeof CUSTOM_RULE_KINDS)[number];
 
 export type PiiCustomRule =
-  | { kind: "fields" | "terms"; label: string; values: string[] }
+  | { kind: "fields" | "terms" | "patterns"; label: string; values: string[] }
   | { kind: "allow"; values: string[] };
 
 export const CUSTOM_LIMITS = {
@@ -42,6 +47,11 @@ export const CUSTOM_LIMITS = {
   totalBytes: 64 * 1024,
   /** Words in one phrase. */
   phraseWords: 8,
+  /** Patterns of all rules together: each one is a pass over every text. */
+  patterns: 10,
+  patternChars: 200,
+  /** Matches of one pattern in one text; past it, the rest of the text is not searched. */
+  patternMatches: 1000,
 } as const;
 
 /** Labels that are already the mask of something else. */
@@ -65,6 +75,29 @@ const wordsOf = (text: string) => text.toLowerCase().match(WORD) ?? [];
 /** Spaces and case do not make a different value. */
 const sameValue = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 
+/** A pattern compiled on RE2, or null when it does not compile. */
+function compilePattern(text: string): RE2JS | null {
+  try {
+    return RE2JS.compile(text);
+  } catch {
+    return null;
+  }
+}
+
+/** What is wrong with a pattern, or null: it must compile on RE2 and must not match empty text. */
+export function patternProblem(text: string): string | null {
+  let pattern: RE2JS;
+  try {
+    pattern = RE2JS.compile(text);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : "";
+    return `"${text}" is not a pattern Ratel can run${why ? ` (${why})` : ""}. Patterns use RE2 syntax: no backreferences or lookaheads.`;
+  }
+  if (pattern.matcher("").find())
+    return `"${text}" matches empty text, so it would mask nothing useful.`;
+  return null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -87,8 +120,11 @@ function checkRule(raw: unknown, n: number): PiiCustomRule | string {
   for (const value of raw.values as string[]) {
     const text = value.trim();
     if (text === "" || seen.has(sameValue(text))) continue;
-    if (text.length > CUSTOM_LIMITS.valueChars) {
-      return `${where}: a value is longer than ${CUSTOM_LIMITS.valueChars} characters.`;
+    const most = kind === "patterns" ? CUSTOM_LIMITS.patternChars : CUSTOM_LIMITS.valueChars;
+    if (text.length > most) return `${where}: a value is longer than ${most} characters.`;
+    if (kind === "patterns") {
+      const wrong = patternProblem(text);
+      if (wrong) return `${where}: ${wrong}`;
     }
     if (
       kind === "fields" &&
@@ -117,7 +153,7 @@ function checkRule(raw: unknown, n: number): PiiCustomRule | string {
     return `${where}: the label must be capital letters, digits and _, up to ${CUSTOM_LIMITS.labelChars} characters, starting with a letter.`;
   }
   if (BUILT_IN_LABELS.has(label)) return `${where}: ${label} is a built-in label.`;
-  return { kind: kind as "fields" | "terms", label, values };
+  return { kind: kind as "fields" | "terms" | "patterns", label, values };
 }
 
 /** What the page sends, checked. Values are trimmed; blank and repeated ones are dropped. */
@@ -138,6 +174,10 @@ export function checkCustomRules(raw: unknown): CheckedRules {
     }
     rules.push(rule);
   }
+  const patterns = rules.filter((rule) => rule.kind === "patterns").flatMap((rule) => rule.values);
+  if (patterns.length > CUSTOM_LIMITS.patterns) {
+    return { ok: false, error: `A project has at most ${CUSTOM_LIMITS.patterns} patterns.` };
+  }
   const bytes = new TextEncoder().encode(rules.flatMap((rule) => rule.values).join("\n")).length;
   if (bytes > CUSTOM_LIMITS.totalBytes) {
     return {
@@ -156,7 +196,15 @@ export function readCustomRules(raw: unknown): PiiCustomRule[] {
     const rule = checkRule(item, i + 1);
     if (typeof rule !== "string") rules.push(rule);
   }
-  return rules.slice(0, CUSTOM_LIMITS.rules);
+  // A list stored before a limit was lowered keeps its first patterns only.
+  let patterns = 0;
+  return rules.slice(0, CUSTOM_LIMITS.rules).flatMap((rule) => {
+    if (rule.kind !== "patterns") return [rule];
+    const room = CUSTOM_LIMITS.patterns - patterns;
+    if (room <= 0) return [];
+    patterns += Math.min(room, rule.values.length);
+    return [{ ...rule, values: rule.values.slice(0, room) }];
+  });
 }
 
 export function compileCustomRules(rules: readonly PiiCustomRule[]): CustomMatcher | null {
@@ -166,10 +214,18 @@ export function compileCustomRules(rules: readonly PiiCustomRule[]): CustomMatch
     endings: [],
     terms: new Map(),
     allow: new Set(),
+    patterns: [],
   };
   for (const rule of rules) {
     if (rule.kind === "allow") {
       for (const value of rule.values) matcher.allow.add(sameValue(value));
+      continue;
+    }
+    if (rule.kind === "patterns") {
+      for (const value of rule.values) {
+        const pattern = compilePattern(value);
+        if (pattern) matcher.patterns.push({ pattern, label: rule.label });
+      }
       continue;
     }
     for (const value of rule.values) {
@@ -227,6 +283,22 @@ export function findCustom(segment: Segment, matcher: CustomMatcher): PiiFinding
         rule: "CUSTOM_FIELD",
       });
       return out;
+    }
+  }
+  for (const { pattern, label } of matcher.patterns) {
+    const found = pattern.matcher(text);
+    for (let n = 0; n < CUSTOM_LIMITS.patternMatches && found.find(); n++) {
+      const [start, end] = [found.start(), found.end()];
+      if (end <= start) continue;
+      out.push({
+        type: CUSTOM_TYPE,
+        label,
+        start,
+        end,
+        confidence: 1,
+        source: "rule",
+        rule: "CUSTOM_PATTERN",
+      });
     }
   }
   if (segment.numeric) return out;

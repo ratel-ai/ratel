@@ -6,11 +6,13 @@ import {
   draftOf,
   labelOf,
   markTitle,
+  misplacedPattern,
   NEW_RULE,
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
   patternIn,
+  patternSpeedHint,
   previewOf,
   resetTemplate,
   ruleSummary,
@@ -251,4 +253,34 @@ test("a never-mask rule is tested against the types the page has on", () => {
   assert.ok(none.ok && none.summary === "This rule masks nothing in this text.");
   const unlabelled = testRule({ kind: "terms", label: "", values: "Falcon" }, text, selection);
   assert.ok(!unlabelled.ok);
+});
+
+test("a regex is welcome under Patterns, refused elsewhere, and a slow start gets a hint", () => {
+  assert.equal(misplacedPattern("patterns", ["rtl_[0-9]{12}"]), null);
+  assert.equal(misplacedPattern("terms", ["rtl_[0-9]{12}"]), "rtl_[0-9]{12}");
+  const added = withRule([], null, {
+    kind: "patterns",
+    label: "account id",
+    values: "rtl_[0-9]{12}",
+  });
+  assert.ok(added.ok);
+  assert.deepEqual(added.rules, [
+    { kind: "patterns", label: "ACCOUNT_ID", values: ["rtl_[0-9]{12}"] },
+  ]);
+  const refused = withRule([], null, { kind: "terms", label: "ACCOUNT", values: "rtl_[0-9]{12}" });
+  assert.ok(!refused.ok && /choose the kind Patterns/.test(refused.error));
+  const pasted = rulesOfJson(
+    JSON.stringify([{ kind: "patterns", label: "X_ID", values: ["x_[0-9]+"] }]),
+  );
+  assert.ok(pasted.ok);
+  assert.equal(patternSpeedHint("patterns", ["rtl_[0-9]{12}", "\\bEMP[0-9]{6}"]), null);
+  assert.match(
+    patternSpeedHint("patterns", ["[A-Z]{3}-[0-9]{4}"]) ?? "",
+    /does not start with fixed text/,
+  );
+  assert.match(
+    patternSpeedHint("patterns", ["(?i)codename"]) ?? "",
+    /does not start with fixed text/,
+  );
+  assert.equal(patternSpeedHint("terms", ["[A-Z]"]), null);
 });

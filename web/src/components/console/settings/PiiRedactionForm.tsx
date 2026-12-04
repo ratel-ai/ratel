@@ -21,6 +21,7 @@ import {
   draftOf,
   labelOf,
   markTitle,
+  misplacedPattern,
   NEW_RULE,
   type PageState,
   PII_FREE_TEXT_NOTE,
@@ -31,8 +32,8 @@ import {
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
-  patternIn,
   patternRefused,
+  patternSpeedHint,
   previewOf,
   RULE_KINDS,
   RULES_EMPTY,
@@ -399,7 +400,12 @@ export function CustomRules({
   const kind = RULE_KINDS.find((item) => item.value === editing?.draft.kind) ?? RULE_KINDS[0];
   const draft = (next: Partial<RuleDraft>) =>
     editing && setEditing({ ...editing, draft: { ...editing.draft, ...next } });
-  const pattern = editing ? patternIn(editing.draft.values.split("\n")) : null;
+  const pattern = editing
+    ? misplacedPattern(editing.draft.kind, editing.draft.values.split("\n"))
+    : null;
+  const speed = editing
+    ? patternSpeedHint(editing.draft.kind, editing.draft.values.split("\n"))
+    : null;
   const close = () => {
     setEditing(null);
     setJson(null);
@@ -527,7 +533,11 @@ export function CustomRules({
               )}
               <Field
                 label="Values"
-                description={`${kind.format} One per line. Patterns (regex) are not supported.`}
+                description={
+                  editing.draft.kind === "patterns"
+                    ? `${kind.format} One per line.${speed ? ` ${speed}` : ""}`
+                    : `${kind.format} One per line. For a regex, choose the kind Patterns.`
+                }
                 error={pattern !== null ? patternRefused(pattern) : error}
               >
                 {(control) => (
@@ -540,7 +550,9 @@ export function CustomRules({
                     placeholder={
                       editing.draft.kind === "fields"
                         ? "policy_number\n*_policy_id"
-                        : kind.example.value
+                        : editing.draft.kind === "patterns"
+                          ? "rtl_[0-9]{12}\nORD-[0-9]{5}"
+                          : kind.example.value
                     }
                     onChange={(event) => draft({ values: event.currentTarget.value })}
                   />
@@ -667,7 +679,7 @@ export function RuleTester({
   onText: (text: string) => void;
   placeholder: string;
 }) {
-  const pattern = patternIn(draft.values.split("\n"));
+  const pattern = misplacedPattern(draft.kind, draft.values.split("\n"));
   const result =
     text.trim() === ""
       ? null

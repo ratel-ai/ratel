@@ -170,3 +170,85 @@ test("a stored list is read without trust: a rule that is no longer valid is dro
     RULES[2],
   ]);
 });
+
+const ACCOUNT: PiiCustomRule = { kind: "patterns", label: "ACCOUNT_ID", values: ["rtl_[0-9]{12}"] };
+
+test("a pattern rule masks what its regex matches, in text, in JSON and in a number", () => {
+  const rules = [
+    ACCOUNT,
+    { kind: "patterns" as const, label: "ORDER", values: ["(?i)ord-[0-9]{5}"] },
+  ];
+  assert.equal(
+    redactText("Account rtl_204816390527 and ORD-48213, not rtl_2048", policy(rules)),
+    "Account [ACCOUNT_ID] and [ORDER], not rtl_2048",
+  );
+  assert.equal(
+    redactText(JSON.stringify({ note: "see rtl_204816390527", order: "ord-48213" }), policy(rules)),
+    JSON.stringify({ note: "see [ACCOUNT_ID]", order: "[ORDER]" }),
+  );
+  const digits = { kind: "patterns" as const, label: "MEMBER", values: ["^9[0-9]{7}$"] };
+  const stored = JSON.parse(redactText('{"member":91234567,"count":3}', policy([digits])));
+  assert.equal(stored.member, "[MEMBER]");
+  assert.equal(stored.count, 3);
+  // Positions are counted as JavaScript counts them, after an emoji too.
+  assert.equal(redactText("😀 rtl_204816390527 ok", policy([ACCOUNT])), "😀 [ACCOUNT_ID] ok");
+});
+
+test("a pattern that would stall a backtracking engine runs in linear time", () => {
+  const evil = { kind: "patterns" as const, label: "EVIL", values: ["(a+)+$", "(x|x)*y"] };
+  const text = `${"a".repeat(50_000)}b ${"x".repeat(50_000)}`;
+  const started = performance.now();
+  redactText(text, policy([evil]));
+  assert.ok(performance.now() - started < 2_000, "RE2 does not backtrack");
+});
+
+test("patterns are checked on Save: RE2 syntax, no empty match, length and count", () => {
+  const one = (values: string[]) => checkCustomRules([{ kind: "patterns", label: "X_ID", values }]);
+  assert.ok(one(["rtl_[0-9]{12}", "(?i)codename\\s+[a-z]+"]).ok);
+  for (const [values, why] of [
+    [["(a)\\1"], /not a pattern Ratel can run.*RE2 syntax/],
+    [["foo(?=bar)"], /not a pattern Ratel can run/],
+    [["rtl_[0-9"], /not a pattern Ratel can run/],
+    [["a*"], /matches empty text/],
+    [[`x${"y".repeat(CUSTOM_LIMITS.patternChars)}`], /longer than 200 characters/],
+    [
+      Array.from({ length: CUSTOM_LIMITS.patterns + 1 }, (_, i) => `id_${i}[0-9]+`),
+      /at most 10 patterns/,
+    ],
+  ] as const) {
+    const result = one([...values]);
+    assert.ok(
+      !result.ok && why.test(result.error),
+      `${values[0]}: ${result.ok ? "ok" : result.error}`,
+    );
+  }
+  // A stored list past the limit keeps its first patterns.
+  const stored = readCustomRules([
+    {
+      kind: "patterns",
+      label: "A_ID",
+      values: Array.from({ length: 8 }, (_, i) => `a${i}_[0-9]+`),
+    },
+    {
+      kind: "patterns",
+      label: "B_ID",
+      values: Array.from({ length: 8 }, (_, i) => `b${i}_[0-9]+`),
+    },
+  ]);
+  assert.deepEqual(
+    stored.map((rule) => rule.values.length),
+    [8, 2],
+  );
+});
+
+test("the preview marks a pattern's match with its label", () => {
+  const { parts } = previewRedaction("Account rtl_204816390527 is late", policy([ACCOUNT]));
+  assert.deepEqual(
+    parts.map((part) => [part.text, part.label ?? null, part.original ?? null]),
+    [
+      ["Account ", null, null],
+      ["[ACCOUNT_ID]", "ACCOUNT_ID", "rtl_204816390527"],
+      [" is late", null, null],
+    ],
+  );
+});

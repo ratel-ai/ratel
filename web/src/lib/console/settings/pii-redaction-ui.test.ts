@@ -250,14 +250,18 @@ test("the preview marks what your rules mask, with the rule's label as its title
   assert.match(mark, /<span data-side="masked">\[GREETING\]<\/span>/);
 });
 
-test("your rules say what to write: plain text in three kinds, each with an example, and no regex", () => {
+test("your rules say what to write: four kinds, each with an example, a regex under Patterns", () => {
   const html = form();
   assert.deepEqual(
     [...html.matchAll(/data-pii-rule-kind="([^"]+)"/g)].map((match) => match[1]),
-    ["fields", "terms", "allow"],
+    ["fields", "terms", "allow", "patterns"],
   );
   const guide = textOf(slice(html, "data-pii-rule-guide", "</table>"));
-  assert.match(guide, /Patterns \(regex\) are not supported/);
+  assert.match(guide, /Write a regex under the kind Patterns/);
+  assert.match(
+    guide,
+    /rtl_\[0-9\]\{12\}.*Account rtl_204816390527 is late.*becomes.*Account \[ACCOUNT_ID\] is late/,
+  );
   assert.match(
     guide,
     /\{"policy_number": "PN-88213"\}.*becomes.*\{"policy_number": "\[POLICY_NUMBER\]"\}/,
@@ -267,7 +271,7 @@ test("your rules say what to write: plain text in three kinds, each with an exam
 
 /** The rule editor's test box, with some text in it. */
 function tester(
-  draft: { kind: "fields" | "terms" | "allow"; label: string; values: string },
+  draft: { kind: "fields" | "terms" | "allow" | "patterns"; label: string; values: string },
   text: string,
 ) {
   return renderToStaticMarkup(
@@ -281,7 +285,7 @@ function tester(
   );
 }
 
-test("the rule editor tests the rule on pasted text, and refuses a pattern", () => {
+test("the rule editor tests the rule on pasted text, and a regex outside Patterns is refused", () => {
   const empty = tester({ kind: "terms", label: "PROJECT", values: "Project Falcon" }, "");
   assert.ok(!empty.includes("data-pii-rule-result"));
   const words = tester(
@@ -298,4 +302,14 @@ test("the rule editor tests the rule on pasted text, and refuses a pattern", () 
   assert.match(regex, /data-pii-rule-result="error"/);
   // The values field says why; the test box says what to do.
   assert.match(textOf(regex), /Fix the values above to test the rule/);
+});
+
+test("a pattern rule is tested with the engine ingest uses", () => {
+  const account = tester(
+    { kind: "patterns", label: "ACCOUNT_ID", values: "rtl_[0-9]{12}" },
+    "Account rtl_204816390527 is late, rtl_2048 is not an account",
+  );
+  assert.match(textOf(account), /Masks 1 value\.Account \[ACCOUNT_ID\] is late, rtl_2048 is not/);
+  const broken = tester({ kind: "patterns", label: "X_ID", values: "(a)\\1" }, "aa");
+  assert.match(textOf(broken), /not a pattern Ratel can run/);
 });

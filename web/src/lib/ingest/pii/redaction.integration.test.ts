@@ -344,7 +344,7 @@ test("logs and runtime events: nothing that was sent is in a table", async () =>
   }
 });
 
-test("a project's own rules: its words and fields are masked, its never-mask values stay", async () => {
+test("a project's own rules: its words, fields and patterns are masked, its never-mask values stay", async () => {
   const fresh = await setupDeployment();
   try {
     const choice: PiiSettings = {
@@ -353,6 +353,7 @@ test("a project's own rules: its words and fields are masked, its never-mask val
         { kind: "terms", label: "TICKET", values: ["refund"] },
         { kind: "fields", label: "ORDERS", values: ["orders"] },
         { kind: "allow", values: [PHONE] },
+        { kind: "patterns", label: "TOOL_REF", values: ["find_cust[a-z]+"] },
       ],
     };
     await savePiiSettings(PROJECT_ID, choice, null, fresh.db as never);
@@ -382,6 +383,8 @@ test("a project's own rules: its words and fields are masked, its never-mask val
     assert.ok((await tablesWith(fresh, "[TICKET] for [EMAIL]")).includes("trace_events"));
     // A field of the project's, in JSON in a tool result.
     assert.ok((await tablesWith(fresh, "[ORDERS]")).includes("otel_spans"));
+    // A pattern of the project's (RE2), in a span's name.
+    assert.ok((await tablesWith(fresh, "execute_tool [TOOL_REF]")).includes("otel_spans"));
     // A value the project keeps readable, though the phone rule finds it.
     assert.ok((await telemetryWith(PHONE)).length > 0);
     assert.deepEqual(await tablesWith(fresh, "[PHONE]"), []);
