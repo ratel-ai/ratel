@@ -8,6 +8,7 @@ import {
   Building2,
   Cloud,
   Code,
+  Cpu,
   FolderGit2,
   KeyRound,
   type LucideIcon,
@@ -29,6 +30,7 @@ const ICONS: Record<SettingsIcon, LucideIcon> = {
   organization: Building2,
   slack: MessageSquare,
   cloud: Cloud,
+  models: Cpu,
 };
 
 /**

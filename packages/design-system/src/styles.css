@@ -38,6 +38,7 @@
   --color-accent-fg: var(--ds-accent-fg);
   --color-switch-thumb-on: var(--ds-switch-thumb-on);
   --color-accent-mark: var(--ds-accent-mark);
+  --color-paper: var(--ds-paper);
   /* Tailwind reads text colors from --text-color-* before --color-*: `text-accent-mark` is the
      orange for letters, darker than the marks in light. `text-accent-glyph` is the mark's own
      orange for an icon or a dot drawn in currentColor. Opacity modifiers work on both. */
@@ -118,6 +119,8 @@
   /* The thumb of a checked switch, on the accent fill. */
   --ds-switch-thumb-on: var(--ds-fg);
   --ds-accent-mark: #ed5126;
+  /* The engraving's paper: the agent's portrait plate, the same in both themes. */
+  --ds-paper: #ece2cf;
   /* Orange text. In dark it is the mark. */
   --ds-accent-text: var(--ds-accent-mark);
   /* `text-accent`. In dark it is the fill. */
@@ -238,6 +241,7 @@
      clear 4.5:1 on app / raised / rail / hover / selected (6.6 / 6.9 / 6.1 / 5.7 / 5.3), and on
      its own subtle chip over any of them (4.5 or more). */
   --ds-accent-mark: #f6572c;
+  --ds-paper: #ece2cf;
   --ds-accent-text: #ab2800;
   --ds-accent-link: var(--ds-accent-text);
   --ds-accent-subtle: color-mix(in oklab, #f6572c 14%, transparent);
@@ -438,21 +442,21 @@ button:not(:disabled),
   }
 }
 /*
- * A soft tinted backdrop for a region that holds glass surfaces (the Overview's agent panel), so
- * the glass has something to show through. It mixes the theme's accent and info tokens.
+ * A card that sits in the page, such as the agent's cards on the Overview: a solid raised surface,
+ * a hairline border and a short shadow. Glass (`surface-glass`) is for what floats over the page.
  */
-@utility surface-soft {
-  border-radius: 1.25rem;
-  background-color: var(--ds-app);
-  background-image:
-    radial-gradient(
-      120% 80% at 50% 0%,
-      color-mix(in oklab, var(--ds-accent-mark) 14%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      80% 70% at 100% 100%,
-      color-mix(in oklab, var(--ds-info) 10%, transparent),
-      transparent 70%
-    );
+@utility surface-card {
+  border: 1px solid var(--ds-line);
+  border-radius: 1rem;
+  background-color: var(--ds-raised);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--ds-shadow-ink) 10%, transparent),
+    0 12px 28px -20px color-mix(in srgb, var(--ds-shadow-ink) 45%, transparent);
 }
+/* A panel inside a `surface-card`: evidence, a diff. */
+@utility surface-card-inner {
+  border: 1px solid var(--ds-line);
+  border-radius: 0.75rem;
+  background-color: var(--ds-app);
+}
+

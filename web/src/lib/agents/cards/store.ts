@@ -220,11 +220,12 @@ export function createDrizzleCardStore(db: Db): CardStore {
       );
       const result = await db.execute(sql`
         select c.id,
-          run.name as routine_name, run.trigger, run.run_key, run.created_at as routine_at,
+          run.name as routine_name, run.trigger, run.run_key, run.triggers,
+          run.created_at as routine_at,
           msg.parts, msg.author_name, msg.created_at as message_at
         from agent_cards c
         left join lateral (
-          select r.name, rr.trigger, rr.run_key, rr.created_at
+          select r.name, r.triggers, rr.trigger, rr.run_key, rr.created_at
           from agent_routine_runs rr join agent_routines r on r.id = rr.routine_id
           where rr.thread_id = c.thread_id and rr.created_at <= c.created_at
           order by rr.created_at desc limit 1
@@ -245,6 +246,7 @@ export function createDrizzleCardStore(db: Db): CardStore {
                 name: String(row.routine_name),
                 trigger: String(row.trigger),
                 runKey: (row.run_key as string | null) ?? null,
+                triggers: row.triggers,
                 at: new Date(row.routine_at as string),
               }
             : null,

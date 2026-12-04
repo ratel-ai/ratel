@@ -13,6 +13,7 @@ import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useAgentPageView } from "@/components/console/agent/PageContext";
 import { SessionChatTranscript } from "@/components/console/session-chat/SessionChatView";
 import { RelativeTime, TruncatedText } from "@/components/console/traces/cells";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
@@ -105,6 +106,26 @@ export interface SessionListViewProps {
 export function SessionListView(props: SessionListViewProps) {
   const { projectId, filter, empty } = props;
   const { search, pending, go } = useTraceNavigation();
+  // What the agent reads of this page, and what it may do on it, as the member does.
+  useAgentPageView(
+    { filters: [{ field: "sessions", values: [filter] }] },
+    {
+      show_sessions: {
+        title: "Show all or only failed sessions",
+        description:
+          "Switch the list between all sessions and the failed ones, as the All and Failed switch does.",
+        params: { which: `One of ${SESSIONS_FILTERS.join(", ")}.` },
+        run: (params) => {
+          const which = SESSIONS_FILTERS.find((value) => value === params.which);
+          if (!which) throw new Error(`Pick one of ${SESSIONS_FILTERS.join(", ")}.`);
+          go((current) => withSessionsFilter(current, which));
+          return which === "failed"
+            ? "The list shows the failed sessions."
+            : "The list shows all sessions.";
+        },
+      },
+    },
+  );
   return (
     <Page>
       <TracesHeader

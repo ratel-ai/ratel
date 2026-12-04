@@ -1,4 +1,5 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { Callout } from "@ratel/design-system/states";
 import type { ComponentType, ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
@@ -26,6 +27,8 @@ import {
 } from "@/components/console/health/v2/summary-model";
 import { ToolSpansBlock } from "@/components/console/health/v2/ToolSpansBlock";
 import { WindowSwitch } from "@/components/console/health/v2/WindowSwitch";
+import { RootCauses } from "@/components/console/sentiment/RootCauses";
+import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import type {
   HealthImporterProps,
   HealthShareLink,
@@ -41,12 +44,15 @@ import {
 } from "@/lib/readings/trace-signals/view";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
+import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/rate-card";
 import { issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { lowConfidenceCopy } from "@/lib/views/health/low-confidence-copy";
 import { type HealthPageState, stateReadiness } from "@/lib/views/health/page-state";
 import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
+import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
+import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
 
 /**
  * Agent health's page: its header (the window, the menu), the notices about the
@@ -71,6 +77,12 @@ export interface SummaryShare {
   Dialog: ComponentType<HealthShareProps>;
 }
 
+/** Root cause analysis as the address opens it over the page, with the turn open in it. */
+export interface SummaryRootCauses {
+  model: SentimentPageModel;
+  turn: PanelTurn | null;
+}
+
 export interface SummaryViewProps {
   projectId: string;
   projectName: string;
@@ -91,6 +103,12 @@ export interface SummaryViewProps {
   reportHref: string | null;
   /** Null when the importer is off (no edition importer, or its read failed). */
   imports: SummaryImports | null;
+  /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
+  taskCompletion?: TaskCompletionCard | null;
+  /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
+  hallucinationRate?: HallucinationRateCard | null;
+  /** Root cause analysis, opened from task completion; null while closed. */
+  rootCauses?: SummaryRootCauses | null;
   /** Null when sharing is not offered (no edition dialog, or its read failed). */
   share?: SummaryShare | null;
   /**
@@ -137,7 +155,7 @@ export function SummaryView({
         }
       />
     ) : null;
-  return (
+  const page = (
     <Page>
       <PageHeader
         title={SUMMARY_TITLE}
@@ -183,6 +201,25 @@ export function SummaryView({
         {ready ? importer("dialog") : importer("history")}
       </PageBody>
     </Page>
+  );
+  // Task completion opens its root causes in a panel over this page.
+  return props.taskCompletion ? (
+    <RootCauses
+      projectId={projectId}
+      windowDays={model.windowDays}
+      model={props.rootCauses?.model ?? null}
+      host={{
+        path: `/project/${encodeURIComponent(projectId)}/health`,
+        query: `days=${model.windowDays}`,
+      }}
+      otherParam={PEEK_PARAM}
+      now={(props.now ?? new Date()).toISOString()}
+      turn={props.rootCauses?.turn ?? null}
+    >
+      {page}
+    </RootCauses>
+  ) : (
+    page
   );
 }
 

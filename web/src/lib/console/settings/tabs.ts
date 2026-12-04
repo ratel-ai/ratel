@@ -24,7 +24,8 @@ export type SettingsIcon =
   | "danger"
   | "organization"
   | "slack"
-  | "cloud";
+  | "cloud"
+  | "models";
 
 /**
  * A settings section: its URL tab, plus the icon and the one line that the shell shows (the

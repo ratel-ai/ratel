@@ -48,14 +48,14 @@ test("Enter sends in the background: the composer closes and the question works"
   assert.equal(pillPhase(sent, 0), "working");
 });
 
-test("Cmd+Enter works here: the composer closes, the session works, nothing else opens", () => {
+test("Enter works here: the small chat opens at once on the new session, so the work is in view", () => {
   const sent = widgetReducer(at("composer"), {
     type: "sent",
     how: "interactive",
     threadId: "t1",
     question: "What am I looking at?",
   });
-  assert.equal(sent.view, "closed");
+  assert.equal(sent.view, "chat");
   assert.deepEqual(sent.asks, []);
   assert.deepEqual(sent.session, {
     threadId: "t1",
