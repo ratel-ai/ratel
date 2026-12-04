@@ -63,12 +63,14 @@ const MONTH: ProblemsQuery = { ...DEFAULT_PROBLEMS_QUERY, days: 30 };
 
 const demo = buildProblemsDemo({ anchorMs: ANCHOR_MS });
 /** The generator's own rows, under the ids they are stored with (the id orders events that share a timestamp). */
-// Read back, a row also says where it ran and a model call's cached input: the demo sends neither.
+// Read back, a row also says where it ran, a model call's cached input, its run and how a model call ended: the demo sends none of them.
 const generated: ProblemEventRow[] = problemsDemoRows(demo.events).map((row) => ({
   ...row,
   id: problemsDemoEventId(PROJECT_ID, row.id),
   segment: null,
   cachedTokens: null,
+  traceId: null,
+  finishReason: null,
 }));
 const oldestAt = Math.min(...generated.map((row) => row.at));
 const newestFirst = [...generated].sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
@@ -276,6 +278,7 @@ test("the payload column is not selected: its fields are picked in the database"
       "cached_tokens",
       "cost_usd",
       "error",
+      "finish_reason",
       "id",
       "input_tokens",
       "invocation_id",
@@ -286,6 +289,7 @@ test("the payload column is not selected: its fields are picked in the database"
       "session_id",
       "took_ms",
       "tool_id",
+      "trace_id",
       "type",
     ]);
   }

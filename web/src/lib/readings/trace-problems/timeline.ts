@@ -55,6 +55,9 @@ function modelCallOf(row: ProblemEventRow): ModelCall {
     inputTokens,
     outputTokens,
     cachedTokens,
+    traceId: row.traceId ?? null,
+    finishReason: row.finishReason ?? null,
+    failed: row.error !== null && row.error !== undefined,
   };
 }
 
@@ -95,6 +98,7 @@ function buildSession(sessionId: string, rows: readonly ProblemEventRow[]): Sess
       opened.error = failed ? (row.error ?? "") : null;
       opened.requestedToolId ??= row.requestedToolId;
       opened.segment ??= row.segment ?? null;
+      opened.traceId ??= row.traceId ?? null;
       if (opened.argsKey === null) Object.assign(opened, argsOf(row));
       continue;
     }
@@ -108,6 +112,7 @@ function buildSession(sessionId: string, rows: readonly ProblemEventRow[]): Sess
       requestedToolId: row.requestedToolId,
       segment: row.segment ?? null,
       waitedMs: null,
+      traceId: row.traceId ?? null,
       ...argsOf(row),
     };
     if (started && row.invocationId) open.set(row.invocationId, call);

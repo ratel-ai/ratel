@@ -312,6 +312,20 @@ export function wasteOf(
         charge(cause, spend.after(eventId), call.argsBytes);
         cause.sessionIds.add(instance.sessionId);
       }
+    } else if (instance.kind === "run_no_answer") {
+      // A run that ended without an answer, its task not completed, gave the user nothing: each call it
+      // made, not yet counted, is wasted. No tokens are charged: the model calls after a call belong to
+      // the session's next run.
+      const cause = draft(id, { kind: instance.kind, toolIds: instance.toolIds });
+      for (const eventId of ids) {
+        const call = calls.get(eventId);
+        if (!call || callCounted.has(eventId)) continue;
+        callCounted.add(eventId);
+        timeCounted.add(eventId);
+        cause.wastedCalls += 1;
+        cause.wastedMs += waitedOf(call);
+      }
+      cause.sessionIds.add(instance.sessionId);
     } else if (instance.kind === "search_run") {
       const cause = draft(id, { kind: instance.kind, toolIds: instance.toolIds });
       for (const eventId of ids.slice(1)) {

@@ -2108,7 +2108,7 @@
   {
     "name": "get_session_issues",
     "title": "Get session issues",
-    "description": "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls), by group, each with the sessions it hit, its share of the wasted calls and the evidence it is shown on. Nothing is stored and no model is called. Filter by group.",
+    "description": "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls, runs that ended without an answer and whose task was not completed), by group, each with the sessions it hit, its share of the wasted calls and the evidence it is shown on. Nothing is stored and no model is called. Filter by group.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

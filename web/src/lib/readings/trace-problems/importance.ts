@@ -51,6 +51,8 @@ export function isImportant(
       return num(m.failed) >= t.importantMinCalls;
     case "error_burst":
       return num(m.maxSessions) >= t.importantBurstSessions;
+    case "run_no_answer":
+      return problem.occurrences >= t.importantMinCalls;
     // Never shown with evidence required; listed as before without it.
     case "slow_call":
     case "call_circle":

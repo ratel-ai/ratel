@@ -45,6 +45,10 @@ export interface ProblemEventRow {
   segment?: string | null;
   /** A model call's input tokens read from the provider's cache (its span's `cached_tokens`). */
   cachedTokens?: number | null;
+  /** The run (OTel trace) the event belongs to, when it came through OTLP. */
+  traceId?: string | null;
+  /** A model call's finish reason, as its span wrote it; null when it reported none. */
+  finishReason?: string | null;
 }
 
 /** `unfinished` is a start whose end or error never came (or fell outside the window). */
@@ -75,6 +79,8 @@ export interface ToolCall {
    * add up to the time some call was running, never more. Null without a duration.
    */
   waitedMs: number | null;
+  /** The run (OTel trace) the call belongs to; null when the event did not say. */
+  traceId?: string | null;
 }
 
 export interface SearchStep {
@@ -91,6 +97,12 @@ export interface ModelCall {
   outputTokens: number;
   /** Of the input, tokens read from the provider's cache: billed at a fraction of fresh input. */
   cachedTokens: number;
+  /** The run (OTel trace) the call belongs to; null when the event did not say. */
+  traceId?: string | null;
+  /** As its span wrote it; null when it reported none. */
+  finishReason?: string | null;
+  /** The call ended on an error. */
+  failed?: boolean;
 }
 
 /** A call or a search, in the order they happened. */
@@ -223,6 +235,7 @@ export const PROBLEM_KINDS = [
   "recovery_path",
   "segment_outlier",
   "change_point",
+  "run_no_answer",
 ] as const;
 
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -232,7 +245,25 @@ export const WINDOW_PROBLEM_KINDS: readonly ProblemKind[] = [
   "recovery_path",
   "segment_outlier",
   "change_point",
+  "run_no_answer",
 ];
+
+/** What task completion says of the task a run belongs to; null when it did not read the run. */
+export type RunCompletion = "completed" | "not_completed" | "unknown";
+
+/**
+ * One run (an OTel trace) as its summary holds it: when it started, how long
+ * it took, and what task completion says of its task. What the run-level
+ * detector reads beside the run's calls (`detect-run.ts`).
+ */
+export interface RunSummary {
+  traceId: string;
+  /** Epoch ms the run started. */
+  at: number;
+  durationMs: number;
+  /** Null when task completion did not read the run: it is off, or has not run yet. */
+  completion: RunCompletion | null;
+}
 
 /** A number, name or flag a problem carries for its sentence and its detail panel. */
 export type ProblemMetric = number | string | boolean | null;

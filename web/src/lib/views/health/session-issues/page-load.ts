@@ -8,6 +8,7 @@ import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import type { ProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import { buildProblemsPage, EMPTY_PROBLEM_ANALYSIS, type ProblemsPageModel } from "./page-model";
 import type { ProblemsQuery } from "./paths";
+import { readRunSummaries } from "./run-summaries";
 
 /**
  * The Session issues page's one read, bounded by a statement timeout: the
@@ -41,6 +42,8 @@ export async function readProblemsPage(
   const { rows, truncated } = await readProblemEvents(db, projectId, { from, to }, rowLimit);
   const requireEvidence = request.requireEvidence !== false;
   const ownedTools = requireEvidence ? await readOwnedTools(db, projectId) : undefined;
+  // Runs that ended without an answer are read with what task completion says of each, with the evidence check only.
+  const runs = requireEvidence ? await readRunSummaries(db, projectId, { from, to }) : undefined;
   // Newest first: the last row is the oldest that was read.
   const since = rows.at(-1)?.at ?? from.getTime();
   // A burst is measured against the time the rows cover, not the window asked
@@ -49,6 +52,7 @@ export async function readProblemsPage(
     windowMs: Math.max(to.getTime() - since, 0),
     requireEvidence,
     ...(ownedTools === undefined ? {} : { ownedTools }),
+    ...(runs === undefined ? {} : { runs }),
     ...(request.thresholds ? { thresholds: request.thresholds } : {}),
   });
   return buildProblemsPage({

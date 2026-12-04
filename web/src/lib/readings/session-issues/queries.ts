@@ -75,6 +75,8 @@ export function problemEventsQuery(
            payload->>'requested_tool_id' as requested_tool_id,
            payload->>'model' as model,
            coalesce(harness, payload->>'agent') as segment,
+           trace_id,
+           payload->>'finish_reason' as finish_reason,
            input_tokens, output_tokens, cost_usd,
            -- A model call's cached input lives on its span; only model calls look it up, on (project_id, trace_id).
            case when type = ${MODEL_CALL_TYPE} and trace_id is not null and span_id is not null then (
@@ -109,6 +111,8 @@ interface StoredRow extends Record<string, unknown> {
   output_tokens: number | null;
   cost_usd: string | number | null;
   cached_tokens: number | null;
+  trace_id: string | null;
+  finish_reason: string | null;
 }
 
 const numberOrNull = (value: string | number | null): number | null => {
@@ -171,6 +175,8 @@ async function readEvents(
     costUsd: numberOrNull(row.cost_usd),
     segment: row.segment,
     cachedTokens: row.cached_tokens,
+    traceId: row.trace_id,
+    finishReason: row.finish_reason,
   }));
   return { rows, truncated };
 }

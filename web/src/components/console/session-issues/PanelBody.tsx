@@ -378,6 +378,7 @@ export function IssuePanelBody({
   tokensMeasured = false,
   fix = null,
   also = [],
+  rootCausesHref = null,
 }: {
   projectId: string;
   issue: IssueRow;
@@ -390,6 +391,8 @@ export function IssuePanelBody({
   fix?: IssueFixLink | null;
   /** Issues of Agent health that tell the same thing: named here, not listed as rows of their own. */
   also?: readonly HealthMatch[];
+  /** Root cause analysis for the window; null when task completion is off. */
+  rootCausesHref?: string | null;
 }) {
   const reading = issueErrorReading(issue);
   const after = issueAfterError(issue);
@@ -402,6 +405,23 @@ export function IssuePanelBody({
         <p className="text-sm text-fg">{problemSummary(issue)}</p>
       </Block>
       {issue.evidence ? <Evidence evidence={issue.evidence} proof={proof} /> : null}
+      {issue.kind === "run_no_answer" && rootCausesHref ? (
+        <Block title="Task completion">
+          <p className="text-ui text-fg-muted">
+            Root cause analysis lists the tasks that were not completed, with the cause it read for
+            each.
+          </p>
+          <Link
+            href={rootCausesHref}
+            prefetch={false}
+            className={`${buttonVariants({ variant: "secondary", size: "sm" })} self-start`}
+            data-issue-root-causes=""
+          >
+            Open Root cause analysis
+            <ArrowUpRight aria-hidden className="size-3.5" />
+          </Link>
+        </Block>
+      ) : null}
       <NextStepBlock issue={issue} fix={fix} proof={proof} />
       {also.length > 0 ? (
         <Block title="Agent health reports it too">
