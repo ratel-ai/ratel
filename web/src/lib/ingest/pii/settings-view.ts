@@ -387,6 +387,23 @@ export function draftLines(draft: RuleDraft): DraftLine[] {
   });
 }
 
+/** Shown while the values box holds text the list has not read yet. */
+export const LINES_UNSAVED = "Save the values to see how Ratel reads each line.";
+
+/**
+ * The lines the editor lists: the values as last saved with "Save values", not as typed, so the
+ * list does not change on every key. `pending` is true while the box holds other lines.
+ */
+export function savedLines(
+  draft: RuleDraft,
+  saved: string,
+): { lines: DraftLine[]; pending: boolean } {
+  return {
+    lines: draftLines({ ...draft, values: saved }),
+    pending: linesOf(draft.values).join("\n") !== linesOf(saved).join("\n"),
+  };
+}
+
 /** The draft with one line's kind changed by hand. */
 export function withLineKind(draft: RuleDraft, value: string, kind: ValueKind): RuleDraft {
   const kinds = { ...draft.kinds };

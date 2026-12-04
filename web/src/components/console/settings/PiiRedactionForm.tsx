@@ -21,6 +21,7 @@ import {
   type DraftLine,
   draftLines,
   draftOfRow,
+  LINES_UNSAVED,
   labelOf,
   markTitle,
   NEVER_MASK,
@@ -47,6 +48,7 @@ import {
   rulesJson,
   rulesOfJson,
   sameSettings,
+  savedLines,
   settingsOfPage,
   type TypeGroup,
   testRule,
@@ -396,7 +398,12 @@ export function CustomRules({
   canChange: boolean;
   onChange: (rules: PiiCustomRule[]) => void;
 }) {
-  const [editing, setEditing] = useState<{ row: number | null; draft: RuleDraft } | null>(null);
+  const [editing, setEditing] = useState<{
+    row: number | null;
+    draft: RuleDraft;
+    /** The values as last saved: what "How Ratel reads each line" lists. */
+    saved: string;
+  } | null>(null);
   const [sample, setSample] = useState("");
   const [json, setJson] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -404,8 +411,12 @@ export function CustomRules({
   const full = rules.length >= CUSTOM_LIMITS.rules;
   const draft = (next: Partial<RuleDraft>) =>
     editing && setEditing({ ...editing, draft: { ...editing.draft, ...next } });
-  const lines = editing && editing.draft.action === "mask" ? draftLines(editing.draft) : [];
-  const blocked = lines.some((line) => line.problem !== null);
+  const { lines, pending } =
+    editing && editing.draft.action === "mask"
+      ? savedLines(editing.draft, editing.saved)
+      : { lines: [], pending: false };
+  const blocked = !pending && lines.some((line) => line.problem !== null);
+  const saveValues = () => editing && setEditing({ ...editing, saved: editing.draft.values });
   const close = () => {
     setEditing(null);
     setJson(null);
@@ -437,7 +448,10 @@ export function CustomRules({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      onClick={() => setEditing({ row: index, draft: draftOfRow(row) })}
+                      onClick={() => {
+                        const draft = draftOfRow(row);
+                        setEditing({ row: index, draft, saved: draft.values });
+                      }}
                     >
                       Edit
                     </Button>
@@ -465,7 +479,7 @@ export function CustomRules({
             size="sm"
             variant="outline"
             disabled={full}
-            onClick={() => setEditing({ row: null, draft: NEW_RULE })}
+            onClick={() => setEditing({ row: null, draft: NEW_RULE, saved: "" })}
           >
             Add rule
           </Button>
@@ -491,6 +505,9 @@ export function CustomRules({
                   variant="primary"
                   disabled={blocked}
                   onClick={() => {
+                    if (pending && draftLines(editing.draft).some((line) => line.problem)) {
+                      return saveValues();
+                    }
                     const next = withRule(rules, editing.row, editing.draft);
                     if (!next.ok) return setError(next.error);
                     onChange(next.rules);
@@ -570,9 +587,11 @@ export function CustomRules({
                   />
                 )}
               </Field>
-              {lines.length > 0 ? (
+              {lines.length > 0 || pending ? (
                 <RuleLines
                   lines={lines}
+                  pending={pending}
+                  onSave={saveValues}
                   onKind={(value, kind) =>
                     setEditing({ ...editing, draft: withLineKind(editing.draft, value, kind) })
                   }
@@ -648,41 +667,54 @@ export function CustomRules({
 /** How Ratel reads each line of a masking rule, with a picker to change it, and why a line fails. */
 export function RuleLines({
   lines,
+  pending,
+  onSave,
   onKind,
 }: {
   lines: readonly DraftLine[];
+  /** The values box holds lines the list has not read yet. */
+  pending: boolean;
+  onSave: () => void;
   onKind: (value: string, kind: ValueKind) => void;
 }) {
   return (
-    <div className="flex flex-col gap-1" data-pii-rule-lines>
-      <p className="text-ui font-medium text-fg">How Ratel reads each line</p>
-      <div className="flex max-h-56 flex-col divide-y divide-line overflow-y-auto rounded-md border border-line">
-        {lines.map((line) => (
-          <div
-            key={line.value}
-            data-pii-line={line.kind}
-            className="flex flex-col gap-1 px-3 py-1.5"
-          >
-            <div className="flex items-center gap-3">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">
-                {line.value}
-              </span>
-              <Select
-                aria-label={`What ${line.value} is`}
-                className="w-44 shrink-0"
-                options={VALUE_KINDS.map(({ value, label }) => ({ value, label }))}
-                value={line.kind}
-                onValueChange={(value) => onKind(line.value, value as ValueKind)}
-              />
-            </div>
-            {line.problem ? (
-              <p className="text-xs text-danger">{line.problem}</p>
-            ) : line.hint ? (
-              <p className="text-xs text-fg-subtle">{line.hint}</p>
-            ) : null}
-          </div>
-        ))}
+    <div className="flex flex-col gap-1" data-pii-rule-lines data-pending={pending || undefined}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-ui font-medium text-fg">How Ratel reads each line</p>
+        <Button type="button" size="sm" variant="outline" disabled={!pending} onClick={onSave}>
+          Save values
+        </Button>
       </div>
+      {pending ? <p className="text-xs text-fg-subtle">{LINES_UNSAVED}</p> : null}
+      {lines.length === 0 ? null : (
+        <div className="flex max-h-56 flex-col divide-y divide-line overflow-y-auto rounded-md border border-line">
+          {lines.map((line) => (
+            <div
+              key={line.value}
+              data-pii-line={line.kind}
+              className="flex flex-col gap-1 px-3 py-1.5"
+            >
+              <div className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">
+                  {line.value}
+                </span>
+                <Select
+                  aria-label={`What ${line.value} is`}
+                  className="w-44 shrink-0"
+                  options={VALUE_KINDS.map(({ value, label }) => ({ value, label }))}
+                  value={line.kind}
+                  onValueChange={(value) => onKind(line.value, value as ValueKind)}
+                />
+              </div>
+              {line.problem ? (
+                <p className="text-xs text-danger">{line.problem}</p>
+              ) : line.hint ? (
+                <p className="text-xs text-fg-subtle">{line.hint}</p>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

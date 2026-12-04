@@ -24,6 +24,7 @@ import {
   RULES_PLAIN,
   RULES_TITLE,
   type RuleDraft,
+  savedLines,
   typeGroups,
 } from "@/lib/ingest/pii/settings-view";
 
@@ -326,7 +327,10 @@ test("the editor lists how it reads each line, with a picker to change it", () =
     ...NEW_RULE,
     values: "Project Falcon\npolicy_number\nrtl_[0-9]{12}\n[A-Z]{3}-[0-9]{4}\nrtl_[0-9",
   });
-  const html = renderToStaticMarkup(createElement(RuleLines, { lines, onKind: () => {} }));
+  const html = renderToStaticMarkup(
+    createElement(RuleLines, { lines, pending: false, onSave: () => {}, onKind: () => {} }),
+  );
+  assert.doesNotMatch(html, /data-pending/);
   assert.deepEqual(
     [...html.matchAll(/data-pii-line="([^"]+)"/g)].map((match) => match[1]),
     ["terms", "fields", "patterns", "patterns", "patterns"],
@@ -335,4 +339,34 @@ test("the editor lists how it reads each line, with a picker to change it", () =
   const text = textOf(html);
   assert.match(text, /does not start with fixed text/);
   assert.match(text, /not a pattern Ratel can run/);
+});
+
+test("the editor reads the lines when the values are saved, not on every key", () => {
+  const draft = { ...NEW_RULE, label: "X_ID", values: "Project Falcon" };
+  const typed = savedLines(draft, "");
+  assert.equal(typed.pending, true);
+  assert.deepEqual(typed.lines, []);
+  const html = renderToStaticMarkup(
+    createElement(RuleLines, { ...typed, onSave: () => {}, onKind: () => {} }),
+  );
+  assert.match(html, /data-pending="true"/);
+  assert.match(textOf(html), /Save values.*Save the values to see how Ratel reads each line\./);
+  assert.doesNotMatch(html, /data-pii-line=/);
+
+  const saved = savedLines(draft, draft.values);
+  assert.equal(saved.pending, false);
+  assert.deepEqual(
+    saved.lines.map((line) => line.kind),
+    ["terms"],
+  );
+  const still = savedLines({ ...draft, values: "Project Falcon\nrtl_[0-9" }, draft.values);
+  assert.equal(still.pending, true);
+  assert.deepEqual(
+    still.lines.map((line) => line.value),
+    ["Project Falcon"],
+  );
+  assert.equal(
+    savedLines({ ...draft, values: " Project Falcon \n\n" }, draft.values).pending,
+    false,
+  );
 });
