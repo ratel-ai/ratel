@@ -7,6 +7,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { cn } from "../cn";
+import { LinkPending } from "./link-pending";
+import { SELECTION_SCOPE, selectionLink } from "./link-selection";
 import { isCurrentTab } from "./tab-model";
 
 const TAB =
@@ -24,7 +26,9 @@ export type TabLink = {
 
 /**
  * Page sections where each tab is its own URL (DESIGN.md, Everything is a URL).
- * Compact, rounded, neutral: selection is a surface, not a coral underline.
+ * Compact, rounded, neutral: selection is a surface, not a coral underline. The selection moves
+ * on click: the clicked tab takes the surface while its page loads and the current one lets go
+ * (link-selection.ts); aria-current stays on the page shown until the new one lands.
  */
 export function TabNav({
   tabs,
@@ -37,7 +41,10 @@ export function TabNav({
 }) {
   const pathname = usePathname();
   return (
-    <nav aria-label={label} className={cn("flex items-center gap-1 overflow-x-auto", className)}>
+    <nav
+      aria-label={label}
+      className={cn(SELECTION_SCOPE, "flex items-center gap-1 overflow-x-auto", className)}
+    >
       {tabs.map((tab) => {
         const active = isCurrentTab(tab.href, pathname, tab.exact);
         return (
@@ -45,15 +52,44 @@ export function TabNav({
             key={tab.href}
             href={tab.href}
             aria-current={active ? "page" : undefined}
-            className={cn(TAB, active && TAB_ACTIVE)}
+            className={cn(TAB, active && TAB_ACTIVE, selectionLink(active))}
           >
             {tab.label}
+            {/* empty:hidden: a count still streaming, or none to show, takes no gap. */}
             {tab.meta !== undefined ? (
-              <span className="text-xs text-fg-subtle tabular-nums">{tab.meta}</span>
+              <span className="text-xs text-fg-subtle tabular-nums empty:hidden">{tab.meta}</span>
             ) : null}
+            <LinkPending />
           </Link>
         );
       })}
+    </nav>
+  );
+}
+
+/**
+ * A TabNav before the page can draw its links (a skeleton): the same row and the same labels,
+ * `active` selected, not yet links, so nothing moves when the real tabs land.
+ */
+export function TabNavSkeleton({
+  labels,
+  active = 0,
+  label,
+  className,
+}: {
+  labels: readonly ReactNode[];
+  active?: number;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <nav aria-label={label} className={cn("flex items-center gap-1 overflow-x-auto", className)}>
+      {labels.map((text, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: fixed labels, never reordered.
+        <span key={index} className={cn(TAB, index === active && TAB_ACTIVE)}>
+          {text}
+        </span>
+      ))}
     </nav>
   );
 }
