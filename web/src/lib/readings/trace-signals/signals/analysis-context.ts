@@ -162,6 +162,8 @@ export async function loadAnalysisContext(
   projectId: string,
   window: { start: Date; end: Date },
   db: SignalsDb = getDb(),
+  /** `projectProfiles` on: read the runs' root spans too (`loadOtelFacts`). */
+  options: { runFacts?: boolean } = {},
 ): Promise<{ context: AnalysisContext; fingerprint: string | null }> {
   const [catalog, usage, clusters, startedAt, otel, previousWorkflows, basisCounts] =
     await Promise.all([
@@ -169,7 +171,7 @@ export async function loadAnalysisContext(
       loadUsageFacts(projectId, db),
       loadClusterFacts(projectId, db),
       ledgerStartedAt(projectId, db),
-      loadOtelFacts(projectId, window, db),
+      loadOtelFacts(projectId, window, db, undefined, options),
       loadPreviousWorkflows(projectId, db),
       loadRunBasisCounts(projectId, window, db),
     ]);

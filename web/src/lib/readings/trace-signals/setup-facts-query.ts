@@ -28,7 +28,12 @@ function inWindow(projectId: string, window: { start: Date; end: Date }, types: 
 
 const BRAINTRUST_IMPORT = sql`${traceEvents.sourceId} = 'braintrust-import'`;
 
-async function otelCounts(projectId: string, window: { start: Date; end: Date }, db: SetupDb) {
+async function otelCounts(
+  projectId: string,
+  window: { start: Date; end: Date },
+  db: SetupDb,
+  spanShapes: boolean,
+) {
   const [tools] = await db
     .select({
       rows: n(),
@@ -36,7 +41,9 @@ async function otelCounts(projectId: string, window: { start: Date; end: Date },
       user: n(sql`${traceEvents.endUserId} is not null`),
       result: n(sql`${traceEvents.payload} ? 'result_empty'`),
       root: n(sql`${traceEvents.payload} ->> 'root_tool' = 'true'`),
-      argHash: n(sql`jsonb_typeof(${traceEvents.payload} -> 'arg_hash') = 'string'`),
+      argHash: n(
+        sql`jsonb_typeof(${traceEvents.payload} -> 'arg_hash') = 'string' or jsonb_typeof(${traceEvents.payload} -> 'sent_arg_hash') = 'string'`,
+      ),
       rootSession: n(
         sql`${traceEvents.payload} ->> 'root_tool' = 'true' and ${traceEvents.payload} ->> 'has_session' = 'true'`,
       ),
@@ -77,7 +84,8 @@ async function otelCounts(projectId: string, window: { start: Date; end: Date },
     modelCallsSystemStarted: calls?.system ?? 0,
     toolRowsWithArgHash: tools?.argHash ?? 0,
     braintrustImportRows: (tools?.braintrust ?? 0) + (calls?.braintrust ?? 0),
-    spans: await spanShapeCounts(projectId, window, db),
+    // Project profiles' counts (RTL-410): off, the spans are not read, as before.
+    ...(spanShapes ? { spans: await spanShapeCounts(projectId, window, db) } : {}),
   };
 }
 
@@ -198,9 +206,11 @@ export async function loadSetupCounts(
   projectId: string,
   window: { start: Date; end: Date },
   db: SetupDb = getDb(),
+  /** `projectProfiles` on: count the shape of the stored spans too (the profile reads it). */
+  { spanShapes = false }: { spanShapes?: boolean } = {},
 ): Promise<SetupCounts> {
   const [otel, sdk] = await Promise.all([
-    otelCounts(projectId, window, db),
+    otelCounts(projectId, window, db, spanShapes),
     sdkCounts(projectId, window, db),
   ]);
   return { otel, sdk };

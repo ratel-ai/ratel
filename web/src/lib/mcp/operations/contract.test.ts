@@ -13,7 +13,12 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({ evals: true, repositories: true, agents: true });
+const operations = assembleOperations({
+  evals: true,
+  repositories: true,
+  agents: true,
+  projectProfiles: true,
+});
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);

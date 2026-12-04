@@ -135,7 +135,7 @@ export function TraceView(props: TraceViewProps) {
         ? "timeline"
         : props.initialTab;
     if (runTimeline && initial === "conversation") return "run";
-    if (!runTimeline && initial === "run") return "conversation";
+    if (!runTimeline && initial === "run") return "timeline";
     return initial;
   });
   const [selected, setSelected] = useState(() => {

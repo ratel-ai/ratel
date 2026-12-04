@@ -165,5 +165,9 @@ test("a run whose enclosing step failed did not finish, though its last call wor
     root,
     tool("t1", "task_get", { parentSpanId: root.spanId, startedAt: new Date(T0 + 1000) }),
   ]);
-  assert.equal(flows.shapes[0]?.finished, 0, "the step that ended last is the agent, and it failed");
+  assert.equal(
+    flows.shapes[0]?.finished,
+    0,
+    "the step that ended last is the agent, and it failed",
+  );
 });

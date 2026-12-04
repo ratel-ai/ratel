@@ -262,7 +262,8 @@ function defaultDeps(config: Config): ComputeJobDeps {
     persist: persistSignalRunFn,
     compute: computeSignalsFn,
     observability: createBackgroundObservability(),
-    loadSetupCounts: (projectId, window) => loadSetupCountsFn(projectId, window),
+    loadSetupCounts: (projectId, window, db, options) =>
+      loadSetupCountsFn(projectId, window, db, options),
     enqueueLabels: (projectId) => enqueueLabelWorkflowsJobFn(projectId),
     canLabel: () =>
       models.text("workflow_label", { config }) !== null || decisionEngineConfigured(config),
@@ -444,6 +445,7 @@ export async function computeProjectTraceSignals(
       deps,
       result.linking,
       basis?.blocked === "mixed_runs",
+      hostSignals,
     );
     const setup = read?.setup ?? null;
     const profile = read?.profile ?? null;
@@ -773,13 +775,17 @@ async function setupFor(
   deps: Pick<ComputeJobDeps, "loadSetupCounts">,
   linking?: SetupLinking,
   mixedRuns = false,
+  /** `projectProfiles` on: count the spans' shape and store what the project is. */
+  profiles = false,
 ): Promise<{ setup: StoredSetup; profile: StoredProfile | null } | null> {
   try {
-    const counts = await deps.loadSetupCounts(projectId, window);
-    // What the project is (RTL-410), read from the same counts.
+    const counts = await deps.loadSetupCounts(projectId, window, undefined, {
+      spanShapes: profiles,
+    });
+    // What the project is (RTL-410), read from the same counts, behind `projectProfiles`.
     return {
       setup: buildSetupFacts(counts, linking, { mixedRuns }),
-      profile: storedProfileOf(counts),
+      profile: profiles ? storedProfileOf(counts) : null,
     };
   } catch (err) {
     logger.error({ err, project_id: projectId }, "setup facts unreadable for trace signals");

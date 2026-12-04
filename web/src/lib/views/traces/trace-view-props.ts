@@ -82,7 +82,7 @@ export async function loadTraceViewProps(
     })),
     listHref: options.listHref,
     compareHref: options.compareHref,
-    initialTab: options.tab && TABS.has(options.tab) ? (options.tab as TraceTab) : "timeline",
+    initialTab: initialTabOf(options.tab, !!options.profile),
     initialSpanId: options.spanId,
     runtimeEventsRoot: runtimeEventsEnabled
       ? `/project/${encodeURIComponent(projectId)}/runtime-events`
@@ -99,4 +99,13 @@ function shownRunMetrics(metrics: RunMetrics): RunMetrics | null {
 /** A run with only its main agent has nothing to break down: the header already has its totals. */
 function subAgentRows(agents: AgentSubtree[]): AgentSubtree[] {
   return hasSubAgents(agents) ? agents : [];
+}
+
+/**
+ * The tab the address asks for, or Timeline. `run` is project profiles' (RTL-410): without a
+ * profile it is no tab, as before, and reads as Timeline.
+ */
+export function initialTabOf(tab: string | undefined, hasProfile: boolean): TraceTab {
+  if (!tab || !TABS.has(tab) || (tab === "run" && !hasProfile)) return "timeline";
+  return tab as TraceTab;
 }

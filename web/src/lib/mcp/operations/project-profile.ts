@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { mcpActor, mcpEventContext } from "@/lib/mcp/operations/loop/tasks";
 import { callerRole, refusal } from "@/lib/mcp/operations/monitoring/deps";
@@ -202,4 +203,26 @@ export function projectProfileWriteOperations(
       },
     }),
   ];
+}
+
+/**
+ * `projectProfiles` for an MCP caller: whether `get_project_profile` and `set_project_profile`
+ * exist. A project key asks for its project; a person's connection for any organization they
+ * belong to. A failed decision is off.
+ */
+export async function projectProfilesForCaller(auth: McpAuthContext): Promise<boolean> {
+  try {
+    if (isProjectBound(auth)) {
+      return await projectProfilesOn({
+        projectId: auth.projectId,
+        ...(auth.organization ? { organizationId: auth.organization.id } : {}),
+      });
+    }
+    const checks = await Promise.all(
+      auth.memberships.map(({ organizationId }) => projectProfilesOn({ organizationId })),
+    );
+    return checks.some(Boolean);
+  } catch {
+    return false;
+  }
 }

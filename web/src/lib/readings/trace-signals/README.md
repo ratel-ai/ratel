@@ -81,8 +81,10 @@ axes from the setup counts every run already takes: who we watch (`conversationa
 `structure_only`, `none_by_design`, `partial`); the run stores it as `summary.profile`.
 `profile-store.ts` resolves it with the project's override (`project_profile_overrides`, set by
 an admin through `profile-actions.ts`); with the flag off or unreadable, it is null and every page
-reads as a chat. The run detects and stores the profile either way. With the flag off,
-`detect-host.ts` raises nothing but still counts its kinds as measured, so an open one closes. The setup facts follow it (`setupFactsFor`: an agent host is asked
+reads as a chat. With the flag off the run is the one before #571: no profile is detected or
+stored, the root spans (`loadOtelFacts` `runFacts`) and the spans' shape (`loadSetupCounts`
+`spanShapes`) are not read, so Completed counts a run by its calls, and the run-level kinds count
+as measured with nothing found, so an open one closes. The setup facts follow it (`setupFactsFor`: an agent host is asked
 for `gen_ai.agent.name`, `ratel.run.outcome` and argument hashes, never content or tool
 definitions). `signals/detect-host.ts` adds the run-level issues a tool
 provider has without any content: failures by release, one caller misusing a tool, a tool
