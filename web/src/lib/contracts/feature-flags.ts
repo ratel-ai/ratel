@@ -30,6 +30,9 @@ export const CORE_FLAGS = [
   // MCP read a project by, the Project kind setting and the run-level issues. Off, every project
   // reads as a chat, as before. Owner: kayraucklnc.
   "projectProfiles",
+  // Flows (RAT-1787): one model of steps for every project, grouped by conversation or trace, with
+  // per-step fail rate, retries, latency and transitions. Replaces the project kind. Owner: kayraucklnc.
+  "flows",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

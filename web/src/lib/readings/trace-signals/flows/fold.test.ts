@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type FlowSpan, foldFlows } from "@/lib/readings/trace-signals/flows/fold";
+
+/**
+ * Flows (RAT-1787): a run's steps, grouped by conversation id or else by trace, read from spans
+ * with no project kind. Every number comes from the steps the spans show.
+ */
+
+const T0 = Date.parse("2026-12-01T10:00:00Z");
+let spanCounter = 0;
+
+function span(over: Partial<FlowSpan> & Pick<FlowSpan, "traceId" | "name">): FlowSpan {
+  spanCounter += 1;
+  return {
+    spanId: `s${spanCounter}`,
+    parentSpanId: null,
+    sessionId: null,
+    spanClass: "other",
+    operationName: null,
+    model: null,
+    searchQuery: null,
+    searchTarget: null,
+    attributes: {},
+    startedAt: new Date(T0 + spanCounter * 1000),
+    durationMs: 100,
+    statusCode: 0,
+    ...over,
+  };
+}
+
+const tool = (traceId: string, name: string, over: Partial<FlowSpan> = {}) =>
+  span({ traceId, name: `execute_tool ${name}`, spanClass: "tool", ...over });
+const model = (traceId: string, over: Partial<FlowSpan> = {}) =>
+  span({ traceId, name: "chat gpt-5", spanClass: "llm_call", model: "gpt-5", ...over });
+
+test("a trace without a conversation is one run; its steps keep their order and names", () => {
+  const flows = foldFlows([
+    span({ traceId: "t1", name: "invoke_agent planner", operationName: "invoke_agent" }),
+    span({ traceId: "t1", name: "Memory read" }),
+    model("t1"),
+    tool("t1", "lookup_order"),
+  ]);
+  assert.equal(flows.runs, 1);
+  assert.deepEqual(
+    flows.shapes[0]?.steps.map((s) => [s.kind, s.label]),
+    [
+      ["agent", "planner"],
+      ["step", "Memory read"],
+      ["model", "gpt-5"],
+      ["tool", "lookup_order"],
+    ],
+  );
+});
+
+test("traces of one conversation make one run, in time order", () => {
+  const flows = foldFlows([
+    tool("t1", "search_docs", { sessionId: "conv-1" }),
+    model("t2", { sessionId: "conv-1" }),
+    tool("t3", "search_docs"),
+  ]);
+  assert.equal(flows.runs, 2, "conv-1 is one run; t3 without a conversation is its own");
+  const conv = flows.shapes.find((s) => s.steps.length === 2);
+  assert.deepEqual(
+    conv?.steps.map((s) => s.label),
+    ["search_docs", "gpt-5"],
+  );
+});
+
+test("a span inside a model or tool call is part of that step, not a step of its own", () => {
+  const call = model("t1");
+  const flows = foldFlows([
+    call,
+    span({ traceId: "t1", name: "POST /v1/chat", parentSpanId: call.spanId }),
+    tool("t1", "lookup_order"),
+  ]);
+  assert.deepEqual(
+    flows.shapes[0]?.steps.map((s) => s.label),
+    ["gpt-5", "lookup_order"],
+  );
+});
+
+test("fail rate, retries and latency per step; a retry is the same step right after it failed", () => {
+  const flows = foldFlows([
+    tool("t1", "fetch", { statusCode: 2, durationMs: 300 }),
+    tool("t1", "fetch", { durationMs: 100 }),
+    model("t1", { durationMs: 1000 }),
+    tool("t2", "fetch", { durationMs: 200 }),
+    model("t2", { durationMs: 2000, statusCode: 2 }),
+  ]);
+  const fetch = flows.steps.find((s) => s.label === "fetch");
+  assert.equal(fetch?.calls, 3);
+  assert.equal(fetch?.failed, 1);
+  assert.equal(fetch?.retries, 1);
+  assert.equal(fetch?.medianMs, 200);
+  const gpt = flows.steps.find((s) => s.kind === "model");
+  assert.equal(gpt?.failed, 1);
+  assert.equal(flows.shapes.length, 1, "repeats collapse: both runs are fetch > gpt-5");
+  assert.equal(flows.shapes[0]?.runs, 2);
+  assert.equal(flows.shapes[0]?.finished, 1, "a run whose last step failed did not finish");
+  assert.deepEqual(
+    flows.shapes[0]?.steps.map((s) => [s.label, s.calls, s.retries]),
+    [
+      ["fetch", 3, 1],
+      ["gpt-5", 2, 0],
+    ],
+  );
+});
+
+test("transitions count how runs move from one step to the next, repeats collapsed", () => {
+  const flows = foldFlows([
+    tool("t1", "a"),
+    tool("t1", "a"),
+    tool("t1", "b"),
+    tool("t2", "a"),
+    tool("t2", "c"),
+    tool("t3", "a"),
+    tool("t3", "b"),
+  ]);
+  const edge = (from: string, to: string) =>
+    flows.transitions.find(
+      (t) =>
+        flows.steps.find((s) => s.key === t.from)?.label === from &&
+        flows.steps.find((s) => s.key === t.to)?.label === to,
+    )?.n;
+  assert.equal(edge("a", "b"), 2);
+  assert.equal(edge("a", "c"), 1);
+  assert.equal(edge("a", "a"), undefined, "a repeat is a retry or a loop, not a hop");
+  assert.equal(flows.shapes[0]?.runs, 2, "the commonest shape first");
+});
+
+test("run time spans from the first step's start to the last step's end", () => {
+  const flows = foldFlows([
+    tool("t1", "a", { startedAt: new Date(T0), durationMs: 500 }),
+    tool("t1", "b", { startedAt: new Date(T0 + 4000), durationMs: 1000 }),
+  ]);
+  assert.equal(flows.shapes[0]?.medianMs, 5000);
+});
+
+test("no spans, no runs: nothing is expected, so nothing is missing", () => {
+  const flows = foldFlows([]);
+  assert.equal(flows.runs, 0);
+  assert.deepEqual(flows.steps, []);
+  assert.deepEqual(flows.shapes, []);
+});
+
+test("bounded: past the step cap, rare steps fold into one Other step", () => {
+  const spans = Array.from({ length: 30 }, (_, i) => tool(`t${i}`, `tool_${i}`));
+  const flows = foldFlows(spans, { maxStepKeys: 10 });
+  assert.ok(flows.steps.length <= 11);
+  assert.ok(flows.steps.some((s) => s.key === "other"));
+  assert.equal(flows.runs, 30);
+});

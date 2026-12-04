@@ -87,6 +87,7 @@ const FLAG_ENV = {
   agents: "FF_AGENTS",
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
   projectProfiles: "FF_PROJECT_PROFILES",
+  flows: "FF_FLOWS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

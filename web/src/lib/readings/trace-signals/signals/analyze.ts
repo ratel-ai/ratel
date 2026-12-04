@@ -1,3 +1,4 @@
+import type { StoredFlows } from "@/lib/readings/trace-signals/flows/types";
 import type { StoredProfile } from "@/lib/readings/trace-signals/project-profile";
 import { RUN_BOUND_KINDS } from "@/lib/readings/trace-signals/run-bound";
 import type { StoredSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
@@ -113,6 +114,8 @@ export interface RunSummary {
   setup?: StoredSetup;
   /** What the project is, read from the same counts (`project-profile.ts`, RTL-410). Set by the compute job; absent on older runs. */
   profile?: StoredProfile;
+  /** The window's steps as flows (`flows/`, RAT-1787), behind `flows`. Set by the compute job; absent otherwise. */
+  flows?: StoredFlows;
   /** The workflows mined from the window's turns. Absent on runs stored before
    * workflows existed, and on runs without a single tool call or agent run. */
   workflows?: StoredWorkflows;

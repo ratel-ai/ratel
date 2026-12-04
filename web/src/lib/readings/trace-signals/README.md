@@ -65,6 +65,16 @@ Stored signals carry
 `metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
 release resolves at its first miss instead of its second.
 
+**Flows (RAT-1787), behind `flows`.** One model of steps for every project, with no project
+kind. `flows/query.ts` reads a window's `otel_spans` (the newest 50,000 at most), and
+`flows/fold.ts` folds them: a run is a conversation's spans, or one trace's without one; a step is
+any span, named as the Traces view names it (`ingest/otlp/step-kind.ts`); a span inside a model,
+tool or search call is part of that step. It keeps per step calls, failures, retries (the same
+step right after it failed) and the median time, per hop the runs that moved from one step to the
+next, and the commonest shapes with runs, finish rate and run time. The compute job stores it as
+`summary.flows` (`flows/types.ts`) with the flag on, best-effort: a failed read stores none.
+Nothing is expected that the spans do not show, so nothing reads as missing.
+
 **Project profiles (RTL-410), behind `projectProfiles`.** Not every project is a chat. `project-profile.ts` reads two
 axes from the setup counts every run already takes: who we watch (`conversational`,
 `agent_host`, `tool_server`, `search_gateway`, `pipeline`) and what content exists (`text`,

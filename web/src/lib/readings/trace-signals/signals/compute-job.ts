@@ -18,6 +18,8 @@ import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
 import { models } from "@/lib/readings/models";
+import { flowsEnabled, readFlows } from "@/lib/readings/trace-signals/flows/read";
+import type { StoredFlows } from "@/lib/readings/trace-signals/flows/types";
 import type {
   HallucinationRunInput,
   HallucinationRunResult,
@@ -215,6 +217,10 @@ export interface ComputeJobDeps {
   ) => Promise<Partial<WorkflowConfig> | null>;
   /** `projectProfiles` for the project: on, the run-level issues are raised. Absent, off. */
   projectProfiles?: (projectId: string, organization: unknown) => Promise<boolean>;
+  /** `flows` for the project (RAT-1787): on, the run stores `summary.flows`. Absent, off. */
+  flowsEnabled?: (projectId: string, organization: unknown) => Promise<boolean>;
+  /** The window's spans folded into flows. */
+  readFlows?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredFlows>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -272,6 +278,9 @@ function defaultDeps(config: Config): ComputeJobDeps {
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
+    flowsEnabled: (projectId, organization) =>
+      flowsEnabled(projectId, organizationIdOf(organization).organizationId, config),
+    readFlows: (projectId, window) => readFlows(projectId, window),
     projectProfiles: (projectId, organization) =>
       projectProfilesOn({ projectId, ...organizationIdOf(organization) }, { config }),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
@@ -450,6 +459,7 @@ export async function computeProjectTraceSignals(
     );
     const outcomes = await outcomesFor(projectId, window, startedAt, deps);
     const hallucinations = await hallucinationsFor(projectId, window, startedAt, deps);
+    const flows = await flowsFor(projectId, organization, window, deps);
     const finishedAt = deps.now();
     const partial = missedBacklog(unbuiltAtStart, result.turnsScanned);
     const earlyReading =
@@ -475,6 +485,7 @@ export async function computeProjectTraceSignals(
         ...(windowShrunk ? { windowShrunk } : {}),
         ...(setup ? { setup } : {}),
         ...(profile ? { profile } : {}),
+        ...(flows ? { flows } : {}),
         ...(partial ? { unbuiltAtStart } : {}),
         ...(earlyReading ? { earlyReading } : {}),
         ...(corrections ? { selfCorrections: corrections.stored } : {}),
@@ -731,6 +742,26 @@ async function writePlacementFor(
     reportServerException(err, `project:${projectId}`, {
       operation: "trace_signals_task_placement",
     });
+    return null;
+  }
+}
+
+/**
+ * Best-effort, behind `flows` (RAT-1787): the window's steps as flows. Off, or on a failed read,
+ * none: the run stores what it stored before.
+ */
+async function flowsFor(
+  projectId: string,
+  organization: unknown,
+  window: { start: Date; end: Date },
+  deps: Pick<ComputeJobDeps, "flowsEnabled" | "readFlows">,
+): Promise<StoredFlows | null> {
+  if (!deps.readFlows || !(await deps.flowsEnabled?.(projectId, organization))) return null;
+  try {
+    return await deps.readFlows(projectId, { start: window.start, end: window.end });
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "flows unreadable for trace signals");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_signals_flows" });
     return null;
   }
 }
