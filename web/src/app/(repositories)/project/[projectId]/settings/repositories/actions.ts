@@ -46,6 +46,12 @@ export type RepositoryActionResult =
 
 const NOT_FOUND = { ok: false, error: "This project was not found." } as const;
 const NOT_A_CHANNEL = "Choose a Slack channel from the list.";
+/** Linking lets Ratel read a repository's code: an organization admin's decision (MCP: the same). */
+const ADMIN_ONLY = {
+  ok: false,
+  error:
+    "Only an organization admin links or unlinks a repository. Ask an admin of this organization.",
+} as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Links a repository of an installation granted to the project (MCP: `repository_link`). */
@@ -55,6 +61,7 @@ export async function linkRepositoryAction(
 ): Promise<RepositoryActionResult> {
   const scope = await writableScope(projectId);
   if ("error" in scope) return scope;
+  if (scope.role !== "admin") return ADMIN_ONLY;
   const result = await linkProjectRepository(
     { projectId: scope.project.id, repositoryId, linkedBy: scope.user.id },
     repositoryLinkDeps(),
@@ -88,6 +95,7 @@ export async function unlinkRepositoryAction(
 ): Promise<RepositoryActionResult> {
   const scope = await writableScope(projectId);
   if ("error" in scope) return scope;
+  if (scope.role !== "admin") return ADMIN_ONLY;
   const removed = await unlinkProjectRepository(
     { projectId: scope.project.id, repositoryId },
     repositoryLinkDeps(),

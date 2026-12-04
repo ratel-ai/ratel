@@ -17,6 +17,9 @@
 /* globals.css names ee/src for the console. A view renders none of its code, and its classes
    (about 43 KB of CSS) would otherwise land in every view when the checkout is there. */
 @source not "../../ee/src";
+/* A view's links never navigate its frame, so no link is ever pending: the selection that moves
+   on click (shims/link-selection.ts in its scripts) draws nothing, and its classes stay out. */
+@source not "../../packages/design-system/src/components/link-selection.ts";
 
 /* The console sets these from next/font, which a view cannot load. The build
    inlines Geist and Geist Mono under these family names (geistFontFaces in

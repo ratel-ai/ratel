@@ -1,5 +1,10 @@
 import { notFound } from "next/navigation";
-import { RankingView } from "@/components/console/adaptive-ranking/RankingView";
+import { Suspense } from "react";
+import { RankingSkeleton } from "@/components/console/adaptive-ranking/RankingSkeleton";
+import {
+  adaptiveRankingCrumbs,
+  RankingView,
+} from "@/components/console/adaptive-ranking/RankingView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { loadRanking } from "../data";
@@ -14,11 +19,18 @@ function decodeGraphKey(segment: string): string | null {
   }
 }
 
-export default async function IntentGraphDetailPage({
-  params,
-}: {
-  params: Promise<{ projectId: string; graphKey: string }>;
-}) {
+type Props = { params: Promise<{ projectId: string; graphKey: string }> };
+
+/** Synchronous, so the page draws its own skeleton at once while the reading loads. */
+export default function IntentGraphDetailPage(props: Props) {
+  return (
+    <Suspense fallback={<RankingSkeleton graph />}>
+      <IntentGraphDetailContent {...props} />
+    </Suspense>
+  );
+}
+
+async function IntentGraphDetailContent({ params }: Props) {
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Adaptive ranking">
@@ -32,14 +44,10 @@ export default async function IntentGraphDetailPage({
   if (graphKey === null || graphKey.length === 0) notFound();
   // This graph's ranking alone; its map is in Intents, not here.
   const data = await loadRanking({ projectId, graphKey, fromPath: true });
-  const root = `/project/${encodeURIComponent(data.projectId)}/improvement`;
   return (
     <RankingView
       title={data.graph?.choice.label ?? graphKey}
-      crumbs={[
-        { label: "Improvements", href: root },
-        { label: "Adaptive ranking", href: `${root}/adaptive-ranking` },
-      ]}
+      crumbs={adaptiveRankingCrumbs(data.projectId)}
       choices={[]}
       defaultKey={data.defaultKey}
       graph={data.graph}

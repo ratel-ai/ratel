@@ -11,6 +11,8 @@ import {
 import { getThemeChoice } from "@/lib/console/theme/server";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
+import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
+import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
 import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
 import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
@@ -37,12 +39,16 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
     sandboxOrganizations,
     evalsOrganizations,
     agentOrganizations,
+    sentimentOrganizations,
+    hallucinationOrganizations,
     hidden,
   ] = await Promise.all([
     entityPagesOrganizationIds(organizations),
     sandboxOrganizationIds(organizations),
     evalsOrganizationIds(organizations),
     agentsOrganizationIds(organizations),
+    sentimentOrganizationIds(organizations).catch(() => []),
+    hallucinationOrganizationIds(organizations).catch(() => []),
     hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
   ]);
   return (
@@ -65,6 +71,8 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
           hiddenOrganizationNav: hidden,
           projectNav: composition.projectNav,
           entityPagesOrganizations,
+          sentimentOrganizations,
+          hallucinationOrganizations,
           sandboxOrganizations,
           evalsOrganizations,
           agentOrganizations,

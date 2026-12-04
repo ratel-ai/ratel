@@ -2,7 +2,11 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { cn } from "../cn";
 
-export type Crumb = { label: string; href: string };
+/**
+ * A parent page. Without `href` it reads as plain text: a skeleton's crumb, drawn before the page
+ * knows its project, whose label may be a `TextPlaceholder` where the words are data.
+ */
+export type Crumb = { label: ReactNode; href?: string };
 
 export type PageHeaderProps = {
   /** The page's one `h1`. */
@@ -36,14 +40,23 @@ export function PageHeader({
       <div className="flex min-h-13 flex-wrap items-center gap-x-4 gap-y-2 py-2">
         {/* The basis keeps the title readable: past it, the actions wrap below. */}
         <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
-          {crumbs?.map((crumb) => (
-            <Fragment key={crumb.href}>
-              <Link
-                href={crumb.href}
-                className="shrink-0 rounded-md text-xl font-semibold tracking-tight text-fg-subtle outline-none hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus"
-              >
-                {crumb.label}
-              </Link>
+          {crumbs?.map((crumb, index) => (
+            // A trail is short and fixed per page; its position is its identity.
+            // biome-ignore lint/suspicious/noArrayIndexKey: a label may be a placeholder, an href absent.
+            <Fragment key={index}>
+              {crumb.href ? (
+                <Link
+                  href={crumb.href}
+                  className="shrink-0 rounded-md text-xl font-semibold tracking-tight text-fg-subtle outline-none hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  {crumb.label}
+                </Link>
+              ) : (
+                // A skeleton's crumb: the same words in the same place, before the page knows its project.
+                <span className="shrink-0 text-xl font-semibold tracking-tight text-fg-subtle">
+                  {crumb.label}
+                </span>
+              )}
               <span aria-hidden className="text-xl text-fg-faint">
                 /
               </span>

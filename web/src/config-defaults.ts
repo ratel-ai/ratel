@@ -64,6 +64,10 @@ export const CONFIG_DEFAULTS = {
   },
   anthropic: {},
   openai: {},
+  modelVendor: {},
+  vendors: {},
+  decisions: {},
+  embeddings: {},
   slack: { url: "https://slack.com" },
   ratelCloud: { url: "https://app.ratel.sh" },
   models: {},
@@ -203,6 +207,15 @@ export const CONFIG_DEFAULTS = {
       // A tool or task (`self-corrections/issues.ts`): of its turns, those with a self-correction.
       self_correcting: { minN: 20, minK: 5, minLow: 0.1 },
     },
+  },
+  traceOutcomes: {
+    maxAsks: 400,
+    maxAskTokens: 400_000,
+    reasoning: "off",
+    maxMessageChars: 1_500,
+    maxReplyChars: 1_200,
+    searchRunMax: 5,
+    minSessions: 3,
   },
   traceWorkflows: { maxAsks: 300, maxJudgeTokens: 3_000_000, maxLabels: 30 },
   intentEngine: {

@@ -17,7 +17,7 @@ export default async function TracesTurnsTabPage({
 }) {
   const { projectId } = await params;
   return (
-    <Suspense fallback={<RunsSkeleton />}>
+    <Suspense fallback={<RunsSkeleton tab="turns" />}>
       <RunsPageV2 projectId={projectId} searchParams={await searchParams} />
     </Suspense>
   );

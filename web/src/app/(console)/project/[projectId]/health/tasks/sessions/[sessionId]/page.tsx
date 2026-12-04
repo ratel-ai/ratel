@@ -1,5 +1,6 @@
 import { SessionView } from "@/components/console/tasks/SessionView";
-import { TasksNoDatabase } from "@/components/console/tasks/TasksView";
+import { TASKS_TITLE, TasksNoDatabase } from "@/components/console/tasks/TasksView";
+import { agentHealthCrumbs } from "@/lib/console/crumbs";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
@@ -9,7 +10,7 @@ import {
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { listSessionTurns } from "@/lib/readings/tool-explorer/ledger";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
-import { agentHealthHref, taskHref, tasksHref } from "@/lib/views/tasks/paths";
+import { taskHref, tasksHref } from "@/lib/views/tasks/paths";
 import { parseMarkedTools } from "@/lib/views/tasks/session";
 
 export const dynamic = "force-dynamic";
@@ -55,8 +56,8 @@ export default async function TaskSessionPage({
   ]);
   const task = typeof query.task === "string" && TASK_ID.test(query.task) ? query.task : null;
   const crumbs = [
-    { label: "Agent health", href: agentHealthHref(project.id) },
-    { label: "Tasks", href: tasksHref(project.id) },
+    ...agentHealthCrumbs(project.id),
+    { label: TASKS_TITLE, href: tasksHref(project.id) },
   ];
   return (
     <SessionView

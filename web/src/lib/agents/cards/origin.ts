@@ -19,7 +19,14 @@ export type CardOrigin =
       at: Date;
     };
 
-export type RoutineRunRow = { name: string; trigger: string; runKey: string | null; at: Date };
+export type RoutineRunRow = {
+  name: string;
+  trigger: string;
+  runKey: string | null;
+  /** The routine's triggers (`agent_routines.triggers`), as stored. */
+  triggers?: unknown;
+  at: Date;
+};
 export type RequestRow = { parts: unknown; by: string | null; at: Date };
 
 export function pickOrigin(
@@ -43,12 +50,20 @@ function requestOrigin(row: RequestRow): CardOrigin | null {
 
 function routineOrigin(row: RoutineRunRow): CardOrigin {
   const trigger = row.trigger === "event" || row.trigger === "manual" ? row.trigger : "schedule";
-  // An event run's key is `event:<trigger>:<window>`.
-  const event =
-    trigger === "event" && row.runKey?.startsWith("event:")
-      ? (row.runKey.split(":")[1] ?? null)
-      : null;
-  return { kind: "routine", name: row.name, trigger, event: event || null, at: row.at };
+  const event = trigger === "event" ? eventTypeOf(row.runKey, row.triggers) : null;
+  return { kind: "routine", name: row.name, trigger, event, at: row.at };
+}
+
+/**
+ * The event type of an event run's trigger. The run key is `event:<trigger index>:<window>`
+ * (`eventRunKey`), so the index is looked up in the routine's triggers. A trigger that is gone
+ * gives no event, never the bare index.
+ */
+function eventTypeOf(runKey: string | null, triggers: unknown): string | null {
+  const index = runKey?.startsWith("event:") ? Number(runKey.split(":")[1]) : Number.NaN;
+  if (!Number.isInteger(index) || !Array.isArray(triggers)) return null;
+  const type = (triggers[index] as { type?: unknown } | undefined)?.type;
+  return typeof type === "string" && type.length > 0 ? type : null;
 }
 
 /** The text parts of a message, joined and on one line. */

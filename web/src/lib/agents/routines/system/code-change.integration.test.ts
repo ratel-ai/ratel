@@ -301,7 +301,7 @@ test("three pushes in one burst start one run, and its one card names the commit
   assert.match(triage?.quiet ?? "", /already has a card/);
 });
 
-test("a deployment waits for its settle time, then compares before and after it", async () => {
+test("a failed deployment waits for its settle time, then updates the commit's one card", async () => {
   await deliver(
     [
       {
@@ -311,7 +311,7 @@ test("a deployment waits for its settle time, then compares before and after it"
         branch: "main",
         at: "10:20",
         environment: "production",
-        conclusion: "success",
+        conclusion: "failure",
       },
     ],
     at("10:21"),
@@ -326,7 +326,8 @@ test("a deployment waits for its settle time, then compares before and after it"
   const run = await routines.getRunByJob(started[0].jobId);
   const triage = await systemTriage(run?.routine ?? ({} as never), db(), at("10:36"), run?.events);
   assert.equal(triage?.quiet, undefined);
-  assert.match(triage?.context ?? "", /Deployment of 3333333 to production/);
+  assert.match(triage?.context ?? "", /Deployment of 3333333 to production failed/);
+  assert.match(triage?.context ?? "", /updates the commit's card/);
   assert.match(triage?.context ?? "", /Error rate 60\.0% since the change \(\d+\.\d% before\)/);
 
   const { agentModel } = model([
@@ -336,9 +337,13 @@ test("a deployment waits for its settle time, then compares before and after it"
   ]);
   await runOf(started[0], agentModel, at("10:36"));
   const made = await cards();
-  assert.equal(made.length, 2);
-  assert.equal(made[1].title, "Deployment of 3333333 to production: Errors after the deployment");
-  assert.equal(made[1].dedupe_key, `github:deployment:production:${sha("3")}`);
+  // One card per commit: the push's card is updated, no second card is made.
+  assert.equal(made.length, 1);
+  assert.equal(
+    made[0].title,
+    "Deployment of 3333333 to production failed: Errors after the deployment",
+  );
+  assert.equal(made[0].dedupe_key, `github:change:${sha("3")}`);
 });
 
 test("a push with nothing notable since makes no card and no model call", async () => {
@@ -356,7 +361,7 @@ test("a push with nothing notable since makes no card and no model call", async 
   assert.equal(summary.modelCalls, 0);
   assert.deepEqual(calls, []);
   assert.match(last, /^Nothing notable since Push 4444444 to main/);
-  assert.equal((await cards()).length, 2, "no new card");
+  assert.equal((await cards()).length, 1, "no new card");
 });
 
 test("the code change watch is listed with the routines, and turned off it starts no run", async () => {

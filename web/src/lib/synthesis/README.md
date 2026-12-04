@@ -18,7 +18,7 @@ Read models built on the layers below. Traces, Test a search and its experiment 
 | `traces/property-backfill.ts`, `property-values.ts`, `property-storage.ts` | trace properties (RTL-395): the fill of a newly indexed property's values from the raw store (`otlp_raw_exports`, so only its window) into spans and summaries that lack them, run by the job `fill_trace_properties` (only for the names still indexed when it runs, so an erase after the job was queued stays erased) and by `pnpm backfill:trace-properties --project <id> [--apply] [--name] [--since] [--page-size]` (a dry run by default; it adds only missing keys and keeps `received_at` and `updated_at`, so a second run writes nothing); the erase of one property's values from one project; and the storage `changeTraceProperty` stands on for the console and MCP |
 | `traces/queries.ts`, `run-details.ts`, `events-queries.ts` | the trace, span, operation and log reads over `otel_spans`, `otel_logs` and the summaries |
 | `traces/view.ts`, `events-view.ts` | search params to query options and cursors, rows to view models |
-| `traces/waterfall.ts`, `tree.ts`, `content-view.ts`, `format.ts` | one trace as a span tree, a waterfall and its message content |
+| `traces/waterfall.ts`, `tree.ts`, `format.ts` | one trace as a span tree and a waterfall; its message content is `ingest/otlp/content-view.ts` (it reads only ingest, and the outcome reading in `readings/` reads a span's reply through it) |
 | `match-quality/` | a run over a project's searches: evidence, the judge, the analyst, replay, rewrites and their apply path; `judges.ts` resolves the OpenAI judge. Without a key a run stops before judging. |
 | `quality/` | the ground truth and metrics, the snapshots and fingerprints; `register.ts` holds the `match_quality_run` job, the snapshot and sweep steps, and fills `foldSeams.loadShadow` |
 | `playground/` | Test a search (upstream's Playground): rank a prompt with the SDK's engine against the live catalog, with what-if edits. `embed.ts` goes through the embedding-provider port (a refused or unreadable answer keeps its reason; a keyless run is told to the provider), `rank-route.ts` is the route's logic |
@@ -32,3 +32,8 @@ Read models built on the layers below. Traces, Test a search and its experiment 
 
 The experiment reads are in `traces/` (`experiment-*`, `calibration-view`); the Calibration pages and
 their services stay upstream until they land.
+
+The match-quality analyst gets its model from the model kit (`lib/readings/models`, ADR-0018):
+`analystDepsOver` runs on whichever provider the deployment selects, and `job.ts`
+(`resolveAnalystFactory`) asks the kit instead of asking whether Claude is configured.
+`anthropicAnalystDeps` still names a Claude model outright, for the tests that pin it.

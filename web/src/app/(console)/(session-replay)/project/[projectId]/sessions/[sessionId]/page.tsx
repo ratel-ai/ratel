@@ -3,17 +3,24 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { ChartGantt, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { loadTraceViewProps } from "@/app/(console)/project/[projectId]/traces/[traceId]/trace-v2";
 import { SessionChatView } from "@/components/console/session-chat/SessionChatView";
 import { SessionRunsView } from "@/components/console/session-chat/SessionRunsView";
+import { SESSION_CRUMB, SessionSkeleton } from "@/components/console/session-chat/SessionSkeleton";
 import { SessionTraceView } from "@/components/console/session-chat/SessionTraceView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { firstParam } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath, sessionPageTitle } from "@/lib/synthesis/traces/v2/run-noun";
 import { loadFixes } from "@/lib/views/fixes/load";
+import {
+  loadSessionFindings,
+  trackBookmarks,
+} from "@/lib/views/health/hallucinations/session-bookmarks";
 import { askCopy, readsAsRuns } from "@/lib/views/project-profile/copy";
 import { loadSessionChat } from "@/lib/views/session-chat/load";
 import type { SessionChat } from "@/lib/views/session-chat/model";
@@ -47,8 +54,19 @@ export const metadata = { title: "Session replay" };
  * waterfall. There is one replay (RC-524): the chat, its context inspector
  * open at load with the verdicts and What if… of the old step-by-step view
  * (`?view=steps` opens the chat).
+ *
+ * Synchronous, so the page's own skeleton (its header and the chat's frame) shows while the
+ * session loads.
  */
-export default async function SessionReplayPage({
+export default function SessionReplayPage(props: Parameters<typeof SessionReplayPageContent>[0]) {
+  return (
+    <Suspense fallback={<SessionSkeleton />}>
+      <SessionReplayPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SessionReplayPageContent({
   params,
   searchParams,
 }: {
@@ -59,6 +77,7 @@ export default async function SessionReplayPage({
     trace?: string | string[];
     tab?: string | string[];
     span?: string | string[];
+    focus?: string | string[];
   }>;
 }) {
   const { projectId, sessionId } = await params;
@@ -72,7 +91,7 @@ export default async function SessionReplayPage({
   const projectHref = `/project/${encodeURIComponent(project.id)}`;
   const sessionHref = `${projectHref}/sessions/${encodeURIComponent(sessionId)}`;
   // RC-472: a session is opened from the Sessions tab, and goes back there.
-  const crumbs = [{ label: "Sessions", href: `${projectHref}/traces` }];
+  const crumbs = [{ label: SESSION_CRUMB, href: `${projectHref}/traces` }];
   const query = await searchParams;
   const pageView = sessionPageView(query.view);
   if (pageView === "trace") {
@@ -179,6 +198,13 @@ export default async function SessionReplayPage({
   );
   if (!loaded) notFound();
   const { chat } = loaded;
+  // Behind `hallucinationDetection`: the session's hallucinations on the replay bar. A failed read leaves the replay as it was.
+  const findings = (await hallucinationDetectionEnabled(organization).catch(() => false))
+    ? await withStatementTimeout((db) => loadSessionFindings(db, project.id, sessionId), {
+        operation: "session_hallucinations",
+      }).catch(() => [])
+    : [];
+  const bookmarks = trackBookmarks(chat.segments, findings, firstParam(query.focus) ?? null);
   // Fixes read with their own statement timeouts, outside the page's read.
   const whatIf = {
     projectId: project.id,
@@ -218,6 +244,7 @@ export default async function SessionReplayPage({
           settingsHref={`${projectHref}/settings`}
           synced
           whatIf={whatIf}
+          bookmarks={bookmarks}
           askNote={askCopy(profile)}
         />
       </PageBody>

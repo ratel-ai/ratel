@@ -11,6 +11,14 @@ import { formatClock } from "@/lib/synthesis/traces/v2/format";
 import { formatCount } from "@/lib/views/tasks/format";
 import { sessionStep } from "@/lib/views/tasks/session";
 
+/** The session page's title and line, the same in its loading state. */
+export const SESSION_TITLE = "Session";
+export const SESSION_DESCRIPTION =
+  "Every closed turn of this session, its searches and tool calls in order.";
+/** The line when the task's steps are marked (`?tools=a,b`). */
+export const SESSION_MARKED_DESCRIPTION =
+  "Every closed turn of this session, its searches and tool calls in order; the task's steps are marked.";
+
 export type SessionTurns = readonly { turn: TraceTurnRow; steps: readonly TraceTurnStepRow[] }[];
 
 /**
@@ -42,13 +50,9 @@ export function SessionView({
   return (
     <Page>
       <PageHeader
-        title="Session"
+        title={SESSION_TITLE}
         crumbs={crumbs}
-        description={
-          highlight.length > 0
-            ? "Every closed turn of this session, its searches and tool calls in order; the task's steps are marked."
-            : "Every closed turn of this session, its searches and tool calls in order."
-        }
+        description={highlight.length > 0 ? SESSION_MARKED_DESCRIPTION : SESSION_DESCRIPTION}
       />
       <PageBody>
         <SessionTimeline

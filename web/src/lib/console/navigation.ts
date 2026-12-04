@@ -29,8 +29,6 @@ export interface NavItem {
   shortcut?: string;
   /** Other words ⌘K finds it by. */
   keywords?: readonly string[];
-  /** The rail item to select when this destination matches. Defaults to this item's id. */
-  activeId?: string;
   /**
    * The rail section it sits in; the rail leaves a gap between sections. Absent means `main`.
    * `footer` items leave the scrolling list: they are pinned at the rail's foot, above the account.
@@ -95,6 +93,8 @@ export function consoleNav({
   organizationAdditions = [],
   projectGroups = [],
   entityPages = false,
+  sentiment = false,
+  hallucinations = false,
   sandboxPage = false,
   evalsPage = false,
   agentPage = false,
@@ -115,6 +115,10 @@ export function consoleNav({
    * whenever the flag is on, and each page has its own empty state.
    */
   entityPages?: boolean;
+  /** `sentimentAnalysis` on for the shown organization (RC-357): Sentiment analysis under Traces. */
+  sentiment?: boolean;
+  /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
+  hallucinations?: boolean;
   /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
@@ -386,7 +390,14 @@ export function consoleNav({
     : [];
   return [
     ...(root
-      ? stageRailNav(root, core, setupRows, { entityPages, sandboxPage, evalsPage, agentPage })
+      ? stageRailNav(root, core, setupRows, {
+          entityPages,
+          sentiment,
+          sandboxPage,
+          evalsPage,
+          agentPage,
+          hallucinations,
+        })
       : core),
     ...additions.map((item) => ({
       id: `edition:${item.href}`,
@@ -405,7 +416,8 @@ export function consoleNav({
  * Explore and Alerts. Insights contains Tasks (`/tasks`) and Self-corrections
  * (`/self-corrections`), top-level pages that absorb their Agent health paths. Ship is new.
  * Catalog, the edition's setup rows, Agent (with the `agents` flag) and Settings close the list,
- * unlabelled; MCP sits in the footer.
+ * unlabelled; MCP sits in the footer. With `hallucinationDetection`, Hallucinations follows
+ * Self-corrections under Insights.
  */
 function stageRailNav(
   root: string,
@@ -413,14 +425,18 @@ function stageRailNav(
   setupRows: readonly NavItem[],
   {
     entityPages,
+    sentiment,
     sandboxPage,
     evalsPage,
     agentPage,
+    hallucinations,
   }: {
     entityPages: boolean;
+    sentiment: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
     agentPage: boolean;
+    hallucinations: boolean;
   },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
@@ -434,6 +450,11 @@ function stageRailNav(
       section: `group:${id}` as const,
       ...(index === 0 ? { sectionLabel: label } : {}),
     }));
+  const classicHealth = pick("health");
+  // Root cause analysis is no rail or ⌘K destination: task completion on the Summary opens it.
+  const health: NavItem = sentiment
+    ? { ...classicHealth, also: [...(classicHealth.also ?? []), `${root}/health/root-causes`] }
+    : classicHealth;
   const selfCorrections: NavItem = {
     id: "self-corrections",
     label: "Self-corrections",
@@ -461,34 +482,22 @@ function stageRailNav(
   };
   // Upstream's entities (RC-775, RC-777) fold under Traces, so the rail keeps its budget.
   const classicTraces = pick("traces");
-  const traces: NavItem = entityPages
-    ? {
-        ...classicTraces,
-        children: [
-          {
-            id: "traces-all",
-            label: "All traces",
-            href: classicTraces.href,
-            icon: "traces",
-            activeId: classicTraces.id,
-          },
-          {
-            id: "agents",
-            label: "Agents",
-            href: `${root}/agents`,
-            icon: "traces",
-            keywords: ["agents", "multi-agent", "sub-agents", "handoffs", "cost", "errors"],
-          },
-          {
-            id: "mcp-servers",
-            label: "MCP servers",
-            href: `${root}/mcp`,
-            icon: "traces",
-            keywords: ["mcp", "model context protocol", "servers", "tools", "latency", "errors"],
-          },
-        ],
-      }
-    : classicTraces;
+  const traces: NavItem =
+    entityPages || sentiment
+      ? {
+          ...classicTraces,
+          children: [
+            {
+              id: "traces-all",
+              label: "All traces",
+              href: classicTraces.href,
+              icon: "traces",
+            },
+            ...(sentiment ? [sentimentItem(root)] : []),
+            ...(entityPages ? entityItems(root) : []),
+          ],
+        }
+      : classicTraces;
   const overview = pick("overview");
   const agent: NavItem = {
     id: "agent",
@@ -500,12 +509,13 @@ function stageRailNav(
     section: "settings",
   };
   return [
-    ...stage(
-      "monitor",
-      "Monitor",
-      withMonitoringPages(root, { overview, health: pick("health"), traces }),
-    ),
-    ...stage("insights", "Insights", [tasks, pick("intents"), selfCorrections]),
+    ...stage("monitor", "Monitor", withMonitoringPages(root, { overview, health, traces })),
+    ...stage("insights", "Insights", [
+      tasks,
+      pick("intents"),
+      selfCorrections,
+      ...(hallucinations ? [hallucinationsItem(root)] : []),
+    ]),
     ...stage("improve", "Improve", [pick("improvements")]),
     ...stage("ship", "Ship", [ship]),
     ...classic.filter((item) => item.section?.startsWith("group:")),
@@ -546,6 +556,56 @@ function stageRailNav(
     pick("mcp-setup"),
     ...(agentPage ? [agent] : []),
     pick("settings"),
+  ];
+}
+
+/** Hallucinations (`hallucinationDetection`): what the agent made up, an Insights page. */
+function hallucinationsItem(root: string): NavItem {
+  return {
+    id: "health-hallucinations",
+    label: "Hallucinations",
+    href: `${root}/health/hallucinations`,
+    icon: "hallucinations",
+    keywords: [
+      "hallucination",
+      "made up",
+      "wrong tool",
+      "tool that doesn't exist",
+      "not found",
+      "false done",
+      "claimed done",
+    ],
+  };
+}
+
+/** Sentiment analysis (`sentimentAnalysis`, RC-357), a child of Traces. */
+function sentimentItem(root: string): NavItem {
+  return {
+    id: "traces-sentiment",
+    label: "Sentiment analysis",
+    href: `${root}/traces/sentiment`,
+    icon: "traces",
+    keywords: ["satisfaction", "sentiment", "satisfied", "unsatisfied", "how people took it"],
+  };
+}
+
+/** Agents and MCP servers, children of Traces. */
+function entityItems(root: string): NavItem[] {
+  return [
+    {
+      id: "agents",
+      label: "Agents",
+      href: `${root}/agents`,
+      icon: "traces",
+      keywords: ["agents", "multi-agent", "sub-agents", "handoffs", "cost", "errors"],
+    },
+    {
+      id: "mcp-servers",
+      label: "MCP servers",
+      href: `${root}/mcp`,
+      icon: "traces",
+      keywords: ["mcp", "model context protocol", "servers", "tools", "latency", "errors"],
+    },
   ];
 }
 
@@ -708,7 +768,7 @@ export function activeNavItemId(pathname: string, items: readonly NavItem[]): st
     // All intents), and the child is the page the reader is on.
     for (const path of candidates) {
       if (!best || path.length >= best.length) {
-        best = { id: item.activeId ?? item.id, length: path.length };
+        best = { id: item.id, length: path.length };
       }
     }
   }

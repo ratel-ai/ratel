@@ -40,7 +40,8 @@ Components nothing they answer is prerendered into the build. Outside Next (a un
 it resolves at once; every other refusal Next raises still throws.
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `sandboxes`, `evals`) and the
+`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `sandboxes`, `evals`, `sentimentAnalysis`,
+`hallucinationDetection`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -173,6 +174,14 @@ for a later reveal. The core hands it every key it issues (`store`, after the ke
 its copy says "reveal it later" when `revealable()`; the reveal itself is on the edition's pages. The
 open-source edition has none: keys are stored as hash and prefix only and shown once.
 
+`closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
+answers closed questions (yes/no, choice) about one piece of content with a probability. The file
+holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both
+sides of the boundary), the request sizing (`estimate*`, `packBatches`) and the port:
+`configured()` and `client({ feature, projectId })`. The outcome reading behind Sentiment analysis
+(`readings/trace-signals/outcomes`) asks it; the edition's client records each call through the
+model-call seam. The open-source edition has none: nothing is asked and the reading is rule-only.
+
 `trace-metering.ts` and `analysis-filter.ts` are optional ports with an open-source default, so
 `composition.traceMetering` and `composition.analysisFilter` are always there. The first decides
 each trace live ingest receives (`analyzed`, `ingested_only` or `dropped`); a metered organization
@@ -243,6 +252,10 @@ can happen first and then goes unreported.
 unreadable sets `reason` on the error it throws; its optional `noteUnavailable` is told when a
 run wanted vectors with no key, so the edition can record the call it skipped.
 
+`models.ts` is not a port: it is what a model is to the platform, whoever serves it (ADR-0018).
+`TextModel`, `ChatModel` and `DecisionClient` are implemented once per provider under
+`lib/readings/models`, and both editions choose a provider by environment, not by composition.
+It lives here so that nothing above it, and nothing in an edition, has to name a vendor's types.
 `ingest-queue.ts` is the queue that a worker reads telemetry from (ADR-0010): `publish` and `consume`,
 with what a handler answers. It is not part of a composition: the core's driver is in
 `lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on.

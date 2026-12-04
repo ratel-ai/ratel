@@ -1,4 +1,8 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import {
+  TASK_SIMULATIONS_DESCRIPTION,
+  TASK_SIMULATIONS_TITLE,
+} from "@/components/console/tasks/copy";
 import { taskSimulationListFor } from "@/lib/views/task-evals/simulation-page";
 import { topLevelTasksHref } from "@/lib/views/tasks/paths";
 import { simulationPageContext } from "./context";
@@ -18,9 +22,9 @@ export default async function TaskSimulationsPage({
   return (
     <Page>
       <PageHeader
-        title="Simulations"
+        title={TASK_SIMULATIONS_TITLE}
         crumbs={[{ label: task.name, href: topLevelTasksHref(project.id, taskId) }]}
-        description="Test each fix on this task's past runs before you change your agent."
+        description={TASK_SIMULATIONS_DESCRIPTION}
       />
       <PageBody wide>
         <SimulationList projectId={project.id} taskId={taskId} rows={rows} />

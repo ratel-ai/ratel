@@ -363,3 +363,51 @@ test("a triggered routine needs a trigger; its triggers are changed like any fie
   assert.deepEqual(scheduled.routine.triggers, []);
   assert.ok(scheduled.routine.nextRunAt);
 });
+
+test("in an interactive run, a requested routine waits for the member's approval and is not created before", async () => {
+  const threads = createDrizzleThreadStore(db);
+  const posted = await threads.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    authorId: "user_1",
+    authorName: "Ada",
+    text: "every Friday, check the refund error rate",
+  });
+  const thread = await threads.getThread(posted.threadId);
+  assert.ok(thread?.runJobId);
+  await threads.takeNewMessages(thread.id, thread.runJobId);
+  const held: Array<{ operationId: string; args: Record<string, unknown> }> = [];
+  const tools = buildRoutineTools({
+    thread,
+    threads,
+    routines: deps(),
+    awaitApproval: async (call) => {
+      held.push(call);
+      return { isError: true, error: "denied", operationId: call.operationId, message: "Denied." };
+    },
+  });
+  const execute = tools[CREATE_ROUTINE_TOOL_ID].execute as (
+    args: unknown,
+    options: unknown,
+  ) => Promise<Record<string, unknown>>;
+  const before = await listAgentRoutines({ projectId: PROJECT }, deps());
+  assert.ok(before.ok);
+
+  const result = await execute(
+    { name: "Refund check", instructions: "Check refunds.", kind: "manual", scope: "user" },
+    {},
+  );
+
+  assert.equal(result.error, "denied", "the run gets the member's decision");
+  assert.equal(held.length, 1);
+  assert.equal(held[0]?.operationId, "create_agent_routine");
+  assert.equal(held[0]?.args.name, "Refund check");
+  assert.equal(held[0]?.args.scope, "project", "a project agent's routine is the team's");
+  const after = await listAgentRoutines({ projectId: PROJECT }, deps());
+  assert.ok(after.ok);
+  assert.equal(
+    after.routines.length,
+    before.routines.length,
+    "nothing was created before the approval",
+  );
+});

@@ -1,5 +1,5 @@
+import type { TraceContentView } from "@/lib/ingest/otlp/content-view";
 import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
-import type { TraceContentView } from "@/lib/synthesis/traces/content-view";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import type { RunMetrics } from "@/lib/synthesis/traces/v2/run-metrics";
 import type { RunTotals } from "@/lib/synthesis/traces/v2/run-summary";
