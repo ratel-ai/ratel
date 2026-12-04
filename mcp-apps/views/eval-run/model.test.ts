@@ -132,9 +132,11 @@ test("a trial whose agent failed, with no scorer result, fails every scorer colu
   );
 });
 
-test("a run is the baseline when the pinned baseline is itself", () => {
-  assert.equal(readRun(run({ baselineRunId: "r1" }))?.isBaseline, true);
-  assert.equal(readRun(run({ baselineRunId: "r0" }))?.isBaseline, false);
+test("a run is the baseline when evals_get_run says so: it then has no baseline run", () => {
+  // evals_get_run gives no baselineRunId for the baseline itself: there is nothing to compare with.
+  assert.equal(readRun(run({ baselineRunId: null, isBaseline: true }))?.isBaseline, true);
+  assert.equal(readRun(run({ baselineRunId: "r0", isBaseline: false }))?.isBaseline, false);
+  assert.equal(readRun(run({ baselineRunId: null }))?.isBaseline, false);
 });
 
 test("data that is not an eval run reads as null", () => {

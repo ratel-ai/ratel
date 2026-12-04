@@ -138,7 +138,8 @@ export function readRun(data: unknown): RunModel | null {
     delta: typeof delta === "number" ? delta : null,
     deltaNote: refusal || null,
     baselineRunId,
-    isBaseline: baselineRunId === data.runId,
+    // The baseline itself has no baselineRunId: evals_get_run says it is the baseline.
+    isBaseline: data.isBaseline === true,
     variants,
     scorers,
     contentWithheld: data.contentWithheld === true,

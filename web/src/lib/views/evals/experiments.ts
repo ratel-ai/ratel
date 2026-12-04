@@ -8,6 +8,7 @@ import type {
   StartRunResult,
 } from "@/lib/views/sandboxes";
 import { EVAL_TRIAL_PREFIX } from "@/lib/views/sandboxes/domain/run";
+import type { VersionStatus } from "@/lib/views/sandboxes/domain/version";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
 import { resolveDataset } from "./datasets";
 import { type CaseVersion, type EvalCase, runInputOf } from "./domain/case";
@@ -97,6 +98,11 @@ export type StartExperimentResult =
        */
       sandbox?: string;
       secrets?: string[];
+      /**
+       * Set on `not_ready` for a version that the run names or the eval pins, or a newest one
+       * still building: its status. A push does not help it, so a tool says no person's step.
+       */
+      versionStatus?: VersionStatus;
     };
 export type StartRefusal =
   | "sandboxes_off"
@@ -157,9 +163,7 @@ export async function startExperiment(
   const found = await findVersion(projectId, sandboxVersion, sandbox, allEvals, evals, deps);
   if (!found.ok) return found;
   const { version } = found;
-  if (version.status !== "ready") {
-    return refused("not_ready", `The sandbox version is ${version.status}. Use one that is ready.`);
-  }
+  if (version.status !== "ready") return versionNotReady(version, "named");
   const unset = await missingSecrets(projectId, version, deps);
   if (unset) return unset;
   const runRefusal = refusedParam(version.params, params);
@@ -580,6 +584,35 @@ function refused(reason: StartRefusal, message: string) {
   return { ok: false as const, reason, message };
 }
 
+/** The statuses of a version on its way to ready. */
+const BUILDING: ReadonlySet<VersionStatus> = new Set(["uploading", "uploaded", "preparing"]);
+
+/**
+ * The refusal for one version that is not ready: the one the run names (`named`), the one the eval
+ * pins (`pinned`), or the newest while it builds (`newest`). It says what the agent does: wait for a
+ * version that builds, else run on another one. A push would make a new version, not this one.
+ */
+export function versionNotReady(
+  version: Pick<SandboxVersionSummary, "id" | "name" | "status">,
+  which: "named" | "pinned" | "newest",
+): Extract<StartExperimentResult, { ok: false }> {
+  const what =
+    which === "newest"
+      ? `The newest version of the sandbox ${version.name} is ${version.status}`
+      : `The sandbox version ${version.id}${which === "pinned" ? ", which the eval pins," : ""} is ${version.status}`;
+  const next = BUILDING.has(version.status)
+    ? "Wait until it is ready, then start the run again."
+    : which === "pinned"
+      ? 'Start the run with sandboxVersion "latest", or change the version of the eval with evals_edit.'
+      : 'Start the run with sandboxVersion "latest", or with another version that is ready.';
+  return {
+    ok: false,
+    reason: "not_ready",
+    message: `${what}. ${next}`,
+    versionStatus: version.status,
+  };
+}
+
 /**
  * The refusal when no version of the sandbox (or of the project, with no sandbox) is ready. When the
  * newest version failed and needs secrets that are not set, it names them: a push alone does not
@@ -602,6 +635,7 @@ export async function notReady(
       secrets: unset.secrets,
     };
   }
+  if (newest && BUILDING.has(newest.status)) return versionNotReady(newest, "newest");
   return sandbox === null
     ? refused("not_ready", "No sandbox version is ready. Push one first.")
     : refused("not_ready", `No version of the sandbox ${sandbox} is ready. Push one first.`);

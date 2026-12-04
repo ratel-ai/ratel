@@ -3,9 +3,27 @@
  * sandbox dialog links them and the setup prompt (setup-prompt.ts) names them, both from this list.
  *
  * - `eve`: the Ratel channel of eve, with the fakes in ratel.fakes.json.
- * - `ts`: a TypeScript adapter. `ratel init` writes ratel.serve.ts with `serve(createAgent(), { fakes })`.
- * - `python`: a Python adapter. `ratel init` writes ratel_entry.py with `serve(create_agent(), fakes=[...])`.
+ * - `ts`: a TypeScript adapter. `ratel init` writes ratel.serve.ts with `serve(createAgent(deps), { fakes })`.
+ * - `python`: a Python adapter. `ratel init` writes ratel_entry.py with `serve(create_agent(deps), fakes=[...])`.
  */
+
+/**
+ * The eval entry of an adapter (ADR 0019): `serve` of the framework's package over the agent that
+ * the factory builds from its dependencies. The setup prompt and the lift recipe both say it.
+ */
+export const EVAL_ENTRY = {
+  ts: "serve(createAgent(deps), { fakes })",
+  python: "serve(create_agent(deps), fakes=[...])",
+} as const;
+
+/** The fake of a tool the code holds: the tool object itself, so the fake is typed from it. */
+export const FAKE_OF_TOOL = "fake(tool, fn)";
+
+/** The fake of a tool the code does not hold (an MCP tool) or of a context function: by name. */
+export const FAKE_BY_NAME = 'fake("name", fn)';
+
+/** How the fakes are given, in one sentence for the prompt. */
+export const FAKES_RULE = `one \`${FAKE_OF_TOOL}\` per tool, with the tool object itself (the fake is typed from it), and \`${FAKE_BY_NAME}\` only for an MCP tool or a context function`;
 
 /** The adapters of ratel-sdk: one folder per framework. */
 export const SANDBOX_ADAPTERS_URL = "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters";

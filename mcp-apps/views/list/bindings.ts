@@ -1183,7 +1183,8 @@ export const listBindings: ListBinding[] = [
         },
       ],
       search: ["name"],
-      detail: { tool: "sandbox_get_version", args: { versionId: "newestReadyVersionId" } },
+      // The newest ready version, else the newest: a sandbox with no ready version still opens.
+      detail: { tool: "sandbox_get_version", args: { versionId: "versionId" } },
       empty: {
         title: "No sandbox yet",
         description: "Push an agent image with `ratel push`: it shows up here.",

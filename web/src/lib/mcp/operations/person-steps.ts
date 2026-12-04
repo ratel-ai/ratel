@@ -31,6 +31,8 @@ export function personStepOf(
     reason: string;
     sandbox?: string | undefined;
     secrets?: readonly string[] | undefined;
+    /** On `not_ready`: the status of the version the call named or the eval pins. */
+    versionStatus?: string | undefined;
   },
   projectId: string,
   link: ConsoleLink,
@@ -47,6 +49,9 @@ export function personStepOf(
       };
     case "not_ready":
     case "no_ready_version":
+      // A named or pinned version, or a newest one still building: a push makes another version,
+      // so the agent waits or picks another one, as the refusal says.
+      if (refusal.versionStatus) return null;
       // The newest version failed with unset secrets: they come first, then a push.
       if (refusal.sandbox && refusal.secrets?.length) {
         return {

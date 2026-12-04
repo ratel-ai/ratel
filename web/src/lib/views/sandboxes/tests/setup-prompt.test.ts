@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { LIFT_RECIPE_STEPS } from "@/lib/views/evals/lift-recipe";
 import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "../framework-adapters";
 import {
   buildSandboxPrompt,
@@ -50,6 +51,15 @@ test("it never carries a key or a secret value, and says where they go", () => {
   assert.match(prompt, /Secrets of the sandbox/);
 });
 
+test("the push key has only the scopes a push needs, never full access", () => {
+  const prompt = buildSandboxPrompt(target);
+  assert.doesNotMatch(prompt, /full access/);
+  assert.match(
+    prompt,
+    /only the scopes Read sandboxes \(sandboxes:read\) and Push sandboxes \(sandboxes:write\)/,
+  );
+});
+
 test("it covers every framework that has an adapter, and the safe default for tools", () => {
   const prompt = buildSandboxPrompt(target);
   for (const adapter of FRAMEWORK_ADAPTERS) {
@@ -67,10 +77,13 @@ test("it covers every framework that has an adapter, and the safe default for to
   ]) {
     assert.ok(prompt.includes(name), name);
   }
-  assert.match(prompt, /`serve\(createAgent\(\), \{ fakes \}\)` from the package of the adapter/);
   assert.match(
     prompt,
-    /`serve\(create_agent\(\), fakes=\[\.\.\.\]\)` from the module of the adapter/,
+    /`serve\(createAgent\(deps\), \{ fakes \}\)` from the package of the adapter/,
+  );
+  assert.match(
+    prompt,
+    /`serve\(create_agent\(deps\), fakes=\[\.\.\.\]\)` from the module of the adapter/,
   );
   assert.doesNotMatch(
     prompt,
@@ -78,6 +91,29 @@ test("it covers every framework that has an adapter, and the safe default for to
     "no adapter API that is gone",
   );
   assert.match(prompt, /live only for tools that are safe to run for real/);
+});
+
+test("one fake shape, as ADR 0019 and the lift recipe say: the tool object, by name only for tools the code does not hold", () => {
+  const prompt = buildSandboxPrompt(target);
+  // The factory takes its dependencies, in TypeScript and in Python, as in the lift recipe.
+  assert.doesNotMatch(prompt, /createAgent\(\)|create_agent\(\)/);
+  for (const entry of [
+    "serve(createAgent(deps), { fakes })",
+    "serve(create_agent(deps), fakes=[...])",
+  ]) {
+    assert.ok(prompt.includes(entry), entry);
+  }
+  assert.ok(LIFT_RECIPE_STEPS.includes("serve(createAgent(deps), { fakes })"));
+  // No adapter line names a fake by a string per tool.
+  assert.doesNotMatch(prompt, /`fake\("tool", fn\)` per tool/);
+  const adapterLines = prompt
+    .split("\n")
+    .filter((line) => /ratel\.serve\.ts calls|ratel_entry\.py calls/.test(line));
+  assert.equal(adapterLines.length, 2);
+  for (const line of adapterLines) {
+    assert.match(line, /`fake\(tool, fn\)` per tool, with the tool object itself/);
+    assert.match(line, /`fake\("name", fn\)` only for an MCP tool or a context function/);
+  }
 });
 
 test("both variants share the steps: init, the adapter, the fakes, ratel.yaml and doctor", () => {

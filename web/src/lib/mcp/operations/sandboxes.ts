@@ -256,6 +256,9 @@ function groupByName(versions: readonly SandboxVersionDetail[]) {
   return [...byName.entries()].map(([name, rows]) => ({
     name,
     newestReadyVersionId: rows.find((row) => row.status === "ready")?.id ?? null,
+    // The version to read with sandbox_get_version: the newest ready one, else the newest. A
+    // sandbox whose versions all failed still opens, on the version that says why.
+    versionId: (rows.find((row) => row.status === "ready") ?? rows[0])?.id ?? null,
     versionCount: rows.length,
     versions: rows.slice(0, VERSIONS_PER_SANDBOX).map((row) => ({
       versionId: row.id,
@@ -371,8 +374,10 @@ async function refusal(
           .filter(({ source }) => source === "missing")
           .map(({ name }) => name)
       : [];
+  // The call named this version: when it is not ready, a push makes another one. The message says
+  // to wait for it or to run another version, an agent's step.
   const step = personStepOf(
-    { reason: started.reason, sandbox: version.name, secrets },
+    { reason: started.reason, sandbox: version.name, secrets, versionStatus: version.status },
     projectId,
     linkOf(deps),
   );

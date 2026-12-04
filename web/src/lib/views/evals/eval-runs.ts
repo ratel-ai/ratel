@@ -31,6 +31,7 @@ import {
   notReady,
   type StartExperimentResult,
   type StartRefusal,
+  versionNotReady,
 } from "./experiments";
 import type { NewRow } from "./ports/dataset-store";
 import { resolveScorers } from "./scorer-library";
@@ -289,9 +290,7 @@ async function findRuntime(
       `The version is of the sandbox ${found.name}, and the eval runs on ${sandboxName}.`,
     );
   }
-  if (found.status !== "ready") {
-    return refused("not_ready", `The sandbox version is ${found.status}. Use one that is ready.`);
-  }
+  if (found.status !== "ready") return versionNotReady(found, asked ? "named" : "pinned");
   return { ok: true, version: found };
 }
 

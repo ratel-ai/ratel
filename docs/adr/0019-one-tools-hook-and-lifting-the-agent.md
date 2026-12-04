@@ -88,7 +88,7 @@ authors. `ratel(config).adaptTo(...)` and each package's existing adapter object
 | OpenAI Agents | `@ratel-ai/openai-agents`, `ratel_ai_openai_agents` | an `Agent` (run with `run()` / `Runner.run`) | its `name` | TS: `parameters` and what `execute` returns; Python: untyped |
 | LangGraph | `@ratel-ai/langgraph`, `ratel_ai_langgraph` | a compiled graph | the `agent` option | TS: the tool's `schema`; Python: untyped (`StructuredTool` keeps no types) |
 | Pydantic AI | `ratel_ai_pydantic_ai` | an `Agent` | its `name`, or the `agent` option | the tool function's signature (ParamSpec) and return type |
-| Claude Agent SDK | `@ratel-ai/claude-agent-sdk`, `ratel_ai_claude_agent_sdk` | the `query()` options | the `agent` option | the zod shape of an in-process SDK MCP tool |
+| Claude Agent SDK | `@ratel-ai/claude-agent-sdk`, `ratel_claude_agent_sdk` (module of `ratel-ai-claude-agent-sdk`) | the `query()` options | the `agent` option | the zod shape of an in-process SDK MCP tool |
 | eve | `@ratel-ai/eve` | the eve app (its `serve` is already of this kind) | the eve agent's name | the tool's input schema; a fake becomes an eve tool stub |
 
 `params` of the run request reach the framework where it has a place for them: the call options
@@ -98,7 +98,12 @@ Pydantic AI run.
 ### Before and after, per framework
 
 The agent's own code does not change. The eval entry is a new file that `ratel.yaml` names and
-`ratel init` writes; it is the only place with fakes.
+`ratel init` writes (`ratel.serve.ts` in TypeScript, `ratel_entry.py` in Python); it is the only
+place with fakes. The examples serve the agent object for brevity; after the lift (below) the
+entry serves what the factory builds from its dependencies: `serve(createAgent(deps), { fakes })`
+(Python: `serve(create_agent(deps), fakes=[...])`), as `ratel init` writes it and the New sandbox
+prompt says. In every framework a fake takes the tool object (`fake(tool, fn)`); a fake by name
+is only for a tool the code does not hold or a context function.
 
 **Vercel AI SDK.**
 
@@ -111,7 +116,7 @@ export const supportAgent = new ToolLoopAgent({
   tools: { refundOrder, lookupOrder },
 });
 
-// after: ratel.entry.ts
+// after: ratel.serve.ts
 import { fake, serve } from "@ratel-ai/vercel-ai-sdk";
 import { supportAgent } from "./src/agent";
 import { refundOrder } from "./src/tools";
@@ -131,7 +136,7 @@ Inside a run, `withRatel` applies the run's modes and the fakes that `serve` was
 // before: src/mastra/agents/support.ts, unchanged
 export const supportAgent = new Agent({ name: "support", model, instructions, tools: { refundOrder } });
 
-// after: ratel.entry.ts
+// after: ratel.serve.ts
 import { fake, serve } from "@ratel-ai/mastra";
 serve(supportAgent, { fakes: [fake(refundOrder, ({ orderId }) => ({ orderId, status: "refunded" }))] });
 ```
@@ -142,7 +147,7 @@ serve(supportAgent, { fakes: [fake(refundOrder, ({ orderId }) => ({ orderId, sta
 // before, unchanged
 export const supportAgent = new Agent({ name: "support", instructions, tools: [refundOrder], mcpServers: [github] });
 
-// after: ratel.entry.ts
+// after: ratel.serve.ts
 import { fake, serve } from "@ratel-ai/openai-agents";
 serve(supportAgent, {
   fakes: [
@@ -198,7 +203,7 @@ the agent's code.
 export const options: Options = { mcpServers: { shop: createSdkMcpServer({ name: "shop", tools: [refundOrder] }) } };
 for await (const message of query({ prompt, options })) { /* … */ }
 
-// after: ratel.entry.ts
+// after: ratel.serve.ts
 import { fake, serve } from "@ratel-ai/claude-agent-sdk";
 serve(options, {
   agent: "support",
@@ -215,13 +220,15 @@ takes the same name and the same `fakes` option, and keeps driving `eve start` i
 
 ### Fakes live only in the eval entry
 
-A fake is never in production code: it is in `serve`'s `fakes`, or in `ratel.fakes.json` next to
-`ratel.yaml`. `fake(tool, fn)` takes the tool object, and the package finds its name where the
+A fake is never in production code: it is in `serve`'s `fakes`, or, for eve, in `ratel.fakes.json`
+next to `ratel.yaml` (`ratel init` writes one `null` per tool, to replace with the fake answer). `fake(tool, fn)` takes the tool object, and the package finds its name where the
 agent's tools come together (the key of the record, the tool's `name`, the function's name), so a
 fake never repeats a name the code already has. It is typed from the tool where the framework
 keeps the types (the table above); a fake of the wrong shape fails `tsc` or mypy. Tools that the
 code does not hold (an MCP server's) take a fake by name, untyped: a plain value becomes one text
-content block.
+content block. An agent with no framework package serves a handler with the core `serve(run)` and
+wraps each tool with `tool(name, { execute, fake })` of `@ratel-ai/sdk/serve`; there the fake sits
+next to the tool, in the entry.
 
 A tool with no fake answers in mode `simulated` from `simulate()`: Ratel's simulator answers from
 the tool's definition in the agent's catalog, or from a recorded call with the same arguments.
@@ -235,8 +242,8 @@ as today. A run can also set a tool `recorded`, and it answers from the run's fi
    the fixture (`no_fixture` without one), `live` from the real function. Each call goes in the
    run response with its mode. Outside a run, the tool runs as before.
 2. **Applies overrides.** A run request may carry a description per tool, in an additive field of
-   the tool setting (`tools.<name>.description`); the eval runner sets it for the arm that tries a
-   Fix, and leaves it out for the baseline. `serve` wraps the agent's tools for each run, so the
+   the tool setting (`tools.<name>.description`). An eval runner arm that tries a Fix is not built
+   yet: when it is, it sets the field for that arm and leaves it out for the baseline. `serve` wraps the agent's tools for each run, so the
    model sees that text for that run only. A framework that cannot change a description fails
    the run with `override_unsupported`. Outside a run there is no override: a Fix reaches
    production through its pull request.
@@ -252,7 +259,7 @@ tools come together (a record, a list, toolsets, decorator tools, MCP servers th
   again when the catalog's content hash changes, never at import. It does not depend on the
   content-capture switch: a definition is code, not conversation;
 - in `declaredTools` of each run response, so a sandbox with no telemetry exporter still declares
-  its tools to the eval run.
+  its tools. The eval runner does not read the field yet; `ratel doctor` does.
 
 The agent's name comes from the agent object (`id`, `name`) or an `agent` option. Two agents in
 one process are two catalogs. The `gen_ai.tool.definitions` of each model call keep giving the
@@ -298,8 +305,8 @@ Some runtimes run the tools in another process: eve runs them in its own server,
 Agent SDK runs its built-in tools and external MCP servers through the `claude` process. The duties
 stay the same; how an adapter meets them is its own business, behind the same contract. eve maps
 fakes to eve tool stubs, and a description override is not supported until eve lets a session
-change one: the eval runner refuses a Fix arm for such a sandbox with a clear error instead of
-running it unchanged. Ratel's side does not know which runtime it runs: it sends the run request
+change one: when the eval runner gets a Fix arm (not built yet), it must refuse it for such a
+sandbox with a clear error instead of running it unchanged. Ratel's side does not know which runtime it runs: it sends the run request
 and reads the run response.
 
 ### Lifting the agent out of its app
@@ -327,7 +334,8 @@ coding agent follows to make an agent runnable on its own:
 The agent following the recipe never asks for the value of a secret: it names the environment
 variables, and the person sets them in the console. The text of the recipe lives in one file of
 this repository (`web/src/lib/views/evals/lift-recipe.ts`), and ships also as a skill file that
-`ratel init` writes into the customer's repository, at `.claude/skills/ratel-lift/SKILL.md`.
+`ratel init` writes into the customer's repository, at `.claude/skills/ratel-lift/SKILL.md`. The
+setup guide route serves that file: `GET /api/v1/evals/setup-guide?skill=ratel-lift`.
 
 `ratel doctor` gets one more check, **`run`**: it starts the eval entry locally (as `ratel run`
 does) with the secrets of `ratel.yaml` unset, sends one run request with every tool `simulated`,
@@ -351,8 +359,9 @@ the skill file.
   fakes live there. `withRatel` is one optional line for an agent that never runs in a sandbox.
 - Every tool is named the way the model sees it, MCP tools included, because `serve` reads the
   tools where the framework puts them together.
-- An eval run can try a Fix's description against the baseline in the same sandbox image, with no
-  rebuild: the description travels in the run request, and `serve` wraps the tools per run.
+- An eval run will be able to try a Fix's description against the baseline in the same sandbox
+  image, with no rebuild: the description travels in the run request, and `serve` wraps the tools
+  per run. The adapters carry the field now; the runner arm that sets it is still to build.
 - Ratel gets the full definitions per agent, without tool discovery and without a process-wide
   registry; two agents in one process stay two catalogs.
 - A fake of the wrong shape fails at compile time where the framework keeps types. In OpenAI
@@ -362,6 +371,7 @@ the skill file.
 - Claude Agent SDK's built-in tools and external MCP servers cannot be faked: they run `live` or
   are denied.
 - Process-based runtimes meet the contract their own way, and some may not support every duty
-  (eve and overrides). The eval runner says so instead of running a Fix arm unchanged.
+  (eve and overrides). The eval runner, once it has a Fix arm, must say so instead of running it
+  unchanged.
 - A coding agent can lift an agent with the person's consent by following one text, and prove it
   with `ratel doctor` without the app's secrets.

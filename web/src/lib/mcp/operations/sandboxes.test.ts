@@ -247,6 +247,20 @@ test("sandbox_list: groups the versions by sandbox, newest first, with the newes
   assert.match(result.hint ?? "", /sandbox_get_version/);
 });
 
+test("sandbox_list: a sandbox with no ready version still names a version to open, its newest", async () => {
+  const failed = version({ id: "55555555-5555-4555-8555-555555555555", status: "failed" });
+  const result = ok<{
+    sandboxes: Array<{ newestReadyVersionId: string | null; versionId: string }>;
+  }>(await call("sandbox_list", {}, { listVersions: async () => [failed] }));
+  const [sandbox] = result.data.sandboxes;
+  assert.equal(sandbox?.newestReadyVersionId, null);
+  assert.equal(sandbox?.versionId, failed.id);
+  const ready = ok<{ sandboxes: Array<{ versionId: string }> }>(
+    await call("sandbox_list", {}, { listVersions: async () => [failed, version()] }),
+  );
+  assert.equal(ready.data.sandboxes[0]?.versionId, VERSION);
+});
+
 test("sandbox_list: an empty project says how to push a version", async () => {
   const result = ok<{ sandboxes: unknown[] }>(
     await call("sandbox_list", {}, { listVersions: async () => [] }),
@@ -631,7 +645,7 @@ test("sandbox_run: a name with no ready version says to run ratel push and links
   assert.equal(result.consoleUrl, `https://console.test/project/${PROJECT}/sandboxes`);
 });
 
-test("sandbox_run: a version that is not ready says to push one and links Sandboxes", async () => {
+test("sandbox_run: a named version that is not ready is no person's step: a push makes another version", async () => {
   const result = failure(
     await call(
       "sandbox_run",
@@ -642,8 +656,9 @@ test("sandbox_run: a version that is not ready says to push one and links Sandbo
       },
     ),
   );
-  assert.match(String(result.personStep), /`ratel push`/);
-  assert.equal(result.consoleUrl, `https://console.test/project/${PROJECT}/sandboxes`);
+  assert.equal(result.reason, "not_ready");
+  assert.equal("personStep" in result, false);
+  assert.equal("consoleUrl" in result, false);
 });
 
 test("sandbox_get_run: withheld text says how to turn content reading on and links Settings", async () => {

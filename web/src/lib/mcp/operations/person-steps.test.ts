@@ -64,3 +64,16 @@ test("a deployment without a public origin names the page and links nothing", ()
     assert.equal(step.consoleUrl, null);
   });
 });
+
+test("a named or pinned version that is building or unusable is no push: the agent waits or picks another", () => {
+  const link = () => "https://console.test/x";
+  for (const versionStatus of ["uploading", "uploaded", "preparing", "failed", "retired"]) {
+    const step = personStepOf({ reason: "not_ready", versionStatus }, PROJECT, link);
+    assert.equal(step, null, versionStatus);
+  }
+  // No version of the sandbox is ready at all: a developer pushes one.
+  assert.match(
+    String(personStepOf({ reason: "not_ready" }, PROJECT, link)?.personStep),
+    /`ratel push`/,
+  );
+});

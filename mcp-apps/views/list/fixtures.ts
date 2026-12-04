@@ -667,7 +667,7 @@ const fixtures: ViewFixtures = {
       result: okResult({ sandboxes: someSandboxes }),
       calls: {
         sandbox_get_version: okResult(
-          sandboxVersion(someSandboxes[0].name, someSandboxes[0].newestReadyVersionId ?? ""),
+          sandboxVersion(someSandboxes[0].name, someSandboxes[0].versionId ?? ""),
         ),
       },
     },

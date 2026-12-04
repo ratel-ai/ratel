@@ -270,6 +270,8 @@ export function sandboxes(count: number, seed = 67) {
     return {
       name: `${SANDBOX_NAMES[index % SANDBOX_NAMES.length]}${index >= SANDBOX_NAMES.length ? `-${index}` : ""}`,
       newestReadyVersionId: versions.find(({ status }) => status === "ready")?.versionId ?? null,
+      versionId:
+        (versions.find(({ status }) => status === "ready") ?? versions[0])?.versionId ?? null,
       versionCount,
       versions,
     };
@@ -380,7 +382,8 @@ export function evalRun(seed = 81, options: RunOptions = {}) {
   const random = seeded(seed);
   const runId = uuid(random);
   const evalId = uuid(random);
-  const baselineRunId = baseline === "self" ? runId : baseline === "other" ? uuid(random) : null;
+  // As evals_get_run: the baseline itself has no baseline run, and says it is the baseline.
+  const baselineRunId = baseline === "other" ? uuid(random) : null;
   const variantCount = Math.max(variants.length, 1);
   const rows = Array.from({ length: cases }, (_, at) => {
     const hard = random();
@@ -489,6 +492,7 @@ export function evalRun(seed = 81, options: RunOptions = {}) {
     finishedAt: running ? null : ago(18),
     ...(withheld ? { contentWithheld: true } : {}),
     baselineRunId,
+    isBaseline: baseline === "self",
     verdict: baseline === "other" ? (delta !== null && delta < 0 ? "regressed" : "improved") : null,
     evals: [
       {

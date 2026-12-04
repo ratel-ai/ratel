@@ -32,6 +32,7 @@ import {
   urlOf,
 } from "./experiments-api";
 import { datasetsView, evalHistory, evalsOverview, withPinnedRuns } from "./history-view";
+import { LIFT_SKILL_NAME, liftSkillFile } from "./lift-recipe";
 import type { BaselineStore } from "./ports/baseline-store";
 import type { DatasetStore, NewRow } from "./ports/dataset-store";
 import type { EvalStore } from "./ports/eval-store";
@@ -526,16 +527,24 @@ function datasetNotFound(): Response {
 
 /**
  * GET /api/v1/evals/setup-guide: the steps from an agent to a pinned baseline, as Markdown. The
- * same text as the `evals_setup_guide` tool.
+ * same text as the `evals_setup_guide` tool. With `?skill=ratel-lift`, the skill file of the lift
+ * recipe that `ratel init` writes at `.claude/skills/ratel-lift/SKILL.md` (ADR 0019).
  */
-export function handleSetupGuideByKey(deps: KeyAccess): Promise<Response> {
-  return forKey(
-    deps,
-    "setup_guide",
-    async () =>
-      new Response(EVALS_SETUP_GUIDE, {
-        status: 200,
-        headers: { "content-type": "text/markdown; charset=utf-8" },
-      }),
-  );
+export function handleSetupGuideByKey(
+  deps: KeyAccess,
+  skill: string | null = null,
+): Promise<Response> {
+  return forKey(deps, "setup_guide", async () => {
+    if (skill !== null && skill !== LIFT_SKILL_NAME) {
+      return refuse(
+        404,
+        "not_found",
+        `There is no skill ${skill}. The skill is ${LIFT_SKILL_NAME}.`,
+      );
+    }
+    return new Response(skill === null ? EVALS_SETUP_GUIDE : liftSkillFile(), {
+      status: 200,
+      headers: { "content-type": "text/markdown; charset=utf-8" },
+    });
+  });
 }

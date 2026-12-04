@@ -1015,6 +1015,8 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultDeps): McpOper
             ...view.data,
             ...suiteView(suiteTable({ experiment, trials }, baseline)),
             ...runFields(experiment, trials, baseline),
+            // The baseline itself has no baseline run (baselineRunId null): this says it is one.
+            isBaseline: baseline?.experiment.id === experiment.id,
           },
           ...(view.truncated ? { truncated: true } : {}),
           hint: [
@@ -1653,7 +1655,8 @@ async function compareTwo(
     { experiment: candidate, trials: candidateTrials },
   );
   if (!comparison.ok) throw compareRefusal(comparison);
-  const pin = await deps.getBaseline(projectId);
+  // A run of one eval is pinned by its eval; a suite run by the suite pin.
+  const pin = await deps.getBaseline(projectId, baseline.evalId);
   return {
     baselineRunId: baseline.id,
     candidateRunId: candidate.id,

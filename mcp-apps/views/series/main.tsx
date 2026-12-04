@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { niceTicks } from "@/lib/platform/chart";
 import { formatDay } from "@/lib/synthesis/traces/v2/format";
 import { useRatelView } from "../../shell/bridge";
-import { getPath, parseSeriesConfig, type SeriesConfig } from "../../shell/config";
+import { getPath, parseSeriesConfig, type SeriesConfig, seriesRows } from "../../shell/config";
 import { tableColumns } from "../../shell/detail-body";
 import { aggregate, formatValue } from "../../shell/format";
 import { mountView } from "../../shell/mount";
@@ -38,11 +38,6 @@ function measureOf(row: Row, config: SeriesConfig): number | null {
   if (value === null || value === undefined || value === "") return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
-}
-
-/** The rows oldest first, whatever order the tool lists them in. */
-function ordered(rows: Row[], config: SeriesConfig): Row[] {
-  return config.order === "newest-first" ? [...rows].reverse() : rows;
 }
 
 const isMarked = (row: Row | null | undefined, config: SeriesConfig) =>
@@ -215,7 +210,7 @@ function Series({ result }: { result: ToolSuccess }) {
       </Callout>
     );
 
-  const rows = ordered((getPath(result.data, config.rows) as Row[] | undefined) ?? [], config);
+  const rows: Row[] = seriesRows(result.data, config);
   const per = config.per ?? "day";
   const stats = config.stats.map((stat) => {
     const value =

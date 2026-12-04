@@ -49,7 +49,9 @@ import { fake, serve } from
 import { createAgent, refundOrder } from
   "./src/agent";
 
-serve(createAgent(), {
+// deps: the model, clients and settings
+// the agent is built from.
+serve(createAgent(deps), {
   fakes: [
     fake(refundOrder, ({ order_id }) =>
       ({ order_id, status: "refunded" })),
@@ -62,12 +64,12 @@ serve(createAgent(), {
 # and the Claude Agent SDK in Python are
 # the same, from their own adapter.
 from ratel_ai_pydantic_ai import fake, serve
-from agent import create_agent
+from agent import create_agent, refund_order
 
 serve(
-    create_agent(),
+    create_agent(deps),
     fakes=[
-        fake("refund_order", lambda **args:
+        fake(refund_order, lambda order_id:
             {"status": "refunded"}),
     ],
 )`,
@@ -266,7 +268,7 @@ export function NewSandboxSteps({
   defaultView?: SetupView;
 }) {
   const [view, setView] = useState<SetupView>(defaultView);
-  const push = `export RATEL_BASE_URL=${ratelUrl}/api/v1\nexport RATEL_API_KEY=<a key of ${projectName} with full access>\nratel push`;
+  const push = `export RATEL_BASE_URL=${ratelUrl}/api/v1\nexport RATEL_API_KEY=<a key of ${projectName} with the scopes sandboxes:read and sandboxes:write>\nratel push`;
   return (
     <div className="flex flex-col gap-4">
       <SegmentedControl
