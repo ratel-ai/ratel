@@ -78,7 +78,7 @@ One prompt per view, in a new chat with the server on:
   globals.css ~17 KB more than the DS alone), or the `budgetKb` its
   `bindings.ts` declares with a reason (`build.test.ts`; the list view's is
   630 KB), plus this edition's allowance in `build.test.ts` (`EDITION_EXTRA_KB`:
-  list 35 KB, trace 5 KB). The budget is
+  list 35 KB, replay 5 KB, trace 5 KB). The budget is
   ours, a guard against size regressions, not a host limit. React is most of
   it; a new dependency must earn its bytes.
 - Views read their data from the result's `structuredContent` (the
