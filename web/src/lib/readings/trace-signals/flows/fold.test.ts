@@ -151,3 +151,19 @@ test("bounded: past the step cap, rare steps fold into one Other step", () => {
   assert.ok(flows.steps.some((s) => s.key === "other"));
   assert.equal(flows.runs, 30);
 });
+
+test("a run whose enclosing step failed did not finish, though its last call worked", () => {
+  const root = span({
+    traceId: "t1",
+    name: "invoke_agent codex",
+    operationName: "invoke_agent",
+    startedAt: new Date(T0),
+    durationMs: 60_000,
+    statusCode: 2,
+  });
+  const flows = foldFlows([
+    root,
+    tool("t1", "task_get", { parentSpanId: root.spanId, startedAt: new Date(T0 + 1000) }),
+  ]);
+  assert.equal(flows.shapes[0]?.finished, 0, "the step that ended last is the agent, and it failed");
+});

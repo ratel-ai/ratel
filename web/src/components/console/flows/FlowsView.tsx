@@ -68,7 +68,7 @@ function Body({ model, now }: { model: FlowsPageModel; now: string }) {
           {
             label: "Finish rate",
             value: formatShare(model.finishShare),
-            hint: "last step did not fail",
+            hint: "the run ended without an error",
           },
           { label: "Steps seen", value: formatCount(model.steps.length) },
           {

@@ -68,6 +68,8 @@ interface RunStep {
   key: string;
   failed: boolean;
   ms: number;
+  /** When the step ended: the one that ends last says how the run ended. */
+  endMs: number;
 }
 
 interface Run {
@@ -192,6 +194,7 @@ function groupRuns(named: NamedSteps, keep: ReadonlySet<string>): Map<string, Ru
       key: keep.has(key) ? key : OTHER_STEP,
       failed: span.statusCode === STATUS_ERROR,
       ms: Math.max(0, span.durationMs),
+      endMs: end,
     });
     run.startMs = Math.min(run.startMs, start);
     run.endMs = Math.max(run.endMs, end);
@@ -215,6 +218,17 @@ function tallySteps(
     if (tally.samples.length < maxSamples) tally.samples.push(step.ms);
     steps.set(step.key, tally);
   });
+}
+
+/**
+ * The step that ended last: how the run ended. An agent's root span starts first and ends last,
+ * so its failure is the run's, even when the last call inside it worked.
+ */
+function lastToEnd(steps: readonly RunStep[]): RunStep | undefined {
+  return steps.reduce<RunStep | undefined>(
+    (last, step) => (!last || step.endMs >= last.endMs ? step : last),
+    undefined,
+  );
 }
 
 /** The same step right after it failed. */
@@ -276,7 +290,7 @@ function tallyShape(
     })),
   };
   shape.runs += 1;
-  if (!run.steps.at(-1)?.failed) shape.finished += 1;
+  if (!lastToEnd(run.steps)?.failed) shape.finished += 1;
   if (shape.runMs.length < o.maxSamples) shape.runMs.push(run.endMs - run.startMs);
   if (shape.stepCounts.length < o.maxSamples) shape.stepCounts.push(run.steps.length);
   shown.forEach((block, i) => {

@@ -35,7 +35,7 @@ export interface StoredFlowTransition {
 /** Runs with the same steps in the same order. */
 export interface StoredFlowShape {
   runs: number;
-  /** Runs whose last step did not fail. */
+  /** Runs whose step that ended last (an agent's root, when it encloses the run) did not fail. */
   finished: number;
   /** Median run time, first step's start to last step's end. */
   medianMs: number;
