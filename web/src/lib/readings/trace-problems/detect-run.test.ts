@@ -5,12 +5,12 @@ import { problemAdvice, problemLabel, problemSummary } from "./copy";
 import { detectNoAnswerRuns } from "./detect-run";
 import { problemGroup } from "./groups";
 import { buildTimelines, MODEL_CALL_TYPE } from "./timeline";
-import type { ProblemEventRow, RunCompletion, RunSummary } from "./types";
+import type { ProblemEventRow, RunSummary } from "./types";
 
 /**
  * Runs that ended without an answer: the last model call was cut off, as
- * Agent health reads "Aborted". A run whose task was completed anyway is left
- * out. What the runs have in common (a time limit, the number of tool calls,
+ * Agent health reads "Aborted", or, where the project reports no finish
+ * reasons, no output tokens. Task completion is not read. What the runs have in common (a time limit, the number of tool calls,
  * one tool) is said when the window shows it, and the issue stands without it.
  */
 
@@ -24,8 +24,8 @@ interface Spec {
   /** The run ended without an answer. */
   cut: boolean;
   durationMs?: number;
-  /** What task completion says of the run's task; null when it did not read it. */
-  completion?: RunCompletion | null;
+  /** A span of the run ended on an error. */
+  failed?: boolean;
   /** The tools the run calls, in turn; two general ones when left out. */
   tools?: readonly string[];
   /** How the cut-off call says it ended; left out, it reports nothing (no finish reason, no tokens). */
@@ -63,7 +63,7 @@ function project(specs: readonly Spec[]): { runs: RunSummary[]; rows: ProblemEve
     const sessionId = `s${i % 43}`;
     const durationMs =
       spec.durationMs ?? (spec.cut ? LIMIT + (i % 5) * 50 : 8_000 + (i % 9) * 1_000);
-    runs.push({ traceId, at, durationMs, completion: spec.completion ?? null });
+    runs.push({ traceId, at, durationMs, failed: spec.failed ?? false });
     const model = (id: string, offset: number, fields: Partial<ProblemEventRow>) =>
       rows.push(
         row({
@@ -115,15 +115,14 @@ const find = (specs: readonly Spec[]) => {
   return { runs, rows, found: detectNoAnswerRuns(runs, buildTimelines(rows)) };
 };
 
-test("a run whose last model call was cut off ended without an answer; with task completion off every one is counted", () => {
+test("a run whose last model call was cut off ended without an answer, read by its finish reasons", () => {
   const { runs, found } = find(withDriver());
   const cut = withDriver().filter((spec) => spec.cut).length;
   assert.equal(found.instances.length, cut);
   const facts = found.facts.get(KEY)!;
   assert.equal(facts.noAnswerRuns, cut);
   assert.equal(facts.answeredRuns, runs.length - cut);
-  assert.equal(facts.completionRead, false);
-  assert.equal(facts.completionNotRead, cut);
+  assert.equal(facts.endingsRead, "finish_reason");
 });
 
 test("a finish reason that names the abort is enough alone", () => {
@@ -131,51 +130,45 @@ test("a finish reason that names the abort is enough alone", () => {
   assert.equal(found.instances.length, withDriver().filter((spec) => spec.cut).length);
 });
 
-test("a run whose task was completed anyway is not counted, and the split is kept", () => {
-  // Of the runs without an answer: every third completed anyway, every third not completed, the rest unknown.
-  let n = 0;
-  const specs = withDriver((spec) => {
-    if (!spec.cut) return { ...spec, completion: "completed" };
-    n += 1;
-    return { ...spec, completion: (["completed", "not_completed", "unknown"] as const)[n % 3]! };
-  });
-  const { found } = find(specs);
-  const cut = specs.filter((spec) => spec.cut);
-  const completed = cut.filter((spec) => spec.completion === "completed").length;
-  assert.equal(found.instances.length, cut.length - completed);
-  const facts = found.facts.get(KEY)!;
-  assert.equal(facts.completionRead, true);
-  assert.equal(facts.noAnswerRuns, cut.length);
-  assert.equal(facts.completedAnyway, completed);
-  assert.equal(
-    facts.notCompleted,
-    cut.filter((spec) => spec.completion === "not_completed").length,
+test("a run with an error is a failure, not a run without an answer, and is left out of the runs read", () => {
+  const specs = withDriver((spec, i) =>
+    spec.cut && i % 2 === 0 ? { ...spec, failed: true } : spec,
   );
-  assert.equal(facts.completionUnknown, cut.filter((spec) => spec.completion === "unknown").length);
-  assert.equal(facts.completionNotRead, 0);
-});
-
-test("no issue when every run without an answer had its task completed", () => {
-  const { found } = find(withDriver((spec) => ({ ...spec, completion: "completed" })));
-  assert.equal(found.instances.length, 0);
-  assert.equal(found.facts.size, 0);
-});
-
-test("a run task completion did not read is counted as not read, beside the ones it did", () => {
-  const specs = withDriver((spec, i) => ({
-    ...spec,
-    completion: i % 2 === 0 ? "not_completed" : null,
-  }));
   const facts = find(specs).found.facts.get(KEY)!;
-  assert.equal(facts.completionRead, true);
-  assert.ok(Number(facts.completionNotRead) > 0);
-  assert.equal(
-    Number(facts.notCompleted) + Number(facts.completionNotRead),
-    specs.filter((spec) => spec.cut).length,
-  );
+  const failed = specs.filter((spec) => spec.failed).length;
+  assert.ok(failed > 0);
+  assert.equal(facts.noAnswerRuns, specs.filter((spec) => spec.cut).length - failed);
+  assert.equal(facts.runs, specs.length - failed);
 });
 
-test("quiet where the export reports no endings: no finish reason and no tokens then says nothing", () => {
+/** The same runs, with no finish reason on any model call. */
+const withoutFinishReasons = (rows: readonly ProblemEventRow[]) =>
+  rows.map((one) => (one.type === MODEL_CALL_TYPE ? { ...one, finishReason: null } : one));
+
+test("where no model call reports a finish reason, a last model call with no output tokens ended without an answer", () => {
+  const specs = withDriver();
+  const { runs, rows } = project(specs);
+  const found = detectNoAnswerRuns(runs, buildTimelines(withoutFinishReasons(rows)));
+  assert.equal(found.instances.length, specs.filter((spec) => spec.cut).length);
+  const facts = found.facts.get(KEY)!;
+  assert.equal(facts.endingsRead, "tokens");
+  assert.equal(facts.limitMs, LIMIT);
+  assert.equal(facts.driverKind, "calls");
+});
+
+test("no finish reasons and too few runs with output tokens: no tokens proves nothing, so nothing is said", () => {
+  const { runs, rows } = project(withDriver());
+  // A quarter of the runs report no usage at all.
+  const quiet = new Set(runs.filter((_, i) => i % 4 === 1).map((run) => run.traceId));
+  const thin = withoutFinishReasons(rows).map((one) =>
+    one.type === MODEL_CALL_TYPE && quiet.has(one.traceId ?? "")
+      ? { ...one, outputTokens: null }
+      : one,
+  );
+  assert.equal(detectNoAnswerRuns(runs, buildTimelines(thin)).instances.length, 0);
+});
+
+test("quiet where the export reports neither finish reasons nor tokens", () => {
   const { runs, rows } = project(withDriver());
   const silent = rows.map((one) =>
     one.type === MODEL_CALL_TYPE ? { ...one, finishReason: null, outputTokens: null } : one,
@@ -257,14 +250,8 @@ test("no driver when nothing sets the runs apart", () => {
   assert.equal(found.facts.get(KEY)!.driverKind, undefined);
 });
 
-test("the issue is shown as Ended without an answer, under Errors, with its split, its limit and its driver", () => {
-  let n = 0;
-  const specs = withDriver((spec) => {
-    if (!spec.cut) return { ...spec, completion: "completed" };
-    n += 1;
-    return { ...spec, completion: n % 4 === 0 ? "completed" : "not_completed" };
-  });
-  const { runs, rows } = project(specs);
+test("the issue is shown as Ended without an answer, under Errors, with its limit and its driver", () => {
+  const { runs, rows } = project(withDriver());
   const analysis = analyzeProblems(rows, { requireEvidence: true, runs });
   const issue = analysis.problems.find((problem) => problem.kind === "run_no_answer");
   assert.ok(issue, "shown");
@@ -273,16 +260,14 @@ test("the issue is shown as Ended without an answer, under Errors, with its spli
   assert.equal(issue.severity, "high");
   assert.match(
     problemSummary(issue),
-    /^\d+ runs of \d+ ended without an answer, \d+ at 45 seconds; of runs with \d+ or more tool calls, .+ end this way, against .+ of the others\. Of \d+ runs that ended without an answer, the task was completed anyway in \d+ \(not counted here\), not completed in \d+ and not read in 0\.$/,
+    /^\d+ runs of \d+ ended without an answer, \d+ at 45 seconds; of runs with \d+ or more tool calls, .+ end this way, against .+ of the others\.$/,
   );
   assert.match(
     issue.evidence!.cause,
     /^Of \d+ runs with \d+ or more tool calls, .+ ended without an answer/,
   );
-  assert.match(
-    issue.evidence!.control,
-    /the task was completed anyway in \d+ .* 0 took 45 s or longer\.$/,
-  );
+  assert.match(issue.evidence!.control, /^A run counts when its last model call was cut off/);
+  assert.match(issue.evidence!.control, / 0 took 45 s or longer\.$/);
   assert.equal(issue.evidence!.target.unit, "share");
   assert.match(
     problemAdvice(issue),
@@ -294,16 +279,11 @@ test("the issue is shown as Ended without an answer, under Errors, with its spli
   assert.deepEqual([cause.tokens.input, cause.tokens.output], [0, 0], "no tokens are charged");
 });
 
-test("with task completion off the issue says so and is never more than medium", () => {
+test("read by output tokens, the issue says how it read the runs", () => {
   const { runs, rows } = project(withDriver());
-  const analysis = analyzeProblems(rows, { requireEvidence: true, runs });
+  const analysis = analyzeProblems(withoutFinishReasons(rows), { requireEvidence: true, runs });
   const issue = analysis.problems.find((problem) => problem.kind === "run_no_answer")!;
-  assert.equal(issue.severity, "medium");
-  assert.match(
-    problemSummary(issue),
-    /Task completion is off, so these runs are not checked against it\.$/,
-  );
-  assert.match(issue.evidence!.control, /^Task completion is off/);
+  assert.match(issue.evidence!.control, /^The project reports no finish reasons/);
 });
 
 test("not read without the evidence check, or without runs", () => {

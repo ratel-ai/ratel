@@ -124,8 +124,6 @@ export interface IssuesTableProps extends ListProps {
   matched?: Readonly<Record<string, readonly HealthMatch[]>>;
   /** Issues whose fix was marked applied, by issue id, with what the readings since say. */
   applied?: Readonly<Record<string, string>>;
-  /** Root cause analysis for the window, linked from "Ended without an answer"; null when task completion is off. */
-  rootCausesHref?: string | null;
 }
 
 /** A row of the list: a session issue, or one of Agent health's own. */
@@ -172,7 +170,6 @@ export function IssuesTable({
   healthRows = [],
   matched,
   applied = {},
-  rootCausesHref = null,
   ...props
 }: IssuesTableProps) {
   const { projectId, query, sent, now } = props;
@@ -361,7 +358,6 @@ export function IssuesTable({
               tokensMeasured={sent.tokensMeasured}
               fix={fixLinks?.[shown.id] ?? null}
               also={matched?.[shown.id]}
-              rootCausesHref={rootCausesHref}
             />
           )
         ) : null}

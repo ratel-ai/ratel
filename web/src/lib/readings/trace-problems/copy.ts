@@ -71,7 +71,7 @@ export const PROBLEM_KIND_MEANING: Readonly<Record<ProblemKind, string>> = {
   change_point:
     "From one day on, a tool fails far more often, or the session waits on it far longer, than before.",
   run_no_answer:
-    "Runs whose last model call was cut off before the model answered, and whose task was not completed anyway.",
+    "Runs whose last model call was cut off before the model answered, with no error to say so.",
 };
 
 export const ERROR_CLASS_LABELS: Readonly<Record<ErrorClass, string>> = {
@@ -315,7 +315,7 @@ export function problemSummary(problem: Problem): string {
         : "";
       const limit =
         typeof m.limitMs === "number" ? `, ${count(num(m.atLimit))} at ${duration(m.limitMs)}` : "";
-      return `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} ended without an answer${limit}${driver}. ${noAnswerCompletion(m)}`;
+      return `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} ended without an answer${limit}${driver}.`;
     }
   }
 }
@@ -340,13 +340,11 @@ export function noAnswerDriver(m: Problem["metrics"]): string | null {
   }
 }
 
-/** What task completion says of the tasks of the runs that ended without an answer. */
-export function noAnswerCompletion(m: Problem["metrics"]): string {
-  if (m.completionRead !== true) {
-    return "Task completion is off, so these runs are not checked against it.";
-  }
-  const notRead = num(m.completionUnknown) + num(m.completionNotRead);
-  return `Of ${plural(num(m.noAnswerRuns), "run")} that ended without an answer, the task was completed anyway in ${count(num(m.completedAnyway))} (not counted here), not completed in ${count(num(m.notCompleted))} and not read in ${count(notRead)}.`;
+/** How the runs were read as ended without an answer, from what the project reports. */
+export function noAnswerReading(m: Problem["metrics"]): string {
+  return m.endingsRead === "tokens"
+    ? "The project reports no finish reasons, so a run counts when its last model call returned no output tokens and no error; most of its runs report output tokens."
+    : "A run counts when its last model call was cut off: its finish reason says it was stopped, or it reported none and no output tokens after earlier calls reported both.";
 }
 
 /** What to change about an issue, in a sentence. */

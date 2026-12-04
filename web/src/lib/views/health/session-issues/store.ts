@@ -260,7 +260,7 @@ export async function storeSessionIssues(
     async (tx) => ({
       ...(await readProblemEvents(tx, input.projectId, { from, to }, rowLimit)),
       ownedTools: requireEvidence ? await readOwnedTools(tx, input.projectId) : undefined,
-      // Runs that ended without an answer are read with what task completion says of each, as the page reads them.
+      // Runs that ended without an answer are read from the runs' summaries, as the page reads them.
       runs: requireEvidence ? await readRunSummaries(tx, input.projectId, { from, to }) : undefined,
     }),
     { operation: "session_issues_store_read", db: db as unknown as BoundReadDb },

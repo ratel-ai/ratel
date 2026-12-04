@@ -248,12 +248,9 @@ export const WINDOW_PROBLEM_KINDS: readonly ProblemKind[] = [
   "run_no_answer",
 ];
 
-/** What task completion says of the task a run belongs to; null when it did not read the run. */
-export type RunCompletion = "completed" | "not_completed" | "unknown";
-
 /**
  * One run (an OTel trace) as its summary holds it: when it started, how long
- * it took, and what task completion says of its task. What the run-level
+ * it took, and whether a span of it ended on an error. What the run-level
  * detector reads beside the run's calls (`detect-run.ts`).
  */
 export interface RunSummary {
@@ -261,8 +258,8 @@ export interface RunSummary {
   /** Epoch ms the run started. */
   at: number;
   durationMs: number;
-  /** Null when task completion did not read the run: it is off, or has not run yet. */
-  completion: RunCompletion | null;
+  /** A span of the run ended with an error status: the run failed, it did not end silently. */
+  failed: boolean;
 }
 
 /** A number, name or flag a problem carries for its sentence and its detail panel. */

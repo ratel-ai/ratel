@@ -50,7 +50,6 @@ export function SessionIssuesView({
   health = null,
   showHealth = false,
   applied = {},
-  rootCausesHref = null,
 }: {
   model: ProblemsPageModel;
   /** The time windows the plan allows, as links. */
@@ -65,8 +64,6 @@ export function SessionIssuesView({
   showHealth?: boolean;
   /** Issues whose fix was marked applied, by issue id, with what the readings since say ("Working", "Too early to say"). */
   applied?: Readonly<Record<string, string>>;
-  /** Root cause analysis for the window; null when task completion (`sentimentAnalysis`) is off. */
-  rootCausesHref?: string | null;
 }) {
   return (
     <Page>
@@ -84,7 +81,6 @@ export function SessionIssuesView({
           health={health}
           showHealth={showHealth}
           applied={applied}
-          rootCausesHref={rootCausesHref}
         />
       </PageBody>
     </Page>
@@ -98,7 +94,6 @@ function Body({
   health,
   showHealth,
   applied,
-  rootCausesHref,
 }: {
   model: ProblemsPageModel;
   now: string;
@@ -106,7 +101,6 @@ function Body({
   health: HealthIssueRows | null;
   showHealth: boolean;
   applied: Readonly<Record<string, string>>;
-  rootCausesHref: string | null;
 }) {
   if (model.state === "unavailable") {
     return (
@@ -185,7 +179,6 @@ function Body({
             healthRows={healthRows}
             matched={health?.matched}
             applied={applied}
-            rootCausesHref={rootCausesHref}
           />
         ) : null}
         {list.view === "issues" && healthAll.length > 0 ? (

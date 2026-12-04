@@ -10,12 +10,12 @@ import {
 } from "@/lib/readings/trace-signals/signals/integration-support";
 import { readProblemsPage } from "./page-load";
 import { DEFAULT_PROBLEMS_QUERY } from "./paths";
-import { readRunSummaries, runCompletionOf } from "./run-summaries";
+import { readRunSummaries } from "./run-summaries";
 
 /**
  * The runs the "Ended without an answer" rule reads, against a real schema:
- * each run with what task completion stored for its task, and the page that
- * leaves out a run whose task was completed anyway.
+ * each run with how long it took and whether it ended on an error, and the
+ * page that lists the runs cut off without an error.
  */
 
 const NOW = new Date(Date.UTC(2026, 10, 9, 12));
@@ -23,14 +23,9 @@ const HOUR = 3_600_000;
 const RUNS = 80;
 const LIMIT_MS = 45_000;
 
-/** Every fourth run ends without an answer. Of those, every fourth had its task completed anyway, and every fourth was not read. */
+/** Every fourth run ends without an answer; of those, every fourth also ended on an error. */
 const cut = (i: number) => i % 4 === 0;
-const stored = (i: number): string | null => {
-  if (!cut(i)) return "completed";
-  if (i % 16 === 0) return "completed_after_friction";
-  if (i % 16 === 4) return null;
-  return i % 16 === 8 ? "unknown" : "not_completed";
-};
+const failed = (i: number) => i % 16 === 0;
 const startOf = (i: number) => NOW.getTime() - (RUNS - i) * HOUR;
 const durationOf = (i: number) => (cut(i) ? LIMIT_MS + (i % 3) * 40 : 6_000 + (i % 7) * 900);
 
@@ -43,11 +38,10 @@ function seeded(): Promise<{ client: PGlite; db: Db }> {
       const traceId = `trace-${i}`;
       const sessionId = `ses-${i % 11}`;
       const at = new Date(startOf(i)).toISOString();
-      const end = new Date(startOf(i) + durationOf(i)).toISOString();
       await client.query(
         `insert into otel_trace_summaries (project_id, trace_id, started_at, duration_ms, has_error, input_tokens, output_tokens, cost_usd, session_id, spans_max_received_at)
-         values ($1, $2, $3, $4, false, 900, 40, 0, $5, $3)`,
-        [PROJECT_ID, traceId, at, durationOf(i), sessionId],
+         values ($1, $2, $3, $4, $6, 900, 40, 0, $5, $3)`,
+        [PROJECT_ID, traceId, at, durationOf(i), sessionId, failed(i)],
       );
       const event = (
         type: string,
@@ -83,19 +77,6 @@ function seeded(): Promise<{ client: PGlite; db: Db }> {
         cut(i) ? null : 80,
         cut(i) ? { model: "m" } : { model: "m", finish_reason: "stop" },
       );
-      const result = stored(i);
-      if (result === null) continue;
-      const turnId = randomUUID();
-      await client.query(
-        `insert into trace_turns (id, project_id, session_id, turn_key, turn_source, lane, status, started_at, ended_at, last_received_at)
-         values ($1, $2, $3, $4, 'otlp', 'otlp', 'closed', $5, $6, $6)`,
-        [turnId, PROJECT_ID, sessionId, `otlp:${traceId}`, at, end],
-      );
-      await client.query(
-        `insert into trace_task_outcomes (project_id, task_id, session_id, turn_ids, started_at, ended_at, goal_source, tier, result, result_source, rule_version)
-         values ($1, $2, $3, $4::uuid[], $5, $6, 'ask', 'rules', $7, 'rules', 1)`,
-        [PROJECT_ID, turnId, sessionId, `{${turnId}}`, at, end, result],
-      );
     }
     return { client, db };
   })();
@@ -104,15 +85,7 @@ function seeded(): Promise<{ client: PGlite; db: Db }> {
 
 const window = { from: new Date(NOW.getTime() - 30 * 24 * HOUR), to: NOW };
 
-test("a task's stored result reads as completed, not completed or unknown; no task reads as not read", () => {
-  assert.equal(runCompletionOf("completed"), "completed");
-  assert.equal(runCompletionOf("completed_after_friction"), "completed");
-  assert.equal(runCompletionOf("not_completed"), "not_completed");
-  assert.equal(runCompletionOf("unknown"), "unknown");
-  assert.equal(runCompletionOf(null), null);
-});
-
-test("each run of the window comes back with how long it took and what task completion says of its task", async () => {
+test("each run of the window comes back with how long it took and whether it ended on an error", async () => {
   const { db } = await seeded();
   const runs = await readRunSummaries(db as unknown as BoundReadDb, PROJECT_ID, window);
   assert.equal(runs.length, RUNS);
@@ -121,7 +94,7 @@ test("each run of the window comes back with how long it took and what task comp
     const i = Number(run.traceId.slice("trace-".length));
     assert.equal(run.at, startOf(i));
     assert.equal(run.durationMs, durationOf(i));
-    assert.equal(run.completion, runCompletionOf(stored(i)), run.traceId);
+    assert.equal(run.failed, failed(i), run.traceId);
   }
   const week = { from: new Date(NOW.getTime() - 10 * HOUR), to: NOW };
   assert.equal((await readRunSummaries(db as unknown as BoundReadDb, PROJECT_ID, week)).length, 10);
@@ -131,7 +104,7 @@ test("each run of the window comes back with how long it took and what task comp
   );
 });
 
-test("the page counts a run without an answer only when its task was not completed, and says the split", async () => {
+test("the page lists the runs cut off without an error", async () => {
   const { db } = await seeded();
   const page = await readProblemsPage(db as unknown as BoundReadDb, {
     projectId: PROJECT_ID,
@@ -140,15 +113,10 @@ test("the page counts a run without an answer only when its task was not complet
   });
   const issue = page.list.rows.find((row) => row.kind === "run_no_answer");
   assert.ok(issue, "listed");
-  const all = Array.from({ length: RUNS }, (_, i) => i).filter(cut);
-  const completed = all.filter((i) => runCompletionOf(stored(i)) === "completed").length;
-  assert.equal(issue.occurrences, all.length - completed);
-  assert.equal(issue.metrics.noAnswerRuns, all.length);
-  assert.equal(issue.metrics.completedAnyway, completed);
-  assert.equal(issue.metrics.notCompleted, all.filter((i) => stored(i) === "not_completed").length);
-  assert.equal(issue.metrics.completionUnknown, all.filter((i) => stored(i) === "unknown").length);
-  assert.equal(issue.metrics.completionNotRead, all.filter((i) => stored(i) === null).length);
-  assert.equal(issue.metrics.completionRead, true);
+  const counted = Array.from({ length: RUNS }, (_, i) => i).filter((i) => cut(i) && !failed(i));
+  assert.equal(issue.occurrences, counted.length);
+  assert.equal(issue.metrics.noAnswerRuns, counted.length);
+  assert.equal(issue.metrics.endingsRead, "finish_reason");
   assert.equal(issue.metrics.limitMs, LIMIT_MS);
   assert.equal(issue.group, "errors");
 });

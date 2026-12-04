@@ -4,7 +4,6 @@ import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
 import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
@@ -22,7 +21,6 @@ import {
   loadHealthIssues,
 } from "@/lib/views/health/session-issues/signal-rows";
 import { listAppliedSessionIssues } from "@/lib/views/health/session-issues/stored";
-import { rootCausesHref } from "@/lib/views/traces/sentiment/page-paths";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Session issues" };
@@ -121,17 +119,11 @@ export default async function SessionIssuesPage({
       active: option.days === query.days,
     }));
 
-  // "Ended without an answer" is read with task completion: its Panel links to Root cause analysis where that is on.
-  const rootCauses = (await sentimentAnalysisEnabled(organization))
-    ? rootCausesHref(project.id, { days: query.days })
-    : null;
-
   return (
     <SessionIssuesView
       model={model}
       windows={windows}
       now={new Date().toISOString()}
-      rootCausesHref={rootCauses}
       fixLinks={fixLinks}
       health={health}
       showHealth={showHealth}

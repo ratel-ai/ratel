@@ -11,16 +11,17 @@ import type {
 
 /**
  * Runs that ended without an answer. A run is one OTel trace. It ended
- * without an answer when its last model call was cut off, by the rule Agent
- * health reads "Aborted" with (`modelCallCutOff`): the caller stopped the call
- * before the model answered, and the span still ended OK, so nothing reads it
- * as an error.
+ * without an answer when its last model call was cut off and no span of it
+ * ended on an error, so nothing reads it as a failure.
  *
- * Such a run is not always a failure: its task can be completed anyway, by a
- * later run or by the tools the run did call. So each run is read with what
- * task completion says of its task. A run whose task was completed is left
- * out and said apart. Where task completion did not read a run, the run is
- * counted and said as not read.
+ * How a cut-off call is read depends on what the project reports:
+ * - where its model calls report finish reasons, by the rule Agent health
+ *   reads "Aborted" with (`modelCallCutOff`);
+ * - where none do, a last model call with no output tokens, but only where
+ *   most runs report output tokens (`MIN_TOKEN_SHARE`): there, no tokens means
+ *   the model did not answer, not that usage is missing.
+ *
+ * Task completion is not read: a run counts on its own trace.
  *
  * Two causes are looked for, and the issue stands without either:
  * - a time limit: most of these runs stop at one time, which runs that answer
@@ -47,6 +48,8 @@ const DRIVER_HALF_LIFT = 2;
 const DRIVER_MIN_COVERAGE = 0.2;
 const DRIVER_MIN_RUNS = 20;
 const DRIVER_MIN_HITS = 10;
+/** Without finish reasons, no output tokens says the model did not answer only where at least this share of runs reports them. */
+const MIN_TOKEN_SHARE = 0.8;
 
 const round = (value: number, places = 4): number =>
   Math.round(value * 10 ** places) / 10 ** places;
@@ -82,20 +85,41 @@ function callsByRun(timelines: readonly SessionTimeline[]): Map<string, RunCalls
   return out;
 }
 
+/** The run's model calls in time order. */
+const inOrder = (models: readonly ModelCall[]): ModelCall[] =>
+  [...models].sort((a, b) => a.at - b.at);
+
+const hasFinishReason = (model: ModelCall): boolean => (model.finishReason?.trim() ?? "") !== "";
+
 /** Whether the run's last model call was cut off, read call by call in time order as Agent health reads it. */
-function endedWithoutAnswer(models: readonly ModelCall[]): boolean {
+function cutOffByFinishReason(models: readonly ModelCall[]): boolean {
   let aborted = false;
   let reportsEndings = false;
-  for (const model of [...models].sort((a, b) => a.at - b.at)) {
+  for (const model of inOrder(models)) {
     const failed = model.failed === true;
     const finishReason = model.finishReason ?? null;
     aborted = modelCallCutOff(
       { finishReason, outputTokens: model.outputTokens, failed },
       reportsEndings,
     );
-    reportsEndings ||= !failed && (finishReason?.trim() ?? "") !== "" && model.outputTokens > 0;
+    reportsEndings ||= !failed && hasFinishReason(model) && model.outputTokens > 0;
   }
   return aborted;
+}
+
+/** Where the project reports no finish reasons: the run's last model call returned no output tokens and did not fail. */
+function cutOffByTokens(models: readonly ModelCall[]): boolean {
+  const last = inOrder(models).at(-1);
+  return last !== undefined && last.failed !== true && last.outputTokens === 0;
+}
+
+/** How the project's runs are read: by finish reason, by output tokens, or not at all (null). */
+export type EndingsRead = "finish_reason" | "tokens";
+
+function endingsReadOf(models: readonly (readonly ModelCall[])[]): EndingsRead | null {
+  if (models.some((run) => run.some(hasFinishReason))) return "finish_reason";
+  const withTokens = models.filter((run) => run.some((model) => model.outputTokens > 0)).length;
+  return models.length > 0 && withTokens >= MIN_TOKEN_SHARE * models.length ? "tokens" : null;
 }
 
 /** The lowest end of the densest cluster of ends: where the most of them fall within {@link LIMIT_SPREAD} of it. */
@@ -117,7 +141,7 @@ interface ScopeRun {
   calls: number;
   /** How many times the run called each tool. */
   tools: ReadonlyMap<string, number>;
-  /** It ended without an answer and its task was not completed. */
+  /** It ended without an answer. */
   hit: boolean;
 }
 
@@ -216,7 +240,7 @@ export function runDriver(runs: readonly ScopeRun[]): RunDriver | null {
 /** The single subject of the kind: one issue a project. */
 export const NO_ANSWER_SUBJECT = "runs";
 
-/** Runs that ended without an answer and whose task was not completed, as occurrences, with the window's facts. */
+/** Runs that ended without an answer, as occurrences, with the window's facts. */
 export function detectNoAnswerRuns(
   runs: readonly RunSummary[],
   timelines: readonly SessionTimeline[],
@@ -224,22 +248,21 @@ export function detectNoAnswerRuns(
   const none: WindowFindings = { instances: [], facts: new Map() };
   const byRun = callsByRun(timelines);
   // A run is read by its model calls: without one, nothing says how it ended.
-  const read = runs.flatMap((run) => {
+  const withModels = runs.flatMap((run) => {
     const entry = byRun.get(run.traceId);
-    return entry && entry.models.length > 0
-      ? [{ run, entry, noAnswer: endedWithoutAnswer(entry.models) }]
-      : [];
+    return entry && entry.models.length > 0 ? [{ run, entry }] : [];
   });
-  if (read.length < MIN_RUNS) return none;
+  if (withModels.length < MIN_RUNS) return none;
+  const endings = endingsReadOf(withModels.map(({ entry }) => entry.models));
+  if (endings === null) return none;
+  const cutOff = endings === "finish_reason" ? cutOffByFinishReason : cutOffByTokens;
+  // A run with an error ended on a failure, which the error issues read: it neither answered nor ended silently.
+  const read = withModels
+    .filter(({ run }) => !run.failed)
+    .map(({ run, entry }) => ({ run, entry, noAnswer: cutOff(entry.models) }));
   const answered = read.filter((one) => !one.noAnswer);
-  const noAnswer = read.filter((one) => one.noAnswer);
-  // A run whose task was completed anyway is not an issue.
-  const counted = noAnswer.filter((one) => one.run.completion !== "completed");
+  const counted = read.filter((one) => one.noAnswer);
   if (counted.length === 0) return none;
-
-  const of = (completion: RunSummary["completion"]): number =>
-    noAnswer.filter((one) => one.run.completion === completion).length;
-  const completionRead = runs.some((run) => run.completion !== null);
 
   const cluster = densestEnd(counted.map((one) => one.run.durationMs));
   const answeredOver = answered.filter((one) => one.run.durationMs >= cluster.at).length;
@@ -251,10 +274,8 @@ export function detectNoAnswerRuns(
       ? cluster.at
       : null;
 
-  // Compared over the runs that ended one way or the other: answered, or without an answer and not completed.
-  const scope = [...answered, ...counted];
   const driver = runDriver(
-    scope.map(({ run, entry, noAnswer: hit }) => {
+    read.map(({ run, entry, noAnswer: hit }) => {
       const tools = new Map<string, number>();
       for (const call of entry.calls) tools.set(call.toolId, (tools.get(call.toolId) ?? 0) + 1);
       return { at: run.at, calls: entry.calls.length, tools, hit };
@@ -281,17 +302,12 @@ export function detectNoAnswerRuns(
     };
   });
   const facts: Record<string, ProblemMetric> = {
-    runs: scope.length,
+    runs: read.length,
     answeredRuns: answered.length,
-    noAnswerRuns: noAnswer.length,
-    // What task completion says of the tasks of the runs without an answer.
-    completedAnyway: of("completed"),
-    notCompleted: of("not_completed"),
-    completionUnknown: of("unknown"),
-    completionNotRead: of(null),
-    completionRead,
+    noAnswerRuns: counted.length,
+    endingsRead: endings,
     lostMs: counted.reduce((total, one) => total + one.run.durationMs, 0),
-    noAnswerRate: round(counted.length / scope.length),
+    noAnswerRate: round(counted.length / read.length),
     scopeSessions: new Set(read.map((one) => one.entry.sessionId)).size,
     ...(limitMs === null
       ? {}
