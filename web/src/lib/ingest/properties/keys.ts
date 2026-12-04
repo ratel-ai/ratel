@@ -1,6 +1,6 @@
 import { isReservedPropertyName, PROPERTY_NAME_PATTERN } from "@/lib/contracts/trace-properties";
 import { ancestorsOf, indexSpans } from "@/lib/ingest/otlp/attr-resolve";
-import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/span-rows";
+import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import type { AttrMap, AttrValue, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { isCredentialKey } from "@/lib/ingest/otlp-raw/redact";
 import { standardProperty, standardPropertyOf } from "./standard";
@@ -98,6 +98,32 @@ function propertyNameOf(key: string): string | null {
   if (KEY_NAMES.size >= MAX_MEMO) KEY_NAMES.clear();
   KEY_NAMES.set(key, name);
   return name;
+}
+
+/**
+ * Whether an attribute key is a property of the user's own (RTL-1775): a key {@link isPropertyKey}
+ * accepts and no standard property maps. Spans store the values of these keys in `attributes`, so
+ * they can be read before anyone indexes them.
+ */
+export function isCustomAttributeKey(key: string): boolean {
+  return standardPropertyOf(key) === undefined && propertyNameOf(key) !== null;
+}
+
+/**
+ * The custom attributes of a map (RTL-1775): each scalar value of a {@link isCustomAttributeKey}
+ * key, a string cut to {@link MAX_VALUE_LENGTH}. `truncated` when a value was cut.
+ */
+export function customAttributes(attributes: AttrMap): { attributes: AttrMap; truncated: boolean } {
+  const out: AttrMap = {};
+  let truncated = false;
+  for (const [key, value] of Object.entries(attributes)) {
+    if (!isScalar(value) || !isCustomAttributeKey(key)) continue;
+    if (typeof value === "string" && value.length > MAX_VALUE_LENGTH) {
+      out[key] = value.slice(0, MAX_VALUE_LENGTH);
+      truncated = true;
+    } else out[key] = value;
+  }
+  return { attributes: out, truncated };
 }
 
 /** The names whose values go in `properties`: a standard property with a column is not stored twice. */

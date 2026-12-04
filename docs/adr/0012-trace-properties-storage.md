@@ -2,16 +2,18 @@
 
 ## Status
 
-Accepted (RTL-395). On for every deployment.
+Accepted (RTL-395). On for every deployment. Amended by RTL-1775: spans store the values of the
+customer's own scalar keys; indexing adds the trace-level rollup that filters and group-bys need.
 
 ## Context
 
 Customers send their own span and resource attributes (an organization id, a plan, a release) and
-want to filter and group traces by them. Ingest keeps only `gen_ai.*`, `ratel.*` and a few safe
-keys in `otel_spans.attributes` and drops every other attribute on purpose: a key of the
-customer's own may hold content or personal data. Two things are needed: which keys a project
-sends, and the value of chosen keys on each trace, in a structure that serves every project with
-no index per project or per key and no DDL at run time.
+want to read them on a span, and to filter and group traces by them. Two things are needed: which
+keys a project sends, and the value of chosen keys on each trace, in a structure that serves every
+project with no index per project or per key and no DDL at run time. Until RTL-1775 ingest kept
+only `gen_ai.*`, `ratel.*` and a few safe keys in `otel_spans.attributes`, so the value of a key of
+the customer's own could be read nowhere until a person indexed it, and only the raw store (30
+days) held it before.
 
 A property is **detected** when ingest saw its key name, and **indexed** when Ratel stores its
 values, so that it works in a filter, a group-by and RQL. **Standard** properties (a curated list
@@ -33,7 +35,19 @@ letters, digits, `_`, `.` and `-`, and is never a reserved object key (`__proto_
 canonical name. One write per export at most, and none for keys this process wrote in the last
 hour; the indexed names are read once a minute per project.
 
-**Values: a `properties` jsonb column on `otel_trace_summaries`, with one GIN index
+**Span values: the customer's own keys in `otel_spans.attributes` (RTL-1775).** Ingest keeps each
+scalar span and resource attribute whose key is a property of the user's own
+(`isCustomAttributeKey` in `lib/ingest/properties/keys.ts`: the same rules as the key names, and no
+key a standard property maps), the span's value over its resource's, a string cut to 256
+characters. A content, credential, location, instrumentation or reserved key is still dropped, and
+so are the address and coordinate keys a project names for its location (`lib/ingest/geo`). The
+16 KiB bound of the row drops these keys before Ratel's own keys and the kept tool content. Every
+project stores them, with no switch. A select reads them with no index: RQL `attributes['key']`,
+`get_span`, `list_attribute_keys` and the step inspector. A filter or a group-by does not: RQL
+refuses a `WHERE`, `GROUP BY` or `HAVING` on `attributes['key']` of such a key with the fix (index
+it, then read `properties['key']`), so the paid gate and the cap of 20 hold.
+
+**Trace values: a `properties` jsonb column on `otel_trace_summaries`, with one GIN index
 (`jsonb_path_ops`) for every project.** Ingest writes each span's values to
 `otel_spans.properties` (the span's own key, then its ancestors' in the export, then its
 resource's, cut to 256 characters, as text), and the summary sweep takes, per key, the first span
@@ -45,7 +59,9 @@ project's rows in the window.
 
 **Fill and erase.** A property that becomes indexed (by a person, or a standard one at first
 sight) queues `fill_trace_properties`: the backfill reads the raw store (`otlp_raw_exports`, so
-only its retention window) and adds the values to spans and summaries that lack them. Stopping a
+only its retention window), then the stored `attributes` of the traces the raw store no longer
+holds, and adds the values to spans and summaries that lack them. A trace stored before RTL-1775
+and older than the raw window has no value to fill. Stopping a
 property stops capture; its stored values stay until a person erases them, which removes the key
 from the project's spans and summaries.
 
@@ -95,10 +111,14 @@ a newly indexed key needs no index and no schema change.
 ## Privacy
 
 Ratel stores the key names of every project's traces; the values of the standard properties,
-automatically; and the values of a property of the user's own only after a person indexes it. A
-person stops a
+automatically; and, since RTL-1775, the scalar values of the keys of the user's own on each span
+(`otel_spans.attributes`), by default, on every project, for as long as the spans are kept. A key
+that names content, a credential or a location, an instrumentation key and the location keys a
+project names are never stored. Indexing a property of the user's own adds its trace-level rollup
+(`properties` and the GIN index) and makes it work in filters and group-bys. A person stops a
 property in Settings > General > Trace properties, or with `change_trace_property` (a column-backed
-standard property is a core trace field and cannot be stopped), and erases its stored values there.
+standard property is a core trace field and cannot be stopped), and erases its rollup values there;
+the span attributes stay until the spans are deleted.
 
 A flow, step flow, funnel or map widget groups by one property, a task, a user or a session as
 small multiples (RTL-398): one bounded query gives the values of the most traces, then each value's
@@ -110,7 +130,8 @@ run at most two at a time in a process, each under the widget's own read timeout
 
 - One shared GIN index grows with the values of every project; a key with very many distinct
   values (a request id) bloats it. The 200-key bound, the 256-character cut and the opt-in for keys
-  of the user's own keep this bounded.
+  of the user's own keep this bounded. The span attributes of those keys are not in the GIN index:
+  they grow the span rows only, within the 16 KiB bound.
 - Twelve-month group-bys on the largest projects need a pre-aggregate later; the column does not
   prevent one.
 - A value set only on a span exported in a later batch than its descendants is still found: the

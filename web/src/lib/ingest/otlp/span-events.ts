@@ -1,4 +1,4 @@
-import { isContentFreeAttributeKey } from "./span-rows";
+import { isContentFreeAttributeKey } from "./content-keys";
 import type { AttrMap, DecodedSpan } from "./types";
 
 /**

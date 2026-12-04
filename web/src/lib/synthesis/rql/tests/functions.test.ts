@@ -152,11 +152,11 @@ test("contains tests models, tools, agents and mcp_servers", async () => {
 test("attributes['key'] reads one attribute as text", async () => {
   assert.deepEqual(
     await selected(
-      "select attributes['gen_ai.tool.name'] from events where attributes['http.status'] = '500'",
+      "select attributes['gen_ai.tool.name'] from events where attributes['error.type'] = '500'",
     ),
     {
       items: `("attributes" ->> $3::text) as "c1"`,
-      params: ["gen_ai.tool.name", "http.status", "500"],
+      params: ["gen_ai.tool.name", "error.type", "500"],
     },
   );
   const result = await compileRql("select attributes['gen_ai.tool.name'] from events", {

@@ -193,7 +193,7 @@ const OPENS_BY_ITSELF = /[\s,(=<>!+\-/]$/;
 /** The start of a property name being typed: `properties['` and what follows, to the cursor. */
 const PROPERTY_KEY = /\bproperties\s*\[\s*'([^'\n]*)$/;
 const NOT_INDEXED_INFO =
-  "Not indexed: Ratel stores no values of it. Index it in project settings first.";
+  "Not indexed: filters and group-bys need an index. Index it in project settings first.";
 const TABLES: RqlCompletion[] = DATA.tables.map(({ name, description }) => ({
   label: name,
   type: "class",

@@ -91,8 +91,11 @@ async function runSqlQuery(
     throw new QueryError(message, { code, fix });
   }
   try {
-    // A text that names no property costs no read of them.
-    const named = /properties/i.test(query.text) ? await properties(projectId) : undefined;
+    // A text that names no property and no attribute costs no read of them. A filter on a custom
+    // attribute is refused or pointed at its property by the indexed names (RTL-1775).
+    const named = /properties|attributes/i.test(query.text)
+      ? await properties(projectId)
+      : undefined;
     const compiled = await compileRql(query.text, {
       project: projectId,
       ...(named ? { properties: named } : {}),

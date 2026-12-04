@@ -11,7 +11,7 @@ import type {
 import { RQL_FUNCTIONS, RQL_TABLES, type RqlTable, type RqlType, rqlTable } from "./catalog";
 import { fail, nearestName, RqlCompileError } from "./errors";
 import { RQL_LIMITS } from "./limits";
-import { propertyRefusal, type RqlPropertyCheck } from "./properties";
+import { customAttributeRefusal, propertyRefusal, type RqlPropertyCheck } from "./properties";
 
 /**
  * The check: the parsed tree of one query to a typed tree that holds only catalog names and
@@ -237,6 +237,9 @@ function checkSelect(select: ParsedSelect, properties: RqlPropertyCheck): Checke
   const having = select.having
     ? checkCondition(select.having, scope("having", items), "HAVING")
     : undefined;
+  refuseCustomAttributeFilters(where, "WHERE", items, properties);
+  refuseCustomAttributeFilters(groupBy, "GROUP BY", items, properties);
+  refuseCustomAttributeFilters(having, "HAVING", items, properties);
   const orderBy = select.orderBy.map((order) => ({
     expr: checkOrderKey(order.expr, scope("order by", items)),
     ...(order.direction ? { direction: order.direction } : {}),
@@ -254,6 +257,37 @@ function checkSelect(select: ParsedSelect, properties: RqlPropertyCheck): Checke
   };
   checkGrouping(checked, select);
   return checked;
+}
+
+/**
+ * A filter or a group-by on a custom attribute (RTL-1775) needs the trace-level index: spans store
+ * its values for a select, and `properties['key']` reads it for the rest. An alias or a position
+ * of a select item is read through to its expression.
+ */
+function refuseCustomAttributeFilters(
+  exprs: CheckedExpr | readonly CheckedExpr[] | undefined,
+  clause: string,
+  items: readonly CheckedItem[],
+  properties: RqlPropertyCheck,
+): void {
+  if (properties === "any") return;
+  for (const key of attributeKeysOf(exprs, items)) {
+    const refusal = customAttributeRefusal(key, clause, properties);
+    if (refusal) throw new RqlCompileError(refusal);
+  }
+}
+
+/** The text keys of the `attributes['key']` reads in a checked tree. */
+function attributeKeysOf(node: unknown, items: readonly CheckedItem[]): string[] {
+  if (node === null || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap((child) => attributeKeysOf(child, items));
+  const expr = node as CheckedExpr;
+  if (expr.kind === "output") return attributeKeysOf(items[expr.index]?.expr, items);
+  const own =
+    expr.kind === "attribute" && expr.key.kind === "param" && typeof expr.key.value === "string"
+      ? [expr.key.value]
+      : [];
+  return [...own, ...Object.values(node).flatMap((child) => attributeKeysOf(child, items))];
 }
 
 function checkFrom(
