@@ -39,6 +39,7 @@ function step(
       repository: {
         repositoryId: 7,
         fullName: "acme/agents",
+        defaultBranch: "ratel-sandbox",
         installed: true,
         ciKeySet,
         setupPullRequestUrl: null,
@@ -56,6 +57,28 @@ function radio(html: string, value: SandboxChoice): string {
   assert.ok(match, `no radio for ${value}`);
   return match[0];
 }
+
+const BUILDS_LINE =
+  /Builds ratel-sandbox ?, the repository(?:'|&#x27;)s default branch\. Pushes to it that change the folder of an agent Ratel builds start its build\./;
+
+test("a sandbox that Ratel builds names the branch and what starts a build", () => {
+  // Simulated: Ratel builds it.
+  assert.match(step(true, "simulated").text, BUILDS_LINE);
+  // Your image, Build on Ratel: Ratel builds the Dockerfile.
+  const ratelBuild = step(false, null, false, {
+    dockerfilePath: "Dockerfile",
+    proposedImageSource: "ratel_build",
+  });
+  assert.match(ratelBuild.text, BUILDS_LINE);
+});
+
+test("an image that the customer's CI builds promises no build from the branch", () => {
+  // Your image, Build in your CI: Ratel builds nothing.
+  const { text } = step(false, null);
+  assert.match(text, /Set up your CI/);
+  assert.doesNotMatch(text, /Builds ratel-sandbox/);
+  assert.doesNotMatch(text, /Pushes to it/);
+});
 
 test("without a builder the CI block names the image path, GitHub Actions and RATEL_API_KEY", () => {
   const { text } = step(false, null);

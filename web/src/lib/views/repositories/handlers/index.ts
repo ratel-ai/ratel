@@ -1,4 +1,5 @@
 import { beforeAfterHandler } from "./before-after";
+import { defaultBranchHandler } from "./default-branch";
 import { detectOnPushHandler } from "./detect-on-push";
 import { installationHandler } from "./installation";
 import { rebuildHandler } from "./rebuild";
@@ -21,6 +22,7 @@ export type {
 export const webhookHandlers: readonly WebhookHandler[] = [
   recordCommitHandler,
   installationHandler(),
+  defaultBranchHandler(),
   detectOnPushHandler,
   rebuildHandler,
   sourceBuildHandler,
