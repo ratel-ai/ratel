@@ -89,7 +89,7 @@ export function WorkflowsView({
           ) : (
             <Link
               href={tasksHref(projectId)}
-              className="rounded outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral/60"
+              className="rounded outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent-mark/60"
             >
               Tasks
             </Link>

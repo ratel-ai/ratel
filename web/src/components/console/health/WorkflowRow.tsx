@@ -27,9 +27,9 @@ export interface WorkflowRowProps {
 
 /** Needs attention in coral, an opportunity in blue, healthy in grey. */
 const PILL: Readonly<Record<WorkflowStatus, string>> = {
-  failing: "border-coral/40 bg-coral/10 text-coral",
-  slow: "border-coral/40 bg-coral/10 text-coral",
-  build: "border-ctx-memory/40 bg-ctx-memory/10 text-ctx-memory",
+  failing: "border-accent-mark/40 bg-accent-mark/10 text-accent-mark",
+  slow: "border-accent-mark/40 bg-accent-mark/10 text-accent-mark",
+  build: "border-steel/40 bg-steel/10 text-steel",
   fine: "border-forest-300 bg-forest-600/60 text-warm-muted",
 };
 

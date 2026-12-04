@@ -1,7 +1,10 @@
 /**
  * The Agent page's chat as plain data (plan decision agent-ui-quiet). The agent's messages
  * between two messages of people make one turn: its tool calls fold into one group (a count, the
- * failed ones marked, one line per call) and its text follows. Acknowledgements are not shown.
+ * failed ones marked, one line per call) and its answer follows. The words the agent wrote before
+ * a later tool call ("Let me look at the traces") are narration: they fold with the tools. The
+ * answer is the text after the last call; a turn that ends on a call keeps its last words as the
+ * answer. Acknowledgements are not shown.
  */
 
 /** A tool call as a message holds it (the agents' `ToolCallPart`; `lib/agents` is a higher layer). */
@@ -35,6 +38,8 @@ export type ChatItem<M extends ChatMessage = ChatMessage> =
       id: string;
       at: string;
       tools: { count: number; errors: number; calls: ToolLine[] } | null;
+      /** The narration between the tool calls, folded with them. */
+      notes: string[];
       text: string;
     };
 
@@ -42,16 +47,27 @@ const ARG_LENGTH = 40;
 
 export function chatItems<M extends ChatMessage>(messages: readonly M[]): ChatItem<M>[] {
   const items: ChatItem<M>[] = [];
-  let turn: { id: string; at: string; calls: ToolLine[]; texts: string[] } | null = null;
+  let turn: {
+    id: string;
+    at: string;
+    calls: ToolLine[];
+    notes: string[];
+    pending: string[];
+  } | null = null;
   const close = () => {
     if (!turn) return;
     const errors = turn.calls.filter((call) => call.failed).length;
+    // A turn that ends on a call: its last words are the answer, not narration.
+    const endsOnCall = turn.pending.length === 0 && turn.notes.length > 0;
+    const notes = endsOnCall ? turn.notes.slice(0, -1) : turn.notes;
+    const answer = endsOnCall ? turn.notes.slice(-1) : turn.pending;
     items.push({
       type: "turn",
       id: turn.id,
       at: turn.at,
       tools: turn.calls.length ? { count: turn.calls.length, errors, calls: turn.calls } : null,
-      text: turn.texts.join("\n\n"),
+      notes,
+      text: answer.join("\n\n"),
     });
     turn = null;
   };
@@ -62,10 +78,13 @@ export function chatItems<M extends ChatMessage>(messages: readonly M[]): ChatIt
       continue;
     }
     if (message.parts.some((part) => part.type === "ack")) continue;
-    turn ??= { id: message.id, at: message.createdAt, calls: [], texts: [] };
+    turn ??= { id: message.id, at: message.createdAt, calls: [], notes: [], pending: [] };
     for (const part of message.parts) {
-      if (isTool(part)) turn.calls.push(toolLine(part));
-      else if (isText(part) && part.text.trim()) turn.texts.push(part.text.trim());
+      if (isTool(part)) {
+        turn.calls.push(toolLine(part));
+        turn.notes.push(...turn.pending);
+        turn.pending = [];
+      } else if (isText(part) && part.text.trim()) turn.pending.push(part.text.trim());
     }
   }
   close();

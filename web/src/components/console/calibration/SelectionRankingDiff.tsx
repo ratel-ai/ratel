@@ -6,9 +6,9 @@ import { diffRankings, type RankingDiffEntry } from "@/lib/synthesis/experiments
 
 const CHANGE_CLASSES: Record<RankingDiffEntry["change"], string> = {
   stable: "border-forest-300 bg-forest/30 text-cream-dim",
-  moved: "border-indigo-300/35 bg-indigo-300/10 text-indigo-300",
-  dropped: "border-coral/35 bg-coral/10 text-coral",
-  added: "border-green/30 bg-green/10 text-green",
+  moved: "border-violet/35 bg-violet/10 text-violet",
+  dropped: "border-accent-mark/35 bg-accent-mark/10 text-accent-mark",
+  added: "border-brand-green/30 bg-brand-green/10 text-brand-green",
 };
 
 /**
@@ -96,7 +96,7 @@ function RankingColumn({
     <article className="overflow-hidden rounded-2xl border border-forest-300 bg-forest-600/45">
       <header className="flex items-center gap-3 border-b border-forest-300 bg-base-deep/30 px-4 py-3">
         <span
-          className={cn("size-2 rounded-full", role === "served" ? "bg-coral" : "bg-indigo-300")}
+          className={cn("size-2 rounded-full", role === "served" ? "bg-accent-mark" : "bg-violet")}
           aria-hidden
         />
         <h3
@@ -127,7 +127,7 @@ function RankingColumn({
               onBlur={() => setActiveId(null)}
               className={cn(
                 "flex items-center gap-3 px-4 py-2.5 outline-none transition-[background-color,opacity,transform] duration-200 motion-reduce:transform-none motion-reduce:transition-none",
-                activeId === entry.id && "relative z-10 translate-x-0.5 bg-indigo-300/10",
+                activeId === entry.id && "relative z-10 translate-x-0.5 bg-violet/10",
                 activeId !== null && activeId !== entry.id && "opacity-35 saturate-50",
               )}
             >
@@ -139,7 +139,7 @@ function RankingColumn({
                   "inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-xs",
                   CHANGE_CLASSES[entry.change],
                   activeId === entry.id &&
-                    "border-indigo-300/70 shadow-[0_0_0_1px_rgb(165_180_252_/_0.22),0_0_18px_rgb(165_180_252_/_0.15)]",
+                    "border-violet/70 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-glow-indigo)_22%,transparent),0_0_18px_color-mix(in_oklab,var(--color-glow-indigo)_15%,transparent)]",
                 )}
                 title={changeTitle(entry)}
               >

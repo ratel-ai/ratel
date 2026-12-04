@@ -1,5 +1,5 @@
 /**
- * The lift recipe (ADR 0018): how a coding agent makes an agent runnable on its
+ * The lift recipe (ADR 0019): how a coding agent makes an agent runnable on its
  * own, so Ratel can run it in a sandbox. One text, read by the evals setup
  * guide (evals_setup_guide, its HTTP route and `ratel guide`) and rendered as
  * the skill file that `ratel init` writes into the customer's repository.

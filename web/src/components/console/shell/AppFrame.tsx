@@ -97,6 +97,10 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   const entityPages = Boolean(
     organization && data.entityPagesOrganizations?.includes(organization.id),
   );
+  const sentiment = Boolean(organization && data.sentimentOrganizations?.includes(organization.id));
+  const hallucinations = Boolean(
+    organization && data.hallucinationOrganizations?.includes(organization.id),
+  );
   const sandboxPage = Boolean(organization && data.sandboxOrganizations?.includes(organization.id));
   const evalsPage = Boolean(organization && data.evalsOrganizations?.includes(organization.id));
   const agentPage = Boolean(organization && data.agentOrganizations?.includes(organization.id));
@@ -109,6 +113,8 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         organizationAdditions: organizationNav,
         projectGroups: data.projectNav,
         entityPages,
+        sentiment,
+        hallucinations,
         sandboxPage,
         evalsPage,
         agentPage,
@@ -120,6 +126,8 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
       organizationNav,
       data.projectNav,
       entityPages,
+      sentiment,
+      hallucinations,
       sandboxPage,
       evalsPage,
       agentPage,
@@ -226,6 +234,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
     account: data.account,
     accountMenuItems: data.accountMenuItems,
     accountMenuEndItems: data.accountMenuEndItems,
+    theme: data.theme,
     scopeSwitcher: data.scopeSwitcher,
     onSearch: () => setCommandOpen(true),
     onShortcuts: () => setShortcutsOpen(true),

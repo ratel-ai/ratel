@@ -163,12 +163,17 @@ export function workflowHealth(
   const durations = runs.map((run) => run.durationMs);
   const n = runs.length;
   const model = modelHealth(runs.map((run) => run.turn));
+  const imported = runs.filter((run) => run.turn.imported);
+  const importedFailed = imported.filter((run) => run.failedAt).length;
   return {
     workflowId: workflow.id,
     runs: n,
     completedRuns: n - failures.length,
     completion: n > 0 ? (n - failures.length) / n : 0,
     failedRuns: failures.length,
+    ...(imported.length > 0
+      ? { importedRuns: imported.length, importedFailedRuns: importedFailed }
+      : {}),
     failingStep: topShare(tally(failures)),
     medianMs: median(durations),
     p95Ms: quantile(durations, 0.95),

@@ -8,9 +8,9 @@ import { latencyDelta, outcomeTone } from "@/lib/synthesis/traces/calibration-vi
 import { formatDuration } from "@/lib/synthesis/traces/format";
 
 const TONE_CLASSES = {
-  ok: "border-green/25 bg-green/10 text-green",
-  warn: "border-ctx-tools/30 bg-ctx-tools/10 text-ctx-tools",
-  error: "border-coral/30 bg-coral/10 text-coral",
+  ok: "border-brand-green/25 bg-brand-green/10 text-brand-green",
+  warn: "border-amber/30 bg-amber/10 text-amber",
+  error: "border-accent-mark/30 bg-accent-mark/10 text-accent-mark",
   muted: "border-forest-300 bg-forest/40 text-warm-muted",
 } as const;
 
@@ -95,7 +95,7 @@ function SideCard({
     >
       <header className="flex items-center gap-3 border-b border-forest-300 bg-base-deep/30 px-4 py-3">
         <span
-          className={cn("size-2 rounded-full", role === "served" ? "bg-coral" : "bg-indigo-300")}
+          className={cn("size-2 rounded-full", role === "served" ? "bg-accent-mark" : "bg-violet")}
           aria-hidden
         />
         <h3

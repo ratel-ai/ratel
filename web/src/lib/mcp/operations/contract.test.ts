@@ -240,6 +240,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_slack_channels", false],
   ["get_location_attributes", false],
   ["change_location_attributes", true],
+  ["get_project_profile", false],
+  ["set_project_profile", true],
   // Custom monitoring: dashboards and the query tool (RTL-212).
   ["describe_monitoring_schema", false],
   ["query_monitoring", false],

@@ -246,3 +246,35 @@ test("agent_failing needs two named agents", () => {
   assert.equal(only(result.signals, "agent_failing").length, 0);
   assert.equal(result.measured.has("agent_failing"), false);
 });
+
+test("failures only in imported history open no agent_failing card; the same failures live do", () => {
+  const world = otelWorld([
+    ...times(8, () =>
+      trace([
+        call("write_file", { error: "boom", agent: "video-editor" }),
+        call("glob", { agent: "video-editor" }),
+      ]),
+    ),
+    ...times(4, () =>
+      trace([
+        call("glob", { error: "boom", agent: "video-editor" }),
+        call("read_file", { agent: "video-editor" }),
+      ]),
+    ),
+    ...times(20, () =>
+      trace([
+        call("read_file", { agent: "video-editor" }),
+        call("edit", { agent: "video-editor" }),
+      ]),
+    ),
+    ...times(60, () =>
+      trace([call("search", { agent: "growth" }), call("send_update", { agent: "growth" })]),
+    ),
+    ...times(2, () => trace([call("search", { error: "boom", agent: "growth" })])),
+  ]);
+  assert.equal(only(analyze(world).signals, "agent_failing").length, 1);
+  // The same world, with the twelve failing turns from a history import.
+  const turns = world.turns.map((t, i) => (i < 12 ? { ...t, imported: true as const } : t));
+  const result = analyzeTurns(turns, contextFor(turns, { otel: world.facts }));
+  assert.equal(only(result.signals, "agent_failing").length, 0);
+});

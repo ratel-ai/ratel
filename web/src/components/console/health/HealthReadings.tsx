@@ -98,8 +98,8 @@ function Reading({ tile }: { tile: HealthTile }) {
             delta.direction === "flat"
               ? "text-warm-muted"
               : delta.tone === "good"
-                ? "text-green"
-                : "text-coral",
+                ? "text-brand-green"
+                : "text-accent-mark",
           )}
         >
           {delta.text}

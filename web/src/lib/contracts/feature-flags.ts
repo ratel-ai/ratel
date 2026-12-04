@@ -24,6 +24,8 @@ export const CORE_FLAGS = [
   // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
   // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
   "agents",
+  "sentimentAnalysis",
+  "hallucinationDetection",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

@@ -106,6 +106,12 @@ const KIND_NOTES: { readonly [K in SignalKind]?: Partial<Record<ExampleVerdict, 
     agent_struggled: "A background task started this turn, and a call in it failed.",
   },
   agent_failing: { agent_struggled: "This agent's call failed, as its calls often do." },
+  release_failing: { tool_problem: "This run ran on the release that fails more often." },
+  caller_misuse: { agent_struggled: "This agent sent the tool something it could not take." },
+  tool_mostly_failing: { tool_problem: "The tool failed here, as it does on many of its calls." },
+  gave_up_after_failure: { tool_problem: "This run failed, and nobody tried again." },
+  stalled_calls: { tool_problem: "The tool hung here, far longer than its usual call." },
+  telemetry_gap: { unclear: "This run did not send the attribute the others do." },
   workflow_failing: {
     tool_problem: "This run stopped on a failed step, so the request was never finished.",
   },
@@ -172,6 +178,12 @@ export const EXAMPLE_KIND_MEANING: { readonly [K in SignalKind]: KindMeaning } =
   workflow_slow: { verdict: "tool_problem", flagTone: "note", checkNextPick: false },
   workflow_fixed_chain: { verdict: "agent_right", flagTone: "neutral", checkNextPick: false },
   self_correcting: { verdict: "agent_struggled", flagTone: "fault", checkNextPick: false },
+  release_failing: { verdict: "tool_problem", flagTone: "fault", checkNextPick: false },
+  caller_misuse: { verdict: "agent_struggled", flagTone: "fault", checkNextPick: false },
+  tool_mostly_failing: { verdict: "tool_problem", flagTone: "fault", checkNextPick: false },
+  gave_up_after_failure: { verdict: "tool_problem", flagTone: "fault", checkNextPick: false },
+  stalled_calls: { verdict: "tool_problem", flagTone: "note", checkNextPick: false },
+  telemetry_gap: { verdict: "unclear", flagTone: "neutral", checkNextPick: false },
 };
 
 /**
@@ -342,6 +354,18 @@ export function exampleWhy(
       return "This run was one of the slowest of its kind.";
     case "workflow_fixed_chain":
       return "The agent ran these steps in the usual order.";
+    case "release_failing":
+      return "This run failed on the release that fails more often.";
+    case "caller_misuse":
+      return `${a} failed here, called by the agent that often gets it wrong.`;
+    case "tool_mostly_failing":
+      return `${a} failed here, as it does on many of its calls.`;
+    case "gave_up_after_failure":
+      return "This run failed, and the conversation stopped there.";
+    case "stalled_calls":
+      return `${a} hung here, far longer than its usual call.`;
+    case "telemetry_gap":
+      return "This run arrived without the attribute.";
     case "self_correcting":
       return flagged?.flag
         ? `The agent corrected itself here: ${flagged.flag.label.toLowerCase()}.`

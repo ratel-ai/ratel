@@ -5,6 +5,7 @@ import type {
   ProjectNavGroup,
 } from "@/lib/composition/ports";
 import type { ConsoleAccount, ConsoleOrganization, ConsoleProject } from "@/lib/console/shell-data";
+import type { ThemeChoice } from "@/lib/console/theme/theme";
 import type { EditionCommandAction } from "@/lib/contracts/composition";
 
 /** Everything the client frame needs, resolved once per request on the server. */
@@ -28,6 +29,10 @@ export type ShellData = {
   projectNav: ProjectNavGroup[];
   /** The organizations with `agentsPages` on: their rail shows Agents and MCP servers under Traces. */
   entityPagesOrganizations?: readonly string[];
+  /** `sentimentAnalysis` (RC-357): the organizations whose projects show Sentiment analysis under Traces. */
+  sentimentOrganizations?: readonly string[];
+  /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Agent health. */
+  hallucinationOrganizations?: readonly string[];
   /** The organizations with `sandboxes` on: their rail shows Sandboxes. */
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
@@ -40,6 +45,8 @@ export type ShellData = {
   accountMenuItems: ReactNode;
   /** Menu items the edition adds after the shortcuts, rendered on the server; none otherwise. */
   accountMenuEndItems?: ReactNode;
+  /** The reader's stored theme choice. */
+  theme: ThemeChoice;
   /** The edition's overlays, rendered on the server and mounted once after the shell's dialogs; null otherwise. */
   overlays?: ReactNode;
   /** Command palette entries the edition adds; none otherwise. */

@@ -210,7 +210,7 @@ test("content-present: full split reconciles to input_tokens with real used/unus
 
 /* --- content-absent degradation --------------------------------------------- */
 
-test("content-absent: all input tokens fold to user_input, tools_unused=0", () => {
+test("content-absent: all input tokens are unattributed, tools_unused=0", () => {
   const m = categorize(
     toCloudEvent({
       anchor: span({ attributes: baseUsage }),
@@ -218,7 +218,8 @@ test("content-absent: all input tokens fold to user_input, tools_unused=0", () =
       toolSpans: [],
     }),
   );
-  assert.equal(m.tokensByCategory.user_input, 1000);
+  assert.equal(m.tokensByCategory.unattributed, 1000);
+  assert.equal(m.tokensByCategory.user_input, 0);
   assert.equal(m.tokensByCategory.skills, 0);
   assert.equal(m.tokensByCategory.tools, 0);
   assert.equal(m.splits.tools_unused, 0);

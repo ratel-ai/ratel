@@ -15,6 +15,7 @@ import {
 import {
   createIssueStats,
   type IssueEvent,
+  issueEventsOf,
 } from "@/lib/readings/trace-signals/self-corrections/issues";
 import { patternOf, plainKindOf } from "@/lib/readings/trace-signals/self-corrections/kinds";
 import {
@@ -232,7 +233,7 @@ function readTurn(turn: SignalTurn, facts: PageFacts, rows: CorrectionRowDraft[]
     workflowId,
     topicId: facts.topics.get(turn.id) ?? null,
     tools: [...new Set(calls.map((step) => nodeIdOf(step)!))],
-    events,
+    events: issueEventsOf(turn, events),
     lastCallEmpty: emptyAt(calls.at(-1), facts.emptyEvents),
   };
 }

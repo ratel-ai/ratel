@@ -2,13 +2,15 @@ import { eq } from "drizzle-orm";
 import type { CardSeverity } from "@/lib/agents/cards/domain";
 import { agentEventCursors } from "@/lib/agents/schema";
 import type { getDb } from "@/lib/platform/db/client";
+// The files and not the module's index: the index reaches the composition registry, which imports
+// the agents' registration, and that one calls the collect step while `collect.ts` loads.
+import type { GithubEventType } from "@/lib/views/repositories/events/normalize";
 import {
   type GithubEventPosition,
-  type GithubEventType,
   type LinkedGithubEvent,
   listLinkedGithubEvents,
-  repositoryOrganizationIds,
-} from "@/lib/views/repositories";
+} from "@/lib/views/repositories/events/store";
+import { repositoryOrganizationIds } from "@/lib/views/repositories/gate";
 import type { AgentEventInput, EventSource, EventSubject } from "../types";
 
 /**

@@ -26,8 +26,8 @@ import { signalTone } from "@/lib/views/health/card-model";
 
 /** A figure's colour, kept quiet: the chip is a filter, not an alarm. */
 const TONE_TEXT = {
-  coral: "text-coral/80",
-  amber: "text-ctx-tools/80",
+  coral: "text-accent-mark/80",
+  amber: "text-amber/80",
   muted: "text-warm-muted",
 } as const;
 
@@ -196,7 +196,7 @@ function MoreTools({
               listRef.current?.querySelector<HTMLButtonElement>("button") ??
               true
             }
-            className="w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-forest-300 bg-base-deep/97 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.9)] outline-none backdrop-blur-xl transition-[opacity,transform] duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
+            className="w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-forest-300 bg-base-deep/97 shadow-[0_24px_70px_-20px_color-mix(in_srgb,var(--ds-shadow-ink,black)_90%,transparent)] outline-none backdrop-blur-xl transition-[opacity,transform] duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
           >
             {searchable && (
               <div className="border-b border-forest-300/70 p-1.5">
@@ -216,7 +216,7 @@ function MoreTools({
                   aria-controls={listId}
                   autoComplete="off"
                   spellCheck={false}
-                  className="h-8 w-full rounded-lg border border-forest-300 bg-base-deep/70 px-2.5 font-mono text-xs text-cream placeholder:font-sans placeholder:text-warm-muted/60 focus:border-coral focus:outline-none"
+                  className="h-8 w-full rounded-lg border border-forest-300 bg-base-deep/70 px-2.5 font-mono text-xs text-cream placeholder:font-sans placeholder:text-warm-muted/60 focus:border-accent-mark focus:outline-none"
                 />
               </div>
             )}
