@@ -11,10 +11,11 @@ import type { PullRequestCheckView, SimulatedAgentView } from "@/lib/views/repos
 import type { SandboxDetailModel } from "@/lib/views/sandboxes/page-model";
 import { type SandboxSection, sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
 import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
-import { SandboxRunOnce } from "./SandboxRunOnce";
+import { SandboxPlayground } from "./SandboxPlayground";
 import { SandboxSecrets } from "./SandboxSecrets";
-import { SandboxVersions, VersionConfiguration } from "./SandboxVersions";
+import { SandboxVersions } from "./SandboxVersions";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
+import { VersionConfiguration } from "./VersionConfiguration";
 
 const REFRESH_MS = 3_000;
 
@@ -91,7 +92,7 @@ export function SandboxView({
       <PageBody>
         <ProblemsCallout model={model} />
         {section === "playground" ? (
-          <SandboxRunOnce
+          <SandboxPlayground
             projectId={model.projectId}
             versions={model.versions}
             runs={model.runs}
@@ -136,7 +137,7 @@ function Configuration({
   if (!version) return null;
   const href = sandboxHref(model.projectId, model.name, "configuration");
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-5">
       <div className="flex items-center gap-3">
         <span className="text-ui text-fg-muted">Version</span>
         <Select
@@ -150,7 +151,13 @@ function Configuration({
           className="w-96"
         />
       </div>
-      <VersionConfiguration spec={version.spec} />
+      <VersionConfiguration
+        projectId={model.projectId}
+        sandbox={model.name}
+        spec={version.spec}
+        secrets={model.secrets}
+        undeclared={model.undeclared}
+      />
     </div>
   );
 }
