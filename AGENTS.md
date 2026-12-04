@@ -141,9 +141,9 @@ A core switch is a flag that the code in `web/` reads. Each switch has a semanti
 **Ratel Cloud**
 
 Ratel Cloud maps each core switch to its own flag, with a rollout per environment (off, the team,
-or everyone). That code is private, in `ee/src`. When `ee/src` is checked out, read
-`ee/src/src/access/AGENTS.md` before you roll a switch out or retire it. Do not copy Cloud details
-into this repo.
+or everyone). That code is private, in `ee/src`. A new switch needs that Cloud flag too, or Ratel
+Cloud reads it as off. When `ee/src` is checked out, read `ee/src/src/access/AGENTS.md` before you
+add, roll out or retire a switch. Do not copy Cloud details into this repo.
 
 ## When in doubt
 
