@@ -86,6 +86,7 @@ const FLAG_ENV = {
   githubRepositories: "FF_GITHUB_REPOSITORIES",
   agents: "FF_AGENTS",
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
+  projectProfiles: "FF_PROJECT_PROFILES",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

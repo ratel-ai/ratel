@@ -65,12 +65,14 @@ Stored signals carry
 `metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
 release resolves at its first miss instead of its second.
 
-**Project profiles (RTL-410).** Not every project is a chat. `project-profile.ts` reads two
+**Project profiles (RTL-410), behind `projectProfiles`.** Not every project is a chat. `project-profile.ts` reads two
 axes from the setup counts every run already takes: who we watch (`conversational`,
 `agent_host`, `tool_server`, `search_gateway`, `pipeline`) and what content exists (`text`,
 `structure_only`, `none_by_design`, `partial`); the run stores it as `summary.profile`.
 `profile-store.ts` resolves it with the project's override (`project_profile_overrides`, set by
-an admin through `profile-actions.ts`); unreadable, it is null and every page reads as a chat. The setup facts follow it (`setupFactsFor`: an agent host is asked
+an admin through `profile-actions.ts`); with the flag off or unreadable, it is null and every page
+reads as a chat. The run detects and stores the profile either way. With the flag off,
+`detect-host.ts` raises nothing but still counts its kinds as measured, so an open one closes. The setup facts follow it (`setupFactsFor`: an agent host is asked
 for `gen_ai.agent.name`, `ratel.run.outcome` and argument hashes, never content or tool
 definitions). `signals/detect-host.ts` adds the run-level issues a tool
 provider has without any content: failures by release, one caller misusing a tool, a tool

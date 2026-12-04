@@ -14,6 +14,7 @@ import {
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId as getOrganizationByProjectIdFn } from "@/lib/platform/organizations";
+import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
 import { models } from "@/lib/readings/models";
@@ -212,6 +213,8 @@ export interface ComputeJobDeps {
     projectId: string,
     organization: unknown,
   ) => Promise<Partial<WorkflowConfig> | null>;
+  /** `projectProfiles` for the project: on, the run-level issues are raised. Absent, off. */
+  projectProfiles?: (projectId: string, organization: unknown) => Promise<boolean>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -269,6 +272,8 @@ function defaultDeps(config: Config): ComputeJobDeps {
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
+    projectProfiles: (projectId, organization) =>
+      projectProfilesOn({ projectId, ...organizationIdOf(organization) }, { config }),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -412,10 +417,12 @@ export async function computeProjectTraceSignals(
   };
   try {
     const mining = (await deps.workflowMining?.(projectId, organization)) ?? null;
+    const hostSignals = (await deps.projectProfiles?.(projectId, organization)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
+      ...(hostSignals ? { hostSignals } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -1051,4 +1058,12 @@ export async function enqueueEarlyFirstReading(
     });
     return false;
   }
+}
+
+/** The organization's id as a flag subject's part, when the record has one. */
+function organizationIdOf(organization: unknown): { organizationId?: string } {
+  if (typeof organization !== "object" || organization === null || !("id" in organization)) {
+    return {};
+  }
+  return typeof organization.id === "string" ? { organizationId: organization.id } : {};
 }

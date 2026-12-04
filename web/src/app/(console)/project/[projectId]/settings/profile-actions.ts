@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { reportServerException, trackProductEvent } from "@/lib/platform/telemetry";
 import { changeProjectProfile } from "@/lib/readings/trace-signals/profile-actions";
@@ -20,6 +21,7 @@ export async function saveProjectProfileAction(
   try {
     const result = await changeProjectProfile(projectId, raw, {
       findProjectScope: (id) => findProjectScope(id),
+      enabled: (id, organizationId) => projectProfilesOn({ projectId: id, organizationId }),
       isRestricted: isRestrictedBySupportSession,
       save: (id, override) => saveProfileOverride(id, override),
       observe: async ({ project_id, organization_id, field }) => {

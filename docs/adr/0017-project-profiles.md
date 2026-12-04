@@ -2,8 +2,13 @@
 
 ## Status
 
-Accepted, on for every project. It first shipped behind a flag; it was removed once the detector
-read all ten projects with traffic in the 2026-11-26 census as what they are.
+Accepted, behind the `projectProfiles` flag (`FF_PROJECT_PROFILES`), off by default.
+
+It first shipped behind a flag. The flag was removed once the detector read all ten projects with
+traffic in the 2026-11-26 census as what they are (#571). On 2026-12-04 the flag came back: the
+profile changes how Agent health, Traces and Session replay read data, and a user-facing kind
+picker is in question. A generic flow model (steps grouped by conversation or trace, with no
+kind to detect) may replace it; see Consequences.
 
 ## Context
 
@@ -47,5 +52,14 @@ its root span errored, or `ratel.run.outcome` says so.
 - Health scores move where the run-level issues are found: they count like every other issue.
 - A pipeline is only detected from positive evidence (prompts a system sent); a chat that sends no
   conversation id stays a chat (Moonby, DeepTree).
+- With `projectProfiles` off, `projectProfileFor` reads null, so every page and MCP read is a chat,
+  as before; the Project kind setting is hidden, `get_project_profile` and `set_project_profile`
+  refuse, and the run-level issues raise nothing (their kinds stay measured, so an open one
+  closes). The signal run still detects and stores the profile: data only.
+- Completed counting a root error or a failed `ratel.run.outcome` is not behind the flag: it is a
+  correctness fix that does not depend on the kind.
+- Open question: whether a project kind should be read at all, or whether one flow model (a flow
+  is a run's steps, grouped by conversation or else by trace; a step is a tool call, a model call
+  or a pipeline step) shows what the traces hold, with no kind and no "missing content" to infer.
 - The root-span reads are best-effort: a failed read drops the run-level facts, never the rest of
   the OpenTelemetry reading.

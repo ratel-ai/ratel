@@ -178,6 +178,12 @@ export interface AnalysisOptions {
   maxWorkflowTurns?: number;
   /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`). */
   workflowMining?: Partial<WorkflowConfig>;
+  /**
+   * Raise the run-level issues (`detect-host.ts`, RTL-410): `projectProfiles` on. Off (the
+   * default), they raise nothing, but their kinds still count as measured, so an issue opened
+   * while the flag was on closes by the usual missed-run rule.
+   */
+  hostSignals?: boolean;
 }
 
 /** Pass two needs at least this many busy tools to form a pair. */
@@ -270,7 +276,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
         detectHealth(stats, context, floors),
         detectDemand(context.clusters, stats.mix, floors),
         detectOtel(otel, context, floors),
-        detectHost(host, context, floors),
+        hostReading(detectHost(host, context, floors), options.hostSignals ?? false),
         mined,
       ];
       // Runs mixed together (no turn ids on a busy server) make every per-run
@@ -330,4 +336,9 @@ export function analyzeTurns(
   for (const turn of turns) run.feed(turn);
   if (run.secondPass()) for (const turn of turns) run.feedPairs(turn);
   return run.finish();
+}
+
+/** The run-level reading as `projectProfiles` allows it: off, measured with nothing raised. */
+function hostReading<T extends { signals: readonly unknown[] }>(reading: T, on: boolean): T {
+  return on ? reading : { ...reading, signals: [] };
 }

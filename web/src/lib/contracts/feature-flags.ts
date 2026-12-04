@@ -26,6 +26,10 @@ export const CORE_FLAGS = [
   "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
+  // Project profiles (ADR-0017, RTL-410): the project kind Agent health, Traces, Session replay and
+  // MCP read a project by, the Project kind setting and the run-level issues. Off, every project
+  // reads as a chat, as before. Owner: kayraucklnc.
+  "projectProfiles",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

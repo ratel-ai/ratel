@@ -72,6 +72,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "hallucinationDetection",
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
+  {
+    key: "projectProfiles",
+    note: "the project kind: Agent health, Traces, Session replay and MCP read the project as its detected kind (agent host, tool server, content off), the Project kind setting, get_project_profile and set_project_profile, and the run-level issues. Off, every project reads as a chat",
+  },
 ];
 
 export interface AccountOperationDeps {

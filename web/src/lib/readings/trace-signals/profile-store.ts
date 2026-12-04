@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import {
   isContentKind,
   isWatchKind,
@@ -74,27 +75,33 @@ export async function loadDetectedProfile(
 }
 
 export interface ProfileReadDeps {
+  /** `projectProfiles` for the project; off, every project reads as a chat. */
+  enabled: (projectId: string, organizationId: string | null) => Promise<boolean>;
   detected: (projectId: string) => Promise<ProjectProfile | null>;
   override: (projectId: string) => Promise<ProfileOverride | null>;
 }
 
 const DEFAULT_DEPS: ProfileReadDeps = {
+  enabled: (projectId, organizationId) =>
+    projectProfilesOn(organizationId ? { projectId, organizationId } : { projectId }),
   detected: (projectId) => loadDetectedProfile(projectId),
   override: (projectId) => loadProfileOverride(projectId),
 };
 
 /**
- * The profile the console reads a project by. Never throws: an unreadable
- * profile reads as null, and the pages then read as a chat, as before.
- * `organizationId` is kept for callers that pass their reader's; unused.
+ * The profile the console reads a project by. Never throws: with
+ * `projectProfiles` off, or an unreadable profile, it reads as null, and the
+ * pages, the Project kind setting and MCP then read the project as a chat, as
+ * before. `organizationId`, when the caller knows it, scopes the flag.
  */
 export async function projectProfileFor(
   projectId: string,
-  _organizationId?: string | null,
+  organizationId?: string | null,
   deps: Partial<ProfileReadDeps> = {},
 ): Promise<ResolvedProfile | null> {
   const d = { ...DEFAULT_DEPS, ...deps };
   try {
+    if (!(await d.enabled(projectId, organizationId ?? null))) return null;
     const [detected, override] = await Promise.all([d.detected(projectId), d.override(projectId)]);
     return resolveProfile(detected, override);
   } catch (err) {

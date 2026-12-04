@@ -175,6 +175,7 @@ test("the override is kept per project, cleared with both axes unset, and read o
   });
 
   const resolved = await projectProfileFor(PROJECT_ID, null, {
+    enabled: async () => true,
     detected: (id) => loadDetectedProfile(id, db),
     override: (id) => loadProfileOverride(id, db),
   });
