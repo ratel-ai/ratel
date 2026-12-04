@@ -59,6 +59,7 @@ The install link exists only when the App id, the private key, the slug and the 
 
 - Webhook URL: `<base>/api/v1/github/webhook`, with the webhook secret.
 - Setup URL: `<base>/api/github/setup`, with "Request user authorization (OAuth) during installation" on.
+- Subscribed events: every event of the table below, Repository included (it keeps the stored default branch current).
 
 **Permissions** (repository):
 
@@ -85,6 +86,7 @@ Without a write permission, each setup write answers "GitHub refused the change"
 | `workflow_run`, `check_suite` | Stored in `github_events`, only when `completed`. |
 | `installation` (`deleted`, `suspend`) | Removes the installation's grants and links in every project, and revokes their CI keys. Runs whatever the flag. |
 | `installation_repositories` (`removed`) | Removes the links to the removed repositories and revokes their CI keys. Runs whatever the flag. |
+| `repository` (`edited`, with `changes.default_branch`) | Moves every link of the repository to its new default branch: builds, push triggers and detection follow it. Runs whatever the flag. The App must subscribe to the Repository event. |
 | `ping` and every other event | Ignored (202). |
 
 **Which commits make versions:**

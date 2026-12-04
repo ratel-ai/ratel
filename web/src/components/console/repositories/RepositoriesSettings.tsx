@@ -28,6 +28,7 @@ import type {
   LinkedRepository,
   ProjectRepositories,
 } from "@/lib/views/repositories/links";
+import { BuildBranchLine } from "./BuildBranchLine";
 import { CodeAgents } from "./CodeAgents";
 
 /** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
@@ -300,9 +301,7 @@ function RepositoryDetail({
           <h3 translate="no" className="truncate text-sm font-semibold text-fg">
             {repository.fullName}
           </h3>
-          <code translate="no" className="font-mono text-xs text-fg-muted">
-            {repository.defaultBranch}
-          </code>
+          <BuildBranchLine branch={repository.defaultBranch} className="mt-1" />
         </div>
         <Button size="sm" disabled={restricted} onClick={() => setUnlinkOpen(true)}>
           Unlink

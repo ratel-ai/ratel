@@ -14,6 +14,7 @@ import { type ServerEventName, trackServerEvent } from "@/lib/platform/telemetry
 import {
   BUILDER_UNAVAILABLE_MESSAGE,
   type BuildNotify,
+  buildBranchLines,
   buildNotifyOf,
   type CodeAgentList,
   type CodeAgentPatch,
@@ -185,7 +186,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "List linked repositories",
       description:
-        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch, the installations of the project, and the repositories of those installations that are not linked yet.",
+        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch (the branch Ratel builds), the installations of the project, and the repositories of those installations that are not linked yet.",
       keywords: ["github", "repositories", "linked repositories", "github app"],
       scope: "project",
       mutates: false,
@@ -193,14 +194,12 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       async execute(ctx) {
         await requireRepositories(deps, ctx.projectId);
         const data = await listProjectRepositories(ctx.projectId, deps.links());
-        return {
-          data,
-          hint: !data.configured
-            ? "The Ratel GitHub App is not set up on this deployment."
-            : data.available.length > 0
-              ? "Call repository_link with a repositoryId of available to link it."
-              : INSTALL_HINT,
-        };
+        const next = !data.configured
+          ? "The Ratel GitHub App is not set up on this deployment."
+          : data.available.length > 0
+            ? "Call repository_link with a repositoryId of available to link it."
+            : INSTALL_HINT;
+        return { data, hint: withBranches(data.linked, next) };
       },
     }),
     defineOperation({
@@ -584,7 +583,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       async execute(ctx) {
         await requireRepositories(deps, ctx.projectId);
         const status = await deps.setup.status(ctx.projectId);
-        return { data: status, hint: SETUP_HINTS[status.step] };
+        return { data: status, hint: withBranches(status.repositories, SETUP_HINTS[status.step]) };
       },
     }),
     defineOperation({
@@ -789,6 +788,15 @@ export async function repositoriesForCaller(auth: McpAuthContext): Promise<boole
   } catch {
     return false;
   }
+}
+
+/** A hint that first names the branch each linked repository builds. */
+function withBranches(
+  repositories: ReadonlyArray<{ fullName: string; defaultBranch: string }>,
+  hint: string,
+): string {
+  const branches = buildBranchLines(repositories);
+  return branches ? `${branches} ${hint}` : hint;
 }
 
 const SETUP_HINTS: Record<SetupStatus["step"], string> = {

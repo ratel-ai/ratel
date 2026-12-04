@@ -289,6 +289,10 @@ test("repository_link links 2 repositories, and repository_list shows them with 
   );
   assert.deepEqual(data.available, []);
   assert.deepEqual(events, ["feature.repositories.linked", "feature.repositories.linked"]);
+  // The text names the branch each repository builds.
+  const { hint } = listed as { hint: string };
+  assert.match(hint, /acme\/support-agent builds main, its default branch\./);
+  assert.match(hint, /acme\/tools builds trunk, its default branch\./);
 });
 
 test("repository_unlink removes a link, and a second unlink is not found", async () => {

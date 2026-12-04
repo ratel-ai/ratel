@@ -170,8 +170,17 @@ function call(id: string, params: Record<string, unknown> = {}, auth = fullAcces
 
 test("the setup tools take a project from paths to done, and setup_completed fires once", async () => {
   setupPullRequestUrl = null;
-  const first = (await call("repository_setup_status")) as { ok: true; data: { step: string } };
+  const first = (await call("repository_setup_status")) as {
+    ok: true;
+    data: { step: string; repositories: Array<{ defaultBranch: string }> };
+    hint: string;
+  };
   assert.equal(first.data.step, "paths");
+  assert.equal(first.data.repositories[0]?.defaultBranch, "main");
+  assert.match(
+    first.hint,
+    /^acme\/support-agent builds main, its default branch\. Pushes to it start a build; pull requests build their head\./,
+  );
 
   assert.ok((await call("repository_set_sandbox_path", { codeAgentId: IMAGE, path: "image" })).ok);
   assert.ok(

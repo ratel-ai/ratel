@@ -106,6 +106,23 @@ test("every project that links a repository, with its organization", async () =>
   assert.deepEqual(await store.linksForRepository(9999, db), []);
 });
 
+test("a new default branch on GitHub moves every link of that repository, once", async () => {
+  await store.linkRepository(LINK, db);
+  await store.linkRepository({ ...LINK, projectId: OTHER, configPath: "agents/b/ratel.yaml" }, db);
+  await store.linkRepository({ ...LINK, repositoryId: 5151, fullName: "acme/tools" }, db);
+
+  const moved = await store.setDefaultBranch(4242, "trunk", db);
+  assert.deepEqual(moved.map((link) => link.projectId).sort(), [OTHER, PROJECT].sort());
+  const branches = async (repositoryId: number) =>
+    (await store.linksForRepository(repositoryId, db)).map((link) => link.defaultBranch);
+  assert.deepEqual(await branches(4242), ["trunk", "trunk"]);
+  assert.deepEqual(await branches(5151), ["main"]);
+
+  // A redelivery changes nothing; a repository nobody links is no error.
+  assert.deepEqual(await store.setDefaultBranch(4242, "trunk", db), []);
+  assert.deepEqual(await store.setDefaultBranch(9999, "trunk", db), []);
+});
+
 test("a commit is recorded once; a pull request naming it later adds its number", async () => {
   const first = await store.recordCommit(COMMIT, db);
   assert.equal(first.created, true);

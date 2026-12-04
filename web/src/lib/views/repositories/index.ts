@@ -5,6 +5,7 @@ export {
   MAX_LISTED_CHECKS,
   type PullRequestCheckView,
 } from "./before-after/service";
+export { BUILD_BRANCH_WORDS, buildBranchLine, buildBranchLines } from "./build-branch";
 export { getSandboxBuild, type SandboxBuildPage } from "./builder/build-page";
 export {
   type BuildNotify,

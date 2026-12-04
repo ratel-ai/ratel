@@ -7,6 +7,7 @@ import { ExternalLink, FolderGit2, GitBranch, GitFork } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { linkRepositoryAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import { BuildBranchLine } from "@/components/console/repositories/BuildBranchLine";
 import { wizardHref, type wizardTrail } from "@/lib/console/sandboxes/create-wizard";
 import { ChoiceList } from "./ChoiceList";
 import { WizardFrame } from "./WizardFrame";
@@ -176,6 +177,7 @@ function RepositoryChoice({
             : "No repository matches."}
         </p>
       )}
+      {picked ? <BuildBranchLine branch={picked.defaultBranch} /> : null}
     </WizardFrame>
   );
 }
