@@ -6,19 +6,15 @@ Ratel can mask personal data and credentials in the telemetry a project sends, b
 
 1. Make the feature available to the deployment: set `FF_PII_REDACTION=1` (or `flags.piiRedaction` in the config file).
 2. Open the project, then Settings > Privacy. Only an organization admin can change this page.
-3. Open a tab: Relax or Strict start with the categories of that preset, and Custom starts empty. On every tab you can switch a category on or off. The info button of a category lists its types with an example, and you can switch them one by one. The open tab is what Save stores. The preview shows your own text before and after.
-4. Switch on "Redact personal data before it is stored", then Save.
+3. Switch on "Redact personal data before it is stored". The rest of the page shows only when the switch is on.
+4. Change the template as you like: every type starts on. Switch a category off or on. The info button of a category lists its types with an example, and you can switch them one by one. "Reset to template" turns every type on again.
+5. Check the preview, then Save. In the preview, each masked value is marked in orange with an emoji for its type, and blinks between your text and what is stored. "Edit text" lets you type or paste your own text.
 
 Ingest reads the choice within one minute. It applies to the traces, logs and runtime events that arrive from then on. Data that is already stored stays as it is.
 
 ## What it identifies
 
-| Preset | Holds |
-|---|---|
-| Relax | Secrets and keys, payment data, government IDs |
-| Strict | Everything: Relax, and who the person is (emails, phones, names, addresses, postal codes, birth dates), IP addresses, coordinates, cities, devices, crypto wallets. An ID number counts on its check digit alone |
-
-A project with no choice saved starts on Strict.
+There is one template. It holds every type in seven categories: contact (emails, phones), personal fields (names, addresses, postal codes, cities, birth dates), financial, government IDs, secrets and keys, network and location, and devices and vehicles. A project with no choice saved starts with every type on.
 
 The page lists every type with an example. Types that have a shape (an email, a card, an IBAN, a national number, a key) are found anywhere in text. A number with no shape of its own (a CVV, a birth date, a national phone number) counts when a word before it says what it is.
 
@@ -50,7 +46,7 @@ The label of a rule is what a value becomes: a rule labelled `POLICY_NUMBER` sto
 }
 ```
 
-Your rules apply in every tab, and the preview runs them. Save stores them with the rest of the page.
+Your rules apply on top of the types you chose, and the preview runs them. Save stores them with the rest of the page.
 
 ## How masked data looks
 

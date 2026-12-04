@@ -13,7 +13,7 @@ export const piiRedactionSettings = pgTable("pii_redaction_settings", {
     .primaryKey()
     .references(() => projects.id, { onDelete: "cascade" }),
   enabled: boolean("enabled").notNull().default(false),
-  preset: text("preset").notNull().default("strict"),
+  preset: text("preset").notNull().default("standard"),
   overrides: jsonb("overrides").notNull().default({}),
   maskStyle: text("mask_style").notNull().default("label"),
   customRules: jsonb("custom_rules").notNull().default([]),

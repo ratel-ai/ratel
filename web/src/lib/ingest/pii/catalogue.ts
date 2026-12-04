@@ -2,20 +2,25 @@
  * What PII Redaction can identify: one entry per type a project switches on or off. Safe for the
  * browser: the settings page lists these, and ingest reads the same list.
  *
- * `since` is the loosest preset that holds the type (`relaxed` is in Strict too; Custom starts with
- * no type). `found` says how
+ * `since` is the tier of a type: `relaxed` for what nobody needs to read to debug an agent
+ * (secrets, payment data, government IDs), `strict` for who a person is and where. The page has
+ * one template with every type; stored rows of earlier drafts name a tier. `found` says how
  * phase 1 finds it: by a `pattern` anywhere in text, or only as the value of a named `field`
  * (`{"first_name": "…"}`), or as a field and after a phrase that introduces it (`intro`: "my name
  * is …"); a model can find them in free text later, under the same id.
  */
 
-/** The presets a type starts in, loosest first. */
+/** The tiers of a type, loosest first. */
 export const PII_TIERS = ["relaxed", "strict"] as const;
 export type PiiTier = (typeof PII_TIERS)[number];
 
-/** What a project picks: a preset, or Custom, which starts with no type. */
-export const PII_PRESETS = [...PII_TIERS, "custom"] as const;
+/** The one template: every type on, and the project switches types off and on. */
+export const PII_PRESETS = ["standard"] as const;
 export type PiiPreset = (typeof PII_PRESETS)[number];
+
+/** Presets of earlier drafts (Relax, Strict, Custom): a stored row that names one is read as the template. */
+export const LEGACY_PRESETS = [...PII_TIERS, "custom"] as const;
+export type LegacyPreset = (typeof LEGACY_PRESETS)[number];
 
 export const PII_GROUPS = [
   { id: "contact", label: "Contact" },

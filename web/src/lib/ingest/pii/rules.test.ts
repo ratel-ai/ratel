@@ -522,12 +522,9 @@ test("every type can be found, and its example changes", () => {
   }
 });
 
-test("presets: Strict holds Relax and every other type", () => {
-  const relaxed = policyOf({ preset: "relaxed", overrides: {}, maskStyle: "label" }, "s").types;
-  const strict = policyOf({ preset: "strict", overrides: {}, maskStyle: "label" }, "s").types;
-  for (const type of relaxed) assert.ok(strict.has(type));
-  assert.equal(strict.size, PII_TYPE_IDS.length);
-  assert.ok(relaxed.has("API_KEY") && !relaxed.has("EMAIL") && !relaxed.has("IP_ADDRESS"));
+test("the template holds every type", () => {
+  const types = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s").types;
+  assert.equal(types.size, PII_TYPE_IDS.length);
 });
 
 test("in Strict, a number after a dialing prefix is a phone, not an ID on its check digit", () => {

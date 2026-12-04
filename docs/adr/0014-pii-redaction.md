@@ -58,14 +58,19 @@ postal codes are found by field name only (`{"first_name": "…"}`); names by fi
 phrase that introduces one ("my name is", "me llamo", "ich heiße"). The id of a record
 (`span_id`, `order_id`) is left alone.
 
-**A project chooses** a preset (Relax or Strict, Strict when nothing is saved; or Custom, which starts with no type) and its own switches per type on top. A
+**A project starts from one template** with every type on, and switches types off and on; it
+stores only the switches. Earlier drafts had presets (Relax, Strict, Custom); a row saved with
+one is read as the template with the same types. A mode that takes a digit-only ID on its check
+digit alone, with no word that says what it is, is not offered: on real data it was right 0 of
+46 times (the evaluation still measures it). A
 value is masked as the name of its type (`[EMAIL]`). The pipeline also knows a `partial` style
 (`a***@e***.com`) and a `hashed` one (`[EMAIL_3f9a1c]`); the page does not offer them, to keep the
 choice simple, and saves `label`. The choice is one row in `pii_redaction_settings` (no row: off),
 with a salt per project that never leaves the server. Ingest reads the choice once a minute. The
-page is Settings > Privacy: a tab per preset and a Custom tab, where the reader switches
-categories, or single types in a category's dialog, and a preview that runs the same rules in
-the browser; the text typed there is not sent.
+page is Settings > Privacy: the switch alone while redaction is off; once on, the categories (or
+single types in a category's dialog), the project's own rules, and one preview that runs the same
+rules in the browser, where each masked value blinks between the text and its mask; the text
+typed there is not sent.
 
 **A project adds its own rules**, as plain lists, with no pattern: field names whose whole value
 is masked, words and phrases masked as whole words, and values that are never masked. A rule's
@@ -106,8 +111,7 @@ gives the same rows.
   sent, so that a redelivery is the same row. It is one-way and is not shown.
 - **Catalog definitions in log rows are not redacted.** They describe tools, not conversations.
 - **What rules do not find stays readable**: a name, an address, a city or a health term in free
-  text, and a digit-only national number with no word next to it (Relax and Custom; Strict takes it
-  on its check digit alone, at the cost of false matches). The page says so.
+  text, and a digit-only national number with no word next to it. The page says so.
 - **The numbers are a floor, not a promise.** `pnpm pii:eval` scores the rules on a made-up labelled
   corpus (`__fixtures__/corpus/`), and `evaluate.test.ts` fails when a number falls below
   `baseline.json`. The corpus is written by the people who write the rules. A private mode reads
@@ -116,4 +120,4 @@ gives the same rows.
   back between chunks. A batch waits for them before it is stored.
 - **Phase 2** adds a detector to the list, maps its outage to the queue's retry, and lets the
   model find the field-only types in free text under the same type ids. Stored settings need no
-  migration: a project stores its preset and only the types it switched against it.
+  migration: a project stores only the types it switched against the template.

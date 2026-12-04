@@ -251,7 +251,7 @@ test("a project's choice is stored, and its salt is made once", async () => {
   assert.ok(first && /^[0-9a-f]{32}$/.test(first.salt));
   const choice: PiiSettings = {
     enabled: true,
-    preset: "strict",
+    preset: "standard",
     overrides: { CITY: false },
     maskStyle: "hashed",
     rules: [{ kind: "terms", label: "PROJECT", values: ["Bluebird"] }],

@@ -17,18 +17,29 @@ import {
   RULES_EMPTY,
   RULES_INTRO,
   RULES_TITLE,
+  TEMPLATE_NOTE,
   typeGroups,
 } from "@/lib/ingest/pii/settings-view";
 
+/** The page of a project that redacts, unless the settings say otherwise. */
 function form(settings: Partial<PiiSettings> = {}, canChange = true): string {
   return renderToStaticMarkup(
     createElement(PiiRedactionForm, {
       projectId: "p1",
-      initial: { ...DEFAULT_PII_SETTINGS, ...settings },
+      initial: { ...DEFAULT_PII_SETTINGS, enabled: true, ...settings },
       canChange,
     }),
   );
 }
+
+/** The preview as the reader sees it at first: each mark as its mask, without emoji. */
+const previewText = (html: string) =>
+  textOf(
+    slice(html, "data-preview-text", "</pre>").replace(
+      /<mark[^>]*><span aria-hidden="true">[^<]*<\/span><span aria-hidden="true">([^<]*)<\/span><span class="sr-only">[^<]*<\/span><\/mark>/g,
+      "$1",
+    ),
+  );
 
 /** The info dialog's body for one category of a choice. */
 function categoryTypes(group: string, settings: Partial<PiiSettings> = {}, switchable = false) {
@@ -69,15 +80,46 @@ test("the page says what redaction covers, and the two limits to know before rel
     PII_NEW_DATA_NOTE,
     PII_FREE_TEXT_NOTE,
     PII_PREVIEW_NOTE,
+    TEMPLATE_NOTE,
   ]) {
     assert.ok(text.includes(copy), copy);
   }
   assert.equal(PII_SWITCH_LABEL, "Redact personal data before it is stored");
   assert.match(PII_FREE_TEXT_NOTE, /"my name is".*not detected yet/);
-  assert.match(PII_PREVIEW_NOTE, /stays in your browser/);
+  assert.match(PII_PREVIEW_NOTE, /blinks.*stays in your browser/);
 });
 
-test("each category is one row with one box and an info button, and no type is listed", () => {
+test("with redaction off, the page shows the switch and nothing else", () => {
+  const html = form({ enabled: false });
+  assert.ok(textOf(html).includes(PII_SWITCH_LABEL));
+  for (const part of ["data-pii-on", "data-pii-group", "data-pii-rules", "data-preview-text"]) {
+    assert.ok(!html.includes(part), part);
+  }
+  assert.ok(!textOf(html).includes(PII_NEW_DATA_TITLE));
+  // The switch can still be saved.
+  assert.match(html, /<button[^>]*type="submit"/);
+  assert.match(form(), /data-pii-on/);
+});
+
+test("one template: no preset tabs, every category on, a reset once something is switched", () => {
+  const html = form();
+  assert.ok(!html.includes('role="tab"'));
+  assert.ok(!/Relax|Strict|Custom/.test(textOf(html)));
+  assert.match(
+    textOf(html),
+    new RegExp(`${PII_TYPE_IDS.length} of ${PII_TYPE_IDS.length} types on`),
+  );
+  assert.deepEqual(
+    [...html.matchAll(/data-chosen="([^"]+)"/g)].map((match) => match[1]),
+    PII_GROUPS.map(() => "all"),
+  );
+  assert.ok(!html.includes("data-reset"));
+  const switched = form({ overrides: { IP_ADDRESS: false } });
+  assert.match(switched, /data-pii-group="network" data-chosen="some"/);
+  assert.match(textOf(slice(switched, "data-reset", "</div>")), /Reset to template/);
+});
+
+test("each category is one row with one box, its emoji and an info button, and no type is listed", () => {
   const html = form();
   assert.deepEqual(
     [...html.matchAll(/data-pii-group="([^"]+)"/g)].map((match) => match[1]),
@@ -89,21 +131,22 @@ test("each category is one row with one box and an info button, and no type is l
       html.split('data-pii-group="').find((part) => part.startsWith(`${group.id}"`)) ?? "";
     assert.equal(row.match(/role="checkbox"/g)?.length, 1, group.id);
     assert.ok(row.includes(`aria-label="What ${group.label} covers"`), group.id);
+    assert.equal(switchable(row), 1, group.id);
   }
   const government = textOf(slice(html, 'data-pii-group="government"', 'data-pii-group="secret"'));
-  assert.match(government, /Government IDs.*24 countries.*28 of 28 types/);
+  assert.match(government, /🪪 Government IDs.*24 countries.*28 of 28 types/);
 });
 
-test("the info dialog lists a category's types, each with its example before and after", () => {
+test("the info dialog lists a category's types, each with its emoji and example before and after", () => {
   const contact = categoryTypes("contact");
   assert.deepEqual(
     [...contact.matchAll(/data-pii-type="([^"]+)"/g)].map((match) => match[1]),
     ["EMAIL", "PHONE"],
   );
   const email = textOf(slice(contact, 'data-pii-type="EMAIL"', 'data-pii-type="PHONE"'));
-  assert.match(email, /Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL\]/);
+  assert.match(email, /📧 Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL\]/);
   assert.ok(!email.includes(PII_FIELD_ONLY));
-  // Names are found by field name only: the row says so.
+  // Names are found by field name and after "my name is": the row says so.
   const personal = textOf(categoryTypes("personal"));
   assert.ok(personal.includes(PII_FIELD_ONLY) && personal.includes(PII_FIELD_AND_INTRO));
   // Every type is in one category's dialog.
@@ -111,53 +154,10 @@ test("the info dialog lists a category's types, each with its example before and
     [...categoryTypes(group.id).matchAll(/data-pii-type="([^"]+)"/g)].map((match) => match[1]),
   );
   assert.deepEqual(all.sort(), [...PII_TYPE_IDS].sort());
-  // Fixed in a preset's tab; switchable in Custom.
   assert.equal(switchable(categoryTypes("government")), 0);
   assert.equal(switchable(categoryTypes("government", {}, true)), 28);
-  const relax = categoryTypes("contact", { preset: "relaxed" });
-  assert.ok(!/data-checked/.test(slice(relax, 'data-pii-type="EMAIL"', ">")));
-});
-
-test("the stored choice's tab is open, the tabs come first, and every tab can be switched", () => {
-  const html = form();
-  assert.match(html, /data-pii-tabs="strict"/);
-  assert.deepEqual(
-    [...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((match) => match[1]),
-    ["Relax", "Strict", "Custom"],
-  );
-  const tab = slice(html, 'data-pii-tab="strict"', "data-masked-text");
-  assert.match(
-    textOf(tab),
-    /Everything Ratel can find: Relax, and who the person is.*types chosen/,
-  );
-  assert.equal(switchable(tab), PII_GROUPS.length);
-  assert.deepEqual(
-    [...tab.matchAll(/data-chosen="([^"]+)"/g)].map((match) => match[1]),
-    PII_GROUPS.map(() => "all"),
-  );
-  // Nothing changed yet: no reset, and "Start from" is Custom's alone.
-  assert.ok(!tab.includes("data-reset") && !tab.includes("data-start-from"));
-  // Relax holds part of a category: its box shows it.
-  const relax = form({ preset: "relaxed" });
-  assert.match(relax, /data-pii-group="financial" data-chosen="some"/);
-  assert.match(relax, /data-pii-group="contact" data-chosen="none"/);
-  assert.ok(html.indexOf("data-pii-tabs") < html.indexOf("data-masked-text"));
-});
-
-test("a preset with switches opens on its own tab with a reset; Custom starts empty", () => {
-  const html = form({ overrides: { IP_ADDRESS: false } });
-  assert.match(html, /data-pii-tabs="strict"/);
-  const tab = slice(html, 'data-pii-tab="strict"', "data-masked-text");
-  assert.match(tab, /data-pii-group="network" data-chosen="some"/);
-  assert.match(textOf(slice(tab, "data-reset", "</div>")), /Reset to Strict/);
-
-  const custom = form({ preset: "custom", overrides: { EMAIL: true } });
-  assert.match(custom, /data-pii-tabs="custom"/);
-  const own = slice(custom, 'data-pii-tab="custom"', "data-masked-text");
-  assert.match(textOf(own), /Nothing is chosen to start with/);
-  assert.match(textOf(slice(own, "data-start-from", "</div>")), /Start from.*Relax.*Strict/);
-  assert.match(own, /data-pii-group="contact" data-chosen="some"/);
-  assert.match(own, /data-pii-group="secret" data-chosen="none"/);
+  const off = categoryTypes("contact", { overrides: { EMAIL: false } });
+  assert.ok(!/data-checked/.test(slice(off, 'data-pii-type="EMAIL"', ">")));
 });
 
 test("values are masked as labels only: there is no style to choose, and no counts", () => {
@@ -169,28 +169,40 @@ test("values are masked as labels only: there is no style to choose, and no coun
     textOf(slice(financial, 'data-pii-type="CREDIT_CARD"', 'data-pii-type="CARD_CVV"')),
     /is stored as \[CARD\]/,
   );
+});
+
+test("the preview is one box: each masked value is marked with its emoji and blinks to its original", () => {
+  const html = form();
+  assert.ok(!html.includes("Original text") && !html.includes("Masked text"));
+  assert.match(html, /data-pii-preview="showing"/);
+  assert.equal(html.match(/<textarea/g), null);
+  assert.ok(textOf(html).includes("Edit text"));
+  const email = slice(html, 'data-pii-mark="EMAIL"', "</mark>");
+  assert.match(email, /data-showing="masked"/);
+  assert.match(email, /title="Email addresses: stored as \[EMAIL\]"/);
   assert.match(
-    slice(html, "data-masked-text", "</pre>"),
-    /<mark title="Email addresses"[^>]*>\[EMAIL\]<\/mark>/,
+    email,
+    /<span aria-hidden="true">📧 <\/span><span aria-hidden="true">\[EMAIL\]<\/span>/,
+  );
+  // A screen reader reads the mask, not the blinking text.
+  assert.match(email, /<span class="sr-only">\[EMAIL\]<\/span>/);
+  assert.match(previewText(html), /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
+});
+
+test("the preview follows the single types", () => {
+  assert.match(previewText(form()), /refund the card \[CARD\]/);
+  assert.match(
+    previewText(form({ overrides: { EMAIL: false } })),
+    /ana\.rios@example\.com.*\[PHONE\]/,
   );
 });
 
-test("the preview follows the preset and the single types", () => {
-  const masked = (settings: Partial<PiiSettings>) =>
-    textOf(slice(form(settings), "data-masked-text", "</pre>"));
-  assert.match(masked({}), /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
-  // Relax leaves who the person is, and masks payment data.
-  assert.match(masked({ preset: "relaxed" }), /My email is ana\.rios@example\.com/);
-  assert.match(masked({ preset: "relaxed" }), /refund the card \[CARD\]/);
-  // One type switched off against the preset.
-  assert.match(masked({ overrides: { EMAIL: false } }), /ana\.rios@example\.com.*\[PHONE\]/);
-});
-
 test("a member who is not an admin reads the choice and cannot change it", () => {
-  const html = form({ enabled: true }, false);
+  const html = form({}, false);
   assert.ok(textOf(html).includes(PII_READ_ONLY));
   assert.ok(!/<button[^>]*type="submit"/.test(html));
-  assert.match(form({ enabled: true }), /<button[^>]*type="submit"/);
+  assert.equal(switchable(html), 0);
+  assert.match(form(), /<button[^>]*type="submit"/);
 });
 
 test("your rules: a row each, with Edit and Remove for an admin only, and JSON for everyone", () => {
@@ -211,7 +223,7 @@ test("your rules: a row each, with Edit and Remove for an admin only, and JSON f
   assert.ok(text.includes("[POLICY_NUMBER]Field names: policy_number, *_policy_id"));
   assert.ok(text.includes("Never masksupport@acme.example"));
   assert.ok(!text.includes(RULES_EMPTY));
-  assert.equal(text.match(/Edit(?! as)/g)?.length, 2);
+  assert.equal(text.match(/Edit(?! as| text)/g)?.length, 2);
   assert.equal(text.match(/Remove/g)?.length, 2);
 
   const member = textOf(form({ rules }, false));
@@ -221,9 +233,11 @@ test("your rules: a row each, with Edit and Remove for an admin only, and JSON f
     assert.ok(!member.includes(action), action);
 });
 
-test("the preview marks what your rules mask, with the rule's label as its title", () => {
+test("the preview marks what your rules mask, with their emoji and the rule's label as its title", () => {
   const html = form({
     rules: [{ kind: "terms", label: "GREETING", values: ["Hi"] }],
   });
-  assert.match(html, /<mark title="Your rule \[GREETING\]"[^>]*>\[GREETING\]<\/mark>/);
+  const mark = slice(html, 'data-pii-mark="CUSTOM"', "</mark>");
+  assert.match(mark, /title="Your rule \[GREETING\]: stored as \[GREETING\]"/);
+  assert.match(mark, /🏷️ <\/span><span aria-hidden="true">\[GREETING\]/);
 });

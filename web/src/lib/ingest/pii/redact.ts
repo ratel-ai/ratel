@@ -43,7 +43,11 @@ export interface RedactOptions {
 /** Text per detector call. Small enough to pause often, large enough to batch a remote call. */
 const CHUNK_CHARS = 64_000;
 
-type Wrap = (finding: Pick<PiiFinding, "type" | "label">, masked: string) => string;
+type Wrap = (
+  finding: Pick<PiiFinding, "type" | "label">,
+  masked: string,
+  original: string,
+) => string;
 
 function emptyOutcome(): RedactionOutcome {
   return { counts: new Map(), failed: 0, errors: [] };
@@ -71,13 +75,14 @@ function maskSegment(
     const best = [...merged].sort((a, b) => b.confidence - a.confidence)[0];
     count(best.type);
     const masked = maskIdentityFinding(best, text, policy);
-    return { text: wrap ? wrap(best, masked) : masked, count: 1 };
+    return { text: wrap ? wrap(best, masked, text) : masked, count: 1 };
   }
   let out = "";
   let at = 0;
   for (const finding of merged) {
-    const masked = maskFinding(finding, text.slice(finding.start, finding.end), policy);
-    out += text.slice(at, finding.start) + (wrap ? wrap(finding, masked) : masked);
+    const original = text.slice(finding.start, finding.end);
+    const masked = maskFinding(finding, original, policy);
+    out += text.slice(at, finding.start) + (wrap ? wrap(finding, masked, original) : masked);
     at = finding.end;
     count(finding.type);
   }
@@ -182,6 +187,8 @@ export interface PreviewPart {
   type?: FindingType;
   /** The label of a project's own rule, when `type` is `CUSTOM`. */
   label?: string;
+  /** The text this part stands for, when it stands for a found value. */
+  original?: string;
 }
 
 export interface RedactionPreview {
@@ -195,7 +202,7 @@ export interface RedactionPreview {
 const OPEN = "\uE000";
 const SPLIT = "\uE001";
 const CLOSE = "\uE002";
-const MARKED = /\uE000(\d+)(?::(\d+))?\uE001([^\uE000-\uE002]*)\uE002/g;
+const MARKED = /\uE000(\d+):(\d+)\uE001([^\uE000-\uE002]*)\uE002/g;
 const OUR_MARKS = /[\uE000-\uE002]/g;
 /** Every type the preview can mark, by number: the built-in ones, then a project's own. */
 const MARK_TYPES: readonly FindingType[] = [...PII_TYPE_IDS, CUSTOM_TYPE];
@@ -209,11 +216,15 @@ export function previewRedaction(text: string, policy: PiiPolicy): RedactionPrev
   collector.text(clean, (next) => {
     masked = next;
   });
-  const labels: string[] = [];
-  const outcome = redactCollectedSync(collector, policy, (finding, value) => {
+  // What each mark stands for, by its number: kept beside the text, so that JSON encoding of the
+  // text around it cannot change it.
+  const found: { label?: string; original: string }[] = [];
+  const outcome = redactCollectedSync(collector, policy, (finding, value, original) => {
     const kind = MARK_TYPES.indexOf(finding.type);
-    const label = finding.label === undefined ? "" : `:${labels.push(finding.label) - 1}`;
-    return `${OPEN}${kind}${label}${SPLIT}${value}${CLOSE}`;
+    const at =
+      found.push({ ...(finding.label === undefined ? {} : { label: finding.label }), original }) -
+      1;
+    return `${OPEN}${kind}:${at}${SPLIT}${value}${CLOSE}`;
   });
   collector.finish();
 
@@ -222,11 +233,12 @@ export function previewRedaction(text: string, policy: PiiPolicy): RedactionPrev
   for (const match of masked.matchAll(MARKED)) {
     const index = match.index ?? 0;
     if (index > at) parts.push({ text: masked.slice(at, index) });
-    const label = match[2] === undefined ? undefined : labels[Number(match[2])];
+    const mark = found[Number(match[2])];
     parts.push({
       text: match[3],
       type: MARK_TYPES[Number(match[1])],
-      ...(label === undefined ? {} : { label }),
+      ...(mark?.label === undefined ? {} : { label: mark.label }),
+      ...(mark ? { original: mark.original } : {}),
     });
     at = index + match[0].length;
   }

@@ -310,17 +310,22 @@ test("preview: the masked text in parts, each found value with its type", () => 
   );
 });
 
-test("a project's choice: its preset, and only the switches that differ from it", () => {
-  const selection = { preset: "relaxed", overrides: { EMAIL: true, API_KEY: false } } as const;
+test("a project's choice: the template, and only the switches that differ from it", () => {
+  const selection = { preset: "standard", overrides: { EMAIL: false, API_KEY: false } } as const;
   const types = selectedTypes(selection);
   assert.ok(
-    types.has("EMAIL") && !types.has("API_KEY") && types.has("IBAN") && !types.has("PHONE"),
+    !types.has("EMAIL") && !types.has("API_KEY") && types.has("IBAN") && types.has("PHONE"),
   );
-  assert.deepEqual(overridesFor("relaxed", types), { EMAIL: true, API_KEY: false });
+  assert.equal(types.size, PII_TYPE_IDS.length - 2);
+  assert.deepEqual(overridesFor("standard", types), { EMAIL: false, API_KEY: false });
   assert.equal(isCustom(selection), true);
-  assert.equal(isCustom({ preset: "strict", overrides: { EMAIL: true } }), false);
+  assert.equal(isCustom({ preset: "standard", overrides: { EMAIL: true } }), false);
+  // A preset of an earlier draft still reads: Relax was secrets, payment data and IDs.
+  const relax = selectedTypes({ preset: "relaxed", overrides: { EMAIL: true } });
+  assert.ok(relax.has("EMAIL") && relax.has("IBAN") && !relax.has("PHONE"));
+  // Strict mode, a digit-only ID on its check digit alone, is not offered.
   assert.equal(
-    policyOf({ preset: "strict", overrides: {}, maskStyle: "hashed" }, "s").strict,
-    true,
+    policyOf({ preset: "standard", overrides: {}, maskStyle: "hashed" }, "s").strict,
+    false,
   );
 });

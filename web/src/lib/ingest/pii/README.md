@@ -21,8 +21,9 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 | write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
 
 `catalogue.ts` is the list of PII types (group, label, placeholder, example, the preset each one
-starts in). `presets.ts` turns a project's choice (Relax, Strict or Custom, which holds no
-type, plus the switches that differ) into a `PiiPolicy`. `hash.ts` is SHA-256 in plain TypeScript, because the browser has
+tier it belongs to). `presets.ts` turns a project's choice (the one template, `standard`, with
+every type on, plus the switches that differ) into a `PiiPolicy`. A row saved with a preset of an
+earlier draft (`relaxed`, `strict`, `custom`) is read as the template with the same types. `hash.ts` is SHA-256 in plain TypeScript, because the browser has
 no synchronous digest.
 
 ## Rules (`rules/`)
@@ -33,7 +34,8 @@ A rule is a pattern, plus what makes a match believable:
   for an IBAN, the check digit of each national number, base 58 for a Bitcoin address.
 - **Context words**: a value with no shape of its own (a CVV, a birth date, a national phone
   number) counts only when a word just before it says what it is. A digit-only national number
-  with a valid check digit needs its word, except in Strict.
+  with a valid check digit needs its word. (`PiiPolicy.strict` drops that need; the page does not
+  offer it, and `pii:eval --strict` measures it.)
 - **Field names** (`field-names.ts`): `{"first_name": "Ana"}` is a name whatever it looks like.
   Addresses, cities and postal codes are found this way only. `name` alone counts next to a
   field about a person and not under a place or a company.
@@ -73,10 +75,10 @@ value is allowed before the merge.
 
 | File | What it does |
 |---|---|
-| `settings.ts` | `PiiSettings` (on or off, preset, the switches that differ from the preset, mask style, the project's own rules), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
+| `settings.ts` | `PiiSettings` (on or off, the template, the switches that differ from it, mask style, the project's own rules), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
 | `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0082`); no row means off. The row holds the project's salt, made once and never sent to the browser, and its own rules as readable JSON (`custom_rules`). |
 | `actions.ts` | `changePiiSettings`: an organization admin, outside a support session, where the `piiRedaction` flag is on. |
-| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the tabs (Relax and Strict, which start as their preset, and Custom, which starts empty; on each a whole category switches at once (`withGroup`) or one type in the category's dialog, and each tab keeps its own choice while another is open: `pageStateOf`, `settingsOfPage`), the sample text, each type's example before and after, and the preview. The page masks with labels only (`pageSettings`). Your rules: the editor's draft (`RuleDraft`, `withRule`, `withoutRule`), a line per rule (`ruleSummary`) and the list as JSON both ways (`rulesJson`, `rulesOfJson`); they are the same in every tab. |
+| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the page state (`pageStateOf`, `settingsOfPage`: one template, where a whole category switches at once (`withGroup`) or one type in the category's dialog (`withType`), and `resetTemplate` turns every type on again), the emoji of each type (`emojiOf`), the sample text, each type's example before and after, and the preview (`previewOf`: parts that carry the original and the mask, so that the page blinks between them). The page masks with labels only (`pageSettings`). Your rules: the editor's draft (`RuleDraft`, `withRule`, `withoutRule`), a line per rule (`ruleSummary`) and the list as JSON both ways (`rulesJson`, `rulesOfJson`). |
 
 ## In ingest
 
@@ -123,7 +125,7 @@ when the file is read, so that no scanner reads the fixture as a leaked credenti
 
 `pnpm pii:eval` prints precision, recall and F1 per type, by language and by shape, the share of
 value characters left readable, and whether every JSON document is still valid. `--misses` lists
-what was not found, `--strict` measures Strict, `--write-baseline` stores the numbers in
+what was not found, `--strict` measures strict mode (an ID on its check digit alone; not on the page), `--write-baseline` stores the numbers in
 `__fixtures__/baseline.json`. `evaluate.test.ts` fails when a number falls below that file.
 
 The numbers today, every type on: precision 100.0%, recall 99.0%, no false match outside Strict;

@@ -1,56 +1,56 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES } from "@/lib/ingest/pii/catalogue";
-import { selectedTypes } from "@/lib/ingest/pii/presets";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   draftOf,
+  emojiOf,
   labelOf,
+  markTitle,
   NEW_RULE,
-  PAGE_TABS,
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
-  presetChoice,
   previewOf,
+  resetTemplate,
   ruleSummary,
   rulesJson,
   rulesOfJson,
   sameSettings,
   settingsOfPage,
-  startFrom,
   typeGroups,
   withGroup,
   withoutRule,
-  withPreset,
   withRule,
   withType,
 } from "@/lib/ingest/pii/settings-view";
 
 const settings: PiiSettings = { ...DEFAULT_PII_SETTINGS, enabled: true };
+const checked = (choice: PiiSettings) =>
+  typeGroups(choice)
+    .flatMap((group) => group.types)
+    .filter((row) => row.checked).length;
 
-test("a type switched against its preset stays on that preset's tab, and a preset picked drops the switch", () => {
-  assert.equal(presetChoice(settings), "strict");
+test("one template with every type on; a switch is kept as a difference from it", () => {
+  assert.equal(checked(settings), PII_TYPE_IDS.length);
   const noIp = withType(settings, "IP_ADDRESS", false);
   assert.deepEqual(noIp.overrides, { IP_ADDRESS: false });
-  assert.equal(presetChoice(noIp), "strict");
-  // Switched back: it is the preset again, and nothing is stored about it.
+  assert.equal(checked(noIp), PII_TYPE_IDS.length - 1);
+  // Switched back: it is the template again, and nothing is stored about it.
   assert.deepEqual(withType(noIp, "IP_ADDRESS", true).overrides, {});
-  assert.deepEqual(withType(settings, "EMAIL", false).overrides, { EMAIL: false });
-  assert.deepEqual(withPreset(noIp, "relaxed"), { ...settings, preset: "relaxed", overrides: {} });
-  // Custom starts with no type, and "Start from" copies a preset's types into it.
-  const custom = withPreset(settings, "custom");
-  assert.equal(
-    typeGroups(custom)
-      .flatMap((group) => group.types)
-      .filter((row) => row.checked).length,
-    0,
-  );
-  assert.equal(presetChoice(custom), "custom");
-  assert.deepEqual(
-    selectedTypes(startFrom(custom, "relaxed")),
-    selectedTypes(withPreset(settings, "relaxed")),
-  );
+  assert.deepEqual(resetTemplate(withType(noIp, "EMAIL", false)).overrides, {});
+});
+
+test("what the page saves: the template with the reader's switches and rules", () => {
+  const stored = withType(settings, "IP_ADDRESS", false);
+  const state = pageStateOf(stored);
+  assert.deepEqual(settingsOfPage(state), stored);
+  const edited = { ...state, selection: withGroup(state.selection, "contact", false) };
+  assert.deepEqual(settingsOfPage(edited).overrides, {
+    EMAIL: false,
+    PHONE: false,
+    IP_ADDRESS: false,
+  });
 });
 
 test("two choices are the same when they identify the same types the same way", () => {
@@ -65,7 +65,7 @@ test("the page masks with labels only, whatever style a stored choice holds", ()
   // A stored style is not a change the reader has to save.
   assert.ok(sameSettings(stored, settings));
   for (const choice of [settings, stored, { ...settings, maskStyle: "partial" as const }]) {
-    const masked = previewOf("mail ana.rios@example.com", choice).parts.map((part) => part.text);
+    const masked = previewOf("mail ana.rios@example.com", choice).map((part) => part.text);
     assert.deepEqual(masked, ["mail ", "[EMAIL]"]);
     const card = typeGroups(choice)
       .flatMap((group) => group.types)
@@ -74,124 +74,58 @@ test("the page masks with labels only, whatever style a stored choice holds", ()
   }
 });
 
-test("every tab keeps its own types, and the open tab is what the page saves", () => {
-  const stored = withType(settings, "IP_ADDRESS", false);
-  const state = pageStateOf(stored);
-  // A stored choice opens on the tab it was saved from, with its switches.
-  assert.equal(state.tab, "strict");
-  assert.deepEqual(settingsOfPage(state).overrides, { IP_ADDRESS: false });
-
-  // The other tabs start as their preset: Relax full, Custom empty.
-  assert.deepEqual(settingsOfPage({ ...state, tab: "relaxed" }), {
-    ...settings,
-    preset: "relaxed",
-    overrides: {},
-  });
-  // A change on one tab stays on that tab while another is open.
-  const edited: typeof state = {
-    ...state,
-    tab: "relaxed",
-    selections: {
-      ...state.selections,
-      relaxed: withGroup(state.selections.relaxed, "contact", true),
-      custom: withType(state.selections.custom, "EMAIL", true),
-    },
-  };
-  assert.deepEqual(settingsOfPage(edited).overrides, { EMAIL: true, PHONE: true });
-  assert.deepEqual(settingsOfPage(edited, "strict").overrides, { IP_ADDRESS: false });
-  assert.deepEqual(settingsOfPage(edited, "custom").overrides, { EMAIL: true });
-
-  const chosen = (tab: Parameters<typeof settingsOfPage>[1]) =>
-    typeGroups(settingsOfPage(state, tab))
-      .flatMap((group) => group.types)
-      .filter((row) => row.checked).length;
-  assert.equal(chosen("custom"), 0);
-  assert.equal(chosen("strict"), PII_TYPE_IDS.length - 1);
-  assert.ok(chosen("relaxed") > 0 && chosen("relaxed") < chosen("strict"));
-  assert.deepEqual(
-    PAGE_TABS.map((tab) => tab.label),
-    ["Relax", "Strict", "Custom"],
-  );
-});
-
-test("the list has every type once, each with an example that the rules mask", () => {
+test("the list has every type once, each with an emoji and an example that the rules mask", () => {
   const rows = typeGroups(settings).flatMap((group) => group.types);
   assert.deepEqual(rows.map((row) => row.id).sort(), [...PII_TYPE_IDS].sort());
   for (const row of rows) {
     assert.notEqual(row.masked, row.original, row.id);
     assert.ok(!row.original.includes("\n") && row.original.length <= 44, row.id);
+    assert.ok(row.emoji.length > 0, row.id);
   }
   assert.deepEqual(
     rows.filter((row) => row.fieldOnly).map((row) => row.id),
     PII_TYPES.filter((type) => type.found === "field").map((type) => type.id),
   );
   const email = rows.find((row) => row.id === "EMAIL");
-  assert.deepEqual([email?.checked, email?.masked], [true, "[EMAIL]"]);
-  assert.equal(
-    typeGroups(withPreset(settings, "relaxed"))
-      .flatMap((group) => group.types)
-      .find((row) => row.id === "EMAIL")?.checked,
-    false,
-  );
+  assert.deepEqual([email?.checked, email?.masked, email?.emoji], [true, "[EMAIL]", "📧"]);
+  for (const group of typeGroups(settings)) assert.ok(group.emoji && group.note, group.id);
 });
 
-test("the sample text shows what each preset masks, and what the rules do not find", () => {
-  const types = (preset: PiiSettings["preset"]) =>
-    previewOf(PREVIEW_SAMPLE, withPreset(settings, preset)).counts.map((count) => count.type);
-  assert.deepEqual(types("relaxed"), [
-    "CREDIT_CARD",
-    "CARD_CVV",
-    "CARD_EXPIRY",
-    "IBAN",
-    "AUTH_TOKEN",
-  ]);
-  for (const type of [
-    "EMAIL",
-    "PHONE",
-    "PERSON_NAME",
-    "ADDRESS",
-    "POSTAL_CODE",
-    "IP_ADDRESS",
-    "CITY",
-  ]) {
-    assert.ok(types("strict").includes(type as never), type);
-  }
-
-  const preview = previewOf(PREVIEW_SAMPLE, settings);
-  const masked = preview.parts.map((part) => part.text).join("");
+test("each masked part of the preview has its original, its type's emoji and a title", () => {
+  const parts = previewOf(PREVIEW_SAMPLE, settings);
+  const masked = parts.map((part) => part.text).join("");
   assert.match(masked, /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
   assert.match(masked, /"first_name":"\[NAME\]"/);
   // A name after "my name is" is found in free text too.
   assert.match(masked, /^Hi, my name is \[NAME\]\./);
-  assert.ok(preview.parts.some((part) => part.type === "EMAIL" && part.text === "[EMAIL]"));
+  const email = parts.find((part) => part.type === "EMAIL");
+  assert.deepEqual(
+    [email?.text, email?.original, emojiOf("EMAIL"), email && markTitle(email)],
+    ["[EMAIL]", "ana.rios@example.com", "📧", "Email addresses"],
+  );
+  // Inside JSON too: the original is the value, not its JSON spelling.
+  const iban = parts.find((part) => part.type === "IBAN");
+  assert.equal(iban?.original, "ES91 2100 0418 4502 0005 1332");
+  for (const part of parts) if (part.type) assert.ok(part.original, part.text);
+  // A type switched off is left as it is.
+  const noContact = withGroup(settings, "contact", false);
+  assert.match(
+    previewOf(PREVIEW_SAMPLE, noContact)
+      .map((part) => part.text)
+      .join(""),
+    /My email is ana\.rios@example\.com and my phone is \+34 612 345 678\./,
+  );
 });
 
 test("a category switches all its types at once, and shows whether it is on in full or in part", () => {
-  const relax = withPreset(settings, "relaxed");
   const chosen = (selection: PiiSettings) =>
     Object.fromEntries(typeGroups(selection).map((group) => [group.id, group.chosen]));
-  assert.deepEqual(chosen(relax), {
-    contact: "none",
-    personal: "none",
-    financial: "some",
-    government: "all",
-    secret: "all",
-    network: "none",
-    device: "none",
-  });
-  const withContact = withGroup(relax, "contact", true);
-  assert.deepEqual(withContact.overrides, { EMAIL: true, PHONE: true });
-  assert.equal(chosen(withContact).contact, "all");
-  assert.deepEqual(withGroup(withContact, "contact", false).overrides, {});
-  assert.deepEqual(
-    withGroup(settings, "government", false).overrides,
-    Object.fromEntries(
-      typeGroups(settings)
-        .find((group) => group.id === "government")
-        ?.types.map((type) => [type.id, false]) ?? [],
-    ),
-  );
-  for (const group of typeGroups(settings)) assert.ok(group.note.length > 0, group.id);
+  assert.ok(Object.values(chosen(settings)).every((value) => value === "all"));
+  const noContact = withGroup(settings, "contact", false);
+  assert.deepEqual(noContact.overrides, { EMAIL: false, PHONE: false });
+  assert.equal(chosen(noContact).contact, "none");
+  assert.equal(chosen(withType(noContact, "EMAIL", true)).contact, "some");
+  assert.deepEqual(withGroup(noContact, "contact", true).overrides, {});
 });
 
 test("your rules: added, changed and removed in the editor, checked as Save checks", () => {
@@ -250,22 +184,20 @@ test("your rules: one line each, and as JSON both ways", () => {
   assert.ok(!rulesOfJson('{"rules":[{"kind":"regex"}]}').ok);
 });
 
-test("your rules are in every tab, in what Save stores, and in the preview", () => {
+test("your rules are in what Save stores, and in the preview with their own emoji", () => {
   const rules = [{ kind: "terms" as const, label: "PROJECT", values: ["Bluebird"] }];
-  const state = pageStateOf({ ...DEFAULT_PII_SETTINGS, rules });
-  for (const tab of ["relaxed", "strict", "custom"] as const) {
-    assert.deepEqual(settingsOfPage(state, tab).rules, rules);
-  }
-  const saved = settingsOfPage(state);
+  const saved = settingsOfPage(pageStateOf({ ...DEFAULT_PII_SETTINGS, rules }));
+  assert.deepEqual(saved.rules, rules);
   assert.ok(!sameSettings(saved, { ...saved, rules: [] }));
-  const preview = previewOf("Ship Bluebird today", saved);
+  const parts = previewOf("Ship Bluebird today", saved);
   assert.deepEqual(
-    preview.parts.map((part) => [part.text, part.type ?? null, part.label ?? null]),
+    parts.map((part) => [part.text, part.type ?? null, part.label ?? null, part.original ?? null]),
     [
-      ["Ship ", null, null],
-      ["[PROJECT]", "CUSTOM", "PROJECT"],
-      [" today", null, null],
+      ["Ship ", null, null, null],
+      ["[PROJECT]", "CUSTOM", "PROJECT", "Bluebird"],
+      [" today", null, null, null],
     ],
   );
-  assert.deepEqual(preview.counts, [{ type: "CUSTOM", count: 1 }]);
+  assert.equal(emojiOf("CUSTOM"), "🏷️");
+  assert.equal(markTitle(parts[1]), "Your rule [PROJECT]");
 });

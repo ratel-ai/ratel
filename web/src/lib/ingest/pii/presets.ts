@@ -1,5 +1,7 @@
 import {
   isPiiType,
+  LEGACY_PRESETS,
+  type LegacyPreset,
   PII_PRESETS,
   PII_TYPES,
   type PiiPreset,
@@ -9,16 +11,14 @@ import { compileCustomRules, type PiiCustomRule } from "@/lib/ingest/pii/custom-
 import type { MaskStyle, PiiPolicy } from "@/lib/ingest/pii/types";
 
 /**
- * The presets, and a project's own switches on top of one. Safe for the browser.
+ * One template, and a project's own switches on top of it. Safe for the browser.
  *
- * - Relax: what nobody needs to read to debug an agent. Secrets, payment data, government IDs.
- * - Strict: everything. Relax, and emails, phones, names, addresses, birth dates, IP addresses,
- *   coordinates, devices and cities; a digit-only ID counts on its check digit alone, without a
- *   context word.
- * - Custom: no type to start with; the project picks every one.
+ * The template holds every type Ratel can find. A project stores only the types it switched
+ * against it (`overrides`), so a type that a later version adds reaches the project without a
+ * migration.
  *
- * A project stores its preset and only the types it switched against it (`overrides`), so a type
- * that a later version adds to a preset reaches the project without a migration.
+ * Earlier drafts had presets (Relax, Strict, Custom). A row that names one is read as the template
+ * with the same types (`settingsOfRow`).
  */
 
 export type PiiOverrides = Partial<Record<PiiType, boolean>>;
@@ -28,25 +28,34 @@ export interface PiiSelection {
   overrides: PiiOverrides;
 }
 
-const RANK: Record<PiiPreset, number> = { custom: -1, relaxed: 0, strict: 1 };
+type AnyPreset = PiiPreset | LegacyPreset;
 
-export const PRESET_LABELS: Record<PiiPreset, string> = {
-  relaxed: "Relax",
-  strict: "Strict",
-  custom: "Custom",
-};
+const LEGACY_RANK: Record<LegacyPreset, number> = { custom: -1, relaxed: 0, strict: 1 };
 
 export function isPiiPreset(value: unknown): value is PiiPreset {
   return typeof value === "string" && (PII_PRESETS as readonly string[]).includes(value);
 }
 
-/** The types a preset holds, in list order. */
-export function presetTypes(preset: PiiPreset): PiiType[] {
-  return PII_TYPES.filter((type) => RANK[type.since] <= RANK[preset]).map((type) => type.id);
+export function isLegacyPreset(value: unknown): value is LegacyPreset {
+  return typeof value === "string" && (LEGACY_PRESETS as readonly string[]).includes(value);
 }
 
-/** The types a project identifies: its preset, with its own switches on top. */
-export function selectedTypes({ preset, overrides }: PiiSelection): Set<PiiType> {
+/** The types a preset holds, in list order: every type for the template. */
+export function presetTypes(preset: AnyPreset): PiiType[] {
+  if (isPiiPreset(preset)) return PII_TYPES.map((type) => type.id);
+  return PII_TYPES.filter((type) => LEGACY_RANK[type.since] <= LEGACY_RANK[preset]).map(
+    (type) => type.id,
+  );
+}
+
+/** The types a project identifies: the template, with its own switches on top. */
+export function selectedTypes({
+  preset,
+  overrides,
+}: {
+  preset: AnyPreset;
+  overrides: PiiOverrides;
+}): Set<PiiType> {
   const types = new Set(presetTypes(preset));
   for (const [type, on] of Object.entries(overrides)) {
     if (!isPiiType(type)) continue;
@@ -57,7 +66,7 @@ export function selectedTypes({ preset, overrides }: PiiSelection): Set<PiiType>
 }
 
 /** The switches that make `types` out of `preset`: only the types that differ from it. */
-export function overridesFor(preset: PiiPreset, types: ReadonlySet<PiiType>): PiiOverrides {
+export function overridesFor(preset: AnyPreset, types: ReadonlySet<PiiType>): PiiOverrides {
   const base = new Set(presetTypes(preset));
   const overrides: PiiOverrides = {};
   for (const { id } of PII_TYPES) {
@@ -66,18 +75,23 @@ export function overridesFor(preset: PiiPreset, types: ReadonlySet<PiiType>): Pi
   return overrides;
 }
 
+/** Whether a project switched anything against the template. */
 export function isCustom(selection: PiiSelection): boolean {
   return Object.keys(overridesFor(selection.preset, selectedTypes(selection))).length > 0;
 }
 
-/** What the pipeline needs of a project's choice. */
+/**
+ * What the pipeline needs of a project's choice. Strict mode (a digit-only ID counts on its check
+ * digit alone, with no word that says what it is) is not offered: on real data it was right 0 of
+ * 46 times. The evaluation still measures it (`pii:eval --strict`).
+ */
 export function policyOf(
   selection: PiiSelection & { maskStyle: MaskStyle; rules?: readonly PiiCustomRule[] },
   salt: string,
 ): PiiPolicy {
   return {
     types: selectedTypes(selection),
-    strict: selection.preset === "strict",
+    strict: false,
     style: selection.maskStyle,
     salt,
     custom: compileCustomRules(selection.rules ?? []),

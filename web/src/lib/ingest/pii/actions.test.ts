@@ -5,7 +5,7 @@ import type { PiiSettings } from "@/lib/ingest/pii/settings";
 
 const CHOICE: PiiSettings = {
   enabled: true,
-  preset: "strict",
+  preset: "standard",
   overrides: { CITY: false },
   maskStyle: "partial",
   rules: [{ kind: "fields", label: "POLICY_NUMBER", values: ["policy_number"] }],

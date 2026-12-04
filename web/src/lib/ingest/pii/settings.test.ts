@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
+import { presetTypes, selectedTypes } from "@/lib/ingest/pii/presets";
 import {
   DEFAULT_PII_SETTINGS,
   type PiiSettings,
@@ -9,26 +11,30 @@ import {
 
 const CHOICE: PiiSettings = {
   enabled: true,
-  preset: "relaxed",
-  overrides: { IP_ADDRESS: true, IBAN: false },
+  preset: "standard",
+  overrides: { IP_ADDRESS: false, IBAN: false },
   maskStyle: "hashed",
   rules: [],
 };
 
-test("a project with no row has redaction off, on the Strict preset", () => {
+test("a project with no row has redaction off, on the template with every type", () => {
   assert.deepEqual(DEFAULT_PII_SETTINGS, {
     enabled: false,
-    preset: "strict",
+    preset: "standard",
     overrides: {},
     maskStyle: "label",
     rules: [],
   });
+  assert.equal(selectedTypes(DEFAULT_PII_SETTINGS).size, PII_TYPE_IDS.length);
 });
 
-test("a valid choice is kept; a switch that says what the preset says is dropped", () => {
+test("a valid choice is kept; a switch that says what the template says is dropped", () => {
   assert.deepEqual(parsePiiSettings(CHOICE), { ok: true, settings: CHOICE });
-  const same = parsePiiSettings({ ...CHOICE, overrides: { API_KEY: true, IP_ADDRESS: true } });
-  assert.deepEqual(same, { ok: true, settings: { ...CHOICE, overrides: { IP_ADDRESS: true } } });
+  const same = parsePiiSettings({ ...CHOICE, overrides: { API_KEY: true, IBAN: false } });
+  assert.deepEqual(same, { ok: true, settings: { ...CHOICE, overrides: { IBAN: false } } });
+  // No preset sent: the template.
+  const { preset: _preset, ...without } = CHOICE;
+  assert.deepEqual(parsePiiSettings(without), { ok: true, settings: CHOICE });
 });
 
 test("an unknown preset, style, type or field is refused, and so is a value that is no switch", () => {
@@ -36,6 +42,7 @@ test("an unknown preset, style, type or field is refused, and so is a value that
     null,
     "on",
     { ...CHOICE, preset: "paranoid" },
+    { ...CHOICE, preset: "relaxed" },
     { ...CHOICE, maskStyle: "blur" },
     { ...CHOICE, overrides: { NOT_A_TYPE: true } },
     { ...CHOICE, overrides: { EMAIL: "yes" } },
@@ -55,13 +62,13 @@ test("a stored row is read without trust: what is not valid falls back to the de
   assert.deepEqual(
     settingsOfRow({
       enabled: true,
-      preset: "strict",
+      preset: "standard",
       overrides: { CITY: false },
       maskStyle: "partial",
     }),
     {
       enabled: true,
-      preset: "strict",
+      preset: "standard",
       overrides: { CITY: false },
       maskStyle: "partial",
       rules: [],
@@ -75,24 +82,48 @@ test("a stored row is read without trust: what is not valid falls back to the de
       overrides: { GONE: true, CITY: 1 },
       maskStyle: "y",
     }),
-    { enabled: true, preset: "strict", overrides: {}, maskStyle: "label", rules: [] },
-  );
-  assert.deepEqual(
-    settingsOfRow({ enabled: false, preset: "relaxed", overrides: null, maskStyle: "label" }),
-    { enabled: false, preset: "relaxed", overrides: {}, maskStyle: "label", rules: [] },
+    { enabled: true, preset: "standard", overrides: {}, maskStyle: "label", rules: [] },
   );
   // The project's own rules: a rule that no longer passes is dropped, the rest are kept.
   const rule = { kind: "terms", label: "PROJECT", values: ["Bluebird"] } as const;
   assert.deepEqual(
     settingsOfRow({
       enabled: true,
-      preset: "strict",
+      preset: "standard",
       overrides: {},
       maskStyle: "label",
       customRules: [rule, { kind: "regex", label: "X", values: [".*"] }],
     }).rules,
     [rule],
   );
+});
+
+test("a row saved with a preset of an earlier draft reads as the template with the same types", () => {
+  const relax = settingsOfRow({
+    enabled: true,
+    preset: "relaxed",
+    overrides: { EMAIL: true },
+    maskStyle: "label",
+  });
+  assert.equal(relax.preset, "standard");
+  assert.deepEqual(
+    [...selectedTypes(relax)].sort(),
+    [...new Set([...presetTypes("relaxed"), "EMAIL"])].sort(),
+  );
+  const strict = settingsOfRow({
+    enabled: true,
+    preset: "strict",
+    overrides: {},
+    maskStyle: "label",
+  });
+  assert.deepEqual(strict.overrides, {});
+  const custom = settingsOfRow({
+    enabled: true,
+    preset: "custom",
+    overrides: { EMAIL: true },
+    maskStyle: "label",
+  });
+  assert.deepEqual([...selectedTypes(custom)], ["EMAIL"]);
 });
 
 test("the project's own rules are checked with the choice, and say what is wrong", () => {

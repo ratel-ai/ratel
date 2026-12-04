@@ -8,7 +8,7 @@ import { type PiiDetector, PiiDetectorUnavailableError } from "@/lib/ingest/pii/
 
 const ON: StoredPiiSettings = {
   enabled: true,
-  preset: "strict",
+  preset: "standard",
   overrides: {},
   maskStyle: "label",
   rules: [],
@@ -152,8 +152,7 @@ test("off: no row, a row that is off, or the switch off leave a batch as it was"
 test("a project's choice is read once a minute; its types and its mask style are used", async () => {
   const choice: StoredPiiSettings = {
     ...ON,
-    preset: "relaxed",
-    overrides: { EMAIL: true },
+    overrides: { PHONE: false },
     maskStyle: "hashed",
   };
   const { ingest, reads, advance } = setup({}, choice);

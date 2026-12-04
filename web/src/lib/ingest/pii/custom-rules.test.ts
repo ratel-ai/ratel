@@ -15,9 +15,9 @@ const RULES: PiiCustomRule[] = [
   { kind: "allow", values: ["support@acme.example", "Acme Travel"] },
 ];
 
-/** Strict with every built-in type, and the project's own rules. */
+/** The template with every built-in type, and the project's own rules. */
 const policy = (rules: PiiCustomRule[] = RULES, maskStyle: "label" | "hashed" = "label") =>
-  policyOf({ preset: "strict", overrides: {}, maskStyle, rules }, "salt");
+  policyOf({ preset: "standard", overrides: {}, maskStyle, rules }, "salt");
 
 test("a field rule masks the whole value of the field, in every spelling of its name", () => {
   for (const key of ["policy_number", "policyNumber", "policy-number", "PolicyNumber"]) {

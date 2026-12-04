@@ -8,26 +8,21 @@ import { Field, Input, Textarea } from "@ratel/design-system/input";
 import { Section } from "@ratel/design-system/section";
 import { Select } from "@ratel/design-system/select";
 import { Callout } from "@ratel/design-system/states";
-import { Tabs } from "@ratel/design-system/tabs";
 import { toast } from "@ratel/design-system/toast";
+import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import { Info } from "lucide-react";
-import { useId, useMemo, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { savePiiSettingsAction } from "@/app/(console)/project/[projectId]/settings/privacy/actions";
-import {
-  PII_TIERS,
-  type PiiGroup,
-  type PiiTier,
-  type PiiType,
-  piiTypeInfo,
-} from "@/lib/ingest/pii/catalogue";
+import type { PiiGroup, PiiType } from "@/lib/ingest/pii/catalogue";
 import { CUSTOM_LIMITS, type PiiCustomRule } from "@/lib/ingest/pii/custom-rules";
-import { PRESET_LABELS } from "@/lib/ingest/pii/presets";
+import type { PiiSelection } from "@/lib/ingest/pii/presets";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   draftOf,
+  emojiOf,
   labelOf,
+  markTitle,
   NEW_RULE,
-  PAGE_TABS,
   type PageState,
   PII_FREE_TEXT_NOTE,
   PII_INTRO,
@@ -36,9 +31,7 @@ import {
   PII_PREVIEW_NOTE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
-  PRESET_NOTES,
   PREVIEW_SAMPLE,
-  type PresetChoice,
   pageSettings,
   pageStateOf,
   previewOf,
@@ -48,28 +41,28 @@ import {
   RULES_LIMIT_NOTE,
   RULES_TITLE,
   type RuleDraft,
+  resetTemplate,
   ruleSummary,
   rulesJson,
   rulesOfJson,
-  STRICT_NOTE,
   sameSettings,
   settingsOfPage,
-  startFrom,
-  TAB_NOTE,
+  TEMPLATE_NOTE,
   type TypeGroup,
   typeGroups,
   withGroup,
   withoutRule,
-  withPreset,
   withRule,
   withType,
 } from "@/lib/ingest/pii/settings-view";
 
-const PANE = "min-h-64 w-full rounded-md border font-mono text-xs leading-5";
+const PANE = "min-h-64 w-full rounded-md border font-mono text-xs leading-6";
+/** How long a masked value shows one side before it turns to the other. */
+const BLINK_MS = 1200;
 
 /**
- * Settings > Privacy: whether the project redacts, what it identifies (a tab per preset, where the
- * types are fixed, and Custom, where the reader picks them), and a preview that runs the rules of
+ * Settings > Privacy: whether the project redacts and, once it does, what it identifies (one
+ * template the reader switches), the project's own rules, and a preview that runs the rules of
  * ingest on the page. A value is masked as the name of its type (`[EMAIL]`).
  */
 export function PiiRedactionForm({
@@ -83,21 +76,13 @@ export function PiiRedactionForm({
 }) {
   const [saved, setSaved] = useState(() => pageSettings(initial));
   const [state, setState] = useState<PageState>(() => pageStateOf(initial));
-  const [text, setText] = useState(PREVIEW_SAMPLE);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const originalId = useId();
 
   const settings = settingsOfPage(state);
-  const preview = useMemo(() => previewOf(text, settings), [text, settings]);
   const dirty = !sameSettings(settings, saved);
-
-  /** The open tab's types, changed. */
-  const change = (next: (selection: PageState["selections"][PresetChoice]) => typeof selection) =>
-    setState({
-      ...state,
-      selections: { ...state.selections, [state.tab]: next(state.selections[state.tab]) },
-    });
+  const change = (next: (selection: PiiSelection) => PiiSelection) =>
+    setState({ ...state, selection: next(state.selection) });
 
   return (
     <form
@@ -110,7 +95,7 @@ export function PiiRedactionForm({
           if (result.ok) {
             setSaved(settings);
             toast({
-              title: settings.enabled ? "PII Redaction is on" : "PII Redaction saved",
+              title: settings.enabled ? "PII Redaction is on" : "PII Redaction is off",
               tone: "success",
             });
           } else setError(result.error);
@@ -124,92 +109,39 @@ export function PiiRedactionForm({
           disabled={!canChange}
           onCheckedChange={(enabled) => setState({ ...state, enabled })}
         />
-        <Callout title={PII_NEW_DATA_TITLE} className="max-w-3xl">
-          <p>{PII_NEW_DATA_NOTE}</p>
-          <p>{PII_FREE_TEXT_NOTE}</p>
-        </Callout>
+        {state.enabled ? (
+          <Callout title={PII_NEW_DATA_TITLE} className="max-w-3xl">
+            <p>{PII_NEW_DATA_NOTE}</p>
+            <p>{PII_FREE_TEXT_NOTE}</p>
+          </Callout>
+        ) : null}
       </Section>
 
-      <Section
-        title="What to identify"
-        description="Pick Relax or Strict and change it as you like, or build your own in Custom."
-      >
-        <div data-pii-tabs={state.tab}>
-          <Tabs
-            value={state.tab}
-            onValueChange={(tab) => setState({ ...state, tab: tab as PresetChoice })}
-            items={PAGE_TABS.map((tab) => ({
-              value: tab.value,
-              label: tab.label,
-              content: (
-                <CategoryList
-                  tab={tab.value}
-                  state={state}
-                  canChange={canChange}
-                  onSwitchGroup={(group, on) => change((it) => withGroup(it, group, on))}
-                  onSwitch={(type, on) => change((it) => withType(it, type, on))}
-                  onStartFrom={(tier) => change((it) => startFrom(it, tier))}
-                  onReset={() => change((it) => withPreset(it, it.preset))}
-                />
-              ),
-            }))}
-          />
-        </div>
-      </Section>
-
-      <Section title={RULES_TITLE} description={RULES_INTRO}>
-        <CustomRules
-          rules={state.rules}
-          canChange={canChange}
-          onChange={(rules) => setState({ ...state, rules })}
-        />
-      </Section>
-
-      <Section title="Preview" description={PII_PREVIEW_NOTE}>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <label htmlFor={originalId} className="text-ui font-medium text-fg-muted">
-              Original text
-            </label>
-            <Textarea
-              id={originalId}
-              className={`${PANE} resize-y`}
-              value={text}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => setText(event.currentTarget.value)}
+      {state.enabled ? (
+        <div className="flex flex-col gap-8" data-pii-on>
+          <Section title="What to identify" description={TEMPLATE_NOTE}>
+            <CategoryList
+              selection={state.selection}
+              canChange={canChange}
+              onSwitchGroup={(group, on) => change((it) => withGroup(it, group, on))}
+              onSwitch={(type, on) => change((it) => withType(it, type, on))}
+              onReset={() => change(resetTemplate)}
             />
-          </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-ui font-medium text-fg-muted">Masked text</span>
-            <pre
-              data-masked-text
-              aria-live="polite"
-              className={`${PANE} overflow-auto whitespace-pre-wrap break-words border-line bg-raised px-2.5 py-2 text-fg`}
-            >
-              {preview.parts.map((part, index) =>
-                part.type ? (
-                  <mark
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text in order, and have no id.
-                    key={index}
-                    title={
-                      part.type === "CUSTOM"
-                        ? `Your rule [${part.label}]`
-                        : piiTypeInfo(part.type).label
-                    }
-                    className="rounded-sm bg-accent-subtle px-0.5 text-accent-mark"
-                  >
-                    {part.text}
-                  </mark>
-                ) : (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text in order, and have no id.
-                  <span key={index}>{part.text}</span>
-                ),
-              )}
-            </pre>
-          </div>
+          </Section>
+
+          <Section title={RULES_TITLE} description={RULES_INTRO}>
+            <CustomRules
+              rules={state.rules}
+              canChange={canChange}
+              onChange={(rules) => setState({ ...state, rules })}
+            />
+          </Section>
+
+          <Section title="Preview" description={PII_PREVIEW_NOTE}>
+            <PreviewPane settings={settings} />
+          </Section>
         </div>
-      </Section>
+      ) : null}
 
       {error ? (
         <p role="alert" className="text-ui text-danger">
@@ -233,63 +165,125 @@ export function PiiRedactionForm({
 }
 
 /**
- * One tab: a row per category, with one box for the whole category and an info button. The info
- * button opens the category's types with their examples. Every tab switches, the category at once
- * or one type at a time; Relax and Strict start full, Custom starts empty.
+ * One text, as it will be stored: each masked value is marked in orange with the emoji of its
+ * type, and blinks between the reader's text and its mask. "Edit text" turns the same box into a
+ * text field. A reader who asked for less motion sees the masks, with the original in the tooltip.
+ */
+export function PreviewPane({
+  settings,
+  initialText = PREVIEW_SAMPLE,
+}: {
+  settings: PiiSettings;
+  initialText?: string;
+}) {
+  const [text, setText] = useState(initialText);
+  const [editing, setEditing] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const reduced = usePrefersReducedMotion();
+  const parts = previewOf(text, settings);
+
+  useEffect(() => {
+    if (reduced || editing) {
+      setShowOriginal(false);
+      return;
+    }
+    const timer = setInterval(() => setShowOriginal((shown) => !shown), BLINK_MS);
+    return () => clearInterval(timer);
+  }, [reduced, editing]);
+
+  return (
+    <div
+      className="flex max-w-5xl flex-col gap-2"
+      data-pii-preview={editing ? "editing" : "showing"}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-ui text-fg-muted">
+          {editing
+            ? "Type or paste text, then show the masking."
+            : "Masked values blink between your text and what is stored."}
+        </span>
+        <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>
+          {editing ? "Show masking" : "Edit text"}
+        </Button>
+      </div>
+      {editing ? (
+        <Textarea
+          aria-label="Preview text"
+          className={`${PANE} resize-y`}
+          value={text}
+          spellCheck={false}
+          autoComplete="off"
+          autoFocus
+          onChange={(event) => setText(event.currentTarget.value)}
+        />
+      ) : (
+        <pre
+          data-preview-text
+          className={`${PANE} overflow-auto whitespace-pre-wrap break-words border-line bg-raised px-2.5 py-2 text-fg`}
+        >
+          {parts.map((part, index) =>
+            part.type ? (
+              <mark
+                // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text in order, and have no id.
+                key={index}
+                data-pii-mark={part.type}
+                data-showing={showOriginal ? "original" : "masked"}
+                title={
+                  reduced
+                    ? `${markTitle(part)}: ${part.original ?? ""} is stored as ${part.text}`
+                    : `${markTitle(part)}: stored as ${part.text}`
+                }
+                className="rounded-sm bg-accent-subtle px-0.5 text-accent-mark ring-1 ring-accent/30 transition-colors"
+              >
+                <span aria-hidden>{emojiOf(part.type)} </span>
+                <span aria-hidden>{showOriginal ? (part.original ?? part.text) : part.text}</span>
+                <span className="sr-only">{part.text}</span>
+              </mark>
+            ) : (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text in order, and have no id.
+              <span key={index}>{part.text}</span>
+            ),
+          )}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The template: a row per category, with one box for the whole category and an info button. The
+ * info button opens the category's types with their examples, where single types switch.
  */
 function CategoryList({
-  tab,
-  state,
+  selection,
   canChange,
   onSwitchGroup,
   onSwitch,
-  onStartFrom,
   onReset,
 }: {
-  tab: PresetChoice;
-  state: PageState;
+  selection: PiiSelection;
   canChange: boolean;
   onSwitchGroup: (group: PiiGroup, on: boolean) => void;
   onSwitch: (type: PiiType, on: boolean) => void;
-  onStartFrom: (tier: PiiTier) => void;
   onReset: () => void;
 }) {
   const [open, setOpen] = useState<PiiGroup | null>(null);
-  const custom = tab === "custom";
-  const switchable = canChange;
-  const changed = !custom && Object.keys(state.selections[tab].overrides).length > 0;
-  const groups = typeGroups(settingsOfPage(state, tab));
-  const count = groups.flatMap((group) => group.types).filter((type) => type.checked).length;
+  const changed = Object.keys(selection.overrides).length > 0;
+  const groups = typeGroups(selection);
+  const all = groups.flatMap((group) => group.types);
+  const count = all.filter((type) => type.checked).length;
   const opened = groups.find((group) => group.id === open);
   return (
-    <div className="flex flex-col gap-5 pt-2" data-pii-tab={tab}>
-      <div className="flex flex-col gap-2">
-        <p className="text-ui text-fg">
-          {PRESET_NOTES[tab]} <span className="text-fg-muted">{count} types chosen.</span>
+    <div className="flex flex-col gap-3" data-pii-template>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-ui text-fg-muted">
+          {count} of {all.length} types on.
         </p>
-        {switchable ? <p className="text-ui text-fg-muted">{TAB_NOTE}</p> : null}
-        {tab === "strict" ? <p className="text-ui text-fg-muted">{STRICT_NOTE}</p> : null}
-        {switchable && changed ? (
+        {canChange && changed ? (
           <div data-reset>
             <Button type="button" size="sm" variant="outline" onClick={onReset}>
-              Reset to {PRESET_LABELS[tab]}
+              Reset to template
             </Button>
-          </div>
-        ) : null}
-        {switchable && custom ? (
-          <div className="flex flex-wrap items-center gap-2" data-start-from>
-            <span className="text-ui text-fg-muted">Start from</span>
-            {PII_TIERS.map((preset) => (
-              <Button
-                key={preset}
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => onStartFrom(preset)}
-              >
-                {PRESET_LABELS[preset]}
-              </Button>
-            ))}
           </div>
         ) : null}
       </div>
@@ -304,10 +298,10 @@ function CategoryList({
               className="grid items-center gap-x-4 gap-y-0.5 px-3 py-2 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]"
             >
               <Checkbox
-                label={group.label}
+                label={`${group.emoji} ${group.label}`}
                 checked={group.chosen === "all"}
                 indeterminate={group.chosen === "some"}
-                disabled={!switchable}
+                disabled={!canChange}
                 onCheckedChange={() => onSwitchGroup(group.id, group.chosen !== "all")}
               />
               <p className="min-w-0 text-ui text-fg-muted max-md:pl-6">
@@ -331,7 +325,7 @@ function CategoryList({
         {opened ? (
           <DialogContent
             title={opened.label}
-            description={switchable ? `${opened.note} Switch single types on or off.` : opened.note}
+            description={canChange ? `${opened.note} Switch single types on or off.` : opened.note}
             className="w-[min(44rem,calc(100vw-2rem))]"
             footer={
               <Button type="button" variant="primary" onClick={() => setOpen(null)}>
@@ -339,7 +333,7 @@ function CategoryList({
               </Button>
             }
           >
-            <CategoryTypes group={opened} switchable={switchable} onSwitch={onSwitch} />
+            <CategoryTypes group={opened} switchable={canChange} onSwitch={onSwitch} />
           </DialogContent>
         ) : null}
       </Dialog>
@@ -368,7 +362,7 @@ export function CategoryTypes({
         >
           <div className="flex min-w-0 items-center gap-2">
             <Checkbox
-              label={type.label}
+              label={`${type.emoji} ${type.label}`}
               checked={type.checked}
               disabled={!switchable}
               onCheckedChange={(on) => onSwitch(type.id, on)}

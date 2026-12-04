@@ -1,11 +1,9 @@
 import {
   PII_GROUPS,
-  PII_PRESETS,
   PII_TYPE_IDS,
   type PiiGroup,
-  type PiiPreset,
-  type PiiTier,
   type PiiType,
+  piiTypeInfo,
   piiTypesOf,
 } from "@/lib/ingest/pii/catalogue";
 import {
@@ -14,16 +12,10 @@ import {
   checkCustomRules,
   type PiiCustomRule,
 } from "@/lib/ingest/pii/custom-rules";
-import {
-  overridesFor,
-  type PiiSelection,
-  PRESET_LABELS,
-  policyOf,
-  presetTypes,
-  selectedTypes,
-} from "@/lib/ingest/pii/presets";
-import { previewRedaction, type RedactionPreview } from "@/lib/ingest/pii/redact";
+import { overridesFor, type PiiSelection, policyOf, selectedTypes } from "@/lib/ingest/pii/presets";
+import { type PreviewPart, previewRedaction } from "@/lib/ingest/pii/redact";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
+import { CUSTOM_TYPE, type FindingType } from "@/lib/ingest/pii/types";
 
 /**
  * What the Privacy tab of a project's Settings says and shows. Safe for the browser: the page
@@ -43,22 +35,15 @@ export const PII_NEW_DATA_NOTE = "Data that is already stored stays as it is.";
 export const PII_FREE_TEXT_NOTE =
   'Names are found in structured fields and after phrases like "my name is". Addresses and cities are found in structured fields only. Elsewhere in free text they are not detected yet.';
 
-export const PII_PREVIEW_NOTE = "The text you type here stays in your browser. It is not sent.";
+export const PII_PREVIEW_NOTE =
+  "Each value Ratel masks blinks between your text and what is stored. The text you type here stays in your browser. It is not sent.";
 export const PII_FIELD_ONLY = "Structured fields only";
 export const PII_FIELD_AND_INTRO = 'Fields and "my name is"';
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
 
-/** One sentence per tab: what it is for. */
-export const PRESET_NOTES: Record<PiiPreset, string> = {
-  custom: "Nothing is chosen to start with. Pick the categories yourself, or start from a preset.",
-  relaxed: "Secrets, payment data and government IDs: what nobody needs to read to debug an agent.",
-  strict:
-    "Everything Ratel can find: Relax, and who the person is, where they are and their devices.",
-};
-
-/** What Strict does on top of its types. */
-export const STRICT_NOTE =
-  "An ID number also counts on its check digit alone, without a word next to it that says what it is.";
+/** What the type list starts as, and how it is used. */
+export const TEMPLATE_NOTE =
+  "Every type Ratel can find is on to start with. Switch a category off, or use its info button to switch single types.";
 
 /**
  * The page offers one mask style: the value becomes the name of its type (`[EMAIL]`). The
@@ -102,22 +87,6 @@ export const PREVIEW_SAMPLE = [
   `Authorization: Bearer ${SAMPLE_TOKEN}`,
 ].join("\n");
 
-export type PresetChoice = PiiPreset;
-
-/** Which tab a stored choice opens on: the one it was saved from. */
-export function presetChoice(settings: PiiSettings): PresetChoice {
-  return settings.preset;
-}
-
-/** The tabs of the page: Relax, Strict, Custom. */
-export const PAGE_TABS: readonly { value: PresetChoice; label: string }[] = PII_PRESETS.map(
-  (preset) => ({ value: preset, label: PRESET_LABELS[preset] }),
-);
-
-/** How every tab is used: the same words on each. */
-export const TAB_NOTE =
-  "Switch a category on or off, or use its info button to switch single types. The open tab is what Save stores.";
-
 /** What each category holds, in a few words. Its info button lists every type with an example. */
 export const GROUP_NOTES: Record<PiiGroup, string> = {
   contact: "Email addresses and phone numbers.",
@@ -129,57 +98,92 @@ export const GROUP_NOTES: Record<PiiGroup, string> = {
   device: "Device IMEIs and vehicle VINs.",
 };
 
-/**
- * What the page holds while the reader works: the open tab, and each tab's own types, so that a
- * look at another tab does not lose what the reader switched.
- */
+/** One emoji per category: the national IDs of every country share one. */
+const GROUP_EMOJI: Record<PiiGroup, string> = {
+  contact: "📇",
+  personal: "👤",
+  financial: "💳",
+  government: "🪪",
+  secret: "🔑",
+  network: "🌐",
+  device: "📱",
+};
+
+/** One emoji per type that is easy to tell apart at a glance; the rest take their category's. */
+const TYPE_EMOJI: Partial<Record<FindingType, string>> = {
+  EMAIL: "📧",
+  PHONE: "📞",
+  PERSON_NAME: "👤",
+  ADDRESS: "🏠",
+  POSTAL_CODE: "📮",
+  CITY: "🏙️",
+  DATE_OF_BIRTH: "🎂",
+  CREDIT_CARD: "💳",
+  CARD_CVV: "🔢",
+  CARD_EXPIRY: "📅",
+  IBAN: "🏦",
+  BANK_ACCOUNT: "🏦",
+  CRYPTO_ADDRESS: "🪙",
+  API_KEY: "🔑",
+  AUTH_TOKEN: "🎟️",
+  PRIVATE_KEY: "🗝️",
+  SECRET: "🔒",
+  IP_ADDRESS: "🌐",
+  MAC_ADDRESS: "📡",
+  GEO_COORDINATES: "📍",
+  IMEI: "📱",
+  VIN: "🚗",
+  [CUSTOM_TYPE]: "🏷️",
+};
+
+/** The emoji a masked value of this type carries on the page. */
+export function emojiOf(type: FindingType): string {
+  const own = TYPE_EMOJI[type];
+  if (own) return own;
+  return type === CUSTOM_TYPE ? "🏷️" : GROUP_EMOJI[piiTypeInfo(type).group];
+}
+
+/** What a masked value is, for its tooltip. */
+export function markTitle(part: Pick<PreviewPart, "type" | "label">): string {
+  if (!part.type) return "";
+  return part.type === CUSTOM_TYPE ? `Your rule [${part.label}]` : piiTypeInfo(part.type).label;
+}
+
+/** What the page holds while the reader works. */
 export interface PageState {
   enabled: boolean;
-  tab: PresetChoice;
-  /** Each tab's types, as its preset and the switches that differ from it. */
-  selections: Record<PresetChoice, PiiSelection>;
-  /** The project's own rules: the same in every tab. */
+  /** The template, and the types the reader switched against it. */
+  selection: PiiSelection;
+  /** The project's own rules. */
   rules: PiiCustomRule[];
 }
 
 export function pageStateOf(settings: PiiSettings): PageState {
-  const selections = Object.fromEntries(
-    PII_PRESETS.map((preset) => [
-      preset,
-      { preset, overrides: preset === settings.preset ? settings.overrides : {} },
-    ]),
-  ) as Record<PresetChoice, PiiSelection>;
   return {
     enabled: settings.enabled,
-    tab: presetChoice(settings),
-    selections,
+    selection: { preset: settings.preset, overrides: settings.overrides },
     rules: settings.rules,
   };
 }
 
-/** What the page saves: the open tab's types, with the label style. */
-export function settingsOfPage(state: PageState, tab: PresetChoice = state.tab): PiiSettings {
-  const selection = state.selections[tab];
+/** What the page saves: the template with the reader's switches, with the label style. */
+export function settingsOfPage(state: PageState): PiiSettings {
+  const { preset } = state.selection;
   return {
     enabled: state.enabled,
-    preset: selection.preset,
-    overrides: overridesFor(selection.preset, selectedTypes(selection)),
+    preset,
+    overrides: overridesFor(preset, selectedTypes(state.selection)),
     maskStyle: PAGE_MASK_STYLE,
     rules: state.rules,
   };
 }
 
-/** A preset's own types, in place of what the selection holds: "Start from" in Custom. */
-export function startFrom<T extends PiiSelection>(settings: T, tier: PiiTier): T {
-  return { ...settings, overrides: overridesFor(settings.preset, new Set(presetTypes(tier))) };
+/** Every switch dropped: the template as it is. */
+export function resetTemplate<T extends PiiSelection>(settings: T): T {
+  return { ...settings, overrides: {} };
 }
 
-/** A preset picked: the project's own switches are dropped. */
-export function withPreset<T extends PiiSelection>(settings: T, preset: PiiPreset): T {
-  return { ...settings, preset, overrides: {} };
-}
-
-/** Every type of a category switched on or off, kept as a difference from the preset. */
+/** Every type of a category switched on or off, kept as a difference from the template. */
 export function withGroup<T extends PiiSelection>(settings: T, group: PiiGroup, on: boolean): T {
   const types = selectedTypes(settings);
   for (const type of piiTypesOf(group)) {
@@ -189,7 +193,7 @@ export function withGroup<T extends PiiSelection>(settings: T, group: PiiGroup, 
   return { ...settings, overrides: overridesFor(settings.preset, types) };
 }
 
-/** One type switched on or off, kept as a difference from the preset. */
+/** One type switched on or off, kept as a difference from the template. */
 export function withType<T extends PiiSelection>(settings: T, type: PiiType, on: boolean): T {
   const types = selectedTypes(settings);
   if (on) types.add(type);
@@ -198,20 +202,21 @@ export function withType<T extends PiiSelection>(settings: T, type: PiiType, on:
 }
 
 export function sameSettings(a: PiiSettings, b: PiiSettings): boolean {
-  if (a.enabled !== b.enabled || a.preset !== b.preset) return false;
+  if (a.enabled !== b.enabled) return false;
   if (JSON.stringify(a.rules) !== JSON.stringify(b.rules)) return false;
   const [left, right] = [selectedTypes(a), selectedTypes(b)];
   return left.size === right.size && [...left].every((type) => right.has(type));
 }
 
-/** The masked text for the reader's own text, with the project's choice. */
-export function previewOf(text: string, settings: PiiSettings): RedactionPreview {
-  return previewRedaction(text, policyOf(pageSettings(settings), PREVIEW_SALT));
+/** The reader's text, cut where a value is masked; such a part has its original and its mask. */
+export function previewOf(text: string, settings: PiiSettings): PreviewPart[] {
+  return previewRedaction(text, policyOf(pageSettings(settings), PREVIEW_SALT)).parts;
 }
 
 export interface TypeRow {
   id: PiiType;
   label: string;
+  emoji: string;
   checked: boolean;
   /** Found only as the value of a named field in phase 1. */
   fieldOnly: boolean;
@@ -224,6 +229,7 @@ export interface TypeRow {
 export interface TypeGroup {
   id: PiiGroup;
   label: string;
+  emoji: string;
   note: string;
   /** Whether the category is on: every type of it, some, or none. */
   chosen: "all" | "some" | "none";
@@ -239,9 +245,8 @@ function oneLine(text: string): string {
 }
 
 /**
- * The list of the page: every category, and every type under it, with its own example before and after. The
- * example is masked whether the type is on or off: it shows what
- * switching it on does.
+ * The list of the page: every category, and every type under it, with its own example before and
+ * after. The example is masked whether the type is on or off: it shows what switching it on does.
  */
 export function typeGroups(settings: PiiSelection): TypeGroup[] {
   const chosen = selectedTypes(settings);
@@ -257,11 +262,13 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
     return {
       id: group.id,
       label: group.label,
+      emoji: GROUP_EMOJI[group.id],
       note: GROUP_NOTES[group.id],
       chosen: on === 0 ? "none" : on === types.length ? "all" : "some",
       types: types.map((type) => ({
         id: type.id,
         label: type.label,
+        emoji: emojiOf(type.id),
         checked: chosen.has(type.id),
         fieldOnly: type.found === "field",
         badge:
@@ -285,7 +292,7 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
 
 export const RULES_TITLE = "Your rules";
 export const RULES_INTRO =
-  "Mask your own field names and words, or keep values readable that Ratel would mask. Your rules apply in every tab.";
+  "Mask your own field names and words, or keep values readable that Ratel would mask.";
 export const RULES_EMPTY = "No rules yet.";
 
 export const RULE_KINDS: readonly { value: CustomRuleKind; label: string; note: string }[] = [

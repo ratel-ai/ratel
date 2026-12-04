@@ -6,6 +6,7 @@ import {
   readCustomRules,
 } from "@/lib/ingest/pii/custom-rules";
 import {
+  isLegacyPreset,
   isPiiPreset,
   overridesFor,
   type PiiOverrides,
@@ -31,7 +32,7 @@ export interface PiiSettings {
 /** A project with no row: nothing is redacted. */
 export const DEFAULT_PII_SETTINGS: PiiSettings = {
   enabled: false,
-  preset: "strict",
+  preset: "standard",
   overrides: {},
   maskStyle: "label",
   rules: [],
@@ -39,7 +40,7 @@ export const DEFAULT_PII_SETTINGS: PiiSettings = {
 
 const schema = z.strictObject({
   enabled: z.boolean(),
-  preset: z.enum(PII_PRESETS),
+  preset: z.enum(PII_PRESETS).default("standard"),
   overrides: z.record(z.string(), z.boolean()),
   maskStyle: z.enum(MASK_STYLES),
   /** Checked by `checkCustomRules`, which says what is wrong. */
@@ -77,7 +78,9 @@ export function settingsOfRow(row: {
   maskStyle: string;
   customRules?: unknown;
 }): PiiSettings {
-  const preset = isPiiPreset(row.preset) ? row.preset : DEFAULT_PII_SETTINGS.preset;
+  // A preset of an earlier draft is read as the template with the same types.
+  const stored = isPiiPreset(row.preset) || isLegacyPreset(row.preset) ? row.preset : "standard";
+  const preset = DEFAULT_PII_SETTINGS.preset;
   const overrides: PiiOverrides = {};
   if (row.overrides && typeof row.overrides === "object" && !Array.isArray(row.overrides)) {
     for (const [type, on] of Object.entries(row.overrides)) {
@@ -87,7 +90,7 @@ export function settingsOfRow(row: {
   return {
     enabled: row.enabled,
     preset,
-    overrides: overridesFor(preset, selectedTypes({ preset, overrides })),
+    overrides: overridesFor(preset, selectedTypes({ preset: stored, overrides })),
     maskStyle: (MASK_STYLES as readonly string[]).includes(row.maskStyle)
       ? (row.maskStyle as MaskStyle)
       : DEFAULT_PII_SETTINGS.maskStyle,
