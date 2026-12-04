@@ -36,7 +36,7 @@ export const PII_FREE_TEXT_NOTE =
   'Names are found in structured fields and after phrases like "my name is". Addresses and cities are found in structured fields only. Elsewhere in free text they are not detected yet.';
 
 export const PII_PREVIEW_NOTE =
-  "Each value Ratel masks blinks between your text and what is stored. The text you type here stays in your browser. It is not sent.";
+  "Each value Ratel masks fades between your text and what is stored. The text you type here stays in your browser. It is not sent.";
 export const PII_FIELD_ONLY = "Structured fields only";
 export const PII_FIELD_AND_INTRO = 'Fields and "my name is"';
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";

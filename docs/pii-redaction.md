@@ -8,7 +8,7 @@ Ratel can mask personal data and credentials in the telemetry a project sends, b
 2. Open the project, then Settings > Privacy. Only an organization admin can change this page.
 3. Switch on "Redact personal data before it is stored". The rest of the page shows only when the switch is on.
 4. Change the template as you like: every type starts on. Switch a category off or on. The info button of a category lists its types with an example, and you can switch them one by one. "Reset to template" turns every type on again.
-5. Check the preview, then Save. In the preview, each masked value is marked in orange with an emoji for its type, and blinks between your text and what is stored. "Edit text" lets you type or paste your own text.
+5. Check the preview, then Save. In the preview, each masked value is marked in orange with an emoji for its type, and fades softly between your text and what is stored. "Edit text" lets you type or paste your own text.
 
 Ingest reads the choice within one minute. It applies to the traces, logs and runtime events that arrive from then on. Data that is already stored stays as it is.
 

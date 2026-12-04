@@ -36,7 +36,7 @@ function form(settings: Partial<PiiSettings> = {}, canChange = true): string {
 const previewText = (html: string) =>
   textOf(
     slice(html, "data-preview-text", "</pre>").replace(
-      /<mark[^>]*><span aria-hidden="true">[^<]*<\/span><span aria-hidden="true">([^<]*)<\/span><span class="sr-only">[^<]*<\/span><\/mark>/g,
+      /<mark[^>]*>(?:(?!<\/mark>)[\s\S])*?<span class="sr-only">([^<]*)<\/span><\/mark>/g,
       "$1",
     ),
   );
@@ -86,7 +86,7 @@ test("the page says what redaction covers, and the two limits to know before rel
   }
   assert.equal(PII_SWITCH_LABEL, "Redact personal data before it is stored");
   assert.match(PII_FREE_TEXT_NOTE, /"my name is".*not detected yet/);
-  assert.match(PII_PREVIEW_NOTE, /blinks.*stays in your browser/);
+  assert.match(PII_PREVIEW_NOTE, /fades between.*stays in your browser/);
 });
 
 test("with redaction off, the page shows the switch and nothing else", () => {
@@ -171,20 +171,21 @@ test("values are masked as labels only: there is no style to choose, and no coun
   );
 });
 
-test("the preview is one box: each masked value is marked with its emoji and blinks to its original", () => {
+test("the preview is one box: each masked value is marked with its emoji and fades to its original", () => {
   const html = form();
   assert.ok(!html.includes("Original text") && !html.includes("Masked text"));
   assert.match(html, /data-pii-preview="showing"/);
   assert.equal(html.match(/<textarea/g), null);
   assert.ok(textOf(html).includes("Edit text"));
   const email = slice(html, 'data-pii-mark="EMAIL"', "</mark>");
-  assert.match(email, /data-showing="masked"/);
+  assert.match(email, /class="pii-mark /);
   assert.match(email, /title="Email addresses: stored as \[EMAIL\]"/);
+  // Both sides sit in one place and fade into each other (pii-preview.css).
   assert.match(
     email,
-    /<span aria-hidden="true">📧 <\/span><span aria-hidden="true">\[EMAIL\]<\/span>/,
+    /<span aria-hidden="true">📧 <\/span><span aria-hidden="true" class="pii-flip"><span data-side="original">ana\.rios@example\.com<\/span><span data-side="masked">\[EMAIL\]<\/span><\/span>/,
   );
-  // A screen reader reads the mask, not the blinking text.
+  // A screen reader reads the mask, not the fading text.
   assert.match(email, /<span class="sr-only">\[EMAIL\]<\/span>/);
   assert.match(previewText(html), /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
 });
@@ -239,5 +240,5 @@ test("the preview marks what your rules mask, with their emoji and the rule's la
   });
   const mark = slice(html, 'data-pii-mark="CUSTOM"', "</mark>");
   assert.match(mark, /title="Your rule \[GREETING\]: stored as \[GREETING\]"/);
-  assert.match(mark, /🏷️ <\/span><span aria-hidden="true">\[GREETING\]/);
+  assert.match(mark, /🏷️ <\/span>.*<span data-side="masked">\[GREETING\]<\/span>/);
 });

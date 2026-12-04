@@ -69,7 +69,7 @@ choice simple, and saves `label`. The choice is one row in `pii_redaction_settin
 with a salt per project that never leaves the server. Ingest reads the choice once a minute. The
 page is Settings > Privacy: the switch alone while redaction is off; once on, the categories (or
 single types in a category's dialog), the project's own rules, and one preview that runs the same
-rules in the browser, where each masked value blinks between the text and its mask; the text
+rules in the browser, where each masked value fades between the text and its mask; the text
 typed there is not sent.
 
 **A project adds its own rules**, as plain lists, with no pattern: field names whose whole value

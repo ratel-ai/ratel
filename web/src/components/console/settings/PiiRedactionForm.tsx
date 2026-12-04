@@ -11,7 +11,7 @@ import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import { Info } from "lucide-react";
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { savePiiSettingsAction } from "@/app/(console)/project/[projectId]/settings/privacy/actions";
 import type { PiiGroup, PiiType } from "@/lib/ingest/pii/catalogue";
 import { CUSTOM_LIMITS, type PiiCustomRule } from "@/lib/ingest/pii/custom-rules";
@@ -57,8 +57,6 @@ import {
 } from "@/lib/ingest/pii/settings-view";
 
 const PANE = "min-h-64 w-full rounded-md border font-mono text-xs leading-6";
-/** How long a masked value shows one side before it turns to the other. */
-const BLINK_MS = 1200;
 
 /**
  * Settings > Privacy: whether the project redacts and, once it does, what it identifies (one
@@ -166,7 +164,7 @@ export function PiiRedactionForm({
 
 /**
  * One text, as it will be stored: each masked value is marked in orange with the emoji of its
- * type, and blinks between the reader's text and its mask. "Edit text" turns the same box into a
+ * type, and fades softly between the reader's text and its mask. "Edit text" turns the same box into a
  * text field. A reader who asked for less motion sees the masks, with the original in the tooltip.
  */
 export function PreviewPane({
@@ -178,18 +176,8 @@ export function PreviewPane({
 }) {
   const [text, setText] = useState(initialText);
   const [editing, setEditing] = useState(false);
-  const [showOriginal, setShowOriginal] = useState(false);
   const reduced = usePrefersReducedMotion();
   const parts = previewOf(text, settings);
-
-  useEffect(() => {
-    if (reduced || editing) {
-      setShowOriginal(false);
-      return;
-    }
-    const timer = setInterval(() => setShowOriginal((shown) => !shown), BLINK_MS);
-    return () => clearInterval(timer);
-  }, [reduced, editing]);
 
   return (
     <div
@@ -198,9 +186,7 @@ export function PreviewPane({
     >
       <div className="flex items-center justify-between gap-3">
         <span className="text-ui text-fg-muted">
-          {editing
-            ? "Type or paste text, then show the masking."
-            : "Masked values blink between your text and what is stored."}
+          {editing ? "Type or paste text, then show the masking." : null}
         </span>
         <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>
           {editing ? "Show masking" : "Edit text"}
@@ -227,16 +213,18 @@ export function PreviewPane({
                 // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text in order, and have no id.
                 key={index}
                 data-pii-mark={part.type}
-                data-showing={showOriginal ? "original" : "masked"}
                 title={
                   reduced
                     ? `${markTitle(part)}: ${part.original ?? ""} is stored as ${part.text}`
                     : `${markTitle(part)}: stored as ${part.text}`
                 }
-                className="rounded-sm bg-accent-subtle px-0.5 text-accent-mark ring-1 ring-accent/30 transition-colors"
+                className="pii-mark rounded-sm bg-accent-subtle px-0.5 text-accent-mark"
               >
                 <span aria-hidden>{emojiOf(part.type)} </span>
-                <span aria-hidden>{showOriginal ? (part.original ?? part.text) : part.text}</span>
+                <span aria-hidden className="pii-flip">
+                  <span data-side="original">{part.original ?? part.text}</span>
+                  <span data-side="masked">{part.text}</span>
+                </span>
                 <span className="sr-only">{part.text}</span>
               </mark>
             ) : (

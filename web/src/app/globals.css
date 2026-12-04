@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@ratel/design-system/styles.css";
 @import "../components/console/grid/card-grid.css";
+@import "../components/console/settings/pii-preview.css";
 /* Git ignores ee/src, so Tailwind skips it unless named. Absent in OSS: nothing to scan. */
 @source "../../../ee/src";

@@ -1,0 +1,82 @@
+/*
+ * The Privacy preview: a masked value flashes softly between the reader's text and its mask.
+ * Both sides sit in one grid cell, so the line does not move; one fades out while the other
+ * fades in, and the orange mark glows while the mask shows. Reduced motion shows the mask only.
+ */
+.pii-flip {
+  display: inline-grid;
+  justify-items: center;
+}
+.pii-flip > * {
+  grid-area: 1 / 1;
+}
+
+.pii-mark {
+  animation: pii-glow 3.2s ease-in-out infinite;
+}
+.pii-flip > [data-side="original"] {
+  animation: pii-fade-out 3.2s ease-in-out infinite;
+}
+.pii-flip > [data-side="masked"] {
+  animation: pii-fade-in 3.2s ease-in-out infinite;
+}
+
+@keyframes pii-fade-out {
+  0%,
+  30% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  50%,
+  80% {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@keyframes pii-fade-in {
+  0%,
+  30% {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+  50%,
+  80% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+}
+
+@keyframes pii-glow {
+  0%,
+  30% {
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 25%, transparent);
+  }
+  50%,
+  80% {
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--color-accent) 70%, transparent),
+      0 0 10px color-mix(in oklab, var(--color-accent) 35%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 25%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pii-mark,
+  .pii-flip > * {
+    animation: none;
+  }
+  .pii-flip > [data-side="original"] {
+    opacity: 0;
+  }
+}
