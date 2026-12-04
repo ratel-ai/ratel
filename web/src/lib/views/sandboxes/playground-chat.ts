@@ -214,11 +214,17 @@ function alignTools(a: readonly string[], b: readonly string[]): ToolStep[] {
  * so the Playground can run its versions with other settings.
  */
 export function paramsPrompt(sandbox: string): string {
+  const name = `\`${sandbox.replaceAll("`", "")}\``;
   return [
-    `Add run parameters to the agent of the Ratel sandbox \`${sandbox}\`, so each run can change its settings.`,
+    `This prompt comes from Ratel. The agent of this repository is the Ratel sandbox ${name}. I want to run it from the Ratel Playground with other settings, such as another model or a prompt variant, and compare the answers side by side, without a new push for each change. For that, the agent needs run params.`,
     "",
-    "1. Find the settings the agent hardcodes that are worth changing per run: the model, the temperature, a prompt variant, a limit.",
-    "2. Declare them under `params` in `ratel.yaml`. A param has a `type` (`string`, `number`, `boolean` or `enum`), an optional `default` and `description`, and `options` when it is an enum. For example:",
+    "## Ask me first",
+    "",
+    `Find the \`ratel.yaml\` whose \`name\` is ${name}, and the code of the agent it runs. List the settings that the code hardcodes and that are worth changing per run: the model, the temperature, the system prompt or a variant of it, a limit such as the number of steps or results. Show me that list with the current value of each one, and ask me which ones to make params, and for a choice, which options. Change nothing until I answer.`,
+    "",
+    "## How params work",
+    "",
+    "- `ratel.yaml` declares each param under `params`: a `type` (`string`, `number`, `boolean` or `enum`), a `default`, a `description` that the Playground shows next to its field, and `options` for an enum:",
     "",
     "```yaml",
     "params:",
@@ -229,7 +235,19 @@ export function paramsPrompt(sandbox: string): string {
     "    description: The model that answers.",
     "```",
     "",
-    "3. Read the values from `params` of the run request instead of the hardcoded ones: the body of POST /ratel/run in http mode, the request file in command mode. A run gets every declared param, with its default when the run sets none.",
-    "4. Run `ratel push` to push the new version.",
+    "- Each run carries every declared param in the `params` object of the run request, with its default when the run sets none: the JSON body of POST /ratel/run in http mode, the request file in command mode. With a Ratel adapter, read them where the adapter hands the run to your code: its README says where.",
+    "- The default is what the agent does today, so a run that sets no param answers as before.",
+    "",
+    "## Then",
+    "",
+    "1. Declare the params I chose in `ratel.yaml`.",
+    "2. Make the code read each one from the run's `params` instead of its hardcoded value, and keep that value outside Ratel. Check a value before you use it: a number within its range, an enum one of its options.",
+    "3. Check it with `npx @ratel-ai/cli doctor`, and fix what it reports.",
+    "4. Push a new version with `npx @ratel-ai/cli push`.",
+    "",
+    "## Done when",
+    "",
+    `- The push ends with a ready version, and the Configuration page of ${name} on Ratel lists the params.`,
+    "- Tell me each param, its default, and the file and line where the agent reads it.",
   ].join("\n");
 }

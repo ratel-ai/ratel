@@ -1,0 +1,53 @@
+"use client";
+
+import { Badge } from "@ratel/design-system/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@ratel/design-system/popover";
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
+import type { VersionRow } from "@/lib/views/sandboxes/page-model";
+import { VERSION_STATUS } from "./sandbox-status";
+import { shortCommit, VersionList } from "./VersionList";
+
+/** The version a page shows, as a chip that opens on the versions to choose from. */
+export function VersionPicker({
+  versions,
+  version,
+  now,
+  onChoose,
+}: {
+  versions: readonly VersionRow[];
+  version: VersionRow;
+  now: string;
+  onChoose: (versionId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const newest = version.id === versions[0]?.id;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        aria-label={`Version: ${shortCommit(version)}`}
+        className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-raised pr-2 pl-3 text-ui text-fg-muted outline-none transition-colors duration-120 hover:border-line-active hover:text-fg focus-visible:ring-2 focus-visible:ring-focus data-popup-open:border-line-active data-popup-open:text-fg"
+      >
+        <span className="font-mono text-fg">{shortCommit(version)}</span>
+        {newest ? <span className="text-xs text-fg-subtle">newest</span> : null}
+        {version.status === "ready" ? null : (
+          <Badge tone={VERSION_STATUS[version.status].tone}>
+            {VERSION_STATUS[version.status].label}
+          </Badge>
+        )}
+        <ChevronDown aria-hidden className="size-3.5 text-fg-subtle" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-96 max-w-[90vw] p-1.5">
+        <VersionList
+          versions={versions}
+          chosenId={version.id}
+          now={now}
+          onChoose={(id) => {
+            setOpen(false);
+            if (id !== version.id) onChoose(id);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}

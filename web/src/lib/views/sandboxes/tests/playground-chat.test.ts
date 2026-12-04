@@ -206,13 +206,24 @@ test("a reply shows the text field of an object output and its image links; the 
   assert.deepEqual(replyViewOf({ answer: "Yes" }), { text: "Yes", images: [], raw: true });
 });
 
-test("the prompt that adds params names the sandbox, the ratel.yaml shape, where the agent reads them and the push", () => {
+test("the prompt that adds params says it comes from Ratel, asks which settings before it changes anything, and ends with a push", () => {
   const prompt = paramsPrompt("otto");
-  assert.match(prompt, /`otto`/);
-  assert.match(prompt, /`ratel\.yaml`/);
+  assert.match(prompt, /^This prompt comes from Ratel\./);
+  assert.match(prompt, /sandbox `otto`/);
+  assert.match(prompt, /`ratel\.yaml` whose `name` is `otto`/);
+  // The person chooses the params: the agent proposes, asks, and waits.
+  assert.match(prompt, /^## Ask me first$/m);
+  assert.match(prompt, /Change nothing until I answer\./);
+  // The shape of a param, with an example.
   assert.match(prompt, /^params:$/m);
   assert.match(prompt, /type: enum/);
-  assert.match(prompt, /`params` of the run request/);
+  // Where the agent reads the values, and what a run without params does.
+  assert.match(prompt, /`params` object of the run request/);
   assert.match(prompt, /POST \/ratel\/run/);
-  assert.match(prompt, /`ratel push`/);
+  assert.match(prompt, /what the agent does today/);
+  assert.match(prompt, /`npx @ratel-ai\/cli doctor`/);
+  assert.match(prompt, /`npx @ratel-ai\/cli push`/);
+  assert.match(prompt, /^## Done when$/m);
+  // A sandbox name never breaks out of its quotes.
+  assert.doesNotMatch(paramsPrompt("a`b"), /`a`b`/);
 });

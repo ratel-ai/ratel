@@ -1,12 +1,13 @@
 "use client";
 
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Select } from "@ratel/design-system/select";
+import { Section } from "@ratel/design-system/section";
 import { TabNav } from "@ratel/design-system/tabs";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { PullRequestChecks } from "@/components/console/repositories/PullRequestChecks";
 import { SandboxBuilds } from "@/components/console/repositories/SandboxBuilds";
+import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { PullRequestCheckView, SimulatedAgentView } from "@/lib/views/repositories";
 import type { SandboxDetailModel } from "@/lib/views/sandboxes/page-model";
 import { type SandboxSection, sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
@@ -14,8 +15,9 @@ import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
 import { SandboxPlayground } from "./SandboxPlayground";
 import { SandboxSecrets } from "./SandboxSecrets";
 import { SandboxVersions } from "./SandboxVersions";
-import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
+import { ProblemsCallout } from "./sandbox-status";
 import { VersionConfiguration } from "./VersionConfiguration";
+import { VersionPicker } from "./VersionPicker";
 
 const REFRESH_MS = 3_000;
 
@@ -117,7 +119,7 @@ export function SandboxView({
         ) : null}
         {section === "secrets" ? <SandboxSecrets model={model} now={now} /> : null}
         {section === "configuration" ? (
-          <Configuration model={model} versionId={configurationVersionId} />
+          <Configuration model={model} versionId={configurationVersionId} now={now} />
         ) : null}
       </PageBody>
     </Page>
@@ -128,29 +130,35 @@ export function SandboxView({
 function Configuration({
   model,
   versionId,
+  now,
 }: {
   model: SandboxDetailModel;
   versionId: string | null;
+  now: string;
 }) {
   const router = useRouter();
   const version = model.versions.find((row) => row.id === versionId) ?? model.versions[0];
   if (!version) return null;
   const href = sandboxHref(model.projectId, model.name, "configuration");
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-center gap-3">
-        <span className="text-ui text-fg-muted">Version</span>
-        <Select
-          aria-label="Version"
-          value={version.id}
-          onValueChange={(id) => router.push(`${href}?version=${id}`)}
-          options={model.versions.map((row, index) => ({
-            value: row.id,
-            label: `${index === 0 ? "Newest · " : ""}${row.commit?.slice(0, 12) ?? "no commit"} · ${row.id.slice(0, 8)} · ${VERSION_STATUS[row.status].label}`,
-          }))}
-          className="w-96"
+    <Section
+      title="Configuration"
+      description={
+        <>
+          The <code className="font-mono">ratel.yaml</code> of version{" "}
+          <span className="font-mono">{version.id.slice(0, 8)}</span>, pushed{" "}
+          <span title={version.createdAt}>{formatRelativeTime(version.createdAt, now)}</span>.
+        </>
+      }
+      actions={
+        <VersionPicker
+          versions={model.versions}
+          version={version}
+          now={now}
+          onChoose={(id) => router.push(`${href}?version=${id}`)}
         />
-      </div>
+      }
+    >
       <VersionConfiguration
         projectId={model.projectId}
         sandbox={model.name}
@@ -158,6 +166,6 @@ function Configuration({
         secrets={model.secrets}
         undeclared={model.undeclared}
       />
-    </div>
+    </Section>
   );
 }
