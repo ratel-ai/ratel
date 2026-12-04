@@ -11,6 +11,8 @@ import {
 import { getThemeChoice } from "@/lib/console/theme/server";
 import type { EditionUi } from "@/lib/contracts/composition";
 import { productName } from "@/lib/platform/product-name";
+import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
+import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
 import { entityPagesOrganizationIds } from "@/lib/views/project-entities/nav";
 import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
@@ -31,13 +33,22 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
   // Every organization the reader belongs to and their projects: the frame picks the one shown.
   const projects = scope?.memberProjects ?? [];
   const organizations = scope?.organizations ?? [];
-  const [entityPagesOrganizations, sandboxOrganizations, evalsOrganizations, agentOrganizations] =
-    await Promise.all([
-      entityPagesOrganizationIds(organizations),
-      sandboxOrganizationIds(organizations),
-      evalsOrganizationIds(organizations),
-      agentsOrganizationIds(organizations),
-    ]);
+  // Decided per organization: a flag read that fails keeps the item out of the rail.
+  const [
+    entityPagesOrganizations,
+    sandboxOrganizations,
+    evalsOrganizations,
+    agentOrganizations,
+    sentimentOrganizations,
+    hallucinationOrganizations,
+  ] = await Promise.all([
+    entityPagesOrganizationIds(organizations),
+    sandboxOrganizationIds(organizations),
+    evalsOrganizationIds(organizations),
+    agentsOrganizationIds(organizations),
+    sentimentOrganizationIds(organizations).catch(() => []),
+    hallucinationOrganizationIds(organizations).catch(() => []),
+  ]);
   const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
   const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
     ? Object.fromEntries(
@@ -66,6 +77,8 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
           hiddenOrganizationNav: hidden,
           projectNav: composition.projectNav,
           entityPagesOrganizations,
+          sentimentOrganizations,
+          hallucinationOrganizations,
           sandboxOrganizations,
           evalsOrganizations,
           agentOrganizations,

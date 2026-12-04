@@ -152,7 +152,11 @@ export function codeChangeTriage(
       quiet: "No push to the default branch or deployment in these events. No card.",
     };
   }
-  if (digest.reported) {
+  const failedDeployment =
+    change.kind === "deployment" && change.conclusion !== null && FAILED.has(change.conclusion);
+  // One card per commit: a later run on a reported commit stays quiet, but a failed deployment is
+  // news, and its finding updates the commit's card (same dedupe key) instead of a second card.
+  if (digest.reported && !failedDeployment) {
     return {
       system: CODE_CHANGE_TRIAGE,
       quiet: `${change.headline} already has a card (${change.dedupeKey}). No second card.`,
@@ -176,6 +180,11 @@ export function codeChangeTriage(
           ]
         : []),
       `Commit ${change.sha}${change.pushes > 1 ? `, the head of ${change.pushes} pushes in one burst` : ""}. The card's dedupe key: ${change.dedupeKey}.`,
+      ...(digest.reported
+        ? [
+            "This commit already has a card. Use the same dedupe key: your finding updates the commit's card, never a second one.",
+          ]
+        : []),
       `Since then: ${summary}.`,
       "What may be notable (computed from the traces and the alerts):",
       ...findings.map((finding) => `- ${finding}`),
@@ -237,10 +246,8 @@ function changeOf(event: RunEvent, kind: CodeChange["kind"], pushes: number): Co
     message: kind === "push" ? stringOf(summary.headMessage) : null,
     pushes,
     headline,
-    dedupeKey:
-      kind === "push"
-        ? `github:change:${sha}`
-        : `github:deployment:${environment ?? "unknown"}:${sha}`,
+    // One card per commit: a push and the deployments of its commit share the key.
+    dedupeKey: `github:change:${sha}`,
   };
 }
 

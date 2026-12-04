@@ -215,6 +215,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         await requireRepositories(deps, ctx.projectId);
+        await requireAdmin(ctx, deps.keysActAsAdmin, "links a repository");
         const result = await linkProjectRepository(
           {
             projectId: ctx.projectId,
@@ -250,6 +251,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         await requireRepositories(deps, ctx.projectId);
+        await requireAdmin(ctx, deps.keysActAsAdmin, "unlinks a repository");
         const removed = await unlinkProjectRepository(
           { projectId: ctx.projectId, repositoryId: params.repositoryId },
           deps.links(),
@@ -882,6 +884,19 @@ export async function callerRole(
   const membership = ctx.organizationId ? membershipFor(ctx.auth, ctx.organizationId) : null;
   if (!membership) return null;
   return membership.role === "admin" ? "admin" : "member";
+}
+
+/**
+ * Refuses a caller who is not an organization admin (`callerRole`): linking a repository lets
+ * Ratel read its code, so it takes the same role as the repository setup.
+ */
+async function requireAdmin(
+  ctx: OperationContext,
+  keysActAsAdmin: KeysActAsAdmin,
+  what: string,
+): Promise<void> {
+  if ((await callerRole(ctx, keysActAsAdmin)) === "admin") return;
+  throw new McpOperationError("forbidden", `Only an organization admin ${what}.`);
 }
 
 /** The edition's answer (`SessionPort.keysActAsAdmin`); absent, no key acts as an admin. */
