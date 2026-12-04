@@ -1,4 +1,4 @@
-# 18. serve(agent) per framework, withRatel, fake(tool, fn), and how to lift the agent out of its app
+# 19. serve(agent) per framework, withRatel, fake(tool, fn), and how to lift the agent out of its app
 
 ## Status
 

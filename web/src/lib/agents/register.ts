@@ -16,8 +16,6 @@ import { getDb } from "@/lib/platform/db/client";
 /** A run whose heartbeat is this recent is alive, however long it has run: the reaper spares it. */
 export const RUN_HEARTBEAT_MS = 3 * 60_000;
 
-let steps: DrainStep[] | undefined;
-
 /**
  * The agents' registration (ADR-0016): the `agent_run` job, in its project's log context and as
  * one agent run (`invoke_agent agent_run`), the running threads' heartbeats for the reaper, and
@@ -26,23 +24,25 @@ let steps: DrainStep[] | undefined;
  * agents cannot run anywhere (the flag off for everyone, or no model), the steps and the
  * heartbeats return before any database read (`drain-gate.ts`).
  */
+let drainStepsBuilt: DrainStep[] | undefined;
+
 export const agentsRegistration: Registration = {
   jobs: {
     [AGENT_RUN_JOB]: inProjectLogContext(jobAskFor<AgentRunPayload>(JOB_ASKS.agent_run), (job) =>
       agentRunJob(job),
     ),
   },
-  // Made at the first read, not while this module loads: a module of a step that is imported first
-  // reaches this file through the registry's import cycle, before that module has run.
+  // Built on first read, not at load: the step modules import the composition registry, which
+  // imports this file, so building them here would run code of a module still loading.
   get drainSteps() {
-    steps ??= onlyWhenAgentsCanRun([
+    drainStepsBuilt ??= onlyWhenAgentsCanRun([
       systemRoutinesInstallStep(),
       eventsCollectStep(),
       routinesDueStep(),
       routinesTriggeredStep(),
       eventsPruneStep(),
     ]);
-    return steps;
+    return drainStepsBuilt;
   },
   liveJobs: async () =>
     agentsCanRun()

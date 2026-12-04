@@ -1,3 +1,5 @@
+import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
+import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 
 /**
@@ -45,6 +47,12 @@ export interface OtelTraceFact {
    * person. Null when no prompt was captured.
    */
   startedBy?: StartedBy | null;
+  /**
+   * How the customer's code said the run ended (`ratel.run.outcome`,
+   * `agent.turn.outcome` on its `invoke_agent` root), when it said.
+   * Preferred over what the calls suggest (`otel-day.ts`).
+   */
+  reportedOutcome?: ReportedOutcome | null;
   /** The trace's last model call was cut off ({@link modelCallCutOff}). */
   aborted?: boolean;
   /**
@@ -66,10 +74,32 @@ export interface ModelCallEnding {
 
 export type StartedBy = "system" | "person";
 
+/**
+ * The root span of one trace (RTL-410): how the run itself ended, the release
+ * that ran it, and whether it sent the `ratel.run.*` summary. Read from
+ * `otel_spans`, which keeps `service.version`, `error.type` and `ratel.*`.
+ */
+export interface OtelRootFact {
+  /** The root span errored, or `ratel.run.outcome` says the run failed. */
+  failed: boolean;
+  /** `service.version`, when sent. */
+  version: string | null;
+  /** The root carried any `ratel.run.*` attribute. */
+  runAttrs: boolean;
+  /** The root is an `invoke_agent` span (someone's agent run), not a tool call. */
+  agentRun: boolean;
+}
+
 export interface OtelFacts {
   stepFacts: Map<string, OtelStepFact>;
   traces: Map<string, OtelTraceFact>;
+  /** Root spans by trace id. Absent on facts built before RTL-410 and in tests that do not need them. */
+  roots?: Map<string, OtelRootFact>;
+  /** Tool spans per trace, and those naming no `gen_ai.agent.name` (RTL-410). Absent as `roots`. */
+  toolNaming?: Map<string, { tools: number; unnamed: number }>;
 }
+
+export { FAILED_RUN_OUTCOMES, rootFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
 
 /** One OTLP-derived `trace_events` row, as much of it as the facts need. */
 export interface OtelFactRow {
@@ -89,12 +119,19 @@ export interface OtelFactRow {
   agent?: string | null;
   /** On a model call: who started its turn, when its prompt was captured. */
   startedBy?: StartedBy | null;
+  /** On an agent run: the outcome the customer reported for it. */
+  reportedOutcome?: ReportedOutcome | null;
   /** On a model call: its finish reason. Absent on rows ingested before it was kept. */
   finishReason?: string | null;
 }
 
 export const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
-export const OTEL_FACT_TYPES = ["invoke_end", "invoke_error", OTLP_MODEL_CALL_TYPE] as const;
+export const OTEL_FACT_TYPES = [
+  "invoke_end",
+  "invoke_error",
+  AGENT_RUN_EVENT_TYPE,
+  OTLP_MODEL_CALL_TYPE,
+] as const;
 const OTLP_TURN_KEY_PREFIX = "otlp:";
 /** Finish reasons that say the caller stopped the model call (lower case). */
 const ABORT_FINISH_REASONS: ReadonlySet<string> = new Set([
@@ -130,6 +167,7 @@ export function createOtelFactsBuilder(): OtelFactsBuilder {
   return {
     add(row) {
       if (row.type === OTLP_MODEL_CALL_TYPE) addModelCall(facts, row, intern);
+      else if (row.type === AGENT_RUN_EVENT_TYPE) addRun(facts, row);
       else addStepFact(facts, row);
     },
     finish() {
@@ -186,18 +224,32 @@ function addStepFact(facts: OtelFacts, row: OtelFactRow): void {
   });
 }
 
+function traceOf(facts: OtelFacts, traceId: string): OtelTraceFact {
+  return (
+    facts.traces.get(traceId) ?? {
+      modelCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      menus: new Set<string>(),
+      menuCalls: 0,
+      startedBy: null,
+      aborted: false,
+      reportsEndings: false,
+    }
+  );
+}
+
+/** An agent run's reported outcome, on its trace. */
+function addRun(facts: OtelFacts, row: OtelFactRow): void {
+  if (!row.traceId || !row.reportedOutcome) return;
+  const trace = traceOf(facts, row.traceId);
+  trace.reportedOutcome = row.reportedOutcome;
+  facts.traces.set(row.traceId, trace);
+}
+
 function addModelCall(facts: OtelFacts, row: OtelFactRow, intern: (name: string) => string): void {
   if (!row.traceId) return;
-  const trace = facts.traces.get(row.traceId) ?? {
-    modelCalls: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    menus: new Set<string>(),
-    menuCalls: 0,
-    startedBy: null,
-    aborted: false,
-    reportsEndings: false,
-  };
+  const trace = traceOf(facts, row.traceId);
   // Rows arrive in time order: the first call that captured a prompt says who started the turn.
   if (!trace.startedBy && row.startedBy) trace.startedBy = row.startedBy;
   // In time order too: each call replaces the reading, so the last call decides.

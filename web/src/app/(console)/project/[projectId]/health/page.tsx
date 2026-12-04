@@ -2,8 +2,10 @@ import { FocusedHealthView } from "@/components/console/health/focused/FocusedHe
 import {
   type SummaryImports,
   SummaryNoDatabase,
+  type SummaryRootCauses,
   type SummaryShare,
 } from "@/components/console/health/v2/SummaryView";
+import { loadPanelTurn } from "@/components/console/turn-panel/load";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -20,13 +22,16 @@ import {
   isRestrictedBySupportSession,
 } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
+import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import {
   type InferredToolShare,
   loadInferredToolShare,
   toolCallsInferred,
 } from "@/lib/readings/trace-signals/inferred-tools-query";
+import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { type PartialReading, partialReading } from "@/lib/readings/trace-signals/partial-reading";
 import { loadPartialFacts } from "@/lib/readings/trace-signals/partial-reading-query";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { toolRunInsightsEnabled } from "@/lib/readings/trace-signals/tool-run-insights";
 import {
   applyPlanLimits,
@@ -37,13 +42,24 @@ import {
 } from "@/lib/readings/trace-signals/view";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { FixesModel } from "@/lib/views/fixes/types";
+import {
+  type HallucinationRateCard,
+  loadHallucinationRateCard,
+} from "@/lib/views/health/hallucinations/rate-card";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
+import {
+  loadTaskCompletionCard,
+  type TaskCompletionCard,
+} from "@/lib/views/health/root-causes/completion-card";
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
 import { loadTasksInputs } from "@/lib/views/tasks/page-model";
+import { loadRootCauses } from "@/lib/views/traces/sentiment/page-load";
+import { unavailableSentimentPage } from "@/lib/views/traces/sentiment/page-model";
+import { parseRootCauseQuery } from "@/lib/views/traces/sentiment/page-paths";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent health" };
@@ -70,18 +86,33 @@ export default async function AgentHealthPage({
 
   const { project, organization, user } = await requireProjectScope(projectId);
   const limits = getAgentHealthLimits(organization);
-  const windowDays = parseWindowDays((await searchParams).days, limits.agentHealthWindowDays);
+  const search = await searchParams;
+  const windowDays = parseWindowDays(search.days, limits.agentHealthWindowDays);
+  // Root cause analysis, opened over this page (from task completion): read only then.
+  const rootCauseQuery = parseRootCauseQuery(search);
   const distinctId = `project:${project.id}`;
   // Kept by identity: a model that is this fallback is a failed read, not an empty project.
   const fallbackModel = pendingHealthModel(windowDays);
   const billingEnabled = billingSelfServe(organization);
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
+  // What the project is (RTL-410); null with an unreadable profile, and the page reads as a chat.
+  const profile = await projectProfileFor(project.id, organization.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
   const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))
     ? LOW_CONFIDENCE_FLOOR
     : undefined;
-  const [loaded, imports, share, inSupportSession, tasks, fixes] = await Promise.all([
+  const [
+    loaded,
+    imports,
+    share,
+    inSupportSession,
+    tasks,
+    fixes,
+    taskCompletion,
+    hallucinationRate,
+    rootCauses,
+  ] = await Promise.all([
     loadOrFallback({
       operation: "agent_health_model",
       distinctId,
@@ -89,7 +120,7 @@ export default async function AgentHealthPage({
       // Example turns are not read with the page: an issue reads its own when opened.
       load: () =>
         loadHealthPageModel(
-          { projectId: project.id, windowDays, lowConfidenceFloor },
+          { projectId: project.id, windowDays, lowConfidenceFloor, profile },
           process.env.NODE_ENV,
           {
             getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
@@ -111,6 +142,53 @@ export default async function AgentHealthPage({
       fallback: null,
       load: () => loadFixes({ projectId: project.id, organization, topics: false }),
     }),
+    // Behind `sentimentAnalysis`, with the Root cause analysis it leads to. A failed read hides the row.
+    loadOrFallback<TaskCompletionCard | null>({
+      operation: "agent_health_task_completion",
+      distinctId,
+      fallback: null,
+      load: async () =>
+        (await sentimentAnalysisEnabled(organization))
+          ? loadTaskCompletionCard(project.id, windowDays)
+          : null,
+    }),
+    // Behind `hallucinationDetection`, beside task completion. A failed read hides the tile.
+    loadOrFallback<HallucinationRateCard | null>({
+      operation: "agent_health_hallucination_rate",
+      distinctId,
+      fallback: null,
+      load: async () =>
+        (await hallucinationDetectionEnabled(organization))
+          ? loadHallucinationRateCard(project.id, windowDays)
+          : null,
+    }),
+    // Root cause analysis, opened over this page from task completion: read only then.
+    rootCauseQuery
+      ? loadOrFallback<SummaryRootCauses | null>({
+          operation: "agent_health_root_causes",
+          distinctId,
+          fallback: {
+            model: unavailableSentimentPage(project.id, windowDays, rootCauseQuery),
+            turn: null,
+          },
+          load: async () =>
+            (await sentimentAnalysisEnabled(organization))
+              ? {
+                  model: await loadRootCauses({
+                    projectId: project.id,
+                    windowDays,
+                    query: rootCauseQuery,
+                  }),
+                  turn: await loadPanelTurn({
+                    projectId: project.id,
+                    organization,
+                    search,
+                    operation: "agent_health_root_cause_turn",
+                  }),
+                }
+              : null,
+        })
+      : null,
   ]);
   // The example allowance, kept for when an issue is opened (the model carries none).
   const model = {
@@ -197,6 +275,9 @@ export default async function AgentHealthPage({
       partial={partial}
       inferredTools={inferredTools}
       hasApiKey={hasApiKey}
+      taskCompletion={taskCompletion}
+      hallucinationRate={hallucinationRate}
+      rootCauses={rootCauses}
     />
   );
 }

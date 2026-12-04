@@ -9,6 +9,7 @@ import {
 import { Reservoir } from "@/lib/readings/trace-signals/signals/severity";
 import {
   type InvokeStep,
+  isFrameworkTool,
   isInvoke,
   isListingSearch,
   listedType,
@@ -55,14 +56,17 @@ export interface PairStats {
   siblings: Map<string, SiblingPairStats>;
 }
 
-/** The tool ids eligible for pairs, from pass one. */
+/** The tool ids eligible for pairs, from pass one: framework tools never are (`isFrameworkTool`). */
 export function eligibleTools(
   stats: ProjectStats,
   minTurns: number = PAIR_TOOL_MIN_TURNS,
 ): Set<string> {
   const out = new Set<string>();
   for (const [key, turns] of stats.entryTurns) {
-    if (turns >= minTurns && key.startsWith("tool:")) out.add(key.slice("tool:".length));
+    if (!key.startsWith("tool:") || turns < minTurns) continue;
+    const id = key.slice("tool:".length);
+    // Framework bookkeeping (TaskCreate then TaskUpdate) always runs together by design.
+    if (!isFrameworkTool(id)) out.add(id);
   }
   return out;
 }

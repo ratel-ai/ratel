@@ -56,3 +56,12 @@ function badgeOf(card: Pick<NeedsYouCard, "kind" | "status">): CardFace["badge"]
         : { label: "Nothing to decide.", tone: "quiet" };
   }
 }
+
+/**
+ * An operation id (`set_catalog_override`) as a short sentence for a person ("Set catalog
+ * override"). The id itself stays in the diff, for whoever wants it.
+ */
+export function operationLabel(operationId: string): string {
+  const words = operationId.split("_").filter(Boolean).join(" ");
+  return words ? `${words[0]?.toUpperCase()}${words.slice(1)}` : "";
+}

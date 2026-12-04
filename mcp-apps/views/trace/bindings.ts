@@ -14,7 +14,9 @@ const view: ViewBindings = {
   // The console's TraceView (timeline, span inspector, conversation, details, Tabs)
   // and the generic detail body it falls back to, on top of the shell and Geist.
   // +20 KB since RW-42: views compile the console's own app/globals.css (one stylesheet), ~17 KB more CSS.
-  budgetKb: 620,
+  // +10 KB since 0.12.0 and RTL-904 together: the semantic color tokens and light theme (#562,
+  // #563) add CSS, and the generic detail body carries the evals and sandbox detail bindings.
+  budgetKb: 630,
   bindings: traceBindings,
 };
 

@@ -2,6 +2,7 @@ import type { PlanLimits } from "@/lib/platform/entitlements";
 import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import type { WorkflowsView } from "@/lib/readings/trace-signals/view-workflows";
@@ -72,6 +73,13 @@ export const SIGNAL_KINDS = [
   "workflow_fixed_chain",
   // Read from self-corrections (`self-corrections/`): a tool or a task the agent often corrects itself after.
   "self_correcting",
+  // Read from runs without content (`detect-host.ts`, RTL-410): what a tool provider needs to know.
+  "release_failing",
+  "caller_misuse",
+  "tool_mostly_failing",
+  "gave_up_after_failure",
+  "stalled_calls",
+  "telemetry_gap",
 ] as const;
 
 export type SignalKind = (typeof SIGNAL_KINDS)[number];
@@ -596,6 +604,8 @@ export interface HealthPageModel {
    * the page then falls back to the capture nudge.
    */
   setup?: StoredSetup | null;
+  /** What the project is (RTL-410, `project-profile.ts`); absent when unreadable. */
+  profile?: ResolvedProfile;
   /** When the signals were last computed; null before the first run. */
   computedAt: string | null;
   /**

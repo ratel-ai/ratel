@@ -13,6 +13,11 @@ import type { AgentToolset } from "./toolset";
  * audited as a `command` with the member's message: the latest message of a member that this run
  * took. A run with no member's message (a routine's run) cannot use it. A routine the agent thinks of on its own is a proposal
  * instead: `propose_action` with `create_agent_routine`, which a member accepts.
+ *
+ * In an interactive run (`awaitApproval`, the member works with the agent on a page) every `act`
+ * call waits for the member's approval in the thread, and so does this one: the call is held as
+ * `create_agent_routine`, the operation an approval runs, and nothing is created before the member
+ * approves it.
  */
 
 export const CREATE_ROUTINE_TOOL_ID = "create_requested_routine";
@@ -21,10 +26,20 @@ export type RoutineToolsContext = {
   thread: AgentThread;
   threads: Pick<ThreadStore, "listMessages">;
   routines: Pick<RoutineActionDeps, "store" | "audit" | "defaultBudgetUsd" | "now">;
+  /** Interactive runs: hold the call for the member's approval in the thread. */
+  awaitApproval?: (call: {
+    operationId: string;
+    args: Record<string, unknown>;
+  }) => Promise<unknown>;
 };
+
+/** The operation an approved routine request runs. */
+export const CREATE_ROUTINE_OPERATION_ID = "create_agent_routine";
 
 export type RoutineToolResult =
   | { routineId: string; summary: string; nextRunAt: string | null }
+  /** An interactive run: the member's decision on the held call (`waitForApproval`). */
+  | { isError: true; error: string; operationId: string; message: string }
   | { isError: true; error: "not_a_command" | "invalid_routine"; message: string };
 
 const input = routineFieldsSchema;
@@ -74,6 +89,12 @@ async function createRequested(
   // In a User Agent's thread, the routine is its user's own agent's; in a project agent's, it is
   // the team's (spec 6.2, D24), whatever scope the model wrote.
   const mine = thread.agent === "user";
+  if (context.awaitApproval && !mine) {
+    return context.awaitApproval({
+      operationId: CREATE_ROUTINE_OPERATION_ID,
+      args: { ...args, scope: "project" },
+    }) as Promise<RoutineToolResult>;
+  }
   const created = await writeNewRoutine(
     { ...args, scope: mine ? "user" : "project" },
     {

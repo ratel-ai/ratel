@@ -12,6 +12,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { MiniVolume } from "@/components/console/traces-sessions/MiniVolume";
 import { SummaryFigure, SummaryNumbers } from "@/components/console/traces-sessions/TabSummary";
+import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { TraceFacets } from "@/lib/synthesis/traces/queries";
 import {
@@ -81,6 +82,8 @@ export interface RunsViewProps {
   empty: TracesEmptyKind | null;
   /** The project has a usable API key: the "no-telemetry" state then sends the first trace. */
   hasApiKey?: boolean;
+  /** What the project is (RTL-410), for the Run panel's copy; null keeps today's. */
+  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
   latestRunAt: string | null;
   /** A wider preset to offer when nothing is in the window. */
   widerPreset: { id: RangePreset; label: string } | null;
@@ -319,6 +322,7 @@ export function RunsView(props: RunsViewProps) {
         loadSummary={props.loadSummary ?? fetchRunSummary}
         onOpen={peek.open}
         onClose={peek.close}
+        profile={props.profile ?? null}
       />
     </Page>
   );

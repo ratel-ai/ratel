@@ -152,10 +152,12 @@ export async function computeSignals(
 ): Promise<ComputeOutcome> {
   const deps = { ...defaultDeps(), ...overrides };
   const startedAt = deps.now().getTime();
-  const { context, fingerprint } = await deps.loadContext(projectId, {
+  const loaded = await deps.loadContext(projectId, {
     start: window.start,
     end: window.end,
   });
+  const fingerprint = loaded.fingerprint;
+  const context = loaded.context;
   const analysis = createAnalysis(context, {
     floors: deps.floors,
     scanStart: window.scanStart,

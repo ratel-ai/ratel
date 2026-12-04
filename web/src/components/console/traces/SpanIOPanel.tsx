@@ -6,8 +6,9 @@ import { CodeBlock } from "@ratel/design-system/code";
 import { Callout } from "@ratel/design-system/states";
 import { SegmentedControl, Tabs } from "@ratel/design-system/tabs";
 import { useMemo, useState } from "react";
+import type { TraceContentView } from "@/lib/ingest/otlp/content-view";
 import type { RawSpanView } from "@/lib/ingest/otlp-raw/trace-raw-route";
-import type { TraceContentView } from "@/lib/synthesis/traces/content-view";
+import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
 import { ROLE_LABEL } from "@/lib/synthesis/traces/v2/conversation";
 import { formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import {
@@ -17,7 +18,7 @@ import {
   type SpanMessage,
 } from "@/lib/synthesis/traces/v2/span-io";
 import type { TraceSpanView } from "@/lib/synthesis/traces/view";
-import { CONTENT_CAPTURE_DOCS } from "./RunPanel";
+import { CaptureDocsLink, ProfileAskNotice } from "./ProfileAskNotice";
 import { SpanAttributesList } from "./SpanInspector";
 import { pretty } from "./TraceConversation";
 
@@ -44,6 +45,8 @@ export function SpanIOPanel({
   descendants = [],
   turnHasContent = false,
   onSelectSpan,
+  profile = null,
+  hasModelCalls = true,
 }: {
   span: TraceSpanView;
   raw: RawSpanView | null;
@@ -54,6 +57,10 @@ export function SpanIOPanel({
   /** Whether the turn carries any message content, on its spans or its payload. */
   turnHasContent?: boolean;
   onSelectSpan?: (spanId: string) => void;
+  /** What the project is (RTL-410); null keeps today's copy. */
+  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
+  /** Whether the run has a model call at all: without one, no message sits on one. */
+  hasModelCalls?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("formatted");
   const attributes = useMemo(
@@ -88,6 +95,8 @@ export function SpanIOPanel({
                   io={io}
                   rawState={rawState}
                   turnHasContent={turnHasContent}
+                  profile={profile}
+                  hasModelCalls={hasModelCalls}
                   onSelectSpan={onSelectSpan}
                 />
               ),
@@ -126,39 +135,44 @@ function IOFormatted({
   rawState,
   turnHasContent,
   onSelectSpan,
+  profile,
+  hasModelCalls,
 }: {
   io: SpanIO;
   rawState: RawState;
   turnHasContent: boolean;
+  profile: Pick<ProjectProfile, "watch" | "content"> | null;
+  hasModelCalls: boolean;
   onSelectSpan?: (spanId: string) => void;
 }) {
   if (io.kind === "none") {
     if (rawState === "loading")
       return <p className="text-ui text-fg-muted">Loading the span&apos;s content…</p>;
     // RC-501: "isn't captured" only when the whole turn has no content.
-    if (turnHasContent) {
+    // RTL-410: a run with no model call has no messages on one to point at.
+    if (turnHasContent && (!profile || hasModelCalls)) {
       return (
         <Callout title="This step has no messages of its own">
           The turn&apos;s messages are on its model calls. The Conversation tab shows them all.
         </Callout>
       );
     }
+    if (turnHasContent) {
+      return (
+        <Callout title="This step has no input or output of its own">
+          The other steps of this run carry what was sent. Pick one in the timeline.
+        </Callout>
+      );
+    }
     return (
-      <Callout
-        title="Message content isn't captured"
-        action={
-          <a
-            href={CONTENT_CAPTURE_DOCS}
-            target="_blank"
-            rel="noreferrer"
-            className="text-ui font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg-subtle"
-          >
-            How to turn it on
-          </a>
+      <ProfileAskNotice
+        profile={profile}
+        fallback={
+          <Callout title="Message content isn't captured" action={<CaptureDocsLink />}>
+            This step carried no input or output we can show.
+          </Callout>
         }
-      >
-        This step carried no input or output we can show.
-      </Callout>
+      />
     );
   }
   const note =

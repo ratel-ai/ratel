@@ -1,3 +1,4 @@
+import { UNATTRIBUTED_LABEL } from "@/lib/ingest/context";
 import type { Annotation } from "./annotations";
 import type { SessionLens } from "./annotations-load";
 import { type CompositionGap, LENS_PARTS, type LensPart } from "./composition";
@@ -19,6 +20,7 @@ export const PART_LABEL: Record<LensPart, string> = {
   history: "History",
   tool_results: "Tool results",
   user_input: "User input",
+  unattributed: UNATTRIBUTED_LABEL,
 };
 
 export type MarkerKind = "unused_tool" | "missing_tool" | "bloat_start";

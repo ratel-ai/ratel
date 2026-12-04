@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.12.0](https://github.com/ratel-ai/ratel/compare/v0.11.0...v0.12.0) (2026-12-03)
+
+
+### Features
+
+* **repositories:** Build on Ratel, and one New sandbox entry ([#583](https://github.com/ratel-ai/ratel/issues/583)) ([0a0ee20](https://github.com/ratel-ai/ratel/commit/0a0ee2051134726e99c0197f75166032bdfcabcd))
+* **web:** light theme for the console ([#563](https://github.com/ratel-ai/ratel/issues/563)) ([ca0d20a](https://github.com/ratel-ai/ratel/commit/ca0d20a372b841fa98bedf32cbf8ecc3406b19a4))
+* **web:** read every project for what it is: agent hosts, tool servers and content-off chats ([#571](https://github.com/ratel-ai/ratel/issues/571)) ([d2f0d25](https://github.com/ratel-ai/ratel/commit/d2f0d25c9108e2acf92235ff2da305b432dab0ab))
+
+
+### Bug Fixes
+
+* **web:** agent health false positives, round 2 ([#589](https://github.com/ratel-ai/ratel/issues/589)) ([4f9784a](https://github.com/ratel-ai/ratel/commit/4f9784aedb9bd692b381f24ffd93fe75ae558f24))
+* **web:** break the import cycle between agents and repositories ([#586](https://github.com/ratel-ai/ratel/issues/586)) ([93b554c](https://github.com/ratel-ai/ratel/commit/93b554c4ac6baf35afffde5a528eb5d0d5ac22c5))
+
 ## [0.11.0](https://github.com/ratel-ai/ratel/compare/v0.10.0...v0.11.0) (2026-12-02)
 
 

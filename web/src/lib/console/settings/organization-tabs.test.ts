@@ -17,6 +17,28 @@ test("without the edition's page nobody gets the tab, an admin neither", () => {
   assert.deepEqual(labels("admin", false), ["General"]);
 });
 
+test("Models comes after General where the edition has the page, for every reader", () => {
+  const tabs = (role: "admin" | "member") =>
+    organizationSettingsTabsFor("acme", {
+      role,
+      hasDangerPage: true,
+      slackApp: role === "admin",
+      ratelCloud: true,
+      hasModelsPage: true,
+    }).map((tab) => [tab.label, tab.href]);
+  assert.deepEqual(tabs("admin"), [
+    ["General", "/org/acme/settings"],
+    ["Models", "/org/acme/settings/models"],
+    ["Slack", "/org/acme/settings/slack"],
+    ["Ratel Cloud", "/org/acme/settings/ratel-cloud"],
+    ["Danger zone", "/org/acme/settings/danger"],
+  ]);
+  assert.deepEqual(
+    tabs("member").map(([label]) => label),
+    ["General", "Models", "Ratel Cloud"],
+  );
+});
+
 test("Slack follows General for a reader who may configure the app", () => {
   assert.deepEqual(labels("admin", true, true), ["General", "Slack", "Danger zone"]);
 });

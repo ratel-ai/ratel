@@ -140,7 +140,7 @@ test("daily aggregates sum each source and split per UTC day inside [since, unti
   assert.deepEqual(rows, [
     {
       day: "2026-07-01",
-      spend: { skills: 11, tools: 20, history: 30, memory: 4, user_input: 6 },
+      spend: { skills: 11, tools: 20, history: 30, memory: 4, user_input: 6, unattributed: 0 },
       splits: { history_cached: 5, history_uncached: 2, tools_used: 7, tools_unused: 3 },
       outputTokens: 150,
       latencyMs: 1000,
@@ -149,7 +149,7 @@ test("daily aggregates sum each source and split per UTC day inside [since, unti
     },
     {
       day: "2026-07-02",
-      spend: { skills: 0, tools: 9, history: 0, memory: 0, user_input: 0 },
+      spend: { skills: 0, tools: 9, history: 0, memory: 0, user_input: 0, unattributed: 0 },
       splits: { history_cached: 0, history_uncached: 0, tools_used: 0, tools_unused: 0 },
       outputTokens: 0,
       latencyMs: 0,
@@ -254,6 +254,7 @@ test("a failed metrics insert rolls back events and allows an idempotent retry",
           history: 0,
           memory: 0,
           user_input: 100,
+          unattributed: 0,
         },
         splits: {
           history_cached: 0,

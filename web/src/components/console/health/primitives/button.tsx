@@ -13,7 +13,7 @@ import { cva, type VariantProps } from "class-variance-authority";
  * and the keyboard focus ring.
  */
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:ring-2 focus-visible:ring-coral/60 focus-visible:ring-offset-1 focus-visible:ring-offset-base active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:ring-2 focus-visible:ring-accent-mark/60 focus-visible:ring-offset-1 focus-visible:ring-offset-base active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -24,8 +24,8 @@ const buttonVariants = cva(
           "border-forest-300 bg-forest-600/70 text-cream hover:border-forest-300/80 hover:bg-forest-600",
         ghost: "text-warm-muted hover:bg-forest/40 hover:text-cream",
         destructive:
-          "border-coral/30 bg-coral/10 text-coral hover:border-coral/50 hover:bg-coral/20",
-        link: "text-coral underline-offset-4 hover:underline",
+          "border-accent-mark/30 bg-accent-mark/10 text-accent-mark hover:border-accent-mark/50 hover:bg-accent-mark/20",
+        link: "text-accent-mark underline-offset-4 hover:underline",
       },
       size: {
         default:

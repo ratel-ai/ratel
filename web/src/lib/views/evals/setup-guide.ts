@@ -3,7 +3,7 @@ import { LIFT_RECIPE_STEPS, LIFT_RECIPE_TITLE } from "./lift-recipe";
 /**
  * The one path from an agent to an eval run compared with a pinned baseline, for a coding agent to
  * follow. `evals_setup_guide` (MCP) and `GET /api/v1/evals/setup-guide` both return this text, and
- * a test checks that every tool id in it exists. Step 1 is the lift recipe of ADR 0018
+ * a test checks that every tool id in it exists. Step 1 is the lift recipe of ADR 0019
  * (`lift-recipe.ts`). Secrets are named, never valued.
  */
 export const EVALS_SETUP_GUIDE = `# Set up evals for an agent
