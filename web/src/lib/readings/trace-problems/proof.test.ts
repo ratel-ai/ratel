@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fixProof } from "./proof";
+import type { Problem, ProblemKind } from "./types";
+
+/** A fix is shown only with a proof: the fixed state already working somewhere in the project's own traces. */
+
+const problem = (
+  kind: ProblemKind,
+  metrics: Problem["metrics"],
+  over: Partial<Problem> = {},
+): Pick<Problem, "kind" | "toolIds" | "calls" | "metrics" | "hint" | "error"> => ({
+  kind,
+  toolIds: ["t"],
+  calls: 40,
+  metrics,
+  ...over,
+});
+
+test("another harness proves a fix only for the same work: the same tools, the tool's share of them alike", () => {
+  const same = {
+    segment: "codex",
+    otherSegments: "claude",
+    otherRate: 0.02,
+    otherCalls: 27_000,
+    toolShare: 0.55,
+    otherToolShare: 0.7,
+    missingToolsShare: 0.02,
+  };
+  assert.equal(fixProof(problem("segment_outlier", same))?.kind, "other_segment");
+  assert.equal(
+    fixProof(problem("segment_outlier", { ...same, missingToolsShare: 0.3 })),
+    null,
+    "it lacks tools the others use: its work goes elsewhere",
+  );
+  assert.equal(
+    fixProof(problem("segment_outlier", { ...same, toolShare: 0.03, otherToolShare: 0.003 })),
+    null,
+    "the tool is ten times its share of the work",
+  );
+  // In the harness itself: turned down at once, and the next call worked.
+  const corrected = fixProof(
+    problem("segment_outlier", {
+      segment: "codex",
+      segmentFailures: 19,
+      fastRejectShare: 0.63,
+      nextWorked: 14,
+      missingToolsShare: 0.3,
+    }),
+  );
+  assert.equal(corrected?.kind, "corrected_call");
+});
+
+test("the days before a change, sessions that did the step first, a limit kept, a corrected call: each a proof, each with a floor", () => {
+  assert.equal(
+    fixProof(
+      problem("change_point", { measure: "failures", since: 0, before: 0.03, beforeCalls: 1_176 }),
+    )?.kind,
+    "before_change",
+  );
+  assert.equal(
+    fixProof(
+      problem("change_point", { measure: "failures", since: 0, before: 0.03, beforeCalls: 4 }),
+    ),
+    null,
+  );
+  // Doing the step first must at least halve the failures, over enough calls on both sides.
+  const step = {
+    siblings: "edit_brief",
+    stepFirstCalls: 635,
+    stepFirstRate: 0.011,
+    withoutStepCalls: 156,
+    withoutStepRate: 0.29,
+  };
+  assert.equal(fixProof(problem("recovery_path", step))?.kind, "step_first");
+  assert.equal(
+    fixProof(problem("recovery_path", { ...step, stepFirstRate: 0.015, withoutStepRate: 0.023 })),
+    null,
+    "no better with the step",
+  );
+  assert.equal(
+    fixProof(problem("recovery_path", { ...step, withoutStepCalls: 5 })),
+    null,
+    "too few without it",
+  );
+  // A limit the error names, kept by the calls that worked.
+  const limit = { hint: { limit: { value: 10_000, unit: "characters" as const } } };
+  assert.match(
+    fixProof(problem("error_group", { workedArgsBytes: 45, failedArgsBytes: 11_000 }, limit))!.text,
+    /sent 45 bytes of arguments at the median; the ones that failed, 11 KB/,
+  );
+  assert.equal(
+    fixProof(problem("error_group", { workedArgsBytes: 12_000, failedArgsBytes: 11_000 }, limit)),
+    null,
+  );
+  assert.equal(
+    fixProof(problem("error_group", { rejectedAtOnceShare: 1, recovered: 32 }, { calls: 57 }))
+      ?.kind,
+    "corrected_call",
+  );
+  assert.equal(
+    fixProof(problem("error_group", { rejectedAtOnceShare: 0.1, recovered: 32 }, { calls: 57 })),
+    null,
+    "the tool did work before failing",
+  );
+  assert.equal(
+    fixProof(problem("error_group", { rejectedAtOnceShare: 1, recovered: 2 }, { calls: 21 })),
+    null,
+    "the next call rarely worked",
+  );
+});
+
+test("what nothing in the traces can show is never proven", () => {
+  for (const kind of [
+    "slow_call",
+    "large_arguments",
+    "call_circle",
+    "search_run",
+    "guessed_tool",
+    "ended_on_failure",
+    "retry_while_failing",
+    "error_burst",
+  ] as const) {
+    assert.equal(fixProof(problem(kind, { duplicates: 3, resent: 4 })), null, kind);
+  }
+  assert.equal(fixProof(problem("repeated_call", { duplicates: 3 }))?.kind, "first_answer");
+});
