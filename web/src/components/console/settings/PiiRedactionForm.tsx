@@ -218,7 +218,7 @@ export function PreviewPane({
                     ? `${markTitle(part)}: ${part.original ?? ""} is stored as ${part.text}`
                     : `${markTitle(part)}: stored as ${part.text}`
                 }
-                className="pii-mark rounded-sm bg-accent-subtle px-0.5 text-accent-mark"
+                className="pii-mark"
               >
                 <span aria-hidden>{emojiOf(part.type)} </span>
                 <span aria-hidden className="pii-flip">

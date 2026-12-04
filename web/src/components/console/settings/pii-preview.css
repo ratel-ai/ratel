@@ -1,7 +1,7 @@
 /*
  * The Privacy preview: a masked value flashes softly between the reader's text and its mask.
  * Both sides sit in one grid cell, so the line does not move; one fades out while the other
- * fades in, and the orange mark glows while the mask shows. Reduced motion shows the mask only.
+ * fades in, and a soft orange haze (no box) brightens while the mask shows. Reduced motion shows the mask only.
  */
 .pii-flip {
   display: inline-grid;
@@ -11,8 +11,23 @@
   grid-area: 1 / 1;
 }
 
+/* No box: a soft orange haze behind the value, feathered by a blur, that brightens with the mask. */
 .pii-mark {
-  animation: pii-glow 3.2s ease-in-out infinite;
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  color: var(--color-accent-mark);
+  padding: 0 0.2em;
+}
+.pii-mark::before {
+  content: "";
+  position: absolute;
+  inset: -0.1em -0.25em;
+  z-index: -1;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-accent) 30%, transparent);
+  filter: blur(7px);
+  animation: pii-haze 3.2s ease-in-out infinite;
 }
 .pii-flip > [data-side="original"] {
   animation: pii-fade-out 3.2s ease-in-out infinite;
@@ -55,24 +70,22 @@
   }
 }
 
-@keyframes pii-glow {
+@keyframes pii-haze {
   0%,
   30% {
-    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 25%, transparent);
+    opacity: 0.45;
   }
   50%,
   80% {
-    box-shadow:
-      0 0 0 1px color-mix(in oklab, var(--color-accent) 70%, transparent),
-      0 0 10px color-mix(in oklab, var(--color-accent) 35%, transparent);
+    opacity: 1;
   }
   100% {
-    box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 25%, transparent);
+    opacity: 0.45;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pii-mark,
+  .pii-mark::before,
   .pii-flip > * {
     animation: none;
   }

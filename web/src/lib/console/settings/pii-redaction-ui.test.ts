@@ -178,7 +178,7 @@ test("the preview is one box: each masked value is marked with its emoji and fad
   assert.equal(html.match(/<textarea/g), null);
   assert.ok(textOf(html).includes("Edit text"));
   const email = slice(html, 'data-pii-mark="EMAIL"', "</mark>");
-  assert.match(email, /class="pii-mark /);
+  assert.match(email, /class="pii-mark"/);
   assert.match(email, /title="Email addresses: stored as \[EMAIL\]"/);
   // Both sides sit in one place and fade into each other (pii-preview.css).
   assert.match(
