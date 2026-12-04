@@ -1,0 +1,9 @@
+$ tools/call repository_list
+
+data: [{"fullName": "ratel-demo/support-agents", "defaultBranch": "main"}, {"fullName": "acme/eve-agent", "defaultBranch": "ratel-sandbox"}]
+hint: ratel-demo/support-agents builds main, its default branch. Pushes to it start a build; pull requests build their head. acme/eve-agent builds ratel-sandbox, its default branch. Pushes to it start a build; pull requests build their head. The Ratel GitHub App is not set up on this deployment.
+
+$ tools/call repository_setup_status
+
+data: [{"fullName": "ratel-demo/support-agents", "defaultBranch": "main"}, {"fullName": "acme/eve-agent", "defaultBranch": "ratel-sandbox"}]
+hint: ratel-demo/support-agents builds main, its default branch. Pushes to it start a build; pull requests build their head. acme/eve-agent builds ratel-sandbox, its default branch. Pushes to it start a build; pull requests build their head. Call repository_set_sandbox_path for each code agent without a sandbox path.
