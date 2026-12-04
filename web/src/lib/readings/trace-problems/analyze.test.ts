@@ -589,7 +589,7 @@ test("the library is rules only: it imports nothing but itself, pricing, the err
     "@/lib/env-number",
     "@/lib/readings/tool-explorer/reliability",
     // The one rule for a model call that was cut off, shared with Agent health's "Aborted".
-    "@/lib/readings/trace-signals/signals/otel-facts",
+    "@/lib/readings/trace-signals/signals/cut-off",
   ]);
   const sources = readdirSync(dir).filter(
     (name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),
