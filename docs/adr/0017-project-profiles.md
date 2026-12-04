@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted, behind the `projectProfiles` flag (`FF_PROJECT_PROFILES`), off by default.
+Accepted, behind the `projectProfiles` flag (`FF_PROJECT_PROFILES`), off by default. To be
+superseded by [ADR 0019](0019-flows.md) (flows): the kind axes and the override go once flows are
+on for every project.
 
 It first shipped behind a flag. The flag was removed once the detector read all ten projects with
 traffic in the 2026-11-26 census as what they are (#571). On 2026-12-04 the flag came back: the
