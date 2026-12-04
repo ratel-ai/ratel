@@ -56,22 +56,38 @@ export function propertyRefusal(
 
 /**
  * The refusal of a property that is not indexed: its name, and the fix. The console's metric form
- * and `runQuery` give it for a filter or a group-by too.
+ * and `runQuery` give it for a filter or a group-by too. Only a detected name is sent to Settings.
+ * A name that the detected names leave out has not reached Ratel yet (RTL-1774). Without the
+ * detected names, the refusal says only that the name is not indexed: absent is not unseen.
  */
 export function notIndexed(
   name: string,
   properties: RqlProperties = { indexed: [] },
 ): Omit<RqlError, "at"> {
-  const near = properties.detected?.includes(name)
-    ? undefined
-    : nearestName(
-        name,
-        properties.indexed.map((indexed) => ({ name: indexed })),
-      );
+  const { indexed, detected } = properties;
+  if (detected?.includes(name))
+    return {
+      code: "property_not_indexed",
+      property: name,
+      message: `The property ${name} is not indexed: Ratel stores no values of it.`,
+      fix: `Index it in project settings (${PROPERTY_SETTINGS}), then run the query again.`,
+    };
+  const near = nearestName(
+    name,
+    [...indexed, ...(detected ?? [])].map((known) => ({ name: known })),
+  );
+  const didYouMean = near ? `Did you mean ${near}? ` : "";
+  if (detected)
+    return {
+      code: "property_not_indexed",
+      property: name,
+      message: `Ratel has not seen the property ${name} yet: no trace of this project carries it.`,
+      fix: `${didYouMean}A property shows once a trace of this project carries it as a span or resource attribute. Then you can index it.`,
+    };
   return {
     code: "property_not_indexed",
     property: name,
     message: `The property ${name} is not indexed: Ratel stores no values of it.`,
-    fix: `${near ? `Did you mean ${near}? ` : ""}Index it in project settings (${PROPERTY_SETTINGS}), then run the query again.`,
+    fix: `${didYouMean}Index it in project settings (${PROPERTY_SETTINGS}), then run the query again.`,
   };
 }

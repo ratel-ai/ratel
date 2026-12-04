@@ -79,10 +79,27 @@ test("a property that is not indexed is refused with its name and the fix", asyn
   assert.match(detected.fix, /index it in project settings/i);
   assert.ok(detected.at);
 
-  const unknown = await refused("select properties['organisation'] from traces");
-  assert.equal(unknown.code, "property_not_indexed");
-  assert.match(unknown.message, /organisation/);
-  assert.match(unknown.fix, /Did you mean organization\?/);
+  // A name no trace of the project carries: no Settings to send it to, a near name if one is.
+  const unseen = await refused("select properties['organisation'] from traces");
+  assert.equal(unseen.code, "property_not_indexed");
+  assert.match(unseen.message, /Ratel has not seen the property organisation yet/);
+  assert.match(unseen.fix, /Did you mean organization\?/);
+  assert.match(unseen.fix, /once a trace of this project carries it/);
+  assert.doesNotMatch(unseen.fix, /Settings/);
+  // The near name can be a detected one too.
+  const typo = await refused("select properties['tenent'] from traces");
+  assert.match(typo.fix, /Did you mean tenant\?/);
+
+  // Without the detected names, a name is not known to be unseen: the refusal says only that it
+  // is not indexed.
+  const unknown = await compileRql("select properties['organisation'] from traces", {
+    now: NOW,
+    properties: { indexed: PROPERTIES.indexed },
+  });
+  assert.ok(!unknown.ok);
+  assert.match(unknown.error.message, /not indexed/);
+  assert.doesNotMatch(unknown.error.message, /not seen/);
+  assert.match(unknown.error.fix, /Did you mean organization\?/);
 
   // With no indexed set, no property is indexed.
   const none = await compileRql("select properties['organization'] from traces", { now: NOW });
