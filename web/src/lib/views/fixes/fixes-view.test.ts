@@ -15,6 +15,7 @@ import { FixesPage } from "@/components/console/fixes/FixesPage";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
 import { buildFixes } from "@/lib/views/fixes/build";
 import { findFix, fixStats } from "@/lib/views/fixes/select";
+import { measureFix } from "@/lib/views/fixes/session-effect";
 import { shippedByFix, shippedFor } from "@/lib/views/fixes/shipped";
 import { fixesInput, measuredDrafts, NOW } from "@/lib/views/fixes/test-fixtures";
 import type { FixesModel } from "@/lib/views/fixes/types";
@@ -562,5 +563,84 @@ test("with the eval gate on, each fix carries its eval badge and the panel offer
   assert.doesNotMatch(
     render(createElement(FixDetail, { fix, actions: createElement("span") })),
     /data-eval-gate/,
+  );
+});
+
+test("session fixes marked applied have their own table, with before, since and what that says; without any, the page is as it was", () => {
+  const applied = {
+    id: "44444444-4444-4444-8444-444444444444",
+    kind: "error_group" as const,
+    subjectKey: "save_note|k",
+    toolIds: ["save_note"],
+    severity: "high" as const,
+    occurrences: 57,
+    calls: 57,
+    sessions: 12,
+    toolMs: 4_000,
+    argsBytes: 0,
+    costUsd: null,
+    metrics: { recovered: 2 },
+    error: {
+      key: "k",
+      template: "validation_failed",
+      errorClass: "validation" as const,
+      noDetail: true,
+    },
+    windowDays: 30,
+    firstSeenAt: NOW.getTime() - 20 * 86_400_000,
+    lastSeenAt: NOW.getTime() - 86_400_000,
+  };
+  const measured = measureFix(
+    { times: 57, calls: 57, sessions: 12, windowDays: 30 },
+    { times: 3, calls: 3, sessions: 2, days: 9, readAt: NOW.toISOString() },
+  );
+  const withApplied = buildFixes(
+    fixesInput({
+      sessionIssues: [],
+      sessionApplied: [
+        {
+          issue: applied,
+          appliedAt: new Date(NOW.getTime() - 9 * 86_400_000).toISOString(),
+          measured,
+        },
+      ],
+    }),
+  );
+  const html = render(
+    createElement(FixesPage, { projectId: "p1", model: withApplied, now: NOW.toISOString() }),
+  );
+  const section = table(html, "applied");
+  assert.match(section, /data-fix-measured="1"/);
+  const text = visibleText(section);
+  assert.match(
+    text,
+    /Applied 1 Fixes you marked applied\. Each reading counts how often the issue happens since\./,
+  );
+  assert.match(text, /Fix Affects Before Since applied Result/);
+  assert.match(text, /Make it fail clearly .*13 a week 2\.3 a week Working/);
+  assert.match(section, /data-fix-verdict="working"/);
+  assert.doesNotMatch(text, FORBIDDEN);
+  // The Panel: the verdict leads, then before and since with the counts behind them, then the change.
+  const fix = withApplied.measured![0]!;
+  const panel = visibleText(
+    render(createElement(FixDetail, { fix, actions: createElement("span") })),
+  );
+  assert.match(
+    panel,
+    /Working .*Since it was applied Working Before 13 a week Since applied 2\.3 a week Before: 57 times in 30 days \(13 a week\)\. Since applied, 9 days: 3 times \(2\.3 a week\)\./,
+  );
+  assert.doesNotMatch(panel, /Not measured|Today, before the fix/);
+  assert.doesNotMatch(panel, FORBIDDEN);
+  // No applied session fix: no such table, and the same page as before.
+  assert.doesNotMatch(page(), /id="fixes-applied"/);
+  assert.equal(
+    render(
+      createElement(FixesPage, {
+        projectId: "p1",
+        model: { ...withApplied, measured: [] },
+        now: NOW.toISOString(),
+      }),
+    ),
+    page(),
   );
 });

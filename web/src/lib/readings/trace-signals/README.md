@@ -84,7 +84,11 @@ failed, its root errored or its `ratel.run.outcome` says so, which the Completed
 `enqueueTopics` (the topics registration fills it), `enqueueExplore` (the tool-explorer
 reading), `enqueueFixDrafts` (fix drafts, `views/fix-drafts`) and `enqueueTaskScores` (live task
 scores, `views/task-scorers`); unset, a run queues nothing
-after itself, and a failed enqueue never fails the run.
+after itself, and a failed enqueue never fails the run. `storeSessionIssues`
+(`views/health/session-issues`) is a step and not a queue: after the run is persisted it writes
+the run's window as session issues, behind `provenFixes` and `healthSessionIssues`; unset or
+off nothing is read or written, a failure is logged and the run stands, and a run over its time
+budget skips it.
 
 **Owned files** (they differ from their `ratel-cloud` origin, "upstream"): `schema.ts`, `register.ts` and
 their tests; `view.ts`, `workflows/decide.ts` and `workflows/label-queries.integration.test.ts`

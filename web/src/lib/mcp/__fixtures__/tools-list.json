@@ -3976,7 +3976,10 @@
             "split",
             "prerequisite",
             "tell-apart",
-            "fewer-results"
+            "fewer-results",
+            "faster",
+            "rename",
+            "connect"
           ]
         },
         "tool": {

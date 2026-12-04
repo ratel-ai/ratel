@@ -31,6 +31,21 @@ export function fixSavingsText(
   if (!gain) return null;
   const savings = savingsForPeriod(gain, gain.windowDays, period);
   const parts: string[] = [];
+  // A session issue's fix: the calls its issue wastes come first, they are what the change removes.
+  const scale =
+    gain.windowDays !== null && gain.windowDays > 0
+      ? SAVINGS_PERIODS[period].days / gain.windowDays
+      : null;
+  const wasted = gain.wasted && scale !== null ? Math.round(gain.wasted.calls * scale) : 0;
+  if (gain.wasted && wasted > 0)
+    parts.push(
+      `−${wasted.toLocaleString("en-US")} ${gain.wasted.failed ? "failed" : "extra"} ${wasted === 1 ? "call" : "calls"}`,
+    );
+  const resent = gain.wasted && scale !== null ? gain.wasted.bytes * scale : 0;
+  if (resent >= 1_000)
+    parts.push(
+      `−${resent >= 1_000_000 ? `${(Math.round(resent / 100_000) / 10).toLocaleString("en-US")} MB` : `${Math.round(resent / 1_000).toLocaleString("en-US")} KB`} sent again`,
+    );
   if (savings.tokens !== null) parts.push(`−${formatTokens(savings.tokens)} tokens`);
   if (savings.usd !== null) parts.push(`−${formatMoney(savings.usd)}`);
   if (savings.ms !== null) parts.push(`−${formatDuration(savings.ms)} waiting`);

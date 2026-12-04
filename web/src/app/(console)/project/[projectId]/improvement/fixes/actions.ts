@@ -6,7 +6,13 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException, trackServerEvent } from "@/lib/platform/telemetry";
 import { dismissCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
+import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { type MarkFixShippedResult, markFixShipped } from "@/lib/views/fixes/mark-shipped";
+import {
+  decideSessionIssues,
+  reopenSessionIssues,
+  type SessionFixDecision,
+} from "@/lib/views/health/session-issues/stored";
 
 /**
  * Dismiss a drafted change on Fixes. Any member of the project may: it changes
@@ -81,4 +87,126 @@ export async function markFixShippedAction(
   notes: string,
 ): Promise<MarkFixShippedResult> {
   return markFixShipped({ projectId, fixId, version, notes });
+}
+
+/** Stored session issues one fix can stand for, at most. */
+const MAX_SESSION_ISSUES = 20;
+
+const validIssueIds = (issueIds: unknown): issueIds is string[] =>
+  Array.isArray(issueIds) &&
+  issueIds.length > 0 &&
+  issueIds.length <= MAX_SESSION_ISSUES &&
+  issueIds.every((id) => typeof id === "string" && UUID.test(id));
+
+/**
+ * Decide a session issue's fix on Fixes: dismiss it, or mark its change as made. Any member of
+ * the project may, as with a drafted change. The decision is written to the stored issues the
+ * fix stands for (`muted` or `fixed`), which later readings keep. The project is re-resolved
+ * here; the client posts only the project, the stored issue ids and the decision. Refused
+ * unless the session fixes are on for the project's organization (`provenFixes` with
+ * `healthSessionIssues`).
+ */
+export async function decideSessionIssueFixAction(
+  projectId: string,
+  issueIds: string[],
+  decision: SessionFixDecision,
+): Promise<DismissDraftResult> {
+  const denied: DismissDraftResult = {
+    ok: false,
+    message:
+      decision === "applied"
+        ? "This fix can't be marked as applied here."
+        : "This fix can't be dismissed here.",
+  };
+  if (typeof projectId !== "string" || !validIssueIds(issueIds)) return denied;
+  if ((decision !== "dismissed" && decision !== "applied") || !isDbConfigured()) return denied;
+  const scope = await findProjectScope(projectId);
+  if (!scope || !(await sessionFixesEnabled(scope.organization))) return denied;
+  try {
+    const changed = await decideSessionIssues(scope.project.id, issueIds, decision, new Date());
+    if (changed === 0)
+      return {
+        ok: false,
+        message: "This fix was already decided, or its issue is no longer open.",
+      };
+    const event =
+      decision === "applied" ? "session_issue_fix_applied" : "session_issue_fix_dismissed";
+    await trackServerEvent(
+      event,
+      {
+        externalId: scope.user.externalId,
+        orgId: scope.organization.id,
+        projectId: scope.project.id,
+      },
+      {
+        object_action: event,
+        session_issue_id: issueIds[0] ?? "",
+        session_issues: changed,
+        surface: "fixes",
+      },
+    );
+    revalidatePath(`/project/${scope.project.id}/improvement/fixes`);
+    return { ok: true };
+  } catch (err) {
+    logger.error(
+      { err, project_id: scope.project.id, session_issue_id: issueIds[0], decision },
+      "session issue fix decision failed",
+    );
+    reportServerException(err, scope.user.externalId, {
+      project_id: scope.project.id,
+      operation: "session_issue_fix_decide",
+    });
+    return {
+      ok: false,
+      message:
+        decision === "applied"
+          ? "Couldn't mark the fix as applied. Try again in a moment."
+          : "Couldn't dismiss the fix. Try again in a moment.",
+    };
+  }
+}
+
+/**
+ * Reopen a session issue's fix that was marked applied (the change was not made after all, or
+ * did not hold): its stored issues are open again and their measurement is dropped. Any member
+ * of the project may, as with marking it applied; refused unless the session fixes are on.
+ */
+export async function reopenSessionIssueFixAction(
+  projectId: string,
+  issueIds: string[],
+): Promise<DismissDraftResult> {
+  const denied: DismissDraftResult = { ok: false, message: "This fix can't be reopened here." };
+  if (typeof projectId !== "string" || !validIssueIds(issueIds) || !isDbConfigured()) return denied;
+  const scope = await findProjectScope(projectId);
+  if (!scope || !(await sessionFixesEnabled(scope.organization))) return denied;
+  try {
+    const changed = await reopenSessionIssues(scope.project.id, issueIds, new Date());
+    if (changed === 0) return { ok: false, message: "This fix is already open." };
+    await trackServerEvent(
+      "session_issue_fix_reopened",
+      {
+        externalId: scope.user.externalId,
+        orgId: scope.organization.id,
+        projectId: scope.project.id,
+      },
+      {
+        object_action: "session_issue_fix_reopened",
+        session_issue_id: issueIds[0] ?? "",
+        session_issues: changed,
+        surface: "fixes",
+      },
+    );
+    revalidatePath(`/project/${scope.project.id}/improvement/fixes`);
+    return { ok: true };
+  } catch (err) {
+    logger.error(
+      { err, project_id: scope.project.id, session_issue_id: issueIds[0] },
+      "session issue fix reopen failed",
+    );
+    reportServerException(err, scope.user.externalId, {
+      project_id: scope.project.id,
+      operation: "session_issue_fix_reopen",
+    });
+    return { ok: false, message: "Couldn't reopen the fix. Try again in a moment." };
+  }
 }

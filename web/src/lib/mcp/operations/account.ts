@@ -76,6 +76,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "healthSessionIssues",
     note: "The console's Session issues page under Agent health and its row on the Summary: what goes wrong inside sessions, read by rules. get_session_issues reads it.",
   },
+  {
+    key: "provenFixes",
+    note: "Fixes lists only changes that can be stated without the customer's code, and, with healthSessionIssues, the fixes of session issues: the signal run stores the issues, and a fix marked applied is measured before and since. list_fixes and get_fix read them.",
+  },
 ];
 
 export interface AccountOperationDeps {

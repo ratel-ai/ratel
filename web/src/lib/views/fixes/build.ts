@@ -1,10 +1,14 @@
 import { type TaskColorSlot, taskColors } from "@ratel/design-system/task-colors";
 import { editionServiceName } from "@/lib/platform/app-config";
 import { TOPIC_WINDOW_DAYS } from "@/lib/readings/topics/types";
+import { isImportant } from "@/lib/readings/trace-problems/importance";
+import { DEFAULT_PROBLEM_THRESHOLDS } from "@/lib/readings/trace-problems/thresholds";
 import {
   catalogIdentities,
   unknownToolStanding,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
+import { problemPeekHref, problemsHref } from "@/lib/views/health/session-issues/paths";
+import { type CatalogTool, catalogIndex, codeFreeFix } from "./code-free";
 import {
   EVIDENCE_LABEL,
   fixShortTitle,
@@ -17,7 +21,9 @@ import {
   strengthOf,
   type TitleContext,
 } from "./copy";
+import { craftOffered } from "./craft-proof";
 import type { EffectChip, SuggestionRow } from "./crafter-types";
+import { expectedEffect, expectedEffectNote } from "./expected-effect";
 import { fixGroup } from "./groups";
 import { catalogToolHref, descriptionHref, issueHref, taskHref, topicHref } from "./href";
 import {
@@ -34,6 +40,32 @@ import { fixSavingsText } from "./period";
 import type { DraftFixInput } from "./seams";
 import { compareFixes, fixStats } from "./select";
 import {
+  EXPECTED_EFFECT_NOTE,
+  type FixMeasured,
+  type StoredWaste,
+  sessionFixGain,
+} from "./session-effect";
+import {
+  lastSeenNote,
+  type SessionIssueInput,
+  type SessionIssueLink,
+  type SessionIssueWindow,
+  sessionFixEvidence,
+  sessionFixFigures,
+  sessionFixRank,
+  sessionFixTitles,
+  sessionIssueFixKind,
+  sessionIssueLink,
+  sessionIssueProblem,
+  sessionIssueWords,
+} from "./session-issues";
+import {
+  type SessionSuggestion,
+  type SuggestionContext,
+  sessionFixPrompt,
+  sessionSuggestion,
+} from "./session-suggestions";
+import {
   type IntentGapInput,
   type PublishedSkill,
   pickSkillGaps,
@@ -49,11 +81,13 @@ import type {
   FixesModel,
   FixGain,
   FixIssueRef,
+  FixSessionEvidence,
   FixSource,
   FixStatus,
   FixTaskRef,
   FixTopicRef,
   FixUsage,
+  SessionIssueDetail,
 } from "./types";
 
 /**
@@ -172,6 +206,40 @@ export interface FixesInput {
    * for is no tool to build.
    */
   succeededToolIds?: ReadonlySet<string>;
+  /**
+   * The open stored session issues (`provenFixes` with `healthSessionIssues`), the widest
+   * first; absent or null reads none (the flag is off, or the read failed).
+   */
+  sessionIssues?: readonly SessionIssueInput[] | null;
+  /**
+   * Only fixes whose whole change is known without the customer's code
+   * (`provenFixes`): a session issue's fix read in its error's own words
+   * (`code-free.ts`), a description rewrite that replays better for an open
+   * issue (`craft-proof.ts`), and Quality's rewrites. No fix of its own for an
+   * issue of Agent health, and no skill to write. Off, as before.
+   */
+  provenOnly?: boolean;
+  /** The project's tool catalog, read only with `provenOnly`: what a schema or a description already says. */
+  catalog?: readonly CatalogTool[];
+  /**
+   * What Session issues can show the reader (the plan's window, and now), so a
+   * fix's link to its issue never asks for more; absent, each issue's link
+   * keeps the window the signal run read.
+   */
+  sessionIssueWindow?: SessionIssueWindow | null;
+  /**
+   * Session issues whose fix a person marked applied, the newest first, each
+   * with its before and since already read; absent or null lists none.
+   */
+  sessionApplied?: readonly AppliedSessionFixInput[] | null;
+}
+
+/** A session issue whose fix was marked applied, measured. */
+export interface AppliedSessionFixInput {
+  issue: SessionIssueInput;
+  /** ISO time it was marked applied. */
+  appliedAt: string;
+  measured: FixMeasured;
 }
 
 /**
@@ -251,6 +319,16 @@ interface Seed {
   score: number;
   appliedAt: string | null;
   issues: IssueInput[];
+  /** Issues the fix resolves that are not Agent health's own: the session issues, each linking to its Panel. */
+  issueRefs?: FixIssueRef[];
+  /** The title and its nameless form, when the source words them itself. */
+  titles?: { title: string; short: string };
+  /** For a fix that resolves an issue with no `IssueInput`: its severity is `score`, and this its size. */
+  count?: number;
+  /** What session issues add to a fix of another source. */
+  session?: FixSessionEvidence;
+  /** What the session issues of a session fix are expected to save together, each at its target: its expected effect. */
+  waste?: StoredWaste;
 }
 
 export function buildFixes(raw: FixesInput): FixesModel {
@@ -284,6 +362,8 @@ export function buildFixes(raw: FixesInput): FixesModel {
   // same change (an intent's merge of a pair the project-wide merge names too) opens the first.
   const draftByKey = new Map<string, Seed>();
   for (const draft of input.drafts) {
+    // Only a description rewrite that replays better, for an open issue that says the tool is not found (`craft-proof.ts`).
+    if (input.provenOnly && !craftOffered(draft, input.issues)) continue;
     if (draft.kind === "rewrite_tool") {
       const toolId = draft.toolIds[0];
       const same = toolId ? rewriteByTool.get(toolId) : undefined;
@@ -344,6 +424,8 @@ export function buildFixes(raw: FixesInput): FixesModel {
     ) {
       toolIds = [issue.metrics.fixTool];
     }
+    // An issue of Agent health names a change, but nothing in the traces shows that change working.
+    if (input.provenOnly) continue;
     const kind = issueFixKind({ kind: issue.kind, route: issue.route, toolIds, fix: issue.fix });
     if (kind === null) continue;
     if (
@@ -375,9 +457,9 @@ export function buildFixes(raw: FixesInput): FixesModel {
   // same steps one call (`SAME_STEPS_KINDS`) is the same change: it names the intent instead of a
   // second fix, and the skill comes back if that fix is dismissed.
   let gapsShown = 0;
-  for (const gap of pickSkillGaps(input.intents ?? [], input.skills ?? [], {
-    max: Number.POSITIVE_INFINITY,
-  })) {
+  for (const gap of input.provenOnly
+    ? []
+    : pickSkillGaps(input.intents ?? [], input.skills ?? [], { max: Number.POSITIVE_INFINITY })) {
     const same = seeds.find(
       (seed) => SAME_STEPS_KINDS.has(seed.kind) && sameSet(seed.toolIds, gap.steps),
     );
@@ -394,9 +476,107 @@ export function buildFixes(raw: FixesInput): FixesModel {
     seeds.push(skillGapSeed(gap, name, input.intentWindowDays ?? TOPIC_WINDOW_DAYS));
   }
 
+  // 2c. Session issues that name a change: one fix per change and tools, the worst issue leading.
+  // A fix already open for the same change (Agent health found the same retry) takes the issue instead.
+  const sessionFixes = new Map<string, Seed>();
+  const identities = new Map<string, string>();
+  for (const [id, label] of input.names) {
+    identities.set(label, label);
+    identities.set(id, label);
+  }
+  const suggestionContext: SuggestionContext = {
+    name,
+    knownTool: (idOrName) => identities.get(idOrName) ?? null,
+    // Without a catalog, whether a tool is the project's own is not known.
+    owns: (toolId) => (identities.size > 0 ? identities.has(toolId) : null),
+  };
+  /** A suggestion joins a fix once: two issues that ask the same change say it one time. */
+  const addSuggestion = (list: SessionSuggestion[], suggestion: SessionSuggestion) => {
+    if (!list.some((known) => known.what === suggestion.what)) list.push(suggestion);
+  };
+  const catalog = input.catalog && input.catalog.length > 0 ? catalogIndex(input.catalog) : null;
+  for (const issue of input.sessionIssues ?? []) {
+    // Only a change that can be stated without the customer's code, for an issue large enough for a row of its own
+    // (a stored issue stays open for two runs after it stops being listed). The rest stay issues, with their evidence.
+    const codeFree =
+      input.provenOnly && isImportant(sessionIssueProblem(issue), DEFAULT_PROBLEM_THRESHOLDS)
+        ? codeFreeFix(issue, catalog, name)
+        : null;
+    if (input.provenOnly && !codeFree) continue;
+    const kind = codeFree?.kind ?? sessionIssueFixKind(issue);
+    if (kind === null) continue;
+    const key = [kind, [...issue.toolIds].sort().join("|")].join("~");
+    const link = sessionIssueLink(issue, input.sessionIssueWindow);
+    const ref = sessionIssueRef(input.projectId, issue, link);
+    const suggestion = codeFree?.suggestion ?? sessionSuggestion(issue, kind, suggestionContext);
+    const same =
+      sessionFixes.get(key) ??
+      seeds.find(
+        (seed) =>
+          seed.kind === kind && issue.toolIds.length > 0 && sameSet(seed.toolIds, issue.toolIds),
+      );
+    if (same) {
+      same.aliases.push(`session:${issue.id}`);
+      same.issueRefs ??= [];
+      same.issueRefs.push(ref);
+      if (same.detail?.source === "session") {
+        const change = sessionIssueWords(issue).change;
+        if (!same.detail.changes.includes(change)) same.detail.changes.push(change);
+        same.detail.suggestions ??= [];
+        addSuggestion(same.detail.suggestions, suggestion);
+        // Every call is counted under one issue, so what two issues waste adds up.
+        same.waste = addWaste(
+          same.waste,
+          expectedEffect(sessionIssueProblem(issue), issue.waste).waste ?? undefined,
+        );
+        same.gain = sessionFixGain(same.waste, coveredDaysOf(issue));
+        // Two issues, two targets: the note says what the sum assumes.
+        same.effect = sessionEffect(same.gain);
+      } else {
+        // A fix another source opened: it keeps its own change, and gains what the sessions show.
+        same.session ??= { figures: sessionFixFigures(issue), suggestions: [] };
+        addSuggestion(same.session.suggestions, suggestion);
+      }
+      continue;
+    }
+    const seed = sessionIssueSeed(issue, kind, ref, link, name, suggestion);
+    sessionFixes.set(key, seed);
+  }
+  seeds.push(...sessionFixes.values());
+
   // 3. Finish every fix and order the lists.
   const colors = taskColors(input.tasks.map((task) => ({ id: task.id, runs: task.runs })));
   const fixes = seeds.map((seed) => finish(seed, input, name, colors));
+  // Session issues' fixes marked applied: each its own row with before and since, apart from the open list and its totals.
+  const measured = (input.sessionApplied ?? []).flatMap((applied): Fix[] => {
+    const kind = sessionIssueFixKind(applied.issue);
+    if (kind === null) return [];
+    const link = sessionIssueLink(applied.issue, input.sessionIssueWindow);
+    const seed = sessionIssueSeed(
+      applied.issue,
+      kind,
+      sessionIssueRef(input.projectId, applied.issue, link),
+      link,
+      name,
+      sessionSuggestion(applied.issue, kind, suggestionContext),
+    );
+    return [
+      finish(
+        {
+          ...seed,
+          status: "applied",
+          appliedAt: applied.appliedAt,
+          dismiss: false,
+          effect: null,
+          gain: null,
+          detail: { ...(seed.detail as SessionIssueDetail), measured: applied.measured },
+        },
+        input,
+        name,
+        colors,
+      ),
+    ];
+  });
   const open = fixes
     .filter((fix) => fix.status === "open")
     .sort((a, b) => compareFixes(a, b, FIX_KINDS));
@@ -414,7 +594,45 @@ export function buildFixes(raw: FixesInput): FixesModel {
     failed: [...(input.failed ?? [])],
     rewritesOn: input.rewrites !== null,
     overridesAdopted: input.overridesAdopted,
+    ...(input.sessionApplied ? { measured } : {}),
   };
+}
+
+/** Two issues' waste as one: counts add, the shares too (each call is under one issue). */
+function addWaste(a: StoredWaste | undefined, b: StoredWaste | undefined): StoredWaste | undefined {
+  if (!a || !b) return a ?? b;
+  return {
+    share: Math.min(a.share + b.share, 1),
+    calls: a.calls + b.calls,
+    failedCalls: a.failedCalls + b.failedCalls,
+    ms: a.ms + b.ms,
+    bytes: a.bytes + b.bytes,
+    tokens: a.tokens + b.tokens,
+    tokensMeasured: a.tokensMeasured || b.tokensMeasured,
+    usd: a.usd === null && b.usd === null ? null : (a.usd ?? 0) + (b.usd ?? 0),
+  };
+}
+
+/** The days a stored issue's figures cover: the days its events span, at most the window the run read. */
+function coveredDaysOf(issue: Pick<SessionIssueInput, "windowDays" | "metrics">): number {
+  const covered = issue.metrics.coveredDays;
+  return typeof covered === "number" && covered > 0
+    ? Math.min(covered, issue.windowDays)
+    : issue.windowDays;
+}
+
+/**
+ * A session fix's expected effect: what its issue wastes today, in the share
+ * its target removes (`expected-effect.ts`), with the target it assumes; without
+ * a target, the most the change can save, if it ends the issue.
+ */
+function sessionEffect(
+  gain: FixGain | null,
+  detail: string = EXPECTED_EFFECT_NOTE,
+): FixEffect | null {
+  const value = fixSavingsText(gain);
+  if (!value) return null;
+  return { value, figure: value, unit: "", detail, tone: "good", basis: "runs", also: [] };
 }
 
 function linkedSeed(seeds: readonly Seed[], proposal: { kind: string; id: string }): Seed | null {
@@ -628,6 +846,95 @@ function skillGapSeed(gap: SkillGap, name: (id: string) => string, windowDays: n
   };
 }
 
+/**
+ * A session issue as the issue a fix resolves: its kind in words, what
+ * happened in numbers, and its Panel on Session issues, on a window the plan
+ * allows. An issue last seen before that window opens the page with no Panel:
+ * there would be nothing in it.
+ */
+function sessionIssueRef(
+  projectId: string,
+  issue: SessionIssueInput,
+  link: SessionIssueLink,
+): FixIssueRef {
+  const words = sessionIssueWords(issue);
+  return {
+    id: issue.id,
+    kind: issue.kind,
+    title: words.title,
+    claim: words.claim,
+    cost: "",
+    figure: {
+      display: Math.round(issue.sessions).toLocaleString("en-US"),
+      caption: issue.sessions === 1 ? "session" : "sessions",
+    },
+    problemId: `${issue.kind}:${issue.subjectKey}`,
+    href: link.visible
+      ? problemPeekHref(projectId, { days: link.days }, `${issue.kind}:${issue.subjectKey}`)
+      : problemsHref(projectId, { days: link.days }),
+  };
+}
+
+/**
+ * A session issue's own fix: the change in the issue's words, Copy prompt for
+ * the customer's coding agent, and two decisions a person can make that the
+ * stored row keeps (dismiss it, or mark the change as made).
+ */
+function sessionIssueSeed(
+  issue: SessionIssueInput,
+  kind: FixKind,
+  ref: FixIssueRef,
+  link: SessionIssueLink,
+  name: (id: string) => string,
+  suggestion: SessionSuggestion,
+): Seed {
+  const words = sessionIssueWords(issue);
+  const rank = sessionFixRank(issue);
+  const expected = expectedEffect(sessionIssueProblem(issue), issue.waste);
+  const gain = sessionFixGain(expected.waste, coveredDaysOf(issue));
+  return {
+    id: `session:${issue.id}`,
+    source: "session",
+    sourceId: issue.id,
+    aliases: [],
+    kind,
+    status: "open",
+    toolIds: [...issue.toolIds],
+    taskIds: [],
+    topicIds: [],
+    intentId: null,
+    intentName: null,
+    title: {},
+    titles: sessionFixTitles(issue, kind, issue.toolIds.map(name)),
+    why: words.claim,
+    // What the issue wastes today, at most what the change saves. It ranks by the issue, as before: `measured` stays false.
+    effect: sessionEffect(
+      gain,
+      `${expectedEffectNote(expected, EXPECTED_EFFECT_NOTE)}${expected.adds ? `; ${expected.adds.note.replace(/^./, (letter) => letter.toLowerCase()).replace(/\.$/, "")}` : ""}`,
+    ),
+    gain,
+    ...(expected.waste ? { waste: expected.waste } : {}),
+    evidence: sessionFixEvidence(issue),
+    copy: null,
+    apply: false,
+    dismiss: true,
+    revert: false,
+    detail: {
+      source: "session",
+      changes: [words.change],
+      caveat: link.visible ? null : lastSeenNote(issue, link.days),
+      figures: sessionFixFigures(issue),
+      suggestions: [suggestion],
+    },
+    measured: false,
+    score: rank.score,
+    count: rank.count,
+    appliedAt: null,
+    issues: [],
+    issueRefs: [ref],
+  };
+}
+
 /* - Finishing ---------------------------------------------------------------- */
 
 function finish(
@@ -668,17 +975,20 @@ function finish(
     task: explicitTask,
     topic: explicitTopic,
   };
-  const title = fixTitle(seed.kind, titleContext);
+  const title = seed.titles?.title ?? fixTitle(seed.kind, titleContext);
   const group = fixGroup(seed.kind);
-  const issueRefs: FixIssueRef[] = issues.map((issue) => ({
-    id: issue.id,
-    kind: issue.kind,
-    title: issue.title,
-    claim: issue.claim,
-    cost: issue.cost,
-    figure: issue.figure ?? null,
-    href: issueHref(projectId, issue.id),
-  }));
+  const issueRefs: FixIssueRef[] = [
+    ...issues.map((issue) => ({
+      id: issue.id,
+      kind: issue.kind,
+      title: issue.title,
+      claim: issue.claim,
+      cost: issue.cost,
+      figure: issue.figure ?? null,
+      href: issueHref(projectId, issue.id),
+    })),
+    ...(seed.issueRefs ?? []),
+  ];
   const aliases = [
     ...seed.aliases,
     ...issues.map((issue) => `issue:${issue.id}`).filter((id) => id !== seed.id),
@@ -703,13 +1013,35 @@ function finish(
     const strength = strengthOf(leadCount);
     evidence = lead ? { strength, label: EVIDENCE_LABEL[strength], detail: lead.figureRaw } : null;
   }
+  if (seed.source === "session" && detail?.source === "session") {
+    const claims = (seed.issueRefs ?? []).map((ref) => ref.claim);
+    copy = {
+      label: "Copy prompt",
+      text:
+        detail.suggestions && detail.suggestions.length > 0
+          ? sessionFixPrompt({
+              title,
+              claims,
+              tools: tools.map((tool) => tool.label),
+              suggestions: detail.suggestions,
+            })
+          : issuePrompt({
+              title,
+              issues: claims.map((claim) => ({ claim, cost: "" })),
+              change: detail.changes.join(" "),
+              tools: tools.map((tool) => tool.label),
+            }),
+    };
+  }
   // A measured effect leads only on solid evidence: "+100 pts" on one search is not the biggest effect.
   const solid = evidence !== null && evidence.strength !== "early";
+  // A session issue's own fix resolves an issue too, by its own severity and size.
+  const ownIssue = seed.source === "session";
   const tier = seed.worse
     ? 4
     : seed.measured && solid
       ? 0
-      : issues.length > 0
+      : issues.length > 0 || ownIssue
         ? 1
         : seed.measured
           ? 2
@@ -719,6 +1051,8 @@ function finish(
     apply: seed.apply,
     dismiss: seed.dismiss,
     revert: seed.revert,
+    ...(ownIssue && seed.status === "open" ? { markApplied: true } : {}),
+    ...(ownIssue && seed.status === "applied" ? { reopen: true } : {}),
     catalogHref: tools.length === 1 ? tools[0]!.href : null,
     copy,
     descriptionHref:
@@ -737,7 +1071,7 @@ function finish(
     sourceId: seed.sourceId,
     aliases,
     title,
-    short: fixShortTitle(seed.kind, titleContext),
+    short: seed.titles?.short ?? fixShortTitle(seed.kind, titleContext),
     why: lead?.claim ?? seed.why,
     kind: seed.kind,
     kindLabel: FIX_KIND_LABELS[seed.kind],
@@ -753,10 +1087,11 @@ function finish(
     detail: detail!,
     rank: {
       tier,
-      score: tier === 1 ? (lead?.severity ?? 0) : seed.score,
-      count: tier === 1 ? leadCount : 0,
+      score: tier === 1 ? (lead?.severity ?? (ownIssue ? seed.score : 0)) : seed.score,
+      count: tier === 1 ? (lead ? leadCount : ownIssue ? (seed.count ?? 0) : 0) : 0,
     },
     appliedAt: seed.appliedAt,
+    ...(seed.session ? { session: seed.session } : {}),
   };
 }
 

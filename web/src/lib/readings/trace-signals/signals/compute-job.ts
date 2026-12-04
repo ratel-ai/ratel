@@ -122,7 +122,8 @@ import type { WorkflowConfig } from "@/lib/readings/trace-signals/workflows/type
  * Logs and events carry counts only: no query text, no end-user ids.
  *
  * Owned (ADR-0004): Agent health is on for every project here, so there is no flag gate.
- * The readings that follow a run (live task scores, topics, the tool explorer, fix drafts) are seams: each one's
+ * The readings that follow a run (live task scores, topics, the tool explorer, fix drafts, the stored
+ * session issues) are seams: each one's
  * registration fills its enqueue in {@link computeSeams} when it lands, and a run with
  * the seam unset simply queues nothing.
  */
@@ -193,6 +194,15 @@ export interface ComputeJobDeps {
   enqueueFixDrafts?: (projectId: string) => Promise<unknown>;
   /** Queue live task scores after placement and signal persistence. The queue checks the organization flag. */
   enqueueTaskScores?: (projectId: string) => Promise<unknown>;
+  /**
+   * Store the window's session issues once the run is persisted; a seam Session issues'
+   * registration fills (`views/health/session-issues/register.ts`). Null when `provenFixes` is
+   * off for the project's organization: nothing is read or written then.
+   */
+  storeSessionIssues?: (
+    organization: { id: string } | null,
+    input: SessionIssuesReading,
+  ) => Promise<SessionIssuesStored | null>;
   /** Whether an import is storing runs for the project right now. */
   importRunning: (projectId: string) => Promise<boolean>;
   /** Queue the full-window run that follows a quick first reading. */
@@ -216,13 +226,35 @@ export interface ComputeJobDeps {
   timeBudgetMs: number;
 }
 
+/** The reading the session issues' store step takes: the run and its window. */
+export interface SessionIssuesReading {
+  projectId: string;
+  runId: string;
+  window: { start: Date; end: Date };
+  windowDays: number;
+  now: Date;
+}
+
+/** What the store step reports back, for the run's log line. */
+export interface SessionIssuesStored {
+  issues: number;
+  opened: number;
+  resolved: number;
+  capped: boolean;
+}
+
 /**
- * The enqueues of the readings that follow a signal run. Empty until their registrations
- * assign them, so this module never imports a reading that may not have landed.
+ * The enqueues of the readings that follow a signal run, and the session issues' store step.
+ * Empty until their registrations assign them, so this module never imports a reading that may
+ * not have landed.
  */
 export const computeSeams: Pick<
   ComputeJobDeps,
-  "enqueueTopics" | "enqueueExplore" | "enqueueFixDrafts" | "enqueueTaskScores"
+  | "enqueueTopics"
+  | "enqueueExplore"
+  | "enqueueFixDrafts"
+  | "enqueueTaskScores"
+  | "storeSessionIssues"
 > = {};
 
 /** The turn build's seed window: what a project's first build reads. */
@@ -533,6 +565,13 @@ export async function computeProjectTraceSignals(
       );
       await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, deps);
     }
+    await sessionIssuesFor(
+      projectId,
+      organization,
+      { runId: run.id, window, windowDays: days },
+      startedAt,
+      deps,
+    );
     // The full window follows a quick week at once; an early reading for a
     // backlog or an import waits for them instead (the build's drain hook).
     if (early?.quickDays) await queueFullReading(projectId, deps);
@@ -886,6 +925,57 @@ async function storeHealthScoreFor(
   } catch (err) {
     logger.error({ err, project_id: projectId, run_id: runId }, "health score store failed");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_health_score" });
+  }
+}
+
+/**
+ * Best-effort: session issues are one more reading of the same window, stored for Fixes. A
+ * failure is logged and never fails the run, which is already persisted; a run that has used its
+ * time budget skips the step, and the next run stores them. With the seam unset, nothing runs.
+ */
+async function sessionIssuesFor(
+  projectId: string,
+  organization: { id: string } | null | undefined,
+  reading: { runId: string; window: { start: Date; end: Date }; windowDays: number },
+  startedAt: Date,
+  deps: Pick<ComputeJobDeps, "storeSessionIssues" | "now" | "timeBudgetMs">,
+): Promise<void> {
+  if (!deps.storeSessionIssues) return;
+  const fields = {
+    project_id: projectId,
+    run_id: reading.runId,
+    window_days: reading.windowDays,
+  };
+  try {
+    const now = deps.now();
+    if (now.getTime() - startedAt.getTime() >= deps.timeBudgetMs) {
+      logger.warn(fields, "session issues store skipped over time budget");
+      return;
+    }
+    const stored = await deps.storeSessionIssues(organization ?? null, {
+      projectId,
+      runId: reading.runId,
+      window: reading.window,
+      windowDays: reading.windowDays,
+      now,
+    });
+    if (stored) {
+      logger.info(
+        {
+          ...fields,
+          issues: stored.issues,
+          issues_new: stored.opened,
+          issues_resolved: stored.resolved,
+          capped: stored.capped,
+        },
+        "session issues stored",
+      );
+    }
+  } catch (err) {
+    logger.error({ err, ...fields }, "session issues store failed");
+    reportServerException(err, `project:${projectId}`, {
+      operation: "trace_signals_session_issues",
+    });
   }
 }
 

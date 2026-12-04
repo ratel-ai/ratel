@@ -1,6 +1,7 @@
 import type { TaskColorSlot } from "@ratel/design-system/task-colors";
 import type { ContextSource } from "@/lib/ingest/context";
 import { fmtCount } from "@/lib/platform/format";
+import type { ErrorClass } from "@/lib/readings/trace-problems/types";
 import {
   figureCaption,
   formatSharePercent,
@@ -77,7 +78,21 @@ export interface AttentionIssue {
   fixRoute: SignalFixRoute;
 }
 
+/** An error that hit several sessions at once in the last day (`provenFixes` with `healthSessionIssues`), as much of it as a row needs. */
+export interface AttentionBurst {
+  /** The error's id on the Session issues Errors list. */
+  id: string;
+  toolId: string;
+  errorClass: ErrorClass;
+  /** Sessions the day's bursts hit. */
+  sessions: number;
+  /** That error's Panel on the Errors list. */
+  href: string;
+}
+
 export interface AttentionInput {
+  /** Errors that hit several sessions at once in the last day, the widest first; left out when Session issues is off. */
+  bursts?: readonly AttentionBurst[];
   /** Failed runs in the window, and how many runs there were. */
   errors: { count: number; total: number; href: string };
   /** Agent health issues, worst first, already cut to the plan. */
@@ -126,15 +141,24 @@ const ERROR_MIN_RUNS = 20;
 const ERROR_RATE_FLOOR = 0.05;
 /** Issues listed before every other kind of row has had its turn. */
 const LEADING_ISSUES = 2;
+/** Bursts listed: the one row that is urgent when it happens, so it leads, but never fills the list. */
+export const ATTENTION_BURSTS = 2;
+/** Errors the agent did not cause: the tool's service failed, was slow or throttled. */
+const OUTSIDE_ERRORS: ReadonlySet<ErrorClass> = new Set<ErrorClass>([
+  "server",
+  "timeout",
+  "rate_limit",
+]);
 
 /**
- * One short list across the product, worst first: failing runs, the worst
- * issues, an intent people get no answer for, description updates ready to
+ * One short list across the product, worst first: an error hitting several
+ * sessions at once (it is happening now), failing runs, the worst issues, an intent people get no answer for, description updates ready to
  * apply, context waste, then whatever room is left. Agent health leads but
  * never crowds out every other kind of row.
  */
 export function buildAttention(input: AttentionInput): Attention {
   const limit = input.limit ?? ATTENTION_LIMIT;
+  const burstItems = burstRows(input.bursts ?? []);
   const errors = errorItem(input.errors);
   const healthLock = input.healthLock ?? null;
   // The same rule as Agent health's: nothing it cannot open yet is listed.
@@ -151,6 +175,7 @@ export function buildAttention(input: AttentionInput): Attention {
   });
 
   const ordered = [
+    ...burstItems,
     ...(errors ? [errors] : []),
     ...issueItems.slice(0, LEADING_ISSUES),
     ...intentItems.slice(0, 1),
@@ -167,6 +192,32 @@ export function buildAttention(input: AttentionInput): Attention {
       ? groups.length - shownIssues + Math.max(0, input.lockedIssues)
       : 0;
   return { items, moreIssues, healthLock };
+}
+
+/**
+ * One row per error that came in a burst, the tool's own failures (its
+ * service down, timing out, throttling) first, then the most sessions hit.
+ * Each opens that error on the Session issues Errors list.
+ */
+export function burstRows(bursts: readonly AttentionBurst[]): AttentionItem[] {
+  const urgent = (burst: AttentionBurst) => OUTSIDE_ERRORS.has(burst.errorClass);
+  return [...bursts]
+    .sort(
+      (a, b) =>
+        Number(urgent(b)) - Number(urgent(a)) ||
+        b.sessions - a.sessions ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    )
+    .slice(0, ATTENTION_BURSTS)
+    .map((burst) => ({
+      key: `burst:${burst.id}`,
+      tone: urgent(burst) ? "danger" : "warning",
+      mark: "issue",
+      title: "Outage",
+      subject: { kind: "tools", tools: [{ name: burst.toolId, skill: false }], more: 0 },
+      figure: { value: fmtCount(burst.sessions), caption: "sessions hit" },
+      target: { kind: "link", href: burst.href },
+    }));
 }
 
 function errorItem({ count, total, href }: AttentionInput["errors"]): AttentionItem | null {

@@ -7,8 +7,17 @@ import Link from "next/link";
 import { type ReactNode, useId } from "react";
 import { FixSource } from "@/components/console/lineage/FixSource";
 import { formatStamp } from "@/lib/console/settings/format";
+import { type FixMeasured, type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
+import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
 import { type FixShipped, shippedLabel } from "@/lib/views/fixes/shipped";
-import type { CraftDetail, Fix, IssueDetail, RewriteDetail } from "@/lib/views/fixes/types";
+import type {
+  CraftDetail,
+  Fix,
+  FixSessionEvidence,
+  IssueDetail,
+  RewriteDetail,
+  SessionIssueDetail,
+} from "@/lib/views/fixes/types";
 import { AffectsLinks } from "./FixAffects";
 import { EffectValue, EvidenceValue } from "./FixCells";
 import { KIND_MOTION_STYLES, KindMotion } from "./KindMotion";
@@ -46,16 +55,23 @@ export function FixDetail({
       {projectId ? <FixSource projectId={projectId} fix={fix} /> : null}
       <Hero fix={fix} actions={actions} />
       {shipped ? <ShippedSection shipped={shipped} /> : null}
+      {detail.source === "session" && detail.measured ? (
+        <MeasuredSection measured={detail.measured} />
+      ) : null}
       {gate ?? null}
       <AffectsLinks subject={fix.subject} />
       {detail.source === "rewrite" ? (
         <BeforeAfter detail={detail} applied={fix.status === "applied"} />
       ) : null}
       <IssuesSection fix={fix} />
+      {detail.source === "session" ? <SessionFigures figures={detail.figures} /> : null}
       {detail.source === "craft" ? <CraftChange fix={fix} detail={detail} /> : null}
-      {detail.source === "issue" || detail.source === "intent" ? (
+      {detail.source === "session" && detail.suggestions && detail.suggestions.length > 0 ? (
+        <SuggestedChange suggestions={detail.suggestions} caveat={detail.caveat} />
+      ) : detail.source === "issue" || detail.source === "intent" || detail.source === "session" ? (
         <IssueChange detail={detail} />
       ) : null}
+      {fix.session ? <SessionEvidence session={fix.session} /> : null}
       {detail.source === "craft" ? <CraftDetails detail={detail} fix={fix} /> : null}
     </div>
   );
@@ -94,6 +110,62 @@ function ShippedSection({ shipped }: { shipped: FixShipped }) {
   );
 }
 
+const VERDICT_TONE: Readonly<
+  Record<FixVerdict, "success" | "info" | "warning" | "danger" | "neutral">
+> = { working: "success", better: "warning", same: "warning", worse: "danger", early: "neutral" };
+
+/** An applied session fix, measured: the verdict, how often the issue happened a week before and since, and the counts behind them. */
+function MeasuredSection({ measured }: { measured: FixMeasured }) {
+  // A fix with a target is read on its own number; the rest on how often the issue happens a week.
+  const sides = measured.target
+    ? [
+        { label: "Before", value: measured.target.before },
+        { label: "Since applied", value: measured.target.since ?? "Not read yet" },
+        { label: "Target", value: measured.target.goal },
+      ]
+    : [
+        {
+          label: "Before",
+          value: measured.before ? `${weekly(measured.before.perWeek)} a week` : "Not read yet",
+        },
+        {
+          label: "Since applied",
+          value: measured.since ? `${weekly(measured.since.perWeek)} a week` : "Not read yet",
+        },
+      ];
+  return (
+    <DetailSection title="Since it was applied">
+      <div
+        className="flex flex-col gap-3 rounded-lg border border-line px-3 py-3"
+        data-fix-measured={measured.verdict}
+      >
+        <StatusDot
+          tone={VERDICT_TONE[measured.verdict]}
+          label={measured.label}
+          className="text-fg"
+        />
+        {measured.target ? (
+          <p className="text-ui text-fg" data-fix-target="">
+            {measured.target.measure}
+          </p>
+        ) : null}
+        <dl className={measured.target ? "grid grid-cols-3 gap-2" : "grid grid-cols-2 gap-2"}>
+          {sides.map(({ label, value }) => (
+            <div
+              key={label}
+              className="flex flex-col gap-0.5 rounded-md border border-line px-3 py-2"
+            >
+              <dt className="text-xs text-fg-subtle">{label}</dt>
+              <dd className="text-sm font-medium text-fg tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-xs text-fg-muted tabular-nums">{measured.sentence}</p>
+      </div>
+    </DetailSection>
+  );
+}
+
 /** What the effect is counted on, under the big figure. */
 function effectCaption(fix: Fix): string | null {
   const effect = fix.effect;
@@ -111,10 +183,13 @@ function effectCaption(fix: Fix): string | null {
 function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
   const Icon = FIX_KIND_ICONS[fix.kind];
   const caption = effectCaption(fix);
+  // An applied session fix leads with what its measurement says, not with a saving still to come.
+  const measured = fix.detail.source === "session" ? (fix.detail.measured ?? null) : null;
   // Not measured: the size of the problem it removes, as Agent health counts it, says what it is worth.
-  const today = fix.effect
-    ? null
-    : (fix.issues.find((issue) => issue.figure !== null)?.figure ?? null);
+  const today =
+    fix.effect || measured
+      ? null
+      : (fix.issues.find((issue) => issue.figure !== null)?.figure ?? null);
   return (
     <section
       aria-label="What it does"
@@ -127,7 +202,7 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="text-lg font-semibold tracking-tight" data-effect-figure="">
-            <EffectValue effect={fix.effect} gain={fix.gain} />
+            {measured ? measured.label : <EffectValue effect={fix.effect} gain={fix.gain} />}
           </p>
           {today ? (
             <p className="text-sm text-fg-muted tabular-nums" data-today-figure="">
@@ -225,7 +300,15 @@ function IssuesSection({ fix }: { fix: Fix }) {
     );
   }
   const shown = fix.issues.slice(0, ISSUES_SHOWN);
-  const more = fix.issues.length - shown.length;
+  const hidden = fix.issues.slice(ISSUES_SHOWN);
+  const more = hidden.length;
+  // The rest are listed where they come from: Agent health's own there, session issues on Session issues.
+  const health = hidden.find((issue) => !issue.problemId);
+  const moreHref = health
+    ? issueListHref(health.href)
+    : hidden[0]
+      ? sessionIssueListHref(hidden[0].href)
+      : null;
   return (
     <DetailSection
       title={
@@ -257,15 +340,22 @@ function IssuesSection({ fix }: { fix: Fix }) {
                 aria-hidden
                 className="size-3.5 shrink-0 text-fg-subtle group-hover:text-fg"
               />
-              <span className="sr-only">Open in Agent health</span>
+              <span className="sr-only">
+                {issue.problemId ? "Open in Session issues" : "Open in Agent health"}
+              </span>
             </Link>
           </li>
         ))}
-        {more > 0 ? (
+        {more > 0 && moreHref ? (
           <li className="px-3 py-2">
-            {/* The others are on Agent health, worst first, like these. */}
-            <Link href={issueListHref(fix.issues[0]!.href)} className={LINK}>
-              And {more} more {more === 1 ? "issue" : "issues"} in Agent health
+            {/* The others are where they come from, worst first, like these. */}
+            <Link
+              href={moreHref}
+              className={LINK}
+              data-fix-more-issues={health ? "health" : "session"}
+            >
+              And {more} more {more === 1 ? "issue" : "issues"} in{" "}
+              {health ? "Agent health" : "Session issues"}
               <ArrowUpRight aria-hidden className="size-3" />
             </Link>
           </li>
@@ -305,6 +395,110 @@ function CraftChange({ fix, detail }: { fix: Fix; detail: CraftDetail }) {
           ]}
         />
       ))}
+    </DetailSection>
+  );
+}
+
+/** A session issue's own numbers, as Session issues shows them: sessions, calls, tool time, and model cost when it is known. */
+function SessionFigures({
+  figures,
+  bare = false,
+}: {
+  figures: SessionIssueDetail["figures"];
+  bare?: boolean;
+}) {
+  if (figures.length === 0) return null;
+  const list = (
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-fix-session-figures={figures.length}>
+      {figures.map((figure) => (
+        <div
+          key={figure.label}
+          className="flex flex-col gap-0.5 rounded-md border border-line px-3 py-2"
+        >
+          <dt className="text-xs text-fg-subtle">{figure.label}</dt>
+          <dd className="text-sm font-medium text-fg tabular-nums">{figure.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+  return bare ? list : <DetailSection title="Its numbers">{list}</DetailSection>;
+}
+
+/** One suggestion: the change in a sentence, its steps, the rule behind it and the number that should drop. */
+function Suggestion({ suggestion, lead }: { suggestion: SessionSuggestion; lead: boolean }) {
+  return (
+    <div className="flex flex-col gap-2" data-fix-suggestion={suggestion.basis}>
+      <p className={lead ? "text-ui font-medium text-fg" : "text-ui text-fg"}>{suggestion.what}</p>
+      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-ui text-fg-muted marker:text-fg-subtle">
+        {suggestion.steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-lg border border-line px-3 py-2 text-xs">
+        {lead ? (
+          <div className="contents">
+            <dt className="text-fg-subtle">The rule</dt>
+            <dd className="text-fg-muted">{suggestion.rule}</dd>
+          </div>
+        ) : null}
+        <div className="contents">
+          <dt className="text-fg-subtle">Should drop</dt>
+          <dd className="text-fg-muted tabular-nums" data-fix-watch="">
+            {suggestion.watch}
+          </dd>
+        </div>
+      </dl>
+      {suggestion.basis === "model" ? (
+        <p className="text-xs text-fg-subtle">
+          The rules could not tell what kind of error this is. A decision model picked the kind of
+          fix from the error&apos;s words.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** A session issue's fix: what to change, written from the issue's own numbers and what its error says. */
+function SuggestedChange({
+  suggestions,
+  caveat,
+}: {
+  suggestions: readonly SessionSuggestion[];
+  caveat: string | null;
+}) {
+  const [lead, ...rest] = suggestions;
+  if (!lead) return null;
+  return (
+    <DetailSection title="The change">
+      <Suggestion suggestion={lead} lead />
+      {rest.length > 0 ? (
+        <div
+          className="flex flex-col gap-3 border-t border-line pt-3"
+          data-fix-suggestions-also={rest.length}
+        >
+          <p className="text-xs text-fg-subtle">The same change also covers</p>
+          {rest.map((suggestion) => (
+            <Suggestion key={suggestion.what} suggestion={suggestion} lead={false} />
+          ))}
+        </div>
+      ) : null}
+      {caveat ? (
+        <p className="flex items-start gap-2 text-xs text-fg-muted">
+          <span aria-hidden className="mt-1 size-1.5 shrink-0 rounded-full bg-warning" />
+          {caveat}
+        </p>
+      ) : null}
+    </DetailSection>
+  );
+}
+
+/** What Session issues adds to a fix another source opened: the sessions' numbers, and what they ask for. */
+function SessionEvidence({ session }: { session: FixSessionEvidence }) {
+  const lead = session.suggestions[0];
+  return (
+    <DetailSection title="What the sessions show">
+      <SessionFigures figures={session.figures} bare />
+      {lead ? <Suggestion suggestion={lead} lead={false} /> : null}
     </DetailSection>
   );
 }
@@ -402,6 +596,15 @@ function CraftDetails({ detail, fix }: { detail: CraftDetail; fix: Fix }) {
 /** Agent health's issue list, from one issue's link (`/health#signal-<id>`). */
 function issueListHref(issueHref: string): string {
   return issueHref.replace(/#.*$/, "");
+}
+
+/** The Session issues list, from one issue's link (the page with that issue's Panel open). */
+function sessionIssueListHref(issueHref: string): string {
+  const [path = "", query = ""] = issueHref.split("?");
+  const params = new URLSearchParams(query);
+  params.delete("peek");
+  const rest = params.toString();
+  return rest ? `${path}?${rest}` : path;
 }
 
 function capitalize(text: string): string {
