@@ -3,10 +3,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createElement, type ReactNode, Suspense, use } from "react";
-import { OverviewFrame } from "@/components/console/home/focused/FocusedOverviewView";
+import {
+  FocusedOverviewView,
+  OverviewFrame,
+} from "@/components/console/home/focused/FocusedOverviewView";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
+import type { LayoutActions } from "@/components/console/home/focused/OverviewLayout";
 import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { OverviewStatusSkeleton } from "@/components/console/home/OverviewSkeleton";
+import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
 import {
   DEFAULT_LAYOUT,
   OVERVIEW_WIDGETS,
@@ -17,6 +22,7 @@ import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support"
 
 /** The Overview streams: its frame goes out before its data, and each section fills on its own. */
 
+const AT = "2026-11-24T12:00:00.000Z";
 const PROJECT = { id: PROJECT_ID, name: "Support bot", slug: "support-bot", isDemo: false };
 const LOADING = Object.fromEntries(OVERVIEW_WIDGETS.map((id) => [id, null])) as WidgetBodies;
 
@@ -35,6 +41,7 @@ test("the Overview's header and widget frames render before any section's data",
       project: PROJECT,
       initial: { layout: DEFAULT_LAYOUT, revision: "0.0", undo: null },
       layoutActions: null,
+      telemetry: new Promise<boolean>(() => {}),
       status: section(createElement(OverviewStatusSkeleton)),
       actions: "TOUR",
       agentPanel: section(null),
@@ -65,4 +72,68 @@ test("the Overview page reads only the layout before its frame; the sections awa
   assert.deepEqual(body.match(/\bawait\b[^;]*/g), ["await layoutRead"]);
   for (const name of ["StatusSection", "AgentPanelSection", "BodySection", "ContextSection"])
     assert.match(page, new RegExp(`<Suspense[^>]*fallback=[\\s\\S]{0,200}?<${name}\\b`), name);
+});
+
+const SNAPSHOT = { layout: DEFAULT_LAYOUT, revision: "0.0", undo: null };
+const SAVED = async () => ({ ok: true as const, changed: null, ...SNAPSHOT });
+const ACTIONS: LayoutActions = {
+  save: SAVED,
+  undo: SAVED,
+  restore: SAVED,
+  history: async () => ({ ok: true, entries: [], snapshot: SNAPSHOT }),
+  dashboardWidgets: async () => ({ ok: true, dashboards: [] }),
+};
+/** A layout without widgets: the grid offers Edit in its empty state, where editable. */
+const EMPTY = DEFAULT_LAYOUT.map((widget) => ({ ...widget, removed: true }));
+
+/** The streamed Overview with nothing loaded but the layout: what its empty grid offers. */
+function emptyGrid(telemetry: boolean | Promise<boolean>): string {
+  return render(
+    createElement(OverviewFrame, {
+      project: PROJECT,
+      initial: { layout: EMPTY, revision: "0.0", undo: null },
+      layoutActions: ACTIONS,
+      telemetry,
+      status: null,
+      body: createElement(OverviewGrid, { bodies: LOADING, items: {} }),
+    }),
+    { pathname: `/project/${PROJECT_ID}` },
+  );
+}
+
+test("the Overview offers no Edit until it knows the project has telemetry, and none without", () => {
+  const edit = /id="overview-edit/;
+  assert.match(emptyGrid(true), /The Overview has no widgets/);
+  assert.match(emptyGrid(true), edit, "with telemetry the empty grid offers Edit");
+  assert.doesNotMatch(emptyGrid(new Promise<boolean>(() => {})), edit, "none while it loads");
+  assert.doesNotMatch(emptyGrid(Promise.resolve(false)), edit, "none while a false one lands");
+  assert.doesNotMatch(emptyGrid(false), edit, "none without telemetry");
+});
+
+test("loaded without telemetry, the Overview's header and setup guide offer no Edit", () => {
+  const data = {
+    project: PROJECT,
+    root: `/project/${PROJECT_ID}`,
+    window: 7,
+    rangeParam: "7d",
+    lastEventAt: null,
+    telemetryRead: true,
+    hasTelemetry: false,
+    tracesSeen: "none",
+    layout: DEFAULT_LAYOUT,
+  } as unknown as FocusedOverviewData;
+  const html = render(
+    createElement(FocusedOverviewView, {
+      data,
+      now: new Date(AT),
+      linked: true,
+      saved: { revision: "0.0", undo: null },
+      layoutActions: ACTIONS,
+      setup: "SETUP GUIDE",
+    }),
+    { pathname: `/project/${PROJECT_ID}` },
+  );
+  assert.match(visibleText(html), /SETUP GUIDE/);
+  assert.match(visibleText(html), /No data yet/);
+  assert.doesNotMatch(html, /id="overview-edit/);
 });

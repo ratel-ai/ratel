@@ -1,7 +1,8 @@
 "use client";
 
 import { Skeleton } from "@ratel/design-system/states";
-import { type ReactNode, Suspense, use, useEffect, useState } from "react";
+import { type ReactNode, Suspense, use } from "react";
+import { isPromise } from "@/components/console/use-settled";
 import type { WidgetResult } from "@/lib/views/dashboards/types";
 
 /** A widget's numbers as the page streams them: there already, or on their way. */
@@ -47,32 +48,4 @@ export function WidgetSkeleton({ title }: { title: string }) {
       <Skeleton className="size-full min-h-24" />
     </div>
   );
-}
-
-/**
- * A value the page streams, without holding what is drawn around it: `initial` until the first
- * one lands, then the latest that landed (a new read keeps the last one until it lands).
- */
-export function useSettled<T>(value: T | Promise<T>, initial: T): T {
-  const [settled, setSettled] = useState<{ value: T } | null>(null);
-  useEffect(() => {
-    if (!isPromise(value)) return;
-    let live = true;
-    value.then(
-      (landed) => {
-        if (live) setSettled({ value: landed });
-      },
-      // A read that failed keeps what is drawn.
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [value]);
-  if (!isPromise(value)) return value;
-  return settled ? settled.value : initial;
-}
-
-export function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
-  return typeof (value as { then?: unknown } | null)?.then === "function";
 }

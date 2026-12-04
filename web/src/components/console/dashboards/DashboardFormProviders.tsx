@@ -1,10 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useSettled } from "@/components/console/dashboards/streamed";
 import { TaskNamesProvider } from "@/components/console/dashboards/TaskNamesProvider";
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
+import { useSettled } from "@/components/console/use-settled";
 import type { RqlCompletionUsage } from "@/lib/synthesis/rql/domain/usage";
 import { NO_PROPERTIES, type PropertyChoices } from "@/lib/views/dashboards/properties";
 import { MAX_SCORERS } from "@/lib/views/scorers/config";

@@ -196,6 +196,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
   "lib/views/alerts/preview.ts#loadAlertPreview": "query_monitoring",
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
+  "lib/views/dashboards/data.ts#loadEachWidget": "get_dashboard",
   "lib/views/dashboards/data.ts#loadWidget": "query_monitoring",
   "lib/views/dashboards/data.ts#loadWidgets": "get_dashboard",
   "lib/views/dashboards/data.ts#runGroupedQuery": "query_monitoring",

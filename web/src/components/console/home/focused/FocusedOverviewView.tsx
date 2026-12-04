@@ -68,6 +68,7 @@ export function FocusedOverviewView({
       project={data.project}
       initial={{ layout: data.layout, ...saved }}
       layoutActions={data.hasTelemetry ? layoutActions : null}
+      telemetry={data.hasTelemetry}
       startEditing={startEditing}
       status={<OverviewStatus data={data} now={now} />}
       actions={actions}
@@ -86,6 +87,7 @@ export function OverviewFrame({
   project,
   initial,
   layoutActions,
+  telemetry,
   startEditing,
   status,
   actions,
@@ -97,6 +99,8 @@ export function OverviewFrame({
   initial: LayoutSnapshot;
   /** Changes the layout; null where nobody may. */
   layoutActions: LayoutActions | null;
+  /** The project has telemetry, or its promise: the layout is read-only until it lands true. */
+  telemetry: boolean | Promise<boolean>;
   startEditing?: boolean;
   /** The header's own actions: how data arrives, the window and Edit (`OverviewStatus`). */
   status: ReactNode;
@@ -108,7 +112,12 @@ export function OverviewFrame({
   contextPanel?: ReactNode;
 }) {
   return (
-    <OverviewLayoutProvider initial={initial} actions={layoutActions} startEditing={startEditing}>
+    <OverviewLayoutProvider
+      initial={initial}
+      actions={layoutActions}
+      telemetry={telemetry}
+      startEditing={startEditing}
+    >
       <Page>
         <EditBar />
         <HeaderInEditMode>

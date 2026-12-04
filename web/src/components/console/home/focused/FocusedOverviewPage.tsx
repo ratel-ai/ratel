@@ -99,6 +99,8 @@ export async function FocusedOverviewPage({
     <OverviewFrame
       project={project}
       initial={{ layout, revision, undo }}
+      // Read-only until the data says the project has telemetry, as the loaded page always was.
+      telemetry={dataRead.then(({ hasTelemetry }) => hasTelemetry)}
       layoutActions={
         inSupportSession || !read
           ? null
