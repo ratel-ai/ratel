@@ -106,6 +106,25 @@ const consoleOnly: Plugin = {
 };
 
 /**
+ * The design system's selection that moves on click (link-selection, link-pending), swapped for
+ * shims that draw nothing: a view's links never navigate its frame, so no link is ever pending.
+ * Keeps the classes, and the CSS Tailwind builds for them, out of every view.
+ */
+const staticSelection: Plugin = {
+  name: "static-link-selection",
+  setup(build) {
+    build.onResolve({ filter: /(^|\/)link-(selection|pending)$/ }, (args) => {
+      const fromDesignSystem =
+        args.path.startsWith("@ratel/design-system/") ||
+        args.resolveDir.includes(`${path.sep}design-system${path.sep}src${path.sep}`);
+      if (!fromDesignSystem) return undefined;
+      const shim = args.path.endsWith("link-pending") ? "link-pending.tsx" : "link-selection.ts";
+      return { path: path.join(SHELL, "shims", shim) };
+    });
+  },
+};
+
+/**
  * The script, as one minified IIFE, and the plain CSS its modules import
  * (a DS component may import a stylesheet, as the dot loader does).
  */
@@ -133,7 +152,7 @@ export async function bundleScript(entry: string): Promise<{ script: string; imp
     // Owned (ADR-0004): a view's frame has no `process`; code that reads NODE_ENV (a framework
     // exception to web/src/config.ts) reads production, and any other read an empty object.
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
-    plugins: [browserConfig, consoleOnly, serverActions],
+    plugins: [browserConfig, consoleOnly, staticSelection, serverActions],
     metafile: true,
     logLevel: "silent",
   });

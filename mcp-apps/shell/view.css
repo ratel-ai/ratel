@@ -14,6 +14,9 @@
 
 @source "../../web/src/components/ds";
 @source "./";
+/* A view's links never navigate its frame, so no link is ever pending: the selection that moves
+   on click (shims/link-selection.ts in its scripts) draws nothing, and its classes stay out. */
+@source not "../../packages/design-system/src/components/link-selection.ts";
 
 /* The console sets these from next/font, which a view cannot load. The build
    inlines Geist and Geist Mono under these family names (geistFontFaces in
