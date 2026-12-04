@@ -50,6 +50,15 @@ test("it never carries a key or a secret value, and says where they go", () => {
   assert.match(prompt, /Secrets of the sandbox/);
 });
 
+test("the push key has only the scopes a push needs, never full access", () => {
+  const prompt = buildSandboxPrompt(target);
+  assert.doesNotMatch(prompt, /full access/);
+  assert.match(
+    prompt,
+    /only the scopes Read sandboxes \(sandboxes:read\) and Push sandboxes \(sandboxes:write\)/,
+  );
+});
+
 test("it covers every framework that has an adapter, and the safe default for tools", () => {
   const prompt = buildSandboxPrompt(target);
   for (const adapter of FRAMEWORK_ADAPTERS) {

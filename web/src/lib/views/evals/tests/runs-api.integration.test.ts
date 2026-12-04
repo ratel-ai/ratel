@@ -12,6 +12,7 @@ import { createDrizzleEvalStore } from "../adapters/drizzle-eval-store";
 import { createDrizzleExperimentStore } from "../adapters/drizzle-experiment-store";
 import type { ExperimentDeps } from "../experiments";
 import { handleGetByKey, handleStartByKey } from "../experiments-api";
+import { liftSkillFile } from "../lift-recipe";
 import type { TraceSource } from "../ports/trace-source";
 import {
   handleAddRowsByKey,
@@ -299,6 +300,17 @@ test("a key made with only the evals scopes starts a run of each eval, reads the
   assert.equal(guide.status, 200);
   assert.match(guide.headers.get("content-type") ?? "", /text\/markdown/);
   assert.ok((await guide.text()).length > 0);
+
+  // The lift skill file that `ratel init` writes, from the same route; an unknown skill is a 404.
+  const skill = await handleSetupGuideByKey(
+    evalsKey("GET /api/v1/evals/setup-guide"),
+    "ratel-lift",
+  );
+  assert.equal(skill.status, 200);
+  assert.match(skill.headers.get("content-type") ?? "", /text\/markdown/);
+  assert.equal(await skill.text(), liftSkillFile());
+  const unknown = await handleSetupGuideByKey(evalsKey("GET /api/v1/evals/setup-guide"), "nope");
+  assert.equal(unknown.status, 404);
 
   // A key without the evals scopes reads no guide.
   const ingest = deps({

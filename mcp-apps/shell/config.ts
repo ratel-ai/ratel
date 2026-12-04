@@ -176,6 +176,11 @@ export interface SeriesConfig {
   per?: "day" | "run";
   /** A row to mark in the chart and the legend, as the score chart marks the pinned baseline. */
   mark?: { key: string; label: string };
+  /**
+   * Only the rows whose `key` is `value`, in the chart, the stats and the table: the score chart
+   * keeps the completed runs, since the score of a run still running is partial.
+   */
+  only?: { key: string; value: string | number | boolean };
 }
 
 export class BindingConfigError extends Error {
@@ -360,7 +365,20 @@ export function parseSeriesConfig(tool: string, config: unknown): SeriesConfig {
     string(tool, "config.mark.key", mark.key);
     string(tool, "config.mark.label", mark.label);
   }
+  if (raw.only !== undefined) {
+    const only = object(tool, "config.only", raw.only);
+    string(tool, "config.only.key", only.key);
+  }
   return raw as unknown as SeriesConfig;
+}
+
+/** The rows of a series that `only` keeps, oldest first, whatever order the tool lists them in. */
+export function seriesRows(data: unknown, config: SeriesConfig): Record<string, unknown>[] {
+  const raw = getPath(data, config.rows);
+  const all = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+  const { only } = config;
+  const rows = only ? all.filter((row) => getPath(row, only.key) === only.value) : all;
+  return config.order === "newest-first" ? [...rows].reverse() : rows;
 }
 
 export interface ListOrder {

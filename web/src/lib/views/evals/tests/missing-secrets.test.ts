@@ -91,10 +91,13 @@ test("no ready version and no secret to set still says to push one", async () =>
     const refused = await notReady("p1", "support-agent", [failed], port);
     assert.deepEqual(refused.ok ? null : refused.message, push("support-agent"));
   }
-  // A newest version that is still preparing: a push is not the step either way, nothing to name.
+  // A newest version that is still preparing: a push is not the step, the agent waits for it.
   const preparing = { ...failed, status: "preparing" } as SandboxVersionSummary;
   const waiting = await notReady("p1", "support-agent", [preparing], sandboxes(["FAL_KEY"]));
-  assert.deepEqual(waiting.ok ? null : waiting.message, push("support-agent"));
+  assert.deepEqual(waiting.ok ? null : [waiting.message, waiting.versionStatus], [
+    "The newest version of the sandbox support-agent is preparing. Wait until it is ready, then start the run again.",
+    "preparing",
+  ]);
   // The failed version of another sandbox does not count.
   const other = { ...failed, name: "billing" } as SandboxVersionSummary;
   const elsewhere = await notReady("p1", "support-agent", [other], sandboxes(["FAL_KEY"]));

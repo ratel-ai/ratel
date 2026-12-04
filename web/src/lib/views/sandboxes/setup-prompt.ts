@@ -98,7 +98,7 @@ function pushPrompt(target: SandboxPromptTarget): string {
     "## What you need",
     "",
     `- Server: run \`export RATEL_BASE_URL=${base}/api/v1\` (with /api/v1) in the shell before doctor and push.`,
-    "- API key: the RATEL_API_KEY environment variable, a key of this project with full access. I set it myself. Never ask me to paste the key into this chat, never write it in a file, never commit it.",
+    "- API key: the RATEL_API_KEY environment variable, a key of this project with only the scopes Read sandboxes (sandboxes:read) and Push sandboxes (sandboxes:write). I set it myself. Never ask me to paste the key into this chat, never write it in a file, never commit it.",
     ...contractLines(),
     "",
     "## Steps",

@@ -845,6 +845,29 @@ test("evals_compare: with baselineRunId gives a verdict without a pin", async ()
   assert.equal(result.data.baselineRunId, BASE_RUN);
 });
 
+test("evals_compare: baselinePinned reads the pin of the baseline's own eval, not the suite pin", async () => {
+  const ofEval = experiment({ ...baseline, evalId: EVAL });
+  const asked: Array<string | null | undefined> = [];
+  const result = ok<{ baselinePinned: boolean }>(
+    await call(
+      "evals_compare",
+      { runId: RUN, baselineRunId: BASE_RUN },
+      {
+        getExperiment: async (_projectId, id) => (id === RUN ? experiment() : ofEval),
+        // The eval pins this run; the project has no suite pin.
+        getBaseline: async (_projectId, evalId) => {
+          asked.push(evalId);
+          return evalId === EVAL
+            ? { evalId: EVAL, experimentId: BASE_RUN, pinnedBy: "x", pinnedAt: T0 }
+            : null;
+        },
+      },
+    ),
+  );
+  assert.deepEqual(asked, [EVAL]);
+  assert.equal(result.data.baselinePinned, true);
+});
+
 test("evals_pin_baseline: a run that has not ended is refused with the reason", async () => {
   const result = failure(
     await call(
@@ -1320,6 +1343,24 @@ test("evals_get_run: a run of one eval compares with the baseline of its eval an
   assert.equal(result.data.evalId, EVAL);
   assert.equal(result.data.variants.length, 1);
   assert.ok(result.data.run);
+});
+
+test("evals_get_run: says when the run is the pinned baseline, which has no baseline run to compare with", async () => {
+  const own = experiment({ evalId: EVAL });
+  const result = ok<{ baselineRunId: string | null; isBaseline: boolean }>(
+    await call(
+      "evals_get_run",
+      { runId: RUN },
+      {
+        getExperiment: async () => own,
+        pinnedRun: async () => ({ experiment: own, trials: [] }),
+      },
+    ),
+  );
+  assert.equal(result.data.baselineRunId, null);
+  assert.equal(result.data.isBaseline, true);
+  const other = ok<{ isBaseline: boolean }>(await call("evals_get_run", { runId: RUN }));
+  assert.equal(other.data.isBaseline, false);
 });
 
 test("evals_start_run: eval and evals together are refused", async () => {

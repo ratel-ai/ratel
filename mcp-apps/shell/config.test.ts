@@ -14,6 +14,7 @@ import {
   parseDetailConfig,
   parseListConfig,
   parseSeriesConfig,
+  seriesRows,
 } from "./config";
 
 test("every shipped binding parses", () => {
@@ -291,4 +292,56 @@ test("a list's sort arguments and view model config are checked like the rest", 
     () => parseListConfig("list_x", { ...issues, fromView: { ...issues.fromView, columns: [] } }),
     /list_x \(fromView\): config\.columns needs at least one column/,
   );
+});
+
+test("the score history leaves out a run that is still running: its score is partial", () => {
+  const binding = seriesBindings.find(({ tool }) => tool === "evals_get_history");
+  assert.ok(binding);
+  const config = parseSeriesConfig(binding.tool, binding.config);
+  const data = {
+    runs: [
+      { experimentId: "r3", at: "2026-11-03T10:00:00Z", state: "running", score: 0.2 },
+      { experimentId: "r2", at: "2026-11-02T10:00:00Z", state: "completed", score: 0.8 },
+      { experimentId: "r1", at: "2026-11-01T10:00:00Z", state: "completed", score: 0.6 },
+    ],
+  };
+  // Oldest first, and the newest score is that of the newest completed run.
+  assert.deepEqual(
+    seriesRows(data, config).map((row) => row.experimentId),
+    ["r1", "r2"],
+  );
+});
+
+test("a series filter must name a key", () => {
+  const series = {
+    rows: "runs",
+    x: "at",
+    measure: { key: "score", label: "Score" },
+    stats: [
+      { label: "Newest", key: "score", aggregate: "last" },
+      { label: "Best", key: "score", aggregate: "max" },
+    ],
+  };
+  parseSeriesConfig("evals_s", { ...series, only: { key: "state", value: "completed" } });
+  assert.throws(
+    () => parseSeriesConfig("evals_s", { ...series, only: { value: "x" } }),
+    /only\.key/,
+  );
+  // With no filter, every row stays.
+  assert.equal(
+    seriesRows({ runs: [{ state: "running" }] }, parseSeriesConfig("s", series)).length,
+    1,
+  );
+});
+
+test("the sandbox list opens a sandbox with no ready version: its newest version", () => {
+  const binding = listBindings.find(({ tool }) => tool === "sandbox_list");
+  assert.ok(binding?.config.detail);
+  const row = {
+    name: "otto",
+    newestReadyVersionId: null,
+    versionId: "v-failed",
+    versions: [{ versionId: "v-failed", status: "failed" }],
+  };
+  assert.deepEqual(detailArgs(binding.config.detail.args, row), { versionId: "v-failed" });
 });

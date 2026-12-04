@@ -266,7 +266,7 @@ export function NewSandboxSteps({
   defaultView?: SetupView;
 }) {
   const [view, setView] = useState<SetupView>(defaultView);
-  const push = `export RATEL_BASE_URL=${ratelUrl}/api/v1\nexport RATEL_API_KEY=<a key of ${projectName} with full access>\nratel push`;
+  const push = `export RATEL_BASE_URL=${ratelUrl}/api/v1\nexport RATEL_API_KEY=<a key of ${projectName} with the scopes sandboxes:read and sandboxes:write>\nratel push`;
   return (
     <div className="flex flex-col gap-4">
       <SegmentedControl

@@ -44,7 +44,8 @@ export const seriesBindings: SeriesBinding[] = [
   },
   {
     // The score chart of one eval (components/console/evals/ScoreChart.tsx): a bar per run, the
-    // oldest first, the pinned baseline marked. The tool lists the newest run first.
+    // oldest first, the pinned baseline marked. The tool lists the newest run first, and a run
+    // still running with its partial score: the chart, as the console's, has completed runs only.
     tool: "evals_get_history",
     config: {
       rows: "runs",
@@ -53,6 +54,7 @@ export const seriesBindings: SeriesBinding[] = [
       per: "run",
       measure: { key: "score", label: "Score", format: "percent" },
       mark: { key: "isBaseline", label: "Pinned baseline" },
+      only: { key: "state", value: "completed" },
       stats: [
         { label: "Newest score", key: "score", aggregate: "last", format: "percent" },
         { label: "Baseline score", key: "score", aggregate: "marked", format: "percent" },
