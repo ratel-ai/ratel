@@ -185,7 +185,6 @@ export function SandboxStep({
             options.paths.includes(choice.value) || options.disabled.includes(choice.value),
         )}
       />
-      <BuildBranchLine branch={repository.defaultBranch} />
       {needsConsent && ratelCloud ? (
         <section aria-labelledby="sandbox-cloud" className="flex flex-col gap-3">
           <div className="flex flex-col gap-0.5">
@@ -232,6 +231,9 @@ export function SandboxStep({
             ]}
           />
         </section>
+      ) : null}
+      {path === "simulated" || ratelBuild ? (
+        <BuildBranchLine branch={repository.defaultBranch} builds />
       ) : null}
       {path === "image" && !ratelBuild ? (
         <section aria-labelledby="sandbox-ci" className="flex flex-col gap-3">

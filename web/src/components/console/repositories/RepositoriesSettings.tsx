@@ -23,6 +23,7 @@ import {
 } from "@/lib/console/repositories/page-model";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
 import type { CodeAgentList } from "@/lib/views/repositories";
+import { ratelBuilds } from "@/lib/views/repositories/build-branch";
 import type {
   AvailableRepository,
   LinkedRepository,
@@ -301,7 +302,11 @@ function RepositoryDetail({
           <h3 translate="no" className="truncate text-sm font-semibold text-fg">
             {repository.fullName}
           </h3>
-          <BuildBranchLine branch={repository.defaultBranch} className="mt-1" />
+          <BuildBranchLine
+            branch={repository.defaultBranch}
+            builds={own.some(ratelBuilds)}
+            className="mt-1"
+          />
         </div>
         <Button size="sm" disabled={restricted} onClick={() => setUnlinkOpen(true)}>
           Unlink

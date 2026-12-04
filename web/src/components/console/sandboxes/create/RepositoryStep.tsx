@@ -177,7 +177,7 @@ function RepositoryChoice({
             : "No repository matches."}
         </p>
       )}
-      {picked ? <BuildBranchLine branch={picked.defaultBranch} /> : null}
+      {picked ? <BuildBranchLine branch={picked.defaultBranch} builds={false} /> : null}
     </WizardFrame>
   );
 }

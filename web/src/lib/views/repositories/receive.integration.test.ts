@@ -145,12 +145,18 @@ test("a new default branch on GitHub moves the links of both projects, flag on o
   const handler = defaultBranchHandler({
     setDefaultBranch: (id, branch) => store.setDefaultBranch(id, branch, db),
   });
-  const result = await receiveWebhook({ event: "repository", signature, body }, deps(), [handler]);
-  assert.equal(result.status, 202);
-  const links = await store.linksForRepository(4242, db);
-  assert.deepEqual(
-    links.map((link) => link.defaultBranch),
-    ["ratel-sandbox", "ratel-sandbox"],
-  );
-  await store.setDefaultBranch(4242, "main", db);
+  try {
+    const result = await receiveWebhook({ event: "repository", signature, body }, deps(), [
+      handler,
+    ]);
+    assert.equal(result.status, 202);
+    const links = await store.linksForRepository(4242, db);
+    assert.deepEqual(
+      links.map((link) => link.defaultBranch),
+      ["ratel-sandbox", "ratel-sandbox"],
+    );
+  } finally {
+    // The other tests of this file expect main.
+    await store.setDefaultBranch(4242, "main", db);
+  }
 });
