@@ -91,6 +91,9 @@ export function problemGroup({ kind, error, subjectKey }: Grouped): ProblemGroup
     case "change_point":
       // A tool that became slower is latency; one that started failing, an error.
       return subjectKey?.endsWith("|latency") ? "latency" : "errors";
+    case "run_no_answer":
+      // A run that ends with nothing is a failure, even with no error to show.
+      return "errors";
   }
 }
 
@@ -105,6 +108,8 @@ export function problemAlso({ kind }: Grouped): readonly ProblemGroup[] {
       return ["latency"];
     case "recovery_path":
       return ["latency", "cost"];
+    case "run_no_answer":
+      return ["latency"];
     default:
       return [];
   }

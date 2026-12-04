@@ -1,5 +1,6 @@
 import { failureRate, rejectedWithinMs, type ToolBaselines, toolBaselines } from "./baselines";
 import { telemetryCapabilities, telemetryGaps } from "./capabilities";
+import { detectNoAnswerRuns } from "./detect-run";
 import { detectInSession, toolMedians } from "./detect-session";
 import { detectInWindow } from "./detect-window";
 import { errorGroupId, groupErrors } from "./errors";
@@ -28,6 +29,7 @@ import {
   type ProblemKind,
   type ProblemMetric,
   type ProblemSeverity,
+  type RunSummary,
   type SessionProblems,
   type SessionTimeline,
 } from "./types";
@@ -166,6 +168,8 @@ export function severityOf(
       return problem.sessions >= SEVERITY.endedManySessions ? "high" : "medium";
     case "segment_outlier":
       return num(m.rate) - num(m.otherRate) >= SEVERITY.segmentHighGap ? "high" : "medium";
+    case "run_no_answer":
+      return num(m.noAnswerRate) >= 0.01 || problem.occurrences >= 100 ? "high" : "medium";
     case "change_point":
       return m.measure === "latency"
         ? num(m.after) >= SEVERITY.changeHighRatio * num(m.before)
@@ -350,6 +354,12 @@ export interface AnalyzeOptions {
    * ownership is unknown, and said as a gap); left out, it is not asked.
    */
   ownedTools?: ReadonlySet<string> | null;
+  /**
+   * The window's runs from their summaries, for the run-level detector
+   * (`detect-run.ts`): read with the evidence check only. Left out, runs are
+   * not read.
+   */
+  runs?: readonly RunSummary[];
 }
 
 /**
@@ -407,9 +417,17 @@ export function analyzeProblems(
   const errors = groupErrors(timelines, options.windowMs ?? timelineSpanMs(timelines), t);
   const baselines = toolBaselines(timelines);
   // The window detectors report against a control, so they run with the evidence check; without it the reading is as before.
-  const windowFindings = options.requireEvidence
+  const inWindow = options.requireEvidence
     ? detectInWindow(timelines, baselines, t)
-    : { instances: [], facts: new Map() };
+    : { instances: [], facts: new Map<string, Record<string, ProblemMetric>>() };
+  const noAnswer =
+    options.requireEvidence && options.runs ? detectNoAnswerRuns(options.runs, timelines) : null;
+  const windowFindings = noAnswer
+    ? {
+        instances: [...inWindow.instances, ...noAnswer.instances],
+        facts: new Map([...inWindow.facts, ...noAnswer.facts]),
+      }
+    : inWindow;
   const instances = [...detectInstances(timelines, t), ...windowFindings.instances];
   // Only issues seen in enough sessions are shown: a one-off is not something to fix. Everything that
   // follows (the error list, each session's issues, the Pareto's causes) reads the shown ones only.

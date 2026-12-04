@@ -28,6 +28,7 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<ProblemKind, string>> = {
   recovery_path: "Extra steps after an error",
   segment_outlier: "Fails more on one agent",
   change_point: "Got worse",
+  run_no_answer: "Ended without an answer",
 };
 
 /** Errors that are named for what they are, in place of "Error". */
@@ -69,6 +70,8 @@ export const PROBLEM_KIND_MEANING: Readonly<Record<ProblemKind, string>> = {
   segment_outlier: "A tool fails far more often on one agent than on the others of the project.",
   change_point:
     "From one day on, a tool fails far more often, or the session waits on it far longer, than before.",
+  run_no_answer:
+    "Runs whose last model call was cut off before the model answered, with no error to say so.",
 };
 
 export const ERROR_CLASS_LABELS: Readonly<Record<ErrorClass, string>> = {
@@ -305,7 +308,43 @@ export function problemSummary(problem: Problem): string {
         ? `Since ${since} the session waits ${duration(num(m.after))} on ${tool} at the median, against ${duration(num(m.before))} before.`
         : `Since ${since} ${tool} fails ${percent(num(m.after))} of ${count(num(m.afterCalls))} calls, against ${percent(num(m.before))} before.`;
     }
+    case "run_no_answer": {
+      const what = noAnswerDriver(m);
+      const driver = what
+        ? `; of runs ${what}, ${percent(num(m.driverRate))} end this way, against ${percent(num(m.otherRate))} of the others`
+        : "";
+      const limit =
+        typeof m.limitMs === "number" ? `, ${count(num(m.atLimit))} at ${duration(m.limitMs)}` : "";
+      return `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} ended without an answer${limit}${driver}.`;
+    }
   }
+}
+
+/**
+ * What the runs without an answer have in common, as the words after "runs":
+ * "with 5 or more tool calls", "that call match_records". Null when the window
+ * showed no driver.
+ */
+export function noAnswerDriver(m: Problem["metrics"]): string | null {
+  const calls = typeof m.driverCalls === "number" ? count(m.driverCalls) : null;
+  const tool = typeof m.driverTool === "string" ? m.driverTool : null;
+  switch (m.driverKind) {
+    case "calls":
+      return calls ? `with ${calls} or more tool calls` : null;
+    case "tool":
+      return tool ? `that call ${tool}` : null;
+    case "tool_calls":
+      return tool && calls ? `that call ${tool} and make ${calls} or more tool calls` : null;
+    default:
+      return null;
+  }
+}
+
+/** How the runs were read as ended without an answer, from what the project reports. */
+export function noAnswerReading(m: Problem["metrics"]): string {
+  return m.endingsRead === "tokens"
+    ? "The project reports no finish reasons, so a run counts when its last model call returned no output tokens and no error; most of its runs report output tokens."
+    : "A run counts when its last model call was cut off: its finish reason says it was stopped, or it reported none and no output tokens after earlier calls reported both.";
 }
 
 /** What to change about an issue, in a sentence. */
@@ -346,5 +385,14 @@ export function problemAdvice(problem: Problem): string {
       return `Compare the failed calls in ${String(m.segment)} with those in ${String(m.otherSegments)}: the difference is in how ${String(m.segment)} calls the tool (its instructions, its permissions, its sandbox).`;
     case "change_point":
       return `Look at what changed on ${dayOf(num(m.since))} in or around ${problem.toolIds[0] ?? "the tool"}: a release, a configuration, its service, or the agent's instructions.`;
+    case "run_no_answer": {
+      const where =
+        typeof m.limitMs === "number"
+          ? ` at ${duration(m.limitMs)} (a gateway, a function timeout or the agent's own budget)`
+          : " (a client timeout, an abort signal or the agent's own budget)";
+      const what = noAnswerDriver(m);
+      const driver = what ? `, and why runs ${what} run into it` : "";
+      return `Find what stops these runs before the model answers${where}${driver}. Return an error when it happens, so the run is not silent.`;
+    }
   }
 }

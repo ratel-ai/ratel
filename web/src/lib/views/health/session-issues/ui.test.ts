@@ -17,7 +17,11 @@ import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import { PROBLEM_GROUP_MEANING, problemGroup } from "@/lib/readings/trace-problems/groups";
 import { testSession } from "@/lib/readings/trace-problems/testing";
 import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
-import type { ProblemAnalysis } from "@/lib/readings/trace-problems/types";
+import type {
+  ProblemAnalysis,
+  ProblemEventRow,
+  RunSummary,
+} from "@/lib/readings/trace-problems/types";
 import { unavailableProblemsPage } from "@/lib/views/health/session-issues/page-load";
 import { buildProblemsPage, type ProblemsCap } from "@/lib/views/health/session-issues/page-model";
 import {
@@ -852,4 +856,86 @@ test("the row on Agent health's Summary: the few issues to look at first, or a l
 
   const noWaste = block({ ...ready, focus: null, top: [] });
   assert.match(noWaste, /data-health-session-issues="no_waste"/);
+});
+
+test("Ended without an answer: the Panel says how many runs, at what time, and how they were read", () => {
+  // 120 runs of two model calls and three tool calls; every sixth ends on a model call that reports nothing.
+  const start = ANCHOR - 7 * 86_400_000;
+  const base = {
+    invocationId: null,
+    toolId: null,
+    tookMs: null,
+    error: null,
+    argsBytes: null,
+    argHash: null,
+    requestedToolId: null,
+    model: null,
+    inputTokens: null,
+    outputTokens: null,
+    costUsd: null,
+  };
+  const rows: ProblemEventRow[] = [];
+  const runs: RunSummary[] = [];
+  for (let i = 0; i < 120; i += 1) {
+    const at = start + i * 3_600_000;
+    const traceId = `run-${i}`;
+    const sessionId = `ses-${i % 17}`;
+    const cut = i % 6 === 0;
+    const durationMs = cut ? 30_000 + (i % 4) * 30 : 5_000 + (i % 5) * 700;
+    runs.push({ traceId, at, durationMs, failed: false });
+    rows.push({
+      ...base,
+      id: `${traceId}-a`,
+      type: "otlp_model_call",
+      sessionId,
+      at,
+      traceId,
+      model: "m",
+      finishReason: "tool-calls",
+      inputTokens: 500,
+      outputTokens: 30,
+    });
+    for (let k = 0; k < 3; k += 1)
+      rows.push({
+        ...base,
+        id: `${traceId}-${k}`,
+        type: "invoke_end",
+        sessionId,
+        at: at + 200 + k * 400,
+        toolId: "crm_lookup",
+        tookMs: 200,
+        traceId,
+      });
+    rows.push({
+      ...base,
+      id: `${traceId}-z`,
+      type: "otlp_model_call",
+      sessionId,
+      at: at + durationMs - 50,
+      traceId,
+      model: "m",
+      ...(cut ? {} : { finishReason: "stop", inputTokens: 700, outputTokens: 60 }),
+    });
+  }
+  const model = buildProblemsPage({
+    projectId: PROJECT,
+    query: { ...DEFAULT_PROBLEMS_QUERY, kind: "run_no_answer" },
+    analysis: analyzeProblems(rows, { requireEvidence: true, runs }),
+  });
+  assert.ok(model.list.view === "issues");
+  const issue = model.list.rows[0]!;
+  assert.equal(issue.kind, "run_no_answer");
+  assert.equal(issue.occurrences, 20);
+
+  const panel = renderWithRouter(
+    createElement(IssuePanelBody, { projectId: PROJECT, issue, days: 30, now: NOW }),
+    { pathname: PAGE },
+  );
+  assertHouseRules(panel, "ended without an answer panel");
+  const text = visibleText(panel);
+  assert.match(text, /20 runs of 120 ended without an answer, 20 at 30(\.\d)? seconds/);
+  assert.match(text, /A run counts when its last model call was cut off/);
+  assert.doesNotMatch(text, /[Tt]ask completion/);
+  // No change is suggested: the cause is in the customer's code.
+  assert.match(text, /Ratel does not see your code, so it suggests no change here/);
 });

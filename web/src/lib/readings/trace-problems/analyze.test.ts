@@ -581,13 +581,15 @@ test("every kind has a label, a meaning, one sentence of numbers and one of what
   assert.deepEqual(Object.keys(SEVERITY_LABELS).sort(), ["high", "low", "medium"]);
 });
 
-test("the library is rules only: it imports nothing but itself, pricing and the error classes", () => {
+test("the library is rules only: it imports nothing but itself, pricing, the error classes and the cut-off rule", () => {
   const dir = dirname(fileURLToPath(import.meta.url));
   const allowed = new Set([
     "node:crypto",
     "@/lib/ingest/pricing",
     "@/lib/env-number",
     "@/lib/readings/tool-explorer/reliability",
+    // The one rule for a model call that was cut off, shared with Agent health's "Aborted".
+    "@/lib/readings/trace-signals/signals/cut-off",
   ]);
   const sources = readdirSync(dir).filter(
     (name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),

@@ -127,5 +127,9 @@ export function whatHappened(kind: ProblemKind, steps: readonly StoryStep[]): st
             ? `The agent called ${first.toolId}, and waited ${formatDuration(first.tookMs)}: since the change it is far slower than before.`
             : null
         : null;
+    case "run_no_answer":
+      return calls.length > 0
+        ? `The agent made ${calls.length} tool calls in this run, and the run ended without an answer and without an error.`
+        : "The run ended without an answer and without an error.";
   }
 }
