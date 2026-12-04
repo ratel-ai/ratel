@@ -5,7 +5,8 @@
  * `since` is the loosest preset that holds the type (`relaxed` is in Strict too; Custom starts with
  * no type). `found` says how
  * phase 1 finds it: by a `pattern` anywhere in text, or only as the value of a named `field`
- * (`{"first_name": "…"}`); a model can find the `field` types in free text later, under the same id.
+ * (`{"first_name": "…"}`), or as a field and after a phrase that introduces it (`intro`: "my name
+ * is …"); a model can find them in free text later, under the same id.
  */
 
 /** The presets a type starts in, loosest first. */
@@ -38,7 +39,7 @@ interface Entry {
   placeholder: string;
   since: PiiTier;
   partial: PartialKind;
-  found: "pattern" | "field";
+  found: "pattern" | "field" | "intro";
   /** A made-up value the rules find, with the context word it needs. */
   example: string;
 }
@@ -90,7 +91,7 @@ export const PII_TYPES = [
     placeholder: "NAME",
     since: "strict",
     partial: "initial",
-    found: "field",
+    found: "intro",
     example: '{"first_name": "Ana", "last_name": "Rios"}',
   },
   {

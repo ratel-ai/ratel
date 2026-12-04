@@ -53,8 +53,9 @@ span events, links and resource attributes. `otlp-raw/reprocess.ts` runs the sam
 rebuilds rows from old raw bodies, and the health import (`ledger/imported-runs.ts`) passes it too.
 
 **Rules.** A rule is a pattern, plus what makes a match believable: a check digit or a checksum, a
-context word before the value, or the name of the field that holds it. Names, addresses, cities and
-postal codes are found by field name only (`{"first_name": "…"}`). The id of a record
+context word before the value, or the name of the field that holds it. Addresses, cities and
+postal codes are found by field name only (`{"first_name": "…"}`); names by field name and after a
+phrase that introduces one ("my name is", "me llamo", "ich heiße"). The id of a record
 (`span_id`, `order_id`) is left alone.
 
 **A project chooses** a preset (Relax or Strict, Strict when nothing is saved; or Custom, which starts with no type) and its own switches per type on top. A

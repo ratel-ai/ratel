@@ -35,15 +35,18 @@ A rule is a pattern, plus what makes a match believable:
   number) counts only when a word just before it says what it is. A digit-only national number
   with a valid check digit needs its word, except in Strict.
 - **Field names** (`field-names.ts`): `{"first_name": "Ana"}` is a name whatever it looks like.
-  Names, addresses, cities and postal codes are found this way only. `name` alone counts next to a
+  Addresses, cities and postal codes are found this way only. `name` alone counts next to a
   field about a person and not under a place or a company.
+- **Phrases that introduce a name** (`names.ts`): "my name is Ana Rios", "me llamo", "mi chiamo",
+  "meu nome é", "ich heiße", "je m'appelle" and the like, followed by one to three capitalized
+  words. Only phrases that introduce nothing but a name: "I am", "soy" and "je suis" are left.
 
-`contact.ts`, `financial.ts`, `national-ids.ts`, `network.ts` and `vendor-keys.ts` hold the rules;
+`contact.ts`, `financial.ts`, `names.ts`, `national-ids.ts`, `network.ts` and `vendor-keys.ts` hold the rules;
 `index.ts` is the list. What the rules leave on purpose: the id of a record (`span_id`, a number
 introduced as `pixel_id:`), a host under `address`, a version in a user agent, a login in a URL.
 
-Rules do not find a name, an address, a city or a health term in free text. That needs a model,
-which plugs in as a second detector.
+Rules do not find a name without such a phrase, nor an address, a city or a health term in free
+text. That needs a model, which plugs in as a second detector.
 
 ## A project's choice
 

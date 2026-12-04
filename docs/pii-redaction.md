@@ -22,7 +22,7 @@ A project with no choice saved starts on Strict.
 
 The page lists every type with an example. Types that have a shape (an email, a card, an IBAN, a national number, a key) are found anywhere in text. A number with no shape of its own (a CVV, a birth date, a national phone number) counts when a word before it says what it is.
 
-Names, street addresses, cities and postal codes are found in structured fields only, for example `{"first_name": "Ana"}`. They are not detected in free text yet. A name in a sentence stays readable.
+Street addresses, cities and postal codes are found in structured fields only, for example `{"city": "Madrid"}`. Names are found in structured fields (`{"first_name": "Ana"}`) and after a phrase that introduces one, in six languages: "my name is Ana Rios", "me llamo", "mi chiamo", "meu nome é", "ich heiße", "je m'appelle". A name in any other sentence ("I am Ana Rios", "Ana wants a refund") stays readable.
 
 The id of a record (`span_id`, `order_id`) is left alone.
 

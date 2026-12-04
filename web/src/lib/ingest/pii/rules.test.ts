@@ -22,6 +22,14 @@ type Sample = string | readonly [text: string, value: string];
 
 /** What each rule must find, and what it must leave. Found without its context words. */
 const SAMPLES: Record<string, { pos: Sample[]; neg: string[] }> = {
+  NAME_INTRO: {
+    pos: [
+      ["my name is Ana Rios", "Ana Rios"],
+      ["me llamo Lucía", "Lucía"],
+      ["ich heiße Jonas Weber", "Jonas Weber"],
+    ],
+    neg: ["call me back", "my name is not important", "I am Ana Rios"],
+  },
   EMAIL: {
     pos: ["anna.rossi+test@example.co.uk", "a@b.io"],
     neg: ["not an email @ all", "user@localhost"],
@@ -530,4 +538,40 @@ test("in Strict, a number after a dialing prefix is a phone, not an ID on its ch
   assert.deepEqual(found("my phone is +34 612 345 678"), []);
   assert.deepEqual(found("my phone is +1-612 345 678"), []);
   assert.deepEqual(found("ref 612 345 678"), ["612 345 678"]);
+});
+
+test("a name after a phrase that introduces one, in six languages; only the name is masked", () => {
+  const names = (text: string) =>
+    findWithRule(ruleOf("NAME_INTRO"), { text, key: null }, { strict: false }).map((finding) =>
+      text.slice(finding.start, finding.end),
+    );
+  const found: [string, string[]][] = [
+    ["Hi, my name is Ana Rios and I need help.", ["Ana Rios"]],
+    ["My name's Jonas.", ["Jonas"]],
+    ["You can call me Lucía.", ["Lucía"]],
+    ["Hola, me llamo José Núñez.", ["José Núñez"]],
+    ["mi nombre es Juan de la Cruz, gracias", ["Juan de la Cruz"]],
+    ["Buongiorno, mi chiamo Giulia Bianchi.", ["Giulia Bianchi"]],
+    ["il mio nome è Marco", ["Marco"]],
+    ["Olá, meu nome é João Silva", ["João Silva"]],
+    ["Me chamo Beatriz.", ["Beatriz"]],
+    ["Guten Tag, ich heiße Jonas Weber.", ["Jonas Weber"]],
+    ["Mein Name ist Anna-Lena Schmidt", ["Anna-Lena Schmidt"]],
+    ["Bonjour, je m’appelle Jean-Luc Dupont.", ["Jean-Luc Dupont"]],
+    ["mon nom est Claire O'Brien", ["Claire O'Brien"]],
+    ["MY NAME IS: Ana", ["Ana"]],
+  ];
+  for (const [text, expected] of found) assert.deepEqual(names(text), expected, text);
+  for (const text of [
+    "please call me back tomorrow",
+    "Call me Monday about the order",
+    "my name is not important",
+    "I am Ana Rios",
+    "soy Ana Rios",
+    "je suis Claire",
+    "the call means nothing",
+    "rename_my_name_is_x",
+  ]) {
+    assert.deepEqual(names(text), [], text);
+  }
 });

@@ -6,6 +6,7 @@ import { CategoryTypes, PiiRedactionForm } from "@/components/console/settings/P
 import { PII_GROUPS, PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
+  PII_FIELD_AND_INTRO,
   PII_FIELD_ONLY,
   PII_FREE_TEXT_NOTE,
   PII_NEW_DATA_NOTE,
@@ -69,7 +70,7 @@ test("the page says what redaction covers, and the two limits to know before rel
     assert.ok(text.includes(copy), copy);
   }
   assert.equal(PII_SWITCH_LABEL, "Redact personal data before it is stored");
-  assert.match(PII_FREE_TEXT_NOTE, /not detected in free text yet/);
+  assert.match(PII_FREE_TEXT_NOTE, /"my name is".*not detected yet/);
   assert.match(PII_PREVIEW_NOTE, /stays in your browser/);
 });
 
@@ -100,7 +101,8 @@ test("the info dialog lists a category's types, each with its example before and
   assert.match(email, /Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL\]/);
   assert.ok(!email.includes(PII_FIELD_ONLY));
   // Names are found by field name only: the row says so.
-  assert.ok(textOf(categoryTypes("personal")).includes(PII_FIELD_ONLY));
+  const personal = textOf(categoryTypes("personal"));
+  assert.ok(personal.includes(PII_FIELD_ONLY) && personal.includes(PII_FIELD_AND_INTRO));
   // Every type is in one category's dialog.
   const all = PII_GROUPS.flatMap((group) =>
     [...categoryTypes(group.id).matchAll(/data-pii-type="([^"]+)"/g)].map((match) => match[1]),

@@ -91,3 +91,15 @@
 {"id":"hard-091","shape":"memory_records","lang":"it","text":"[\"User's email is {{EMAIL|sofia.ferrari@example.com}}\",\"User lives in {{CITY~|Torino}}\",\"Order count: 12\"]"}
 {"id":"hard-092","shape":"prompt_cut","lang":"pt","text":"{\"results\":[{\"email\":\"{{EMAIL|tiago.santos@example.com}}\",\"first_name\":\"{{PERSON_NAME|Tiago}}\",\"city\":\"{{CITY|Lisb}}"}
 {"id":"hard-093","shape":"tool_result_json","lang":"en","text":"{\"ok\":true,\"embedding\":[0.0123,-0.0456,0.0789],\"model\":\"text-embedding-3-small\",\"usage\":{\"total_tokens\":8},\"createdAt\":1764756930123}"}
+{"id":"hard-094","shape":"user_message","lang":"en","text":"Hi, my name is {{PERSON_NAME|Ana Rios}} and I need a refund."}
+{"id":"hard-095","shape":"user_message","lang":"en","text":"Thanks! You can call me {{PERSON_NAME|Tom}}."}
+{"id":"hard-096","shape":"user_message","lang":"es","text":"Hola, me llamo {{PERSON_NAME|José Núñez}}, tengo un problema con mi pedido."}
+{"id":"hard-097","shape":"user_message","lang":"es","text":"Mi nombre es {{PERSON_NAME|Juan de la Cruz}}."}
+{"id":"hard-098","shape":"user_message","lang":"it","text":"Buongiorno, mi chiamo {{PERSON_NAME|Giulia Bianchi}}."}
+{"id":"hard-099","shape":"user_message","lang":"pt","text":"Olá, meu nome é {{PERSON_NAME|João Silva}}."}
+{"id":"hard-100","shape":"user_message","lang":"de","text":"Guten Tag, ich heiße {{PERSON_NAME|Jonas Weber}}."}
+{"id":"hard-101","shape":"user_message","lang":"fr","text":"Bonjour, je m'appelle {{PERSON_NAME|Jean-Luc Dupont}}."}
+{"id":"hard-102","shape":"user_message","lang":"en","text":"Please call me back tomorrow, my name is not important."}
+{"id":"hard-103","shape":"user_message","lang":"en","text":"Call me Monday about the order."}
+{"id":"hard-104","shape":"user_message","lang":"fr","text":"Je suis Content du service."}
+{"id":"hard-105","shape":"user_message","lang":"en","text":"Hi, I am {{PERSON_NAME~|Ana Rios}}, I am writing about my order."}

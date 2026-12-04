@@ -24,7 +24,6 @@ import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   PAGE_TABS,
   type PageState,
-  PII_FIELD_ONLY,
   PII_FREE_TEXT_NOTE,
   PII_INTRO,
   PII_NEW_DATA_NOTE,
@@ -346,7 +345,7 @@ export function CategoryTypes({
               disabled={!switchable}
               onCheckedChange={(on) => onSwitch(type.id, on)}
             />
-            {type.fieldOnly ? <Badge>{PII_FIELD_ONLY}</Badge> : null}
+            {type.badge ? <Badge>{type.badge}</Badge> : null}
           </div>
           <p className="min-w-0 truncate pl-6 font-mono text-xs text-fg-muted">
             <span>{type.original}</span>

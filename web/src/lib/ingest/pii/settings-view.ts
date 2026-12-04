@@ -35,10 +35,11 @@ export const PII_INTRO =
 export const PII_NEW_DATA_TITLE = "Applies to data received from now on";
 export const PII_NEW_DATA_NOTE = "Data that is already stored stays as it is.";
 export const PII_FREE_TEXT_NOTE =
-  "Names, addresses and cities are found in structured fields only. They are not detected in free text yet.";
+  'Names are found in structured fields and after phrases like "my name is". Addresses and cities are found in structured fields only. Elsewhere in free text they are not detected yet.';
 
 export const PII_PREVIEW_NOTE = "The text you type here stays in your browser. It is not sent.";
 export const PII_FIELD_ONLY = "Structured fields only";
+export const PII_FIELD_AND_INTRO = 'Fields and "my name is"';
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
 
 /** One sentence per tab: what it is for. */
@@ -76,7 +77,7 @@ const SAMPLE_TOKEN = [
 
 /** Made up: a user message, a tool result as JSON, and a header with a token. */
 export const PREVIEW_SAMPLE = [
-  "Hi, I am Ana Rios. I am writing about order 48213.",
+  "Hi, my name is Ana Rios. I am writing about order 48213.",
   "My email is ana.rios@example.com and my phone is +34 612 345 678.",
   "Please refund the card 4111 1111 1111 1111, exp 08/27, CVV 123.",
   "",
@@ -199,6 +200,8 @@ export interface TypeRow {
   checked: boolean;
   /** Found only as the value of a named field in phase 1. */
   fieldOnly: boolean;
+  /** How the type is found when it is not by its shape anywhere in text: the row's badge. */
+  badge: string | null;
   original: string;
   masked: string;
 }
@@ -246,6 +249,12 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
         label: type.label,
         checked: chosen.has(type.id),
         fieldOnly: type.found === "field",
+        badge:
+          type.found === "field"
+            ? PII_FIELD_ONLY
+            : type.found === "intro"
+              ? PII_FIELD_AND_INTRO
+              : null,
         original: oneLine(type.example),
         masked: oneLine(
           previewRedaction(type.example, policy)

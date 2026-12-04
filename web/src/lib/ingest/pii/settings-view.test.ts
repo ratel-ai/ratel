@@ -153,8 +153,8 @@ test("the sample text shows what each preset masks, and what the rules do not fi
   const masked = preview.parts.map((part) => part.text).join("");
   assert.match(masked, /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
   assert.match(masked, /"first_name":"\[NAME\]"/);
-  // A name in a sentence is not found by rules: the page says so, and the sample shows it.
-  assert.match(masked, /^Hi, I am Ana Rios\./);
+  // A name after "my name is" is found in free text too.
+  assert.match(masked, /^Hi, my name is \[NAME\]\./);
   assert.ok(preview.parts.some((part) => part.type === "EMAIL" && part.text === "[EMAIL]"));
 });
 
