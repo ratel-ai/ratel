@@ -115,3 +115,19 @@ test("a command answer over the cap is too_large, and the VM sends at most the c
   // The stderr of the command (the logs) is cut on the VM too.
   assert.match(call, /tail -c \d+/);
 });
+
+// Live: `docker rm -f` killed the agent while its OTLP exporter still sent the spans of the run, so
+// the trace of the run never reached Ratel. The teardown stops the container first: SIGTERM, a
+// short grace period, then SIGKILL.
+for (const config of [CONFIG, COMMAND_CONFIG] as RatelYaml[]) {
+  test(`a ${config.run?.mode} run stops its container with a short grace period before it removes it`, async () => {
+    const { commands } = await runIn({}, config);
+    const teardown = commands.at(-1) ?? "";
+    const stop = /docker stop -t (\d+) smoke-1\b/.exec(teardown);
+    assert.ok(stop, teardown);
+    const graceS = Number(stop[1]);
+    assert.ok(graceS >= 1 && graceS <= 10, `grace period ${graceS} s`);
+    const removal = teardown.indexOf("docker rm -f -v smoke-1");
+    assert.ok(removal > teardown.indexOf("docker stop"), teardown);
+  });
+}
