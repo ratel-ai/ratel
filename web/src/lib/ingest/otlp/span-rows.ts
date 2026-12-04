@@ -1,6 +1,6 @@
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { type BatchPrices, costFor, PRICES_UNKNOWN } from "@/lib/ingest/pricing";
-import { customAttributes } from "@/lib/ingest/properties/keys";
+import { customAttributes, isContentNamedKey } from "@/lib/ingest/properties/keys";
 import { deterministicEventId, MAX_QUERY } from "@/lib/ingest/trace-events/parse";
 import { attrNumber, attrString } from "./anyvalue";
 import { indexSpans, MCP_SESSION_KEYS, resolveUp, SESSION_KEYS, USER_KEYS } from "./attr-resolve";
@@ -368,12 +368,20 @@ function experimentAttributes(span: DecodedSpan): {
   );
 }
 
-/** The span's custom attributes over its resource's (RTL-1775), the span's value winning. */
+/**
+ * The span's own keys of the sender over its resource's (RTL-1775), the span's value winning.
+ * Content-named keys go last, so the size bound drops them before the sender's other keys.
+ */
 function spanCustomAttributes(span: DecodedSpan): { attributes: AttrMap; truncated: boolean } {
   const resource = customAttributes(span.resourceAttributes);
   const own = customAttributes(span.attributes);
+  const merged: AttrMap = { ...resource.attributes, ...own.attributes };
+  const plain: AttrMap = {};
+  const content: AttrMap = {};
+  for (const [key, value] of Object.entries(merged))
+    (isContentNamedKey(key) ? content : plain)[key] = value;
   return {
-    attributes: { ...resource.attributes, ...own.attributes },
+    attributes: { ...plain, ...content },
     truncated: resource.truncated || own.truncated,
   };
 }

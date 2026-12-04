@@ -3,7 +3,7 @@
 ## Status
 
 Accepted (RTL-395). On for every deployment. Amended by RTL-1775: spans store the values of the
-customer's own scalar keys; indexing adds the trace-level rollup that filters and group-bys need.
+scalar keys the sender set, instrumentation and content-named keys included; indexing adds the trace-level rollup that filters and group-bys need.
 
 ## Context
 
@@ -35,17 +35,32 @@ letters, digits, `_`, `.` and `-`, and is never a reserved object key (`__proto_
 canonical name. One write per export at most, and none for keys this process wrote in the last
 hour; the indexed names are read once a minute per project.
 
-**Span values: the customer's own keys in `otel_spans.attributes` (RTL-1775).** Ingest keeps each
-scalar span and resource attribute whose key is a property of the user's own
-(`isCustomAttributeKey` in `lib/ingest/properties/keys.ts`: the same rules as the key names, and no
-key a standard property maps), the span's value over its resource's, a string cut to 256
-characters. A content, credential, location, instrumentation or reserved key is still dropped, and
-so are the address and coordinate keys a project names for its location (`lib/ingest/geo`). The
-16 KiB bound of the row drops these keys before Ratel's own keys and the kept tool content. Every
-project stores them, with no switch. A select reads them with no index: RQL `attributes['key']`,
-`get_span`, `list_attribute_keys` and the step inspector. A filter or a group-by does not: RQL
-refuses a `WHERE`, `GROUP BY` or `HAVING` on `attributes['key']` of such a key with the fix (index
-it, then read `properties['key']`), so the paid gate and the cap of 20 hold.
+**Span values: the sender's own keys in `otel_spans.attributes` (RTL-1775).** Ingest keeps each
+scalar span and resource attribute the sender set (`isKeptAttributeKey` in
+`lib/ingest/properties/keys.ts`), the span's value over its resource's, a string cut to 256
+characters. That includes instrumentation keys (`otel.`, `process.`, `telemetry.`, `ai.`, `llm.`,
+`traceloop.`, `openinference.`, `langfuse.`, `logfire.`, `mastra.`, `mcp.`, `gcp.vertex.agent.`,
+`input.`, `output.`), because they often carry useful data, and keys that name content
+(`isContentNamedKey`: a last segment such as `prompt`, `messages` or `input`, the OpenInference
+`input.*` / `output.*` values), because many senders do not use the Ratel SDK and their content is
+only in plain attributes. Content keys follow the project's content-capture setting, as `gen_ai.*`
+content does: that setting is the sender's capture switch (the OTel GenAI capture variable, the AI
+SDK's `recordInputs` / `recordOutputs`, an OpenInference mask), so Ratel stores the content a
+project sends and has no server-side switch of its own. An invalid or reserved name, a non-scalar
+value, a credential key and a location key (`geo.*`, an address, an IP, a latitude or a longitude,
+and the address and coordinate keys a project names for its location, `lib/ingest/geo`) are still
+dropped. `gen_ai.*` and `ratel.*` keys keep their own rules. The 16 KiB bound of the row keeps
+Ratel's own keys first, then the kept tool content, then the sender's keys, and of these the
+content-named keys last: the bound drops them first. Every project stores them, with no switch.
+Which keys a person can index does not change (`detectPropertyKeys`): never instrumentation or
+content keys.
+
+A select reads every stored key with no index: RQL `attributes['key']`, `get_span`,
+`list_attribute_keys` and the step inspector. A filter or a group-by on a key a person can index
+(`isCustomAttributeKey`) does not: RQL refuses a `WHERE`, `GROUP BY` or `HAVING` on
+`attributes['key']` of such a key with the fix (index it, then read `properties['key']`), so the
+paid gate and the cap of 20 hold. A key no one can index (an instrumentation or a content key, as
+`gen_ai.*`) has no gate to keep, and RQL filters and groups by it on the spans.
 
 **Trace values: a `properties` jsonb column on `otel_trace_summaries`, with one GIN index
 (`jsonb_path_ops`) for every project.** Ingest writes each span's values to
@@ -111,14 +126,16 @@ a newly indexed key needs no index and no schema change.
 ## Privacy
 
 Ratel stores the key names of every project's traces; the values of the standard properties,
-automatically; and, since RTL-1775, the scalar values of the keys of the user's own on each span
-(`otel_spans.attributes`), by default, on every project, for as long as the spans are kept. A key
-that names content, a credential or a location, an instrumentation key and the location keys a
-project names are never stored. Indexing a property of the user's own adds its trace-level rollup
-(`properties` and the GIN index) and makes it work in filters and group-bys. A person stops a
-property in Settings > General > Trace properties, or with `change_trace_property` (a column-backed
-standard property is a core trace field and cannot be stopped), and erases its rollup values there;
-the span attributes stay until the spans are deleted.
+automatically; and, since RTL-1775, the scalar values of the keys the sender set on each span
+(`otel_spans.attributes`), instrumentation and content-named keys included, by default, on every
+project, for as long as the spans are kept. Content keys are stored only as the sender sends them:
+the sender's capture switch decides, as for `gen_ai.*` content, and no content key is ever indexed.
+A credential key, a location key and the location keys a project names are never stored. Indexing
+a property of the user's own adds its trace-level rollup (`properties` and the GIN index) and makes
+it work in filters and group-bys. A person stops a property in Settings > General > Trace
+properties, or with `change_trace_property` (a column-backed standard property is a core trace
+field and cannot be stopped), and erases its rollup values there; the span attributes stay until
+the spans are deleted.
 
 A flow, step flow, funnel or map widget groups by one property, a task, a user or a session as
 small multiples (RTL-398): one bounded query gives the values of the most traces, then each value's

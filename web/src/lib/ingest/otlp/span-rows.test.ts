@@ -243,21 +243,18 @@ test("strips content-bearing fields from retained attributes", () => {
   assert.equal(row.searchQuery, "private query");
 });
 
-test("retains only namespaced and explicitly safe attributes", () => {
+test("retains namespaced, safe and the sender's own scalar attributes", () => {
   const [row] = toOtelSpanRows("project-1", [
     span({
       attributes: {
         "gen_ai.operation.name": "chat",
         "ratel.origin": "sdk",
-        "ai.prompt.messages": "private Vercel input",
-        "ai.response.text": "private Vercel output",
-        "input.value": "private OpenInference input",
-        "llm.input_messages.0.message.content": "private message",
-        "traceloop.entity.input": "private Traceloop input",
+        "ai.prompt.messages": "Vercel input",
+        "input.value": "OpenInference input",
         "error.type": "rate_limit",
         "server.address": "api.example.test",
         "mcp.server.name": "beluga_board",
-        "mcp.session.id": "private session",
+        "mcp.session.id": "session-1",
       },
     }),
   ]);
@@ -265,9 +262,12 @@ test("retains only namespaced and explicitly safe attributes", () => {
   assert.deepEqual(row.attributes, {
     "gen_ai.operation.name": "chat",
     "ratel.origin": "sdk",
+    "ai.prompt.messages": "Vercel input",
+    "input.value": "OpenInference input",
     "error.type": "rate_limit",
     "server.address": "api.example.test",
     "mcp.server.name": "beluga_board",
+    "mcp.session.id": "session-1",
   });
   assert.equal(row.attrsTruncated, false);
 });
@@ -719,6 +719,7 @@ test("custom scalar span and resource attributes are kept, the span's value firs
 
   assert.deepEqual(row.attributes, {
     "gen_ai.operation.name": "chat",
+    "service.name": "agent",
     "app.region": "eu-west",
     "app.market": "public",
     "app.attempt": 3,
@@ -728,15 +729,43 @@ test("custom scalar span and resource attributes are kept, the span's value firs
   assert.equal(row.attrsTruncated, false);
 });
 
-test("content, credential, location, instrumentation, reserved, standard and non-scalar keys are still dropped (RTL-1775)", () => {
+test("instrumentation, content-named and standard keys are kept; Ratel's content keys are still stripped (RTL-1775)", () => {
   const [row] = toOtelSpanRows("project-1", [
     span({
       resourceAttributes: { "process.pid": 42, "telemetry.sdk.name": "opentelemetry" },
       attributes: {
-        "app.prompt": "private prompt",
-        "app.user.message": "private message",
-        "app.request.body": "private body",
-        "app.search.query": "private query",
+        "gen_ai.input.messages": "private input",
+        "ratel.search.query": "private query",
+        "app.prompt": "a prompt",
+        "app.request.body": "a body",
+        "input.value": "an input",
+        "otel.status_code": "OK",
+        "traceloop.entity.name": "agent",
+        "mcp.method.name": "tools/call",
+        "user.id": "end-user-1",
+        "org.id": "acme",
+      },
+    }),
+  ]);
+
+  assert.deepEqual(row.attributes, {
+    "process.pid": 42,
+    "telemetry.sdk.name": "opentelemetry",
+    "app.prompt": "a prompt",
+    "app.request.body": "a body",
+    "input.value": "an input",
+    "otel.status_code": "OK",
+    "traceloop.entity.name": "agent",
+    "mcp.method.name": "tools/call",
+    "user.id": "end-user-1",
+    "org.id": "acme",
+  });
+});
+
+test("credential, location, reserved, invalid and non-scalar keys are still dropped (RTL-1775)", () => {
+  const [row] = toOtelSpanRows("project-1", [
+    span({
+      attributes: {
         "app.api_key": "sk-private",
         "app.authorization": "Bearer private",
         "app.password": "private",
@@ -744,15 +773,11 @@ test("content, credential, location, instrumentation, reserved, standard and non
         "app.ip": "203.0.113.9",
         "geo.city": "Milan",
         "app.lat": 45.46,
-        "otel.status_code": "OK",
-        "traceloop.entity.name": "agent",
-        "mcp.method.name": "tools/call",
+        "app.longitude": 9.19,
         ...Object.fromEntries([
           ["__proto__", "reserved"],
           ["constructor", "reserved"],
         ]),
-        "user.id": "end-user-1",
-        "org.id": "acme",
         "app.tags": ["a", "b"],
         "app.blank": "  ",
         "app key with spaces": "x",
@@ -794,5 +819,25 @@ test("the size bound drops custom keys before core keys and kept tool content (R
   assert.equal(row.attributes["gen_ai.tool.call.arguments"], "a".repeat(4_000));
   assert.ok("app.key0" in row.attributes, "custom keys fill what the bound has left");
   assert.ok(!("app.key79" in row.attributes), "the custom keys past the bound are dropped");
+  assert.equal(row.attrsTruncated, true);
+});
+
+test("the size bound drops the sender's content-named keys before its other keys (RTL-1775)", () => {
+  const custom = Object.fromEntries(
+    Array.from({ length: 80 }, (_, index) => [`app.key${index}`, "v".repeat(250)]),
+  );
+  const [row] = toOtelSpanRows("project-1", [
+    span({
+      attributes: {
+        "app.prompt": "p".repeat(250),
+        "input.value": "i".repeat(250),
+        ...custom,
+      },
+    }),
+  ]);
+
+  assert.ok("app.key0" in row.attributes, "a content-free key of the sender's comes first");
+  assert.ok(!("app.prompt" in row.attributes), "a content-named key is dropped first");
+  assert.ok(!("input.value" in row.attributes), "an instrumentation content key is dropped first");
   assert.equal(row.attrsTruncated, true);
 });

@@ -90,3 +90,29 @@ test("a check of the shape alone accepts a filter on any key", async () => {
     properties: "any",
   });
 });
+
+test("a filter or a group-by on a key no one can index is not refused: instrumentation and content keys", async () => {
+  for (const key of [
+    "mcp.method.name",
+    "llm.model_name",
+    "otel.status_code",
+    "app.prompt",
+    "input.value",
+  ]) {
+    for (const text of [
+      `select count(*) from events where attributes['${key}'] = 'x'`,
+      `select attributes['${key}'] as k, count(*) from events group by k`,
+    ]) {
+      const result = await compiled(text, { properties: { indexed: [] } });
+      assert.ok(result.params.includes(key), text);
+    }
+  }
+});
+
+test("a metadata key under an instrumentation prefix is the project's own: its filter needs an index", async () => {
+  const error = await refused(
+    "select count(*) from events where attributes['ai.telemetry.metadata.tenant'] = 'acme'",
+  );
+  assert.equal(error.code, "property_not_indexed");
+  assert.equal(error.property, "ai.telemetry.metadata.tenant");
+});

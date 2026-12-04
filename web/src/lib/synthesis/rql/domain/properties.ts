@@ -78,8 +78,9 @@ export function notIndexed(
 }
 
 /**
- * The refusal of a filter or a group-by on a custom attribute (RTL-1775), or null for a key that
- * is not one (`gen_ai.*`, `ratel.*`, a safe key). Spans store the values of a custom key, so a
+ * The refusal of a filter or a group-by on a custom attribute (RTL-1775), or null for a key no one
+ * can index (`gen_ai.*`, `ratel.*`, a safe, an instrumentation or a content-named key): it has no
+ * paid gate to keep. Spans store the values of a custom key, so a
  * select reads `attributes['key']` with no index; a filter and a group-by need the trace-level
  * index and read `properties['key']`.
  */
