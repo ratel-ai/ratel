@@ -12,8 +12,10 @@ Images for the description of the ratel pull request from `plan/agent-first-eval
 | `07-live-eval-run.png` | `evals_get_run` in the eval-run view: run 2, completed, 75% |
 | `08-live-eval-compare.png` | `evals_compare` in the eval-compare view: run 2 against the pinned baseline, unchanged |
 | `09-live-score-history.png` | `evals_get_history` in the series view: the score per run, baseline marked |
-| `10-new-sandbox-dialog.png` | New sandbox dialog: the prompt for a coding agent, then step 1 `ratel init` |
-| `11-new-sandbox-frameworks.png` | New sandbox dialog: step 2, the adapters and a sample per framework |
-| `12-new-sandbox-push.png` | New sandbox dialog: `ratel.yaml`, the Dockerfile and step 4 `ratel push` |
+| `10-new-sandbox-choice.png` | New sandbox with `githubRepositories` on: `Push your image` or `Connect a GitHub repository` |
+| `11-new-sandbox-agent.png` | New sandbox, `Push your image`, on Agent: the prompt for a coding agent |
+| `12-new-sandbox-human.png` | New sandbox on Human: step 2, the framework tabs on one line with a scroll fade |
+| `13-sandboxes-list-wide.png` | The Sandboxes list at 1600 px: the table uses the full width, the section text keeps its reading width |
+| `14-github-wizard-repository.png` | The GitHub wizard after `Connect GitHub` with the local fake GitHub (`GITHUB_APP_FAKE=1`): the demo repository |
 
-01 to 09 were drawn by the MCP Apps reference host with live results of the local server (2026-12-03). 10 to 12 were taken on the merged plan branch, open-source edition (2026-12-04).
+01 to 09 were drawn by the MCP Apps reference host with live results of the local server (2026-12-03). 10 to 14 were taken on the plan branch, open-source edition, with `FF_GITHUB_REPOSITORIES` and the local fake GitHub (2026-12-04).
