@@ -20,7 +20,6 @@ import {
   type DraftLine,
   draftLines,
   draftOfRow,
-  LINES_UNSAVED,
   labelOf,
   markTitle,
   NEVER_MASK,
@@ -46,7 +45,6 @@ import {
   rulesOfJson,
   rulesReadout,
   sameSettings,
-  savedLines,
   settingsOfPage,
   type TypeGroup,
   testRule,
@@ -55,6 +53,9 @@ import {
   type ValueKind,
   withGroup,
   withLineKind,
+  withLines,
+  withLineValue,
+  withoutLine,
   withoutRule,
   withRule,
   withType,
@@ -345,7 +346,7 @@ function CategoryList({
                 inert={!expanded}
                 className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
               >
-                <div className="min-h-0 overflow-hidden">
+                <div className="relative min-h-0 overflow-hidden">
                   <div className="border-t border-line bg-raised/40 py-1 pr-3 pl-10">
                     <CategoryTypes group={group} switchable={canChange} onSwitch={onSwitch} />
                   </div>
@@ -417,12 +418,9 @@ export function CustomRules({
   canChange: boolean;
   onChange: (rules: PiiCustomRule[]) => void;
 }) {
-  const [editing, setEditing] = useState<{
-    row: number | null;
-    draft: RuleDraft;
-    /** The values as last saved: what "How Ratel reads each line" lists. */
-    saved: string;
-  } | null>(null);
+  const [editing, setEditing] = useState<{ row: number | null; draft: RuleDraft } | null>(null);
+  /** What the reader is typing in the table's last row, not yet a line of the rule. */
+  const [adding, setAdding] = useState("");
   const [sample, setSample] = useState("");
   const [json, setJson] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -433,14 +431,19 @@ export function CustomRules({
   const full = rules.length >= CUSTOM_LIMITS.rules;
   const draft = (next: Partial<RuleDraft>) =>
     editing && setEditing({ ...editing, draft: { ...editing.draft, ...next } });
-  const { lines, pending } =
-    editing && editing.draft.action === "mask"
-      ? savedLines(editing.draft, editing.saved)
-      : { lines: [], pending: false };
-  const blocked = !pending && lines.some((line) => line.problem !== null);
-  const saveValues = () => editing && setEditing({ ...editing, saved: editing.draft.values });
+  const lines = editing ? draftLines(editing.draft) : [];
+  const masks = editing?.draft.action === "mask";
+  const blocked =
+    (masks && lines.some((line) => line.problem !== null)) ||
+    (lines.length === 0 && adding.trim() === "");
+  const edit = (next: (draft: RuleDraft) => RuleDraft) => {
+    if (!editing) return;
+    setError(null);
+    setEditing({ ...editing, draft: next(editing.draft) });
+  };
   const close = () => {
     setEditing(null);
+    setAdding("");
     setJson(null);
     setError(null);
     setSample("");
@@ -470,10 +473,7 @@ export function CustomRules({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      onClick={() => {
-                        const draft = draftOfRow(row);
-                        setEditing({ row: index, draft, saved: draft.values });
-                      }}
+                      onClick={() => setEditing({ row: index, draft: draftOfRow(row) })}
                     >
                       Edit
                     </Button>
@@ -501,7 +501,7 @@ export function CustomRules({
             size="sm"
             variant="outline"
             disabled={full}
-            onClick={() => setEditing({ row: null, draft: NEW_RULE, saved: "" })}
+            onClick={() => setEditing({ row: null, draft: NEW_RULE })}
           >
             Add rule
           </Button>
@@ -554,16 +554,22 @@ export function CustomRules({
                   variant="primary"
                   disabled={blocked}
                   onClick={() => {
-                    if (pending && draftLines(editing.draft).some((line) => line.problem)) {
-                      return saveValues();
+                    // A value still in the last row is part of the rule: it is added first, and
+                    // the table shows it, with its problem if it has one.
+                    const draft =
+                      adding.trim() === "" ? editing.draft : withLines(editing.draft, adding);
+                    if (draft !== editing.draft) {
+                      setAdding("");
+                      setEditing({ ...editing, draft });
+                      if (masks && draftLines(draft).some((line) => line.problem)) return;
                     }
-                    const next = withRule(rules, editing.row, editing.draft);
+                    const next = withRule(rules, editing.row, draft);
                     if (!next.ok) return setError(next.error);
                     onChange(next.rules);
                     close();
                   }}
                 >
-                  {editing.row === null ? "Add" : "Apply"}
+                  {editing.row === null ? "Add rule" : "Apply"}
                 </Button>
               </>
             }
@@ -608,44 +614,20 @@ export function CustomRules({
                   )}
                 </Field>
               )}
-              <Field
-                label="Values"
-                description={
-                  editing.draft.action === "allow"
-                    ? "Exact values, one per line."
-                    : "One per line: a word or phrase, a field name, or a pattern (regex)."
-                }
+              <RuleLines
+                lines={lines}
+                masks={masks}
+                adding={adding}
                 error={error}
-              >
-                {(control) => (
-                  <Textarea
-                    {...control}
-                    className="min-h-28 font-mono text-xs"
-                    value={editing.draft.values}
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={
-                      editing.draft.action === "allow"
-                        ? NEVER_MASK.example.value
-                        : "Project Falcon\npolicy_number\nrtl_[0-9]{12}"
-                    }
-                    onChange={(event) => {
-                      setError(null);
-                      draft({ values: event.currentTarget.value });
-                    }}
-                  />
-                )}
-              </Field>
-              {lines.length > 0 || pending ? (
-                <RuleLines
-                  lines={lines}
-                  pending={pending}
-                  onSave={saveValues}
-                  onKind={(value, kind) =>
-                    setEditing({ ...editing, draft: withLineKind(editing.draft, value, kind) })
-                  }
-                />
-              ) : null}
+                onAdding={setAdding}
+                onAdd={(text) => {
+                  edit((draft) => withLines(draft, text));
+                  setAdding("");
+                }}
+                onValue={(from, to) => edit((draft) => withLineValue(draft, from, to))}
+                onRemove={(value) => edit((draft) => withoutLine(draft, value))}
+                onKind={(value, kind) => edit((draft) => withLineKind(draft, value, kind))}
+              />
               <RuleTester
                 draft={editing.draft}
                 selection={selection}
@@ -783,58 +765,141 @@ export function RulesReadout({
   );
 }
 
-/** How Ratel reads each line of a masking rule, with a picker to change it, and why a line fails. */
+/**
+ * The rule's values as a table, which is also where they are written: a row per value with how
+ * Ratel reads it (a picker to change it) and why a line fails, and a last row to add a value.
+ * A value is read once it is in the table, not while it is typed. Pasting lines adds one row each.
+ */
 export function RuleLines({
   lines,
-  pending,
-  onSave,
+  masks,
+  adding,
+  error = null,
+  onAdding,
+  onAdd,
+  onValue,
+  onRemove,
   onKind,
 }: {
   lines: readonly DraftLine[];
-  /** The values box holds lines the list has not read yet. */
-  pending: boolean;
-  onSave: () => void;
+  /** A masking rule: each value has a kind. A never-mask rule lists exact values. */
+  masks: boolean;
+  /** The text in the last row, not yet a value of the rule. */
+  adding: string;
+  error?: string | null;
+  onAdding: (text: string) => void;
+  onAdd: (text: string) => void;
+  onValue: (from: string, to: string) => void;
+  onRemove: (value: string) => void;
   onKind: (value: string, kind: ValueKind) => void;
 }) {
+  const add = () => {
+    if (adding.trim() !== "") onAdd(adding);
+  };
   return (
-    <div className="flex flex-col gap-1" data-pii-rule-lines data-pending={pending || undefined}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-ui font-medium text-fg">How Ratel reads each line</p>
-        <Button type="button" size="sm" variant="outline" disabled={!pending} onClick={onSave}>
-          Save values
-        </Button>
-      </div>
-      {pending ? <p className="text-xs text-fg-subtle">{LINES_UNSAVED}</p> : null}
-      {lines.length === 0 ? null : (
-        <div className="flex max-h-56 flex-col divide-y divide-line overflow-y-auto rounded-md border border-line">
+    <div className="flex flex-col gap-1" data-pii-rule-lines>
+      <p className="text-ui font-medium text-fg">
+        {masks ? "How Ratel reads each line" : "Values that stay readable"}
+      </p>
+      <div className="flex flex-col divide-y divide-line rounded-md border border-line">
+        <div className="flex max-h-64 flex-col divide-y divide-line overflow-y-auto">
           {lines.map((line) => (
             <div
               key={line.value}
-              data-pii-line={line.kind}
-              className="flex flex-col gap-1 px-3 py-1.5"
+              data-pii-line={masks ? line.kind : "allow"}
+              className="flex flex-col gap-1 px-2 py-1.5"
             >
-              <div className="flex items-center gap-3">
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">
-                  {line.value}
-                </span>
-                <Select
-                  aria-label={`What ${line.value} is`}
-                  className="w-44 shrink-0"
-                  options={VALUE_KINDS.map(({ value, label }) => ({ value, label }))}
-                  value={line.kind}
-                  onValueChange={(value) => onKind(line.value, value as ValueKind)}
-                />
+              <div className="flex items-center gap-2">
+                <LineValue value={line.value} onValue={(to) => onValue(line.value, to)} />
+                {masks ? (
+                  <Select
+                    aria-label={`What ${line.value} is`}
+                    className="w-44 shrink-0"
+                    options={VALUE_KINDS.map(({ value, label }) => ({ value, label }))}
+                    value={line.kind}
+                    onValueChange={(value) => onKind(line.value, value as ValueKind)}
+                  />
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Remove ${line.value}`}
+                  onClick={() => onRemove(line.value)}
+                >
+                  Remove
+                </Button>
               </div>
-              {line.problem ? (
-                <p className="text-xs text-danger">{line.problem}</p>
-              ) : line.hint ? (
-                <p className="text-xs text-fg-subtle">{line.hint}</p>
+              {masks && line.problem ? (
+                <p className="px-1 text-xs text-danger">{line.problem}</p>
+              ) : masks && line.hint ? (
+                <p className="px-1 text-xs text-fg-subtle">{line.hint}</p>
               ) : null}
             </div>
           ))}
         </div>
-      )}
+        <div className="flex items-center gap-2 px-2 py-1.5" data-pii-line-new>
+          <Input
+            aria-label="Add a value"
+            className="min-w-0 flex-1 font-mono text-xs"
+            value={adding}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={
+              masks
+                ? "Add a value: a word, a field name or a pattern"
+                : `Add a value, like ${NEVER_MASK.example.value}`
+            }
+            onChange={(event) => onAdding(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              add();
+            }}
+            onPaste={(event) => {
+              const text = event.clipboardData.getData("text");
+              if (!text.includes("\n")) return;
+              event.preventDefault();
+              onAdd(`${adding}${text}`);
+            }}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={adding.trim() === ""}
+            onClick={add}
+          >
+            Add value
+          </Button>
+        </div>
+      </div>
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
     </div>
+  );
+}
+
+/** One value of the table, changed in place: it is read again when the reader leaves the box. */
+function LineValue({ value, onValue }: { value: string; onValue: (to: string) => void }) {
+  const [text, setText] = useState(value);
+  return (
+    <Input
+      aria-label={`Value ${value}`}
+      className="min-w-0 flex-1 font-mono text-xs"
+      value={text}
+      autoComplete="off"
+      spellCheck={false}
+      onChange={(event) => setText(event.currentTarget.value)}
+      onBlur={() => onValue(text)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          onValue(text);
+        } else if (event.key === "Escape") {
+          setText(value);
+        }
+      }}
+    />
   );
 }
 

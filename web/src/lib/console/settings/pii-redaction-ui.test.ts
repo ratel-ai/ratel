@@ -24,8 +24,11 @@ import {
   RULES_PLAIN,
   RULES_TITLE,
   type RuleDraft,
-  savedLines,
   typeGroups,
+  withLineKind,
+  withLines,
+  withLineValue,
+  withoutLine,
 } from "@/lib/ingest/pii/settings-view";
 
 /** The page of a project that redacts, unless the settings say otherwise. */
@@ -138,6 +141,13 @@ test("each category is one row with one box that opens in place, with no emoji, 
     assert.match(tag, /transition-\[grid-template-rows,opacity\]/);
     assert.match(tag, /motion-reduce:transition-none/);
   }
+  // The box that clips a closed row is the place of its screen-reader text too (`sr-only` is
+  // absolute): without it, that text hangs below the page and the page scrolls past its end.
+  assert.equal(
+    html.match(/data-pii-panel="closed"[^>]*><div class="relative min-h-0 overflow-hidden">/g)
+      ?.length,
+    PII_GROUPS.length,
+  );
   for (const group of PII_GROUPS) {
     const row = (
       html.split('data-pii-group="').find((part) => part.startsWith(`${group.id}"`)) ?? ""
@@ -347,53 +357,81 @@ test("the test box says so when the text pasted is the rule itself", () => {
   );
 });
 
-test("the editor lists how it reads each line, with a picker to change it", () => {
-  const lines = draftLines({
-    ...NEW_RULE,
-    values: "Project Falcon\npolicy_number\nrtl_[0-9]{12}\n[A-Z]{3}-[0-9]{4}\nrtl_[0-9",
-  });
-  const html = renderToStaticMarkup(
-    createElement(RuleLines, { lines, pending: false, onSave: () => {}, onKind: () => {} }),
+/** The rule editor's line table for some lines. */
+function lineTable(values: string, masks = true, adding = "") {
+  return renderToStaticMarkup(
+    createElement(RuleLines, {
+      lines: draftLines({ ...NEW_RULE, action: masks ? "mask" : "allow", values }),
+      masks,
+      adding,
+      onAdding: () => {},
+      onAdd: () => {},
+      onValue: () => {},
+      onRemove: () => {},
+      onKind: () => {},
+    }),
   );
-  assert.doesNotMatch(html, /data-pending/);
+}
+
+test("the line table is where values are written: each with its kind, a remove, and a row to add one", () => {
+  const html = lineTable(
+    "Project Falcon\npolicy_number\nrtl_[0-9]{12}\n[A-Z]{3}-[0-9]{4}\nrtl_[0-9",
+  );
   assert.deepEqual(
     [...html.matchAll(/data-pii-line="([^"]+)"/g)].map((match) => match[1]),
     ["terms", "fields", "patterns", "patterns", "patterns"],
   );
   assert.match(html, /aria-label="What policy_number is"/);
+  assert.match(html, /<input[^>]*aria-label="Value policy_number"[^>]*value="policy_number"/);
+  assert.match(html, /aria-label="Remove policy_number"/);
+  assert.match(html, /<input[^>]*aria-label="Add a value"/);
   const text = textOf(html);
+  assert.match(text, /How Ratel reads each line/);
   assert.match(text, /does not start with fixed text/);
   assert.match(text, /not a pattern Ratel can run/);
+  // There is no values box and no Save values button: the table is the editor.
+  assert.ok(!html.includes("<textarea"));
+  assert.ok(!text.includes("Save values"));
+
+  const empty = lineTable("");
+  assert.doesNotMatch(empty, /data-pii-line="/);
+  assert.match(empty, /<button[^>]*disabled=""[^>]*>Add value<\/button>/);
+  assert.doesNotMatch(
+    lineTable("", true, "berca"),
+    /<button[^>]*disabled=""[^>]*>Add value<\/button>/,
+  );
+
+  // A never-mask rule lists exact values: no kind to pick, and no pattern problem.
+  const keep = lineTable("support@acme.example\nrtl_[0-9", false);
+  assert.match(textOf(keep), /Values that stay readable/);
+  assert.ok(!keep.includes("What support@acme.example is"));
+  assert.ok(!textOf(keep).includes("not a pattern"));
+  assert.deepEqual(
+    [...keep.matchAll(/data-pii-line="([^"]+)"/g)].map((match) => match[1]),
+    ["allow", "allow"],
+  );
 });
 
-test("the editor reads the lines when the values are saved, not on every key", () => {
-  const draft = { ...NEW_RULE, label: "X_ID", values: "Project Falcon" };
-  const typed = savedLines(draft, "");
-  assert.equal(typed.pending, true);
-  assert.deepEqual(typed.lines, []);
-  const html = renderToStaticMarkup(
-    createElement(RuleLines, { ...typed, onSave: () => {}, onKind: () => {} }),
-  );
-  assert.match(html, /data-pending="true"/);
-  assert.match(textOf(html), /Save values.*Save the values to see how Ratel reads each line\./);
-  assert.doesNotMatch(html, /data-pii-line=/);
-
-  const saved = savedLines(draft, draft.values);
-  assert.equal(saved.pending, false);
+test("the line table adds, changes and removes values; a value is read once it is in the table", () => {
+  let draft: RuleDraft = { ...NEW_RULE, label: "X_ID" };
+  draft = withLines(draft, "Project Falcon");
+  draft = withLines(draft, "api_key\n  rtl_[0-9]{12} \n\nProject Falcon");
   assert.deepEqual(
-    saved.lines.map((line) => line.kind),
-    ["terms"],
+    draftLines(draft).map((line) => `${line.kind}:${line.value}`),
+    ["terms:Project Falcon", "fields:api_key", "patterns:rtl_[0-9]{12}"],
   );
-  const still = savedLines({ ...draft, values: "Project Falcon\nrtl_[0-9" }, draft.values);
-  assert.equal(still.pending, true);
-  assert.deepEqual(
-    still.lines.map((line) => line.value),
-    ["Project Falcon"],
-  );
+  draft = withLineKind(draft, "api_key", "terms");
+  assert.deepEqual(draft.kinds, { api_key: "terms" });
+  // A changed value is read again: the kind picked for the old one does not stay.
+  draft = withLineValue(draft, "api_key", "policyNumber");
+  assert.deepEqual(draft.kinds, {});
+  assert.equal(draft.values, "Project Falcon\npolicyNumber\nrtl_[0-9]{12}");
+  assert.equal(withLineValue(draft, "policyNumber", " ").values, "Project Falcon\nrtl_[0-9]{12}");
   assert.equal(
-    savedLines({ ...draft, values: " Project Falcon \n\n" }, draft.values).pending,
-    false,
+    withLineValue(draft, "policyNumber", "Project Falcon").values,
+    "Project Falcon\nrtl_[0-9]{12}",
   );
+  assert.equal(withoutLine(draft, "Project Falcon").values, "policyNumber\nrtl_[0-9]{12}");
 });
 
 test("the JSON read-out lists each value as Ratel reads it, once the rules are checked", () => {

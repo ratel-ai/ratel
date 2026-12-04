@@ -381,21 +381,43 @@ export function draftLines(draft: RuleDraft): DraftLine[] {
   });
 }
 
-/** Shown while the values box holds text the list has not read yet. */
-export const LINES_UNSAVED = "Save the values to see how Ratel reads each line.";
-
-/**
- * The lines the editor lists: the values as last saved with "Save values", not as typed, so the
- * list does not change on every key. `pending` is true while the box holds other lines.
+/*
+ * The editor is the line table: a reader adds a value in its last row, changes one in place, or
+ * removes one. A value is read (word, field name or pattern) once it is in the table, not while
+ * it is typed.
  */
-export function savedLines(
-  draft: RuleDraft,
-  saved: string,
-): { lines: DraftLine[]; pending: boolean } {
-  return {
-    lines: draftLines({ ...draft, values: saved }),
-    pending: linesOf(draft.values).join("\n") !== linesOf(saved).join("\n"),
-  };
+
+function withValues(draft: RuleDraft, values: readonly string[]): RuleDraft {
+  const kept = new Set(values);
+  const kinds = Object.fromEntries(
+    Object.entries(draft.kinds).filter(([value]) => kept.has(value)),
+  );
+  return { ...draft, values: values.join("\n"), kinds };
+}
+
+/** The draft with values added at the end: a pasted text adds one value per line. */
+export function withLines(draft: RuleDraft, text: string): RuleDraft {
+  return withValues(draft, linesOf(`${draft.values}\n${text}`));
+}
+
+/** The draft with one value changed in place; an empty value removes it. */
+export function withLineValue(draft: RuleDraft, from: string, to: string): RuleDraft {
+  const value = to.trim();
+  const lines = linesOf(draft.values);
+  if (value === from) return draft;
+  if (value === "" || lines.includes(value)) return withoutLine(draft, from);
+  return withValues(
+    draft,
+    lines.map((line) => (line === from ? value : line)),
+  );
+}
+
+/** The draft without one value. */
+export function withoutLine(draft: RuleDraft, value: string): RuleDraft {
+  return withValues(
+    draft,
+    linesOf(draft.values).filter((line) => line !== value),
+  );
 }
 
 /** The draft with one line's kind changed by hand. */
