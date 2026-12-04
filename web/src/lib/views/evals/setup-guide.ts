@@ -16,6 +16,8 @@ ${LIFT_RECIPE_STEPS}
 
 ## 2. Run \`ratel init\`
 
+The \`ratel\` commands of this guide come from the npm package \`@ratel-ai/cli\`, version 0.4.0 or later: run each one as \`npx @ratel-ai/cli <command>\` (\`npx @ratel-ai/cli init\`), or install the package in the project. Its versions 0.2.0 and lower are another tool, the old MCP gateway CLI.
+
 Run it in the agent's folder. It writes \`ratel.yaml\` (the entry, the input example, the params, the tools and the names of the secrets the agent reads) and, when there is none, the eval entry of step 1: \`serve(agent, { fakes })\` from the agent's framework package.
 
 ## 3. Run \`ratel doctor\`
