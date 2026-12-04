@@ -68,13 +68,14 @@ value is masked as the name of its type (`[EMAIL]`). The pipeline also knows a `
 choice simple, and saves `label`. The choice is one row in `pii_redaction_settings` (no row: off),
 with a salt per project that never leaves the server. Ingest reads the choice once a minute. The
 page is Settings > Privacy: the switch alone while redaction is off; once on, the categories (or
-single types in a category's dialog), the project's own rules, and one preview that runs the same
+single types in a category's row, which opens in place), the project's own rules, and one preview that runs the same
 rules in the browser, where each masked value fades between the text and its mask; the text
 typed there is not sent.
 
 **A project adds its own rules**, as plain lists, with no pattern: field names whose whole value
 is masked, words and phrases masked as whole words, and values that are never masked. A rule's
-label is its mask (`[POLICY_NUMBER]`). With no pattern, no rule a customer writes can make ingest
+label is its mask (`[POLICY_NUMBER]`). The page refuses a value that looks like a regex, with a
+message that says patterns are not supported, and tests a rule on pasted text before it is added. With no pattern, no rule a customer writes can make ingest
 slow, and a check of a list is all Save needs. The rules are stored readable in the same row
 (`custom_rules`), so that an admin sees and copies them as JSON. A finding of a project's rule
 counts as `CUSTOM` in the batch log line, so that no label leaves the project.

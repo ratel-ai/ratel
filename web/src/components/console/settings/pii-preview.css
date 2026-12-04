@@ -84,6 +84,11 @@
   }
 }
 
+/* The rule tester shows the result only: no fade. */
+.pii-mark.pii-still::before {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pii-mark::before,
   .pii-flip > * {

@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CategoryTypes, PiiRedactionForm } from "@/components/console/settings/PiiRedactionForm";
+import {
+  CategoryTypes,
+  PiiRedactionForm,
+  RuleTester,
+} from "@/components/console/settings/PiiRedactionForm";
 import { PII_GROUPS, PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
@@ -11,13 +15,11 @@ import {
   PII_FREE_TEXT_NOTE,
   PII_NEW_DATA_NOTE,
   PII_NEW_DATA_TITLE,
-  PII_PREVIEW_NOTE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
   RULES_EMPTY,
-  RULES_INTRO,
+  RULES_PLAIN,
   RULES_TITLE,
-  TEMPLATE_NOTE,
   typeGroups,
 } from "@/lib/ingest/pii/settings-view";
 
@@ -72,21 +74,21 @@ const slice = (html: string, marker: string, end: string) => {
   return html.slice(from, html.indexOf(end, from));
 };
 
-test("the page says what redaction covers, and the two limits to know before relying on it", () => {
-  const text = textOf(form());
+test("the page says the two limits to know before relying on it, and no title has a subtext", () => {
+  const html = form();
+  const text = textOf(html);
   for (const copy of [
     PII_SWITCH_LABEL,
     PII_NEW_DATA_TITLE,
     PII_NEW_DATA_NOTE,
     PII_FREE_TEXT_NOTE,
-    PII_PREVIEW_NOTE,
-    TEMPLATE_NOTE,
   ]) {
     assert.ok(text.includes(copy), copy);
   }
   assert.equal(PII_SWITCH_LABEL, "Redact personal data before it is stored");
   assert.match(PII_FREE_TEXT_NOTE, /"my name is".*not detected yet/);
-  assert.match(PII_PREVIEW_NOTE, /fades between.*stays in your browser/);
+  // A Section's description is the line under its title.
+  assert.ok(!html.includes('class="mt-0.5 text-ui text-fg-muted"'));
 });
 
 test("with redaction off, the page shows the switch and nothing else", () => {
@@ -119,7 +121,7 @@ test("one template: no preset tabs, every category on, a reset once something is
   assert.match(textOf(slice(switched, "data-reset", "</div>")), /Reset to template/);
 });
 
-test("each category is one row with one box and an info button, with no emoji, and no type is listed", () => {
+test("each category is one row with one box that opens in place, with no emoji, closed at first", () => {
   const html = form();
   assert.deepEqual(
     [...html.matchAll(/data-pii-group="([^"]+)"/g)].map((match) => match[1]),
@@ -130,14 +132,19 @@ test("each category is one row with one box and an info button, with no emoji, a
     const row =
       html.split('data-pii-group="').find((part) => part.startsWith(`${group.id}"`)) ?? "";
     assert.equal(row.match(/role="checkbox"/g)?.length, 1, group.id);
-    assert.ok(row.includes(`aria-label="What ${group.label} covers"`), group.id);
+    assert.match(
+      row,
+      new RegExp(`aria-expanded="false"[^>]*aria-label="Show the types of ${group.label}"`),
+      group.id,
+    );
     assert.equal(switchable(row), 1, group.id);
   }
   const government = textOf(slice(html, 'data-pii-group="government"', 'data-pii-group="secret"'));
-  assert.match(government, /Government IDs.*24 countries.*28 of 28 types/);
+  assert.match(government, /Government IDs.*28 of 28 types/);
+  assert.ok(!html.includes("What Government IDs covers"), "no info button");
 });
 
-test("the info dialog lists a category's types, each with its example before and after", () => {
+test("an open category lists its types, each with its example before and after", () => {
   const contact = categoryTypes("contact");
   assert.deepEqual(
     [...contact.matchAll(/data-pii-type="([^"]+)"/g)].map((match) => match[1]),
@@ -208,7 +215,7 @@ test("a member who is not an admin reads the choice and cannot change it", () =>
 
 test("your rules: a row each, with Edit and Remove for an admin only, and JSON for everyone", () => {
   const empty = textOf(form());
-  for (const copy of [RULES_TITLE, RULES_INTRO, RULES_EMPTY, "Add rule", "Edit as JSON"]) {
+  for (const copy of [RULES_TITLE, RULES_PLAIN, RULES_EMPTY, "Add rule", "Edit as JSON"]) {
     assert.ok(empty.includes(copy), copy);
   }
   const rules: PiiSettings["rules"] = [
@@ -241,4 +248,54 @@ test("the preview marks what your rules mask, with the rule's label as its title
   const mark = slice(html, 'data-pii-mark="CUSTOM"', "</mark>");
   assert.match(mark, /title="Your rule \[GREETING\]: stored as \[GREETING\]"/);
   assert.match(mark, /<span data-side="masked">\[GREETING\]<\/span>/);
+});
+
+test("your rules say what to write: plain text in three kinds, each with an example, and no regex", () => {
+  const html = form();
+  assert.deepEqual(
+    [...html.matchAll(/data-pii-rule-kind="([^"]+)"/g)].map((match) => match[1]),
+    ["fields", "terms", "allow"],
+  );
+  const guide = textOf(slice(html, "data-pii-rule-guide", "</table>"));
+  assert.match(guide, /Patterns \(regex\) are not supported/);
+  assert.match(
+    guide,
+    /\{"policy_number": "PN-88213"\}.*becomes.*\{"policy_number": "\[POLICY_NUMBER\]"\}/,
+  );
+  assert.match(guide, /Ship Project Falcon today.*becomes.*Ship \[PROJECT\] today/);
+});
+
+/** The rule editor's test box, with some text in it. */
+function tester(
+  draft: { kind: "fields" | "terms" | "allow"; label: string; values: string },
+  text: string,
+) {
+  return renderToStaticMarkup(
+    createElement(RuleTester, {
+      draft,
+      selection: { preset: "standard", overrides: {} },
+      text,
+      onText: () => {},
+      placeholder: "",
+    }),
+  );
+}
+
+test("the rule editor tests the rule on pasted text, and refuses a pattern", () => {
+  const empty = tester({ kind: "terms", label: "PROJECT", values: "Project Falcon" }, "");
+  assert.ok(!empty.includes("data-pii-rule-result"));
+  const words = tester(
+    { kind: "terms", label: "PROJECT", values: "Project Falcon" },
+    "Ship project-falcon today",
+  );
+  assert.match(textOf(words), /Masks 1 value\.Ship \[PROJECT\] today/);
+  const field = tester(
+    { kind: "fields", label: "POLICY", values: "policy_number" },
+    '{"policyNumber": "PN-1", "status": "open"}',
+  );
+  assert.match(textOf(field), /Masks 1 value\.\{"policyNumber": "\[POLICY\]", "status": "open"\}/);
+  const regex = tester({ kind: "terms", label: "ORDER", values: "^ORD-\\d{5}$" }, "ORD-12345");
+  assert.match(regex, /data-pii-rule-result="error"/);
+  // The values field says why; the test box says what to do.
+  assert.match(textOf(regex), /Fix the values above to test the rule/);
 });

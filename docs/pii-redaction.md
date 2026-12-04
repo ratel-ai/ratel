@@ -7,7 +7,7 @@ Ratel can mask personal data and credentials in the telemetry a project sends, b
 1. Make the feature available to the deployment: set `FF_PII_REDACTION=1` (or `flags.piiRedaction` in the config file).
 2. Open the project, then Settings > Privacy. Only an organization admin can change this page.
 3. Switch on "Redact personal data before it is stored". The rest of the page shows only when the switch is on.
-4. Change the template as you like: every type starts on. Switch a category off or on. The info button of a category lists its types with an example, and you can switch them one by one. "Reset to template" turns every type on again.
+4. Change the template as you like: every type starts on. Switch a category off or on. Open a category's row to see its types, each with an example, and switch them one by one. "Reset to template" turns every type on again.
 5. Check the preview, then Save. In the preview, each masked value has a soft orange haze and fades softly between your text and what is stored. "Edit text" lets you type or paste your own text.
 
 Ingest reads the choice within one minute. It applies to the traces, logs and runtime events that arrive from then on. Data that is already stored stays as it is.
@@ -32,7 +32,7 @@ Under "Your rules" on the Privacy page, an admin adds rules of three kinds:
 | Words | Masks these words and phrases wherever they are, as whole words, in any case. | `Project Falcon` |
 | Never mask | Keeps these exact values readable, even when a rule of Ratel finds them. | `support@acme.example` |
 
-The label of a rule is what a value becomes: a rule labelled `POLICY_NUMBER` stores `[POLICY_NUMBER]`. A rule has no pattern: each value is matched as it is written. The limits are 50 rules, 500 values per rule and 100 characters per value.
+The label of a rule is what a value becomes: a rule labelled `POLICY_NUMBER` stores `[POLICY_NUMBER]`. A rule is plain text: patterns (regex) are not supported, and a value that looks like one is refused with a message that says so. Each value is matched as it is written. The rule editor has a test box: paste a text, and it shows what the rule masks, in your browser. The limits are 50 rules, 500 values per rule and 100 characters per value.
 
 "Edit as JSON" shows the rules as JSON, to copy them to another project or to paste a list:
 

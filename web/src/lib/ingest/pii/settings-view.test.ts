@@ -10,6 +10,7 @@ import {
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
+  patternIn,
   previewOf,
   resetTemplate,
   ruleSummary,
@@ -17,6 +18,7 @@ import {
   rulesOfJson,
   sameSettings,
   settingsOfPage,
+  testRule,
   typeGroups,
   withGroup,
   withoutRule,
@@ -86,7 +88,6 @@ test("the list has every type once, each with an example that the rules mask", (
   );
   const email = rows.find((row) => row.id === "EMAIL");
   assert.deepEqual([email?.checked, email?.masked], [true, "[EMAIL]"]);
-  for (const group of typeGroups(settings)) assert.ok(group.note, group.id);
 });
 
 test("each masked part of the preview has its original and a title", () => {
@@ -197,4 +198,57 @@ test("your rules are in what Save stores, and in the preview", () => {
     ],
   );
   assert.equal(markTitle(parts[1]), "Your rule [PROJECT]");
+});
+
+test("a value that looks like a regex is refused, and plain values are not", () => {
+  for (const pattern of [
+    "^ORD-\\d{5}$",
+    "\\w+@acme",
+    "user.*",
+    "[0-9]{4}",
+    "(foo|bar)",
+    "(?i)secret",
+  ]) {
+    assert.equal(patternIn(["plain", pattern]), pattern, pattern);
+  }
+  for (const plain of [
+    "policy_number",
+    "*_policy_id",
+    "Project Falcon",
+    "support@acme.example",
+    "C++",
+  ]) {
+    assert.equal(patternIn([plain]), null, plain);
+  }
+  const added = withRule([], null, { kind: "terms", label: "ORDER", values: "ORD-\\d+" });
+  assert.ok(!added.ok && /looks like a pattern \(regex\)/.test(added.error));
+  const pasted = rulesOfJson(
+    JSON.stringify({
+      rules: [
+        { kind: "fields", label: "A", values: ["a"] },
+        { kind: "terms", label: "B", values: ["b.*"] },
+      ],
+    }),
+  );
+  assert.ok(!pasted.ok && /^Rule 2: "b\.\*" looks like a pattern/.test(pasted.error));
+});
+
+test("a never-mask rule is tested against the types the page has on", () => {
+  const selection = { preset: "standard" as const, overrides: {} };
+  const text = "Write to support@acme.example or ana.rios@example.com";
+  const kept = testRule(
+    { kind: "allow", label: "", values: "support@acme.example" },
+    text,
+    selection,
+  );
+  assert.ok(kept.ok);
+  assert.equal(kept.summary, "Keeps 1 value readable that Ratel would mask.");
+  assert.equal(
+    kept.parts.map((part) => part.text).join(""),
+    "Write to support@acme.example or [EMAIL]",
+  );
+  const none = testRule({ kind: "terms", label: "X", values: "Falcon" }, text, selection);
+  assert.ok(none.ok && none.summary === "This rule masks nothing in this text.");
+  const unlabelled = testRule({ kind: "terms", label: "", values: "Falcon" }, text, selection);
+  assert.ok(!unlabelled.ok);
 });

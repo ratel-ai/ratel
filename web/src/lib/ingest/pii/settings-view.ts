@@ -26,24 +26,15 @@ import { CUSTOM_TYPE } from "@/lib/ingest/pii/types";
 
 export const PII_SWITCH_LABEL = "Redact personal data before it is stored";
 
-export const PII_INTRO =
-  "Ratel finds personal data and credentials in the traces, logs and events this project sends, and masks them before anything is stored. The console and every data processor read the masked text only.";
-
 /** The two limits a reader must know before they rely on it. */
 export const PII_NEW_DATA_TITLE = "Applies to data received from now on";
 export const PII_NEW_DATA_NOTE = "Data that is already stored stays as it is.";
 export const PII_FREE_TEXT_NOTE =
   'Names are found in structured fields and after phrases like "my name is". Addresses and cities are found in structured fields only. Elsewhere in free text they are not detected yet.';
 
-export const PII_PREVIEW_NOTE =
-  "Each value Ratel masks fades between your text and what is stored. The text you type here stays in your browser. It is not sent.";
 export const PII_FIELD_ONLY = "Structured fields only";
 export const PII_FIELD_AND_INTRO = 'Fields and "my name is"';
 export const PII_READ_ONLY = "Only organization admins can change PII Redaction.";
-
-/** What the type list starts as, and how it is used. */
-export const TEMPLATE_NOTE =
-  "Every type Ratel can find is on to start with. Switch a category off, or use its info button to switch single types.";
 
 /**
  * The page offers one mask style: the value becomes the name of its type (`[EMAIL]`). The
@@ -86,17 +77,6 @@ export const PREVIEW_SAMPLE = [
   "",
   `Authorization: Bearer ${SAMPLE_TOKEN}`,
 ].join("\n");
-
-/** What each category holds, in a few words. Its info button lists every type with an example. */
-export const GROUP_NOTES: Record<PiiGroup, string> = {
-  contact: "Email addresses and phone numbers.",
-  personal: "Names, street addresses, postal codes, cities and dates of birth.",
-  financial: "Card numbers, CVVs and expiry dates, IBANs, bank accounts and crypto wallets.",
-  government: "National ID numbers of 24 countries, passports and driver licenses.",
-  secret: "API keys, access tokens, private keys and passwords.",
-  network: "IP and MAC addresses, and map coordinates.",
-  device: "Device IMEIs and vehicle VINs.",
-};
 
 /** What a masked value is, for its tooltip. */
 export function markTitle(part: Pick<PreviewPart, "type" | "label">): string {
@@ -183,7 +163,6 @@ export interface TypeRow {
 export interface TypeGroup {
   id: PiiGroup;
   label: string;
-  note: string;
   /** Whether the category is on: every type of it, some, or none. */
   chosen: "all" | "some" | "none";
   types: TypeRow[];
@@ -215,7 +194,6 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
     return {
       id: group.id,
       label: group.label,
-      note: GROUP_NOTES[group.id],
       chosen: on === 0 ? "none" : on === types.length ? "all" : "some",
       types: types.map((type) => ({
         id: type.id,
@@ -242,27 +220,83 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
 /* Your rules: a project's own field names, words and never-mask values. */
 
 export const RULES_TITLE = "Your rules";
-export const RULES_INTRO =
-  "Mask your own field names and words, or keep values readable that Ratel would mask.";
 export const RULES_EMPTY = "No rules yet.";
 
-export const RULE_KINDS: readonly { value: CustomRuleKind; label: string; note: string }[] = [
+/** What a rule is: plain text, never a pattern. Shown above the list and in the editor. */
+export const RULES_PLAIN =
+  "A rule is plain text: a field name, a word or an exact value. Patterns (regex) are not supported.";
+
+export interface RuleKindInfo {
+  value: CustomRuleKind;
+  label: string;
+  /** What the rule matches. */
+  note: string;
+  /** What to write, one per line. */
+  format: string;
+  /** A value to write, and a text it changes, before and after. */
+  example: { value: string; before: string; after: string };
+  /** Text the editor's test box starts with as its placeholder. */
+  sample: string;
+}
+
+export const RULE_KINDS: readonly RuleKindInfo[] = [
   {
     value: "fields",
     label: "Field names",
-    note: "The whole value of a field with one of these names. Any spelling counts: policy_number is also policyNumber. *_policy_id matches the end of a name.",
+    note: "Masks the whole value of a field with this name, in JSON or in text.",
+    format:
+      "A field name, as written. Any spelling counts: policy_number is also policyNumber. Start with * to match the end of a name: *_policy_id.",
+    example: {
+      value: "policy_number",
+      before: '{"policy_number": "PN-88213"}',
+      after: '{"policy_number": "[POLICY_NUMBER]"}',
+    },
+    sample: '{"policy_number": "PN-88213", "status": "open"}',
   },
   {
     value: "terms",
     label: "Words",
-    note: "These words and phrases wherever they are, as whole words, in any case.",
+    note: "Masks this word or phrase wherever it is, as whole words, in any case.",
+    format: "A word or a phrase, as written.",
+    example: {
+      value: "Project Falcon",
+      before: "Ship Project Falcon today",
+      after: "Ship [PROJECT] today",
+    },
+    sample: "Ship Project Falcon today",
   },
   {
     value: "allow",
     label: "Never mask",
-    note: "These exact values stay readable, even when a rule of Ratel finds them.",
+    note: "Keeps this exact value readable, even when a rule of Ratel finds it.",
+    format: "An exact value, as written.",
+    example: {
+      value: "support@acme.example",
+      before: "Write to support@acme.example",
+      after: "Write to support@acme.example",
+    },
+    sample: "Write to support@acme.example or ana.rios@example.com",
   },
 ];
+
+/** Signs that a value is a regular expression, which rules do not run. */
+const PATTERN_SIGNS = [
+  /\\[dDwWsSbB]/, // \d, \w, \s, \b
+  /\.[*+?]/, // .*, .+, .?
+  /\[[^\]]*\]/, // [0-9], [A-Z]
+  /\{\d+(?:,\d*)?\}/, // {4}, {2,5}
+  /^\^|\$$/, // ^ at the start, $ at the end
+  /\(\?|\([^)]*\|[^)]*\)/, // (?:…), (a|b)
+];
+
+/** The first value that looks like a pattern (regex), or null. */
+export function patternIn(values: readonly string[]): string | null {
+  return values.find((value) => PATTERN_SIGNS.some((sign) => sign.test(value.trim()))) ?? null;
+}
+
+export function patternRefused(value: string): string {
+  return `"${value.trim()}" looks like a pattern (regex). Rules do not support patterns: a value is matched as written. Write the field name, word or value itself.`;
+}
 
 /** A rule as the editor holds it: the values as lines of text. */
 export interface RuleDraft {
@@ -290,8 +324,12 @@ export function labelOf(text: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+function linesOf(text: string): string[] {
+  return text.split("\n");
+}
+
 function ruleOfDraft(draft: RuleDraft): unknown {
-  const values = draft.values.split("\n");
+  const values = linesOf(draft.values);
   return draft.kind === "allow"
     ? { kind: draft.kind, values }
     : { kind: draft.kind, label: labelOf(draft.label), values };
@@ -305,6 +343,8 @@ export function withRule(
   index: number | null,
   draft: RuleDraft,
 ): RulesChange {
+  const pattern = patternIn(linesOf(draft.values));
+  if (pattern !== null) return { ok: false, error: patternRefused(pattern) };
   const next: unknown[] = [...rules];
   if (index === null) next.push(ruleOfDraft(draft));
   else next[index] = ruleOfDraft(draft);
@@ -345,7 +385,68 @@ export function rulesOfJson(text: string): RulesChange {
     raw && typeof raw === "object" && !Array.isArray(raw) && "rules" in raw
       ? (raw as { rules: unknown }).rules
       : raw;
+  // A pattern is named first: any other check would only say the value is wrong, not why.
+  for (const [at, rule] of (Array.isArray(list) ? list : []).entries()) {
+    const values: unknown =
+      rule && typeof rule === "object" ? (rule as { values?: unknown }).values : null;
+    const texts = Array.isArray(values)
+      ? values.filter((v): v is string => typeof v === "string")
+      : [];
+    const pattern = patternIn(texts);
+    if (pattern !== null) return { ok: false, error: `Rule ${at + 1}: ${patternRefused(pattern)}` };
+  }
   return checkCustomRules(list);
 }
 
-export const RULES_LIMIT_NOTE = `Up to ${CUSTOM_LIMITS.rules} rules, ${CUSTOM_LIMITS.values} values each, ${CUSTOM_LIMITS.valueChars} characters a value. No patterns: a value is matched as it is written.`;
+/** What one rule does to a text, before it is added: the editor's test box. */
+export type RuleTest =
+  | { ok: true; parts: PreviewPart[]; summary: string }
+  | { ok: false; error: string };
+
+function maskedCount(parts: readonly PreviewPart[]): number {
+  return parts.filter((part) => part.type).length;
+}
+
+function valueCount(n: number): string {
+  return n === 1 ? "1 value" : `${n} values`;
+}
+
+/**
+ * The draft rule run on the reader's text, as ingest would run it. A field or word rule runs alone,
+ * so that the result shows what the rule itself masks. A never-mask rule runs with the types the
+ * page has on, and says how many values it keeps readable.
+ */
+export function testRule(draft: RuleDraft, text: string, selection: PiiSelection): RuleTest {
+  const pattern = patternIn(linesOf(draft.values));
+  if (pattern !== null) return { ok: false, error: patternRefused(pattern) };
+  const checked = checkCustomRules([ruleOfDraft(draft)]);
+  if (!checked.ok) return { ok: false, error: checked.error.replace(/^Rule \d+(: | )/, "") };
+  const rules = checked.rules;
+  const run = (on: PiiSelection, with_: PiiCustomRule[]) =>
+    previewRedaction(
+      text,
+      policyOf({ ...on, maskStyle: PAGE_MASK_STYLE, rules: with_ }, PREVIEW_SALT),
+    ).parts;
+  if (draft.kind === "allow") {
+    const parts = run(selection, rules);
+    const kept = maskedCount(run(selection, [])) - maskedCount(parts);
+    return {
+      ok: true,
+      parts,
+      summary:
+        kept > 0
+          ? `Keeps ${valueCount(kept)} readable that Ratel would mask.`
+          : "Ratel masks nothing here that this rule keeps.",
+    };
+  }
+  const alone = { preset: selection.preset, overrides: overridesFor(selection.preset, new Set()) };
+  const parts = run(alone, rules);
+  const count = maskedCount(parts);
+  return {
+    ok: true,
+    parts,
+    summary: count > 0 ? `Masks ${valueCount(count)}.` : "This rule masks nothing in this text.",
+  };
+}
+
+export const RULES_LIMIT_NOTE = `Up to ${CUSTOM_LIMITS.rules} rules, ${CUSTOM_LIMITS.values} values each, ${CUSTOM_LIMITS.valueChars} characters a value.`;

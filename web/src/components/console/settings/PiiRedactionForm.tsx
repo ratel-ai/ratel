@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge } from "@ratel/design-system/badge";
-import { Button, IconButton } from "@ratel/design-system/button";
+import { Button } from "@ratel/design-system/button";
 import { Checkbox, Switch } from "@ratel/design-system/checkbox";
 import { Dialog, DialogContent } from "@ratel/design-system/dialog";
 import { Field, Input, Textarea } from "@ratel/design-system/input";
@@ -10,7 +10,7 @@ import { Select } from "@ratel/design-system/select";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
-import { Info } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useState, useTransition } from "react";
 import { savePiiSettingsAction } from "@/app/(console)/project/[projectId]/settings/privacy/actions";
 import type { PiiGroup, PiiType } from "@/lib/ingest/pii/catalogue";
@@ -24,20 +24,20 @@ import {
   NEW_RULE,
   type PageState,
   PII_FREE_TEXT_NOTE,
-  PII_INTRO,
   PII_NEW_DATA_NOTE,
   PII_NEW_DATA_TITLE,
-  PII_PREVIEW_NOTE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
+  patternIn,
+  patternRefused,
   previewOf,
   RULE_KINDS,
   RULES_EMPTY,
-  RULES_INTRO,
   RULES_LIMIT_NOTE,
+  RULES_PLAIN,
   RULES_TITLE,
   type RuleDraft,
   resetTemplate,
@@ -46,8 +46,8 @@ import {
   rulesOfJson,
   sameSettings,
   settingsOfPage,
-  TEMPLATE_NOTE,
   type TypeGroup,
+  testRule,
   typeGroups,
   withGroup,
   withoutRule,
@@ -99,7 +99,7 @@ export function PiiRedactionForm({
         });
       }}
     >
-      <Section title="PII Redaction" description={PII_INTRO}>
+      <Section title="PII Redaction">
         <Switch
           label={PII_SWITCH_LABEL}
           checked={state.enabled}
@@ -116,7 +116,7 @@ export function PiiRedactionForm({
 
       {state.enabled ? (
         <div className="flex flex-col gap-8" data-pii-on>
-          <Section title="What to identify" description={TEMPLATE_NOTE}>
+          <Section title="What to identify">
             <CategoryList
               selection={state.selection}
               canChange={canChange}
@@ -126,15 +126,16 @@ export function PiiRedactionForm({
             />
           </Section>
 
-          <Section title={RULES_TITLE} description={RULES_INTRO}>
+          <Section title={RULES_TITLE}>
             <CustomRules
               rules={state.rules}
+              selection={state.selection}
               canChange={canChange}
               onChange={(rules) => setState({ ...state, rules })}
             />
           </Section>
 
-          <Section title="Preview" description={PII_PREVIEW_NOTE}>
+          <Section title="Preview">
             <PreviewPane settings={settings} />
           </Section>
         </div>
@@ -236,8 +237,8 @@ export function PreviewPane({
 }
 
 /**
- * The template: a row per category, with one box for the whole category and an info button. The
- * info button opens the category's types with their examples, where single types switch.
+ * The template: a row per category, with one box for the whole category. A row opens in place to
+ * list the category's types with their examples, where single types switch.
  */
 function CategoryList({
   selection,
@@ -252,12 +253,16 @@ function CategoryList({
   onSwitch: (type: PiiType, on: boolean) => void;
   onReset: () => void;
 }) {
-  const [open, setOpen] = useState<PiiGroup | null>(null);
+  const [open, setOpen] = useState<ReadonlySet<PiiGroup>>(() => new Set());
   const changed = Object.keys(selection.overrides).length > 0;
   const groups = typeGroups(selection);
   const all = groups.flatMap((group) => group.types);
   const count = all.filter((type) => type.checked).length;
-  const opened = groups.find((group) => group.id === open);
+  const toggle = (group: PiiGroup) => {
+    const next = new Set(open);
+    if (!next.delete(group)) next.add(group);
+    setOpen(next);
+  };
   return (
     <div className="flex flex-col gap-3" data-pii-template>
       <div className="flex flex-wrap items-center gap-3">
@@ -275,58 +280,60 @@ function CategoryList({
       <div className="flex max-w-3xl flex-col divide-y divide-line rounded-md border border-line">
         {groups.map((group) => {
           const on = group.types.filter((type) => type.checked).length;
+          const expanded = open.has(group.id);
+          const panel = `pii-types-${group.id}`;
           return (
             <div
               key={group.id}
               data-pii-group={group.id}
               data-chosen={group.chosen}
-              className="grid items-center gap-x-4 gap-y-0.5 px-3 py-2 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]"
+              data-open={expanded ? "" : undefined}
+              className="flex flex-col"
             >
-              <Checkbox
-                label={group.label}
-                checked={group.chosen === "all"}
-                indeterminate={group.chosen === "some"}
-                disabled={!canChange}
-                onCheckedChange={() => onSwitchGroup(group.id, group.chosen !== "all")}
-              />
-              <p className="min-w-0 text-ui text-fg-muted max-md:pl-6">
-                {group.note}{" "}
-                <span className="text-fg-subtle">
-                  {on} of {group.types.length} types.
-                </span>
-              </p>
-              <IconButton
-                type="button"
-                size="icon-sm"
-                label={`What ${group.label} covers`}
-                icon={<Info className="size-4" aria-hidden />}
-                onClick={() => setOpen(group.id)}
-              />
+              <div className="flex items-center gap-2 px-3 py-1.5">
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls={panel}
+                  aria-label={`${expanded ? "Hide" : "Show"} the types of ${group.label}`}
+                  onClick={() => toggle(group.id)}
+                  className="-ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-fg-subtle outline-none transition-colors hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <ChevronRight
+                    aria-hidden
+                    className={`size-3.5 transition-transform duration-160 motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}
+                  />
+                </button>
+                <Checkbox
+                  label={group.label}
+                  checked={group.chosen === "all"}
+                  indeterminate={group.chosen === "some"}
+                  disabled={!canChange}
+                  onCheckedChange={() => onSwitchGroup(group.id, group.chosen !== "all")}
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => toggle(group.id)}
+                  className="ml-auto text-ui text-fg-subtle hover:text-fg"
+                >
+                  {on} of {group.types.length} types
+                </button>
+              </div>
+              {expanded ? (
+                <div id={panel} className="border-t border-line bg-raised/40 py-1 pr-3 pl-10">
+                  <CategoryTypes group={group} switchable={canChange} onSwitch={onSwitch} />
+                </div>
+              ) : null}
             </div>
           );
         })}
       </div>
-      <Dialog open={opened !== undefined} onOpenChange={(next) => (next ? null : setOpen(null))}>
-        {opened ? (
-          <DialogContent
-            title={opened.label}
-            description={canChange ? `${opened.note} Switch single types on or off.` : opened.note}
-            className="w-[min(44rem,calc(100vw-2rem))]"
-            footer={
-              <Button type="button" variant="primary" onClick={() => setOpen(null)}>
-                Done
-              </Button>
-            }
-          >
-            <CategoryTypes group={opened} switchable={canChange} onSwitch={onSwitch} />
-          </DialogContent>
-        ) : null}
-      </Dialog>
     </div>
   );
 }
 
-/** The types of one category, each with its example before and after: the info dialog's body. */
+/** The types of one category, each with its example before and after: an open row's body. */
 export function CategoryTypes({
   group,
   switchable,
@@ -374,28 +381,35 @@ export function CategoryTypes({
  */
 export function CustomRules({
   rules,
+  selection,
   canChange,
   onChange,
 }: {
   rules: readonly PiiCustomRule[];
+  /** The types the page has on: a never-mask rule is tested against them. */
+  selection: PiiSelection;
   canChange: boolean;
   onChange: (rules: PiiCustomRule[]) => void;
 }) {
   const [editing, setEditing] = useState<{ index: number | null; draft: RuleDraft } | null>(null);
+  const [sample, setSample] = useState("");
   const [json, setJson] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const full = rules.length >= CUSTOM_LIMITS.rules;
   const kind = RULE_KINDS.find((item) => item.value === editing?.draft.kind) ?? RULE_KINDS[0];
   const draft = (next: Partial<RuleDraft>) =>
     editing && setEditing({ ...editing, draft: { ...editing.draft, ...next } });
+  const pattern = editing ? patternIn(editing.draft.values.split("\n")) : null;
   const close = () => {
     setEditing(null);
     setJson(null);
     setError(null);
+    setSample("");
   };
 
   return (
     <div className="flex max-w-3xl flex-col gap-3" data-pii-rules={rules.length}>
+      <RuleGuide />
       {rules.length === 0 ? (
         <p className="text-ui text-fg-muted">{RULES_EMPTY}</p>
       ) : (
@@ -460,7 +474,6 @@ export function CustomRules({
         {editing ? (
           <DialogContent
             title={editing.index === null ? "Add a rule" : "Edit the rule"}
-            description="Save on the page stores it. Data received from then on is masked by it."
             className="w-[min(36rem,calc(100vw-2rem))]"
             footer={
               <>
@@ -470,6 +483,7 @@ export function CustomRules({
                 <Button
                   type="button"
                   variant="primary"
+                  disabled={pattern !== null}
                   onClick={() => {
                     const next = withRule(rules, editing.index, editing.draft);
                     if (!next.ok) return setError(next.error);
@@ -511,25 +525,34 @@ export function CustomRules({
                   )}
                 </Field>
               )}
-              <Field label="Values" description="One per line." error={error}>
+              <Field
+                label="Values"
+                description={`${kind.format} One per line. Patterns (regex) are not supported.`}
+                error={pattern !== null ? patternRefused(pattern) : error}
+              >
                 {(control) => (
                   <Textarea
                     {...control}
-                    className="min-h-32 font-mono text-xs"
+                    className="min-h-28 font-mono text-xs"
                     value={editing.draft.values}
                     autoComplete="off"
                     spellCheck={false}
                     placeholder={
                       editing.draft.kind === "fields"
                         ? "policy_number\n*_policy_id"
-                        : editing.draft.kind === "terms"
-                          ? "Project Falcon"
-                          : "support@example.com"
+                        : kind.example.value
                     }
                     onChange={(event) => draft({ values: event.currentTarget.value })}
                   />
                 )}
               </Field>
+              <RuleTester
+                draft={editing.draft}
+                selection={selection}
+                text={sample}
+                onText={setSample}
+                placeholder={kind.sample}
+              />
             </div>
           </DialogContent>
         ) : null}
@@ -539,11 +562,6 @@ export function CustomRules({
         {json !== null ? (
           <DialogContent
             title="Your rules as JSON"
-            description={
-              canChange
-                ? "Copy them to another project, or paste a list here. Save on the page stores it."
-                : "Copy them to another project."
-            }
             className="w-[min(40rem,calc(100vw-2rem))]"
             footer={
               canChange ? (
@@ -587,6 +605,120 @@ export function CustomRules({
           </DialogContent>
         ) : null}
       </Dialog>
+    </div>
+  );
+}
+
+/** What a rule can be, before the list: the three kinds, what to write, and an example each. */
+export function RuleGuide() {
+  return (
+    <div className="flex flex-col gap-2" data-pii-rule-guide>
+      <p className="text-ui text-fg">{RULES_PLAIN}</p>
+      <div className="overflow-x-auto rounded-md border border-line">
+        <table className="w-full text-left text-ui">
+          <thead className="text-xs text-fg-subtle">
+            <tr className="border-b border-line">
+              <th className="px-3 py-1.5 font-medium">Kind</th>
+              <th className="px-3 py-1.5 font-medium">What to write</th>
+              <th className="px-3 py-1.5 font-medium">Example</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {RULE_KINDS.map((kind) => (
+              <tr key={kind.value} data-pii-rule-kind={kind.value} className="align-top">
+                <td className="px-3 py-2 whitespace-nowrap text-fg">{kind.label}</td>
+                <td className="px-3 py-2 text-fg-muted">
+                  {kind.note} {kind.format}
+                </td>
+                <td className="px-3 py-2 font-mono text-xs">
+                  <span className="text-fg">{kind.example.value}</span>
+                  <span className="block text-fg-muted">
+                    {kind.example.before}
+                    <span aria-hidden className="px-1.5 text-fg-faint">
+                      →
+                    </span>
+                    <span className="sr-only"> becomes </span>
+                    <span className="text-fg">{kind.example.after}</span>
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The editor's test box: text the reader pastes, and what the rule being written does to it, as
+ * ingest would do it. Nothing leaves the page.
+ */
+export function RuleTester({
+  draft,
+  selection,
+  text,
+  onText,
+  placeholder,
+}: {
+  draft: RuleDraft;
+  selection: PiiSelection;
+  text: string;
+  onText: (text: string) => void;
+  placeholder: string;
+}) {
+  const pattern = patternIn(draft.values.split("\n"));
+  const result =
+    text.trim() === ""
+      ? null
+      : pattern !== null
+        ? { ok: false as const, error: "Fix the values above to test the rule." }
+        : testRule(draft, text, selection);
+  return (
+    <div className="flex flex-col gap-2" data-pii-rule-test>
+      <Field
+        label="Test the rule"
+        description="Paste a text. The rule runs on it here, in your browser."
+      >
+        {(control) => (
+          <Textarea
+            {...control}
+            className="min-h-20 font-mono text-xs"
+            value={text}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={placeholder}
+            onChange={(event) => onText(event.currentTarget.value)}
+          />
+        )}
+      </Field>
+      {result === null ? null : result.ok ? (
+        <div className="flex flex-col gap-1" data-pii-rule-result>
+          <p className="text-ui text-fg-muted">{result.summary}</p>
+          <pre className="rounded-md border border-line bg-raised px-2.5 py-2 font-mono text-xs leading-6 whitespace-pre-wrap break-words text-fg">
+            {result.parts.map((part, index) =>
+              part.type ? (
+                <mark
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text in order, and have no id.
+                  key={index}
+                  data-pii-mark={part.type}
+                  title={`${markTitle(part)}: ${part.original ?? ""}`}
+                  className="pii-mark pii-still"
+                >
+                  {part.text}
+                </mark>
+              ) : (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the parts are the text in order, and have no id.
+                <span key={index}>{part.text}</span>
+              ),
+            )}
+          </pre>
+        </div>
+      ) : (
+        <p className="text-ui text-fg-muted" data-pii-rule-result="error">
+          {result.error}
+        </p>
+      )}
     </div>
   );
 }
