@@ -27,20 +27,15 @@ export function SandboxPromptPanel({
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <div className="relative overflow-hidden rounded-lg border border-line bg-rail">
+      <div className="overflow-hidden rounded-lg border border-line bg-rail">
         <pre
           id={previewId}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
           tabIndex={0}
-          className="max-h-44 overflow-y-auto p-4 pb-10 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+          className="max-h-44 scroll-fade-b overflow-y-auto p-4 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
         >
           <code translate="no">{prompt}</code>
         </pre>
-        {/* Fades the last lines of the preview so it reads as "there is more", not as a cut. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent to-rail"
-        />
       </div>
       <button
         type="button"

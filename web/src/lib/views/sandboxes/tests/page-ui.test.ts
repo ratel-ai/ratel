@@ -144,12 +144,13 @@ const listHtml = (over: Partial<SandboxListModel> = {}) =>
     }),
     { pathname: `/project/${PROJECT_ID}/sandboxes` },
   );
-const steps = () =>
+const steps = (defaultView: "agent" | "human" = "human") =>
   render(
     createElement(NewSandboxSteps, {
       projectId: PROJECT_ID,
       projectName: "Agent",
       ratelUrl: "https://ratel.example",
+      defaultView,
     }),
   );
 const FULL: Partial<SandboxDetailModel> = {
@@ -224,13 +225,22 @@ test("the New sandbox dialog explains ratel.yaml, the Dockerfile and ratel push 
   assert.doesNotMatch(page, /<form|method="post"/i, "it creates nothing");
 });
 
+test("the New sandbox dialog opens on Agent: the prompt, and the steps by hand behind Human", () => {
+  const page = steps("agent");
+  const text = visibleText(page);
+  assert.match(page, /aria-label="Who sets it up"/);
+  assert.match(text, /Agent\s+Human/);
+  assert.match(text, /Copy this prompt for your agent/);
+  assert.doesNotMatch(text, /ratel init in the folder/);
+  const human = visibleText(steps("human"));
+  assert.match(human, /ratel init in the folder/);
+  assert.doesNotMatch(human, /Copy this prompt for your agent/);
+});
+
 test("the New sandbox dialog hands the setup to a coding agent with a prompt of this project", () => {
-  const page = steps();
+  const page = steps("agent");
   const text = visibleText(page);
   assert.match(text, /Copy this prompt for your agent/);
-  assert.ok(
-    text.indexOf("Copy this prompt for your agent") < text.indexOf("ratel init in the folder"),
-  );
   // The prompt is the tested one, with the address of this server and the project.
   assert.match(
     text,
@@ -424,7 +434,8 @@ test("no text says Ratel sandbox or Try a version, and none names the provider",
   const pages = {
     list: listHtml(),
     "list not configured": listHtml(NOT_CONFIGURED),
-    dialog: steps(),
+    dialog: steps("human"),
+    "dialog agent": steps("agent"),
     ...Object.fromEntries(
       (["playground", "versions", "secrets", "configuration"] as const).flatMap((section) => [
         [section, html(FULL, section)],
