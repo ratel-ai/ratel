@@ -1,5 +1,6 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { McpSetupGuide } from "@/components/console/mcp-setup/McpSetupGuide";
+import { MCP_DESCRIPTION_LEAD } from "@/components/console/org/copy";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
@@ -28,10 +29,7 @@ export default async function ProjectMcpSetupPage({
   const { project, organization } = await requireProjectScope(projectId);
   return (
     <Page>
-      <PageHeader
-        title="MCP"
-        description={`Connect Claude, Cursor or any MCP client to every project in ${organization.name}.`}
-      />
+      <PageHeader title="MCP" description={`${MCP_DESCRIPTION_LEAD} ${organization.name}.`} />
       <PageBody className="*:min-w-0">
         <McpSetupGuide organization={organization} projectId={project.id} />
       </PageBody>

@@ -152,9 +152,13 @@ test("startup lends the edition the onboarding service with the other core servi
 });
 
 test('the playground page is headed "Test a search", under Catalog', () => {
+  // The page and its skeleton share the title and the Catalog crumb.
   const page = source("app/(console)/project/[projectId]/playground/page.tsx");
-  assert.match(page, /title="Test a search"/);
-  assert.match(page, /crumbs=\{\[\{ label: "Catalog"/);
+  assert.match(page, /title=\{PLAYGROUND_TITLE\}/);
+  assert.match(page, /crumbs=\{catalogCrumbs\(project\.id\)\}/);
+  const skeleton = source("components/console/playground/PlaygroundSkeleton.tsx");
+  assert.match(skeleton, /export const PLAYGROUND_TITLE = "Test a search";/);
+  assert.match(skeleton, /crumbs=\{catalogCrumbs\(\)\}/);
 });
 
 test("the shell hands the edition's overlays and palette actions to the frame, which mounts the overlays after the shortcuts dialog", () => {

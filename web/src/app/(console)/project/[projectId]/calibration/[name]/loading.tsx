@@ -1,5 +1,5 @@
-import { ProjectRouteSkeleton } from "@/components/console/calibration/ProjectRouteSkeleton";
+import { CalibrationDetailSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
 
 export default function CalibrationDetailLoading() {
-  return <ProjectRouteSkeleton variant="detail" />;
+  return <CalibrationDetailSkeleton />;
 }

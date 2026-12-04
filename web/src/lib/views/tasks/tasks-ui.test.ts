@@ -6,7 +6,11 @@ import { createElement } from "react";
 import { SessionView } from "@/components/console/tasks/SessionView";
 import { TaskGone } from "@/components/console/tasks/TaskGone";
 import { IssuePanelBody, StepPanelBody } from "@/components/console/tasks/TaskPanels";
-import { TaskSkeleton, TasksSkeleton } from "@/components/console/tasks/TasksSkeleton";
+import {
+  SessionSkeleton,
+  TaskSkeleton,
+  TasksSkeleton,
+} from "@/components/console/tasks/TasksSkeleton";
 import { TasksView } from "@/components/console/tasks/TasksView";
 import { TaskView } from "@/components/console/tasks/TaskView";
 import type { TraceTurnRow, TraceTurnStepRow } from "@/lib/ledger/schema";
@@ -613,6 +617,19 @@ test("a task the reading no longer finds is said in place, with the way back; lo
     render(createElement(TaskSkeleton)),
     /role="status"[^>]*>Loading the task…[^]*data-task-skeleton=""/,
   );
+});
+
+test("the task skeletons draw each page's real header: crumbs as text, placeholders only for data", () => {
+  const list = render(createElement(TasksSkeleton));
+  assert.match(list, /<span[^>]*>Agent health<\/span>[^]*<h1[^>]*>Tasks<\/h1>/);
+  assert.doesNotMatch(list, /<a [^>]*>Agent health/, "a skeleton's crumb is not a link yet");
+  const topLevel = render(TasksSkeleton({ topLevel: true }));
+  assert.doesNotMatch(topLevel, /Agent health/, "the top-level Tasks page has no crumb");
+  assert.match(topLevel, /<h1[^>]*>Tasks<\/h1>/);
+  assert.match(render(createElement(TaskSkeleton)), /<span[^>]*>Tasks<\/span>[^]*<h1/);
+  const session = render(createElement(SessionSkeleton));
+  assert.match(session, /Agent health[^]*Tasks[^]*<h1[^>]*>Session<\/h1>/);
+  assert.match(session, /Every closed turn of this session/);
 });
 
 test("run conversion controls require eval data and identify existing cases", () => {

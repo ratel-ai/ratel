@@ -15,7 +15,8 @@ import {
   type MapTool,
   TopicsMapView,
 } from "@/components/console/intents/TopicsMapView";
-import { intentsCrumbs, ReadingAge } from "@/components/console/intents/TopicsView";
+import { ReadingAge } from "@/components/console/intents/TopicsView";
+import { intentsCrumbs } from "@/lib/console/crumbs";
 import type { IntentMapModel } from "@/lib/views/intents/map/map-model";
 import { explorerCapabilityKey, type ToolStep } from "@/lib/views/intents/map/tool-network";
 import type { IntentsReading } from "@/lib/views/intents/topics-view";

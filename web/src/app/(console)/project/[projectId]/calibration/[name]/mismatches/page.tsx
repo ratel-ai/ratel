@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { ComparisonBrowser } from "@/components/console/calibration/ComparisonBrowser";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
-import { BackLink } from "@/components/console/traces/compare/BackLink";
+import { DetailHeader, MISMATCHES_EYEBROW } from "@/components/console/calibration/DetailHeader";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
@@ -71,25 +71,25 @@ export default async function CalibrationMismatchesPage({
 
   return (
     <div className="flex flex-col gap-7">
-      <div className="pixel-header card-enter flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <BackLink href={backHref}>Back to {name}</BackLink>
-          <div className="mt-4 eyebrow">Calibration mismatches</div>
-          <h1 className="mt-1.5 break-words font-display text-2xl font-bold tracking-tight text-cream">
-            {name}
-          </h1>
-          <p className="mt-1.5 text-sm text-warm-muted">
+      <DetailHeader
+        back={{ label: <>Back to {name}</>, href: backHref }}
+        eyebrow={MISMATCHES_EYEBROW}
+        title={name}
+        summary={
+          <>
             {calibration.mismatchCount.toLocaleString("en-US")} flagged of{" "}
             {calibration.totalComparisonCount.toLocaleString("en-US")} comparisons
-          </p>
-        </div>
-        <DateRangeControl
-          preset={view.range.preset}
-          from={view.range.from}
-          to={view.range.to}
-          preserveLiveParams
-        />
-      </div>
+          </>
+        }
+        actions={
+          <DateRangeControl
+            preset={view.range.preset}
+            from={view.range.from}
+            to={view.range.to}
+            preserveLiveParams
+          />
+        }
+      />
 
       <ComparisonBrowser
         key={rangeSearch.toString()}

@@ -88,6 +88,13 @@ test("the replay leaves What if… to the console: its panel is a shim, its acti
   }
 });
 
+test("no view carries the selection that moves on click: its links never navigate the frame", () => {
+  for (const view of viewNames) {
+    const html = readFileSync(path.join(DIST, `${view}.html`), "utf8");
+    assert.equal(html.includes("data-link-pending"), false, `${view}.html carries link-selection`);
+  }
+});
+
 /** Every source file under mcp-apps, shims excepted. */
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

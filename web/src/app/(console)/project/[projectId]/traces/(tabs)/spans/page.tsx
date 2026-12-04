@@ -15,7 +15,7 @@ export default async function SpansPage({
   const { projectId } = await params;
   // See ../page.tsx: a Suspense boundary, not a loading file, so filters don't flash a skeleton.
   return (
-    <Suspense fallback={<ListSkeleton />}>
+    <Suspense fallback={<ListSkeleton tab="spans" />}>
       <SpansPageV2 projectId={projectId} searchParams={await searchParams} />
     </Suspense>
   );

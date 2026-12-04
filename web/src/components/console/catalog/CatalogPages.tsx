@@ -6,6 +6,7 @@ import { loadSkillsCatalog, loadToolsCatalog } from "@/lib/console/catalog/load"
 import type { Organization } from "@/lib/platform/organizations";
 import type { Project } from "@/lib/platform/projects/schema";
 import { CatalogHome } from "./CatalogHome";
+import { CATALOG_DESCRIPTION } from "./CatalogSkeleton";
 import { SkillsCatalog } from "./SkillsCatalog";
 import { ToolsCatalog } from "./ToolsCatalog";
 
@@ -32,7 +33,7 @@ export async function CatalogHomeV2Page({
     <Page className="lg:h-[calc(100dvh-var(--support-bar,0px))]">
       <PageHeader
         title="Catalog"
-        description="Every tool and skill your agent can use, and how each one is found."
+        description={CATALOG_DESCRIPTION}
         actions={
           <>
             <Link href={`${root}/playground`} className={buttonVariants({ variant: "secondary" })}>

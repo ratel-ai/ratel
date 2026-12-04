@@ -29,8 +29,6 @@ export interface NavItem {
   shortcut?: string;
   /** Other words ⌘K finds it by. */
   keywords?: readonly string[];
-  /** The rail item to select when this destination matches. Defaults to this item's id. */
-  activeId?: string;
   /**
    * The rail section it sits in; the rail leaves a gap between sections. Absent means `main`.
    * `footer` items leave the scrolling list: they are pinned at the rail's foot, above the account.
@@ -494,7 +492,6 @@ function stageRailNav(
               label: "All traces",
               href: classicTraces.href,
               icon: "traces",
-              activeId: classicTraces.id,
             },
             ...(sentiment ? [sentimentItem(root)] : []),
             ...(entityPages ? entityItems(root) : []),
@@ -771,7 +768,7 @@ export function activeNavItemId(pathname: string, items: readonly NavItem[]): st
     // All intents), and the child is the page the reader is on.
     for (const path of candidates) {
       if (!best || path.length >= best.length) {
-        best = { id: item.activeId ?? item.id, length: path.length };
+        best = { id: item.id, length: path.length };
       }
     }
   }

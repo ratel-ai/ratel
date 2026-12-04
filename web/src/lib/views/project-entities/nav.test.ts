@@ -46,7 +46,8 @@ test("flag on: every organization shows the pages, and Traces holds All traces, 
   );
   assert.equal(activeNavItemId("/project/p1/agents/claude", on), "agents");
   assert.equal(activeNavItemId("/project/p1/mcp/slack", on), "mcp-servers");
-  assert.equal(activeNavItemId("/project/p1/traces/turns", on), "traces");
+  // All traces is the sub-page the reader is on, lit like any group's first page.
+  assert.equal(activeNavItemId("/project/p1/traces/turns", on), "traces-all");
 });
 
 test("a failed decision hides the pages for that organization only", async () => {
