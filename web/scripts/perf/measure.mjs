@@ -73,12 +73,12 @@ export function summarize(runs) {
 }
 
 /**
- * The `[perf] <name> <ms> ms` lines a server printed (`lib/contracts/timing-spans.ts`), as
- * `{ name: [ms, …] }`.
+ * The `[perf] <name> <ms> ms [key=value …]` lines a server printed
+ * (`lib/contracts/timing-spans.ts`), as `{ name: [ms, …] }`.
  */
 export function parsePerfLines(text) {
   const spans = {};
-  for (const match of text.matchAll(/^\[perf\] ([a-z0-9_.]+) ([0-9.]+) ms$/gm)) {
+  for (const match of text.matchAll(/^\[perf\] ([a-z0-9_.]+) ([0-9.]+) ms(?: \S+)*$/gm)) {
     const [, name, ms] = match;
     if (!spans[name]) spans[name] = [];
     spans[name].push(Number(ms));

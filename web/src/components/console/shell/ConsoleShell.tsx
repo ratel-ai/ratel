@@ -31,21 +31,20 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
   // Every organization the reader belongs to and their projects: the frame picks the one shown.
   const projects = scope?.memberProjects ?? [];
   const organizations = scope?.organizations ?? [];
-  const [entityPagesOrganizations, sandboxOrganizations, evalsOrganizations, agentOrganizations] =
-    await Promise.all([
-      entityPagesOrganizationIds(organizations),
-      sandboxOrganizationIds(organizations),
-      evalsOrganizationIds(organizations),
-      agentsOrganizationIds(organizations),
-    ]);
-  const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
-  const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
-    ? Object.fromEntries(
-        await Promise.all(
-          organizations.map(async ({ slug }) => [slug, await hiddenOrganizationNav(slug)] as const),
-        ),
-      )
-    : {};
+  // The organization gates and the edition's hidden nav all need only the organizations: one wait.
+  const [
+    entityPagesOrganizations,
+    sandboxOrganizations,
+    evalsOrganizations,
+    agentOrganizations,
+    hidden,
+  ] = await Promise.all([
+    entityPagesOrganizationIds(organizations),
+    sandboxOrganizationIds(organizations),
+    evalsOrganizationIds(organizations),
+    agentsOrganizationIds(organizations),
+    hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
+  ]);
   return (
     <>
       <a
@@ -89,5 +88,18 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
         {ConsoleBoundary ? <ConsoleBoundary>{children}</ConsoleBoundary> : children}
       </AppFrame>
     </>
+  );
+}
+
+/** The edition's nav items hidden in each organization, by its slug; none without the hook. */
+async function hiddenNavByOrganization(
+  hiddenOrganizationNav: EditionUi["hiddenOrganizationNav"],
+  organizations: ReadonlyArray<{ slug: string }>,
+): Promise<Record<string, readonly string[]>> {
+  if (!hiddenOrganizationNav) return {};
+  return Object.fromEntries(
+    await Promise.all(
+      organizations.map(async ({ slug }) => [slug, await hiddenOrganizationNav(slug)] as const),
+    ),
   );
 }

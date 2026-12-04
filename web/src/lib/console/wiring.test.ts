@@ -197,3 +197,18 @@ test("the shell decides agentsPages per organization and the rail reads it (RP-2
     /entityPagesOrganizations\?\.includes\(organization\.id\)[\s\S]*consoleNav\(\{[\s\S]*entityPages,/,
   );
 });
+
+test("the shell asks the edition's hidden nav in the same wait as the organization gates (RTL-862)", () => {
+  const shell = source("components/console/shell/ConsoleShell.tsx");
+  const waits = shell.match(/await Promise\.all\(\[[\s\S]*?\]\)/g) ?? [];
+  const gates = waits.find((wait) => wait.includes("agentsOrganizationIds(organizations)"));
+  assert.ok(gates, "the organization gates wait together");
+  for (const read of [
+    "entityPagesOrganizationIds(organizations)",
+    "sandboxOrganizationIds(organizations)",
+    "evalsOrganizationIds(organizations)",
+    "hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations)",
+  ]) {
+    assert.ok(gates.includes(read), `${read} starts with the gates`);
+  }
+});

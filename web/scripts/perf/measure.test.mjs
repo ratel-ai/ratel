@@ -67,12 +67,17 @@ test("median and p90 by nearest rank", () => {
 
 test("the server's [perf] lines become span medians, slowest first", () => {
   const spans = parsePerfLines(
-    "▲ Next.js\n[perf] console.scope 12.0 ms\n[perf] overview.load 80.5 ms\n[perf] console.scope 14.0 ms\nnoise [perf] x 1 ms\n[perf] console.scope 13.0 ms\n",
+    "▲ Next.js\n[perf] console.scope 12.0 ms\n[perf] flag.enabled 0.5 ms flag.key=agentsPages flag.subject=organization:o-1\n[perf] overview.load 80.5 ms\n[perf] console.scope 14.0 ms\nnoise [perf] x 1 ms\n[perf] console.scope 13.0 ms\n",
   );
-  assert.deepEqual(spans, { "console.scope": [12, 14, 13], "overview.load": [80.5] });
+  assert.deepEqual(spans, {
+    "console.scope": [12, 14, 13],
+    "flag.enabled": [0.5],
+    "overview.load": [80.5],
+  });
   assert.deepEqual(spanMedians(spans), [
     { name: "overview.load", count: 1, median: 80.5 },
     { name: "console.scope", count: 3, median: 13 },
+    { name: "flag.enabled", count: 1, median: 0.5 },
   ]);
 });
 
