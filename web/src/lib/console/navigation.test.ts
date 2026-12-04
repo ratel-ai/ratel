@@ -849,11 +849,11 @@ test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and R
     ],
   );
   assert.equal(activeNavItemId(`${root}/traces/sentiment`, nav), "traces-sentiment");
-  // Owned: "All traces" lights the Traces row, as it does beside Agents and MCP servers.
-  assert.equal(activeNavItemId(`${root}/traces`, nav), "traces");
+  // All traces is the current item on the Traces list, as beside Agents and MCP servers.
+  assert.equal(activeNavItemId(`${root}/traces`, nav), "traces-all");
   assert.equal(
     activeNavItemId(`${root}/traces/abc`, nav),
-    "traces",
+    "traces-all",
     "one trace is still All traces",
   );
   assert.equal(shortcutHref(nav, "t"), `${root}/traces`);
