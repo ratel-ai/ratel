@@ -4,7 +4,6 @@ import { PII_TYPE_IDS, PII_TYPES } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   draftOf,
-  emojiOf,
   labelOf,
   markTitle,
   NEW_RULE,
@@ -74,24 +73,23 @@ test("the page masks with labels only, whatever style a stored choice holds", ()
   }
 });
 
-test("the list has every type once, each with an emoji and an example that the rules mask", () => {
+test("the list has every type once, each with an example that the rules mask", () => {
   const rows = typeGroups(settings).flatMap((group) => group.types);
   assert.deepEqual(rows.map((row) => row.id).sort(), [...PII_TYPE_IDS].sort());
   for (const row of rows) {
     assert.notEqual(row.masked, row.original, row.id);
     assert.ok(!row.original.includes("\n") && row.original.length <= 44, row.id);
-    assert.ok(row.emoji.length > 0, row.id);
   }
   assert.deepEqual(
     rows.filter((row) => row.fieldOnly).map((row) => row.id),
     PII_TYPES.filter((type) => type.found === "field").map((type) => type.id),
   );
   const email = rows.find((row) => row.id === "EMAIL");
-  assert.deepEqual([email?.checked, email?.masked, email?.emoji], [true, "[EMAIL]", "📧"]);
-  for (const group of typeGroups(settings)) assert.ok(group.emoji && group.note, group.id);
+  assert.deepEqual([email?.checked, email?.masked], [true, "[EMAIL]"]);
+  for (const group of typeGroups(settings)) assert.ok(group.note, group.id);
 });
 
-test("each masked part of the preview has its original, its type's emoji and a title", () => {
+test("each masked part of the preview has its original and a title", () => {
   const parts = previewOf(PREVIEW_SAMPLE, settings);
   const masked = parts.map((part) => part.text).join("");
   assert.match(masked, /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
@@ -100,8 +98,8 @@ test("each masked part of the preview has its original, its type's emoji and a t
   assert.match(masked, /^Hi, my name is \[NAME\]\./);
   const email = parts.find((part) => part.type === "EMAIL");
   assert.deepEqual(
-    [email?.text, email?.original, emojiOf("EMAIL"), email && markTitle(email)],
-    ["[EMAIL]", "ana.rios@example.com", "📧", "Email addresses"],
+    [email?.text, email?.original, email && markTitle(email)],
+    ["[EMAIL]", "ana.rios@example.com", "Email addresses"],
   );
   // Inside JSON too: the original is the value, not its JSON spelling.
   const iban = parts.find((part) => part.type === "IBAN");
@@ -184,7 +182,7 @@ test("your rules: one line each, and as JSON both ways", () => {
   assert.ok(!rulesOfJson('{"rules":[{"kind":"regex"}]}').ok);
 });
 
-test("your rules are in what Save stores, and in the preview with their own emoji", () => {
+test("your rules are in what Save stores, and in the preview", () => {
   const rules = [{ kind: "terms" as const, label: "PROJECT", values: ["Bluebird"] }];
   const saved = settingsOfPage(pageStateOf({ ...DEFAULT_PII_SETTINGS, rules }));
   assert.deepEqual(saved.rules, rules);
@@ -198,6 +196,5 @@ test("your rules are in what Save stores, and in the preview with their own emoj
       [" today", null, null, null],
     ],
   );
-  assert.equal(emojiOf("CUSTOM"), "🏷️");
   assert.equal(markTitle(parts[1]), "Your rule [PROJECT]");
 });

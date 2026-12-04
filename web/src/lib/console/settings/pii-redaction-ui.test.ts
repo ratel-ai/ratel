@@ -32,7 +32,7 @@ function form(settings: Partial<PiiSettings> = {}, canChange = true): string {
   );
 }
 
-/** The preview as the reader sees it at first: each mark as its mask, without emoji. */
+/** The preview as the reader sees it at first: each mark as its mask. */
 const previewText = (html: string) =>
   textOf(
     slice(html, "data-preview-text", "</pre>").replace(
@@ -119,7 +119,7 @@ test("one template: no preset tabs, every category on, a reset once something is
   assert.match(textOf(slice(switched, "data-reset", "</div>")), /Reset to template/);
 });
 
-test("each category is one row with one box, its emoji and an info button, and no type is listed", () => {
+test("each category is one row with one box and an info button, with no emoji, and no type is listed", () => {
   const html = form();
   assert.deepEqual(
     [...html.matchAll(/data-pii-group="([^"]+)"/g)].map((match) => match[1]),
@@ -134,17 +134,17 @@ test("each category is one row with one box, its emoji and an info button, and n
     assert.equal(switchable(row), 1, group.id);
   }
   const government = textOf(slice(html, 'data-pii-group="government"', 'data-pii-group="secret"'));
-  assert.match(government, /🪪 Government IDs.*24 countries.*28 of 28 types/);
+  assert.match(government, /Government IDs.*24 countries.*28 of 28 types/);
 });
 
-test("the info dialog lists a category's types, each with its emoji and example before and after", () => {
+test("the info dialog lists a category's types, each with its example before and after", () => {
   const contact = categoryTypes("contact");
   assert.deepEqual(
     [...contact.matchAll(/data-pii-type="([^"]+)"/g)].map((match) => match[1]),
     ["EMAIL", "PHONE"],
   );
   const email = textOf(slice(contact, 'data-pii-type="EMAIL"', 'data-pii-type="PHONE"'));
-  assert.match(email, /📧 Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL\]/);
+  assert.match(email, /Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL\]/);
   assert.ok(!email.includes(PII_FIELD_ONLY));
   // Names are found by field name and after "my name is": the row says so.
   const personal = textOf(categoryTypes("personal"));
@@ -171,7 +171,7 @@ test("values are masked as labels only: there is no style to choose, and no coun
   );
 });
 
-test("the preview is one box: each masked value is marked with its emoji and fades to its original", () => {
+test("the preview is one box: each masked value is marked with no emoji and fades to its original", () => {
   const html = form();
   assert.ok(!html.includes("Original text") && !html.includes("Masked text"));
   assert.match(html, /data-pii-preview="showing"/);
@@ -183,7 +183,7 @@ test("the preview is one box: each masked value is marked with its emoji and fad
   // Both sides sit in one place and fade into each other (pii-preview.css).
   assert.match(
     email,
-    /<span aria-hidden="true">📧 <\/span><span aria-hidden="true" class="pii-flip"><span data-side="original">ana\.rios@example\.com<\/span><span data-side="masked">\[EMAIL\]<\/span><\/span>/,
+    /class="pii-mark"><span aria-hidden="true" class="pii-flip"><span data-side="original">ana\.rios@example\.com<\/span><span data-side="masked">\[EMAIL\]<\/span><\/span>/,
   );
   // A screen reader reads the mask, not the fading text.
   assert.match(email, /<span class="sr-only">\[EMAIL\]<\/span>/);
@@ -234,11 +234,11 @@ test("your rules: a row each, with Edit and Remove for an admin only, and JSON f
     assert.ok(!member.includes(action), action);
 });
 
-test("the preview marks what your rules mask, with their emoji and the rule's label as its title", () => {
+test("the preview marks what your rules mask, with the rule's label as its title", () => {
   const html = form({
     rules: [{ kind: "terms", label: "GREETING", values: ["Hi"] }],
   });
   const mark = slice(html, 'data-pii-mark="CUSTOM"', "</mark>");
   assert.match(mark, /title="Your rule \[GREETING\]: stored as \[GREETING\]"/);
-  assert.match(mark, /🏷️ <\/span>.*<span data-side="masked">\[GREETING\]<\/span>/);
+  assert.match(mark, /<span data-side="masked">\[GREETING\]<\/span>/);
 });

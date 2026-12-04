@@ -15,7 +15,7 @@ import {
 import { overridesFor, type PiiSelection, policyOf, selectedTypes } from "@/lib/ingest/pii/presets";
 import { type PreviewPart, previewRedaction } from "@/lib/ingest/pii/redact";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
-import { CUSTOM_TYPE, type FindingType } from "@/lib/ingest/pii/types";
+import { CUSTOM_TYPE } from "@/lib/ingest/pii/types";
 
 /**
  * What the Privacy tab of a project's Settings says and shows. Safe for the browser: the page
@@ -98,51 +98,6 @@ export const GROUP_NOTES: Record<PiiGroup, string> = {
   device: "Device IMEIs and vehicle VINs.",
 };
 
-/** One emoji per category: the national IDs of every country share one. */
-const GROUP_EMOJI: Record<PiiGroup, string> = {
-  contact: "📇",
-  personal: "👤",
-  financial: "💳",
-  government: "🪪",
-  secret: "🔑",
-  network: "🌐",
-  device: "📱",
-};
-
-/** One emoji per type that is easy to tell apart at a glance; the rest take their category's. */
-const TYPE_EMOJI: Partial<Record<FindingType, string>> = {
-  EMAIL: "📧",
-  PHONE: "📞",
-  PERSON_NAME: "👤",
-  ADDRESS: "🏠",
-  POSTAL_CODE: "📮",
-  CITY: "🏙️",
-  DATE_OF_BIRTH: "🎂",
-  CREDIT_CARD: "💳",
-  CARD_CVV: "🔢",
-  CARD_EXPIRY: "📅",
-  IBAN: "🏦",
-  BANK_ACCOUNT: "🏦",
-  CRYPTO_ADDRESS: "🪙",
-  API_KEY: "🔑",
-  AUTH_TOKEN: "🎟️",
-  PRIVATE_KEY: "🗝️",
-  SECRET: "🔒",
-  IP_ADDRESS: "🌐",
-  MAC_ADDRESS: "📡",
-  GEO_COORDINATES: "📍",
-  IMEI: "📱",
-  VIN: "🚗",
-  [CUSTOM_TYPE]: "🏷️",
-};
-
-/** The emoji a masked value of this type carries on the page. */
-export function emojiOf(type: FindingType): string {
-  const own = TYPE_EMOJI[type];
-  if (own) return own;
-  return type === CUSTOM_TYPE ? "🏷️" : GROUP_EMOJI[piiTypeInfo(type).group];
-}
-
 /** What a masked value is, for its tooltip. */
 export function markTitle(part: Pick<PreviewPart, "type" | "label">): string {
   if (!part.type) return "";
@@ -216,7 +171,6 @@ export function previewOf(text: string, settings: PiiSettings): PreviewPart[] {
 export interface TypeRow {
   id: PiiType;
   label: string;
-  emoji: string;
   checked: boolean;
   /** Found only as the value of a named field in phase 1. */
   fieldOnly: boolean;
@@ -229,7 +183,6 @@ export interface TypeRow {
 export interface TypeGroup {
   id: PiiGroup;
   label: string;
-  emoji: string;
   note: string;
   /** Whether the category is on: every type of it, some, or none. */
   chosen: "all" | "some" | "none";
@@ -262,13 +215,11 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
     return {
       id: group.id,
       label: group.label,
-      emoji: GROUP_EMOJI[group.id],
       note: GROUP_NOTES[group.id],
       chosen: on === 0 ? "none" : on === types.length ? "all" : "some",
       types: types.map((type) => ({
         id: type.id,
         label: type.label,
-        emoji: emojiOf(type.id),
         checked: chosen.has(type.id),
         fieldOnly: type.found === "field",
         badge:

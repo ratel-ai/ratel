@@ -19,7 +19,6 @@ import type { PiiSelection } from "@/lib/ingest/pii/presets";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   draftOf,
-  emojiOf,
   labelOf,
   markTitle,
   NEW_RULE,
@@ -163,9 +162,8 @@ export function PiiRedactionForm({
 }
 
 /**
- * One text, as it will be stored: each masked value is marked in orange with the emoji of its
- * type, and fades softly between the reader's text and its mask. "Edit text" turns the same box into a
- * text field. A reader who asked for less motion sees the masks, with the original in the tooltip.
+ * One text, as it will be stored: each masked value has a soft orange haze, and fades softly
+ * between the reader's text and its mask. "Edit text" turns the same box into a text field. A reader who asked for less motion sees the masks, with the original in the tooltip.
  */
 export function PreviewPane({
   settings,
@@ -220,7 +218,6 @@ export function PreviewPane({
                 }
                 className="pii-mark"
               >
-                <span aria-hidden>{emojiOf(part.type)} </span>
                 <span aria-hidden className="pii-flip">
                   <span data-side="original">{part.original ?? part.text}</span>
                   <span data-side="masked">{part.text}</span>
@@ -286,7 +283,7 @@ function CategoryList({
               className="grid items-center gap-x-4 gap-y-0.5 px-3 py-2 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]"
             >
               <Checkbox
-                label={`${group.emoji} ${group.label}`}
+                label={group.label}
                 checked={group.chosen === "all"}
                 indeterminate={group.chosen === "some"}
                 disabled={!canChange}
@@ -350,7 +347,7 @@ export function CategoryTypes({
         >
           <div className="flex min-w-0 items-center gap-2">
             <Checkbox
-              label={`${type.emoji} ${type.label}`}
+              label={type.label}
               checked={type.checked}
               disabled={!switchable}
               onCheckedChange={(on) => onSwitch(type.id, on)}
