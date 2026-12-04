@@ -71,7 +71,7 @@ The label of a rule is its mask (`[POLICY_NUMBER]`, or `[POLICY_NUMBER_3f9a1c]` 
 style). A finding of a project's rule has the type `CUSTOM` and its `label`; batch counts sum them
 under `CUSTOM`, so that no label leaves the project. `checkCustomRules` checks what the page sends
 (limits in `CUSTOM_LIMITS`: 50 rules, 500 values, 100 characters a value, 64 KB in all; a label is
-capital letters, digits and `_`, and not a built-in one); `readCustomRules` reads a stored list
+capital letters, digits and `_`; a built-in type's label such as `API_KEY` may be reused, since the finding still counts as `CUSTOM`, and only `CUSTOM` and `REDACTION_FAILED` are reserved: `labelProblem`); `readCustomRules` reads a stored list
 and drops a rule that no longer passes. `compileCustomRules` makes lookups of them, and compiles the patterns, for
 `PiiPolicy.custom`; `detect-rules.ts` adds their findings, and `redact.ts` drops a finding whose
 value is allowed before the merge.

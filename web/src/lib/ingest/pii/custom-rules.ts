@@ -1,5 +1,4 @@
 import { RE2JS } from "re2js";
-import { PII_TYPES } from "@/lib/ingest/pii/catalogue";
 import { FIELD_IN_TEXT, fieldName } from "@/lib/ingest/pii/rules/field-names";
 import {
   CUSTOM_TYPE,
@@ -54,13 +53,19 @@ export const CUSTOM_LIMITS = {
   patternMatches: 1000,
 } as const;
 
-/** Labels that are already the mask of something else. */
-const BUILT_IN_LABELS: ReadonlySet<string> = new Set([
-  ...PII_TYPES.map((type) => type.placeholder),
-  ...PII_TYPES.map((type) => type.id),
-  REDACTION_FAILED.slice(1, -1),
-  CUSTOM_TYPE,
-]);
+/**
+ * Labels Ratel writes for its own reasons. A built-in type's label (`API_KEY`) is free to reuse:
+ * a project's own rule is still counted as `CUSTOM`, whatever its mask says.
+ */
+const RESERVED_LABELS: ReadonlySet<string> = new Set([REDACTION_FAILED.slice(1, -1), CUSTOM_TYPE]);
+
+/** What is wrong with a rule's label, or null. */
+export function labelProblem(label: unknown): string | null {
+  if (typeof label !== "string" || !LABEL.test(label) || label.length > CUSTOM_LIMITS.labelChars) {
+    return `The label must be capital letters, digits and _, up to ${CUSTOM_LIMITS.labelChars} characters, starting with a letter.`;
+  }
+  return RESERVED_LABELS.has(label) ? `${label} is reserved: Ratel writes it itself.` : null;
+}
 
 const LABEL = /^[A-Z][A-Z0-9_]*$/;
 const FIELD_NAME = /^\*?[\p{L}\p{N}_.\- ]+$/u;
@@ -149,11 +154,9 @@ function checkRule(raw: unknown, n: number): PiiCustomRule | string {
   }
   if (kind === "allow") return { kind, values };
   const label = raw.label;
-  if (typeof label !== "string" || !LABEL.test(label) || label.length > CUSTOM_LIMITS.labelChars) {
-    return `${where}: the label must be capital letters, digits and _, up to ${CUSTOM_LIMITS.labelChars} characters, starting with a letter.`;
-  }
-  if (BUILT_IN_LABELS.has(label)) return `${where}: ${label} is a built-in label.`;
-  return { kind: kind as "fields" | "terms" | "patterns", label, values };
+  const wrong = labelProblem(label);
+  if (wrong) return `${where}: ${wrong.charAt(0).toLowerCase()}${wrong.slice(1)}`;
+  return { kind: kind as "fields" | "terms" | "patterns", label: label as string, values };
 }
 
 /** What the page sends, checked. Values are trimmed; blank and repeated ones are dropped. */

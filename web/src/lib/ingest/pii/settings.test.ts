@@ -140,7 +140,13 @@ test("the project's own rules are checked with the choice, and say what is wrong
   assert.deepEqual(parsePiiSettings(without), { ok: true, settings: CHOICE });
   const bad = parsePiiSettings({
     ...CHOICE,
-    rules: [{ kind: "fields", label: "EMAIL", values: ["x"] }],
+    rules: [{ kind: "fields", label: "CUSTOM", values: ["x"] }],
   });
-  assert.ok(!bad.ok && /built-in/.test(bad.error));
+  assert.ok(!bad.ok && /reserved/.test(bad.error));
+  // A built-in type's label is free: a project's keys can be masked as [API_KEY].
+  const reused = parsePiiSettings({
+    ...CHOICE,
+    rules: [{ kind: "patterns", label: "API_KEY", values: ["rtl_[0-9]{12}"] }],
+  });
+  assert.ok(reused.ok);
 });

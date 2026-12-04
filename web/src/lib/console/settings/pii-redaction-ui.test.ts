@@ -301,7 +301,7 @@ test("the rule editor tests the rule on pasted text, and a regex outside Pattern
   const regex = tester({ kind: "terms", label: "ORDER", values: "^ORD-\\d{5}$" }, "ORD-12345");
   assert.match(regex, /data-pii-rule-result="error"/);
   // The values field says why; the test box says what to do.
-  assert.match(textOf(regex), /Fix the values above to test the rule/);
+  assert.match(textOf(regex), /Choose the kind Patterns above to test this regex/);
 });
 
 test("a pattern rule is tested with the engine ingest uses", () => {
@@ -312,4 +312,20 @@ test("a pattern rule is tested with the engine ingest uses", () => {
   assert.match(textOf(account), /Masks 1 value\.Account \[ACCOUNT_ID\] is late, rtl_2048 is not/);
   const broken = tester({ kind: "patterns", label: "X_ID", values: "(a)\\1" }, "aa");
   assert.match(textOf(broken), /not a pattern Ratel can run/);
+});
+
+test("the test box says so when the text pasted is the rule itself", () => {
+  const html = renderToStaticMarkup(
+    createElement(RuleTester, {
+      draft: { kind: "patterns", label: "API_KEY", values: "rtl_[0-9]{12}" },
+      selection: { preset: "standard", overrides: {} },
+      text: "rtl_[0-9]{12}",
+      onText: () => {},
+      placeholder: "Account rtl_204816390527 is late",
+    }),
+  );
+  assert.match(
+    textOf(html),
+    /This is the rule itself\. Paste a text the rule should mask, like: Account rtl_204816390527 is late/,
+  );
 });

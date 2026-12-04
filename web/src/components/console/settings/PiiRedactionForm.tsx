@@ -14,7 +14,7 @@ import { ChevronRight } from "lucide-react";
 import { useState, useTransition } from "react";
 import { savePiiSettingsAction } from "@/app/(console)/project/[projectId]/settings/privacy/actions";
 import type { PiiGroup, PiiType } from "@/lib/ingest/pii/catalogue";
-import { CUSTOM_LIMITS, type PiiCustomRule } from "@/lib/ingest/pii/custom-rules";
+import { CUSTOM_LIMITS, labelProblem, type PiiCustomRule } from "@/lib/ingest/pii/custom-rules";
 import type { PiiSelection } from "@/lib/ingest/pii/presets";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
@@ -517,6 +517,11 @@ export function CustomRules({
                 <Field
                   label="Label"
                   description={`What the value becomes: [${labelOf(editing.draft.label) || "LABEL"}]. Letters, digits and _.`}
+                  error={
+                    editing.draft.label.trim() === ""
+                      ? null
+                      : labelProblem(labelOf(editing.draft.label))
+                  }
                 >
                   {(control) => (
                     <Input
@@ -538,7 +543,23 @@ export function CustomRules({
                     ? `${kind.format} One per line.${speed ? ` ${speed}` : ""}`
                     : `${kind.format} One per line. For a regex, choose the kind Patterns.`
                 }
-                error={pattern !== null ? patternRefused(pattern) : error}
+                error={
+                  pattern !== null ? (
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1" data-misplaced>
+                      <span>{patternRefused(pattern)}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => draft({ kind: "patterns" })}
+                      >
+                        Use as a pattern
+                      </Button>
+                    </span>
+                  ) : (
+                    error
+                  )
+                }
               >
                 {(control) => (
                   <Textarea
@@ -684,8 +705,15 @@ export function RuleTester({
     text.trim() === ""
       ? null
       : pattern !== null
-        ? { ok: false as const, error: "Fix the values above to test the rule." }
-        : testRule(draft, text, selection);
+        ? { ok: false as const, error: "Choose the kind Patterns above to test this regex." }
+        : draft.values
+              .split("\n")
+              .some((value) => value.trim() !== "" && value.trim() === text.trim())
+          ? {
+              ok: false as const,
+              error: `This is the rule itself. Paste a text the rule should mask, like: ${placeholder}`,
+            }
+          : testRule(draft, text, selection);
   return (
     <div className="flex flex-col gap-2" data-pii-rule-test>
       <Field

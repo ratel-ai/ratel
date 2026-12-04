@@ -118,7 +118,8 @@ test("rules are checked on Save: kinds, labels, values and limits", () => {
     ["rules", /list/],
     [[{ kind: "regex", label: "X", values: ["a"] }], /kind/],
     [[{ kind: "fields", label: "policy number", values: ["a"] }], /label/],
-    [[{ kind: "fields", label: "EMAIL", values: ["a"] }], /built-in/],
+    [[{ kind: "fields", label: "CUSTOM", values: ["a"] }], /reserved/],
+    [[{ kind: "fields", label: "REDACTION_FAILED", values: ["a"] }], /reserved/],
     [[{ kind: "fields", label: "A".repeat(33), values: ["a"] }], /label/],
     [
       [
