@@ -87,7 +87,7 @@ test("save as eval case is one button on the turn page and on the run panel; the
   assert.match(run, /Save as case/);
   const panel = readFileSync(
     fileURLToPath(
-      new URL("../../../../components/console/sandboxes/SandboxRunOnce.tsx", import.meta.url),
+      new URL("../../../../components/console/sandboxes/playground/Reply.tsx", import.meta.url),
     ),
     "utf8",
   );

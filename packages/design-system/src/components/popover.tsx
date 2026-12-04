@@ -1,7 +1,7 @@
 "use client";
 
 import { Popover as BasePopover } from "@base-ui/react/popover";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../cn";
 
 export const Popover = BasePopover.Root;
@@ -18,6 +18,7 @@ export function PopoverContent({
   side = "bottom",
   align = "start",
   title,
+  collisionAvoidance,
 }: {
   children: ReactNode;
   className?: string;
@@ -25,10 +26,18 @@ export function PopoverContent({
   align?: "start" | "center" | "end";
   /** Optional heading; also names the popup for assistive tech. */
   title?: string;
+  /** How the popup moves when it does not fit; e.g. `{ fallbackAxisSide: "none" }` keeps it above or below. */
+  collisionAvoidance?: ComponentProps<typeof BasePopover.Positioner>["collisionAvoidance"];
 }) {
   return (
     <BasePopover.Portal>
-      <BasePopover.Positioner side={side} align={align} sideOffset={6} className="z-popover">
+      <BasePopover.Positioner
+        side={side}
+        align={align}
+        sideOffset={6}
+        collisionAvoidance={collisionAvoidance}
+        className="z-popover"
+      >
         <BasePopover.Popup className={cn(FLOATING_SURFACE, "min-w-56 p-3", className)}>
           {title ? (
             <BasePopover.Title className="mb-2 text-sm font-semibold text-fg">
