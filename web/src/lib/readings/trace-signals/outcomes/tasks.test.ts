@@ -308,3 +308,20 @@ test("a stored answer reads back as a task verdict; an abstention as unknown", (
 function pick(outcome: ReturnType<typeof taskOutcome>): [string, string | null, string | null] {
   return [outcome.result, outcome.reason, outcome.cause];
 }
+
+test("a task whose last run ended without an answer was not completed, for that reason, though its calls worked", () => {
+  const outcome = taskOutcome(
+    { goalSource: "none" },
+    [turn({ okCalls: 3, result: "failed", resultSource: "rule", cause: "no_answer" })],
+    null,
+  );
+  assert.deepEqual(
+    [outcome.result, outcome.reason, outcome.cause, outcome.source],
+    ["not_completed", "no_answer", "no_answer", "rule"],
+  );
+  // The same turn with no reading of how its run ended: completed, as before.
+  assert.equal(
+    taskOutcome({ goalSource: "none" }, [turn({ okCalls: 3 })], null).result,
+    "completed",
+  );
+});

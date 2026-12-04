@@ -29,6 +29,10 @@ export const CORE_FLAGS = [
   // Agent health's Session issues page: what goes wrong inside sessions, read from the events by
   // rules (`readings/trace-problems`). Owner: bercaakbayir. Remove once it is on for every organization.
   "healthSessionIssues",
+  // Task completion reads a run that ended without an answer (its last model call cut off,
+  // `runEndedWithoutAnswer`) as failed, where its rules alone would call it completed. Owner:
+  // bercaakbayir. Remove once it is on for every organization.
+  "noAnswerTaskCompletion",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

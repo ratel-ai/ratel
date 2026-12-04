@@ -26,6 +26,7 @@ import { outcomeRunDeps } from "@/lib/readings/trace-signals/outcomes/run-job";
 import {
   loadErrorMessages,
   loadLastCalls,
+  loadRunEndings,
   loadSessionTurns,
   loadTaskVerdicts,
   replaceSessionOutcomes,
@@ -156,6 +157,9 @@ export function outcomeTestDeps(
     loadNextScopeReplies: (p, turns) => loadNextScopeReplies(p, turns, db),
     writeReplyReactions: (p, rows) => writeReplyReactions(p, rows, db),
     writeTurnResults: (p, rows) => writeTurnResults(p, rows, db),
+    loadRunEndings: (p, ids) => loadRunEndings(p, ids, db),
+    // Off unless a test turns it on: the reading as it was before `noAnswerTaskCompletion`.
+    noAnswerSwitch: async () => false,
     ...over,
   };
 }

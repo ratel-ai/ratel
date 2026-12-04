@@ -1,4 +1,9 @@
-import { modelCallCutOff } from "@/lib/readings/trace-signals/signals/cut-off";
+import {
+  type EndingsRead,
+  endingsReadOf,
+  type RunModelCall,
+  runEndedWithoutAnswer,
+} from "@/lib/readings/trace-signals/signals/cut-off";
 import type { WindowFindings } from "./detect-window";
 import type {
   ModelCall,
@@ -20,6 +25,8 @@ import type {
  * - where none do, a last model call with no output tokens, but only where
  *   most runs report output tokens (`MIN_TOKEN_SHARE`): there, no tokens means
  *   the model did not answer, not that usage is missing.
+ * Both are `runEndedWithoutAnswer` in `cut-off.ts`, the reading task
+ * completion takes too.
  *
  * Task completion is not read: a run counts on its own trace.
  *
@@ -48,8 +55,6 @@ const DRIVER_HALF_LIFT = 2;
 const DRIVER_MIN_COVERAGE = 0.2;
 const DRIVER_MIN_RUNS = 20;
 const DRIVER_MIN_HITS = 10;
-/** Without finish reasons, no output tokens says the model did not answer only where at least this share of runs reports them. */
-const MIN_TOKEN_SHARE = 0.8;
 
 const round = (value: number, places = 4): number =>
   Math.round(value * 10 ** places) / 10 ** places;
@@ -85,42 +90,14 @@ function callsByRun(timelines: readonly SessionTimeline[]): Map<string, RunCalls
   return out;
 }
 
-/** The run's model calls in time order. */
-const inOrder = (models: readonly ModelCall[]): ModelCall[] =>
-  [...models].sort((a, b) => a.at - b.at);
-
-const hasFinishReason = (model: ModelCall): boolean => (model.finishReason?.trim() ?? "") !== "";
-
-/** Whether the run's last model call was cut off, read call by call in time order as Agent health reads it. */
-function cutOffByFinishReason(models: readonly ModelCall[]): boolean {
-  let aborted = false;
-  let reportsEndings = false;
-  for (const model of inOrder(models)) {
-    const failed = model.failed === true;
-    const finishReason = model.finishReason ?? null;
-    aborted = modelCallCutOff(
-      { finishReason, outputTokens: model.outputTokens, failed },
-      reportsEndings,
-    );
-    reportsEndings ||= !failed && hasFinishReason(model) && model.outputTokens > 0;
-  }
-  return aborted;
-}
-
-/** Where the project reports no finish reasons: the run's last model call returned no output tokens and did not fail. */
-function cutOffByTokens(models: readonly ModelCall[]): boolean {
-  const last = inOrder(models).at(-1);
-  return last !== undefined && last.failed !== true && last.outputTokens === 0;
-}
-
-/** How the project's runs are read: by finish reason, by output tokens, or not at all (null). */
-export type EndingsRead = "finish_reason" | "tokens";
-
-function endingsReadOf(models: readonly (readonly ModelCall[])[]): EndingsRead | null {
-  if (models.some((run) => run.some(hasFinishReason))) return "finish_reason";
-  const withTokens = models.filter((run) => run.some((model) => model.outputTokens > 0)).length;
-  return models.length > 0 && withTokens >= MIN_TOKEN_SHARE * models.length ? "tokens" : null;
-}
+/** The run's model calls as the shared reading takes them. */
+const endingsOf = (models: readonly ModelCall[]): RunModelCall[] =>
+  models.map((model) => ({
+    at: model.at,
+    finishReason: model.finishReason ?? null,
+    outputTokens: model.outputTokens,
+    failed: model.failed === true,
+  }));
 
 /** The lowest end of the densest cluster of ends: where the most of them fall within {@link LIMIT_SPREAD} of it. */
 function densestEnd(durations: readonly number[]): { at: number; count: number } {
@@ -253,13 +230,18 @@ export function detectNoAnswerRuns(
     return entry && entry.models.length > 0 ? [{ run, entry }] : [];
   });
   if (withModels.length < MIN_RUNS) return none;
-  const endings = endingsReadOf(withModels.map(({ entry }) => entry.models));
+  const endings: EndingsRead | null = endingsReadOf(
+    withModels.map(({ entry }) => endingsOf(entry.models)),
+  );
   if (endings === null) return none;
-  const cutOff = endings === "finish_reason" ? cutOffByFinishReason : cutOffByTokens;
   // A run with an error ended on a failure, which the error issues read: it neither answered nor ended silently.
   const read = withModels
     .filter(({ run }) => !run.failed)
-    .map(({ run, entry }) => ({ run, entry, noAnswer: cutOff(entry.models) }));
+    .map(({ run, entry }) => ({
+      run,
+      entry,
+      noAnswer: runEndedWithoutAnswer(endingsOf(entry.models), endings),
+    }));
   const answered = read.filter((one) => !one.noAnswer);
   const counted = read.filter((one) => one.noAnswer);
   if (counted.length === 0) return none;
