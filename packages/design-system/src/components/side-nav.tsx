@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { cn } from "../cn";
+import { LinkPending } from "./link-pending";
+import { SELECTION_SCOPE, selectionLink } from "./link-selection";
 import { isCurrentTab } from "./tab-model";
 
 const ITEM =
@@ -21,7 +23,8 @@ export type SideNavItem = {
 
 /**
  * The sections of a page as a vertical list of URLs (Settings). The current one is filled. A row
- * of items below `lg`, a column from `lg`.
+ * of items below `lg`, a column from `lg`. A clicked item takes the fill while its page loads
+ * (link-selection.ts); aria-current stays on the page shown until the new one lands.
  */
 export function SideNav(props: {
   items: readonly SideNavItem[];
@@ -46,7 +49,11 @@ export function SideNavList({
   return (
     <nav
       aria-label={label}
-      className={cn("flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible", className)}
+      className={cn(
+        SELECTION_SCOPE,
+        "flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible",
+        className,
+      )}
     >
       {items.map((item) => {
         const active = isCurrentTab(item.href, pathname, item.exact);
@@ -55,10 +62,11 @@ export function SideNavList({
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={cn(ITEM, active && ITEM_ACTIVE)}
+            className={cn(ITEM, active && ITEM_ACTIVE, selectionLink(active))}
           >
             {item.icon}
             {item.label}
+            <LinkPending />
           </Link>
         );
       })}
