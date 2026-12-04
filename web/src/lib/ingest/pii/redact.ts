@@ -1,10 +1,13 @@
-import { PII_TYPE_IDS, type PiiType } from "@/lib/ingest/pii/catalogue";
+import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { type Collector, createCollector } from "@/lib/ingest/pii/collect";
+import { isAllowed } from "@/lib/ingest/pii/custom-rules";
 import { detectWithRules, ruleDetector } from "@/lib/ingest/pii/detect-rules";
-import { maskIdentity, maskValue } from "@/lib/ingest/pii/mask";
+import { maskFinding, maskIdentityFinding } from "@/lib/ingest/pii/mask";
 import { mergeFindings } from "@/lib/ingest/pii/merge";
 import {
+  CUSTOM_TYPE,
   type Detection,
+  type FindingType,
   type PiiDetector,
   PiiDetectorUnavailableError,
   type PiiFinding,
@@ -23,8 +26,8 @@ import {
  */
 
 export interface RedactionOutcome {
-  /** Findings masked, per type. No value is kept. */
-  counts: Map<PiiType, number>;
+  /** Findings masked, per type; a project's own rules count as `CUSTOM`. No value is kept. */
+  counts: Map<FindingType, number>;
   /** Values replaced whole because they could not be checked. */
   failed: number;
   errors: unknown[];
@@ -40,13 +43,13 @@ export interface RedactOptions {
 /** Text per detector call. Small enough to pause often, large enough to batch a remote call. */
 const CHUNK_CHARS = 64_000;
 
-type Wrap = (type: PiiType, masked: string) => string;
+type Wrap = (finding: Pick<PiiFinding, "type" | "label">, masked: string) => string;
 
 function emptyOutcome(): RedactionOutcome {
   return { counts: new Map(), failed: 0, errors: [] };
 }
 
-/** One segment's text with its findings masked. */
+/** One segment's text with its findings masked. A value the project keeps readable is left. */
 function maskSegment(
   segment: Segment,
   findings: readonly PiiFinding[],
@@ -54,24 +57,31 @@ function maskSegment(
   outcome: RedactionOutcome,
   wrap?: Wrap,
 ): { text: string; count: number } {
-  const merged = mergeFindings(findings);
-  if (merged.length === 0) return { text: segment.text, count: 0 };
-  const count = (type: PiiType) => outcome.counts.set(type, (outcome.counts.get(type) ?? 0) + 1);
+  const { text } = segment;
+  const kept = policy.custom?.allow.size
+    ? findings.filter(
+        (finding) => !isAllowed(text.slice(finding.start, finding.end), policy.custom),
+      )
+    : findings;
+  const merged = mergeFindings(kept);
+  if (merged.length === 0) return { text, count: 0 };
+  const count = (type: FindingType) =>
+    outcome.counts.set(type, (outcome.counts.get(type) ?? 0) + 1);
   if (segment.identity) {
     const best = [...merged].sort((a, b) => b.confidence - a.confidence)[0];
     count(best.type);
-    const masked = maskIdentity(best.type, segment.text, policy);
-    return { text: wrap ? wrap(best.type, masked) : masked, count: 1 };
+    const masked = maskIdentityFinding(best, text, policy);
+    return { text: wrap ? wrap(best, masked) : masked, count: 1 };
   }
   let out = "";
   let at = 0;
   for (const finding of merged) {
-    const masked = maskValue(finding.type, segment.text.slice(finding.start, finding.end), policy);
-    out += segment.text.slice(at, finding.start) + (wrap ? wrap(finding.type, masked) : masked);
+    const masked = maskFinding(finding, text.slice(finding.start, finding.end), policy);
+    out += text.slice(at, finding.start) + (wrap ? wrap(finding, masked) : masked);
     at = finding.end;
     count(finding.type);
   }
-  return { text: out + segment.text.slice(at), count: merged.length };
+  return { text: out + text.slice(at), count: merged.length };
 }
 
 /** Stores one segment's result from every detector's answer for it. */
@@ -169,36 +179,42 @@ export function redactText(text: string, policy: PiiPolicy): string {
 export interface PreviewPart {
   text: string;
   /** Set when this part stands for a found value. */
-  type?: PiiType;
+  type?: FindingType;
+  /** The label of a project's own rule, when `type` is `CUSTOM`. */
+  label?: string;
 }
 
 export interface RedactionPreview {
   /** The masked text, cut where a found value was. */
   parts: PreviewPart[];
-  /** Per type, in list order: only types that were found. */
-  counts: { type: PiiType; count: number }[];
+  /** Per type, in list order, a project's own rules last: only types that were found. */
+  counts: { type: FindingType; count: number }[];
 }
 
 // Private-use characters: they do not occur in text, and JSON encoding keeps them as they are.
-const OPEN = "";
-const SPLIT = "";
-const CLOSE = "";
-const MARKED = /(\d+)([^-]*)/g;
+const OPEN = "\uE000";
+const SPLIT = "\uE001";
+const CLOSE = "\uE002";
+const MARKED = /\uE000(\d+)(?::(\d+))?\uE001([^\uE000-\uE002]*)\uE002/g;
+const OUR_MARKS = /[\uE000-\uE002]/g;
+/** Every type the preview can mark, by number: the built-in ones, then a project's own. */
+const MARK_TYPES: readonly FindingType[] = [...PII_TYPE_IDS, CUSTOM_TYPE];
 
 /** What the settings page shows next to the original: the masked text, with each value marked. */
 export function previewRedaction(text: string, policy: PiiPolicy): RedactionPreview {
   // Marks that are already in the text would be read as ours.
-  const clean = text.replace(/[-]/g, "");
+  const clean = text.replace(OUR_MARKS, "");
   let masked = clean;
   const collector = createCollector();
   collector.text(clean, (next) => {
     masked = next;
   });
-  const outcome = redactCollectedSync(
-    collector,
-    policy,
-    (type, value) => `${OPEN}${PII_TYPE_IDS.indexOf(type)}${SPLIT}${value}${CLOSE}`,
-  );
+  const labels: string[] = [];
+  const outcome = redactCollectedSync(collector, policy, (finding, value) => {
+    const kind = MARK_TYPES.indexOf(finding.type);
+    const label = finding.label === undefined ? "" : `:${labels.push(finding.label) - 1}`;
+    return `${OPEN}${kind}${label}${SPLIT}${value}${CLOSE}`;
+  });
   collector.finish();
 
   const parts: PreviewPart[] = [];
@@ -206,13 +222,18 @@ export function previewRedaction(text: string, policy: PiiPolicy): RedactionPrev
   for (const match of masked.matchAll(MARKED)) {
     const index = match.index ?? 0;
     if (index > at) parts.push({ text: masked.slice(at, index) });
-    parts.push({ text: match[2], type: PII_TYPE_IDS[Number(match[1])] });
+    const label = match[2] === undefined ? undefined : labels[Number(match[2])];
+    parts.push({
+      text: match[3],
+      type: MARK_TYPES[Number(match[1])],
+      ...(label === undefined ? {} : { label }),
+    });
     at = index + match[0].length;
   }
   if (at < masked.length) parts.push({ text: masked.slice(at) });
   return {
     parts,
-    counts: PII_TYPE_IDS.flatMap((type) => {
+    counts: MARK_TYPES.flatMap((type) => {
       const count = outcome.counts.get(type);
       return count ? [{ type, count }] : [];
     }),

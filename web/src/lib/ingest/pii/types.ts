@@ -14,6 +14,22 @@ export const MASK_STYLES = ["label", "partial", "hashed"] as const;
 /** `label`: `[EMAIL]`. `partial`: `a***@e***.com`. `hashed`: `[EMAIL_3f9a1c]`, the same for the same value. */
 export type MaskStyle = (typeof MASK_STYLES)[number];
 
+/** What a finding of a project's own rule is: its label says what it is (`[POLICY_NUMBER]`). */
+export const CUSTOM_TYPE = "CUSTOM";
+export type FindingType = PiiType | typeof CUSTOM_TYPE;
+
+/** A project's own rules, made ready to run (`compileCustomRules`). Lookups only, no pattern. */
+export interface CustomMatcher {
+  /** Field name (in `fieldName` form) to label. */
+  fields: Map<string, string>;
+  /** Name endings (`policy_id` for `*_policy_id`) and their label. */
+  endings: [ending: string, label: string][];
+  /** First word of a phrase to the phrases that start with it, longest first. */
+  terms: Map<string, { words: string[]; label: string }[]>;
+  /** Values that stay readable, trimmed, lower case, one space between words. */
+  allow: Set<string>;
+}
+
 /** What a project asks for, resolved from its settings. */
 export interface PiiPolicy {
   types: ReadonlySet<PiiType>;
@@ -22,6 +38,8 @@ export interface PiiPolicy {
   style: MaskStyle;
   /** Keys the `hashed` tokens to the project. */
   salt: string;
+  /** The project's own rules; absent or null when it has none. */
+  custom?: CustomMatcher | null;
 }
 
 /** The object a value sits in: its field names, and whether it is a tool call or a tool result. */
@@ -56,7 +74,9 @@ export interface Segment {
 }
 
 export interface PiiFinding {
-  type: PiiType;
+  type: FindingType;
+  /** The mask of a project's own rule (`POLICY_NUMBER`); set only when `type` is `CUSTOM`. */
+  label?: string;
   /** Character range in the segment's text, end exclusive. */
   start: number;
   end: number;

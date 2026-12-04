@@ -67,6 +67,13 @@ page is Settings > Privacy: a tab per preset and a Custom tab, where the reader 
 categories, or single types in a category's dialog, and a preview that runs the same rules in
 the browser; the text typed there is not sent.
 
+**A project adds its own rules**, as plain lists, with no pattern: field names whose whole value
+is masked, words and phrases masked as whole words, and values that are never masked. A rule's
+label is its mask (`[POLICY_NUMBER]`). With no pattern, no rule a customer writes can make ingest
+slow, and a check of a list is all Save needs. The rules are stored readable in the same row
+(`custom_rules`), so that an admin sees and copies them as JSON. A finding of a project's rule
+counts as `CUSTOM` in the batch log line, so that no label leaves the project.
+
 **Session and end-user ids are hashed, not removed.** An email used as `user.id` becomes one long
 token, the same on every row, so that grouping by user and by session still works.
 

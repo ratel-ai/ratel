@@ -4,18 +4,26 @@ import { PII_TYPE_IDS, PII_TYPES } from "@/lib/ingest/pii/catalogue";
 import { selectedTypes } from "@/lib/ingest/pii/presets";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
+  draftOf,
+  labelOf,
+  NEW_RULE,
   PAGE_TABS,
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
   presetChoice,
   previewOf,
+  ruleSummary,
+  rulesJson,
+  rulesOfJson,
   sameSettings,
   settingsOfPage,
   startFrom,
   typeGroups,
   withGroup,
+  withoutRule,
   withPreset,
+  withRule,
   withType,
 } from "@/lib/ingest/pii/settings-view";
 
@@ -184,4 +192,80 @@ test("a category switches all its types at once, and shows whether it is on in f
     ),
   );
   for (const group of typeGroups(settings)) assert.ok(group.note.length > 0, group.id);
+});
+
+test("your rules: added, changed and removed in the editor, checked as Save checks", () => {
+  const added = withRule([], null, {
+    kind: "fields",
+    label: "policy number",
+    values: "policy_number\n\n *_policy_id ",
+  });
+  assert.deepEqual(added, {
+    ok: true,
+    rules: [{ kind: "fields", label: "POLICY_NUMBER", values: ["policy_number", "*_policy_id"] }],
+  });
+  assert.ok(added.ok);
+  const both = withRule(added.rules, null, {
+    kind: "allow",
+    label: "ignored",
+    values: "support@acme.example",
+  });
+  assert.ok(both.ok);
+  assert.deepEqual(both.rules[1], { kind: "allow", values: ["support@acme.example"] });
+  // Changed in place, and the editor's draft reads back.
+  assert.deepEqual(draftOf(added.rules[0]), {
+    kind: "fields",
+    label: "POLICY_NUMBER",
+    values: "policy_number\n*_policy_id",
+  });
+  const changed = withRule(both.rules, 0, { ...draftOf(both.rules[0]), kind: "terms" });
+  assert.ok(changed.ok && changed.rules[0].kind === "terms" && changed.rules.length === 2);
+  assert.deepEqual(withoutRule(both.rules, 0), [both.rules[1]]);
+  // What is wrong says so, without the place in the list.
+  const twice = withRule(added.rules, null, {
+    kind: "terms",
+    label: "POLICY_NUMBER",
+    values: "x1",
+  });
+  assert.deepEqual(twice, { ok: false, error: "The label POLICY_NUMBER is used twice." });
+  const empty = withRule([], null, NEW_RULE);
+  assert.ok(!empty.ok && /^needs at least one value/.test(empty.error));
+  assert.equal(labelOf(" policy-number 2 "), "POLICY_NUMBER_2");
+});
+
+test("your rules: one line each, and as JSON both ways", () => {
+  const rules = [
+    { kind: "terms", label: "PROJECT", values: ["Falcon", "Bluebird", "Heron", "Osprey"] },
+    { kind: "allow", values: ["Acme Travel"] },
+  ] as const;
+  assert.deepEqual(ruleSummary(rules[0] as never), {
+    title: "[PROJECT]",
+    detail: "Words: Falcon, Bluebird, Heron and 1 more",
+  });
+  assert.deepEqual(ruleSummary(rules[1] as never), { title: "Never mask", detail: "Acme Travel" });
+  const json = rulesJson(rules as never);
+  assert.deepEqual(rulesOfJson(json), { ok: true, rules });
+  assert.deepEqual(rulesOfJson(JSON.stringify(rules)), { ok: true, rules });
+  assert.deepEqual(rulesOfJson("{"), { ok: false, error: "The text is not JSON." });
+  assert.ok(!rulesOfJson('{"rules":[{"kind":"regex"}]}').ok);
+});
+
+test("your rules are in every tab, in what Save stores, and in the preview", () => {
+  const rules = [{ kind: "terms" as const, label: "PROJECT", values: ["Bluebird"] }];
+  const state = pageStateOf({ ...DEFAULT_PII_SETTINGS, rules });
+  for (const tab of ["relaxed", "strict", "custom"] as const) {
+    assert.deepEqual(settingsOfPage(state, tab).rules, rules);
+  }
+  const saved = settingsOfPage(state);
+  assert.ok(!sameSettings(saved, { ...saved, rules: [] }));
+  const preview = previewOf("Ship Bluebird today", saved);
+  assert.deepEqual(
+    preview.parts.map((part) => [part.text, part.type ?? null, part.label ?? null]),
+    [
+      ["Ship ", null, null],
+      ["[PROJECT]", "CUSTOM", "PROJECT"],
+      [" today", null, null],
+    ],
+  );
+  assert.deepEqual(preview.counts, [{ type: "CUSTOM", count: 1 }]);
 });

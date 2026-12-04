@@ -1,6 +1,6 @@
 import { type PiiType, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
 import { sha256Hex } from "@/lib/ingest/pii/hash";
-import type { PiiPolicy } from "@/lib/ingest/pii/types";
+import { CUSTOM_TYPE, type PiiFinding, type PiiPolicy } from "@/lib/ingest/pii/types";
 
 /**
  * What a found value becomes. Three styles:
@@ -79,4 +79,41 @@ export function maskValue(type: PiiType, value: string, policy: Pick<PiiPolicy, 
 /** A session or user id that is PII: one long token for the whole value, in every style. */
 export function maskIdentity(type: PiiType, value: string, policy: Pick<PiiPolicy, "salt">) {
   return hashedLabel(type, value, policy.salt, true);
+}
+
+/**
+ * A project's own rule is masked as its label in every style but `hashed`: `[POLICY_NUMBER]`, or
+ * `[POLICY_NUMBER_3f9a1c]`. Partial is no safe form for a value Ratel knows nothing about.
+ */
+function customMask(
+  label: string,
+  value: string,
+  policy: Pick<PiiPolicy, "style" | "salt">,
+  long: boolean,
+) {
+  if (policy.style !== "hashed" && !long) return `[${label}]`;
+  const token = sha256Hex(`${policy.salt}\u0000${CUSTOM_TYPE}:${label}\u0000${canonical(value)}`);
+  return `[${label}_${token.slice(0, long ? LONG_TOKEN : TOKEN)}]`;
+}
+
+/** What one finding's value becomes, built-in or the project's own. */
+export function maskFinding(
+  finding: Pick<PiiFinding, "type" | "label">,
+  value: string,
+  policy: Pick<PiiPolicy, "style" | "salt">,
+): string {
+  if (finding.type === CUSTOM_TYPE)
+    return customMask(finding.label ?? CUSTOM_TYPE, value, policy, false);
+  return maskValue(finding.type, value, policy);
+}
+
+/** A session or user id, built-in or the project's own: one long token for the whole value. */
+export function maskIdentityFinding(
+  finding: Pick<PiiFinding, "type" | "label">,
+  value: string,
+  policy: Pick<PiiPolicy, "style" | "salt">,
+): string {
+  if (finding.type === CUSTOM_TYPE)
+    return customMask(finding.label ?? CUSTOM_TYPE, value, policy, true);
+  return maskIdentity(finding.type, value, policy);
 }

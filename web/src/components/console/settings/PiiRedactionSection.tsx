@@ -11,12 +11,12 @@ export async function PiiRedactionSection({
   scope: Pick<ProjectScope, "project" | "role">;
 }) {
   const stored = await loadPiiSettings(project.id);
-  const { enabled, preset, overrides, maskStyle } = stored ?? DEFAULT_PII_SETTINGS;
+  const { enabled, preset, overrides, maskStyle, rules } = stored ?? DEFAULT_PII_SETTINGS;
   return (
     <PageBody className="*:min-w-0">
       <PiiRedactionForm
         projectId={project.id}
-        initial={{ enabled, preset, overrides, maskStyle }}
+        initial={{ enabled, preset, overrides, maskStyle, rules }}
         canChange={role === "admin"}
       />
     </PageBody>

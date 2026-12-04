@@ -4,6 +4,7 @@ CREATE TABLE "pii_redaction_settings" (
 	"preset" text DEFAULT 'strict' NOT NULL,
 	"overrides" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"mask_style" text DEFAULT 'label' NOT NULL,
+	"custom_rules" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"hash_salt" text NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_by" text

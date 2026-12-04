@@ -14,6 +14,9 @@ import {
   PII_PREVIEW_NOTE,
   PII_READ_ONLY,
   PII_SWITCH_LABEL,
+  RULES_EMPTY,
+  RULES_INTRO,
+  RULES_TITLE,
   typeGroups,
 } from "@/lib/ingest/pii/settings-view";
 
@@ -188,4 +191,39 @@ test("a member who is not an admin reads the choice and cannot change it", () =>
   assert.ok(textOf(html).includes(PII_READ_ONLY));
   assert.ok(!/<button[^>]*type="submit"/.test(html));
   assert.match(form({ enabled: true }), /<button[^>]*type="submit"/);
+});
+
+test("your rules: a row each, with Edit and Remove for an admin only, and JSON for everyone", () => {
+  const empty = textOf(form());
+  for (const copy of [RULES_TITLE, RULES_INTRO, RULES_EMPTY, "Add rule", "Edit as JSON"]) {
+    assert.ok(empty.includes(copy), copy);
+  }
+  const rules: PiiSettings["rules"] = [
+    { kind: "fields", label: "POLICY_NUMBER", values: ["policy_number", "*_policy_id"] },
+    { kind: "allow", values: ["support@acme.example"] },
+  ];
+  const html = form({ rules });
+  assert.deepEqual(
+    [...html.matchAll(/data-pii-rule="([^"]+)"/g)].map((match) => match[1]),
+    ["fields", "allow"],
+  );
+  const text = textOf(html);
+  assert.ok(text.includes("[POLICY_NUMBER]Field names: policy_number, *_policy_id"));
+  assert.ok(text.includes("Never masksupport@acme.example"));
+  assert.ok(!text.includes(RULES_EMPTY));
+  assert.equal(text.match(/Edit(?! as)/g)?.length, 2);
+  assert.equal(text.match(/Remove/g)?.length, 2);
+
+  const member = textOf(form({ rules }, false));
+  assert.ok(member.includes("[POLICY_NUMBER]"));
+  assert.ok(member.includes("View as JSON"));
+  for (const action of ["Add rule", "Edit as JSON", "Remove"])
+    assert.ok(!member.includes(action), action);
+});
+
+test("the preview marks what your rules mask, with the rule's label as its title", () => {
+  const html = form({
+    rules: [{ kind: "terms", label: "GREETING", values: ["Hi"] }],
+  });
+  assert.match(html, /<mark title="Your rule \[GREETING\]"[^>]*>\[GREETING\]<\/mark>/);
 });

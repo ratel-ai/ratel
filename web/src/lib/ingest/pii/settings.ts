@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { isPiiType, PII_PRESETS, type PiiPreset } from "@/lib/ingest/pii/catalogue";
 import {
+  checkCustomRules,
+  type PiiCustomRule,
+  readCustomRules,
+} from "@/lib/ingest/pii/custom-rules";
+import {
   isPiiPreset,
   overridesFor,
   type PiiOverrides,
@@ -12,13 +17,15 @@ import { MASK_STYLES, type MaskStyle } from "@/lib/ingest/pii/types";
  * What a project chose for PII Redaction. Safe for the browser.
  *
  * `overrides` holds only the types the project switched against its preset, so a type that a
- * later version adds to a preset reaches the project without a migration.
+ * later version adds to a preset reaches the project without a migration. `rules` are the
+ * project's own (`custom-rules.ts`): they apply whatever the preset.
  */
 export interface PiiSettings {
   enabled: boolean;
   preset: PiiPreset;
   overrides: PiiOverrides;
   maskStyle: MaskStyle;
+  rules: PiiCustomRule[];
 }
 
 /** A project with no row: nothing is redacted. */
@@ -27,6 +34,7 @@ export const DEFAULT_PII_SETTINGS: PiiSettings = {
   preset: "strict",
   overrides: {},
   maskStyle: "label",
+  rules: [],
 };
 
 const schema = z.strictObject({
@@ -34,6 +42,8 @@ const schema = z.strictObject({
   preset: z.enum(PII_PRESETS),
   overrides: z.record(z.string(), z.boolean()),
   maskStyle: z.enum(MASK_STYLES),
+  /** Checked by `checkCustomRules`, which says what is wrong. */
+  rules: z.unknown().optional(),
 });
 
 export type ParsedPiiSettings = { ok: true; settings: PiiSettings } | { ok: false; error: string };
@@ -45,6 +55,8 @@ export function parsePiiSettings(raw: unknown): ParsedPiiSettings {
   const { enabled, preset, overrides, maskStyle } = parsed.data;
   const unknown = Object.keys(overrides).find((type) => !isPiiType(type));
   if (unknown !== undefined) return { ok: false, error: `"${unknown}" is not a PII type.` };
+  const rules = checkCustomRules(parsed.data.rules ?? []);
+  if (!rules.ok) return { ok: false, error: rules.error };
   return {
     ok: true,
     settings: {
@@ -52,6 +64,7 @@ export function parsePiiSettings(raw: unknown): ParsedPiiSettings {
       preset,
       overrides: overridesFor(preset, selectedTypes({ preset, overrides })),
       maskStyle,
+      rules: rules.rules,
     },
   };
 }
@@ -62,6 +75,7 @@ export function settingsOfRow(row: {
   preset: string;
   overrides: unknown;
   maskStyle: string;
+  customRules?: unknown;
 }): PiiSettings {
   const preset = isPiiPreset(row.preset) ? row.preset : DEFAULT_PII_SETTINGS.preset;
   const overrides: PiiOverrides = {};
@@ -77,5 +91,6 @@ export function settingsOfRow(row: {
     maskStyle: (MASK_STYLES as readonly string[]).includes(row.maskStyle)
       ? (row.maskStyle as MaskStyle)
       : DEFAULT_PII_SETTINGS.maskStyle,
+    rules: readCustomRules(row.customRules),
   };
 }

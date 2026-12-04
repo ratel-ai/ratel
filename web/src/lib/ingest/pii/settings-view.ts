@@ -9,6 +9,12 @@ import {
   piiTypesOf,
 } from "@/lib/ingest/pii/catalogue";
 import {
+  CUSTOM_LIMITS,
+  type CustomRuleKind,
+  checkCustomRules,
+  type PiiCustomRule,
+} from "@/lib/ingest/pii/custom-rules";
+import {
   overridesFor,
   type PiiSelection,
   PRESET_LABELS,
@@ -132,6 +138,8 @@ export interface PageState {
   tab: PresetChoice;
   /** Each tab's types, as its preset and the switches that differ from it. */
   selections: Record<PresetChoice, PiiSelection>;
+  /** The project's own rules: the same in every tab. */
+  rules: PiiCustomRule[];
 }
 
 export function pageStateOf(settings: PiiSettings): PageState {
@@ -141,7 +149,12 @@ export function pageStateOf(settings: PiiSettings): PageState {
       { preset, overrides: preset === settings.preset ? settings.overrides : {} },
     ]),
   ) as Record<PresetChoice, PiiSelection>;
-  return { enabled: settings.enabled, tab: presetChoice(settings), selections };
+  return {
+    enabled: settings.enabled,
+    tab: presetChoice(settings),
+    selections,
+    rules: settings.rules,
+  };
 }
 
 /** What the page saves: the open tab's types, with the label style. */
@@ -152,6 +165,7 @@ export function settingsOfPage(state: PageState, tab: PresetChoice = state.tab):
     preset: selection.preset,
     overrides: overridesFor(selection.preset, selectedTypes(selection)),
     maskStyle: PAGE_MASK_STYLE,
+    rules: state.rules,
   };
 }
 
@@ -185,6 +199,7 @@ export function withType<T extends PiiSelection>(settings: T, type: PiiType, on:
 
 export function sameSettings(a: PiiSettings, b: PiiSettings): boolean {
   if (a.enabled !== b.enabled || a.preset !== b.preset) return false;
+  if (JSON.stringify(a.rules) !== JSON.stringify(b.rules)) return false;
   const [left, right] = [selectedTypes(a), selectedTypes(b)];
   return left.size === right.size && [...left].every((type) => right.has(type));
 }
@@ -265,3 +280,114 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
     };
   });
 }
+
+/* Your rules: a project's own field names, words and never-mask values. */
+
+export const RULES_TITLE = "Your rules";
+export const RULES_INTRO =
+  "Mask your own field names and words, or keep values readable that Ratel would mask. Your rules apply in every tab.";
+export const RULES_EMPTY = "No rules yet.";
+
+export const RULE_KINDS: readonly { value: CustomRuleKind; label: string; note: string }[] = [
+  {
+    value: "fields",
+    label: "Field names",
+    note: "The whole value of a field with one of these names. Any spelling counts: policy_number is also policyNumber. *_policy_id matches the end of a name.",
+  },
+  {
+    value: "terms",
+    label: "Words",
+    note: "These words and phrases wherever they are, as whole words, in any case.",
+  },
+  {
+    value: "allow",
+    label: "Never mask",
+    note: "These exact values stay readable, even when a rule of Ratel finds them.",
+  },
+];
+
+/** A rule as the editor holds it: the values as lines of text. */
+export interface RuleDraft {
+  kind: CustomRuleKind;
+  label: string;
+  values: string;
+}
+
+export const NEW_RULE: RuleDraft = { kind: "fields", label: "", values: "" };
+
+export function draftOf(rule: PiiCustomRule): RuleDraft {
+  return {
+    kind: rule.kind,
+    label: rule.kind === "allow" ? "" : rule.label,
+    values: rule.values.join("\n"),
+  };
+}
+
+/** A label typed as `policy number` is `POLICY_NUMBER`. */
+export function labelOf(text: string): string {
+  return text
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function ruleOfDraft(draft: RuleDraft): unknown {
+  const values = draft.values.split("\n");
+  return draft.kind === "allow"
+    ? { kind: draft.kind, values }
+    : { kind: draft.kind, label: labelOf(draft.label), values };
+}
+
+export type RulesChange = { ok: true; rules: PiiCustomRule[] } | { ok: false; error: string };
+
+/** The list with one rule added (`index` null) or put in place of another, checked as Save checks. */
+export function withRule(
+  rules: readonly PiiCustomRule[],
+  index: number | null,
+  draft: RuleDraft,
+): RulesChange {
+  const next: unknown[] = [...rules];
+  if (index === null) next.push(ruleOfDraft(draft));
+  else next[index] = ruleOfDraft(draft);
+  const checked = checkCustomRules(next);
+  // The editor names the rule it shows; the place in the list says nothing there.
+  return checked.ok ? checked : { ok: false, error: checked.error.replace(/^Rule \d+(: | )/, "") };
+}
+
+export function withoutRule(rules: readonly PiiCustomRule[], index: number): PiiCustomRule[] {
+  return rules.filter((_, at) => at !== index);
+}
+
+/** One line about a rule, for its row. */
+export function ruleSummary(rule: PiiCustomRule): { title: string; detail: string } {
+  const kind = RULE_KINDS.find((item) => item.value === rule.kind)?.label ?? rule.kind;
+  const shown = rule.values.slice(0, 3).join(", ");
+  const more = rule.values.length > 3 ? ` and ${rule.values.length - 3} more` : "";
+  return {
+    title: rule.kind === "allow" ? kind : `[${rule.label}]`,
+    detail: `${rule.kind === "allow" ? "" : `${kind}: `}${shown}${more}`,
+  };
+}
+
+/** The rules as JSON, to copy to another project or keep in a repository. */
+export function rulesJson(rules: readonly PiiCustomRule[]): string {
+  return JSON.stringify({ rules }, null, 2);
+}
+
+/** Rules pasted as JSON: `{ "rules": [...] }` or the list alone. */
+export function rulesOfJson(text: string): RulesChange {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "The text is not JSON." };
+  }
+  const list =
+    raw && typeof raw === "object" && !Array.isArray(raw) && "rules" in raw
+      ? (raw as { rules: unknown }).rules
+      : raw;
+  return checkCustomRules(list);
+}
+
+export const RULES_LIMIT_NOTE = `Up to ${CUSTOM_LIMITS.rules} rules, ${CUSTOM_LIMITS.values} values each, ${CUSTOM_LIMITS.valueChars} characters a value. No patterns: a value is matched as it is written.`;

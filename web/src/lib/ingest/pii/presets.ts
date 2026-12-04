@@ -5,6 +5,7 @@ import {
   type PiiPreset,
   type PiiType,
 } from "@/lib/ingest/pii/catalogue";
+import { compileCustomRules, type PiiCustomRule } from "@/lib/ingest/pii/custom-rules";
 import type { MaskStyle, PiiPolicy } from "@/lib/ingest/pii/types";
 
 /**
@@ -71,7 +72,7 @@ export function isCustom(selection: PiiSelection): boolean {
 
 /** What the pipeline needs of a project's choice. */
 export function policyOf(
-  selection: PiiSelection & { maskStyle: MaskStyle },
+  selection: PiiSelection & { maskStyle: MaskStyle; rules?: readonly PiiCustomRule[] },
   salt: string,
 ): PiiPolicy {
   return {
@@ -79,5 +80,6 @@ export function policyOf(
     strict: selection.preset === "strict",
     style: selection.maskStyle,
     salt,
+    custom: compileCustomRules(selection.rules ?? []),
   };
 }

@@ -254,6 +254,7 @@ test("a project's choice is stored, and its salt is made once", async () => {
     preset: "strict",
     overrides: { CITY: false },
     maskStyle: "hashed",
+    rules: [{ kind: "terms", label: "PROJECT", values: ["Bluebird"] }],
   };
   await savePiiSettings(PROJECT_ID, choice, "user_2", deployment.db as never);
   assert.deepEqual(await loadPiiSettings(PROJECT_ID, deployment.db as never), {
@@ -338,6 +339,52 @@ test("logs and runtime events: nothing that was sent is in a table", async () =>
     assert.equal(await count(fresh, "otlp_raw_exports"), 0);
     assert.ok((await tablesWith(fresh, "[EMAIL]")).includes("otel_logs"));
     assert.ok((await tablesWith(fresh, "refund for [EMAIL], phone [PHONE]")).length > 0);
+  } finally {
+    await fresh.client.close();
+  }
+});
+
+test("a project's own rules: its words and fields are masked, its never-mask values stay", async () => {
+  const fresh = await setupDeployment();
+  try {
+    const choice: PiiSettings = {
+      ...ON,
+      rules: [
+        { kind: "terms", label: "TICKET", values: ["refund"] },
+        { kind: "fields", label: "ORDERS", values: ["orders"] },
+        { kind: "allow", values: [PHONE] },
+      ],
+    };
+    await savePiiSettings(PROJECT_ID, choice, null, fresh.db as never);
+    const redaction = redactionOf(fresh);
+    assert.equal((await sendTraces(fresh, redaction)).status, 202);
+    const logs = await handleLogsRequest(
+      ingestRequest("logs", logsBody()),
+      logsRouteDeps(fresh, { redaction }),
+    );
+    assert.equal(logs.status, 202, await logs.clone().text());
+    const events = await handleRuntimeEventsRequest(
+      ingestRequest("events", eventsBody()),
+      eventsRouteDeps(fresh, { redaction }),
+    );
+    assert.equal(events.status, 202, await events.clone().text());
+
+    // The built-in rules still apply.
+    for (const value of [EMAIL, CARD, FIRST_NAME, KEY]) {
+      assert.deepEqual(await tablesWith(fresh, value), [], value);
+    }
+    // A word of the project's: in the log body and in the search query. The rule itself is in
+    // the settings table, and only there.
+    const telemetryWith = async (text: string) =>
+      (await tablesWith(fresh, text)).filter((table) => table !== "pii_redaction_settings");
+    assert.deepEqual(await telemetryWith("refund"), []);
+    assert.ok((await tablesWith(fresh, "asked for a [TICKET]")).includes("otel_logs"));
+    assert.ok((await tablesWith(fresh, "[TICKET] for [EMAIL]")).includes("trace_events"));
+    // A field of the project's, in JSON in a tool result.
+    assert.ok((await tablesWith(fresh, "[ORDERS]")).includes("otel_spans"));
+    // A value the project keeps readable, though the phone rule finds it.
+    assert.ok((await telemetryWith(PHONE)).length > 0);
+    assert.deepEqual(await tablesWith(fresh, "[PHONE]"), []);
   } finally {
     await fresh.client.close();
   }

@@ -48,14 +48,35 @@ introduced as `pixel_id:`), a host under `address`, a version in a user agent, a
 Rules do not find a name without such a phrase, nor an address, a city or a health term in free
 text. That needs a model, which plugs in as a second detector.
 
+## A project's own rules (`custom-rules.ts`)
+
+A project adds rules of three kinds, as plain lists with no pattern, so that no rule can make
+ingest slow:
+
+- `fields`: the whole value of a field with one of these names, in any spelling (`policy_number`
+  is also `policyNumber` and `claim.policy_number`); `*_policy_id` matches the end of a name. Also
+  `"policy_number": "…"` in text that is not JSON as a whole.
+- `terms`: words and phrases, as whole words, in any case; `Project Falcon` is also
+  `PROJECT-FALCON`.
+- `allow`: values that stay readable even when a built-in rule finds them.
+
+The label of a rule is its mask (`[POLICY_NUMBER]`, or `[POLICY_NUMBER_3f9a1c]` in the hashed
+style). A finding of a project's rule has the type `CUSTOM` and its `label`; batch counts sum them
+under `CUSTOM`, so that no label leaves the project. `checkCustomRules` checks what the page sends
+(limits in `CUSTOM_LIMITS`: 50 rules, 500 values, 100 characters a value, 64 KB in all; a label is
+capital letters, digits and `_`, and not a built-in one); `readCustomRules` reads a stored list
+and drops a rule that no longer passes. `compileCustomRules` makes lookups of them for
+`PiiPolicy.custom`; `detect-rules.ts` adds their findings, and `redact.ts` drops a finding whose
+value is allowed before the merge.
+
 ## A project's choice
 
 | File | What it does |
 |---|---|
-| `settings.ts` | `PiiSettings` (on or off, preset, the switches that differ from the preset, mask style), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
-| `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0082`); no row means off. The row holds the project's salt, made once and never sent to the browser. |
+| `settings.ts` | `PiiSettings` (on or off, preset, the switches that differ from the preset, mask style, the project's own rules), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
+| `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0082`); no row means off. The row holds the project's salt, made once and never sent to the browser, and its own rules as readable JSON (`custom_rules`). |
 | `actions.ts` | `changePiiSettings`: an organization admin, outside a support session, where the `piiRedaction` flag is on. |
-| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the tabs (Relax and Strict, which start as their preset, and Custom, which starts empty; on each a whole category switches at once (`withGroup`) or one type in the category's dialog, and each tab keeps its own choice while another is open: `pageStateOf`, `settingsOfPage`), the sample text, each type's example before and after, and the preview. The page masks with labels only (`pageSettings`). |
+| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the tabs (Relax and Strict, which start as their preset, and Custom, which starts empty; on each a whole category switches at once (`withGroup`) or one type in the category's dialog, and each tab keeps its own choice while another is open: `pageStateOf`, `settingsOfPage`), the sample text, each type's example before and after, and the preview. The page masks with labels only (`pageSettings`). Your rules: the editor's draft (`RuleDraft`, `withRule`, `withoutRule`), a line per rule (`ruleSummary`) and the list as JSON both ways (`rulesJson`, `rulesOfJson`); they are the same in every tab. |
 
 ## In ingest
 

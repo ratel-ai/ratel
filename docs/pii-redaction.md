@@ -26,6 +26,32 @@ Street addresses, cities and postal codes are found in structured fields only, f
 
 The id of a record (`span_id`, `order_id`) is left alone.
 
+## Your own rules
+
+Under "Your rules" on the Privacy page, an admin adds rules of three kinds:
+
+| Kind | What it does | Example |
+|---|---|---|
+| Field names | Masks the whole value of a field with one of these names. Any spelling counts: `policy_number` is also `policyNumber`. `*_policy_id` matches the end of a name. | `policy_number`, `*_policy_id` |
+| Words | Masks these words and phrases wherever they are, as whole words, in any case. | `Project Falcon` |
+| Never mask | Keeps these exact values readable, even when a rule of Ratel finds them. | `support@acme.example` |
+
+The label of a rule is what a value becomes: a rule labelled `POLICY_NUMBER` stores `[POLICY_NUMBER]`. A rule has no pattern: each value is matched as it is written. The limits are 50 rules, 500 values per rule and 100 characters per value.
+
+"Edit as JSON" shows the rules as JSON, to copy them to another project or to paste a list:
+
+```json
+{
+  "rules": [
+    { "kind": "fields", "label": "POLICY_NUMBER", "values": ["policy_number", "*_policy_id"] },
+    { "kind": "terms", "label": "PROJECT", "values": ["Project Falcon"] },
+    { "kind": "allow", "values": ["support@acme.example"] }
+  ]
+}
+```
+
+Your rules apply in every tab, and the preview runs them. Save stores them with the rest of the page.
+
 ## How masked data looks
 
 A value becomes the name of its type in brackets: an email is stored as `[EMAIL]`, a card number as `[CARD]`, an API key as `[API_KEY]`. The text around it stays as it was, and JSON stays valid.

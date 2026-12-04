@@ -22,6 +22,7 @@ export async function loadPiiSettings(
       preset: piiRedactionSettings.preset,
       overrides: piiRedactionSettings.overrides,
       maskStyle: piiRedactionSettings.maskStyle,
+      customRules: piiRedactionSettings.customRules,
       salt: piiRedactionSettings.hashSalt,
     })
     .from(piiRedactionSettings)
@@ -36,7 +37,7 @@ export async function savePiiSettings(
   updatedBy: string | null,
   db: Pick<PiiDb, "insert"> = getDb(),
 ): Promise<void> {
-  const { enabled, preset, overrides, maskStyle } = settings;
+  const { enabled, preset, overrides, maskStyle, rules: customRules } = settings;
   await db
     .insert(piiRedactionSettings)
     .values({
@@ -45,11 +46,20 @@ export async function savePiiSettings(
       preset,
       overrides,
       maskStyle,
+      customRules,
       hashSalt: randomUUID().replace(/-/g, ""),
       updatedBy,
     })
     .onConflictDoUpdate({
       target: piiRedactionSettings.projectId,
-      set: { enabled, preset, overrides, maskStyle, updatedBy, updatedAt: sql`now()` },
+      set: {
+        enabled,
+        preset,
+        overrides,
+        maskStyle,
+        customRules,
+        updatedBy,
+        updatedAt: sql`now()`,
+      },
     });
 }

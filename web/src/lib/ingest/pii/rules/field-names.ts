@@ -292,3 +292,7 @@ export function fieldType(segment: Segment): PiiType | null {
   }
   return fitsField(type, segment.text) ? type : null;
 }
+
+/** `"first_name": "Ana"` in text that is not JSON as a whole: a cut prompt, a message around JSON. */
+export const FIELD_IN_TEXT =
+  /(\\?"([A-Za-z_][\w.-]{0,60})\\?"\s*:\s*)(?:\\?"([^"\\\n]{1,300})(?:\\?"|$)|(-?\d[\d.]{3,30})(?![\w.]))/g;

@@ -8,6 +8,7 @@ const CHOICE: PiiSettings = {
   preset: "strict",
   overrides: { CITY: false },
   maskStyle: "partial",
+  rules: [{ kind: "fields", label: "POLICY_NUMBER", values: ["policy_number"] }],
 };
 
 test("a member, a stranger and a support session change nothing; an admin does", async () => {

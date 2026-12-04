@@ -12,6 +12,7 @@ const CHOICE: PiiSettings = {
   preset: "relaxed",
   overrides: { IP_ADDRESS: true, IBAN: false },
   maskStyle: "hashed",
+  rules: [],
 };
 
 test("a project with no row has redaction off, on the Strict preset", () => {
@@ -20,6 +21,7 @@ test("a project with no row has redaction off, on the Strict preset", () => {
     preset: "strict",
     overrides: {},
     maskStyle: "label",
+    rules: [],
   });
 });
 
@@ -57,7 +59,13 @@ test("a stored row is read without trust: what is not valid falls back to the de
       overrides: { CITY: false },
       maskStyle: "partial",
     }),
-    { enabled: true, preset: "strict", overrides: { CITY: false }, maskStyle: "partial" },
+    {
+      enabled: true,
+      preset: "strict",
+      overrides: { CITY: false },
+      maskStyle: "partial",
+      rules: [],
+    },
   );
   // A type that a later version removed, a style that it renamed: the row still reads.
   assert.deepEqual(
@@ -67,10 +75,41 @@ test("a stored row is read without trust: what is not valid falls back to the de
       overrides: { GONE: true, CITY: 1 },
       maskStyle: "y",
     }),
-    { enabled: true, preset: "strict", overrides: {}, maskStyle: "label" },
+    { enabled: true, preset: "strict", overrides: {}, maskStyle: "label", rules: [] },
   );
   assert.deepEqual(
     settingsOfRow({ enabled: false, preset: "relaxed", overrides: null, maskStyle: "label" }),
-    { enabled: false, preset: "relaxed", overrides: {}, maskStyle: "label" },
+    { enabled: false, preset: "relaxed", overrides: {}, maskStyle: "label", rules: [] },
   );
+  // The project's own rules: a rule that no longer passes is dropped, the rest are kept.
+  const rule = { kind: "terms", label: "PROJECT", values: ["Bluebird"] } as const;
+  assert.deepEqual(
+    settingsOfRow({
+      enabled: true,
+      preset: "strict",
+      overrides: {},
+      maskStyle: "label",
+      customRules: [rule, { kind: "regex", label: "X", values: [".*"] }],
+    }).rules,
+    [rule],
+  );
+});
+
+test("the project's own rules are checked with the choice, and say what is wrong", () => {
+  const rules = [{ kind: "fields", label: "POLICY_NUMBER", values: [" policy_number ", ""] }];
+  assert.deepEqual(parsePiiSettings({ ...CHOICE, rules }), {
+    ok: true,
+    settings: {
+      ...CHOICE,
+      rules: [{ kind: "fields", label: "POLICY_NUMBER", values: ["policy_number"] }],
+    },
+  });
+  // No rules sent: none.
+  const { rules: _none, ...without } = CHOICE;
+  assert.deepEqual(parsePiiSettings(without), { ok: true, settings: CHOICE });
+  const bad = parsePiiSettings({
+    ...CHOICE,
+    rules: [{ kind: "fields", label: "EMAIL", values: ["x"] }],
+  });
+  assert.ok(!bad.ok && /built-in/.test(bad.error));
 });

@@ -1,5 +1,5 @@
 {
-  "id": "f31f849c-ce16-42ea-a54e-a11e8d05a64e",
+  "id": "7b9e543c-b1a1-43a8-b989-ef4f0cc67a02",
   "prevId": "0086bc1c-d2c0-44aa-82ff-e8a806f16516",
   "version": "7",
   "dialect": "postgresql",
@@ -2260,6 +2260,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'label'"
+        },
+        "custom_rules": {
+          "name": "custom_rules",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "hash_salt": {
           "name": "hash_salt",

@@ -1,5 +1,11 @@
 import { type PiiType, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
-import { fieldNameType, fieldType, fitsField } from "@/lib/ingest/pii/rules/field-names";
+import { findCustom } from "@/lib/ingest/pii/custom-rules";
+import {
+  FIELD_IN_TEXT,
+  fieldNameType,
+  fieldType,
+  fitsField,
+} from "@/lib/ingest/pii/rules/field-names";
 import { PII_RULES } from "@/lib/ingest/pii/rules/index";
 import type { PiiRule } from "@/lib/ingest/pii/rules/rule";
 import type {
@@ -24,10 +30,6 @@ const INTRO_BEFORE = 48;
 const INTRO_GAP = 24;
 /** A field name counts for its whole value. */
 const FIELD_CONFIDENCE = 0.8;
-
-/** `"first_name": "Ana"` in text that is not JSON as a whole: a cut prompt, a message around JSON. */
-const FIELD_IN_TEXT =
-  /(\\?"([A-Za-z_][\w.-]{0,60})\\?"\s*:\s*)(?:\\?"([^"\\\n]{1,300})(?:\\?"|$)|(-?\d[\d.]{3,30})(?![\w.]))/g;
 
 const contexts = new Map<PiiRule, RegExp>();
 
@@ -200,6 +202,8 @@ export function detectSegment(segment: Segment, policy: PiiPolicy): PiiFinding[]
       rule: "FIELD",
     });
   }
+  // The project's own rules, before the numeric cut: a field it named counts with a number in it.
+  if (policy.custom) for (const finding of findCustom(segment, policy.custom)) out.push(finding);
   if (segment.numeric) return out;
   const hasDigit = /\d/.test(text);
   for (const rule of PII_RULES) {

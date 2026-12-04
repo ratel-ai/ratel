@@ -11,6 +11,7 @@ const ON: StoredPiiSettings = {
   preset: "strict",
   overrides: {},
   maskStyle: "label",
+  rules: [],
   salt: "salt-of-project",
 };
 
