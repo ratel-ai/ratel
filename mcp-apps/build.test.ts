@@ -43,8 +43,9 @@ test("every view is built", () => {
  * are copied, so the allowance lives here. The trace view renders the console's own TraceView,
  * whose header and tabs share their words with the page skeletons and draw the selection while a
  * tab loads (link-selection, crumbs without a link): about 1 KB over a view already at its limit.
+ * The replay view's tabs draw the same selection while a tab loads: about 1 KB too.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, trace: 5 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, replay: 5, trace: 5 };
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {
