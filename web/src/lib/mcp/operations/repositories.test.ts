@@ -56,7 +56,16 @@ function fakes(enabled = true) {
     });
   const rows: ProjectRepositoryRow[] = [];
   const events: string[] = [];
-  const agents = [{ id: AGENT, repositoryId: 4242, model: "gpt-5.1" as string | null }];
+  const agents = [
+    {
+      id: AGENT,
+      repositoryId: 4242,
+      model: "gpt-5.1" as string | null,
+      sandboxPath: "simulated",
+      imageSource: null,
+      status: "active",
+    },
+  ];
   const queued: number[] = [];
   const checkCalls: unknown[] = [];
   const started: string[] = [];
@@ -289,6 +298,11 @@ test("repository_link links 2 repositories, and repository_list shows them with 
   );
   assert.deepEqual(data.available, []);
   assert.deepEqual(events, ["feature.repositories.linked", "feature.repositories.linked"]);
+  // The text names each repository's branch, and promises a build only where Ratel builds.
+  const { hint } = listed as { hint: string };
+  assert.match(hint, /acme\/support-agent builds main, its default branch\./);
+  assert.match(hint, /acme\/tools: Ratel finds agents on trunk, its default branch\./);
+  assert.doesNotMatch(hint, /acme\/tools builds/);
 });
 
 test("repository_unlink removes a link, and a second unlink is not found", async () => {
@@ -298,6 +312,20 @@ test("repository_unlink removes a link, and a second unlink is not found", async
   assert.equal(rows.length, 0);
   const again = await call("repository_unlink", { repositoryId: 4242 });
   assert.deepEqual([again.ok, (again as { error?: string }).error], [false, "not_found"]);
+});
+
+test("only an organization admin links or unlinks a repository", async () => {
+  const { call, rows } = fakes();
+  // A key with less than full access acts as a member; the full key acts as an admin here.
+  const member: McpAuthContext = { ...auth, scopes: ["repositories:write"] } as McpAuthContext;
+  const refused = await call("repository_link", { repositoryId: 4242 }, member);
+  assert.deepEqual([refused.ok, (refused as { error?: string }).error], [false, "forbidden"]);
+  assert.equal(rows.length, 0, "a member's link writes nothing");
+
+  assert.equal((await call("repository_link", { repositoryId: 4242 })).ok, true);
+  const unlink = await call("repository_unlink", { repositoryId: 4242 }, member);
+  assert.deepEqual([unlink.ok, (unlink as { error?: string }).error], [false, "forbidden"]);
+  assert.equal(rows.length, 1, "a member's unlink removes nothing");
 });
 
 test("a repository outside the project's installations is not found", async () => {

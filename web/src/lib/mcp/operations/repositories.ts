@@ -14,6 +14,7 @@ import { type ServerEventName, trackServerEvent } from "@/lib/platform/telemetry
 import {
   BUILDER_UNAVAILABLE_MESSAGE,
   type BuildNotify,
+  buildBranchLines,
   buildNotifyOf,
   type CodeAgentList,
   type CodeAgentPatch,
@@ -41,6 +42,7 @@ import {
   type PullRequestCheckView,
   provisionCiKey,
   type RepositorySetupDeps,
+  ratelBuilds,
   readCommitChange,
   redetectRepository,
   repositoriesEnabledForProject,
@@ -185,22 +187,25 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "List linked repositories",
       description:
-        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch, the installations of the project, and the repositories of those installations that are not linked yet.",
+        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch (where Ratel finds and builds agents), the installations of the project, and the repositories of those installations that are not linked yet.",
       keywords: ["github", "repositories", "linked repositories", "github app"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         await requireRepositories(deps, ctx.projectId);
-        const data = await listProjectRepositories(ctx.projectId, deps.links());
-        return {
-          data,
-          hint: !data.configured
-            ? "The Ratel GitHub App is not set up on this deployment."
-            : data.available.length > 0
-              ? "Call repository_link with a repositoryId of available to link it."
-              : INSTALL_HINT,
-        };
+        const [data, { agents }] = await Promise.all([
+          listProjectRepositories(ctx.projectId, deps.links()),
+          deps.codeAgents.list(ctx.projectId),
+        ]);
+        const built = new Set(agents.filter(ratelBuilds).map((agent) => agent.repositoryId));
+        const next = !data.configured
+          ? "The Ratel GitHub App is not set up on this deployment."
+          : data.available.length > 0
+            ? "Call repository_link with a repositoryId of available to link it."
+            : INSTALL_HINT;
+        const linked = data.linked.map((r) => ({ ...r, builds: built.has(r.repositoryId) }));
+        return { data, hint: withBranches(linked, next) };
       },
     }),
     defineOperation({
@@ -215,6 +220,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         await requireRepositories(deps, ctx.projectId);
+        await requireAdmin(ctx, deps.keysActAsAdmin, "links a repository");
         const result = await linkProjectRepository(
           {
             projectId: ctx.projectId,
@@ -250,6 +256,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         await requireRepositories(deps, ctx.projectId);
+        await requireAdmin(ctx, deps.keysActAsAdmin, "unlinks a repository");
         const removed = await unlinkProjectRepository(
           { projectId: ctx.projectId, repositoryId: params.repositoryId },
           deps.links(),
@@ -582,7 +589,11 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       async execute(ctx) {
         await requireRepositories(deps, ctx.projectId);
         const status = await deps.setup.status(ctx.projectId);
-        return { data: status, hint: SETUP_HINTS[status.step] };
+        const repositories = status.repositories.map((r) => ({
+          ...r,
+          builds: r.agents.some(ratelBuilds),
+        }));
+        return { data: status, hint: withBranches(repositories, SETUP_HINTS[status.step]) };
       },
     }),
     defineOperation({
@@ -789,6 +800,18 @@ export async function repositoriesForCaller(auth: McpAuthContext): Promise<boole
   }
 }
 
+/**
+ * A hint that first names each linked repository's branch: what Ratel builds from it, or only that
+ * it finds agents there when it builds none of them.
+ */
+function withBranches(
+  repositories: ReadonlyArray<{ fullName: string; defaultBranch: string; builds: boolean }>,
+  hint: string,
+): string {
+  const branches = buildBranchLines(repositories);
+  return branches ? `${branches} ${hint}` : hint;
+}
+
 const SETUP_HINTS: Record<SetupStatus["step"], string> = {
   connect: `Link a repository with repository_link. ${INSTALL_HINT}`,
   agents: "Ratel is finding the code agents. Call code_agent_redetect to find them again.",
@@ -882,6 +905,19 @@ export async function callerRole(
   const membership = ctx.organizationId ? membershipFor(ctx.auth, ctx.organizationId) : null;
   if (!membership) return null;
   return membership.role === "admin" ? "admin" : "member";
+}
+
+/**
+ * Refuses a caller who is not an organization admin (`callerRole`): linking a repository lets
+ * Ratel read its code, so it takes the same role as the repository setup.
+ */
+async function requireAdmin(
+  ctx: OperationContext,
+  keysActAsAdmin: KeysActAsAdmin,
+  what: string,
+): Promise<void> {
+  if ((await callerRole(ctx, keysActAsAdmin)) === "admin") return;
+  throw new McpOperationError("forbidden", `Only an organization admin ${what}.`);
 }
 
 /** The edition's answer (`SessionPort.keysActAsAdmin`); absent, no key acts as an admin. */

@@ -18,6 +18,7 @@ const AGENT = {
 const REPOSITORY = {
   repositoryId: 4242,
   fullName: "acme/agents",
+  defaultBranch: "main",
   installed: true,
   ciKeySet: false,
   setupPullRequestUrl: null,

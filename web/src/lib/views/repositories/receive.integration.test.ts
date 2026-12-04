@@ -5,6 +5,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { getDb } from "@/lib/platform/db/client";
 import * as platform from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { webhookHandlers } from "./handlers";
+import { defaultBranchHandler } from "./handlers/default-branch";
 import { receiveWebhook } from "./receive";
 import * as repositories from "./schema";
 import * as store from "./store";
@@ -129,4 +131,32 @@ test("a fork's pull request and a tag push record nothing", async () => {
     undefined,
   );
   assert.equal(rows.length, 1);
+});
+
+test("a new default branch on GitHub moves the links of both projects, flag on or off", async () => {
+  assert.ok(webhookHandlers.some((handler) => handler.events.includes("repository")));
+  const body = JSON.stringify({
+    action: "edited",
+    changes: { default_branch: { from: "main" } },
+    repository: { ...repository, default_branch: "ratel-sandbox" },
+    installation: { id: 77 },
+  });
+  const signature = `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
+  const handler = defaultBranchHandler({
+    setDefaultBranch: (id, branch) => store.setDefaultBranch(id, branch, db),
+  });
+  try {
+    const result = await receiveWebhook({ event: "repository", signature, body }, deps(), [
+      handler,
+    ]);
+    assert.equal(result.status, 202);
+    const links = await store.linksForRepository(4242, db);
+    assert.deepEqual(
+      links.map((link) => link.defaultBranch),
+      ["ratel-sandbox", "ratel-sandbox"],
+    );
+  } finally {
+    // The other tests of this file expect main.
+    await store.setDefaultBranch(4242, "main", db);
+  }
 });

@@ -59,6 +59,7 @@ The install link exists only when the App id, the private key, the slug and the 
 
 - Webhook URL: `<base>/api/v1/github/webhook`, with the webhook secret.
 - Setup URL: `<base>/api/github/setup`, with "Request user authorization (OAuth) during installation" on.
+- Subscribed events: every event of the table below, Repository included (it keeps the stored default branch current).
 
 **Permissions** (repository):
 
@@ -85,6 +86,7 @@ Without a write permission, each setup write answers "GitHub refused the change"
 | `workflow_run`, `check_suite` | Stored in `github_events`, only when `completed`. |
 | `installation` (`deleted`, `suspend`) | Removes the installation's grants and links in every project, and revokes their CI keys. Runs whatever the flag. |
 | `installation_repositories` (`removed`) | Removes the links to the removed repositories and revokes their CI keys. Runs whatever the flag. |
+| `repository` (`edited`, with `changes.default_branch`) | Moves every link of the repository to its new default branch: builds, push triggers and detection follow it. Runs whatever the flag. The App must subscribe to the Repository event. |
 | `ping` and every other event | Ignored (202). |
 
 **Which commits make versions:**
@@ -206,7 +208,7 @@ The before/after (`repository_before_after`, `before-after/check.ts`):
 ## 5. Linking, detection and traces
 
 - **Install and grant** (`setup.ts`, `GET /api/github/setup`): the install link carries a signed `state` (10 minutes). The setup grants the installation to the project only when the person signed in started the install, is a member of the project, and GitHub reports the installation for that person (the OAuth code). The grant holds only the repositories that this person reaches.
-- **Link** (`links.ts`, Settings > Repositories, MCP `repository_list`, `repository_link`, `repository_unlink`): a project member links a repository of a granted installation. The name and the default branch come from GitHub. A link queues the detection. Unlinking keeps the commits and revokes the CI key.
+- **Link** (`links.ts`, Settings > Repositories, MCP `repository_list`, `repository_link`, `repository_unlink`): an organization admin links a repository of a granted installation (a member is refused, on the console and over MCP). The name and the default branch come from GitHub. A link queues the detection. Unlinking keeps the commits and revokes the CI key.
 - **Detection** (`code-agents/`, job `repository_detect`): on link and on each push to the default branch. One agent per project folder with a known agent framework, or with Ratel's `serve()` when no framework is found, at most 10. One Claude call per agent reads its facts: name, entry point, model, prompts, tools. A customer's correction is kept (`code_agent_update`). MCP: `code_agent_list`, `code_agent_update`, `code_agent_redetect`.
 - **Agent keys** (`links/`): each code agent is linked to the agent key of its traces by name, tool overlap, model and prompt words, at a score of 0.6 or more. A manual link is never replaced.
 - **Trace commits** (`links/trace-commits.ts`, drain step `trace_commits`): a trace with a span that carries `vcs.ref.head.revision` (on the span or its resource) gets that commit (`attribute`). The drain reads the span attribute: it is not a trace property, so a customer's own `commit` key stays theirs. Else Ratel infers it from the stored events (`inferred`): the newest successful deployment before the trace (0.7, or 0.8 when the environments match), else the newest push to the default branch (0.4). The trace page shows the commit.
@@ -219,7 +221,7 @@ Only where both flags are on, `agents` and `githubRepositories`:
 - **Events:** the drain step `agent_events_collect` turns each stored delivery of a linked repository into an `agent_events` row (`agents/events/sources/github.ts`): `github.push`, `github.pull_request`, `github.deployment`, `github.deployment_status`, and `github.check` for a check suite or a workflow run that failed (a check that passed gives no event). The delivery id is the dedupe key. The source reads the deliveries in the order Ratel received them, from where it stopped (`agent_event_cursors`), at most 500 a pass, so a delivery that comes hours after its event is still read.
 - **Routine:** each project gets the system routine `code_change_watch` ("Code change watch", `agents/routines/system/definitions.ts`). It starts a run for the pushes to the default branch of one 15-minute window, and for a deployment status `success`, `failure` or `error`. A push and a deployment both wait a settle time of 15 minutes, so the agent has traces to compare. The deployment statuses of one window count once per commit, environment and outcome: a failure in production is kept beside a success in staging, and the run reports the failed one first (the newest status of each environment counts, so a retry that passed replaces its failure).
 - **Triage, with no model:** the run compares the traces since the change with the hour before it (error rate, p95 latency, cost per trace) and reads the alerts that fired since (`routines/system/code-change.ts`). When nothing is notable, or a card already names the change, the run ends with one line and no card. Else the cheap model decides whether the strong model looks.
-- **One card per change:** the card's title starts with `Push <sha7> to <branch>` or `Deployment of <sha7> to <env>`, and its dedupe key is `github:change:<sha>` (`github:deployment:<env>:<sha>` for a deployment). The card is in the Overview's stack, in the floating agent (Cmd+E) and in `list_agent_cards` / `get_agent_card`. The agent also has the repository MCP tools, such as `github_commit_get`.
+- **One card per commit:** the card's title starts with `Push <sha7> to <branch>` or `Deployment of <sha7> to <env>`, and its dedupe key is `github:change:<sha>`, for the push and its deployments alike. A deployment of a commit that already has a card makes no run, unless it failed: then its finding updates that card. The card is in the Overview's stack, in the floating agent (Cmd+E) and in `list_agent_cards` / `get_agent_card`. The agent also has the repository MCP tools, such as `github_commit_get`.
 - **Demo:** steps 11 and 12 of `web/scripts/demo-github-flow.mts` run this on a push (one card, read through MCP) and on a push with nothing notable (no card). With `DEMO_DATABASE_URL` the demo writes into the Postgres of a local console, so the card shows there.
 
 ## 6. Where the customer does it
