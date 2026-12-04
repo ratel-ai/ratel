@@ -40,12 +40,9 @@ test("every view is built", () => {
  * its floating-ui hooks: about 25 KB more in the one view that renders both (list). Every view
  * also carries the settings' defaults (web/src/config-defaults.ts, the browser's config: about
  * 3 KB), which the list view, already at its limit, needs room for. The views' own bindings.ts
- * are copied, so the allowance lives here. The trace view renders the console's own TraceView,
- * whose header and tabs share their words with the page skeletons and draw the selection while a
- * tab loads (link-selection, crumbs without a link): about 1 KB over a view already at its limit.
- * The replay view's tabs draw the same selection while a tab loads: about 1 KB too.
+ * are copied, so the allowance lives here.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, replay: 5, trace: 5 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35 };
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {
@@ -88,6 +85,13 @@ test("the replay leaves What if… to the console: its panel is a shim, its acti
   const html = readFileSync(path.join(DIST, "replay.html"), "utf8");
   for (const action of ["submitWhatIfAction", "getWhatIfRunAction", "addWhatIfToEvalSetAction"]) {
     assert.equal(html.includes(action), false, `replay.html bundles ${action}`);
+  }
+});
+
+test("no view carries the selection that moves on click: its links never navigate the frame", () => {
+  for (const view of viewNames) {
+    const html = readFileSync(path.join(DIST, `${view}.html`), "utf8");
+    assert.equal(html.includes("data-link-pending"), false, `${view}.html carries link-selection`);
   }
 });
 
