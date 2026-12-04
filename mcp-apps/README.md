@@ -68,6 +68,9 @@ One prompt per view, in a new chat with the server on:
 | health | "Show my agent's health in Ratel." Open an issue, then "Ask the agent to fix it". |
 | overview | "Show the Overview of my Ratel project.", "Show only the Health score.", or "List the changes of my Overview layout." |
 | replay | "Replay my latest Ratel session." Press Play, then fullscreen. |
+| eval-run | "Show my latest Ratel eval run." Click a trial: it opens in the panel. |
+| eval-compare | "Compare my latest Ratel eval run with the baseline." |
+| series (history) | "Show the score history of my Ratel eval Order status." |
 
 ## Rules
 
@@ -77,7 +80,9 @@ One prompt per view, in a new chat with the server on:
 - Each view stays under 490 KB (Geist is ~62 KB of it, the console's
   globals.css ~17 KB more than the DS alone), or the `budgetKb` its
   `bindings.ts` declares with a reason (`build.test.ts`; the list view's is
-  630 KB). The budget is
+  630 KB), plus this edition's allowance in `build.test.ts` (`EDITION_EXTRA_KB`:
+  the list view's Base UI menus, and 2 KB for dashboard and replay since the DS's
+  `scroll-fade-x`). The budget is
   ours, a guard against size regressions, not a host limit. React is most of
   it; a new dependency must earn its bytes.
 - Views read their data from the result's `structuredContent` (the
@@ -131,9 +136,9 @@ Most tools need no UI code: add a binding to one of these.
 
 | View | Binds | Config (`shell/config.ts`) |
 |---|---|---|
-| `list` | `list_traces`, `list_intents`, `list_tasks`, `list_fixes`, `list_insights`, `list_skills`, `list_shipments`, `list_sdk_events`, `list_logs`, `list_projects`, `list_span_groups`, `list_invoked_tools`, `list_declared_tools`, `list_scorers`, `list_alerts`, `list_alert_destinations`, `list_slack_channels`, `get_location_attributes`, `list_dashboards` | rows path, row key, columns, search keys, filters, default sort, the tool's own sort argument (`sortArg`), cursor, detail tool and its args (read from the row; the bridge names the project), and optionally the view model to draw from (`fromView`) |
-| `detail` | `get_intent`, `get_task`, `get_fix`, `get_skill`, `get_sdk_event`, `get_project_overview`, `get_scorer`, `get_alert` | root path, title, fields, sections (fields, table, list), console link |
-| `series` | `get_cost_by_day`, `get_trace_health` | rows path, x, one measure, 2 to 5 stats (`aggregate: "window"` reads the tool's own figure from `data`), empty text |
+| `list` | `list_traces`, `list_intents`, `list_tasks`, `list_fixes`, `list_insights`, `list_skills`, `list_shipments`, `list_sdk_events`, `list_logs`, `list_projects`, `list_span_groups`, `list_invoked_tools`, `list_declared_tools`, `list_scorers`, `list_alerts`, `list_alert_destinations`, `list_slack_channels`, `get_location_attributes`, `list_dashboards`, `evals_list`, `evals_list_datasets`, `evals_list_runs`, `evals_list_cases`, `evals_list_scorers`, `sandbox_list` | rows path, row key, columns, search keys, filters, default sort, the tool's own sort argument (`sortArg`), cursor, detail tool and its args (read from the row; the bridge names the project), and optionally the view model to draw from (`fromView`) |
+| `detail` | `get_intent`, `get_task`, `get_fix`, `get_skill`, `get_sdk_event`, `get_project_overview`, `get_scorer`, `get_alert`, `evals_get`, `evals_get_dataset`, `evals_get_case`, `evals_get_trial`, `sandbox_get_version`, `sandbox_get_run` | root path, title, fields, sections (fields, table, list), console link |
+| `series` | `get_cost_by_day`, `get_trace_health`, `evals_get_history` | rows path, x, one measure, 2 to 5 stats (`aggregate: "window"` reads the tool's own figure from `data`; `"marked"` reads the marked row), empty text, and for a series of runs: `order: "newest-first"`, `per: "run"`, a `mark` (the pinned baseline) and `only` (the rows whose key has one value: the completed runs, since a running run has a partial score) |
 
 Each bound tool has harness fixtures named `<tool>`, `<tool> · dense` and
 `<tool> · empty`; `views/bindings.test.ts` checks the binding reads them (rows,
@@ -176,6 +181,17 @@ A view shows what its console page shows. Three rules keep it so:
   tool's own rows.
 
 ## Dedicated views
+
+- `eval-compare`: `evals_compare` as the run against its baseline: the verdict, the cases that got
+  worse, better, new, removed or not compared (each group apart, worse first, with the status and
+  output on both sides), the unchanged cases folded, and each scorer's totals in both runs with the
+  change of its pass rate (`scorers`, which the tool returns for this view).
+
+- `eval-run`: `evals_get_run` as the console's run page (`components/console/evals/RunView.tsx`): a
+  row for each case with its input and expected output, then for each variant of the matrix its
+  output, its trials and a column for each scorer (`pass/rated`). A trial opens its `evals_get_trial`
+  detail in the DS Panel. A running run says so, and "Check again" calls `evals_get_run` again. The
+  model (`views/eval-run/model.ts`) reads the tool's `cases`, `variants`, `run` and `runDelta`.
 
 - `table`: `run_rql` as a table of the RQL query's own columns, each with its RQL type, from the
   tool's `columns` and `rows`. The columns change with each query, so the list view's fixed columns

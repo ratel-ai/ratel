@@ -1,4 +1,3 @@
-import { getConfig } from "@/config";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
@@ -13,6 +12,7 @@ import {
   setupLanding,
 } from "@/lib/views/repositories";
 import { grantInstallation } from "@/lib/views/repositories/store";
+import { setupStateSecret } from "@/lib/views/repositories/wiring";
 
 export const runtime = "nodejs";
 
@@ -47,7 +47,7 @@ export const GET = withRequestLog(async (request: Request) => {
         sessionUserId: session?.user.id ?? null,
       },
       {
-        secret: getConfig().github.clientSecret,
+        secret: setupStateSecret(),
         app: configuredGitHubApp(),
         enabled: (projectId) => repositoriesEnabledForProject(projectId),
         isMember: async (userId, projectId) => {

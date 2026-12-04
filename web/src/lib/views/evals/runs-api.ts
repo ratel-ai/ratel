@@ -22,13 +22,24 @@ import {
 import type { Experiment } from "./domain/experiment";
 import { type EachRunPart, type EvalRunChanges, startEachEvalRun, startEvalRun } from "./eval-runs";
 import type { StartRefusal } from "./experiments";
-import { forKey, type KeyDeps, mayCopyContent, notFound, readJson, urlOf } from "./experiments-api";
+import {
+  forKey,
+  type KeyAccess,
+  type KeyDeps,
+  mayCopyContent,
+  notFound,
+  readJson,
+  urlOf,
+} from "./experiments-api";
 import { datasetsView, evalHistory, evalsOverview, withPinnedRuns } from "./history-view";
+import { LIFT_SKILL_NAME, liftSkillFile } from "./lift-recipe";
 import type { BaselineStore } from "./ports/baseline-store";
 import type { DatasetStore, NewRow } from "./ports/dataset-store";
 import type { EvalStore } from "./ports/eval-store";
 import { rowOfSandboxRun } from "./sandbox-rows";
 import { scorerFromRef } from "./scorer-library";
+import { secretsRefusal } from "./secrets-refusal";
+import { EVALS_SETUP_GUIDE } from "./setup-guide";
 
 /**
  * The evals, their runs and the datasets, with a project key (`protocol/evals/v1`, decision
@@ -57,6 +68,7 @@ const STATUS: Record<StartRefusal, number> = {
   too_many_rows: 413,
   invalid_scorers: 400,
   shared_dataset: 409,
+  missing_secrets: 409,
 };
 
 const paramValue = z.union([z.string(), z.number(), z.boolean()]);
@@ -221,7 +233,12 @@ export function handleStartEvalRunByKey(
       },
       deps.experiments(),
     );
-    if (!result.ok) return refuse(STATUS[result.reason], result.reason, result.message);
+    if (!result.ok) {
+      return (
+        secretsRefusal(STATUS[result.reason], result, subject.projectId, deps.publicUrl) ??
+        refuse(STATUS[result.reason], result.reason, result.message)
+      );
+    }
     const started = await startedView(result.experiment, subject, deps);
     return reply(201, { v: 1, ...started });
   });
@@ -244,7 +261,12 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
       },
       deps.experiments(),
     );
-    if (!result.ok) return refuse(STATUS[result.reason], result.reason, result.message);
+    if (!result.ok) {
+      return (
+        secretsRefusal(STATUS[result.reason], result, subject.projectId, deps.publicUrl) ??
+        refuse(STATUS[result.reason], result.reason, result.message)
+      );
+    }
     const runs = await Promise.all(result.runs.map((part) => partView(part, subject, deps)));
     return reply(201, { v: 1, runs });
   });
@@ -501,4 +523,28 @@ function invalid(error: z.ZodError): Response {
 
 function datasetNotFound(): Response {
   return refuse(404, "dataset_not_found", "There is no such dataset.");
+}
+
+/**
+ * GET /api/v1/evals/setup-guide: the steps from an agent to a pinned baseline, as Markdown. The
+ * same text as the `evals_setup_guide` tool. With `?skill=ratel-lift`, the skill file of the lift
+ * recipe that `ratel init` writes at `.claude/skills/ratel-lift/SKILL.md` (ADR 0019).
+ */
+export function handleSetupGuideByKey(
+  deps: KeyAccess,
+  skill: string | null = null,
+): Promise<Response> {
+  return forKey(deps, "setup_guide", async () => {
+    if (skill !== null && skill !== LIFT_SKILL_NAME) {
+      return refuse(
+        404,
+        "not_found",
+        `There is no skill ${skill}. The skill is ${LIFT_SKILL_NAME}.`,
+      );
+    }
+    return new Response(skill === null ? EVALS_SETUP_GUIDE : liftSkillFile(), {
+      status: 200,
+      headers: { "content-type": "text/markdown; charset=utf-8" },
+    });
+  });
 }

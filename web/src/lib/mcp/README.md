@@ -26,7 +26,7 @@ identical.
 | `operations/ratel-cloud.ts` | `get_ratel_cloud_status`: the Ratel Cloud section of the organization settings as a tool, through the page's own read (`views/sandboxes/ratel-cloud-status.ts`): connected or not, the services that are on, the quotas, what leaves the install for each service, the provider of the sandboxes and the equal choices. No key: no request to Ratel Cloud. It never gives the key. In the Cloud composition it gives only `available: false` and a message: no provider, no choice. `get_ratel_cloud_simulated` and `set_ratel_cloud_simulated`: the project's setting `Use Ratel Cloud for simulated sandboxes` (`views/repositories/ratel-cloud/`), as the wizard and the settings section read and change it (`setRatelCloudSimulatedAction`); listed and served only with `githubRepositories`, like the repository tools; a project admin to change it |
 | `operations/playground.ts` | `test_retrieval`: rank a query against the catalog with draft edits, metered per credential |
 | `operations/sandboxes.ts` | `sandbox_list`, `sandbox_get_version`, `sandbox_run`, `sandbox_get_run`: find a pushed agent version, read how to call it, run it with one input and read the result. Listed only with the `evals` flag (one flag for the sandbox and the evals); each tool also asks the `sandboxes:*` key scope of its REST route |
-| `operations/evals.ts` | `evals_*`: save a sandbox run as a case, create and edit an eval (`evals_create`, `evals_edit`: a runtime, a dataset or a new query, a matrix, library scorers), start an eval run (with rows and scorers for that run only), read it and its trials, compare two runs, pin and unpin the baseline. Listed only with the `evals` flag; each tool also asks the `evals:*` key scope. Captured text follows `content-access.ts` |
+| `operations/evals.ts` | `evals_*`: save a sandbox run as a case, create and edit an eval (`evals_create`, `evals_edit`: a runtime, a dataset or a new query, a matrix, library scorers), start an eval run (with rows and scorers for that run only), read it and its trials, compare two runs, pin and unpin the baseline. `evals_setup_guide` returns the ordered steps from an agent to a pinned baseline (`views/evals/setup-guide.ts`, the same text as `GET /api/v1/evals/setup-guide`, scope `evals:read`; a test checks each tool id it names). The route with `?skill=ratel-lift` serves the lift skill file that `ratel init` writes (`views/evals/lift-recipe.ts`). `evals_get_run` says `isBaseline` when the run is the pinned baseline (its `baselineRunId` is then null). These tools say in their first sentence that they are the sandbox evals, not the `run_eval` fix gate (`naming.ts` `EVAL_GATE_TOOLS`). Listed only with the `evals` flag; each tool also asks the `evals:*` key scope. Captured text follows `content-access.ts` |
 | `operations/eval-datasets.ts` | `evals_list_datasets`, `evals_get_dataset`, `evals_create_dataset`, `evals_add_dataset_row`, `evals_remove_dataset_row`, `evals_preview_dataset` (what a query reads now; captured text), `evals_list_scorers`, `evals_get_history`. Behind the `evals` flag, with the `evals:*` key scopes; the writes call `views/evals/actions.ts`, as the Datasets page does |
 | `operations/loop/` | the improvement loop as tools, listed for everyone with app access as upstream (RC-234), with its tasks (`tasks.ts`: task pages, scorers, eval sets, simulations, drafted tests) and fix eval sets (`eval-sets.ts`): `list_tasks`, `get_task` (a task's scorers, score series and eval set, empty with `evalGate` off), `list_insights`, `list_fixes`, `get_fix`, `get_eval`, `run_eval` (also behind `evalGate`; a fix with tasks is simulated once per task, `operations/loop/task-simulation.ts` reads the runs), `create_experiment`, `mark_fix_shipped`; each result names its source one step back, and the writes record lineage |
 | `operations/project-profile.ts` | `get_project_profile` and `set_project_profile` (RTL-410): what the project reads as, detected and set, and the admin's override through the console's own `changeProjectProfile`. `get_agent_health`, `get_self_corrections`, `get_trace`, `list_traces` and `get_session` carry the same `profile` |
@@ -94,6 +94,23 @@ that is not indexed is refused with the reason `property_not_indexed`, its name 
 
 An RQL error reaches the agent as the compiler or the runner wrote it: its code as `reason`, its message, and its `fix` (`deps.ts`, `queryRefusal`). The console
 has no RQL page yet, so `MCP_ONLY` in `parity.ts` lists the three tools with that reason.
+
+## When a person must act
+
+Some refusals only a person can lift: a secret to set, an image to push, content reading to turn on.
+Their error carries `personStep`, a sentence the agent relays, and `consoleUrl`, the console page
+where it is done (`errors.ts` `needsPerson`, `operations/person-steps.ts`). The link is built on the
+configured public origin (`public-origin.ts` `consoleUrl`) and is left out when a deployment has
+none. `sandbox_run` and `evals_start_run` name missing secrets and link the sandbox's Secrets
+section; no ready version says `ratel push` and links Sandboxes, except when the
+newest version failed and its secrets are not set: then `not_ready` names them, links the Secrets
+section and says to push again after. A version that the call names or the eval pins, or a newest
+version that still builds, is no person's step: `not_ready` carries its `versionStatus`, and the
+message says to wait for it or to run another version, since a push makes a new one. A refused copy of
+captured text links project Settings, and a result with text withheld adds that link to its hint.
+`list_traces` and `evals_preview_dataset` with text withheld also return `personStep` and
+`consoleUrl`, from one helper (`content-access.ts` `contentPersonStep`).
+A secret is named, never valued: no result carries a value.
 
 ## Adding an operation
 

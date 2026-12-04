@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 import { cn } from "../cn";
 import { IconButton } from "./button";
 import { maskSecret } from "./mask";
+import { ScrollArea } from "./scroll-area";
 import { SegmentedControl } from "./tabs";
 import { useCopyToClipboard } from "./use-copy-to-clipboard";
 
@@ -36,15 +37,19 @@ export function CodeBlock({
   return (
     <div className={cn("overflow-hidden rounded-lg border border-line bg-rail", className)}>
       <div className="flex h-10 items-center gap-2 border-b border-line pr-1.5 pl-3">
-        {caption ? <span className="text-xs font-medium text-fg-subtle">{caption}</span> : null}
+        {caption ? (
+          <span className="shrink-0 text-xs font-medium text-fg-subtle">{caption}</span>
+        ) : null}
         {samples.length > 1 ? (
-          <SegmentedControl
-            label="Language"
-            options={samples.map((item) => ({ value: item.label, label: item.label }))}
-            value={sample.label}
-            onValueChange={setActive}
-            className="ml-auto"
-          />
+          // One line that scrolls when the labels do not fit, so a narrow block never wraps them.
+          <ScrollArea className="ml-auto">
+            <SegmentedControl
+              label="Language"
+              options={samples.map((item) => ({ value: item.label, label: item.label }))}
+              value={sample.label}
+              onValueChange={setActive}
+            />
+          </ScrollArea>
         ) : (
           <span className="ml-auto" />
         )}

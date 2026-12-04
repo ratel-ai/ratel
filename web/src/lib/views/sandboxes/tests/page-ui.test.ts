@@ -9,6 +9,7 @@ import { SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
+import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "@/lib/views/sandboxes/framework-adapters";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { sandboxOrganizationIds } from "../gate";
 import type { RunRow, SandboxDetailModel, SandboxListModel, VersionRow } from "../page-model";
@@ -156,12 +157,13 @@ const listHtml = (over: Partial<SandboxListModel> = {}) =>
     }),
     { pathname: `/project/${PROJECT_ID}/sandboxes` },
   );
-const steps = () =>
+const steps = (defaultView: "agent" | "human" = "human") =>
   render(
     createElement(NewSandboxSteps, {
       projectId: PROJECT_ID,
       projectName: "Agent",
       ratelUrl: "https://ratel.example",
+      defaultView,
     }),
   );
 const FULL: Partial<SandboxDetailModel> = {
@@ -234,6 +236,68 @@ test("the New sandbox dialog explains ratel.yaml, the Dockerfile and ratel push 
   assert.match(text, /a key of Agent/);
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/settings/api-keys"`));
   assert.doesNotMatch(page, /<form|method="post"/i, "it creates nothing");
+});
+
+test("the New sandbox dialog opens on Agent: the prompt, and the steps by hand behind Human", () => {
+  const page = steps("agent");
+  const text = visibleText(page);
+  assert.match(page, /aria-label="Who sets it up"/);
+  assert.match(text, /Agent\s+Human/);
+  assert.match(text, /Copy this prompt for your agent/);
+  assert.doesNotMatch(text, /ratel init in the folder/);
+  const human = visibleText(steps("human"));
+  assert.match(human, /ratel init in the folder/);
+  assert.doesNotMatch(human, /Copy this prompt for your agent/);
+});
+
+test("the New sandbox dialog hands the setup to a coding agent with a prompt of this project", () => {
+  const page = steps("agent");
+  const text = visibleText(page);
+  assert.match(text, /Copy this prompt for your agent/);
+  // The prompt is the tested one, with the address of this server and the project.
+  assert.match(
+    text,
+    /Make the AI agent of this repository a sandbox of the Ratel project (&quot;|")Agent(&quot;|")/,
+  );
+  assert.match(text, /export RATEL_BASE_URL=https:\/\/ratel\.example\/api\/v1/);
+  assert.match(text, /npx @ratel-ai\/cli doctor/);
+});
+
+test("the New sandbox dialog starts with ratel init and points to the adapter of each framework", () => {
+  const page = steps();
+  const text = visibleText(page);
+  assert.match(text, /npx @ratel-ai\/cli init/);
+  assert.ok(text.indexOf("ratel init") < text.indexOf("ratel push"), "init comes first");
+  // The first framework sample is the one the page renders: eve's one auth line.
+  assert.match(text, /ratelSandbox\(\)/);
+  // Every adapter of the list the setup prompt names too, each to its README.
+  for (const framework of [...FRAMEWORK_ADAPTERS, ...OTHER_AGENTS]) {
+    assert.ok(text.includes(framework.name), framework.name);
+    assert.ok(page.includes(`href="${framework.href}"`), framework.href);
+  }
+  for (const href of [
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-eve",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-vercel-ai-sdk",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-mastra",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-openai-agents",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-langgraph",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/ts-claude-agent-sdk",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-pydantic-ai",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-langgraph",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-openai-agents",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters/py-claude-agent-sdk",
+    "https://github.com/ratel-ai/ratel-sdk/tree/main/src/adapters",
+  ]) {
+    assert.ok(page.includes(`href="${href}"`), href);
+  }
+  // ratel init reads each of them.
+  assert.match(
+    text,
+    /It reads the agent \(eve, Vercel AI SDK, .*Pydantic AI, .*Node\.js or Python\)/,
+  );
+  // Each adapter link opens outside the console.
+  assert.match(page, /target="_blank" rel="noreferrer"/);
+  for (const mode of ["simulated", "recorded", "live"]) assert.ok(text.includes(mode), mode);
 });
 
 test("a sandbox page has the sections Playground, Versions, Secrets and Configuration, each at its address", () => {
@@ -428,7 +492,8 @@ test("no text says Ratel sandbox or Try a version, and none names the provider",
   const pages = {
     list: listHtml(),
     "list not configured": listHtml(NOT_CONFIGURED),
-    dialog: steps(),
+    dialog: steps("human"),
+    "dialog agent": steps("agent"),
     ...Object.fromEntries(
       (["playground", "versions", "secrets", "configuration"] as const).flatMap((section) => [
         [section, html(FULL, section)],

@@ -55,6 +55,8 @@ repository_before_after: the change (pushed diff, else GitHub's comparison) → 
 
 The install link exists only when the App id, the private key, the slug and the OAuth client are all set.
 
+**Local development without an App:** `GITHUB_APP_FAKE=1` (with `FF_GITHUB_REPOSITORIES`, never in production) puts an in-memory GitHub behind the console. `Connect GitHub` installs it at once, and it holds one repository, `ratel-demo/support-agents`, the demo repository of `web/scripts/demo-github-flow.mts`. What it is given (pull requests, secrets) lives in the server's memory until a restart.
+
 **App settings:**
 
 - Webhook URL: `<base>/api/v1/github/webhook`, with the webhook secret.

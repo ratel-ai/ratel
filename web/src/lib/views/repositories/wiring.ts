@@ -3,6 +3,7 @@ import { queueDetection } from "./code-agents/queue";
 import type { CommitChangeDeps } from "./events/commit-change";
 import { listGithubEvents } from "./events/store";
 import { configuredGitHubApp } from "./github/app";
+import { LOCAL_FAKE_GITHUB, localFakeGitHubOn, localFakeInstallLink } from "./github/local-fake";
 import type { LinkDeps } from "./links";
 import { safeReturnTo } from "./return-to";
 import { signSetupState } from "./setup-state";
@@ -47,9 +48,20 @@ export function installLink(input: {
   userId: string;
   returnTo?: string | null;
 }): string | null {
+  if (localFakeGitHubOn()) {
+    return localFakeInstallLink({
+      ...input,
+      returnTo: safeReturnTo(input.projectId, input.returnTo),
+    });
+  }
   const { appSlug, clientId, clientSecret } = getConfig().github;
   if (!configuredGitHubApp() || !appSlug || !clientId || !clientSecret) return null;
   const returnTo = safeReturnTo(input.projectId, input.returnTo);
   const state = signSetupState({ ...input, returnTo }, clientSecret);
   return `https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new?${new URLSearchParams({ state })}`;
+}
+
+/** The secret that signs the setup `state`: the App's OAuth client secret, or the local fake's. */
+export function setupStateSecret(): string | undefined {
+  return localFakeGitHubOn() ? LOCAL_FAKE_GITHUB.secret : getConfig().github.clientSecret;
 }

@@ -30,7 +30,9 @@ export function Section({
           <h2 id={id} className="text-sm font-semibold text-fg">
             {title}
           </h2>
-          {description ? <p className="mt-0.5 text-ui text-fg-muted">{description}</p> : null}
+          {description ? (
+            <p className="mt-0.5 max-w-3xl text-ui text-fg-muted">{description}</p>
+          ) : null}
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>

@@ -6,8 +6,10 @@ import { trackServerEvent } from "@/lib/platform/telemetry";
 import {
   getRun,
   getSandboxVersion,
+  getSandboxVersionDetail,
   listSandboxVersions,
   sandboxesEnabledForProject,
+  sandboxSecretSources,
   startRun,
 } from "@/lib/views/sandboxes";
 import { listScorers } from "@/lib/views/scorers/store";
@@ -45,6 +47,12 @@ export function experimentDeps(): ExperimentDeps {
       getVersion: getSandboxVersion,
       startRun,
       getRun,
+      missingSecrets: async (projectId, version) => {
+        const detail = await getSandboxVersionDetail(projectId, version.id);
+        const names = detail?.config.secrets ?? [];
+        const sources = await sandboxSecretSources(projectId, version.name, names);
+        return sources.filter(({ source }) => source === "missing").map(({ name }) => name);
+      },
     },
     judge: judgeDeps(),
     now: () => new Date(),
