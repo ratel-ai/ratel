@@ -40,9 +40,11 @@ test("every view is built", () => {
  * its floating-ui hooks: about 25 KB more in the one view that renders both (list). Every view
  * also carries the settings' defaults (web/src/config-defaults.ts, the browser's config: about
  * 3 KB), which the list view, already at its limit, needs room for. The views' own bindings.ts
- * are copied, so the allowance lives here.
+ * are copied, so the allowance lives here. The design system's `scroll-fade-x` (shadcn's scroll
+ * fade on the code block's sample switch) adds about 2.5 KB of CSS to every view: dashboard and
+ * replay were within 2 KB of their limits.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 2, replay: 2 };
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {

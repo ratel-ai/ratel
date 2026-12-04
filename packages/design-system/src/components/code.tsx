@@ -42,7 +42,7 @@ export function CodeBlock({
         ) : null}
         {samples.length > 1 ? (
           // One line that scrolls when the labels do not fit, so a narrow block never wraps them.
-          <ScrollArea orientation="horizontal" className="ml-auto">
+          <ScrollArea className="ml-auto">
             <SegmentedControl
               label="Language"
               options={samples.map((item) => ({ value: item.label, label: item.label }))}
