@@ -5,11 +5,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   CategoryTypes,
   PiiRedactionForm,
+  RuleLines,
   RuleTester,
 } from "@/components/console/settings/PiiRedactionForm";
 import { PII_GROUPS, PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
+  draftLines,
+  NEW_RULE,
   PII_FIELD_AND_INTRO,
   PII_FIELD_ONLY,
   PII_FREE_TEXT_NOTE,
@@ -20,6 +23,7 @@ import {
   RULES_EMPTY,
   RULES_PLAIN,
   RULES_TITLE,
+  type RuleDraft,
   typeGroups,
 } from "@/lib/ingest/pii/settings-view";
 
@@ -225,7 +229,7 @@ test("your rules: a row each, with Edit and Remove for an admin only, and JSON f
   const html = form({ rules });
   assert.deepEqual(
     [...html.matchAll(/data-pii-rule="([^"]+)"/g)].map((match) => match[1]),
-    ["fields", "allow"],
+    ["mask", "allow"],
   );
   const text = textOf(html);
   assert.ok(text.includes("[POLICY_NUMBER]Field names: policy_number, *_policy_id"));
@@ -250,14 +254,15 @@ test("the preview marks what your rules mask, with the rule's label as its title
   assert.match(mark, /<span data-side="masked">\[GREETING\]<\/span>/);
 });
 
-test("your rules say what to write: four kinds, each with an example, a regex under Patterns", () => {
+test("your rules say what a line can be, how Ratel tells it, and an example of each", () => {
   const html = form();
   assert.deepEqual(
     [...html.matchAll(/data-pii-rule-kind="([^"]+)"/g)].map((match) => match[1]),
-    ["fields", "terms", "allow", "patterns"],
+    ["terms", "fields", "patterns", "allow"],
   );
   const guide = textOf(slice(html, "data-pii-rule-guide", "</table>"));
-  assert.match(guide, /Write a regex under the kind Patterns/);
+  assert.match(guide, /a word or phrase, a field name, or a pattern \(regex\)\. Ratel tells which/);
+  assert.match(guide, /A line with regex signs/);
   assert.match(
     guide,
     /rtl_\[0-9\]\{12\}.*Account rtl_204816390527 is late.*becomes.*Account \[ACCOUNT_ID\] is late/,
@@ -270,62 +275,64 @@ test("your rules say what to write: four kinds, each with an example, a regex un
 });
 
 /** The rule editor's test box, with some text in it. */
-function tester(
-  draft: { kind: "fields" | "terms" | "allow" | "patterns"; label: string; values: string },
-  text: string,
-) {
+function tester(draft: Partial<RuleDraft>, text: string, placeholder = "") {
   return renderToStaticMarkup(
     createElement(RuleTester, {
-      draft,
+      draft: { ...NEW_RULE, ...draft },
       selection: { preset: "standard", overrides: {} },
       text,
       onText: () => {},
-      placeholder: "",
+      placeholder,
     }),
   );
 }
 
-test("the rule editor tests the rule on pasted text, and a regex outside Patterns is refused", () => {
-  const empty = tester({ kind: "terms", label: "PROJECT", values: "Project Falcon" }, "");
+test("the rule editor tests one rule of words, field names and patterns on pasted text", () => {
+  const empty = tester({ label: "PROJECT", values: "Project Falcon" }, "");
   assert.ok(!empty.includes("data-pii-rule-result"));
-  const words = tester(
-    { kind: "terms", label: "PROJECT", values: "Project Falcon" },
-    "Ship project-falcon today",
-  );
+  const words = tester({ label: "PROJECT", values: "Project Falcon" }, "Ship project-falcon today");
   assert.match(textOf(words), /Masks 1 value\.Ship \[PROJECT\] today/);
   const field = tester(
-    { kind: "fields", label: "POLICY", values: "policy_number" },
+    { label: "POLICY", values: "policy_number" },
     '{"policyNumber": "PN-1", "status": "open"}',
   );
   assert.match(textOf(field), /Masks 1 value\.\{"policyNumber": "\[POLICY\]", "status": "open"\}/);
-  const regex = tester({ kind: "terms", label: "ORDER", values: "^ORD-\\d{5}$" }, "ORD-12345");
-  assert.match(regex, /data-pii-rule-result="error"/);
-  // The values field says why; the test box says what to do.
-  assert.match(textOf(regex), /Choose the kind Patterns above to test this regex/);
-});
-
-test("a pattern rule is tested with the engine ingest uses", () => {
-  const account = tester(
-    { kind: "patterns", label: "ACCOUNT_ID", values: "rtl_[0-9]{12}" },
-    "Account rtl_204816390527 is late, rtl_2048 is not an account",
+  const mixed = tester(
+    { label: "ACCOUNT_ID", values: "rtl_[0-9]{12}\nProject Falcon" },
+    "Account rtl_204816390527 of Project Falcon, rtl_2048 is not one",
   );
-  assert.match(textOf(account), /Masks 1 value\.Account \[ACCOUNT_ID\] is late, rtl_2048 is not/);
-  const broken = tester({ kind: "patterns", label: "X_ID", values: "(a)\\1" }, "aa");
+  assert.match(
+    textOf(mixed),
+    /Masks 2 values\.Account \[ACCOUNT_ID\] of \[ACCOUNT_ID\], rtl_2048 is not one/,
+  );
+  const broken = tester({ label: "X_ID", values: "rtl_[0-9" }, "rtl_1");
   assert.match(textOf(broken), /not a pattern Ratel can run/);
 });
 
 test("the test box says so when the text pasted is the rule itself", () => {
-  const html = renderToStaticMarkup(
-    createElement(RuleTester, {
-      draft: { kind: "patterns", label: "API_KEY", values: "rtl_[0-9]{12}" },
-      selection: { preset: "standard", overrides: {} },
-      text: "rtl_[0-9]{12}",
-      onText: () => {},
-      placeholder: "Account rtl_204816390527 is late",
-    }),
+  const html = tester(
+    { label: "API_KEY", values: "rtl_[0-9]{12}" },
+    "rtl_[0-9]{12}",
+    "Account rtl_204816390527 is late",
   );
   assert.match(
     textOf(html),
     /This is the rule itself\. Paste a text the rule should mask, like: Account rtl_204816390527 is late/,
   );
+});
+
+test("the editor lists how it reads each line, with a picker to change it", () => {
+  const lines = draftLines({
+    ...NEW_RULE,
+    values: "Project Falcon\npolicy_number\nrtl_[0-9]{12}\n[A-Z]{3}-[0-9]{4}\nrtl_[0-9",
+  });
+  const html = renderToStaticMarkup(createElement(RuleLines, { lines, onKind: () => {} }));
+  assert.deepEqual(
+    [...html.matchAll(/data-pii-line="([^"]+)"/g)].map((match) => match[1]),
+    ["terms", "fields", "patterns", "patterns", "patterns"],
+  );
+  assert.match(html, /aria-label="What policy_number is"/);
+  const text = textOf(html);
+  assert.match(text, /does not start with fixed text/);
+  assert.match(text, /not a pattern Ratel can run/);
 });

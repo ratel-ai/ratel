@@ -18,10 +18,12 @@ import { CUSTOM_LIMITS, labelProblem, type PiiCustomRule } from "@/lib/ingest/pi
 import type { PiiSelection } from "@/lib/ingest/pii/presets";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
 import {
-  draftOf,
+  type DraftLine,
+  draftLines,
+  draftOfRow,
   labelOf,
   markTitle,
-  misplacedPattern,
+  NEVER_MASK,
   NEW_RULE,
   type PageState,
   PII_FREE_TEXT_NOTE,
@@ -32,16 +34,15 @@ import {
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
-  patternRefused,
-  patternSpeedHint,
   previewOf,
-  RULE_KINDS,
   RULES_EMPTY,
   RULES_LIMIT_NOTE,
   RULES_PLAIN,
   RULES_TITLE,
+  type RuleAction,
   type RuleDraft,
   resetTemplate,
+  ruleRows,
   ruleSummary,
   rulesJson,
   rulesOfJson,
@@ -50,7 +51,10 @@ import {
   type TypeGroup,
   testRule,
   typeGroups,
+  VALUE_KINDS,
+  type ValueKind,
   withGroup,
+  withLineKind,
   withoutRule,
   withRule,
   withType,
@@ -377,8 +381,8 @@ export function CategoryTypes({
 }
 
 /**
- * The project's own rules: a row each, an editor in a dialog, and the whole list as JSON to copy
- * or paste. A change here is kept by the page's Save, like a switch.
+ * The project's own rules: a row per label (and per never-mask list), an editor in a dialog, and
+ * the whole list as JSON to copy or paste. A change here is kept by the page's Save, like a switch.
  */
 export function CustomRules({
   rules,
@@ -392,20 +396,16 @@ export function CustomRules({
   canChange: boolean;
   onChange: (rules: PiiCustomRule[]) => void;
 }) {
-  const [editing, setEditing] = useState<{ index: number | null; draft: RuleDraft } | null>(null);
+  const [editing, setEditing] = useState<{ row: number | null; draft: RuleDraft } | null>(null);
   const [sample, setSample] = useState("");
   const [json, setJson] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const rows = ruleRows(rules);
   const full = rules.length >= CUSTOM_LIMITS.rules;
-  const kind = RULE_KINDS.find((item) => item.value === editing?.draft.kind) ?? RULE_KINDS[0];
   const draft = (next: Partial<RuleDraft>) =>
     editing && setEditing({ ...editing, draft: { ...editing.draft, ...next } });
-  const pattern = editing
-    ? misplacedPattern(editing.draft.kind, editing.draft.values.split("\n"))
-    : null;
-  const speed = editing
-    ? patternSpeedHint(editing.draft.kind, editing.draft.values.split("\n"))
-    : null;
+  const lines = editing && editing.draft.action === "mask" ? draftLines(editing.draft) : [];
+  const blocked = lines.some((line) => line.problem !== null);
   const close = () => {
     setEditing(null);
     setJson(null);
@@ -416,17 +416,17 @@ export function CustomRules({
   return (
     <div className="flex max-w-3xl flex-col gap-3" data-pii-rules={rules.length}>
       <RuleGuide />
-      {rules.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="text-ui text-fg-muted">{RULES_EMPTY}</p>
       ) : (
         <div className="flex flex-col divide-y divide-line rounded-md border border-line">
-          {rules.map((rule, index) => {
-            const line = ruleSummary(rule);
+          {rows.map((row, index) => {
+            const line = ruleSummary(row);
             return (
               <div
-                // biome-ignore lint/suspicious/noArrayIndexKey: a rule has no id; its place is its key.
+                // biome-ignore lint/suspicious/noArrayIndexKey: a row has no id; its place is its key.
                 key={index}
-                data-pii-rule={rule.kind}
+                data-pii-rule={row.action}
                 className="grid items-center gap-x-4 gap-y-0.5 px-3 py-2 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]"
               >
                 <span className="truncate font-mono text-xs text-fg">{line.title}</span>
@@ -437,7 +437,7 @@ export function CustomRules({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      onClick={() => setEditing({ index, draft: draftOf(rule) })}
+                      onClick={() => setEditing({ row: index, draft: draftOfRow(row) })}
                     >
                       Edit
                     </Button>
@@ -465,7 +465,7 @@ export function CustomRules({
             size="sm"
             variant="outline"
             disabled={full}
-            onClick={() => setEditing({ index: null, draft: NEW_RULE })}
+            onClick={() => setEditing({ row: null, draft: NEW_RULE })}
           >
             Add rule
           </Button>
@@ -479,8 +479,8 @@ export function CustomRules({
       <Dialog open={editing !== null} onOpenChange={(next) => (next ? null : close())}>
         {editing ? (
           <DialogContent
-            title={editing.index === null ? "Add a rule" : "Edit the rule"}
-            className="w-[min(36rem,calc(100vw-2rem))]"
+            title={editing.row === null ? "Add a rule" : "Edit the rule"}
+            className="w-[min(40rem,calc(100vw-2rem))]"
             footer={
               <>
                 <Button type="button" variant="ghost" onClick={close}>
@@ -489,34 +489,40 @@ export function CustomRules({
                 <Button
                   type="button"
                   variant="primary"
-                  disabled={pattern !== null}
+                  disabled={blocked}
                   onClick={() => {
-                    const next = withRule(rules, editing.index, editing.draft);
+                    const next = withRule(rules, editing.row, editing.draft);
                     if (!next.ok) return setError(next.error);
                     onChange(next.rules);
                     close();
                   }}
                 >
-                  {editing.index === null ? "Add" : "Apply"}
+                  {editing.row === null ? "Add" : "Apply"}
                 </Button>
               </>
             }
           >
             <div className="flex flex-col gap-4" data-pii-rule-editor>
-              <Field label="Kind" description={kind.note}>
+              <Field
+                label="What the rule does"
+                description={editing.draft.action === "allow" ? NEVER_MASK.note : null}
+              >
                 {(control) => (
                   <Select
                     {...control}
-                    options={RULE_KINDS.map(({ value, label }) => ({ value, label }))}
-                    value={editing.draft.kind}
-                    onValueChange={(value) => draft({ kind: value as RuleDraft["kind"] })}
+                    options={[
+                      { value: "mask", label: "Mask these values" },
+                      { value: "allow", label: "Never mask these values" },
+                    ]}
+                    value={editing.draft.action}
+                    onValueChange={(value) => draft({ action: value as RuleAction })}
                   />
                 )}
               </Field>
-              {editing.draft.kind === "allow" ? null : (
+              {editing.draft.action === "allow" ? null : (
                 <Field
                   label="Label"
-                  description={`What the value becomes: [${labelOf(editing.draft.label) || "LABEL"}]. Letters, digits and _.`}
+                  description={`What a value becomes: [${labelOf(editing.draft.label) || "LABEL"}]. Letters, digits and _.`}
                   error={
                     editing.draft.label.trim() === ""
                       ? null
@@ -530,7 +536,7 @@ export function CustomRules({
                       maxLength={CUSTOM_LIMITS.labelChars + 8}
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder="POLICY_NUMBER"
+                      placeholder="ACCOUNT_ID"
                       onChange={(event) => draft({ label: event.currentTarget.value })}
                     />
                   )}
@@ -539,27 +545,11 @@ export function CustomRules({
               <Field
                 label="Values"
                 description={
-                  editing.draft.kind === "patterns"
-                    ? `${kind.format} One per line.${speed ? ` ${speed}` : ""}`
-                    : `${kind.format} One per line. For a regex, choose the kind Patterns.`
+                  editing.draft.action === "allow"
+                    ? "Exact values, one per line."
+                    : "One per line: a word or phrase, a field name, or a pattern (regex)."
                 }
-                error={
-                  pattern !== null ? (
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1" data-misplaced>
-                      <span>{patternRefused(pattern)}</span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => draft({ kind: "patterns" })}
-                      >
-                        Use as a pattern
-                      </Button>
-                    </span>
-                  ) : (
-                    error
-                  )
-                }
+                error={error}
               >
                 {(control) => (
                   <Textarea
@@ -569,22 +559,35 @@ export function CustomRules({
                     autoComplete="off"
                     spellCheck={false}
                     placeholder={
-                      editing.draft.kind === "fields"
-                        ? "policy_number\n*_policy_id"
-                        : editing.draft.kind === "patterns"
-                          ? "rtl_[0-9]{12}\nORD-[0-9]{5}"
-                          : kind.example.value
+                      editing.draft.action === "allow"
+                        ? NEVER_MASK.example.value
+                        : "Project Falcon\npolicy_number\nrtl_[0-9]{12}"
                     }
-                    onChange={(event) => draft({ values: event.currentTarget.value })}
+                    onChange={(event) => {
+                      setError(null);
+                      draft({ values: event.currentTarget.value });
+                    }}
                   />
                 )}
               </Field>
+              {lines.length > 0 ? (
+                <RuleLines
+                  lines={lines}
+                  onKind={(value, kind) =>
+                    setEditing({ ...editing, draft: withLineKind(editing.draft, value, kind) })
+                  }
+                />
+              ) : null}
               <RuleTester
                 draft={editing.draft}
                 selection={selection}
                 text={sample}
                 onText={setSample}
-                placeholder={kind.sample}
+                placeholder={
+                  editing.draft.action === "allow"
+                    ? NEVER_MASK.example.before
+                    : "Account rtl_204816390527 of Project Falcon"
+                }
               />
             </div>
           </DialogContent>
@@ -642,8 +645,66 @@ export function CustomRules({
   );
 }
 
-/** What a rule can be, before the list: the three kinds, what to write, and an example each. */
+/** How Ratel reads each line of a masking rule, with a picker to change it, and why a line fails. */
+export function RuleLines({
+  lines,
+  onKind,
+}: {
+  lines: readonly DraftLine[];
+  onKind: (value: string, kind: ValueKind) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1" data-pii-rule-lines>
+      <p className="text-ui font-medium text-fg">How Ratel reads each line</p>
+      <div className="flex max-h-56 flex-col divide-y divide-line overflow-y-auto rounded-md border border-line">
+        {lines.map((line) => (
+          <div
+            key={line.value}
+            data-pii-line={line.kind}
+            className="flex flex-col gap-1 px-3 py-1.5"
+          >
+            <div className="flex items-center gap-3">
+              <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">
+                {line.value}
+              </span>
+              <Select
+                aria-label={`What ${line.value} is`}
+                className="w-44 shrink-0"
+                options={VALUE_KINDS.map(({ value, label }) => ({ value, label }))}
+                value={line.kind}
+                onValueChange={(value) => onKind(line.value, value as ValueKind)}
+              />
+            </div>
+            {line.problem ? (
+              <p className="text-xs text-danger">{line.problem}</p>
+            ) : line.hint ? (
+              <p className="text-xs text-fg-subtle">{line.hint}</p>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** What a rule can hold, before the list: each kind of line, how Ratel tells it, and an example. */
 export function RuleGuide() {
+  const rows = [
+    ...VALUE_KINDS.map((kind) => ({
+      id: kind.value,
+      label: kind.label,
+      note: kind.note,
+      tells: kind.tells,
+      example: kind.example,
+    })),
+    {
+      id: "allow",
+      label: NEVER_MASK.label,
+      note: NEVER_MASK.note,
+      tells: "Chosen in the rule: Never mask these values.",
+      example: NEVER_MASK.example,
+    },
+  ];
   return (
     <div className="flex flex-col gap-2" data-pii-rule-guide>
       <p className="text-ui text-fg">{RULES_PLAIN}</p>
@@ -651,27 +712,28 @@ export function RuleGuide() {
         <table className="w-full text-left text-ui">
           <thead className="text-xs text-fg-subtle">
             <tr className="border-b border-line">
-              <th className="px-3 py-1.5 font-medium">Kind</th>
-              <th className="px-3 py-1.5 font-medium">What to write</th>
+              <th className="px-3 py-1.5 font-medium">A line can be</th>
+              <th className="px-3 py-1.5 font-medium">What it does</th>
               <th className="px-3 py-1.5 font-medium">Example</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {RULE_KINDS.map((kind) => (
-              <tr key={kind.value} data-pii-rule-kind={kind.value} className="align-top">
-                <td className="px-3 py-2 whitespace-nowrap text-fg">{kind.label}</td>
+            {rows.map((row) => (
+              <tr key={row.id} data-pii-rule-kind={row.id} className="align-top">
+                <td className="px-3 py-2 whitespace-nowrap text-fg">{row.label}</td>
                 <td className="px-3 py-2 text-fg-muted">
-                  {kind.note} {kind.format}
+                  {row.note}
+                  <span className="mt-0.5 block text-xs text-fg-subtle">{row.tells}</span>
                 </td>
                 <td className="px-3 py-2 font-mono text-xs">
-                  <span className="text-fg">{kind.example.value}</span>
+                  <span className="text-fg">{row.example.value}</span>
                   <span className="block text-fg-muted">
-                    {kind.example.before}
+                    {row.example.before}
                     <span aria-hidden className="px-1.5 text-fg-faint">
                       →
                     </span>
                     <span className="sr-only"> becomes </span>
-                    <span className="text-fg">{kind.example.after}</span>
+                    <span className="text-fg">{row.example.after}</span>
                   </span>
                 </td>
               </tr>
@@ -700,20 +762,18 @@ export function RuleTester({
   onText: (text: string) => void;
   placeholder: string;
 }) {
-  const pattern = misplacedPattern(draft.kind, draft.values.split("\n"));
+  const own = draft.values
+    .split("\n")
+    .some((value) => value.trim() !== "" && value.trim() === text.trim());
   const result =
     text.trim() === ""
       ? null
-      : pattern !== null
-        ? { ok: false as const, error: "Choose the kind Patterns above to test this regex." }
-        : draft.values
-              .split("\n")
-              .some((value) => value.trim() !== "" && value.trim() === text.trim())
-          ? {
-              ok: false as const,
-              error: `This is the rule itself. Paste a text the rule should mask, like: ${placeholder}`,
-            }
-          : testRule(draft, text, selection);
+      : own
+        ? {
+            ok: false as const,
+            error: `This is the rule itself. Paste a text the rule should mask, like: ${placeholder}`,
+          }
+        : testRule(draft, text, selection);
   return (
     <div className="flex flex-col gap-2" data-pii-rule-test>
       <Field

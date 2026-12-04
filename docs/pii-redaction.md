@@ -24,24 +24,26 @@ The id of a record (`span_id`, `order_id`) is left alone.
 
 ## Your own rules
 
-Under "Your rules" on the Privacy page, an admin adds rules of four kinds:
+Under "Your rules" on the Privacy page, an admin adds a rule: a label, and the values to mask under it, one per line. A line can be any of these, and one rule can mix them:
 
-| Kind | What it does | Example |
-|---|---|---|
-| Field names | Masks the whole value of a field with one of these names. Any spelling counts: `policy_number` is also `policyNumber`. `*_policy_id` matches the end of a name. | `policy_number`, `*_policy_id` |
-| Words | Masks these words and phrases wherever they are, as whole words, in any case. | `Project Falcon` |
-| Never mask | Keeps these exact values readable, even when a rule of Ratel finds them. | `support@acme.example` |
-| Patterns | Masks what these regular expressions match (RE2 syntax). Case-sensitive; start with `(?i)` to ignore case. No backreferences or lookaheads. | `rtl_[0-9]{12}` |
+| A line can be | What it does | How Ratel tells | Example |
+|---|---|---|---|
+| A word or phrase | Masks it wherever it is, as whole words, in any case. | Any line that is not one of the two below. | `Project Falcon` |
+| A field name | Masks the whole value of a field with this name. Any spelling counts: `policy_number` is also `policyNumber`. `*_policy_id` matches the end of a name. | One name with `_` or `.` between its words, in camelCase, or with a leading `*`. | `policy_number` |
+| A pattern (regex) | Masks what it matches (RE2 syntax). Case-sensitive; start with `(?i)` to ignore case. No backreferences or lookaheads. | Regex signs: `[0-9]`, `\d`, `.*`, `{12}`, `^` or `$`. | `rtl_[0-9]{12}` |
 
-The label of a rule is what a value becomes: a rule labelled `POLICY_NUMBER` stores `[POLICY_NUMBER]`. A label may be a built-in one, like `API_KEY`, to mask your own keys the way Ratel masks the ones it finds. If you write a regex under another kind, the editor offers "Use as a pattern". Write a regex under Patterns only: the other kinds match a value as it is written, and refuse a value that looks like a regex. A pattern runs in time that grows only with the length of the text, so no pattern can stall ingest. A pattern that starts with fixed text, like `rtl_`, runs many times faster than one that starts with a class like `[A-Z]`; the editor says so. A project has at most 10 patterns of 200 characters. The rule editor has a test box: paste a text, and it shows what the rule masks, in your browser. The limits are 50 rules, 500 values per rule and 100 characters per value.
+The editor lists how it reads each line, and you can change a line's kind there. A rule can also be "Never mask": exact values that stay readable, even when Ratel finds them (`support@acme.example`).
 
-"Edit as JSON" shows the rules as JSON, to copy them to another project or to paste a list:
+The label of a rule is what a value becomes: a rule labelled `ACCOUNT_ID` stores `[ACCOUNT_ID]`. A label may be a built-in one, like `API_KEY`, to mask your own keys the way Ratel masks the ones it finds. A pattern runs in time that grows only with the length of the text, so no pattern can stall ingest. A pattern that starts with fixed text, like `rtl_`, runs many times faster than one that starts with a class like `[A-Z]`; the editor says so. The rule editor has a test box: paste a text, and it shows what the rule masks, in your browser. The limits are 50 rules, 500 values per rule, 100 characters per value, and 10 patterns of 200 characters per project.
+
+"Edit as JSON" shows the rules as JSON, to copy them to another project or to paste a list. There, a rule has one kind (`terms`, `fields`, `patterns` or `allow`); a rule of the editor that mixes kinds is one entry per kind under the same label:
 
 ```json
 {
   "rules": [
     { "kind": "fields", "label": "POLICY_NUMBER", "values": ["policy_number", "*_policy_id"] },
     { "kind": "terms", "label": "PROJECT", "values": ["Project Falcon"] },
+    { "kind": "patterns", "label": "POLICY_NUMBER", "values": ["PN-[0-9]{5}"] },
     { "kind": "allow", "values": ["support@acme.example"] }
   ]
 }

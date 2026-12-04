@@ -123,10 +123,10 @@ test("rules are checked on Save: kinds, labels, values and limits", () => {
     [[{ kind: "fields", label: "A".repeat(33), values: ["a"] }], /label/],
     [
       [
-        { kind: "fields", label: "SAME", values: ["a"] },
+        { kind: "terms", label: "SAME", values: ["aa"] },
         { kind: "terms", label: "SAME", values: ["bb"] },
       ],
-      /twice/,
+      /twice for one kind/,
     ],
     [[{ kind: "fields", label: "X", values: [] }], /value/],
     [[{ kind: "fields", label: "X", values: ["a=b"] }], /field name/],
@@ -162,6 +162,15 @@ test("rules are checked on Save: kinds, labels, values and limits", () => {
       `${JSON.stringify(raw).slice(0, 80)}: ${result.ok ? "kept" : result.error}`,
     );
   }
+});
+
+test("one label holds a rule of each kind: words, field names and patterns", () => {
+  const shared = checkCustomRules([
+    { kind: "terms", label: "ACCOUNT_ID", values: ["Project Falcon"] },
+    { kind: "fields", label: "ACCOUNT_ID", values: ["account_id"] },
+    { kind: "patterns", label: "ACCOUNT_ID", values: ["rtl_[0-9]{12}"] },
+  ]);
+  assert.ok(shared.ok);
 });
 
 test("a stored list is read without trust: a rule that is no longer valid is dropped", () => {

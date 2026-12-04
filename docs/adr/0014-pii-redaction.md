@@ -83,8 +83,10 @@ reads: one that starts with fixed text (`rtl_[0-9]{12}`) takes about 1 ms a mega
 starts with a class or `(?i)` about 60 to 120 ms. So a project has at most 10 patterns of 200
 characters, and the editor says when a pattern does not start with fixed text. Each pattern runs
 on its own: one alternation of 20 patterns was slower than the 20 (about 0.9 s a megabyte). The
-page refuses a regex written under another kind, and tests a rule on pasted text before it is
-added. The rules are stored readable in the same row
+editor takes one value per line and tells for each line whether it is a word or phrase, a field
+name or a pattern (regex signs, a name with `_` or camelCase, else a word); the reader can change
+it. A rule with mixed lines is stored as one rule per kind under its label, so the stored format
+and ingest are unchanged. The editor tests a rule on pasted text before it is added. The rules are stored readable in the same row
 (`custom_rules`), so that an admin sees and copies them as JSON. A finding of a project's rule
 counts as `CUSTOM` in the batch log line, so that no label leaves the project.
 

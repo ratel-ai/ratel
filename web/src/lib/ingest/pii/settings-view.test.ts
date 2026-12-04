@@ -3,18 +3,18 @@ import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
-  draftOf,
+  draftLines,
+  draftOfRow,
+  kindOfValue,
   labelOf,
   markTitle,
-  misplacedPattern,
   NEW_RULE,
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
-  patternIn,
-  patternSpeedHint,
   previewOf,
   resetTemplate,
+  ruleRows,
   ruleSummary,
   rulesJson,
   rulesOfJson,
@@ -23,6 +23,7 @@ import {
   testRule,
   typeGroups,
   withGroup,
+  withLineKind,
   withoutRule,
   withRule,
   withType,
@@ -129,41 +130,76 @@ test("a category switches all its types at once, and shows whether it is on in f
   assert.deepEqual(withGroup(noContact, "contact", true).overrides, {});
 });
 
-test("your rules: added, changed and removed in the editor, checked as Save checks", () => {
-  const added = withRule([], null, {
-    kind: "fields",
-    label: "policy number",
-    values: "policy_number\n\n *_policy_id ",
-  });
+test("one rule holds words, field names and patterns: each line is read as what it looks like", () => {
+  const draft = {
+    ...NEW_RULE,
+    label: "account id",
+    values: "Project Falcon\n\n policy_number \n*_account_id\nrtl_[0-9]{12}\nProject Falcon",
+  };
+  assert.deepEqual(
+    draftLines(draft).map((line) => [line.value, line.kind]),
+    [
+      ["Project Falcon", "terms"],
+      ["policy_number", "fields"],
+      ["*_account_id", "fields"],
+      ["rtl_[0-9]{12}", "patterns"],
+    ],
+  );
+  const added = withRule([], null, draft);
   assert.deepEqual(added, {
     ok: true,
-    rules: [{ kind: "fields", label: "POLICY_NUMBER", values: ["policy_number", "*_policy_id"] }],
+    rules: [
+      { kind: "terms", label: "ACCOUNT_ID", values: ["Project Falcon"] },
+      { kind: "fields", label: "ACCOUNT_ID", values: ["policy_number", "*_account_id"] },
+      { kind: "patterns", label: "ACCOUNT_ID", values: ["rtl_[0-9]{12}"] },
+    ],
   });
   assert.ok(added.ok);
+  // One row per label, and the editor reads it back as it was written.
+  const rows = ruleRows(added.rules);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(ruleSummary(rows[0]), {
+    title: "[ACCOUNT_ID]",
+    detail:
+      "Words: Project Falcon · Field names: policy_number, *_account_id · Patterns: rtl_[0-9]{12}",
+  });
+  assert.deepEqual(draftOfRow(rows[0]), {
+    action: "mask",
+    label: "ACCOUNT_ID",
+    values: "Project Falcon\npolicy_number\n*_account_id\nrtl_[0-9]{12}",
+    kinds: {},
+  });
+  // A line read wrongly is changed by hand, and the change is kept.
+  const word = withLineKind(draft, "policy_number", "terms");
+  assert.deepEqual(word.kinds, { policy_number: "terms" });
+  assert.deepEqual(withLineKind(word, "policy_number", "fields").kinds, {});
+  const changed = withRule(added.rules, 0, word);
+  assert.ok(changed.ok);
+  assert.deepEqual(draftOfRow(ruleRows(changed.rules)[0]).kinds, { policy_number: "terms" });
+  // Never mask is a row of its own; a row is removed whole.
   const both = withRule(added.rules, null, {
-    kind: "allow",
-    label: "ignored",
+    ...NEW_RULE,
+    action: "allow",
     values: "support@acme.example",
   });
   assert.ok(both.ok);
-  assert.deepEqual(both.rules[1], { kind: "allow", values: ["support@acme.example"] });
-  // Changed in place, and the editor's draft reads back.
-  assert.deepEqual(draftOf(added.rules[0]), {
-    kind: "fields",
-    label: "POLICY_NUMBER",
-    values: "policy_number\n*_policy_id",
+  assert.deepEqual(
+    ruleRows(both.rules).map((row) => [row.action, row.label]),
+    [
+      ["mask", "ACCOUNT_ID"],
+      ["allow", null],
+    ],
+  );
+  assert.deepEqual(withoutRule(both.rules, 0), [
+    { kind: "allow", values: ["support@acme.example"] },
+  ]);
+  // A second rule under the same label is refused: the first one is edited instead.
+  const twice = withRule(added.rules, null, { ...NEW_RULE, label: "ACCOUNT_ID", values: "x1" });
+  assert.deepEqual(twice, {
+    ok: false,
+    error: "A rule labelled [ACCOUNT_ID] exists. Edit it to add values.",
   });
-  const changed = withRule(both.rules, 0, { ...draftOf(both.rules[0]), kind: "terms" });
-  assert.ok(changed.ok && changed.rules[0].kind === "terms" && changed.rules.length === 2);
-  assert.deepEqual(withoutRule(both.rules, 0), [both.rules[1]]);
-  // What is wrong says so, without the place in the list.
-  const twice = withRule(added.rules, null, {
-    kind: "terms",
-    label: "POLICY_NUMBER",
-    values: "x1",
-  });
-  assert.deepEqual(twice, { ok: false, error: "The label POLICY_NUMBER is used twice." });
-  const empty = withRule([], null, NEW_RULE);
+  const empty = withRule([], null, { ...NEW_RULE, label: "X" });
   assert.ok(!empty.ok && /^needs at least one value/.test(empty.error));
   assert.equal(labelOf(" policy-number 2 "), "POLICY_NUMBER_2");
 });
@@ -173,11 +209,12 @@ test("your rules: one line each, and as JSON both ways", () => {
     { kind: "terms", label: "PROJECT", values: ["Falcon", "Bluebird", "Heron", "Osprey"] },
     { kind: "allow", values: ["Acme Travel"] },
   ] as const;
-  assert.deepEqual(ruleSummary(rules[0] as never), {
+  const rows = ruleRows(rules as never);
+  assert.deepEqual(ruleSummary(rows[0]), {
     title: "[PROJECT]",
     detail: "Words: Falcon, Bluebird, Heron and 1 more",
   });
-  assert.deepEqual(ruleSummary(rules[1] as never), { title: "Never mask", detail: "Acme Travel" });
+  assert.deepEqual(ruleSummary(rows[1]), { title: "Never mask", detail: "Acme Travel" });
   const json = rulesJson(rules as never);
   assert.deepEqual(rulesOfJson(json), { ok: true, rules });
   assert.deepEqual(rulesOfJson(JSON.stringify(rules)), { ok: true, rules });
@@ -202,7 +239,7 @@ test("your rules are in what Save stores, and in the preview", () => {
   assert.equal(markTitle(parts[1]), "Your rule [PROJECT]");
 });
 
-test("a value that looks like a regex is refused, and plain values are not", () => {
+test("Ratel tells a pattern, a field name and a word apart", () => {
   for (const pattern of [
     "^ORD-\\d{5}$",
     "\\w+@acme",
@@ -211,35 +248,33 @@ test("a value that looks like a regex is refused, and plain values are not", () 
     "(foo|bar)",
     "(?i)secret",
   ]) {
-    assert.equal(patternIn(["plain", pattern]), pattern, pattern);
+    assert.equal(kindOfValue(pattern), "patterns", pattern);
   }
-  for (const plain of [
-    "policy_number",
-    "*_policy_id",
+  for (const field of ["policy_number", "claim.policy_number", "policyNumber", "*_policy_id"]) {
+    assert.equal(kindOfValue(field), "fields", field);
+  }
+  for (const word of [
     "Project Falcon",
+    "Bluebird",
     "support@acme.example",
     "C++",
+    "rtl_2048",
+    "PROJECT-FALCON",
   ]) {
-    assert.equal(patternIn([plain]), null, plain);
+    assert.equal(kindOfValue(word), "terms", word);
   }
-  const added = withRule([], null, { kind: "terms", label: "ORDER", values: "ORD-\\d+" });
-  assert.ok(!added.ok && /looks like a pattern \(regex\)/.test(added.error));
-  const pasted = rulesOfJson(
-    JSON.stringify({
-      rules: [
-        { kind: "fields", label: "A", values: ["a"] },
-        { kind: "terms", label: "B", values: ["b.*"] },
-      ],
-    }),
-  );
-  assert.ok(!pasted.ok && /^Rule 2: "b\.\*" looks like a pattern/.test(pasted.error));
+  // A broken pattern says why, and a slow one says how to make it fast.
+  const lines = draftLines({ ...NEW_RULE, values: "rtl_[0-9\n[A-Z]{3}-[0-9]{4}\nrtl_[0-9]{12}" });
+  assert.match(lines[0].problem ?? "", /not a pattern Ratel can run/);
+  assert.match(lines[1].hint ?? "", /does not start with fixed text/);
+  assert.deepEqual([lines[2].problem, lines[2].hint], [null, null]);
 });
 
 test("a never-mask rule is tested against the types the page has on", () => {
   const selection = { preset: "standard" as const, overrides: {} };
   const text = "Write to support@acme.example or ana.rios@example.com";
   const kept = testRule(
-    { kind: "allow", label: "", values: "support@acme.example" },
+    { ...NEW_RULE, action: "allow", values: "support@acme.example" },
     text,
     selection,
   );
@@ -249,38 +284,15 @@ test("a never-mask rule is tested against the types the page has on", () => {
     kept.parts.map((part) => part.text).join(""),
     "Write to support@acme.example or [EMAIL]",
   );
-  const none = testRule({ kind: "terms", label: "X", values: "Falcon" }, text, selection);
+  const none = testRule({ ...NEW_RULE, label: "X", values: "Falcon" }, text, selection);
   assert.ok(none.ok && none.summary === "This rule masks nothing in this text.");
-  const unlabelled = testRule({ kind: "terms", label: "", values: "Falcon" }, text, selection);
+  const unlabelled = testRule({ ...NEW_RULE, values: "Falcon" }, text, selection);
   assert.ok(!unlabelled.ok);
-});
-
-test("a regex is welcome under Patterns, refused elsewhere, and a slow start gets a hint", () => {
-  assert.equal(misplacedPattern("patterns", ["rtl_[0-9]{12}"]), null);
-  assert.equal(misplacedPattern("terms", ["rtl_[0-9]{12}"]), "rtl_[0-9]{12}");
-  const added = withRule([], null, {
-    kind: "patterns",
-    label: "account id",
-    values: "rtl_[0-9]{12}",
-  });
-  assert.ok(added.ok);
-  assert.deepEqual(added.rules, [
-    { kind: "patterns", label: "ACCOUNT_ID", values: ["rtl_[0-9]{12}"] },
-  ]);
-  const refused = withRule([], null, { kind: "terms", label: "ACCOUNT", values: "rtl_[0-9]{12}" });
-  assert.ok(!refused.ok && /choose the kind Patterns/.test(refused.error));
-  const pasted = rulesOfJson(
-    JSON.stringify([{ kind: "patterns", label: "X_ID", values: ["x_[0-9]+"] }]),
+  const mixed = testRule(
+    { ...NEW_RULE, label: "ACCOUNT_ID", values: "rtl_[0-9]{12}\nProject Falcon" },
+    "Account rtl_204816390527 of Project Falcon",
+    selection,
   );
-  assert.ok(pasted.ok);
-  assert.equal(patternSpeedHint("patterns", ["rtl_[0-9]{12}", "\\bEMP[0-9]{6}"]), null);
-  assert.match(
-    patternSpeedHint("patterns", ["[A-Z]{3}-[0-9]{4}"]) ?? "",
-    /does not start with fixed text/,
-  );
-  assert.match(
-    patternSpeedHint("patterns", ["(?i)codename"]) ?? "",
-    /does not start with fixed text/,
-  );
-  assert.equal(patternSpeedHint("terms", ["[A-Z]"]), null);
+  assert.ok(mixed.ok);
+  assert.equal(mixed.summary, "Masks 2 values.");
 });

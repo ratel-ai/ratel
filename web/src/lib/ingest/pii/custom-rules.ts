@@ -171,9 +171,11 @@ export function checkCustomRules(raw: unknown): CheckedRules {
     const rule = checkRule(item, i + 1);
     if (typeof rule === "string") return { ok: false, error: rule };
     if (rule.kind !== "allow") {
-      if (labels.has(rule.label))
-        return { ok: false, error: `The label ${rule.label} is used twice.` };
-      labels.add(rule.label);
+      // One label may hold words, field names and patterns: a rule of each kind.
+      const key = `${rule.kind}:${rule.label}`;
+      if (labels.has(key))
+        return { ok: false, error: `The label ${rule.label} is used twice for one kind.` };
+      labels.add(key);
     }
     rules.push(rule);
   }
