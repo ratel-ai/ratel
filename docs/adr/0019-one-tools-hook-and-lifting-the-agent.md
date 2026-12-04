@@ -100,8 +100,10 @@ Pydantic AI run.
 The agent's own code does not change. The eval entry is a new file that `ratel.yaml` names and
 `ratel init` writes (`ratel.serve.ts` in TypeScript, `ratel_entry.py` in Python); it is the only
 place with fakes. The examples serve the agent object for brevity; after the lift (below) the
-entry serves what the factory builds: `serve(createAgent(), { fakes })`, as `ratel init` writes it
-and the New sandbox prompt says.
+entry serves what the factory builds from its dependencies: `serve(createAgent(deps), { fakes })`
+(Python: `serve(create_agent(deps), fakes=[...])`), as `ratel init` writes it and the New sandbox
+prompt says. In every framework a fake takes the tool object (`fake(tool, fn)`); a fake by name
+is only for a tool the code does not hold or a context function.
 
 **Vercel AI SDK.**
 

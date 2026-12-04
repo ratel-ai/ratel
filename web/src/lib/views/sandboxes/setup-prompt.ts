@@ -17,7 +17,7 @@
  * the sandbox on Ratel.
  */
 
-import { adaptersOf, SANDBOX_ADAPTERS_URL } from "./framework-adapters";
+import { adaptersOf, EVAL_ENTRY, FAKES_RULE, SANDBOX_ADAPTERS_URL } from "./framework-adapters";
 
 export { SANDBOX_ADAPTERS_URL };
 /** The reference of the CLI: init, doctor, push, run. */
@@ -66,8 +66,8 @@ function adapterLines(): string[] {
   const python = adaptersOf("python").map((a) => `${a.name} (${a.package}, module ${a.module})`);
   return [
     '   - eve: add `ratelSandbox()` from "@ratel-ai/eve/auth" first in the `auth` of agent/channels/eve.ts. The image runs `ratel-eve`. Put the fake answer of each tool in ratel.fakes.json.',
-    `   - ${listed(ts)}: ratel.serve.ts calls \`serve(createAgent(), { fakes })\` from the package of the adapter, with one \`fake(tool, fn)\` per tool. createAgent is the function that builds the agent: it reads no secret and opens no connection at import.`,
-    `   - ${listed(python)}: ratel_entry.py calls \`serve(create_agent(), fakes=[...])\` from the module of the adapter, with one \`fake("tool", fn)\` per tool. create_agent builds the agent the same way.`,
+    `   - ${listed(ts)}: ratel.serve.ts calls \`${EVAL_ENTRY.ts}\` from the package of the adapter, with ${FAKES_RULE}. createAgent builds the agent from the model, the clients and the settings it is given: it reads no secret and opens no connection itself or at import.`,
+    `   - ${listed(python)}: ratel_entry.py calls \`${EVAL_ENTRY.python}\` from the module of the adapter, with ${FAKES_RULE}. create_agent builds the agent the same way.`,
     '   - Any other Node.js agent: `serve(run)` and `tool(name, { execute, fake })` from "@ratel-ai/sdk/serve".',
     '   - Any other Python agent: a command-mode agent reads one run on stdin and writes {"output": ...} on stdout.',
   ];
