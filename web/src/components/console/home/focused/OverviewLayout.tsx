@@ -19,6 +19,7 @@ import {
   type Saved,
 } from "@/components/console/home/focused/layout-queue";
 import { offeredTo } from "@/components/console/home/focused/widgets";
+import { useSettled } from "@/components/console/use-settled";
 import type { LayoutHistoryEntry, LayoutSnapshot } from "@/lib/views/overview-layout/actions";
 import type { OfferedDashboard } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
@@ -48,7 +49,10 @@ export interface LayoutActions {
 
 interface LayoutState {
   layout: OverviewLayout;
+  /** This person may change the layout, and the project has telemetry. */
   editable: boolean;
+  /** This person may change the layout once the project has telemetry: the page shows Edit then. */
+  offered: boolean;
   /** Edit mode: in this page only. A reload is view mode. */
   editing: boolean;
   setEditing: (editing: boolean) => void;
@@ -88,18 +92,26 @@ const LayoutContext = createContext<LayoutState | null>(null);
  */
 export function OverviewLayoutProvider({
   initial,
-  actions,
+  actions: given,
+  telemetry = true,
   startEditing = false,
   children,
 }: {
   initial: LayoutSnapshot;
   /** Null where nobody may change the layout. */
   actions: LayoutActions | null;
+  /**
+   * The project has telemetry: without, the layout is not editable. A page that streams passes its
+   * promise, and the layout stays read-only until it lands true.
+   */
+  telemetry?: boolean | Promise<boolean>;
   /** Draws edit mode at first, in a test. */
   startEditing?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
+  // Without telemetry nobody changes the layout, as nothing shows it.
+  const actions = useSettled(telemetry, false) ? given : null;
   const [layout, setLayout] = useState(initial.layout);
   const [undoable, setUndoable] = useState(initial.undo);
   const [editing, setEditMode] = useState(startEditing);
@@ -186,12 +198,14 @@ export function OverviewLayoutProvider({
     return result;
   }, [actions, queue]);
 
+  const offered = given !== null;
   const editable = actions !== null;
   const readDashboardWidgets = actions?.dashboardWidgets ?? null;
   const state = useMemo(
     () => ({
       layout,
       editable,
+      offered,
       editing: editable && editing,
       setEditing,
       adding: editable && editing && adding,
@@ -212,6 +226,7 @@ export function OverviewLayoutProvider({
     [
       layout,
       editable,
+      offered,
       editing,
       setEditing,
       adding,

@@ -18,14 +18,8 @@ export function OverviewSkeleton() {
         title={<TextPlaceholder className="w-40" />}
         actions={
           <>
-            {/* The telemetry status: a dot and a few words. */}
-            <span aria-hidden className="inline-flex items-center gap-1.5 text-ui">
-              <span className="size-1.5 shrink-0 rounded-full bg-hover" />
-              <TextPlaceholder className="w-24" />
-            </span>
-            {/* The 7 / 30 days switch, Edit, then Take the tour (hidden below md, as on the page). */}
-            <Skeleton className="h-7.5 w-28" />
-            <Skeleton className="h-7 w-16" />
+            <OverviewStatusSkeleton />
+            {/* Take the tour (hidden below md, as on the page). */}
             <Skeleton className="h-7 w-28 max-md:hidden" />
           </>
         }
@@ -40,5 +34,22 @@ export function OverviewSkeleton() {
         </GridCells>
       </div>
     </div>
+  );
+}
+
+/**
+ * The header's own actions while the Overview's data loads: the telemetry status (a dot and a few
+ * words), the 7 / 30 days switch, then Edit. Also the streamed page's fallback for them.
+ */
+export function OverviewStatusSkeleton() {
+  return (
+    <>
+      <span aria-hidden className="inline-flex items-center gap-1.5 text-ui">
+        <span className="size-1.5 shrink-0 rounded-full bg-hover" />
+        <TextPlaceholder className="w-24" />
+      </span>
+      <Skeleton className="h-7.5 w-28" />
+      <Skeleton className="h-7 w-16" />
+    </>
   );
 }

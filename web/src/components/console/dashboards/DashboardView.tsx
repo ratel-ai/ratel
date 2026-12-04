@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
+  type ComponentProps,
   type ReactNode,
   startTransition,
   useCallback,
@@ -42,6 +43,7 @@ import { useScorers } from "@/components/console/scorers/ScorerPickerProvider";
 import { useTraceNavigation } from "@/components/console/traces/navigation";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
+import { useSettled } from "@/components/console/use-settled";
 import { dashboardPageView, SAVING_PAGE_ACTIONS } from "@/lib/agents/page/context";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { type GridItem, type GridStep, stepped } from "@/lib/console/grid/layout";
@@ -99,6 +101,7 @@ import { explorePanelHref } from "@/lib/views/explore/links";
 import { ExpandedWidget } from "./ExpandedWidget";
 import { NameDialog } from "./NameDialog";
 import { NewWidgetDialog } from "./NewWidgetDialog";
+import { type StreamedResult, WithResult } from "./streamed";
 import { useDashboardAction } from "./use-dashboard-action";
 import { previewKey } from "./use-widget-preview";
 import { BrokenWidgetBody, WidgetCardBody } from "./WidgetCardBody";
@@ -117,7 +120,7 @@ export function DashboardView({
   filters,
   problem,
   widgets,
-  facets,
+  facets: streamedFacets,
   timeWindow,
   draft,
   ask = false,
@@ -131,8 +134,10 @@ export function DashboardView({
   filters: DashboardFilters;
   /** Why the filters of the address cannot be shown, or null. */
   problem: string | null;
-  widgets: readonly { widget: DashboardWidget; result: WidgetResult | null }[];
-  facets: TraceFilterBarFacets;
+  /** Each widget's numbers, or their promise: each widget fills on its own as the page streams. */
+  widgets: readonly { widget: DashboardWidget; result: StreamedResult }[];
+  /** The filter values, or their promise: none are offered until they land. */
+  facets: TraceFilterBarFacets | Promise<TraceFilterBarFacets>;
   timeWindow: TimeWindow;
   /** A widget to start adding as the page opens, from a scorer's page. */
   draft: WidgetInput | null;
@@ -146,6 +151,7 @@ export function DashboardView({
   startEditing?: boolean;
 }) {
   const router = useRouter();
+  const facets = useSettled(streamedFacets, NO_FACETS);
   const scorers = useScorers();
   const { pathname, search, pending, go } = useTraceNavigation();
   const { change, saving } = useDashboardAction(projectId);
@@ -252,10 +258,6 @@ export function DashboardView({
   const servedKey =
     expandedStored && expanded ? previewKey(expanded.widget, timeWindow, filters) : null;
   const servedResult = expandedStored ? (resultOf.get(expandedStored.id) ?? null) : null;
-  const served = useMemo(
-    () => (servedKey === null ? undefined : new Map([[servedKey, servedResult]])),
-    [servedKey, servedResult],
-  );
 
   // A draft from a scorer's page opens in the new widget dialog; its parameter leaves the address.
   // An older link to a new widget opens the dialog too.
@@ -569,20 +571,25 @@ export function DashboardView({
             }
           />
         ) : expanded ? (
-          <ExpandedWidget
-            // A new open starts from the stored widget.
-            key={expanded.id}
-            projectId={projectId}
-            initial={expanded.widget}
-            served={served}
-            facets={facets}
-            range={timeWindow}
-            filters={filters}
-            saving={saving}
-            readOnly={readOnly}
-            onSave={(widget) => void save(widget)}
-            onClose={collapse}
-          />
+          <WithResult result={servedResult} title={widgetName(expanded.widget)}>
+            {(result) => (
+              <ServedExpandedWidget
+                // A new open starts from the stored widget.
+                key={expanded.id}
+                servedKey={servedKey}
+                served={result}
+                projectId={projectId}
+                initial={expanded.widget}
+                facets={facets}
+                range={timeWindow}
+                filters={filters}
+                saving={saving}
+                readOnly={readOnly}
+                onSave={(widget) => void save(widget)}
+                onClose={collapse}
+              />
+            )}
+          </WithResult>
         ) : widgets.length === 0 ? (
           <EmptyState
             icon={ChartColumn}
@@ -700,14 +707,18 @@ export function DashboardView({
                         </>
                       }
                     >
-                      <WidgetCardBody
-                        projectId={projectId}
-                        widget={widget}
-                        result={resultOf.get(widget.id) ?? null}
-                        range={timeWindow}
-                        filters={filters}
-                        missingScorer={widget.missingScorer}
-                      />
+                      <WithResult result={resultOf.get(widget.id) ?? null} title={title}>
+                        {(result) => (
+                          <WidgetCardBody
+                            projectId={projectId}
+                            widget={widget}
+                            result={result}
+                            range={timeWindow}
+                            filters={filters}
+                            missingScorer={widget.missingScorer}
+                          />
+                        )}
+                      </WithResult>
                     </CardFrame>
                   </div>
                 );
@@ -762,6 +773,28 @@ export function DashboardView({
     </Page>
   );
 }
+
+/**
+ * The open widget, with the numbers the page came with: one Map while they stay the same, so its
+ * preview does not start again at each render.
+ */
+function ServedExpandedWidget({
+  servedKey,
+  served,
+  ...props
+}: Omit<ComponentProps<typeof ExpandedWidget>, "served"> & {
+  servedKey: string | null;
+  served: WidgetResult | null;
+}) {
+  const map = useMemo(
+    () => (servedKey === null ? undefined : new Map([[servedKey, served]])),
+    [servedKey, served],
+  );
+  return <ExpandedWidget {...props} served={map} />;
+}
+
+/** No filter values to offer yet. */
+const NO_FACETS: TraceFilterBarFacets = { model: [], tool: [], service: [], environment: [] };
 
 /** The widgets the ask that built this dashboard left out, each with its reason, until dismissed. */
 function LeftOutNote({

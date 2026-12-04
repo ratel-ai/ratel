@@ -19,10 +19,13 @@ export const EDIT_ID = "overview-edit";
 export const DONE_ID = "overview-done";
 export const ADD_ID = "overview-add-widget";
 
-/** Starts edit mode. Nothing where nobody may change the layout. */
+/**
+ * Starts edit mode. Nothing where nobody may change the layout. The page shows it only with
+ * telemetry; a page that streams knows that on the server before the layout's provider does.
+ */
 export function EditButton({ id = EDIT_ID }: { id?: string }) {
-  const { editable, setEditing } = useOverviewLayout();
-  if (!editable) return null;
+  const { offered, setEditing } = useOverviewLayout();
+  if (!offered) return null;
   return (
     <Button
       id={id}
