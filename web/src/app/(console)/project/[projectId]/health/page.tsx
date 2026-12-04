@@ -54,6 +54,11 @@ import {
   loadTaskCompletionCard,
   type TaskCompletionCard,
 } from "@/lib/views/health/root-causes/completion-card";
+import { sessionIssuesEnabled } from "@/lib/views/health/session-issues/gate";
+import {
+  loadSessionIssuesSummary,
+  type SessionIssuesSummaryModel,
+} from "@/lib/views/health/session-issues/summary-row";
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
 import { buildTaskList, type TaskListModel } from "@/lib/views/tasks/model";
 import { loadTasksInputs } from "@/lib/views/tasks/page-model";
@@ -111,6 +116,7 @@ export default async function AgentHealthPage({
     fixes,
     taskCompletion,
     hallucinationRate,
+    sessionIssues,
     rootCauses,
   ] = await Promise.all([
     loadOrFallback({
@@ -160,6 +166,16 @@ export default async function AgentHealthPage({
       load: async () =>
         (await hallucinationDetectionEnabled(organization))
           ? loadHallucinationRateCard(project.id, windowDays)
+          : null,
+    }),
+    // Behind `healthSessionIssues`: off, nothing is read. A failed or timed-out read hides the row, never the Summary.
+    loadOrFallback<SessionIssuesSummaryModel | null>({
+      operation: "agent_health_session_issues_row",
+      distinctId,
+      fallback: null,
+      load: async () =>
+        (await sessionIssuesEnabled(organization))
+          ? loadSessionIssuesSummary({ projectId: project.id, windowDays })
           : null,
     }),
     // Root cause analysis, opened over this page from task completion: read only then.
@@ -277,6 +293,7 @@ export default async function AgentHealthPage({
       hasApiKey={hasApiKey}
       taskCompletion={taskCompletion}
       hallucinationRate={hallucinationRate}
+      sessionIssues={sessionIssues}
       rootCauses={rootCauses}
     />
   );

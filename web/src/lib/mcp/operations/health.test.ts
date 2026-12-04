@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { buildProblemsDemo, problemsDemoRows } from "@/lib/console/seed/problems-demo";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, type DispatchSuccess, dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
 import type { Organization } from "@/lib/platform/organizations";
+import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
+import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
 import { gainOf, healthScoreView } from "@/lib/readings/trace-signals/health-score";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import type { HealthPageModel, SignalView } from "@/lib/readings/trace-signals/view";
@@ -13,6 +16,9 @@ import { pendingHealthModel } from "@/lib/views/health/page-model";
 import type { PageStateInput } from "@/lib/views/health/page-state-load";
 import { unavailableSelfCorrectionsCard } from "@/lib/views/health/self-corrections/card";
 import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-corrections/page-model";
+import type { ProblemsPageRequest } from "@/lib/views/health/session-issues/page-load";
+import { buildProblemsPage } from "@/lib/views/health/session-issues/page-model";
+import { DEFAULT_PROBLEMS_QUERY } from "@/lib/views/health/session-issues/paths";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import {
   type HealthOperationDeps,
@@ -200,6 +206,8 @@ function harness(
     },
     loadSelfCorrectionsCard: async (projectId, windowDays) =>
       unavailableSelfCorrectionsCard(projectId, windowDays),
+    sessionIssuesEnabled: async () => true,
+    loadSessionIssues: async (request) => sessionIssuesPage(request),
     trackServerEvent: async (name, context, properties = {}) =>
       void calls.events.push({ name, context, properties }),
     now: () => new Date("2026-11-05T00:00:00.000Z"),
@@ -887,4 +895,97 @@ test("the page's Issues rows load on their own for another tool's view: default 
     null,
     "the model could not be read",
   );
+});
+
+/** The Session issues page over the demo's reading, as the page's own read builds it. */
+function sessionIssuesPage(request: ProblemsPageRequest) {
+  const anchor = Date.UTC(2026, 10, 9, 12);
+  const analysis = analyzeProblems(
+    problemsDemoRows(buildProblemsDemo({ anchorMs: anchor }).events),
+    {
+      thresholds: resolveProblemThresholds({}),
+      windowMs: 14 * 86_400_000,
+      requireEvidence: true,
+    },
+  );
+  return buildProblemsPage({ projectId: request.projectId, query: request.query, analysis });
+}
+
+interface SessionIssuesOut {
+  state: string;
+  windowDays: number;
+  issueCount: number;
+  totals: { sessions: number; sessionsWithIssues: number };
+  groups: { group: string; label: string; count: number }[];
+  issues: {
+    id: string;
+    kind: string;
+    label: string;
+    group: string;
+    severity: string;
+    sessions: number;
+    summary?: string;
+    evidence?: { cause: string };
+    wasteShare: number | null;
+  }[];
+  href: string;
+  contentWithheld?: true;
+}
+
+test("get_session_issues is the Session issues page: its issues by group, each with its evidence", async () => {
+  const { run } = harness();
+  const out = data<SessionIssuesOut>(await run("get_session_issues", { windowDays: 30 }));
+  assert.equal(out.state, "ready");
+  assert.equal(out.windowDays, 30);
+  assert.ok(out.issueCount > 0);
+  assert.equal(out.issues.length, out.issueCount);
+  assert.ok(out.totals.sessions >= out.totals.sessionsWithIssues);
+  assert.equal(
+    out.groups.reduce((total, one) => total + one.count, 0),
+    out.issueCount,
+  );
+  for (const issue of out.issues) {
+    assert.ok(issue.label.length > 0 && issue.group.length > 0, issue.id);
+    assert.ok(issue.summary && issue.evidence?.cause, `${issue.id} carries its evidence`);
+  }
+  assert.equal(out.href, `/project/${PROJECT}/health/session-issues?days=30`);
+  assert.equal(out.contentWithheld, undefined);
+});
+
+test("get_session_issues narrows to one group and caps its rows", async () => {
+  const { run } = harness();
+  const all = data<SessionIssuesOut>(await run("get_session_issues", {}));
+  const group = all.groups[0]!.group;
+  const one = data<SessionIssuesOut>(await run("get_session_issues", { group }));
+  assert.equal(one.issues.length, all.groups[0]!.count);
+  assert.ok(one.issues.every((issue) => issue.group === group));
+  const capped = await run("get_session_issues", { limit: 1 });
+  assert.equal(data<SessionIssuesOut>(capped).issues.length, 1);
+  assert.equal(capped.ok && capped.truncated, true);
+});
+
+test("get_session_issues leaves out the text read from errors when captured content is withheld", async () => {
+  const { run } = harness({ contentOptIn: async () => false });
+  const out = data<SessionIssuesOut>(await run("get_session_issues", {}));
+  assert.equal(out.contentWithheld, true);
+  for (const issue of out.issues) {
+    assert.equal(issue.summary, undefined);
+    assert.equal(issue.evidence, undefined);
+    assert.ok(issue.label.length > 0);
+  }
+});
+
+test("Session issues off for the organization refuses as forbidden and reads nothing", async () => {
+  let read = 0;
+  const { run } = harness({
+    sessionIssuesEnabled: async () => false,
+    loadSessionIssues: async (request) => {
+      read += 1;
+      return sessionIssuesPage(request);
+    },
+  });
+  const result = await run("get_session_issues", {});
+  assert.equal(result.ok === false && result.error, "forbidden");
+  assert.equal(result.ok === false && result.reason, "session_issues_off");
+  assert.equal(read, 0);
 });

@@ -72,6 +72,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "hallucinationDetection",
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
+  {
+    key: "healthSessionIssues",
+    note: "The console's Session issues page under Agent health and its row on the Summary: what goes wrong inside sessions, read by rules. get_session_issues reads it.",
+  },
 ];
 
 export interface AccountOperationDeps {

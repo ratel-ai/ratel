@@ -30,6 +30,8 @@ import {
   lastTopicReadingActivity,
   TOPIC_READING_COOLDOWN_MS,
 } from "@/lib/readings/topics/queries";
+import { problemLabel, problemSummary } from "@/lib/readings/trace-problems/copy";
+import { PROBLEM_GROUP_LABELS, PROBLEM_GROUPS } from "@/lib/readings/trace-problems/groups";
 import { signalsTitle } from "@/lib/readings/trace-signals/claims";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
@@ -78,6 +80,16 @@ import {
 } from "@/lib/views/health/self-corrections/page-load";
 import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-corrections/page-model";
 import { selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
+import { sessionIssuesEnabled } from "@/lib/views/health/session-issues/gate";
+import {
+  loadProblemsPage,
+  type ProblemsPageRequest,
+} from "@/lib/views/health/session-issues/page-load";
+import type {
+  ProblemsPageModel,
+  IssueRow as SessionIssueRow,
+} from "@/lib/views/health/session-issues/page-model";
+import { DEFAULT_PROBLEMS_QUERY, problemsHref } from "@/lib/views/health/session-issues/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import { detectedLine, profileLabel } from "@/lib/views/project-profile/copy";
@@ -86,7 +98,8 @@ import { detectedLine, profileLabel } from "@/lib/views/project-profile/copy";
  * Agent health over MCP: the Summary page (`get_agent_health`), an issue's
  * example turns (`list_issue_examples`), hiding a slow tool as slow by design
  * (`set_health_signal_hidden`), asking for a fresh reading of health or intents
- * (`request_analysis`) and the Self-corrections page (`get_self_corrections`).
+ * (`request_analysis`), the Self-corrections page (`get_self_corrections`) and
+ * the Session issues page (`get_session_issues`, behind `healthSessionIssues`).
  *
  * Each reads through the same `lib/**` functions as its console page and
  * applies the same gates and plan limits: `agentHealthEnabled`, the window cut
@@ -144,6 +157,10 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     windowDays: WindowDays,
     profile?: ResolvedProfile | null,
   ) => Promise<SelfCorrectionsCardModel>;
+  /** Whether Session issues is on for the project's organization, as its page decides. */
+  sessionIssuesEnabled: (organization: Organization) => Promise<boolean>;
+  /** The Session issues page's own read; it throws when the window could not be read. */
+  loadSessionIssues: (request: ProblemsPageRequest) => Promise<ProblemsPageModel>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
 }
@@ -199,6 +216,8 @@ export const defaultHealthDeps: HealthOperationDeps = {
       fallback: unavailableSelfCorrectionsCard(projectId, windowDays),
       load: () => loadSelfCorrectionsCard(projectId, windowDays, undefined, profile),
     }),
+  sessionIssuesEnabled: (organization) => sessionIssuesEnabled(organization),
+  loadSessionIssues: (request) => loadProblemsPage(request),
   trackServerEvent,
   now: () => new Date(),
   contentOptIn: readContentOptIn,
@@ -253,6 +272,58 @@ async function requireAgentHealth(
     });
   }
   return organization;
+}
+
+/** Session issues is decided for the project's organization, as its page decides it; off, the page does not exist. */
+async function requireSessionIssues(
+  deps: HealthOperationDeps,
+  projectId: string,
+): Promise<Organization> {
+  const organization = await requireOrganization(deps, projectId);
+  if (!(await deps.sessionIssuesEnabled(organization))) {
+    throw new McpOperationError("forbidden", "Session issues is not on for this project.", {
+      reason: "session_issues_off",
+    });
+  }
+  return organization;
+}
+
+/**
+ * One row of the Session issues list. The summary and the evidence are written
+ * from the calls and can quote an error's message, so they follow the captured
+ * content rule; the name, the counts and the waste are figures.
+ */
+function sessionIssueView(issue: SessionIssueRow, content: boolean) {
+  return {
+    id: issue.id,
+    kind: issue.kind,
+    label: problemLabel(issue),
+    group: issue.group,
+    severity: issue.severity,
+    tools: issue.toolIds,
+    sessions: issue.sessions,
+    occurrences: issue.occurrences,
+    calls: issue.calls,
+    wasteShare: issue.waste ? round(issue.waste.share) : null,
+    wastedCalls: issue.waste?.wastedCalls ?? null,
+    lastSeenAt: new Date(issue.lastSeenAt).toISOString(),
+    ...(content
+      ? {
+          summary: problemSummary(issue),
+          ...(issue.evidence
+            ? {
+                evidence: {
+                  scope: issue.evidence.scope,
+                  effect: issue.evidence.effect,
+                  cause: issue.evidence.cause,
+                  control: issue.evidence.control,
+                  change: issue.evidence.change.text,
+                },
+              }
+            : {}),
+        }
+      : {}),
+  };
 }
 
 function tileView(tile: HealthTile) {
@@ -1128,6 +1199,83 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             page.state === "not_read"
               ? "No reading has written self-corrections yet. request_analysis with what: health starts one."
               : "get_fix with a fix's issueId as insightId returns the change; get_session replays a session step by step.",
+          ),
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_session_issues",
+      domain: "observability",
+      title: "Get session issues",
+      description:
+        "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls), by group, each with the sessions it hit, its share of the wasted calls and the evidence it is shown on. Nothing is stored and no model is called. Filter by group.",
+      keywords: [
+        "session issues",
+        "errors in sessions",
+        "repeated calls",
+        "retries",
+        "wasted calls",
+        "what goes wrong",
+      ],
+      scope: "project",
+      mutates: false,
+      params: z.object({
+        ...projectScoped,
+        windowDays: windowDaysParam,
+        group: z
+          .enum(PROBLEM_GROUPS)
+          .optional()
+          .describe("Only the issues of this group (the result's groups)."),
+        limit: limitParam,
+      }),
+      async execute(ctx, params) {
+        const organization = await requireSessionIssues(deps, ctx.projectId);
+        const limits = getAgentHealthLimits(organization);
+        const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
+        const query = { ...DEFAULT_PROBLEMS_QUERY, days: windowDays, group: params.group ?? null };
+        const [page, content] = await Promise.all([
+          deps.loadSessionIssues({ projectId: ctx.projectId, query, now: deps.now() }),
+          mayReadContent(ctx, deps),
+        ]);
+        const tracker = new TruncationTracker();
+        const rows = tracker.take(capRows(page.list.rows, params.limit));
+        return {
+          data: {
+            state: page.state,
+            windowDays,
+            ...(windowDays !== params.windowDays ? { requestedWindowDays: params.windowDays } : {}),
+            issueCount: page.list.rows.length,
+            totals: {
+              sessions: page.totals.sessions,
+              sessionsWithIssues: page.totals.sessionsWithProblems,
+              calls: page.totals.calls,
+              errors: page.totals.errors,
+            },
+            groups: page.groups.map(({ group, count }) => ({
+              group,
+              label: PROBLEM_GROUP_LABELS[group],
+              count,
+            })),
+            issues: rows.map((issue) => sessionIssueView(issue, content)),
+            // What the telemetry lacks for a rule to judge it, and what was left out for want of evidence.
+            gaps: page.gaps.map(({ key, missing, send }) => ({ key, missing, send })),
+            withheld: page.withheld,
+            minor: page.minor,
+            ...(page.capped
+              ? {
+                  readSince: new Date(page.capped.since).toISOString(),
+                  rowLimit: page.capped.rowLimit,
+                }
+              : {}),
+            href: problemsHref(ctx.projectId, query),
+            ...withheldMarker(content),
+          },
+          truncated: tracker.value || page.capped !== null,
+          hint: contentHint(
+            content,
+            page.state === "empty"
+              ? "No session in this window. A longer windowDays reads further back."
+              : "get_session replays one session step by step; get_agent_health reads the issues found across turns.",
           ),
         };
       },
