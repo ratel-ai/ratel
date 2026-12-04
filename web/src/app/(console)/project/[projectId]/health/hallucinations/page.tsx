@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { HallucinationsView } from "@/components/console/hallucinations/HallucinationsView";
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
@@ -35,7 +35,7 @@ export default async function HallucinationsPage({
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  if (!isDbConfigured()) notFound();
+  if (!(await dbConfigured())) notFound();
   const { projectId } = await params;
   const { project, organization } = await getProjectScope(projectId);
   if (!(await hallucinationDetectionEnabled(organization))) notFound();
