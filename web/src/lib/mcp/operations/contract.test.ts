@@ -116,6 +116,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_span_totals", false],
   ["get_cost_by_day", false],
   ["get_cost_by_tool", false],
+  // Per-tool calls, errors and duration from trace_events, SDK and OTel (RP-1805): a read.
+  ["get_tool_call_stats", false],
   ["get_traces_ingest_diagnostics", false],
   ["list_calibrations", false],
   ["get_calibration", false],

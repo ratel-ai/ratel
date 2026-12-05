@@ -58,6 +58,7 @@ fails the delivery and is tried again.
 | `otlp/span-events.ts` | a span's events and links (AOBS-7), content-free and bounded, in `otel_spans.events` and `links` (migration `0042`); an import rewrite without them keeps the stored ones |
 | `otlp/emitter-cost.ts` | the emitter's own cost (`ratel.usage.cost_usd`, then `gen_ai.usage.cost`) for a call the price book has no price for (AOBS-3); re-pricing reads the same keys |
 | `catalogs/telemetry-declared-tools.ts` | the tools an agent declared in its spans (AOBS-7), for `list_declared_tools` |
+| `otlp/span-rows.ts` (time to first token), `otlp/first-token.ts` | `otel_spans.ttft_ms` (RP-1807, migration `0122`) of a model call, in ms: `gen_ai.response.time_to_first_chunk` (seconds), else `ai.response.msToFirstChunk`, else the `ai.stream.firstChunk` event. Null on other spans and when the span does not say; no backfill |
 | `otlp/span-rows.ts` | a span's stored row; a top-level `invoke_agent` span keeps its run's ask (`gen_ai.input.messages`) on the row, where every other span's content stays in `events.payload` (ratel-cloud #483) |
 | `otlp/semconv/` | the `gen_ai` semantic-convention aliases (deprecated keys, OpenInference, logfire, AI SDK 4, OpenLLMetry, provider names), legacy and Mastra content, and the `gen_ai` log events: kept in `otel_logs` and joined to their model call in whichever order logs and spans arrive (`gen-ai-log-join`, `gen-ai-log-store`). The aliases and the log join run for every project (upstream retired its flag in #402). `gen-ai-log-join.ts` and its integration test are owned only for the organization type and a vendor stand-in |
 | `otlp/queries.ts` `getPromptCacheTotals` | the window's cached and input tokens from `events`, for Home's prompt cache hit rate |
@@ -68,6 +69,7 @@ fails the delivery and is tried again.
 | `otlp/queries.ts` `hasProjectIngestedEvents`, `getDailyAggregates`, `getToolMetrics` | event presence and the derived `event_metrics` reads (per-day sums, per-tool footprints) the project overview and the MCP cost tools quote. With `accurate` (get_cost_by_day), `runs` counts distinct traces, and `modelCalls`, `unpricedCalls`, `tokenlessCalls` and `isLowerBound` join each day |
 | `runtime-events/schema.ts` | `runtime_event_sources` |
 | `runtime-events/queries.ts`, `view.ts` | the reads behind Settings > Developer: events, rejects, client drops, facets |
+| `runtime-events/tool-call-stats.ts` | per-tool calls, errors, p50/p95 from `invoke_end`/`invoke_error` rows of every source (MCP `get_tool_call_stats`), and SDK event counts per type and subject (`list_sdk_events` view `counts`) |
 | `catalogs/` | catalog snapshot ingest (`PUT /api/v1/catalog/snapshot`), vocabulary, observed/synced tool queries |
 | `catalogs/schema.ts` | `catalog_snapshots`, `catalog_tool_definitions` |
 | `runtime-catalog/` | upsert from events/snapshots, override pull (`GET /v1/runtime-catalog/overrides`) and edit, adoption; the edit route is `PATCH /api/runtime-catalog/:kind/:entryId` |

@@ -343,6 +343,7 @@ function span(overrides: Partial<OtelSpan> = {}): OtelSpan {
     cachedTokens: null,
     reasoningTokens: null,
     costUsd: null,
+    ttftMs: null,
     searchOrigin: null,
     searchTarget: null,
     searchQuery: null,

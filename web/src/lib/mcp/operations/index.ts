@@ -67,6 +67,7 @@ import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
+import { toolCallOperations } from "@/lib/mcp/operations/tool-calls";
 import {
   toolCrafterOperations,
   toolCrafterWriteOperations,
@@ -131,6 +132,7 @@ export function assembleOperations(
     ...ratelCloudOperations(),
     ...(options.repositories ? ratelCloudSimulatedOperations() : []),
     ...developerOperations(),
+    ...toolCallOperations(),
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),

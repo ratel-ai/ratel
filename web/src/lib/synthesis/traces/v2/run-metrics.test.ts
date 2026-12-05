@@ -63,7 +63,7 @@ const tool = (
     attributes,
   });
 
-test("splits a run's time between the model, a person and the tools", () => {
+test("splits a run's time between the model, a person, the tools and idle", () => {
   const metrics = buildRunMetrics([
     root({ "ratel.run.human_wait_ms": 30_000 }),
     chat("c1", 0, 20_000),
@@ -78,8 +78,40 @@ test("splits a run's time between the model, a person and the tools", () => {
     totalMs: 100_000,
     modelMs: 30_000,
     humanWaitMs: 30_000,
-    toolMs: 40_000,
+    // The tool was open 40 s, 30 s of it waiting for the person's approval.
+    toolMs: 10_000,
+    // 70 s..100 s: nothing open.
+    idleMs: 30_000,
   });
+});
+
+// RP-1804: a gap with nothing open is idle, not tool time.
+test("tools count only tool time; the gaps are idle", () => {
+  const metrics = buildRunMetrics([
+    root({}, { durationMs: 20_000 }),
+    chat("c1", 0, 5_000),
+    tool("t1", 5_000, 2_000),
+    tool("t2", 6_000, 4_000),
+    // 10 s..20 s: nothing open.
+  ]);
+  assert.deepEqual(metrics.timeSplit, {
+    totalMs: 20_000,
+    modelMs: 5_000,
+    humanWaitMs: 0,
+    toolMs: 5_000,
+    idleMs: 10_000,
+  });
+});
+
+test("a tool call inside a model call counts once, as model time", () => {
+  const metrics = buildRunMetrics([
+    root({}, { durationMs: 10_000 }),
+    chat("c1", 0, 6_000),
+    tool("t1", 4_000, 4_000),
+  ]);
+  assert.equal(metrics.timeSplit?.modelMs, 6_000);
+  assert.equal(metrics.timeSplit?.toolMs, 2_000);
+  assert.equal(metrics.timeSplit?.idleMs, 2_000);
 });
 
 test("model calls that run at the same time count once", () => {
@@ -90,7 +122,8 @@ test("model calls that run at the same time count once", () => {
     chat("c3", 50_000, 5_000),
   ]);
   assert.equal(metrics.timeSplit?.modelMs, 35_000);
-  assert.equal(metrics.timeSplit?.toolMs, 65_000);
+  assert.equal(metrics.timeSplit?.toolMs, 0);
+  assert.equal(metrics.timeSplit?.idleMs, 65_000);
 });
 
 test("without the root's total, human wait is the sum of the waits on the steps", () => {
@@ -113,6 +146,7 @@ test("a model call that covers the whole turn gives the wait back to the person"
     modelMs: 40_000,
     humanWaitMs: 60_000,
     toolMs: 0,
+    idleMs: 0,
   });
 });
 

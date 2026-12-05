@@ -163,6 +163,9 @@ export const otelSpans = pgTable(
     cachedTokens: integer("cached_tokens"),
     reasoningTokens: integer("reasoning_tokens"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
+    // RP-1807: time to first token of a streamed model call, in ms (`otlp/first-token.ts`).
+    // Null on other spans, on a call that did not report it, and on rows stored before 0122.
+    ttftMs: doublePrecision("ttft_ms"),
     searchOrigin: text("search_origin"),
     searchTarget: text("search_target"),
     searchQuery: text("search_query"),

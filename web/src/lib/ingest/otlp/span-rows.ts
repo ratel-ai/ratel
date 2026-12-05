@@ -14,6 +14,7 @@ import {
   type SpanDimensionsById,
 } from "./dimensions";
 import { emitterCostUsd } from "./emitter-cost";
+import { timeToFirstTokenMs } from "./first-token";
 import { type AgentSpanDedupe, isAnchor, isDedupedAgentSpan, isExecuteTool } from "./group";
 import {
   type StoredSpanEvent,
@@ -50,6 +51,8 @@ export interface OtelSpanRow {
   cachedTokens: number | null;
   reasoningTokens: number | null;
   costUsd: string | null;
+  /** Time to first token of a streamed model call (RP-1807); null on other spans or when unsaid. */
+  ttftMs: number | null;
   searchOrigin: string | null;
   searchTarget: string | null;
   searchQuery: string | null;
@@ -194,6 +197,7 @@ export function toOtelSpanRows(
     // Each span's events and links (AOBS-7).
     const events = storedSpanEvents(span);
     const links = storedSpanLinks(span);
+    const spanClass = deduped ? "other" : classifySpan(span);
 
     return {
       id: otelSpanRowId(projectId, span),
@@ -211,7 +215,7 @@ export function toOtelSpanRows(
       statusCode: intColumn(span.statusCode) ?? 0,
       serviceName,
       scopeName,
-      spanClass: deduped ? "other" : classifySpan(span),
+      spanClass,
       operationName,
       providerName,
       model,
@@ -220,6 +224,7 @@ export function toOtelSpanRows(
       cachedTokens,
       reasoningTokens: usage(GEN_AI.usageReasoning),
       costUsd: cost?.toString() ?? null,
+      ttftMs: spanClass === "llm_call" ? timeToFirstTokenMs(span) : null,
       searchOrigin,
       searchTarget,
       searchQuery,

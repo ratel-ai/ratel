@@ -67,6 +67,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_traces_ingest_diagnostics: "monitor",
   list_declared_tools: "monitor",
   list_invoked_tools: "monitor",
+  get_tool_call_stats: "monitor",
   get_catalog_status: "monitor",
   get_run_summary: "monitor",
   get_run_stats: "monitor",

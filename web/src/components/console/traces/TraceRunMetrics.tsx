@@ -27,11 +27,15 @@ const OUTCOME_LABEL: Readonly<Record<string, string>> = {
   error: "Failed",
   stopped: "Stopped",
 };
-/** One color per part, in the categorical palette's order: the model and the tools wear their step-kind colors. */
+/**
+ * One color per part, in the categorical palette's order: the model and the tools wear their
+ * step-kind colors. Idle is nothing happening, so it is neutral gray.
+ */
 const TIME_PARTS = [
   { key: "modelMs", label: "Model", color: "bg-chart-1" },
   { key: "toolMs", label: "Tools", color: "bg-chart-2" },
   { key: "humanWaitMs", label: "Waiting for a person", color: "bg-chart-4" },
+  { key: "idleMs", label: "Idle", color: "bg-line-strong" },
 ] as const;
 export const RUN_EVENT_LABEL: Readonly<Record<RunEventKind, string>> = {
   compaction: "Compaction",
@@ -172,7 +176,8 @@ function TimeSplit({ split }: { split: RunTimeSplit }) {
         ))}
       </dl>
       <p className="text-xs text-fg-subtle">
-        Model calls that run at the same time count once. Tools is the time that is left.
+        Model calls that run at the same time count once. Tools is the time a tool call was open
+        outside the model calls. Idle is the time that is left.
       </p>
     </figure>
   );
