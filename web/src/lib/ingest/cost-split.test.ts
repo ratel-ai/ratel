@@ -166,3 +166,20 @@ test("property: the parts always add up to the stored cost", () => {
     for (const part of Object.values(split)) assert.ok(part === null || part >= 0);
   }
 });
+
+test("the sender's cost of a call with no tokens stays unsplit, also next to calls with tokens", () => {
+  // One call: 1,000 input and 100 output tokens at the book's rates. One more: no tokens, $0.50.
+  const priced = costFor(SONNET, { input_tokens: 1_000, output_tokens: 100 }) ?? 0;
+  const split = splitCost(
+    group({
+      inputTokens: 1_000,
+      outputTokens: 100,
+      costUsd: priced + 0.5,
+      tokenlessCostUsd: 0.5,
+    }),
+    CURRENT_PRICES,
+  );
+  assert.ok(Math.abs(split.unsplitCost - 0.5) < 1e-9, `unsplit ${split.unsplitCost}`);
+  assert.ok(Math.abs(split.uncachedInputCost + split.outputCost - priced) < 1e-9);
+  assert.ok(Math.abs(total(split) - (priced + 0.5)) < 1e-9);
+});

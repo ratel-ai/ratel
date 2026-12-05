@@ -40,6 +40,8 @@ export type CostSplitGroup = {
   cacheReadCalls: number;
   /** The calls that reported cache writes (`cache_write_tokens` not null). */
   cacheWriteCalls: number;
+  /** The part of `costUsd` from calls that reported no tokens: it stays unsplit. */
+  tokenlessCostUsd?: number;
 };
 
 type CostSplitDb = Pick<ReturnType<typeof getDb>, "select">;
@@ -66,14 +68,15 @@ export function splitCost(group: CostSplitGroup, book: PriceBook): CostSplit {
   const atRates = parts
     ? parts.cacheRead + parts.cacheWrite + parts.uncachedInput + parts.output
     : 0;
-  const cost = Math.max(0, group.costUsd);
+  const tokenless = clamp(group.tokenlessCostUsd ?? 0, Math.max(0, group.costUsd));
+  const cost = Math.max(0, group.costUsd) - tokenless;
   const scale = parts && atRates > 0 ? cost / atRates : 0;
   return {
     cacheReadCost: group.cacheReadCalls > 0 ? (parts?.cacheRead ?? 0) * scale : null,
     cacheWriteCost: group.cacheWriteCalls > 0 ? (parts?.cacheWrite ?? 0) * scale : null,
     uncachedInputCost: (parts?.uncachedInput ?? 0) * scale,
     outputCost: (parts?.output ?? 0) * scale,
-    unsplitCost: scale > 0 ? 0 : cost,
+    unsplitCost: tokenless + (scale > 0 ? 0 : cost),
   };
 }
 
@@ -116,6 +119,7 @@ export async function getDailyCostSplit(
         costUsd: sql<number>`coalesce(sum(${events.costUsd}), 0)::float8`,
         cacheReadCalls: sql<number>`count(${events.cachedTokens})::int`,
         cacheWriteCalls: sql<number>`count(${events.cacheWriteTokens})::int`,
+        tokenlessCostUsd: sql<number>`coalesce(sum(${events.costUsd}) filter (where coalesce(${events.inputTokens}, 0) + coalesce(${events.outputTokens}, 0) = 0), 0)::float8`,
       })
       .from(events)
       .where(
