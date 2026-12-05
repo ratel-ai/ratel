@@ -198,6 +198,30 @@ test("framework bookkeeping tools never open repeat_invoke; another tool with th
   );
 });
 
+test("healthFixedWindow: wait tools and planning tools never open repeat_invoke, MCP-prefixed names too (RP-1801); off, they do as before", () => {
+  const floors = withFloors("repeat_invoke", { minLow: wilsonLow(3, 10) });
+  const fiveOf = (tool: string) => () =>
+    fresh().invoke(tool).invoke(tool).invoke(tool).invoke(tool).invoke(tool);
+  const fixedRules = (turns: ReturnType<typeof signalTurns>) =>
+    turns.map((turn) => ({ ...turn, fixedWindowRules: true as const }));
+  for (const tool of [
+    "wait_for_chat",
+    "poll_status",
+    "AskUserQuestion",
+    "mcp__tasks__TaskCreate",
+    "mcp__tasks__TaskUpdate",
+    "update_plan",
+  ]) {
+    const turns = signalTurns(times(10, fiveOf(tool)));
+    const on = detect(fixedRules(turns), 20, floors).signals.filter(
+      (s) => s.kind === "repeat_invoke",
+    );
+    assert.equal(on.length, 0, `on: ${tool}`);
+    const off = detect(turns, 20, floors).signals.filter((s) => s.kind === "repeat_invoke");
+    assert.equal(off.length, 1, `off: ${tool}`);
+  }
+});
+
 test("framework bookkeeping tools never open sequence_chain; another pair with the same pattern still does", () => {
   const tasks = () => fresh().search(["TaskCreate"]).invoke("TaskCreate").invoke("TaskUpdate");
   const turns = signalTurns([...times(20, tasks), ...times(40, other)]);

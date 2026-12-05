@@ -180,6 +180,16 @@ export interface PageInputs {
   scoreHistory?: readonly unknown[];
   /** What the project is (RTL-410); absent when unreadable. */
   profile?: ResolvedProfile | null;
+  /**
+   * `healthFixedWindow` (RP-1800): `run` is the shown window's own reading, so the band reads its
+   * days (a custom `since`/`until` too).
+   */
+  fixedWindow?: boolean;
+  /**
+   * `healthFixedWindow` on: calls work counts failed calls only, as the span tools do, and the
+   * cards use the RP-1801 wording (the padding card's floors).
+   */
+  healthFixedWindow?: boolean;
 }
 
 function toSignalView(
@@ -188,8 +198,9 @@ function toSignalView(
   evidenceDays: number,
   evidence: readonly EvidenceTurn[],
   labels?: WorkflowLabels,
+  fixedWindow = false,
 ): SignalView {
-  const claim = claimModel(record, names, evidenceDays, labels);
+  const claim = claimModel(record, names, evidenceDays, labels, { fixedWindow });
   const toolStanding = existingToolStanding(record.metrics);
   return {
     id: record.id,
@@ -291,13 +302,14 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
     };
   }
   const { summary, windowEnd } = inputs.run;
-  const total = totalOver(summary.daily, windowDays(windowEnd, inputs.windowDays));
+  const shownDays = inputs.fixedWindow ? inputs.run.windowDays : inputs.windowDays;
+  const total = totalOver(summary.daily, windowDays(windowEnd, shownDays));
   const lowConfidence = lowConfidenceOf(total.turns, floor, inputs.lowConfidenceFloor);
   const shownFloor = lowConfidence ? inputs.lowConfidenceFloor! : floor;
   const sourceMode = sourceModeOf(mixOrFallback(inputs.run.turnSourceMix, total.mix));
   const window = {
     end: windowEnd,
-    days: inputs.windowDays,
+    days: shownDays,
     coveredFrom: summary.coveredFrom,
     floor: shownFloor,
   };
@@ -307,7 +319,14 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
   const span =
     evidenceSpanDays(summary.daily, windowEnd, inputs.run.windowDays) || inputs.run.windowDays;
   const signals = inputs.signals.map((record) =>
-    toSignalView(record, inputs.names, span, inputs.evidence.get(record.id) ?? [], inputs.labels),
+    toSignalView(
+      record,
+      inputs.names,
+      span,
+      inputs.evidence.get(record.id) ?? [],
+      inputs.labels,
+      inputs.healthFixedWindow === true,
+    ),
   );
   const open = inputs.signals.map((r) => ({ key: signalKey(r), id: r.id, kind: r.kind }));
   return {
@@ -375,6 +394,10 @@ function scoreFor(inputs: PageInputs): HealthScoreView | null {
   const history = (inputs.scoreHistory ?? [])
     .map(parseStoredHealthScore)
     .filter((s): s is StoredHealthScore => s !== null);
-  const pillars = outcomePillars(run.summary, { end: run.windowEnd, days: run.windowDays });
+  const pillars = outcomePillars(
+    run.summary,
+    { end: run.windowEnd, days: run.windowDays },
+    { failedCallsOnly: inputs.healthFixedWindow === true },
+  );
   return healthScoreView(scoredIssues(inputs.signals), turnsRead, history, pillars);
 }

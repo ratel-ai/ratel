@@ -13,11 +13,11 @@ import {
   callRounds,
   entryKey,
   type InvokeStep,
-  isFrameworkTool,
   isInvoke,
   isListingSearch,
   junkOfSearch,
   listedType,
+  repeatsByDesign,
 } from "@/lib/readings/trace-signals/signals/turn-facts";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 import type { TurnSourceMix } from "@/lib/readings/trace-signals/view";
@@ -400,8 +400,9 @@ function accumulateEntryTurn(
     entry.evidence.errorLoop.add(sample(turn, errors[0]!.traceEventId));
   }
   if (errors.length >= 2) entry.loopTurns += 1;
-  // Framework bookkeeping (a to-do per item, many shell commands) repeats by design.
-  if (entry.targetType === "tool" && isFrameworkTool(entry.id)) return;
+  // Framework bookkeeping (a to-do per item, many shell commands) and waits repeat by design.
+  if (entry.targetType === "tool" && repeatsByDesign(entry.id, turn.fixedWindowRules === true))
+    return;
   // Rounds, not calls: one call per item in a single model step is a fan-out (`callRounds`).
   const okRounds = callRounds(calls.filter((call) => call.outcome === "ok"));
   if (okRounds >= floors.repeat_invoke.minCalls) {

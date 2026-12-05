@@ -1,4 +1,5 @@
 import type { StepDraft, TurnDraft, TurnEndedBy } from "@/lib/ledger/types";
+import type { ExperimentSearches } from "@/lib/readings/trace-signals/signals/experiment-search";
 import type { LinkedRunFact } from "@/lib/readings/trace-signals/signals/linked-runs";
 import type { OtelFacts } from "@/lib/readings/trace-signals/signals/otel-facts";
 import type {
@@ -59,6 +60,16 @@ export interface SignalTurn
    * `workflow_failing`): they are history, not what the agent does now.
    */
   imported?: true;
+  /**
+   * Set when a shadow experiment searched for the turn through `experiment_*` events, not a
+   * search step (`experiment-search.ts`, RP-1801): a turn with no search step is then not blind.
+   */
+  searchedByExperiment?: true;
+  /**
+   * `healthFixedWindow` on for the reading (RP-1820): waits, MCP-prefixed planning tools and
+   * `update_plan` repeat by design (`repeatsByDesign`). Set by the analysis, never stored.
+   */
+  fixedWindowRules?: true;
 }
 
 /** A catalog entry as the detectors need it: id, display name, searchable text. */
@@ -109,6 +120,11 @@ export interface AnalysisContext {
    * trace. Absent: every run, and the workflows decide their own basis.
    */
   runBasis?: RunBasis;
+  /**
+   * Experiment event times by session (`experiment-search.ts`): the searches a shadow experiment
+   * sent as `experiment_*` events. Absent or empty: no turn searched that way.
+   */
+  experimentSearches?: ExperimentSearches;
 }
 
 /** The ingest lanes a signal's evidence came from. */

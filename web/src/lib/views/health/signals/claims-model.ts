@@ -1,5 +1,5 @@
 import { sequenceSideOf } from "@/lib/readings/trace-signals/claims";
-import { SIGNAL_CATALOG } from "@/lib/readings/trace-signals/signals/catalog";
+import { DEFAULT_FLOORS, SIGNAL_CATALOG } from "@/lib/readings/trace-signals/signals/catalog";
 import type {
   ClaimSegment,
   EvidenceChart,
@@ -237,7 +237,7 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
     fix: "Look for a missing tool or skill. A skill can cover asks the catalog does not.",
     caveat: "Some of these may have been answered without a tool.",
   }),
-  padding_share: ({ m, route }) => {
+  padding_share: ({ m, route, fixedWindow }) => {
     const junk = typeof m.junkShare === "number";
     const cutoff = count(num(m, "pickCutoff", 5));
     const topK = count(num(m, "medianTopK"));
@@ -272,7 +272,12 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
         route === "lower_top_k"
           ? `Return ${count(num(m, "suggestedTopK"))} results per search instead. The agent rarely picks below #${cutoff}, and every extra hit costs tokens.`
           : "Tighten the searchable descriptions so fewer weak matches score close to the top.",
-      caveat: junk ? "Junk is estimated from score gaps, not judged." : undefined,
+      // `healthFixedWindow`: the floors it fired on first. Off, the caveat as before.
+      caveat:
+        [
+          ...(fixedWindow ? [paddingThreshold(m, junk)] : []),
+          ...(junk ? ["Junk is estimated from score gaps, not judged."] : []),
+        ].join(" ") || undefined,
     };
   },
   latency_outlier: ({ r, m, name, a }) => {
@@ -392,6 +397,7 @@ export function claimModel(
   names: ReadonlyMap<string, string>,
   windowDays: number,
   labels?: WorkflowLabels,
+  options: { fixedWindow?: boolean } = {},
 ): ClaimModel {
   const m = record.metrics;
   const stored =
@@ -402,7 +408,17 @@ export function claimModel(
   const name = (id: string | undefined) =>
     id ? (names.get(id) ?? (id === agentStep ? stepFallbackName(id) : id)) : "";
   const period = windowDays === 1 ? "in the last day" : `in the last ${count(windowDays)} days`;
-  const copy = COPY[record.kind]({ r: record, m, name, a, b, period, route, labels });
+  const copy = COPY[record.kind]({
+    r: record,
+    m,
+    name,
+    a,
+    b,
+    period,
+    route,
+    labels,
+    ...(options.fixedWindow ? { fixedWindow: true } : {}),
+  });
   const claimSegments: ClaimSegment[] = copy.parts.map((part) =>
     typeof part === "string"
       ? { kind: "text", text: part }
@@ -493,4 +509,18 @@ function chartOf(record: SignalRecord): EvidenceChart | null {
       count: typeof bands[i] === "number" ? (bands[i] as number) : 0,
     })),
   };
+}
+
+/**
+ * The floors a padding card fired on, in words (RP-1801): by rank, long lists whose picks sit
+ * near the top; by junk, lists whose hits mostly score far below the top hit. A card stored
+ * before the floors were reads the default floors.
+ */
+function paddingThreshold(m: Readonly<Record<string, unknown>>, junk: boolean): string {
+  const f = DEFAULT_FLOORS.padding_share;
+  const searches = count(num(m, "minSearches", f.minSearches));
+  const byJunk = typeof m.byJunk === "boolean" ? m.byJunk && !m.byRank : junk;
+  return byJunk
+    ? `This card opens at ${searches} or more searches, when at least ${Math.round(num(m, "minJunkLow", f.minJunkLow) * 100)}% of the hits score far below the top hit.`
+    : `This card opens at ${searches} or more searches, when lists hold ${count(num(m, "minMedianTopK", f.minMedianTopK))} or more results and 95 in 100 picks sit at #${count(num(m, "maxPickRankP95", f.maxPickRankP95))} or higher.`;
 }

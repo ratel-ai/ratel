@@ -372,6 +372,79 @@ test("the padding claim states the same share its big figure shows", () => {
   assert.match(model.cost, /picked below #5 in 4% of its picks/);
 });
 
+test("healthFixedWindow: the padding card names the threshold it fired on (RP-1801); off, the old caveat", () => {
+  const ON = { fixedWindow: true };
+  const base = {
+    medianTopK: 10,
+    pickCutoff: 5,
+    picks: 400,
+    picksBelowCutoff: 4,
+    belowCutoffShare: 4 / 400,
+    searches: 900,
+    minSearches: 100,
+    minMedianTopK: 8,
+    maxPickRankP95: 3,
+    minJunkLow: 0.5,
+  };
+  const byRank = claimModel(
+    record("padding_share", { metrics: { ...base, byRank: true, byJunk: false } }),
+    NAMES,
+    30,
+    undefined,
+    ON,
+  );
+  assert.equal(
+    byRank.caveat,
+    "This card opens at 100 or more searches, when lists hold 8 or more results and 95 in 100 picks sit at #3 or higher.",
+  );
+  const byJunk = claimModel(
+    record("padding_share", {
+      metrics: {
+        ...base,
+        junkHits: 2986,
+        scoredHits: 3934,
+        junkShare: 2986 / 3934,
+        byRank: false,
+        byJunk: true,
+      },
+    }),
+    NAMES,
+    30,
+    undefined,
+    ON,
+  );
+  assert.match(
+    byJunk.caveat ?? "",
+    /^This card opens at 100 or more searches, when at least 50% of the hits score far below the top hit\./,
+  );
+  // A card stored before the floors were: the floors it was read with by default.
+  const old = claimModel(
+    record("padding_share", {
+      metrics: { medianTopK: 10, pickCutoff: 5, picks: 400, byRank: true },
+    }),
+    NAMES,
+    30,
+    undefined,
+    ON,
+  );
+  assert.match(old.caveat ?? "", /^This card opens at 100 or more searches/);
+  // Off: the caveat as before the threshold text (none by rank, the junk note by junk).
+  const off = claimModel(
+    record("padding_share", { metrics: { ...base, byRank: true, byJunk: false } }),
+    NAMES,
+    30,
+  );
+  assert.equal(off.caveat, null);
+  const offJunk = claimModel(
+    record("padding_share", {
+      metrics: { ...base, junkHits: 2986, scoredHits: 3934, junkShare: 2986 / 3934, byJunk: true },
+    }),
+    NAMES,
+    30,
+  );
+  assert.equal(offJunk.caveat, "Junk is estimated from score gaps, not judged.");
+});
+
 test("no customer-facing line names an engine or a statistic", () => {
   const ENGINE = /adaptive ranking|match quality|intent extraction|\bp95\b|\bmedian\b/i;
   for (const kind of SIGNAL_KINDS) {

@@ -145,6 +145,47 @@ test("workflow_slow stays quiet when the tools explain almost none of a run and 
   assert.deepEqual(about(detectWorkflowSignals(entriesOf(sessions)), "workflow_slow"), []);
 });
 
+test("workflow_slow with baseline 'others' compares a workflow with the other workflows only", () => {
+  // Three workflows: 2 s, 5 s and 12 s. With itself in the baseline, the
+  // median of the three medians is 5 s, and 12 s is under 3x. Against the
+  // other two (2 s and 5 s, lower median 2 s), it takes 6 times as long.
+  // The 5 s one against 2 s and 12 s (2 s) is 2.5x: still quiet.
+  const timed = (tools: string[], durationMs: number) =>
+    wfTurn(
+      tools.map((tool) => ({ tool, tookMs: durationMs / 4 })),
+      { durationMs },
+    );
+  const three = [
+    ...many(30, () => timed(["a", "b"], 2_000)),
+    ...many(30, () => timed(["c", "d"], 5_000)),
+    ...many(30, () => timed(["e", "f"], 12_000)),
+  ];
+  assert.deepEqual(about(detectWorkflowSignals(entriesOf(three)), "workflow_slow"), []);
+  const signals = detectWorkflowSignals(entriesOf(three), WORKFLOW_THRESHOLDS, {
+    baseline: "others",
+  });
+  assert.deepEqual(about(signals, "workflow_slow"), ["e,f"]);
+  const slow = signals.find((s) => s.kind === "workflow_slow")!;
+  assert.equal(slow.metrics.baselineMs, 2_000);
+  assert.equal(slow.metrics.ratio, 6);
+});
+
+test("workflow_slow with baseline 'others' needs another workflow to compare with", () => {
+  const one = many(30, () =>
+    wfTurn(
+      ["e", "f"].map((tool) => ({ tool, tookMs: 4_000 })),
+      { durationMs: 16_000 },
+    ),
+  );
+  assert.deepEqual(
+    about(
+      detectWorkflowSignals(entriesOf(one), WORKFLOW_THRESHOLDS, { baseline: "others" }),
+      "workflow_slow",
+    ),
+    [],
+  );
+});
+
 test("workflow_fixed_chain fires on a stable 3-tool chain and not on a varying or 2-tool one", () => {
   const signals = detectWorkflowSignals(entriesOf(world()));
   assert.deepEqual(about(signals, "workflow_fixed_chain"), ["export,fetch,summarize"]);

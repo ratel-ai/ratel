@@ -67,6 +67,8 @@ export type Ctx = {
   route: SignalFixRoute;
   /** Model-written workflow names by workflow id, when the page loaded them. */
   labels?: WorkflowLabels;
+  /** `healthFixedWindow` (RP-1820): the RP-1801 card wording, such as the padding card's floors. */
+  fixedWindow?: boolean;
 };
 
 /** A share figure; with its counts the display is read from them (see {@link shareText}). */

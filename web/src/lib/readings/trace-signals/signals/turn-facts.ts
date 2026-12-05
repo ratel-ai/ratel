@@ -6,6 +6,7 @@ import {
   afterErrorKinds,
   detectAfterErrors,
 } from "@/lib/readings/trace-signals/self-corrections/detect";
+import { waitsByName } from "@/lib/readings/trace-signals/signals/tool-names";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 import type { OtelTurnShapeKind, TurnShapeKind } from "@/lib/readings/trace-signals/view";
 
@@ -48,7 +49,7 @@ export function isLoaderTool(toolId: string): boolean {
  * `sequence_chain` and the "Wasted calls" repeats, and stay everywhere else
  * (errors, latency).
  */
-const FRAMEWORK_TOOLS: ReadonlySet<string> = new Set([
+const BASE_FRAMEWORK_TOOLS: ReadonlySet<string> = new Set([
   // To-do lists: one create per item and one update as each is done.
   "TaskCreate",
   "TaskUpdate",
@@ -65,16 +66,34 @@ const FRAMEWORK_TOOLS: ReadonlySet<string> = new Set([
   // Staying silent on a chat turn.
   "no_reply",
 ]);
+/** With `healthFixedWindow`: Codex's plan, one update as each step moves on. */
+const PLAN_TOOLS: ReadonlySet<string> = new Set(["update_plan"]);
+/** An MCP client's name for a server's tool: `mcp__<server>__<tool>`. */
+const MCP_TOOL_PREFIX = /^mcp__.+?__/;
 
 /**
- * Whether a call is framework bookkeeping ({@link FRAMEWORK_TOOLS}, or a
+ * Whether a call is framework bookkeeping ({@link BASE_FRAMEWORK_TOOLS}, or a
  * loader of {@link isLoaderTool}). Per-command shell names (`Bash:grep`)
  * count as their shell.
  */
-export function isFrameworkTool(toolId: string): boolean {
-  if (FRAMEWORK_TOOLS.has(toolId) || isLoaderTool(toolId)) return true;
-  const colon = toolId.indexOf(":");
-  return colon > 0 && FRAMEWORK_TOOLS.has(toolId.slice(0, colon));
+export function isFrameworkTool(toolId: string, fixedWindow = false): boolean {
+  // `healthFixedWindow` (RP-1820): MCP-prefixed names and Codex's plan too. Off, as before.
+  const bare = fixedWindow ? toolId.replace(MCP_TOOL_PREFIX, "") : toolId;
+  const known = (id: string) => BASE_FRAMEWORK_TOOLS.has(id) || (fixedWindow && PLAN_TOOLS.has(id));
+  if (known(bare) || isLoaderTool(toolId)) return true;
+  const colon = bare.indexOf(":");
+  return colon > 0 && known(bare.slice(0, colon));
+}
+
+/**
+ * Whether calling a tool again in one turn is what it is for: framework
+ * bookkeeping ({@link isFrameworkTool}), or a wait for time, a person or a
+ * sub-agent (`waitsByName`). Its calls again are no repeat: no `repeat`
+ * shape, no wasted repeat, no `repeat_invoke` card.
+ */
+export function repeatsByDesign(toolId: string, fixedWindow = false): boolean {
+  if (!fixedWindow) return isFrameworkTool(toolId);
+  return isFrameworkTool(toolId, true) || waitsByName(toolId);
 }
 
 /** A search that lists catalog entries (not a gateway search, which carries a count only). */
@@ -155,7 +174,11 @@ export interface TurnWaste {
  * entry it already called is a repeat. Calls issued together in one round
  * (`callRounds`) are a fan-out, not repeats.
  */
-export function turnWaste(turn: Pick<SignalTurn, "steps">, withinMs: number): TurnWaste {
+export function turnWaste(
+  turn: Pick<SignalTurn, "steps" | "fixedWindowRules">,
+  withinMs: number,
+): TurnWaste {
+  const fixed = turn.fixedWindowRules === true;
   // The end of each entry's current round: a call inside it is a fan-out, not a repeat.
   const roundEnds = new Map<string, number>();
   let again = 0;
@@ -164,7 +187,7 @@ export function turnWaste(turn: Pick<SignalTurn, "steps">, withinMs: number): Tu
     if (!isInvoke(step)) return;
     if (searchedAgainForSame(turn.steps, index, withinMs)) noFollow += 1;
     // Framework bookkeeping repeats by design: never a wasted repeat.
-    if (isFrameworkStep(step)) return;
+    if (isFrameworkStep(step, fixed)) return;
     const key = entryKey(step.targetType, step.targetId);
     const roundEnd = roundEnds.get(key);
     if (roundEnd === undefined || step.occurredAt.getTime() > roundEnd + FAN_OUT_GAP_MS) {
@@ -175,7 +198,9 @@ export function turnWaste(turn: Pick<SignalTurn, "steps">, withinMs: number): Tu
     }
   });
   const frameworkOrdinals = new Set(
-    turn.steps.filter((step) => isInvoke(step) && isFrameworkStep(step)).map((s) => s.ordinal),
+    turn.steps
+      .filter((step) => isInvoke(step) && isFrameworkStep(step, fixed))
+      .map((s) => s.ordinal),
   );
   const retried = detectAfterErrors(turn.steps).filter(
     (event) => event.kind === "retry_after_error",
@@ -187,8 +212,8 @@ export function turnWaste(turn: Pick<SignalTurn, "steps">, withinMs: number): Tu
   return { repeats: Math.max(0, again - otherRetries), retries: retried.length, noFollow };
 }
 
-function isFrameworkStep(step: InvokeStep): boolean {
-  return step.targetType === "tool" && isFrameworkTool(step.targetId);
+function isFrameworkStep(step: InvokeStep, fixedWindow: boolean): boolean {
+  return step.targetType === "tool" && repeatsByDesign(step.targetId, fixedWindow);
 }
 
 /**
@@ -200,14 +225,15 @@ function isFrameworkStep(step: InvokeStep): boolean {
  *               an error, `self-corrections/detect.ts`);
  * 2. `repeat`   an entry was run more than once (no failure between);
  * 3. `dead_end` searched and ran nothing;
- * 4. `blind`    ran something without searching;
+ * 4. `blind`    ran something without searching (a turn a shadow experiment
+ *               searched for, `searchedByExperiment`, has no shape here);
  * 5. `detour`   searched again for the same thing (a retry, not a new need);
  * 6. `direct`   everything else: searched, ran, done.
  * Waste shapes come first because they are what the page asks the reader to
  * look at; a retry that also detoured reads as a retry.
  */
 export function classifyTurnShape(
-  turn: Pick<SignalTurn, "steps" | "abandoned">,
+  turn: Pick<SignalTurn, "steps" | "abandoned" | "searchedByExperiment" | "fixedWindowRules">,
 ): TurnShapeKind | null {
   const invokes = turn.steps.filter(isInvoke);
   const searches = turn.steps.filter((step) => step.kind === "search");
@@ -218,7 +244,8 @@ export function classifyTurnShape(
   const waste = turnWaste(turn, 0);
   if (waste.retries > 0) return "retry";
   if (waste.repeats > 0) return "repeat";
-  if (searches.length === 0) return "blind";
+  // A shadow experiment searched without a search step: not blind, and its shape is not measured.
+  if (searches.length === 0) return turn.searchedByExperiment ? null : "blind";
   if (turnDetour(turn.steps)) return "detour";
   return "direct";
 }

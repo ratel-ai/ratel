@@ -24,6 +24,7 @@ import { detectOtel } from "@/lib/readings/trace-signals/signals/detect-otel";
 import { detectRetrieval } from "@/lib/readings/trace-signals/signals/detect-retrieval";
 import { detectSequence } from "@/lib/readings/trace-signals/signals/detect-sequence";
 import { detectSiblings } from "@/lib/readings/trace-signals/signals/detect-siblings";
+import { withExperimentSearch } from "@/lib/readings/trace-signals/signals/experiment-search";
 import { buildFlow, type StoredFlow } from "@/lib/readings/trace-signals/signals/flow-model";
 import {
   accumulateHostTurn,
@@ -180,6 +181,11 @@ export interface AnalysisOptions {
   workflowMining?: Partial<WorkflowConfig>;
   /** The `unifiedRunStatus` switch: a run's end follows the shared failed-run rule (RP-1797). */
   unifiedRunStatus?: boolean;
+  /**
+   * `healthFixedWindow` (RP-1800, RP-1820): a slow task against the other tasks only; a turn a
+   * shadow experiment searched for is not Blind; waits and planning tools make no repeat.
+   */
+  fixedWindow?: boolean;
 }
 
 /** Pass two needs at least this many busy tools to form a pair. */
@@ -206,6 +212,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     floors,
     context.runBasis,
     options.workflowMining,
+    options.fixedWindow ? { baseline: "others" } : {},
   );
   // Once enough runs carry turn ids, the guessed ones are left out of the whole reading.
   const exactOnly = context.runBasis?.basis === "exact";
@@ -235,8 +242,12 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   };
 
   return {
-    feed(turn) {
-      if (!read(turn)) return;
+    feed(fed) {
+      if (!read(fed)) return;
+      // The flag's rules ride on the turn, so every reading of it (shapes, waste, cards) agrees.
+      const turn: SignalTurn = options.fixedWindow
+        ? { ...withExperimentSearch(fed, context.experimentSearches), fixedWindowRules: true }
+        : fed;
       daily.add(turn, floors, usesOtelShapes(turn) ? extrasOf(turn) : undefined);
       if (!inWindow(turn)) return;
       accumulateTurn(stats, turn, floors);

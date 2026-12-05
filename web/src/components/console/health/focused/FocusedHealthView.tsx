@@ -34,6 +34,7 @@ function FocusedReading(props: SummaryViewProps) {
         model={model}
         imports={imports}
         inferredTools={inferredTools}
+        importIssues={props.importIssues ?? null}
       />
       {score ? (
         <FocusedScore score={score} early={!!model.earlyReading} progress={progress} />
