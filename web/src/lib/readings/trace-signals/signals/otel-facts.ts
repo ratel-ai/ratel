@@ -55,6 +55,8 @@ export interface OtelTraceFact {
   reportedOutcome?: ReportedOutcome | null;
   /** The trace's last model call was cut off ({@link modelCallCutOff}). */
   aborted?: boolean;
+  /** The trace's last model call ended with an error status: the shared rule fails the run (RP-1797). */
+  lastModelCallFailed?: boolean;
   /**
    * A model call of the trace reported a finish reason and output tokens: the
    * export carries both, so a later call with neither is not an SDK gap.
@@ -259,6 +261,7 @@ function addModelCall(facts: OtelFacts, row: OtelFactRow, intern: (name: string)
     failed: row.errorType !== null,
   };
   trace.aborted = modelCallCutOff(ending, trace.reportsEndings ?? false);
+  trace.lastModelCallFailed = ending.failed;
   trace.reportsEndings ||=
     !ending.failed && (ending.finishReason?.trim() ?? "") !== "" && (ending.outputTokens ?? 0) > 0;
   trace.modelCalls += 1;

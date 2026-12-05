@@ -126,6 +126,9 @@ function armView(arm: ComparedArm, baselineArm: string) {
     averageCostUsd: round(metrics.averageCostUsd, 6),
     averageSearches: round(metrics.averageSearchCount, 2),
     averageSearchHits: round(metrics.averageSearchHitCount, 2),
+    // RP-1799: per search, the hits the agent got back apart from the inner search's candidates.
+    returnedHits: round(arm.searchHits?.returnedHits ?? null, 2),
+    innerSearchHits: round(arm.searchHits?.innerSearchHits ?? null, 2),
     // Against the baseline arm; null on the baseline itself.
     vsBaseline: arm.deltas
       ? {
@@ -216,7 +219,7 @@ export function experimentOperations(
       domain: "observability",
       title: "Experiment detail",
       description:
-        "One experiment over a window: per-arm traces, errors, latency, tokens and cost, each arm against the baseline, the capabilities whose rank moved, detected issues, shadow agreement and reliability, and conversion. Find names with list_calibrations; drill into disagreements with list_calibration_mismatches.",
+        "One experiment over a window: per-arm traces, errors, latency, tokens and cost, hits per search (returnedHits: what the agent got; innerSearchHits: candidates the inner search scored, not padding), each arm against the baseline, capabilities whose rank moved, issues, shadow agreement, reliability and conversion. Names: list_calibrations; disagreements: list_calibration_mismatches.",
       keywords: [
         "experiment",
         "per-arm numbers",

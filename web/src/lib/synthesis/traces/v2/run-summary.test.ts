@@ -275,3 +275,102 @@ test("any other root's prompt still comes after the first model call's", () => {
   });
   assert.equal(runAsk([plainRoot, call]), "Name this workflow");
 });
+
+test("unifiedRunStatus: the shared rule decides, so a recovered tool failure leaves the run completed", () => {
+  const spans = [
+    root,
+    span({ spanId: "m1", at: 10, spanClass: "llm_call", model: "gpt-5" }),
+    span({ spanId: "t1", at: 20, spanClass: "tool", name: "execute_tool lookup", statusCode: 2 }),
+    span({ spanId: "m2", at: 30, spanClass: "llm_call", model: "gpt-5" }),
+  ];
+  assert.equal(buildRunSummary(spans).status, "failed", "off: any failed span fails the run");
+  const unified = buildRunSummary(spans, undefined, null, { unifiedRunStatus: true });
+  assert.equal(unified.status, "completed");
+  assert.equal(unified.totals.failedSpans, 1);
+});
+
+test("unifiedRunStatus: a failed last model call, a failed root or a failed reported outcome fail the run", () => {
+  const lastCallFailed = [
+    root,
+    span({ spanId: "m1", at: 10, spanClass: "llm_call" }),
+    span({ spanId: "m2", at: 30, spanClass: "llm_call", statusCode: 2 }),
+  ];
+  const reportedFailed = [
+    { ...root, attributes: { "agent.turn.outcome": "errored" } },
+    span({ spanId: "m1", at: 10, spanClass: "llm_call" }),
+  ];
+  const rootError = [{ ...root, statusCode: 2 }];
+  for (const spans of [lastCallFailed, reportedFailed, rootError]) {
+    assert.equal(
+      buildRunSummary(spans, undefined, null, { unifiedRunStatus: true }).status,
+      "failed",
+    );
+  }
+});
+
+test("unifiedRunStatus: an earlier failed model call the agent retried does not fail the run", () => {
+  const spans = [
+    root,
+    span({ spanId: "m1", at: 10, spanClass: "llm_call", statusCode: 2 }),
+    span({ spanId: "m2", at: 30, spanClass: "llm_call" }),
+  ];
+  assert.equal(
+    buildRunSummary(spans, undefined, null, { unifiedRunStatus: true }).status,
+    "completed",
+  );
+});
+
+/** A run whose first call answered and whose last call was cut off: the history holds a reply. */
+function abortedRun(lastFinish: string | null): RunSpan[] {
+  const history = JSON.stringify([
+    { role: "user", parts: [{ type: "text", content: "Where is order 1234?" }] },
+    { role: "assistant", parts: [{ type: "text", content: "Let me look it up." }] },
+    { role: "user", parts: [{ type: "text", content: "And order 99?" }] },
+  ]);
+  return [
+    root,
+    span({
+      spanId: "m1",
+      at: 10,
+      spanClass: "llm_call",
+      outputTokens: 12,
+      attributes: {
+        "gen_ai.input.messages": history,
+        "gen_ai.output.messages": JSON.stringify([
+          { role: "assistant", parts: [{ type: "text", content: "Let me look it up." }] },
+        ]),
+        "gen_ai.response.finish_reasons": ["stop"],
+      },
+    }),
+    span({
+      spanId: "m2",
+      at: 40,
+      spanClass: "llm_call",
+      outputTokens: 0,
+      attributes: {
+        "gen_ai.input.messages": history,
+        ...(lastFinish ? { "gen_ai.response.finish_reasons": [lastFinish] } : {}),
+      },
+    }),
+  ];
+}
+
+test("unifiedRunStatus: an aborted run gives no answer, not an earlier reply from its history", () => {
+  const summary = buildRunSummary(abortedRun("abort"), undefined, null, { unifiedRunStatus: true });
+  assert.equal(summary.answer, null);
+  assert.deepEqual(summary.answerMissing, { reason: "aborted" });
+});
+
+test("unifiedRunStatus: a last call with no finish reason and no output is cut off once the export reports endings", () => {
+  const summary = buildRunSummary(abortedRun(null), undefined, null, { unifiedRunStatus: true });
+  assert.equal(summary.answer, null);
+  assert.deepEqual(summary.answerMissing, { reason: "aborted" });
+});
+
+test("a run that ended on its answer has no answerMissing, and the flag off keeps the old answer", () => {
+  const ended = buildRunSummary(abortedRun("stop"), undefined, null, { unifiedRunStatus: true });
+  assert.equal(ended.answerMissing, undefined);
+  const off = buildRunSummary(abortedRun("abort"));
+  assert.equal(off.answer, "Let me look it up.");
+  assert.equal(off.answerMissing, undefined);
+});

@@ -112,3 +112,51 @@ test("a cut-off run is aborted unless the customer reported how it ended", () =>
   assert.equal(reported.completed, 1, "the customer's word wins");
   assert.equal(reported.aborted, 0);
 });
+
+test("unifiedRunStatus: a failed last tool call the run recovered from no longer fails it", () => {
+  const turn = runTurn([call("search"), call("reply", { error: "timeout" })], "ok");
+  const unified = { ...NO_OTEL_EXTRAS, unifiedRunStatus: true };
+  assert.equal(otelDayOf(turn).completed, 0, "off: the failed last tool call fails the run");
+  assert.equal(otelDayOf(turn, unified).completed, 1);
+});
+
+test("unifiedRunStatus: a failed last model call or a failed root fails the run", () => {
+  const turn = runTurn([call("search"), call("reply")]);
+  const unified = { ...NO_OTEL_EXTRAS, unifiedRunStatus: true };
+  assert.equal(otelDayOf(turn, unified).completed, 1);
+  assert.equal(otelDayOf(turn, { ...unified, lastModelCallFailed: true }).completed, 0);
+  assert.equal(otelDayOf(turn, { ...unified, runFailed: true }).completed, 0);
+  assert.equal(
+    otelDayOf(turn, { ...NO_OTEL_EXTRAS, lastModelCallFailed: true }).completed,
+    1,
+    "off",
+  );
+});
+
+test("unifiedRunStatus: an aborted run stays aborted, a stopped one stopped", () => {
+  const turn = runTurn([call("search")]);
+  const unified = { ...NO_OTEL_EXTRAS, unifiedRunStatus: true };
+  assert.equal(otelDayOf(turn, { ...unified, aborted: true }).aborted, 1);
+  assert.equal(otelDayOf(turn, { ...unified, reportedOutcome: "stopped" }).stopped, 1);
+});
+
+test("the last model call's failure reaches the turn's extras from the facts", () => {
+  const [turn] = otelWorld([trace([call("search")])]).turns;
+  const traceId = turn!.turnKey!.slice("otlp:".length);
+  const row = (id: string, errorType: string | null) => ({
+    id,
+    type: "otlp_model_call",
+    traceId,
+    errorType,
+    resultEmpty: null,
+    argHash: null,
+    inputTokens: 10,
+    outputTokens: 5,
+    menu: null,
+    finishReason: "stop",
+  });
+  const failedLast = buildOtelFacts([row("m1", null), row("m2", "rate_limit")]);
+  assert.equal(otelTurnExtras(turn!, failedLast).lastModelCallFailed, true);
+  const retried = buildOtelFacts([row("m1", "rate_limit"), row("m2", null)]);
+  assert.equal(otelTurnExtras(turn!, retried).lastModelCallFailed, undefined);
+});

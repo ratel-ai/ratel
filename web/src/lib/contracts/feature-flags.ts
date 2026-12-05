@@ -26,6 +26,9 @@ export const CORE_FLAGS = [
   "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
+  // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
+  // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
+  "unifiedRunStatus",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

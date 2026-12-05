@@ -115,6 +115,8 @@ export interface ComputeDeps {
   floors: Floors;
   /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`); absent, the defaults. */
   workflowMining?: Partial<WorkflowConfig>;
+  /** The `unifiedRunStatus` switch for the project (RP-1797); absent, off. */
+  unifiedRunStatus?: boolean;
 }
 
 function defaultDeps(): ComputeDeps {
@@ -162,6 +164,7 @@ export async function computeSignals(
     floors: deps.floors,
     scanStart: window.scanStart,
     ...(deps.workflowMining ? { workflowMining: deps.workflowMining } : {}),
+    ...(deps.unifiedRunStatus ? { unifiedRunStatus: true } : {}),
   });
   let pages = 0;
 

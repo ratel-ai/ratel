@@ -1,3 +1,7 @@
+import {
+  type UnifiedRunStatusRead,
+  unifiedRunStatusFor,
+} from "@/lib/readings/trace-signals/run-status-gate";
 import type { PayloadContent } from "@/lib/synthesis/traces/payload-content";
 import { buildRunSummary, type RunSpan, type RunSummary } from "./run-summary";
 
@@ -36,6 +40,8 @@ export interface RunSummaryRouteDeps {
   ) => void;
   /** The Panel moved on and dropped this read: skip the span load nobody will see. */
   aborted?: () => boolean;
+  /** The `unifiedRunStatus` switch for the project; absent reads as off. */
+  unifiedRunStatus?: UnifiedRunStatusRead;
 }
 
 /** Nginx's "client closed request": nobody reads this response. */
@@ -64,15 +70,16 @@ export async function runSummaryResponse(
 
   const traceId = params.traceId.toLowerCase();
   try {
-    const [load, payload] = await Promise.all([
+    const [load, payload, unified] = await Promise.all([
       deps.loadSpans(project.projectId, traceId),
       loadPayload(deps, project.projectId, traceId),
+      unifiedRunStatusFor(project, deps),
     ]);
     if (load.spans.length === 0)
       return json(404, { ok: false, message: "This run is no longer retained." });
     return json(200, {
       ok: true,
-      summary: buildRunSummary(load.spans, undefined, payload),
+      summary: buildRunSummary(load.spans, undefined, payload, { unifiedRunStatus: unified }),
       truncated: load.truncated,
     });
   } catch (err) {

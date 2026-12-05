@@ -565,7 +565,7 @@
           "maxLength": 200
         },
         "errorOnly": {
-          "description": "Only traces containing an error span.",
+          "description": "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
           "type": "boolean"
         },
         "experiment": {
@@ -627,7 +627,7 @@
           }
         },
         "minDurationMs": {
-          "description": "Span duration at least this, in ms.",
+          "description": "Duration at least this, in ms: the run's with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -636,7 +636,7 @@
           "minimum": 0
         },
         "minTokens": {
-          "description": "Span tokens (input plus output) at least this.",
+          "description": "Tokens (input plus output) at least this: the run's total with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -645,7 +645,7 @@
           "minimum": 0
         },
         "minCostUsd": {
-          "description": "Span cost at least this, in USD.",
+          "description": "Cost at least this, in USD: the run's total with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -686,7 +686,7 @@
         },
         "includeFacets": {
           "default": false,
-          "description": "Also return the available filter values for this window.",
+          "description": "Also return the available filter values for this window, each with a count: the runs that have it with the unifiedRunStatus switch on, else the spans.",
           "type": "boolean"
         },
         "includeDetails": {
@@ -784,7 +784,7 @@
           "maxLength": 200
         },
         "errorOnly": {
-          "description": "Only traces containing an error span.",
+          "description": "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
           "type": "boolean"
         },
         "experiment": {
@@ -862,7 +862,7 @@
           "maxLength": 200
         },
         "errorOnly": {
-          "description": "Only traces containing an error span.",
+          "description": "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
           "type": "boolean"
         },
         "experiment": {
@@ -997,7 +997,7 @@
   {
     "name": "get_run_summary",
     "title": "Run as a conversation",
-    "description": "One run told as a conversation, as the run panel shows it: the ask, the answer, each model call, tool call and search in order with its timing, the run's error, and totals for duration, tokens and cost. The best first read of a run. get_span opens a step by its id; get_trace_conversation has the full messages.",
+    "description": "One run as a conversation, as the run panel shows it: the ask, the answer (null with answerMissing.reason \"aborted\" when the last model call was cut off, under unifiedRunStatus), each model call, tool call and search in order with timing, the run's error, and duration, token and cost totals. The best first read of a run. get_span opens a step; get_trace_conversation has the full messages.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1242,7 +1242,7 @@
           }
         },
         "minDurationMs": {
-          "description": "Span duration at least this, in ms.",
+          "description": "Duration at least this, in ms: the run's with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -1251,7 +1251,7 @@
           "minimum": 0
         },
         "minTokens": {
-          "description": "Span tokens (input plus output) at least this.",
+          "description": "Tokens (input plus output) at least this: the run's total with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -1260,7 +1260,7 @@
           "minimum": 0
         },
         "minCostUsd": {
-          "description": "Span cost at least this, in USD.",
+          "description": "Cost at least this, in USD: the run's total with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -1511,7 +1511,7 @@
   {
     "name": "get_run_stats",
     "title": "Run totals for a filtered set",
-    "description": "Totals for the runs matching the same filters as list_traces, as the Runs page header shows them: run count, failed runs (a run failed when its root span reports an error), error rate, p50, p95 and p99 duration, tokens, cost, and runs per day or hour. For the unfiltered project get_trace_health is cheaper; for spend to quote prefer get_cost_by_day.",
+    "description": "Totals for the runs that match the list_traces filters, as the Runs page header shows: run count, failed runs (root span error; under unifiedRunStatus also a failed last model call, and runsWithFailedSpan counts runs with any failed span), error rate, p50/p95/p99 duration, tokens, cost, runs per day or hour. Unfiltered: get_trace_health is cheaper. Spend to quote: get_cost_by_day.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1543,7 +1543,7 @@
           "maxLength": 200
         },
         "errorOnly": {
-          "description": "Only traces containing an error span.",
+          "description": "Only failed runs: with the unifiedRunStatus switch, runs whose root span or last model call failed; else traces containing an error span.",
           "type": "boolean"
         },
         "experiment": {
@@ -1605,7 +1605,7 @@
           }
         },
         "minDurationMs": {
-          "description": "Span duration at least this, in ms.",
+          "description": "Duration at least this, in ms: the run's with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -1614,7 +1614,7 @@
           "minimum": 0
         },
         "minTokens": {
-          "description": "Span tokens (input plus output) at least this.",
+          "description": "Tokens (input plus output) at least this: the run's total with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -1623,7 +1623,7 @@
           "minimum": 0
         },
         "minCostUsd": {
-          "description": "Span cost at least this, in USD.",
+          "description": "Cost at least this, in USD: the run's total with the unifiedRunStatus switch, else one span's.",
           "type": "number",
           "minimum": 0
         },
@@ -2391,7 +2391,7 @@
   {
     "name": "get_experiment",
     "title": "Experiment detail",
-    "description": "One experiment over a window: per-arm traces, errors, latency, tokens and cost, each arm against the baseline, the capabilities whose rank moved, detected issues, shadow agreement and reliability, and conversion. Find names with list_calibrations; drill into disagreements with list_calibration_mismatches.",
+    "description": "One experiment over a window: per-arm traces, errors, latency, tokens and cost, hits per search (returnedHits: what the agent got; innerSearchHits: candidates the inner search scored, not padding), each arm against the baseline, capabilities whose rank moved, issues, shadow agreement, reliability and conversion. Names: list_calibrations; disagreements: list_calibration_mismatches.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

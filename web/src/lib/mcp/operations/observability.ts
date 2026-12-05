@@ -36,6 +36,11 @@ import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
 import { getLogger } from "@/lib/platform/logger";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import {
+  readUnifiedRunStatus,
+  type UnifiedRunStatusRead,
+  unifiedRunStatusFor,
+} from "@/lib/readings/trace-signals/run-status-gate";
 import { buildToolUsage } from "@/lib/synthesis/dashboard";
 import { AGENT_DIMENSIONS } from "@/lib/synthesis/traces/agent-dimensions";
 import {
@@ -51,7 +56,7 @@ import {
   type TraceFacets,
 } from "@/lib/synthesis/traces/queries";
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
-import { runStatus } from "@/lib/synthesis/traces/v2/runs";
+import { runStatus, unifiedRunStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
 import { profileLabel } from "@/lib/views/project-profile/copy";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
@@ -125,6 +130,8 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   countToolCalls: typeof countToolCalls;
   listRunTools: typeof listRunTools;
   listRunAsks: typeof listRunAsks;
+  /** The `unifiedRunStatus` switch for the project; absent reads as off. */
+  unifiedRunStatus?: UnifiedRunStatusRead;
   /**
    * The console trace page's TraceView props (lib/traces/v2/trace-view-props.ts),
    * for get_trace's view; null when the read fails (the call answers without them).
@@ -208,6 +215,7 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   countToolCalls,
   listRunTools,
   listRunAsks,
+  unifiedRunStatus: readUnifiedRunStatus,
   loadTraceViewProps: readTraceViewProps,
   projectProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
   contentOptIn: readContentOptIn,
@@ -293,7 +301,9 @@ export function observabilityOperations(
         includeFacets: z
           .boolean()
           .default(false)
-          .describe("Also return the available filter values for this window."),
+          .describe(
+            "Also return the available filter values for this window, each with a count: the runs that have it with the unifiedRunStatus switch on, else the spans.",
+          ),
         includeDetails: z
           .boolean()
           .default(false)
@@ -305,14 +315,18 @@ export function observabilityOperations(
         const { window, token } = resolvePagedWindow(params, WINDOW_PRESETS.traces);
         const query = resolveRunListQuery(ctx.projectId, params, window);
         const cursor = requireCursor(token, (raw) => parseTraceCursor(raw, query.filters));
+        // RP-1797/RP-1798: with the switch, filters match on the run and facets count runs.
+        const unified = await unifiedRunStatusFor(ctx, deps);
+        const rule = unified ? { unifiedRunStatus: true } : {};
         const [page, facets, profile] = await Promise.all([
           deps.listTraces(ctx.projectId, {
             ...query.queryOptions,
+            ...rule,
             ...(cursor ? { cursor } : {}),
             limit: params.limit,
           }),
           params.includeFacets
-            ? deps.getTraceFacets(ctx.projectId, query.facetOptions)
+            ? deps.getTraceFacets(ctx.projectId, { ...query.facetOptions, ...rule })
             : Promise.resolve(undefined),
           deps.projectProfile?.(ctx.projectId, ctx.organizationId) ?? Promise.resolve(null),
         ]);
@@ -330,13 +344,16 @@ export function observabilityOperations(
 
         const tracker = new TruncationTracker();
         tracker.mark(page.hasMore);
-        const runDetails = (traceId: string, statusCode: number, errorCount: number) => {
+        const runDetails = (trace: (typeof page.items)[number]) => {
           if (!params.includeDetails) return {};
-          const ask = asks?.get(traceId);
+          const ask = asks?.get(trace.traceId);
+          const hasRoot = ask?.hasRoot ?? true;
           return {
-            status: runStatus(statusCode, errorCount, ask?.hasRoot ?? true),
+            status: unified
+              ? unifiedRunStatus(trace, hasRoot)
+              : runStatus(trace.statusCode, trace.errorCount, hasRoot),
             ask: content && ask?.prompt ? tracker.text(ask.prompt, RUN_ASK_CHARS) : null,
-            tools: tracker.take(capRows(tools?.get(traceId) ?? [], RUN_TOOL_CAP)),
+            tools: tracker.take(capRows(tools?.get(trace.traceId) ?? [], RUN_TOOL_CAP)),
           };
         };
 
@@ -361,7 +378,7 @@ export function observabilityOperations(
               costUsd: round(trace.costUsd, 6),
               experimentName: trace.experimentName,
               experimentArm: trace.experimentArm,
-              ...runDetails(trace.traceId, trace.statusCode, trace.errorCount),
+              ...runDetails(trace),
             })),
             ...(facets ? { facets: capFacets(facets, tracker) } : {}),
             ...withheldMarker(content),
