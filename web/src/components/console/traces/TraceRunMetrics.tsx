@@ -127,15 +127,13 @@ function ContextLine({ context }: { context: RunContext }) {
 /** Shares of a whole: one stacked bar, each part labeled with its time and share. */
 function TimeSplit({ split }: { split: RunTimeSplit }) {
   // A turn that never waited for a person has no such part to show.
-  // Idle only with the Idle split (`unifiedRunStatus`); off, Tools is the rest, as before.
   const parts = TIME_PARTS.filter(
-    (part) =>
-      (part.key !== "humanWaitMs" || split.humanWaitMs > 0) &&
-      (part.key !== "idleMs" || split.idleMs !== undefined),
-  ).map((part) => {
-    const ms = split[part.key] ?? 0;
-    return { ...part, ms, share: split.totalMs > 0 ? ms / split.totalMs : 0 };
-  });
+    (part) => part.key !== "humanWaitMs" || split.humanWaitMs > 0,
+  ).map((part) => ({
+    ...part,
+    ms: split[part.key],
+    share: split.totalMs > 0 ? split[part.key] / split.totalMs : 0,
+  }));
   const summary = parts
     .map((part) => `${part.label} ${formatDuration(part.ms)} (${formatPercent(part.share)})`)
     .join(", ");

@@ -24,9 +24,6 @@ function span(
   };
 }
 
-/** The time split with the Idle part (RP-1804, `unifiedRunStatus` on). */
-const buildWithIdle = (spans: RunMetricsSpan[]) => buildRunMetrics(spans, { idleSplit: true });
-
 const root = (attributes: Record<string, unknown> = {}, extra: Partial<RunMetricsSpan> = {}) =>
   span({
     spanId: "root",
@@ -66,20 +63,8 @@ const tool = (
     attributes,
   });
 
-test("flag off: Tools is the rest of the run and there is no Idle, as before", () => {
-  const metrics = buildRunMetrics([root(), chat("c1", 0, 20_000), tool("t1", 20_000, 5_000)], {
-    idleSplit: false,
-  });
-  assert.deepEqual(metrics.timeSplit, {
-    totalMs: 100_000,
-    modelMs: 20_000,
-    humanWaitMs: 0,
-    toolMs: 80_000,
-  });
-});
-
 test("splits a run's time between the model, a person, the tools and idle", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root({ "ratel.run.human_wait_ms": 30_000 }),
     chat("c1", 0, 20_000),
     tool("t1", 20_000, 40_000, {
@@ -102,7 +87,7 @@ test("splits a run's time between the model, a person, the tools and idle", () =
 
 // RP-1804: a gap with nothing open is idle, not tool time.
 test("tools count only tool time; the gaps are idle", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root({}, { durationMs: 20_000 }),
     chat("c1", 0, 5_000),
     tool("t1", 5_000, 2_000),
@@ -119,7 +104,7 @@ test("tools count only tool time; the gaps are idle", () => {
 });
 
 test("a tool call inside a model call counts once, as model time", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root({}, { durationMs: 10_000 }),
     chat("c1", 0, 6_000),
     tool("t1", 4_000, 4_000),
@@ -130,7 +115,7 @@ test("a tool call inside a model call counts once, as model time", () => {
 });
 
 test("model calls that run at the same time count once", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root(),
     chat("c1", 0, 20_000),
     chat("c2", 10_000, 20_000),
@@ -142,7 +127,7 @@ test("model calls that run at the same time count once", () => {
 });
 
 test("without the root's total, human wait is the sum of the waits on the steps", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root(),
     chat("c1", 0, 10_000),
     tool("t1", 10_000, 9_000, { "ratel.wait.human_ms": 8_000 }),
@@ -152,7 +137,7 @@ test("without the root's total, human wait is the sum of the waits on the steps"
 });
 
 test("a model call that covers the whole turn gives the wait back to the person", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root({ "ratel.run.human_wait_ms": 60_000 }),
     chat("c1", 0, 100_000),
   ]);
@@ -166,11 +151,11 @@ test("a model call that covers the whole turn gives the wait back to the person"
 });
 
 test("a run with no model call has no time split", () => {
-  assert.equal(buildWithIdle([root(), tool("t1", 0, 10)]).timeSplit, null);
+  assert.equal(buildRunMetrics([root(), tool("t1", 0, 10)]).timeSplit, null);
 });
 
 test("lists the context size of each request of the main agent, in order", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root(),
     chat("c2", 30_000, 1_000, {
       inputTokens: 60_000,
@@ -209,13 +194,13 @@ test("lists the context size of each request of the main agent, in order", () =>
 });
 
 test("a request with no context size falls back to its input tokens", () => {
-  const metrics = buildWithIdle([root(), chat("c1", 0, 1_000, { inputTokens: 12_000 })]);
+  const metrics = buildRunMetrics([root(), chat("c1", 0, 1_000, { inputTokens: 12_000 })]);
   assert.equal(metrics.requests[0].contextTokens, 12_000);
   assert.equal(metrics.contextWindow, null);
 });
 
 test("the cache hit rate is the cached share of the input tokens of every model call", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root(),
     chat("c1", 0, 1_000, { inputTokens: 40_000, cachedTokens: 0 }),
     chat("c2", 2_000, 1_000, { inputTokens: 60_000, cachedTokens: 50_000 }),
@@ -224,11 +209,11 @@ test("the cache hit rate is the cached share of the input tokens of every model 
 });
 
 test("no input tokens, no cache hit rate", () => {
-  assert.equal(buildWithIdle([root(), chat("c1", 0, 1_000)]).cache, null);
+  assert.equal(buildRunMetrics([root(), chat("c1", 0, 1_000)]).cache, null);
 });
 
 test("reads where the run happened and how it ended from the root", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root({
       "ratel.run.repo": "demo/app",
       "ratel.run.branch": "feat/demo",
@@ -267,13 +252,13 @@ test("reads where the run happened and how it ended from the root", () => {
 });
 
 test("a run with no run attribute has no context", () => {
-  const metrics = buildWithIdle([root()]);
+  const metrics = buildRunMetrics([root()]);
   assert.equal(metrics.context, null);
   assert.deepEqual(metrics.counters, []);
 });
 
 test("turns compactions, permission decisions, hooks and waits into run events in time order", () => {
-  const metrics = buildWithIdle([
+  const metrics = buildRunMetrics([
     root(
       {},
       {
@@ -401,6 +386,6 @@ test("reads a step's wait from its attributes", () => {
 });
 
 test("says whether the run has anything to show", () => {
-  assert.equal(buildWithIdle([span({ spanId: "root", parentSpanId: null })]).empty, true);
-  assert.equal(buildWithIdle([root(), chat("c1", 0, 1_000)]).empty, false);
+  assert.equal(buildRunMetrics([span({ spanId: "root", parentSpanId: null })]).empty, true);
+  assert.equal(buildRunMetrics([root(), chat("c1", 0, 1_000)]).empty, false);
 });
