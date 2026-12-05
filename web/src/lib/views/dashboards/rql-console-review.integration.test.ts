@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
+import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import type { getDb } from "@/lib/platform/db/client";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
@@ -55,8 +56,14 @@ before(async () => {
 after(() => database.client.close());
 
 function useExecutor(executor: RqlExecutor, gate = createRqlGate()) {
-  metricSeams.sql = sqlQueryRunner({ run: { executor, gate, observe: async () => {} } });
+  metricSeams.sql = sqlQueryRunner({
+    run: { executor, gate, observe: async () => {} },
+    properties,
+  });
 }
+
+/** The project's trace properties from PGlite: a text that names `attributes` reads them. */
+const properties = (projectId: string) => loadStoredPropertyNames(projectId, database.db);
 
 /** An executor that answers once `release` is called: the reads it holds wait for it. */
 function held() {
@@ -268,6 +275,7 @@ test("an alert preview reads on the interactive path: a full alert gate never re
   metricSeams.sql = sqlQueryRunner({
     run: { executor: real, gate: createRqlGate(), observe: async () => {} },
     alertGate,
+    properties,
   });
   try {
     const preview = await measureSqlValue(
