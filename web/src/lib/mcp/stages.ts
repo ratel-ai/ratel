@@ -156,6 +156,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   get_agent_health: "insights",
   list_issue_examples: "insights",
   get_self_corrections: "insights",
+  get_session_issues: "insights",
   list_intents: "insights",
   get_intent: "insights",
   get_quality: "insights",
