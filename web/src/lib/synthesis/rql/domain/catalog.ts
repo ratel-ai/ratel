@@ -13,6 +13,7 @@ export const RQL_TABLE_NAMES = [
   "sessions",
   "users",
   "prompts",
+  "tool_calls",
 ] as const;
 export type RqlTableName = (typeof RQL_TABLE_NAMES)[number];
 
@@ -271,6 +272,27 @@ export const RQL_TABLES: readonly RqlTable[] = [
         description:
           "The trace properties the project indexes, as the span holds them (its own value, else its parent's, else its resource's). Read one with properties['name'].",
       },
+      // RP-1811 (migration 0123, after attributes and properties): the trace's lists, and the model call's cache writes and stop reason.
+      {
+        ...TOOLS,
+        description:
+          "The distinct tools the span's trace called. Use contains(tools, 'name'); cardinality(tools) counts them.",
+      },
+      { ...TASKS, description: `${TASKS.description} The tasks of the span's trace.` },
+      {
+        name: "cache_write_tokens",
+        type: "integer",
+        description:
+          "The input tokens the model call wrote to the prompt cache (llm_call spans; null when the provider reported none).",
+        hints: ["cache_creation_tokens", "cache_creation_input_tokens"],
+      },
+      {
+        name: "finish_reason",
+        type: "text",
+        description:
+          "Why the model call stopped: stop, length, tool_call, content_filter, or as the provider sent it (llm_call spans).",
+        hints: ["stop_reason", "finish_reasons"],
+      },
     ],
   },
   {
@@ -525,6 +547,62 @@ export const RQL_TABLES: readonly RqlTable[] = [
       },
     ],
   },
+  {
+    name: "tool_calls",
+    description:
+      "One row per finished tool call, from the SDK's runtime events and from OTel tool spans (each call once). A project that sends only SDK events has its tool calls here. traces.tool_calls is the count per trace.",
+    view: "tool_calls",
+    grain: "rows",
+    timeColumn: "occurred_at",
+    knownColumn: "known_at",
+    hints: ["tool_call", "invocations", "invoke", "trace_events", "sdk_events"],
+    columns: [
+      {
+        name: "tool",
+        type: "text",
+        description: "The id of the tool.",
+        hints: ["tool_id", "name"],
+      },
+      {
+        name: "status",
+        type: "text",
+        description: "ok, or error when the call failed (an invoke_error).",
+      },
+      {
+        name: "duration_ms",
+        type: "integer",
+        description: "How long the call took, in milliseconds (null when not reported).",
+        hints: ["took_ms", "latency_ms"],
+      },
+      {
+        name: "occurred_at",
+        type: "timestamp",
+        description: "When the call ended (when Ratel received it, if the event gave no time).",
+        hints: ["started_at", "event_time"],
+      },
+      {
+        name: "known_at",
+        type: "timestamp",
+        description: "When Ratel received the call.",
+        hints: ["received_at"],
+      },
+      {
+        name: "source",
+        type: "text",
+        description: "sdk (a runtime event of the SDK) or otlp (an OTel tool span).",
+      },
+      {
+        name: "trace_id",
+        type: "text",
+        description: "The trace of the call (null when the SDK sent none).",
+      },
+      { name: "span_id", type: "text", description: "The span of the call (null when none)." },
+      { name: "mcp_server", type: "text", description: "The MCP server of the tool, if any." },
+      SESSION_ID,
+      USER_ID,
+      ENVIRONMENT,
+    ],
+  },
 ];
 
 /** The functions of RQL. Each one maps to Postgres in `rewrite.ts`; no other function exists. */
@@ -601,6 +679,75 @@ export const RQL_FUNCTIONS: readonly RqlFunction[] = [
     description: "The percentile of x at the fraction (from 0 to 1), interpolated.",
     aggregate: true,
     example: "select percentile(duration_ms, 0.75) from traces",
+  },
+  {
+    name: "first",
+    signature: "first(x)",
+    returns: "the type of x",
+    description:
+      "The earliest value of x that is not null, by the time of the row (started_at; occurred_at on prompts; trace_started_at on scores). Ties take the smallest x. Not on sessions or users: use arg_min(x, y).",
+    aggregate: true,
+    example: "select trace_id, first(model) as first_model from events group by trace_id",
+  },
+  {
+    name: "last",
+    signature: "last(x)",
+    returns: "the type of x",
+    description:
+      "The latest value of x that is not null, by the time of the row (as first). Ties take the largest x. last(x) is arg_max(x, <time>). Not on sessions or users: use arg_max(x, y).",
+    aggregate: true,
+    example:
+      "select trace_id, last(status) as final_status from events group by trace_id order by trace_id",
+  },
+  {
+    name: "arg_max",
+    signature: "arg_max(x, y)",
+    returns: "the type of x",
+    description:
+      "The x of the row with the largest y. Rows where x or y is null are skipped. Ties take the largest x.",
+    aggregate: true,
+    example:
+      "select trace_id, arg_max(name, duration_ms) as slowest_span from events group by trace_id",
+  },
+  {
+    name: "arg_min",
+    signature: "arg_min(x, y)",
+    returns: "the type of x",
+    description:
+      "The x of the row with the smallest y. Rows where x or y is null are skipped. Ties take the smallest x.",
+    aggregate: true,
+    example:
+      "select session_id, arg_min(trace_id, started_at) as first_trace from traces group by session_id",
+  },
+  {
+    name: "lag",
+    signature: "lag(x [, n]) over ([partition by ...] order by ...)",
+    returns: "the type of x",
+    description:
+      "The x of the row n rows before (default 1) in the window: partition by trace_id to stay in one run, and order by started_at. Null for the first row. Only in the select or ORDER BY of a query that does not group: to aggregate it, compute it in a subquery in FROM.",
+    aggregate: false,
+    example:
+      "select count_if(model <> previous) as model_switches from (select model, lag(model) over (partition by trace_id order by started_at) as previous from events where type = 'llm_call') as calls",
+  },
+  {
+    name: "lead",
+    signature: "lead(x [, n]) over ([partition by ...] order by ...)",
+    returns: "the type of x",
+    description:
+      "The x of the row n rows after (default 1) in the window, as lag. Null for the last row.",
+    aggregate: false,
+    example:
+      "select trace_id, name, lead(name) over (partition by trace_id order by started_at) as next_span from events where type = 'tool_call'",
+  },
+  {
+    name: "cardinality",
+    signature: "cardinality(text_list)",
+    returns: "integer",
+    description:
+      "The number of values in a list column (models, tools, agents, mcp_servers, tasks). An empty or missing list gives 0.",
+    aggregate: false,
+    example:
+      "select cardinality(tools) as tools_used, count(*) as traces from traces group by tools_used order by tools_used",
   },
   {
     name: "time_bucket",

@@ -79,7 +79,15 @@ export type ParsedExpr =
   | { kind: "number"; value: number; at?: Span }
   | { kind: "boolean"; value: boolean; at?: Span }
   | { kind: "null"; at?: Span }
-  | { kind: "call"; name: string; args: ParsedExpr[]; distinct: boolean; at?: Span }
+  | {
+      kind: "call";
+      name: string;
+      args: ParsedExpr[];
+      distinct: boolean;
+      /** The window of `lead` and `lag`: the parser keeps OVER on these two only. */
+      over?: { partitionBy: ParsedExpr[]; orderBy: ParsedOrder[] };
+      at?: Span;
+    }
   | { kind: "index"; target: ParsedExpr; key: ParsedExpr; at?: Span }
   | { kind: "binary"; op: BinaryOp; left: ParsedExpr; right: ParsedExpr; at?: Span }
   | { kind: "unary"; op: UnaryOp; operand: ParsedExpr; at?: Span }
@@ -96,7 +104,8 @@ export type ParsedExpr =
 
 export type ParsedFrom =
   | { kind: "table"; name: string; schema?: string; alias?: string; joined: boolean; at?: Span }
-  | { kind: "subquery"; joined: boolean; at?: Span }
+  /** A subquery in FROM: its statement, checked as a query of its own one level down. */
+  | { kind: "subquery"; statement: ParsedStatement; alias?: string; joined: boolean; at?: Span }
   | { kind: "function"; name: string; joined: boolean; at?: Span };
 
 export interface ParsedSelect {
@@ -107,16 +116,19 @@ export interface ParsedSelect {
   where?: ParsedExpr;
   groupBy: ParsedExpr[];
   having?: ParsedExpr;
-  orderBy: {
-    expr: ParsedExpr;
-    direction?: "asc" | "desc";
-    nulls?: "first" | "last";
-    at?: Span;
-  }[];
+  orderBy: ParsedOrder[];
   limit?: ParsedExpr;
   offset?: ParsedExpr;
   /** Clause-level constructs that RQL refuses (DISTINCT ON, FOR UPDATE, column aliases). */
   foreign: ForeignNode[];
+  at?: Span;
+}
+
+/** One key of an ORDER BY: of a select, or of the window of `lead` and `lag`. */
+export interface ParsedOrder {
+  expr: ParsedExpr;
+  direction?: "asc" | "desc";
+  nulls?: "first" | "last";
   at?: Span;
 }
 

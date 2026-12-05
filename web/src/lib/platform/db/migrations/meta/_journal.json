@@ -862,6 +862,13 @@
       "when": 1796463251154,
       "tag": "0122_ttft",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1796463298359,
+      "tag": "0123_rql_events_tool_calls",
+      "breakpoints": true
     }
   ]
 }

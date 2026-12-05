@@ -1,6 +1,13 @@
 // The worker loads the package by its name at run time: this import keeps it in the server output.
 import "pgsql-ast-parser";
-import type { Expr, From, NodeLocation, SelectFromStatement, Statement } from "pgsql-ast-parser";
+import type {
+  Expr,
+  From,
+  NodeLocation,
+  OrderByStatement,
+  SelectFromStatement,
+  Statement,
+} from "pgsql-ast-parser";
 import {
   BINARY_OPS,
   type BinaryOp,
@@ -8,6 +15,7 @@ import {
   type ForeignNode,
   type ParsedExpr,
   type ParsedFrom,
+  type ParsedOrder,
   type ParsedSelect,
   type ParsedStatement,
   type ParseResult,
@@ -38,17 +46,39 @@ const JSON_OPERATORS = new Set(["->", "->>", "#>", "#>>", "?", "?|", "?&", "#-",
  */
 const REMEMBER_TIMED_OUT_MS = 60_000;
 
+/**
+ * The texts each parse worker reads before it is ready (`ParseWorkerOptions.warmup`). Together they
+ * run the grammar paths of a usual RQL query: calls with `count_if`, GROUP BY, HAVING, ORDER BY,
+ * IN, BETWEEN, LIKE, CASE, casts, arithmetic, a subquery in FROM and OVER. A path that no
+ * warm-up text runs is cold on its first parse in each worker.
+ */
+export const RQL_WARMUP_TEXTS: readonly string[] = Object.freeze([
+  "select trace_id, count(*) as events, count_if(type = 'tool_call') as tool_calls, " +
+    "count_if(status = 'error') as errors from events where name like 'a%' " +
+    "group by trace_id having count_if(status = 'error') > 0 and count(*) >= 2 " +
+    "order by errors desc nulls last limit 50 offset 10",
+  "select service_name, sum(cost_usd) / nullif(count(distinct trace_id), 0) as avg, " +
+    "case when has_error then 'e' else 'ok' end as kind, duration_ms::float " +
+    "from rql.traces t join rql.events e on e.trace_id = t.trace_id " +
+    "where model in ('a', 'b') and not (x between 1 and 2 or y is null) and z <> -1 " +
+    "group by 1, 2 order by 2 asc",
+  "select avg(errors), count(*) from (select trace_id, count_if(status = 'error') as errors, " +
+    "lag(model, 2) over (partition by trace_id order by started_at desc) as previous " +
+    "from events) as per_run",
+]);
+
+/** The window functions RQL reads: the parser keeps OVER on these, and refuses it on others. */
+const WINDOW_FUNCTIONS = new Set(["lead", "lag"]);
+
+/** How many times each worker reads `RQL_WARMUP_TEXTS`: the JIT optimizes a path after a few runs. */
+const WARMUP_ROUNDS = 3;
+
 /** The key of the parses of a check with no project: they share one budget. */
 export const NO_PROJECT = "";
 
 const pool = new ParsePool<Statement[]>({
   workers: RQL_LIMITS.parseWorkers,
-  makeWorker: () =>
-    new ParseWorker<Statement[]>({
-      module: "pgsql-ast-parser",
-      entry: "parse",
-      options: { locationTracking: true },
-    }),
+  makeWorker: makeRqlParseWorker,
   queueMax: RQL_LIMITS.parseQueueMax,
   queuePerProject: RQL_LIMITS.parseQueuePerProject,
   queueWaitMs: RQL_LIMITS.parseQueueWaitMs,
@@ -59,6 +89,16 @@ const pool = new ParsePool<Statement[]>({
   }),
   rememberMs: REMEMBER_TIMED_OUT_MS,
 });
+
+/** A worker of the pool: `pgsql-ast-parser`, warm before its first parse. */
+export function makeRqlParseWorker(): ParseWorker<Statement[]> {
+  return new ParseWorker<Statement[]>({
+    module: "pgsql-ast-parser",
+    entry: "parse",
+    options: { locationTracking: true },
+    warmup: Array.from({ length: WARMUP_ROUNDS }, () => RQL_WARMUP_TEXTS).flat(),
+  });
+}
 
 /** The parser of the compiler: each parse has `RQL_LIMITS.parseTimeoutMs`. */
 export const pgsqlAstParser: RqlParser = {
@@ -147,12 +187,7 @@ function mapSelect(select: SelectFromStatement, at: Span | undefined): ParsedSel
     ...(select.where ? { where: mapExpr(select.where) } : {}),
     groupBy: (select.groupBy ?? []).map(mapExpr),
     ...(select.having ? { having: mapExpr(select.having) } : {}),
-    orderBy: (select.orderBy ?? []).map((order) => ({
-      expr: mapExpr(order.by),
-      ...(order.order ? { direction: order.order === "DESC" ? "desc" : "asc" } : {}),
-      ...(order.nulls ? { nulls: order.nulls === "FIRST" ? "first" : "last" } : {}),
-      at: span(order._location),
-    })),
+    orderBy: (select.orderBy ?? []).map(mapOrder),
     ...(select.limit?.limit ? { limit: mapExpr(select.limit.limit) } : {}),
     ...(select.limit?.offset ? { offset: mapExpr(select.limit.offset) } : {}),
     foreign,
@@ -174,7 +209,13 @@ function mapFrom(from: From): ParsedFrom {
         at,
       };
     case "statement":
-      return { kind: "subquery", joined, at };
+      return {
+        kind: "subquery",
+        statement: mapStatement(from.statement),
+        ...(from.alias ? { alias: from.alias } : {}),
+        joined,
+        at,
+      };
     case "call":
       return { kind: "function", name: from.function.name, joined, at };
   }
@@ -268,7 +309,9 @@ function mapCall(expr: Extract<Expr, { type: "call" }>, at: Span | undefined): P
   const name = expr.function.name;
   if (expr.function.schema)
     return foreign("schema_function", `${expr.function.schema}.${name}`, at);
-  if (expr.over) return foreign("window_function", name, at);
+  if (expr.over && !WINDOW_FUNCTIONS.has(name.toLowerCase())) {
+    return foreign("window_function", name, at);
+  }
   if (expr.filter) return foreign("aggregate_filter", name, at);
   if (expr.withinGroup) return foreign("within_group", name, at);
   if (expr.orderBy?.length) return foreign("aggregate_order", name, at);
@@ -277,7 +320,24 @@ function mapCall(expr: Extract<Expr, { type: "call" }>, at: Span | undefined): P
     name,
     args: expr.args.map(mapExpr),
     distinct: expr.distinct === "distinct",
+    ...(expr.over
+      ? {
+          over: {
+            partitionBy: (expr.over.partitionBy ?? []).map(mapExpr),
+            orderBy: (expr.over.orderBy ?? []).map(mapOrder),
+          },
+        }
+      : {}),
     at,
+  };
+}
+
+function mapOrder(order: OrderByStatement): ParsedOrder {
+  return {
+    expr: mapExpr(order.by),
+    ...(order.order ? { direction: order.order === "DESC" ? "desc" : "asc" } : {}),
+    ...(order.nulls ? { nulls: order.nulls === "FIRST" ? "first" : "last" } : {}),
+    at: span(order._location),
   };
 }
 
