@@ -61,7 +61,29 @@ export type DailyAggregateRow = {
   outputTokens: number;
   latencyMs: number;
   costUsd: number;
+  /**
+   * Without `accurate`, the model-call count (the legacy reading). With it, the
+   * distinct runs: OTLP traces, plus each trace-less SDK event as its own run.
+   */
   runs: number;
+} & Partial<AccurateDayFigures>;
+
+/** The figures `accurate` adds to a {@link DailyAggregateRow} (flag accurateCostFigures). */
+export type AccurateDayFigures = {
+  /** The model calls (event_metrics rows). */
+  modelCalls: number;
+  /** Model calls that reported tokens and stored no cost: their model has no price. */
+  unpricedCalls: number;
+  /** Model calls that reported no input and no output tokens (an aborted call): never priced. */
+  tokenlessCalls: number;
+  /** `costUsd` leaves out the calls above: the true spend is at least `costUsd`. */
+  isLowerBound: boolean;
+};
+
+/** Options for {@link getDailyAggregates}. */
+export type DailyAggregateOptions = {
+  /** Count distinct runs in `runs` and add {@link AccurateDayFigures} (flag accurateCostFigures). */
+  accurate?: boolean;
 };
 
 /**
@@ -166,19 +188,25 @@ export async function hasProjectIngestedEvents(
  * (tokens_by_category / splits) and cast to float8 so they round-trip as JS
  * numbers. Uses event_metrics_project_time_idx. An optional `until` (exclusive)
  * caps the window's top end for past ranges.
+ *
+ * With `accurate`, `runs` counts distinct runs (joined to `events` for the trace
+ * id), and the {@link AccurateDayFigures} join each day. A run that crosses
+ * midnight counts on each of its days.
  */
 export async function getDailyAggregates(
   projectId: string,
   since: Date,
   until?: Date,
   db: EventPresenceDb = getDb(),
+  options: DailyAggregateOptions = {},
 ): Promise<DailyAggregateRow[]> {
   const eventTime = eventMetrics.eventTime;
   const day = sql<string>`to_char(date_trunc('day', ${eventTime}), 'YYYY-MM-DD')`;
   const sumSrc = (col: AnyPgColumn, k: string) =>
     sql<number>`coalesce(sum((${col} ->> ${k})::numeric), 0)::float8`;
+  const tokenless = sql`coalesce(${eventMetrics.inputTokens}, 0) = 0 and coalesce(${eventMetrics.outputTokens}, 0) = 0`;
 
-  const rows = await db
+  const query = db
     .select({
       day,
       spend_skills: sumSrc(eventMetrics.tokensByCategory, "skills"),
@@ -195,9 +223,19 @@ export async function getDailyAggregates(
       outputTokens: sql<number>`coalesce(sum(${eventMetrics.outputTokens}), 0)::float8`,
       latencyMs: sql<number>`coalesce(sum(${eventMetrics.latencyMs}), 0)::float8`,
       costUsd: sql<number>`coalesce(sum(${eventMetrics.costUsd}), 0)::float8`,
-      runs: sql<number>`count(*)::int`,
+      runs: options.accurate
+        ? sql<number>`count(distinct coalesce(${events.traceId}, ${events.id}::text))::int`
+        : sql<number>`count(*)::int`,
+      modelCalls: sql<number>`count(*)::int`,
+      unpricedCalls: sql<number>`(count(*) filter (where ${eventMetrics.costUsd} is null and not (${tokenless})))::int`,
+      tokenlessCalls: sql<number>`(count(*) filter (where ${tokenless}))::int`,
     })
     .from(eventMetrics)
+    .$dynamic();
+  const joined = options.accurate
+    ? query.innerJoin(events, eq(events.id, eventMetrics.eventId))
+    : query;
+  const rows = await joined
     .where(
       and(
         eq(eventMetrics.projectId, projectId),
@@ -228,6 +266,14 @@ export async function getDailyAggregates(
     latencyMs: r.latencyMs,
     costUsd: r.costUsd,
     runs: r.runs,
+    ...(options.accurate
+      ? {
+          modelCalls: r.modelCalls,
+          unpricedCalls: r.unpricedCalls,
+          tokenlessCalls: r.tokenlessCalls,
+          isLowerBound: r.unpricedCalls > 0 || r.tokenlessCalls > 0,
+        }
+      : {}),
   }));
 }
 

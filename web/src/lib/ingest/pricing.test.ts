@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   CURRENT_PRICES,
   costFor,
+  MODEL_PRICES,
   type PriceBook,
   priceFor,
   ratelBudgetCostFor,
@@ -401,4 +402,50 @@ test("a project's price of the alias, or of the model it names, wins over the bu
 test("an alias is not a prefix: a longer id never prices as it", () => {
   assert.equal(resolvePrice("opus-custom"), null);
   assert.equal(resolvePrice("sonnetto"), null);
+});
+
+// RP-1794: gateways (OpenRouter, Vercel AI Gateway, LiteLLM) report `vendor/model`, some
+// emitters capitalize the id, and both went unpriced.
+test("resolvePrice prices a vendor-prefixed, capitalized, dated id as its model", () => {
+  const resolved = resolvePrice("anthropic/Claude-Sonnet-4-20250514");
+  assert.equal(resolved?.key, "claude-sonnet-4");
+  assert.deepEqual(resolved?.price, MODEL_PRICES["claude-sonnet-4"]);
+  assert.equal(resolvePrice("openai/gpt-4o")?.key, "gpt-4o");
+  assert.equal(resolvePrice("OpenRouter/OpenAI/GPT-4o-Mini")?.key, "gpt-4o-mini");
+});
+
+test("a project's own price keeps its exact id and also prices the prefixed id", () => {
+  const book: PriceBook = { overrides: { "My-Model": { input: 1, output: 2 } } };
+  assert.equal(resolvePrice("My-Model", book)?.source, "custom");
+  const gpt: PriceBook = { overrides: { "gpt-4o": { input: 9, output: 9 } } };
+  assert.equal(resolvePrice("openai/GPT-4o", gpt)?.source, "custom");
+});
+
+test("a vendor prefix or letter case never prices an unknown model", () => {
+  assert.equal(resolvePrice("anthropic/claude-sonnet-4-turbo"), null);
+  assert.equal(resolvePrice("vendor/"), null);
+  assert.equal(resolvePrice("/"), null);
+});
+
+/** A seeded PRNG, so the case mix is the same on each run. */
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1_103_515_245 + 12_345) % 2 ** 31;
+    return state / 2 ** 31;
+  };
+}
+
+test("property: a vendor prefix and letter case do not change the price of a known id", () => {
+  const random = seeded(1794);
+  const prefixes = ["", "anthropic/", "openai/", "google/", "openrouter/x-ai/", "Vendor/"];
+  for (const key of Object.keys(MODEL_PRICES)) {
+    const expected = priceFor(key);
+    for (const prefix of prefixes) {
+      for (let i = 0; i < 4; i++) {
+        const mixed = [...key].map((c) => (random() < 0.5 ? c.toUpperCase() : c)).join("");
+        assert.deepEqual(priceFor(`${prefix}${mixed}`), expected, `${prefix}${mixed}`);
+      }
+    }
+  }
 });

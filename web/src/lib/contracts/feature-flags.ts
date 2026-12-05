@@ -26,6 +26,9 @@ export const CORE_FLAGS = [
   "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
+  // Owner: rstagi (RP-1793). get_cost_by_day reports distinct runs beside model calls. Remove
+  // once it is on for every organization.
+  "accurateCostFigures",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

@@ -355,6 +355,7 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     .sort();
   // Owned: the deployment's configured switches, not upstream's flag service.
   assert.deepEqual(keys, [
+    "accurateCostFigures",
     "agentsPages",
     "evalGate",
     "hallucinationDetection",

@@ -1,0 +1,1 @@
+ALTER TABLE "events" ADD COLUMN "cache_write_tokens" integer;

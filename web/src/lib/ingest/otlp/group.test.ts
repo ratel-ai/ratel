@@ -8,7 +8,7 @@ import {
   LANGGRAPH_TRACE,
   langGraphTrace,
 } from "./agent-span-fixtures";
-import { groupSpans, modelCallTraceIds } from "./group";
+import { groupSpans, isAnchor, modelCallTraceIds } from "./group";
 import { toCloudEvent } from "./reconstruct";
 import type { AttrMap, DecodedEvent, DecodedSpan } from "./types";
 
@@ -353,4 +353,26 @@ test("flag on: a root-parented tool skips an embeddings span and lands on the pr
     "1000000000000005": 4_000,
   });
   assert.deepEqual(toolNamesPerCall(spans, true), [["search"], ["fetch"], []]);
+});
+
+// RP-1793: the Vercel AI SDK's agent.step wrapper reports only the step's cost
+// (gen_ai.usage.input_cost/output_cost), so it doubled every model call.
+test("a span with only gen_ai.usage cost keys is not a model-call anchor", () => {
+  const wrapper = span({
+    spanId: "1000000000000001",
+    name: "agent.step",
+    attributes: { "gen_ai.usage.input_cost": 0.002, "gen_ai.usage.output_cost": 0.004 },
+  });
+  assert.equal(isAnchor(wrapper), false);
+});
+
+test("a span with gen_ai.usage token keys is still a model-call anchor", () => {
+  for (const key of ["gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens"]) {
+    const call = span({
+      spanId: "1000000000000001",
+      name: "chat",
+      attributes: { [key]: 12, "gen_ai.usage.input_cost": 0.002 },
+    });
+    assert.equal(isAnchor(call), true, key);
+  }
 });
