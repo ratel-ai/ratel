@@ -34,6 +34,7 @@ export type RqlErrorCode =
   | "too_many_items"
   | "property_not_indexed"
   | "property_is_column"
+  | "attribute_is_property"
   | "parser_unavailable"
   | "rql_busy";
 
@@ -42,7 +43,10 @@ export interface RqlError {
   message: string;
   fix: string;
   at?: Span;
-  /** The trace property a refusal is about (`property_not_indexed`), for a link to its settings. */
+  /**
+   * The trace property a refusal is about (`property_not_indexed`, `attribute_is_property`), for a
+   * link to its settings.
+   */
   property?: string;
   /** When to compile again, in milliseconds (`rql_busy`). */
   retryAfterMs?: number;

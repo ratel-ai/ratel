@@ -3,7 +3,7 @@ import { bigint, check, pgTable, primaryKey, text, timestamp, uuid } from "drizz
 import { projects } from "@/lib/platform/projects/schema";
 import type { PropertySource } from "./keys";
 
-/** `detected`: ingest saw the key name. `indexed`: Ratel stores its values on each trace. */
+/** `detected`: ingest saw the key name. `indexed`: Ratel rolls its values up on each trace, for filters and group-bys. */
 export type PropertyState = "detected" | "indexed";
 
 /**

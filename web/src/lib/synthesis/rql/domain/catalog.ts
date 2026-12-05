@@ -263,7 +263,8 @@ export const RQL_TABLES: readonly RqlTable[] = [
       {
         name: "attributes",
         type: "attributes",
-        description: "The span attributes that Ratel keeps. Read one with attributes['key'].",
+        description:
+          "The span attributes that Ratel keeps, the project's own scalar keys included. Read one with attributes['key']. A filter or a group-by on a key of the project's own reads properties['key'] once it is indexed.",
       },
       {
         ...PROPERTIES,
@@ -620,7 +621,8 @@ export const RQL_FUNCTIONS: readonly RqlFunction[] = [
     name: "attributes",
     signature: "attributes['key']",
     returns: "text",
-    description: "The value of one span attribute, as text (null when the span has no such key).",
+    description:
+      "The value of one span attribute, as text (null when the span has no such key). A select reads any key. WHERE, GROUP BY and HAVING on a key of the project's own are refused: index it, then use properties['key'].",
     aggregate: false,
     example:
       "select attributes['gen_ai.tool.name'] as tool, count(*) from events where type = 'tool_call' group by tool",
