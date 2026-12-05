@@ -106,7 +106,7 @@ test("error_loop's retries per tool are the module's retries after an error", ()
   assert.equal(stats.entries.get("tool:a")?.retries, 4);
 });
 
-test("healthFixedWindow: wait and planning calls again make no Repeat shape and no wasted repeat (RP-1801); off, they do as before", () => {
+test("wait and planning calls again make no Repeat shape and no wasted repeat (RP-1801)", () => {
   for (const tool of [
     "wait_for_chat",
     "AskUserQuestion",
@@ -114,11 +114,8 @@ test("healthFixedWindow: wait and planning calls again make no Repeat shape and 
     "update_plan",
   ]) {
     const [again] = signalTurns([fresh().search([tool]).invoke(tool).invoke(tool).invoke(tool)]);
-    const on = { ...again!, fixedWindowRules: true as const };
-    assert.equal(turnWaste(on, 0).repeats, 0, `on: ${tool}`);
-    assert.notEqual(classifyTurnShape(on), "repeat", `on: ${tool}`);
-    assert.equal(turnWaste(again!, 0).repeats, 2, `off: ${tool}`);
-    assert.equal(classifyTurnShape(again!), "repeat", `off: ${tool}`);
+    assert.equal(turnWaste(again!, 0).repeats, 0, tool);
+    assert.notEqual(classifyTurnShape(again!), "repeat", tool);
   }
 });
 

@@ -25,17 +25,15 @@ test("a turn with an experiment event in its session, from a minute before it to
   assert.equal(searchedByExperiment(turn!, undefined), false);
 });
 
-test("healthFixedWindow: the Blind shape leaves out turns searched by an experiment arm; off, they stay blind", () => {
+test("the Blind shape leaves out turns searched by an experiment arm (RP-1801)", () => {
   const turns = signalTurns(times(10, (i) => fresh({ session: `s-${i}` }).invoke("create_ticket")));
   const experiment = new Map(
     turns.slice(0, 6).map((turn) => [turn.sessionId, [turn.startedAt.getTime() - 1_000]]),
   );
   const context = { ...contextFor(turns), experimentSearches: experiment };
-  const blindOf = (fixedWindow: boolean) =>
-    analyzeTurns(turns, context, { fixedWindow }).summary.daily.reduce(
-      (sum, day) => sum + day.shapes.blind,
-      0,
-    );
-  assert.equal(blindOf(true), 4);
-  assert.equal(blindOf(false), 10);
+  const blind = analyzeTurns(turns, context).summary.daily.reduce(
+    (sum, day) => sum + day.shapes.blind,
+    0,
+  );
+  assert.equal(blind, 4);
 });

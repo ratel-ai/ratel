@@ -237,7 +237,7 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
     fix: "Look for a missing tool or skill. A skill can cover asks the catalog does not.",
     caveat: "Some of these may have been answered without a tool.",
   }),
-  padding_share: ({ m, route, fixedWindow }) => {
+  padding_share: ({ m, route }) => {
     const junk = typeof m.junkShare === "number";
     const cutoff = count(num(m, "pickCutoff", 5));
     const topK = count(num(m, "medianTopK"));
@@ -272,12 +272,11 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
         route === "lower_top_k"
           ? `Return ${count(num(m, "suggestedTopK"))} results per search instead. The agent rarely picks below #${cutoff}, and every extra hit costs tokens.`
           : "Tighten the searchable descriptions so fewer weak matches score close to the top.",
-      // `healthFixedWindow`: the floors it fired on first. Off, the caveat as before.
-      caveat:
-        [
-          ...(fixedWindow ? [paddingThreshold(m, junk)] : []),
-          ...(junk ? ["Junk is estimated from score gaps, not judged."] : []),
-        ].join(" ") || undefined,
+      // RP-1801: the floors it fired on first.
+      caveat: [
+        paddingThreshold(m, junk),
+        ...(junk ? ["Junk is estimated from score gaps, not judged."] : []),
+      ].join(" "),
     };
   },
   latency_outlier: ({ r, m, name, a }) => {
@@ -397,7 +396,6 @@ export function claimModel(
   names: ReadonlyMap<string, string>,
   windowDays: number,
   labels?: WorkflowLabels,
-  options: { fixedWindow?: boolean } = {},
 ): ClaimModel {
   const m = record.metrics;
   const stored =
@@ -408,17 +406,7 @@ export function claimModel(
   const name = (id: string | undefined) =>
     id ? (names.get(id) ?? (id === agentStep ? stepFallbackName(id) : id)) : "";
   const period = windowDays === 1 ? "in the last day" : `in the last ${count(windowDays)} days`;
-  const copy = COPY[record.kind]({
-    r: record,
-    m,
-    name,
-    a,
-    b,
-    period,
-    route,
-    labels,
-    ...(options.fixedWindow ? { fixedWindow: true } : {}),
-  });
+  const copy = COPY[record.kind]({ r: record, m, name, a, b, period, route, labels });
   const claimSegments: ClaimSegment[] = copy.parts.map((part) =>
     typeof part === "string"
       ? { kind: "text", text: part }

@@ -279,7 +279,7 @@ export default async function AgentHealthPage({
       fixes={fixes}
       reportHref={healthReportHref(project.id, windowDays)}
       imports={imports}
-      importIssues={fixedWindow && imports ? importIssues(imports.list, imports.sourceLabel) : null}
+      importIssues={imports ? importIssues(imports.list, imports.sourceLabel) : null}
       share={share}
       partial={partial}
       inferredTools={inferredTools}

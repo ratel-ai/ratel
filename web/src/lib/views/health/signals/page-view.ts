@@ -185,10 +185,7 @@ export interface PageInputs {
    * days (a custom `since`/`until` too).
    */
   fixedWindow?: boolean;
-  /**
-   * `healthFixedWindow` on: calls work counts failed calls only, as the span tools do, and the
-   * cards use the RP-1801 wording (the padding card's floors).
-   */
+  /** `healthFixedWindow` on: calls work counts failed calls only, as the span tools do. */
   healthFixedWindow?: boolean;
 }
 
@@ -198,9 +195,8 @@ function toSignalView(
   evidenceDays: number,
   evidence: readonly EvidenceTurn[],
   labels?: WorkflowLabels,
-  fixedWindow = false,
 ): SignalView {
-  const claim = claimModel(record, names, evidenceDays, labels, { fixedWindow });
+  const claim = claimModel(record, names, evidenceDays, labels);
   const toolStanding = existingToolStanding(record.metrics);
   return {
     id: record.id,
@@ -319,14 +315,7 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
   const span =
     evidenceSpanDays(summary.daily, windowEnd, inputs.run.windowDays) || inputs.run.windowDays;
   const signals = inputs.signals.map((record) =>
-    toSignalView(
-      record,
-      inputs.names,
-      span,
-      inputs.evidence.get(record.id) ?? [],
-      inputs.labels,
-      inputs.healthFixedWindow === true,
-    ),
+    toSignalView(record, inputs.names, span, inputs.evidence.get(record.id) ?? [], inputs.labels),
   );
   const open = inputs.signals.map((r) => ({ key: signalKey(r), id: r.id, kind: r.kind }));
   return {

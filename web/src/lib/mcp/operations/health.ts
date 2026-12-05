@@ -755,7 +755,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         ...projectScoped,
         windowDays: windowDaysParam,
         since: windowParams.since.describe(
-          "ISO-8601 start of the window the issues, tiles and score read. Defaults to windowDays before until. Read only when the result has a window: then each figure gives its window, turnsScanned and computedAt, and importIssues lists a failed or stopped import with the days the reading is missing.",
+          "ISO-8601 start of the window the issues, tiles and score read. Defaults to windowDays before until. Read only when the result has a window: then each figure gives its window, turnsScanned and computedAt. importIssues lists a failed or stopped import with the days the reading is missing.",
         ),
         until: windowParams.until,
         limit: limitParam,
@@ -807,7 +807,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const issues = tracker.take(capRows(model.signals, params.limit));
         // `healthFixedWindow`: every figure names what it stands on. Absent, the output is as before.
         const basis = model.figureBasis ?? null;
-        const importOpen = fixedWindow ? importIssues(imports, sourceLabel) : [];
+        const importOpen = importIssues(imports, sourceLabel);
         const withBasis = <T extends object>(row: T) => (basis ? { ...row, basis } : row);
         return {
           ...(view ? { view } : {}),
@@ -880,7 +880,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             imports: imports ? imports.map((item) => importView(item, tracker)) : null,
             // A failed or held import: the reading is missing those days (RP-1802). Null when the
             // imports could not be read.
-            ...(fixedWindow ? { importIssues: imports ? importOpen : null } : {}),
+            importIssues: imports ? importOpen : null,
             href: agentHealthHref(ctx.projectId, windowDays),
           },
           truncated: tracker.value,

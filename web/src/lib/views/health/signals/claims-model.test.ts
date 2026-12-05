@@ -372,8 +372,7 @@ test("the padding claim states the same share its big figure shows", () => {
   assert.match(model.cost, /picked below #5 in 4% of its picks/);
 });
 
-test("healthFixedWindow: the padding card names the threshold it fired on (RP-1801); off, the old caveat", () => {
-  const ON = { fixedWindow: true };
+test("the padding card names the threshold it fired on (RP-1801)", () => {
   const base = {
     medianTopK: 10,
     pickCutoff: 5,
@@ -390,8 +389,6 @@ test("healthFixedWindow: the padding card names the threshold it fired on (RP-18
     record("padding_share", { metrics: { ...base, byRank: true, byJunk: false } }),
     NAMES,
     30,
-    undefined,
-    ON,
   );
   assert.equal(
     byRank.caveat,
@@ -410,8 +407,6 @@ test("healthFixedWindow: the padding card names the threshold it fired on (RP-18
     }),
     NAMES,
     30,
-    undefined,
-    ON,
   );
   assert.match(
     byJunk.caveat ?? "",
@@ -424,25 +419,8 @@ test("healthFixedWindow: the padding card names the threshold it fired on (RP-18
     }),
     NAMES,
     30,
-    undefined,
-    ON,
   );
   assert.match(old.caveat ?? "", /^This card opens at 100 or more searches/);
-  // Off: the caveat as before the threshold text (none by rank, the junk note by junk).
-  const off = claimModel(
-    record("padding_share", { metrics: { ...base, byRank: true, byJunk: false } }),
-    NAMES,
-    30,
-  );
-  assert.equal(off.caveat, null);
-  const offJunk = claimModel(
-    record("padding_share", {
-      metrics: { ...base, junkHits: 2986, scoredHits: 3934, junkShare: 2986 / 3934, byJunk: true },
-    }),
-    NAMES,
-    30,
-  );
-  assert.equal(offJunk.caveat, "Junk is estimated from score gaps, not judged.");
 });
 
 test("no customer-facing line names an engine or a statistic", () => {

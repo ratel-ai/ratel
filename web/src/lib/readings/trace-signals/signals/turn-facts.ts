@@ -76,10 +76,11 @@ const MCP_TOOL_PREFIX = /^mcp__.+?__/;
  * loader of {@link isLoaderTool}). Per-command shell names (`Bash:grep`)
  * count as their shell.
  */
-export function isFrameworkTool(toolId: string, fixedWindow = false): boolean {
-  // `healthFixedWindow` (RP-1820): MCP-prefixed names and Codex's plan too. Off, as before.
-  const bare = fixedWindow ? toolId.replace(MCP_TOOL_PREFIX, "") : toolId;
-  const known = (id: string) => BASE_FRAMEWORK_TOOLS.has(id) || (fixedWindow && PLAN_TOOLS.has(id));
+export function isFrameworkTool(toolId: string, withPlanTools = false): boolean {
+  // RP-1801: for repeats, MCP-prefixed names and Codex's plan too.
+  const bare = withPlanTools ? toolId.replace(MCP_TOOL_PREFIX, "") : toolId;
+  const known = (id: string) =>
+    BASE_FRAMEWORK_TOOLS.has(id) || (withPlanTools && PLAN_TOOLS.has(id));
   if (known(bare) || isLoaderTool(toolId)) return true;
   const colon = bare.indexOf(":");
   return colon > 0 && known(bare.slice(0, colon));
@@ -91,8 +92,7 @@ export function isFrameworkTool(toolId: string, fixedWindow = false): boolean {
  * sub-agent (`waitsByName`). Its calls again are no repeat: no `repeat`
  * shape, no wasted repeat, no `repeat_invoke` card.
  */
-export function repeatsByDesign(toolId: string, fixedWindow = false): boolean {
-  if (!fixedWindow) return isFrameworkTool(toolId);
+export function repeatsByDesign(toolId: string): boolean {
   return isFrameworkTool(toolId, true) || waitsByName(toolId);
 }
 
@@ -174,11 +174,7 @@ export interface TurnWaste {
  * entry it already called is a repeat. Calls issued together in one round
  * (`callRounds`) are a fan-out, not repeats.
  */
-export function turnWaste(
-  turn: Pick<SignalTurn, "steps" | "fixedWindowRules">,
-  withinMs: number,
-): TurnWaste {
-  const fixed = turn.fixedWindowRules === true;
+export function turnWaste(turn: Pick<SignalTurn, "steps">, withinMs: number): TurnWaste {
   // The end of each entry's current round: a call inside it is a fan-out, not a repeat.
   const roundEnds = new Map<string, number>();
   let again = 0;
@@ -187,7 +183,7 @@ export function turnWaste(
     if (!isInvoke(step)) return;
     if (searchedAgainForSame(turn.steps, index, withinMs)) noFollow += 1;
     // Framework bookkeeping repeats by design: never a wasted repeat.
-    if (isFrameworkStep(step, fixed)) return;
+    if (isFrameworkStep(step)) return;
     const key = entryKey(step.targetType, step.targetId);
     const roundEnd = roundEnds.get(key);
     if (roundEnd === undefined || step.occurredAt.getTime() > roundEnd + FAN_OUT_GAP_MS) {
@@ -198,9 +194,7 @@ export function turnWaste(
     }
   });
   const frameworkOrdinals = new Set(
-    turn.steps
-      .filter((step) => isInvoke(step) && isFrameworkStep(step, fixed))
-      .map((s) => s.ordinal),
+    turn.steps.filter((step) => isInvoke(step) && isFrameworkStep(step)).map((s) => s.ordinal),
   );
   const retried = detectAfterErrors(turn.steps).filter(
     (event) => event.kind === "retry_after_error",
@@ -212,8 +206,8 @@ export function turnWaste(
   return { repeats: Math.max(0, again - otherRetries), retries: retried.length, noFollow };
 }
 
-function isFrameworkStep(step: InvokeStep, fixedWindow: boolean): boolean {
-  return step.targetType === "tool" && repeatsByDesign(step.targetId, fixedWindow);
+function isFrameworkStep(step: InvokeStep): boolean {
+  return step.targetType === "tool" && repeatsByDesign(step.targetId);
 }
 
 /**
@@ -233,7 +227,7 @@ function isFrameworkStep(step: InvokeStep, fixedWindow: boolean): boolean {
  * look at; a retry that also detoured reads as a retry.
  */
 export function classifyTurnShape(
-  turn: Pick<SignalTurn, "steps" | "abandoned" | "searchedByExperiment" | "fixedWindowRules">,
+  turn: Pick<SignalTurn, "steps" | "abandoned" | "searchedByExperiment">,
 ): TurnShapeKind | null {
   const invokes = turn.steps.filter(isInvoke);
   const searches = turn.steps.filter((step) => step.kind === "search");

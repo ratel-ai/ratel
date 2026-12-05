@@ -54,10 +54,9 @@ the menu when `Bash` is; `fragmented_intents` is measured, never shown.
 Round two (`GUARDS_VERSION` 2): `unknown_tool` counts a menu miss only for a call that failed,
 had an unknown outcome or said the tool does not exist, and not after a loader call
 (`isLoaderTool`); framework bookkeeping tools (`isFrameworkTool`, `signals/turn-facts.ts`) never
-open `repeat_invoke` or `sequence_chain` and are no wasted repeats; with `healthFixedWindow` on
-(RP-1801, RP-1820, `fixedWindowRules` on each turn the analysis reads), MCP `mcp__<server>__`
-names, Codex's `update_plan` and wait tools (`repeatsByDesign`, `signals/tool-names.ts`) repeat
-by design too, a turn a shadow experiment searched for through `experiment_*` events
+open `repeat_invoke` or `sequence_chain` and are no wasted repeats; MCP `mcp__<server>__`
+names, Codex's `update_plan` and wait tools (RP-1801, `repeatsByDesign`, `signals/tool-names.ts`)
+repeat by design too, a turn a shadow experiment searched for through `experiment_*` events
 (`signals/experiment-search.ts`) is not Blind, and the padding card states the floors it fired on; `latency_outlier` also skips
 waits for a person in any language, approval tools, sub-agent calls and a wait's shape;
 `sequence_chain` states its stronger side (`metrics.strongSide`); turns from a history import

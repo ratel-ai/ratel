@@ -244,10 +244,8 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   return {
     feed(fed) {
       if (!read(fed)) return;
-      // The flag's rules ride on the turn, so every reading of it (shapes, waste, cards) agrees.
-      const turn: SignalTurn = options.fixedWindow
-        ? { ...withExperimentSearch(fed, context.experimentSearches), fixedWindowRules: true }
-        : fed;
+      // RP-1801: a turn an experiment arm searched for is not blind.
+      const turn: SignalTurn = withExperimentSearch(fed, context.experimentSearches);
       daily.add(turn, floors, usesOtelShapes(turn) ? extrasOf(turn) : undefined);
       if (!inWindow(turn)) return;
       accumulateTurn(stats, turn, floors);

@@ -302,7 +302,7 @@ test("shared: the edition's dialog stays in the header", () => {
   assert.match(html, /data-share-dialog/);
 });
 
-test("a failed import shows above the score only when the page passes import issues (healthFixedWindow on)", () => {
+test("a failed import shows above the score only when the page passes import issues", () => {
   const issue = {
     importId: "imp-1",
     source: "langfuse",

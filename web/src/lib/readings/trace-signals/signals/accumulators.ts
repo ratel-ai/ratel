@@ -401,8 +401,7 @@ function accumulateEntryTurn(
   }
   if (errors.length >= 2) entry.loopTurns += 1;
   // Framework bookkeeping (a to-do per item, many shell commands) and waits repeat by design.
-  if (entry.targetType === "tool" && repeatsByDesign(entry.id, turn.fixedWindowRules === true))
-    return;
+  if (entry.targetType === "tool" && repeatsByDesign(entry.id)) return;
   // Rounds, not calls: one call per item in a single model step is a fan-out (`callRounds`).
   const okRounds = callRounds(calls.filter((call) => call.outcome === "ok"));
   if (okRounds >= floors.repeat_invoke.minCalls) {

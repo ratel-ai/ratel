@@ -65,11 +65,6 @@ export interface SignalTurn
    * search step (`experiment-search.ts`, RP-1801): a turn with no search step is then not blind.
    */
   searchedByExperiment?: true;
-  /**
-   * `healthFixedWindow` on for the reading (RP-1820): waits, MCP-prefixed planning tools and
-   * `update_plan` repeat by design (`repeatsByDesign`). Set by the analysis, never stored.
-   */
-  fixedWindowRules?: true;
 }
 
 /** A catalog entry as the detectors need it: id, display name, searchable text. */

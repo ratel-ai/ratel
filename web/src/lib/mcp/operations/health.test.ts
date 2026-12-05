@@ -963,7 +963,7 @@ test("get_agent_health with healthFixedWindow off: no window, no basis, as befor
 });
 
 // RP-1802: a failed or held history import is an issue the customer sees.
-test("get_agent_health with healthFixedWindow lists a failed import as an import issue with its days, and says so in the hint", async () => {
+test("get_agent_health lists a failed import as an import issue with its days, and says so in the hint", async () => {
   const failed = {
     id: "imp-1",
     source: "langfuse",
@@ -980,7 +980,6 @@ test("get_agent_health with healthFixedWindow lists a failed import as an import
     relay: false,
   };
   const { run } = harness({
-    fixedWindowOn: async () => true,
     listImports: async () => [failed],
     importSourceLabels: async () => ({ langfuse: "Langfuse" }),
   });
@@ -997,7 +996,6 @@ test("get_agent_health with healthFixedWindow lists a failed import as an import
   assert.match(String(result.hint), /The Langfuse import of Oct 21 to Nov 20, 2026 failed\./);
 
   const done = harness({
-    fixedWindowOn: async () => true,
     listImports: async () => [
       failed,
       {
@@ -1013,7 +1011,7 @@ test("get_agent_health with healthFixedWindow lists a failed import as an import
     [],
   );
 
-  const unread = harness({ fixedWindowOn: async () => true, listImports: async () => null });
+  const unread = harness({ listImports: async () => null });
   assert.equal(
     data<{ importIssues: unknown }>(await unread.run("get_agent_health", {})).importIssues,
     null,
@@ -1046,10 +1044,17 @@ async function goldenRun(over: Partial<HealthOperationDeps> = {}) {
   return JSON.parse(JSON.stringify(await run("get_agent_health", {})));
 }
 
-test("get_agent_health with healthFixedWindow off: the whole output is the output from before RP-1800 and RP-1802", async () => {
+test("get_agent_health with healthFixedWindow off: the output from before RP-1800, plus the import issue (RP-1802)", async () => {
   const golden = JSON.parse(
     readFileSync(new URL("../__fixtures__/agent-health-flag-off.json", import.meta.url), "utf8"),
   );
-  assert.deepEqual(await goldenRun(), golden);
-  assert.deepEqual(await goldenRun({ fixedWindowOn: async () => false }), golden);
+  for (const out of [await goldenRun(), await goldenRun({ fixedWindowOn: async () => false })]) {
+    const { importIssues, ...rest } = out.data;
+    assert.equal(importIssues.length, 1);
+    const claim: string = importIssues[0].claim;
+    assert.match(claim, /^The Langfuse import of Oct 21 to Nov 20, 2026 failed\./);
+    assert.ok(String(out.hint).includes(claim));
+    const hint = String(out.hint).replace(` ${claim}`, "").replace(claim, "");
+    assert.deepEqual({ ...out, data: rest, hint }, golden);
+  }
 });
