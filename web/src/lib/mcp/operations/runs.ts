@@ -566,7 +566,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       domain: "observability",
       title: "Run as a conversation",
       description:
-        'One run as a conversation, as the run panel shows it: the ask, the answer (null with answerMissing.reason "aborted" when the last model call was cut off, under unifiedRunStatus), each model call, tool call and search in order with timing, the run\'s error, and duration, token and cost totals. The best first read of a run. get_span opens a step; get_trace_conversation has the full messages.',
+        'One run as a conversation, as the run panel shows it: the ask, the answer (null with answerMissing.reason "aborted" when the last model call was cut off), each model call, tool call and search in order with timing, the run\'s error, and duration, token and cost totals. The best first read of a run. get_span opens a step; get_trace_conversation has the full messages.',
       keywords: ["run", "what happened", "conversation", "steps", "ask", "answer", "run summary"],
       scope: "project",
       mutates: false,

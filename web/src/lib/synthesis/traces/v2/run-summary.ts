@@ -85,7 +85,7 @@ export interface RunSummary {
   answer: string | null;
   /**
    * Why there is no answer, when the run gave none though its messages hold an earlier reply
-   * (RP-1799, `unifiedRunStatus`): "aborted", its last model call was cut off. Absent otherwise.
+   * (RP-1799): "aborted", its last model call was cut off. Absent otherwise.
    */
   answerMissing?: { reason: "aborted" };
   contentCaptured: boolean;
@@ -150,7 +150,7 @@ export function buildRunSummary(
   const content = preferSpanContent(buildTraceContentView(ordered), payload?.view ?? null);
   const ask = runAsk(ordered) ?? payload?.ask ?? firstUserText(content.messages);
   // RP-1799: an aborted run gave no answer; its history's last reply is not one.
-  const aborted = options.unifiedRunStatus === true && lastModelCallCutOff(ordered);
+  const aborted = lastModelCallCutOff(ordered);
   const answer = aborted ? null : lastAssistantText(content.messages);
   const inputTokens = sum(ordered, (span) => span.inputTokens ?? 0);
   const outputTokens = sum(ordered, (span) => span.outputTokens ?? 0);

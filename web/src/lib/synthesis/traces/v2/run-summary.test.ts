@@ -355,22 +355,19 @@ function abortedRun(lastFinish: string | null): RunSpan[] {
   ];
 }
 
-test("unifiedRunStatus: an aborted run gives no answer, not an earlier reply from its history", () => {
-  const summary = buildRunSummary(abortedRun("abort"), undefined, null, { unifiedRunStatus: true });
+test("an aborted run gives no answer, not an earlier reply from its history", () => {
+  const summary = buildRunSummary(abortedRun("abort"));
   assert.equal(summary.answer, null);
   assert.deepEqual(summary.answerMissing, { reason: "aborted" });
 });
 
-test("unifiedRunStatus: a last call with no finish reason and no output is cut off once the export reports endings", () => {
-  const summary = buildRunSummary(abortedRun(null), undefined, null, { unifiedRunStatus: true });
+test("a last call with no finish reason and no output is cut off once the export reports endings", () => {
+  const summary = buildRunSummary(abortedRun(null));
   assert.equal(summary.answer, null);
   assert.deepEqual(summary.answerMissing, { reason: "aborted" });
 });
 
-test("a run that ended on its answer has no answerMissing, and the flag off keeps the old answer", () => {
-  const ended = buildRunSummary(abortedRun("stop"), undefined, null, { unifiedRunStatus: true });
+test("a run that ended on its answer has no answerMissing", () => {
+  const ended = buildRunSummary(abortedRun("stop"));
   assert.equal(ended.answerMissing, undefined);
-  const off = buildRunSummary(abortedRun("abort"));
-  assert.equal(off.answer, "Let me look it up.");
-  assert.equal(off.answerMissing, undefined);
 });
