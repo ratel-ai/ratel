@@ -764,9 +764,12 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const organization = await requireAgentHealth(deps, ctx.projectId);
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
-        // Never wider than the plan's longest window; the reading reads it only with `healthFixedWindow` on.
+        // `healthFixedWindow`: every figure names what it stands on, and a failed or held import is
+        // an issue. Off, the output is as before: since and until are not read.
+        const fixedWindow = (await deps.fixedWindowOn?.(ctx.projectId)) ?? false;
+        // Never wider than the plan's longest window.
         const range =
-          params.since || params.until
+          fixedWindow && (params.since || params.until)
             ? resolveWindow(
                 params,
                 { defaultDays: windowDays, maxDays: limits.agentHealthWindowDays },
@@ -804,8 +807,6 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const issues = tracker.take(capRows(model.signals, params.limit));
         // `healthFixedWindow`: every figure names what it stands on. Absent, the output is as before.
         const basis = model.figureBasis ?? null;
-        // `healthFixedWindow`: a failed or held import is an issue. Off, the output is as before.
-        const fixedWindow = (await deps.fixedWindowOn?.(ctx.projectId)) ?? false;
         const importOpen = fixedWindow ? importIssues(imports, sourceLabel) : [];
         const withBasis = <T extends object>(row: T) => (basis ? { ...row, basis } : row);
         return {

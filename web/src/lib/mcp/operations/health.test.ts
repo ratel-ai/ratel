@@ -916,6 +916,7 @@ test("get_agent_health with healthFixedWindow: the window, turnsScanned and comp
 test("get_agent_health passes since and until to the reading, never wider than the plan", async () => {
   const ranges: unknown[] = [];
   const { run } = harness({
+    fixedWindowOn: async () => true,
     loadHealthModel: async (_p, _d, _l, _profile, range) => {
       ranges.push(range);
       return model([]);
@@ -930,6 +931,24 @@ test("get_agent_health passes since and until to the reading, never wider than t
     { since: new Date("2026-10-20T00:00:00.000Z"), until: new Date("2026-10-27T00:00:00.000Z") },
     undefined,
   ]);
+});
+
+test("get_agent_health with healthFixedWindow off: since and until are ignored, as before", async () => {
+  const ranges: unknown[] = [];
+  const { run } = harness({
+    fixedWindowOn: async () => false,
+    loadHealthModel: async (_p, _d, _l, _profile, range) => {
+      ranges.push(range);
+      return model([]);
+    },
+  });
+  data(
+    await run("get_agent_health", {
+      since: "2026-10-27T00:00:00.000Z",
+      until: "2026-10-20T00:00:00.000Z",
+    }),
+  );
+  assert.deepEqual(ranges, [undefined]);
 });
 
 test("get_agent_health with healthFixedWindow off: no window, no basis, as before", async () => {
