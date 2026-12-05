@@ -72,10 +72,10 @@ Next reads, `next.config.ts`'s build-time variables and the variables a third-pa
 stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`, `accurateCostFigures`): in the file `flags.<key>`, in the
+`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`): in the file `flags.<key>`, in the
 environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`, `FF_AGENTS_PAGES`,
 `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
-`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION` and `FF_ACCURATE_COST_FIGURES`. `evals` gates Ratel
+`FF_SENTIMENT_ANALYSIS` and `FF_HALLUCINATION_DETECTION`. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag

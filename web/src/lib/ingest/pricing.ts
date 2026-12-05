@@ -17,8 +17,6 @@
  * edition's; that section lives with them in the private edition. The rest is upstream's.
  */
 
-import { accurateCostAtIngest } from "./accurate-cost-gate";
-
 export type ModelPrice = {
   /** USD per 1M input (prompt) tokens. */
   input: number;
@@ -393,7 +391,7 @@ export function resolvePrice(
 ): ResolvedPrice | null {
   if (!model) return null;
   const resolved = resolveAsSent(model, book);
-  if (resolved || !accurateCostAtIngest()) return resolved;
+  if (resolved) return resolved;
   const normalized = normalizeModelId(model);
   return normalized && normalized !== model ? resolveAsSent(normalized, book) : null;
 }

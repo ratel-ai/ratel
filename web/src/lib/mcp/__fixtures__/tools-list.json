@@ -885,7 +885,7 @@
   {
     "name": "get_cost_by_day",
     "title": "Cost and tokens per day",
-    "description": "Tokens and cost per day: the series of the home page and dashboards, so quote it for spend. For latency or single requests, use the span tools. With modelCalls, runs counts distinct runs; without it, model calls. isLowerBound: unpricedCalls or tokenlessCalls above 0. costSplit: cacheReadCost, cacheWriteCost, uncachedInputCost, outputCost, unsplitCost; a null cache cost was not reported.",
+    "description": "Tokens and cost per day: the series of the home page and dashboards, so quote it for spend. For latency or single requests, use the span tools. runs counts distinct runs; modelCalls counts model calls. isLowerBound: unpricedCalls or tokenlessCalls above 0. costSplit: cacheReadCost, cacheWriteCost, uncachedInputCost, outputCost, unsplitCost; a null cache cost was not reported.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

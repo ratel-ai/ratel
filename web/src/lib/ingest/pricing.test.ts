@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resetConfigForTests } from "@/config";
 
 // Owned (ADR-0004): upstream's cases, less the vendor prices of Ratel's own model calls, which
 // live with their clients in the private edition (`ee/src/src/observability/pricing.ts`).
@@ -407,31 +406,25 @@ test("an alias is not a prefix: a longer id never prices as it", () => {
 
 // RP-1794: gateways (OpenRouter, Vercel AI Gateway, LiteLLM) report `vendor/model`, some
 // emitters capitalize the id, and both went unpriced.
-test("flag on: resolvePrice prices a vendor-prefixed, capitalized, dated id as its model", () => {
-  withAccurateCostFigures(true, () => {
-    const resolved = resolvePrice("anthropic/Claude-Sonnet-4-20250514");
-    assert.equal(resolved?.key, "claude-sonnet-4");
-    assert.deepEqual(resolved?.price, MODEL_PRICES["claude-sonnet-4"]);
-    assert.equal(resolvePrice("openai/gpt-4o")?.key, "gpt-4o");
-    assert.equal(resolvePrice("OpenRouter/OpenAI/GPT-4o-Mini")?.key, "gpt-4o-mini");
-  });
+test("resolvePrice prices a vendor-prefixed, capitalized, dated id as its model", () => {
+  const resolved = resolvePrice("anthropic/Claude-Sonnet-4-20250514");
+  assert.equal(resolved?.key, "claude-sonnet-4");
+  assert.deepEqual(resolved?.price, MODEL_PRICES["claude-sonnet-4"]);
+  assert.equal(resolvePrice("openai/gpt-4o")?.key, "gpt-4o");
+  assert.equal(resolvePrice("OpenRouter/OpenAI/GPT-4o-Mini")?.key, "gpt-4o-mini");
 });
 
-test("flag on: a project's own price keeps its exact id and also prices the prefixed id", () => {
-  withAccurateCostFigures(true, () => {
-    const book: PriceBook = { overrides: { "My-Model": { input: 1, output: 2 } } };
-    assert.equal(resolvePrice("My-Model", book)?.source, "custom");
-    const gpt: PriceBook = { overrides: { "gpt-4o": { input: 9, output: 9 } } };
-    assert.equal(resolvePrice("openai/GPT-4o", gpt)?.source, "custom");
-  });
+test("a project's own price keeps its exact id and also prices the prefixed id", () => {
+  const book: PriceBook = { overrides: { "My-Model": { input: 1, output: 2 } } };
+  assert.equal(resolvePrice("My-Model", book)?.source, "custom");
+  const gpt: PriceBook = { overrides: { "gpt-4o": { input: 9, output: 9 } } };
+  assert.equal(resolvePrice("openai/GPT-4o", gpt)?.source, "custom");
 });
 
-test("flag on: a vendor prefix or letter case never prices an unknown model", () => {
-  withAccurateCostFigures(true, () => {
-    assert.equal(resolvePrice("anthropic/claude-sonnet-4-turbo"), null);
-    assert.equal(resolvePrice("vendor/"), null);
-    assert.equal(resolvePrice("/"), null);
-  });
+test("a vendor prefix or letter case never prices an unknown model", () => {
+  assert.equal(resolvePrice("anthropic/claude-sonnet-4-turbo"), null);
+  assert.equal(resolvePrice("vendor/"), null);
+  assert.equal(resolvePrice("/"), null);
 });
 
 /** A seeded PRNG, so the case mix is the same on each run. */
@@ -443,40 +436,16 @@ function seeded(seed: number): () => number {
   };
 }
 
-test("flag on: property: a vendor prefix and letter case do not change the price of a known id", () => {
-  withAccurateCostFigures(true, () => {
-    const random = seeded(1794);
-    const prefixes = ["", "anthropic/", "openai/", "google/", "openrouter/x-ai/", "Vendor/"];
-    for (const key of Object.keys(MODEL_PRICES)) {
-      const expected = priceFor(key);
-      for (const prefix of prefixes) {
-        for (let i = 0; i < 4; i++) {
-          const mixed = [...key].map((c) => (random() < 0.5 ? c.toUpperCase() : c)).join("");
-          assert.deepEqual(priceFor(`${prefix}${mixed}`), expected, `${prefix}${mixed}`);
-        }
+test("property: a vendor prefix and letter case do not change the price of a known id", () => {
+  const random = seeded(1794);
+  const prefixes = ["", "anthropic/", "openai/", "google/", "openrouter/x-ai/", "Vendor/"];
+  for (const key of Object.keys(MODEL_PRICES)) {
+    const expected = priceFor(key);
+    for (const prefix of prefixes) {
+      for (let i = 0; i < 4; i++) {
+        const mixed = [...key].map((c) => (random() < 0.5 ? c.toUpperCase() : c)).join("");
+        assert.deepEqual(priceFor(`${prefix}${mixed}`), expected, `${prefix}${mixed}`);
       }
     }
-  });
-});
-
-test("flag off: a vendor-prefixed or capitalized id is not priced, as before", () => {
-  withAccurateCostFigures(false, () => {
-    assert.equal(resolvePrice("anthropic/claude-sonnet-4"), null);
-    assert.equal(resolvePrice("GPT-4o"), null);
-    assert.equal(resolvePrice("gpt-4o")?.key, "gpt-4o");
-  });
-});
-
-/** Runs `body` with FF_ACCURATE_COST_FIGURES set, then restores the environment. */
-function withAccurateCostFigures(on: boolean, body: () => void): void {
-  const before = process.env.FF_ACCURATE_COST_FIGURES;
-  process.env.FF_ACCURATE_COST_FIGURES = on ? "1" : "0";
-  resetConfigForTests();
-  try {
-    body();
-  } finally {
-    if (before === undefined) delete process.env.FF_ACCURATE_COST_FIGURES;
-    else process.env.FF_ACCURATE_COST_FIGURES = before;
-    resetConfigForTests();
   }
-}
+});

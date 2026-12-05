@@ -36,6 +36,7 @@ const stubDeps = {
   listTraceOperations: async () => [],
   getTracesIngestDiagnostics: async () => ({}),
   getDailyAggregates: async () => [],
+  getDailyCostSplit: async () => new Map(),
   getToolMetrics: async () => [],
   countToolCalls: async () => new Map(),
   listRunTools: async () => new Map(),
@@ -486,6 +487,9 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
       tokens: 400,
       usedTokens: 400,
       unusedTokens: 0,
+      definitionTokens: 400,
+      usedDefinitionTokens: 400,
+      unusedDefinitionTokens: 0,
     },
     {
       name: "Read",
@@ -495,6 +499,9 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
       tokens: 50,
       usedTokens: 0,
       unusedTokens: 50,
+      definitionTokens: 50,
+      usedDefinitionTokens: 0,
+      unusedDefinitionTokens: 50,
     },
     {
       name: "search_capabilities",
@@ -504,6 +511,9 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
       tokens: 20,
       usedTokens: 20,
       unusedTokens: 0,
+      definitionTokens: 20,
+      usedDefinitionTokens: 20,
+      unusedDefinitionTokens: 0,
     },
   ]);
   assert.deepEqual([result.data.count, result.data.total], [3, 3]);
@@ -566,6 +576,9 @@ test("get_cost_by_tool lists a tool that ran but that no stored prompt shows (RP
       tokens: 50,
       usedTokens: 50,
       unusedTokens: 0,
+      definitionTokens: 50,
+      usedDefinitionTokens: 50,
+      unusedDefinitionTokens: 0,
     },
     {
       name: "classify_docs",
@@ -575,6 +588,9 @@ test("get_cost_by_tool lists a tool that ran but that no stored prompt shows (RP
       tokens: 0,
       usedTokens: 0,
       unusedTokens: 0,
+      definitionTokens: 0,
+      usedDefinitionTokens: 0,
+      unusedDefinitionTokens: 0,
     },
   ]);
   assert.equal(result.data.total, 2);
@@ -632,8 +648,8 @@ test("list_span_groups groups cost by chat, task and repo", async () => {
 
 /**
  * RP-1793: `runs` counted model calls (one event_metrics row each), so cost per
- * run read 10–13× too low. Behind accurateCostFigures, get_cost_by_day asks for
- * distinct runs and reports modelCalls beside them; off, nothing changes.
+ * run read 10–13× too low. get_cost_by_day asks for distinct runs and reports
+ * modelCalls beside them.
  */
 const COST_DAY = {
   day: "2026-07-01",
@@ -644,9 +660,8 @@ const COST_DAY = {
   costUsd: 0.3,
 };
 
-async function costByDay(flagOn: boolean | undefined) {
+async function costByDay() {
   const asked: unknown[] = [];
-  const flagsAsked: unknown[] = [];
   const splitsAsked: unknown[] = [];
   const operation = observabilityOperations({
     ...stubDeps,
@@ -660,14 +675,6 @@ async function costByDay(flagOn: boolean | undefined) {
       asked.push(options);
       return options?.accurate ? ACCURATE_DAYS : [{ ...COST_DAY, runs: 3 }];
     }) as ObservabilityOperationDeps["getDailyAggregates"],
-    ...(flagOn === undefined
-      ? {}
-      : {
-          featureEnabled: async (flag: string, subject: unknown) => {
-            flagsAsked.push({ flag, subject });
-            return flagOn;
-          },
-        }),
   }).find((o) => o.id === "get_cost_by_day");
   assert.ok(operation);
   const result = await operation.execute(
@@ -682,7 +689,6 @@ async function costByDay(flagOn: boolean | undefined) {
   const data = result.data as { series: unknown[]; totals?: unknown };
   return {
     asked,
-    flagsAsked,
     splitsAsked,
     series: data.series,
     totals: data.totals,
@@ -727,16 +733,10 @@ const ACCURATE_DAYS = [
   },
 ];
 
-test("get_cost_by_day with accurateCostFigures on reports distinct runs, modelCalls and a lower-bound total", async () => {
-  const { asked, flagsAsked, splitsAsked, series, totals, hint } = await costByDay(true);
+test("get_cost_by_day reports distinct runs, modelCalls and a lower-bound total", async () => {
+  const { asked, splitsAsked, series, totals, hint } = await costByDay();
   assert.deepEqual(asked, [{ accurate: true }]);
   assert.deepEqual(splitsAsked, [PROJECT]);
-  assert.deepEqual(flagsAsked, [
-    {
-      flag: "accurateCostFigures",
-      subject: { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` },
-    },
-  ]);
   const day1Split = { ...DAY1_SPLIT, cacheReadCost: 0.012346, outputCost: 0.187654 };
   assert.deepEqual(series, [
     { ...ACCURATE_DAYS[0], costSplit: day1Split },
@@ -753,33 +753,22 @@ test("get_cost_by_day with accurateCostFigures on reports distinct runs, modelCa
   assert.match(String(hint), /lower bound/);
 });
 
-test("get_cost_by_day with accurateCostFigures off answers as before", async () => {
-  for (const flagOn of [false, undefined]) {
-    const { asked, splitsAsked, series, totals, hint } = await costByDay(flagOn);
-    assert.deepEqual(splitsAsked, [], String(flagOn));
-    assert.deepEqual(asked, [{ accurate: false }], String(flagOn));
-    assert.deepEqual(series, [{ ...COST_DAY, runs: 3 }], String(flagOn));
-    assert.equal(totals, undefined, String(flagOn));
-    assert.equal(hint, undefined, String(flagOn));
-  }
-});
-
 /**
  * RP-1796: tokens, usedTokens and unusedTokens are the size of the tool's
  * definition in the prompts, not the tokens of its calls, so "37.3M tokens for
- * 27 calls" read as call cost. Behind accurateCostFigures the rows name them.
+ * 27 calls" read as call cost. The rows name them.
  */
-test("get_cost_by_tool with accurateCostFigures on adds the definition token fields", async () => {
+test("get_cost_by_tool adds the definition token fields", async () => {
   const getToolMetrics = async (): Promise<ToolsByName[]> => [
     { Bash: { calls: 1, tokens: 300 }, Read: { calls: 0, tokens: 50 } },
   ];
   const countToolCalls = async () => new Map([["Bash", 2]]);
-  const rows = async (flagOn: boolean) =>
+  const rows = async () =>
     (
       (await dispatchWith(
         "get_cost_by_tool",
         {},
-        { getToolMetrics, countToolCalls, featureEnabled: async () => flagOn },
+        { getToolMetrics, countToolCalls },
       )) as DispatchSuccess & { data: { tools: Array<Record<string, unknown>> } }
     ).data.tools;
 
@@ -792,13 +781,12 @@ test("get_cost_by_tool with accurateCostFigures on adds the definition token fie
     usedTokens: 300,
     unusedTokens: 0,
   };
-  assert.deepEqual((await rows(true))[0], {
+  assert.deepEqual((await rows())[0], {
     ...legacy,
     definitionTokens: 300,
     usedDefinitionTokens: 300,
     unusedDefinitionTokens: 0,
   });
-  assert.deepEqual((await rows(false))[0], legacy, "off: the rows do not change");
 });
 
 test("get_cost_by_tool says its token fields count tool-definition size in the prompt", () => {

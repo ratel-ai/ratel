@@ -72,10 +72,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "hallucinationDetection",
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
-  {
-    key: "accurateCostFigures",
-    note: "get_cost_by_day counts runs as distinct runs (traces) and adds modelCalls; off, runs counts model calls",
-  },
 ];
 
 export interface AccountOperationDeps {

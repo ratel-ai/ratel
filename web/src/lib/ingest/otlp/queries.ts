@@ -68,7 +68,7 @@ export type DailyAggregateRow = {
   runs: number;
 } & Partial<AccurateDayFigures>;
 
-/** The figures `accurate` adds to a {@link DailyAggregateRow} (flag accurateCostFigures). */
+/** The figures `accurate` adds to a {@link DailyAggregateRow} (get_cost_by_day). */
 export type AccurateDayFigures = {
   /** The model calls (event_metrics rows). */
   modelCalls: number;
@@ -82,7 +82,7 @@ export type AccurateDayFigures = {
 
 /** Options for {@link getDailyAggregates}. */
 export type DailyAggregateOptions = {
-  /** Count distinct runs in `runs` and add {@link AccurateDayFigures} (flag accurateCostFigures). */
+  /** Count distinct runs in `runs` and add {@link AccurateDayFigures} (get_cost_by_day). */
   accurate?: boolean;
 };
 
