@@ -49,8 +49,17 @@ export interface RunTimeSplit {
    * tool calls (a permission prompt runs inside the tool span).
    */
   toolMs: number;
-  /** The rest: nothing open, or only hooks and the harness itself (RP-1804). */
-  idleMs: number;
+  /**
+   * The rest: nothing open, or only hooks and the harness itself (RP-1804). Only with
+   * `unifiedRunStatus` on; off, `toolMs` is the rest, as before.
+   */
+  idleMs?: number;
+}
+
+/** How {@link buildRunMetrics} splits the run's time. */
+export interface RunMetricsOptions {
+  /** `unifiedRunStatus`: tools count only tool time, and the rest is Idle (RP-1804). */
+  idleSplit?: boolean;
 }
 
 /** One model request, in start order. */
@@ -154,7 +163,10 @@ const WAIT_OUTCOME_LABEL: Readonly<Record<string, string>> = {
 const REFUSED: ReadonlySet<string> = new Set(["declined", "skipped", "timeout"]);
 const HOOK_TROUBLE: ReadonlySet<string> = new Set(["blocked", "error", "cancelled"]);
 
-export function buildRunMetrics(spans: readonly RunMetricsSpan[]): RunMetrics {
+export function buildRunMetrics(
+  spans: readonly RunMetricsSpan[],
+  options: RunMetricsOptions = {},
+): RunMetrics {
   const root = spans.find((span) => span.parentSpanId === null) ?? spans[0];
   const modelCalls = spans.filter((span) => span.spanClass === "llm_call").sort(byStart);
   const toolCalls = spans.filter((span) => span.spanClass === "tool");
@@ -167,7 +179,9 @@ export function buildRunMetrics(spans: readonly RunMetricsSpan[]): RunMetrics {
   return {
     context,
     counters,
-    timeSplit: root ? timeSplit(root, spans, modelCalls, toolCalls) : null,
+    timeSplit: root
+      ? timeSplit(root, spans, modelCalls, options.idleSplit ? toolCalls : null)
+      : null,
     requests,
     contextWindow: mainRequests.reduce<number | null>(
       (max, request) => maxOf(max, request.contextWindow),
@@ -214,7 +228,7 @@ function timeSplit(
   root: RunMetricsSpan,
   spans: readonly RunMetricsSpan[],
   modelCalls: readonly RunMetricsSpan[],
-  toolCalls: readonly RunMetricsSpan[],
+  toolCalls: readonly RunMetricsSpan[] | null,
 ): RunTimeSplit | null {
   if (modelCalls.length === 0) return null;
   const totalMs = Math.max(0, root.durationMs);
@@ -232,6 +246,8 @@ function timeSplit(
   const rootEnd = rootStart + totalMs;
   const modelUnionMs = unionMs(modelCalls, rootStart, rootEnd);
   const modelMs = Math.min(modelUnionMs, totalMs - humanWaitMs);
+  // Without the Idle split: the rest is tools, hooks and the harness, as before RP-1804.
+  if (!toolCalls) return { totalMs, modelMs, humanWaitMs, toolMs: totalMs - modelMs - humanWaitMs };
   // Tool time outside the model calls: the union of both, less the model's part.
   const workMs = unionMs([...modelCalls, ...toolCalls].sort(byStart), rootStart, rootEnd);
   const waitedInTools = toolCalls.reduce(

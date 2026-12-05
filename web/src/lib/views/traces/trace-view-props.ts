@@ -75,7 +75,7 @@ export async function loadTraceViewProps(
     // AOBS-5: the run's agents with each subtree's totals, when it handed work to a sub-agent.
     agents: subAgentRows(agentSubtrees(load.spans)),
     // AOBS-7: how the run ran.
-    runMetrics: shownRunMetrics(buildRunMetrics(load.spans)),
+    runMetrics: shownRunMetrics(buildRunMetrics(load.spans, { idleSplit: unified })),
     truncated: load.truncated,
     payloadContent: payload?.view ?? null,
     lifecycle: lifecycle.map((event) => ({
