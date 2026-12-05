@@ -224,3 +224,26 @@ test("unifiedRunStatus: a run of another project with the same trace id never ma
     ["invoke_agent other"],
   );
 });
+
+test("unifiedRunStatus: a run with no root span fails and lasts as its first span says, in the list, the stats and the filters", async () => {
+  const { db } = await setupDb();
+  // No root: the first span (a failed lookup) represents the run, as in the list and stats rows.
+  const spans = runSpans(0, {
+    name: "rootless",
+    seconds: 5,
+    calls: [{ tool: "lookup", failed: true }, { model: "gpt-5.5" }],
+  })
+    .filter((span) => span.parentSpanId !== null)
+    .map((span) => ({ ...span, parentSpanId: "ffffffffffffffff" }));
+  const context = { projectId: PROJECT_ID, organization: null, endpoint: "/v1/traces" };
+  assert.ok((await persistDecodedSpans(spans, context, ingestDeps(db))).ok);
+  const stats = (options: ListTracesOptions) =>
+    getTraceAggregates(PROJECT_ID, { ...WINDOW, unifiedRunStatus: true, ...options }, db);
+  const all = await stats({});
+  assert.equal(all.count, 1);
+  assert.equal(all.errorCount, 1, "the run fails by its first span");
+  assert.equal(all.p50DurationMs, 500, "the run lasts as its first span");
+  assert.equal((await stats({ errorOnly: true })).count, 1, "failed only keeps it");
+  assert.equal((await stats({ maxDurationMs: 600 })).count, 1, "its duration is its first span's");
+  assert.equal((await stats({ minDurationMs: 1_000 })).count, 0);
+});

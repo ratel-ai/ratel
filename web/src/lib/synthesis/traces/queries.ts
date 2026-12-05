@@ -1655,7 +1655,7 @@ interface RunMembershipFilters extends TraceFacetFilters {
  * RP-1798, with `unifiedRunStatus`: the runs that match each filter, one trace-id set per
  * condition, so the conditions meet on the run and not on one span. A span condition (a tool, a
  * model, a service, a status...) keeps the runs with any span that meets it. The ranges read the
- * run: its duration (the root span's, else first start to last end), its tokens and its cost
+ * run: its duration (its representative span's, as `traceRollups`), its tokens and its cost
  * summed over its spans. "Failed only" is the shared failed-run rule (`run-status-sql.ts`).
  */
 function runMemberships(projectId: string, filters: RunMembershipFilters, db: TraceQueriesDb) {
@@ -1694,10 +1694,13 @@ function runMemberships(projectId: string, filters: RunMembershipFilters, db: Tr
       .groupBy(otelSpans.traceId),
   );
 
-  const duration = sql<number>`coalesce(max(${otelSpans.durationMs}) filter (where ${otelSpans.parentSpanId} is null), extract(epoch from max(${otelSpans.endedAt}) - min(${otelSpans.startedAt})) * 1000)`;
+  // The run's representative span, as `traceRollups` picks it: its first root, else its first span.
+  const representative = (column: SQLWrapper) =>
+    sql`coalesce((array_agg(${column} order by ${otelSpans.startedAt}, ${otelSpans.spanId}) filter (where ${otelSpans.parentSpanId} is null))[1], (array_agg(${column} order by ${otelSpans.startedAt}, ${otelSpans.spanId}))[1])`;
+  const duration = sql<number>`${representative(otelSpans.durationMs)}`;
   const tokens = sql<number>`coalesce(sum(coalesce(${otelSpans.inputTokens}, 0) + coalesce(${otelSpans.outputTokens}, 0)), 0)`;
   const cost = sql<number>`coalesce(sum(${otelSpans.costUsd}), 0)::float8`;
-  const failed = sql`(coalesce(bool_or(${rootFailedSql(otelSpans.statusCode, otelSpans.attributes)}) filter (where ${otelSpans.parentSpanId} is null), false) or ${lastModelCallFailedSql(otelSpans)})`;
+  const failed = sql`(coalesce(${representative(rootFailedSql(otelSpans.statusCode, otelSpans.attributes))}, false) or ${lastModelCallFailedSql(otelSpans)})`;
   const runConditions = [
     filters.minDurationMs !== undefined ? gte(duration, filters.minDurationMs) : undefined,
     filters.maxDurationMs !== undefined ? lte(duration, filters.maxDurationMs) : undefined,
