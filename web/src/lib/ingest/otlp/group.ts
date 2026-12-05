@@ -1,3 +1,4 @@
+import { accurateCostAtIngest } from "../accurate-cost-gate";
 import { attrString } from "./anyvalue";
 import {
   EXECUTE_TOOL,
@@ -45,7 +46,10 @@ export function isAnchor(span: DecodedSpan): boolean {
   // reports a request model or any token usage is an LLM call.
   if (span.name.startsWith("ratel.")) return false;
   if (attrString(span.attributes, GEN_AI.requestModel) !== undefined) return true;
-  return Object.keys(span.attributes).some(isTokenUsageKey);
+  const accurate = accurateCostAtIngest();
+  return Object.keys(span.attributes).some((k) =>
+    accurate ? isTokenUsageKey(k) : k.startsWith(USAGE_PREFIX),
+  );
 }
 
 /**

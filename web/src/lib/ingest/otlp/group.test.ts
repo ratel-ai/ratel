@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { resetConfigForTests } from "@/config";
 import { categorize } from "@/lib/ingest/categorize";
 import {
   agentOnlyTrace,
@@ -357,13 +358,12 @@ test("flag on: a root-parented tool skips an embeddings span and lands on the pr
 
 // RP-1793: the Vercel AI SDK's agent.step wrapper reports only the step's cost
 // (gen_ai.usage.input_cost/output_cost), so it doubled every model call.
-test("a span with only gen_ai.usage cost keys is not a model-call anchor", () => {
-  const wrapper = span({
-    spanId: "1000000000000001",
-    name: "agent.step",
-    attributes: { "gen_ai.usage.input_cost": 0.002, "gen_ai.usage.output_cost": 0.004 },
-  });
-  assert.equal(isAnchor(wrapper), false);
+test("flag on: a span with only gen_ai.usage cost keys is not a model-call anchor", () => {
+  withAccurateCostFigures(true, () => assert.equal(isAnchor(costOnlyWrapper()), false));
+});
+
+test("flag off: a span with only gen_ai.usage cost keys stays an anchor, as before", () => {
+  withAccurateCostFigures(false, () => assert.equal(isAnchor(costOnlyWrapper()), true));
 });
 
 test("a span with gen_ai.usage token keys is still a model-call anchor", () => {
@@ -376,3 +376,25 @@ test("a span with gen_ai.usage token keys is still a model-call anchor", () => {
     assert.equal(isAnchor(call), true, key);
   }
 });
+
+function costOnlyWrapper(): DecodedSpan {
+  return span({
+    spanId: "1000000000000001",
+    name: "agent.step",
+    attributes: { "gen_ai.usage.input_cost": 0.002, "gen_ai.usage.output_cost": 0.004 },
+  });
+}
+
+/** Runs `body` with FF_ACCURATE_COST_FIGURES set, then restores the environment. */
+function withAccurateCostFigures(on: boolean, body: () => void): void {
+  const before = process.env.FF_ACCURATE_COST_FIGURES;
+  process.env.FF_ACCURATE_COST_FIGURES = on ? "1" : "0";
+  resetConfigForTests();
+  try {
+    body();
+  } finally {
+    if (before === undefined) delete process.env.FF_ACCURATE_COST_FIGURES;
+    else process.env.FF_ACCURATE_COST_FIGURES = before;
+    resetConfigForTests();
+  }
+}
