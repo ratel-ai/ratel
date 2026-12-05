@@ -3,6 +3,7 @@ import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { type PersistSpansContext, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
+import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { enqueueJob } from "@/lib/jobs/queries";
 import { runsJobsAfterResponse } from "@/lib/jobs/role";
@@ -72,6 +73,9 @@ export function createImportedRuns(deps: ImportedRunsDeps = defaultDeps): Import
           agentSpanDedupe: null,
           // The project's own model prices, as live ingest reads them (RC-482).
           modelPricing: { loadOverrides: (id) => loadPriceOverrides(id, getDb()) },
+          // An imported trace is the project's own: its keys are listed and its indexed values
+          // stored, as live ingest does (RTL-1774). A rewrite only adds counts to the same keys.
+          properties: propertyIngest.capture,
           logError: report.logError,
           captureFailure: report.captureFailure,
         },

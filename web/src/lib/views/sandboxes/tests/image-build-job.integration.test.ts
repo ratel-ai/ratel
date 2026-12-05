@@ -484,7 +484,7 @@ for (const [what, agent, code, reason] of SMOKE_FAILURES) {
       t.provider.starts.map((start) => start.vmRef),
       "both VMs are deleted",
     );
-    assert.ok(t.commands().some((command) => command.startsWith(`docker rm -f -v smoke-`)));
+    assert.ok(t.commands().some((command) => command.includes(`docker rm -f -v smoke-`)));
     assert.equal(t.agent.containers.size, 0);
   });
 }

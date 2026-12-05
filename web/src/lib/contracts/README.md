@@ -35,15 +35,15 @@ name ingest records is made of (letters, digits, `_`, `.`, `-`). `queryPropertie
 `docs/schemas`.
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `sandboxes`, `evals`, `sentimentAnalysis`,
-`hallucinationDetection`) and the
+`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `evals`, `githubRepositories`, `agents`,
+`sentimentAnalysis`, `hallucinationDetection`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
 each switch is its configured value for the deployment, off when unset (in the open-source
 edition also `experimentalFeatures`). With it, the edition decides each switch per organization,
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
-and `get_flag_status` reports what it returns.
+and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
 `entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index, RTL-395; absent reads as none). Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
 table of an edition that sells plans: the organization's plan and subscription state

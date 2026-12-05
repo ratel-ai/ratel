@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
+import { LaneSettings } from "@/components/console/sandboxes/playground/LaneSettings";
+import { Reply } from "@/components/console/sandboxes/playground/Reply";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
 import { SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { resolveConfig } from "@/config";
@@ -114,6 +116,17 @@ const html = (
   render(createElement(SandboxView, { model: detail(over), section, canSaveCases, now: NOW }), {
     pathname: `/project/${PROJECT_ID}/sandboxes/support-demo`,
   });
+const reply = (canSave = true) =>
+  render(
+    createElement(Reply, {
+      projectId: PROJECT_ID,
+      lane: 0,
+      showLane: false,
+      run,
+      version: version(),
+      canSave,
+    }),
+  );
 const list = (over: Partial<SandboxListModel> = {}): SandboxListModel => ({
   ...SERVER,
   sandboxes: [
@@ -238,42 +251,63 @@ test("a sandbox page has the sections Playground, Versions, Secrets and Configur
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes"`), "the crumb to the list");
 });
 
-test("Versions shows each state, its commit, its smoke check and its log", () => {
-  const text = visibleText(html(FULL, "versions"));
+test("Versions is one row a version: commit, state, configuration, age, and why it failed", () => {
+  const page = html(FULL, "versions");
+  const text = visibleText(page);
   for (const words of [
-    "support-demo",
+    "Commit Status Configuration Pushed",
+    COMMIT.slice(0, 7),
+    "newest",
     "Ready",
     "Failed",
-    COMMIT.slice(0, 12),
-    "install command 1",
+    "install command 1 failed.",
     "Preparing",
-    "no_health",
-    "Smoke check logs",
-    "Configuration: http run · 4 parameters · 2 tools",
+    "No commit",
+    "Smoke check: no_health",
+    "http · 2 tools · 4 params",
+    "Logs",
   ]) {
     assert.ok(text.includes(words), words);
   }
+  assert.ok(
+    page.includes(`sandboxes/support-demo/configuration?version=${version().id}`),
+    "the configuration of the version",
+  );
+  assert.ok(!text.includes(version().id), "the full id only as a title");
 });
 
-test("the Playground shows the output first, then the tool calls with their mode, the numbers and the trace", () => {
+test("the Playground is an empty chat with one composer, the example one click away, and the recent runs", () => {
   const page = html(FULL);
   const text = visibleText(page);
   for (const words of [
+    "Playground",
+    "Compare",
+    "New chat",
+    "Where is my order 7?",
+    "Message — sent as `message`",
+    "Or go on from a recent run",
+    "refund it",
+  ]) {
+    assert.ok(page.includes(words) || text.includes(words), words);
+  }
+  assert.equal(page.match(/<textarea/g)?.length, 1, "one composer");
+});
+
+test("a reply folds its tool calls into one row, then shows the answer, the numbers and the trace", () => {
+  const page = reply();
+  const text = visibleText(page);
+  const order = [
+    "Ran 2 tools",
+    "lookup_order → refund_order",
     "It is refunded.",
-    "lookup_order",
-    "Live",
-    "refund_order",
-    "Simulated",
+    "Time",
     "2.4 s",
+    "Cost",
     "$0.0132",
     "812 in · 64 out",
-    "Save as eval case",
-    "Last runs",
-  ]) {
-    assert.ok(text.includes(words), words);
-  }
-  // The required order: output, tool calls, logs, duration, cost, trace link.
-  const order = ["It is refunded.", "Tool calls", "Logs", "Duration", "Cost", "Open the trace"];
+    "Trace",
+    "Run details",
+  ];
   const at = order.map((words) => text.indexOf(words));
   assert.ok(!at.includes(-1), `every part is there: ${at}`);
   assert.deepEqual(
@@ -284,47 +318,71 @@ test("the Playground shows the output first, then the tool calls with their mode
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/traces/${"c".repeat(32)}"`));
 });
 
-test("the Playground fills the input from the example and has one typed control for each param", () => {
-  const page = html(FULL);
-  const text = visibleText(page);
-  assert.ok(page.includes("Where is my order 7?"), "the input example");
-  assert.ok(page.includes('type="number"'), "a number field for temperature");
-  assert.ok(page.includes('role="switch"'), "a switch for strict");
-  for (const words of [
-    "Version",
-    "model",
-    "temperature",
-    "strict",
-    "persona",
-    "The model that answers",
-    "Default: small",
-  ]) {
-    assert.ok(text.includes(words), words);
-  }
-  assert.doesNotMatch(text, /Params \(JSON\)/);
+test("a lane names the params that differ from the defaults of its version", () => {
+  const lane = (params: Record<string, string | boolean>) =>
+    visibleText(
+      render(
+        createElement(LaneSettings, {
+          projectId: PROJECT_ID,
+          lane: 1,
+          showLane: true,
+          ready: [version()],
+          version: version(),
+          params,
+          errors: {},
+          disabled: false,
+          now: NOW,
+          onVersion: () => {},
+          onParam: () => {},
+        }),
+      ),
+    );
+  const defaults = { model: "small", temperature: "0.2", strict: true, persona: "" };
+  assert.match(lane(defaults), /^\s*B b1c2d3e newest\s*$/);
+  assert.match(lane({ ...defaults, model: "large" }), /B b1c2d3e newest model=large/);
+  assert.doesNotMatch(lane({ ...defaults, model: "large" }), /temperature=/);
 });
 
-test("Configuration shows the parsed ratel.yaml: run mode, input, params, tools with modes, network, secrets", () => {
-  const text = visibleText(html(FULL, "configuration"));
+test("Configuration groups ratel.yaml into how it runs, what it takes and what it can reach", () => {
+  const page = html(FULL, "configuration");
+  const text = visibleText(page);
   for (const words of [
-    "Run mode",
-    "http · timeout 120 s",
-    "Input example",
-    "Parameters",
-    "small | large = small",
-    "lookup_order live",
-    "refund_order simulated",
-    "Network",
+    "How it runs",
+    "Mode http",
+    "Timeout 120 s",
+    "What it takes",
+    "Input Sent as message",
+    "Where is my order 7?",
+    "model small | large · default small The model that answers",
+    "persona string",
+    "What it can reach",
+    "Live Calls the real service lookup_order",
+    "Simulated Answers without calling anything refund_order",
     "api.openai.com",
-    "SEARCH_KEY",
   ]) {
     assert.ok(text.includes(words), words);
   }
+  // Each secret says where its value comes from, and Secrets is one click away.
+  assert.match(text, /ANTHROPIC_API_KEY\s+Missing/);
+  assert.match(text, /OPENAI_API_KEY\s+Set for this sandbox/);
+  assert.match(text, /SEARCH_KEY\s+From the project/);
+  assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes/support-demo/secrets"`));
+});
+
+test("Configuration of a version with no params offers the prompt that adds them", () => {
+  const text = visibleText(
+    html(
+      { ...FULL, versions: [version({ spec: { ...version().spec, params: [] } })] },
+      "configuration",
+    ),
+  );
+  assert.match(text, /No params yet/);
+  assert.match(text, /Copy prompt to add params/);
 });
 
 test("Save as eval case shows only when evals is on and the person can write", () => {
-  assert.match(visibleText(html(FULL)), /Save as eval case/);
-  assert.doesNotMatch(visibleText(html(FULL, "playground", false)), /Save as eval case/);
+  assert.match(visibleText(reply(true)), /Save as eval case/);
+  assert.doesNotMatch(visibleText(reply(false)), /Save as eval case/);
 });
 
 test("Secrets shows each declared name with its source, the undeclared values and a link to the project secrets", () => {
