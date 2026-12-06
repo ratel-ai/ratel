@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.14.0](https://github.com/ratel-ai/ratel/compare/v0.13.0...v0.14.0) (2026-12-06)
+
+
+### Features
+
+* **rql:** suggest property and attribute keys in the RQL field, name keys to index ([#618](https://github.com/ratel-ai/ratel/issues/618)) ([2a7f6a2](https://github.com/ratel-ai/ratel/commit/2a7f6a2612e1515c8db4f2d14295089d97897a38))
+* **rql:** suggest property/attribute keys in RQL field, note keys to index ([2a7f6a2](https://github.com/ratel-ai/ratel/commit/2a7f6a2612e1515c8db4f2d14295089d97897a38))
+* **traces:** fill custom span attributes of spans stored before RTL-1775 ([#616](https://github.com/ratel-ai/ratel/issues/616)) ([81bd319](https://github.com/ratel-ai/ratel/commit/81bd3194ab50b41ee7a0f2504b53bb785d680d8c))
+* **traces:** fill custom span attrs of spans stored before RTL-1775 from raw store ([81bd319](https://github.com/ratel-ai/ratel/commit/81bd3194ab50b41ee7a0f2504b53bb785d680d8c))
+
 ## [0.13.0](https://github.com/ratel-ai/ratel/compare/v0.12.0...v0.13.0) (2026-12-06)
 
 
