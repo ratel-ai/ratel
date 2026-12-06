@@ -72,6 +72,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "hallucinationDetection",
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
+  {
+    key: "unifiedRunStatus",
+    note: "one failed-run rule (the root span failed, or the last model call failed) for list_traces, get_run_stats, the Runs page and Agent health; get_run_stats adds runsWithFailedSpan",
+  },
 ];
 
 export interface AccountOperationDeps {

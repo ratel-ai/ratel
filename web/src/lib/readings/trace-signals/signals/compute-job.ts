@@ -38,6 +38,7 @@ import {
   recordOutcomesForRun,
 } from "@/lib/readings/trace-signals/outcomes/run-job";
 import { type StoredProfile, storedProfileOf } from "@/lib/readings/trace-signals/project-profile";
+import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { foldFailureCards } from "@/lib/readings/trace-signals/self-corrections/fold";
 import type {
@@ -185,6 +186,11 @@ export interface ComputeJobDeps {
     input: HallucinationRunInput,
     budget: HallucinationBudget,
   ) => Promise<HallucinationRunResult | null>;
+  /**
+   * The `unifiedRunStatus` switch for the project's organization (RP-1797): Agent health counts
+   * failed runs with the shared rule. Absent (a test's deps), off.
+   */
+  unifiedRunStatus?: (projectId: string, organizationId: string | null) => Promise<boolean>;
   /** Queue the topic reading that follows every run; a seam the topics registration fills. */
   enqueueTopics?: (projectId: string) => Promise<unknown>;
   /** Queue the tool-explorer run that reads this run's ledger window; a seam its registration fills. */
@@ -269,6 +275,7 @@ function defaultDeps(config: Config): ComputeJobDeps {
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
+    unifiedRunStatus: readUnifiedRunStatus,
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -412,10 +419,14 @@ export async function computeProjectTraceSignals(
   };
   try {
     const mining = (await deps.workflowMining?.(projectId, organization)) ?? null;
+    const unified =
+      (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
+      false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
+      ...(unified ? { unifiedRunStatus: true } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;

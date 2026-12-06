@@ -178,6 +178,8 @@ export interface AnalysisOptions {
   maxWorkflowTurns?: number;
   /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`). */
   workflowMining?: Partial<WorkflowConfig>;
+  /** The `unifiedRunStatus` switch: a run's end follows the shared failed-run rule (RP-1797). */
+  unifiedRunStatus?: boolean;
 }
 
 /** Pass two needs at least this many busy tools to form a pair. */
@@ -213,6 +215,10 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   const otel = otelFacts ? createOtelStats() : null;
   // The run-level signals (RTL-410) read the same OTLP-lane runs.
   const host = otelFacts ? createHostStats() : null;
+  const extrasOf = (turn: SignalTurn) => {
+    const extras = otelTurnExtras(turn, otelFacts);
+    return options.unifiedRunStatus ? { ...extras, unifiedRunStatus: true } : extras;
+  };
   const inWindow = (turn: SignalTurn): boolean =>
     turn.endedAt.getTime() >= context.windowStart.getTime() &&
     turn.endedAt.getTime() < context.windowEnd.getTime();
@@ -231,7 +237,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   return {
     feed(turn) {
       if (!read(turn)) return;
-      daily.add(turn, floors, usesOtelShapes(turn) ? otelTurnExtras(turn, otelFacts) : undefined);
+      daily.add(turn, floors, usesOtelShapes(turn) ? extrasOf(turn) : undefined);
       if (!inWindow(turn)) return;
       accumulateTurn(stats, turn, floors);
       countJourneyPositions(journey, turn);
