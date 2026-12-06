@@ -79,7 +79,8 @@ export interface OtelSpanRow {
   properties: Record<string, string> | null;
 }
 
-const MAX_ATTRIBUTE_BYTES = 16 * 1024;
+/** The bound of a row's `attributes`, as JSON text. */
+export const MAX_ATTRIBUTE_BYTES = 16 * 1024;
 const MAX_METADATA_BYTES = 1024;
 const MAX_DATE_MS = 8_640_000_000_000_000;
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/i;
