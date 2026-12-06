@@ -39,6 +39,19 @@ export function mcpOrigin(request: Request): string {
   return new URL(request.url).origin;
 }
 
+/**
+ * An absolute console link for a tool result, which has no request in hand: the configured public
+ * origin (Ratel Cloud configures its own), else `http://localhost:3000` in local development. Null
+ * when a deployment has no public origin: the result then names the page without a link.
+ */
+export function consoleUrl(path: string): string | null {
+  try {
+    return `${publicBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
+  } catch {
+    return null;
+  }
+}
+
 /** The MCP endpoint's own identifier, which RFC 9728 calls the resource. */
 export function mcpResourceUrl(request: Request): string {
   return `${mcpOrigin(request)}/api/mcp`;

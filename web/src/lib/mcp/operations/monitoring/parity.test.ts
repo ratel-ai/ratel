@@ -46,6 +46,27 @@ test("each operation without a console action exists, says why, and is no action
   }
 });
 
+/**
+ * The sandbox and evals handlers are covered: a new export in one of them, with no operation and no
+ * reason, fails here.
+ */
+test("a new export in a sandbox or evals handler file fails until it is covered", () => {
+  const files = [...ACTION_FILES.evals, ...ACTION_FILES.sandboxes];
+  assert.ok(files.includes("lib/views/sandboxes/secrets-api.ts"));
+  assert.ok(files.includes("lib/views/evals/runs-api.ts"));
+  for (const file of files) {
+    const added = `${file}#handleSomethingNew`;
+    assert.deepEqual(parityProblems([...actions(), added], new Set(operations.keys())), [
+      `${added} has no MCP operation`,
+    ]);
+  }
+  for (const [action, covered] of Object.entries(PARITY)) {
+    if (!files.some((file) => action.startsWith(`${file}#`)) || typeof covered === "string")
+      continue;
+    assert.ok(covered.none.length >= 40, `${action}: say what a person does instead`);
+  }
+});
+
 test("F452-1: the location settings are covered, and fail without their operation", () => {
   const saved = "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction";
   assert.ok(actions().includes(saved));

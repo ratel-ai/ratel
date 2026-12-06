@@ -4084,7 +4084,7 @@
   {
     "name": "get_eval",
     "title": "Get eval of a fix",
-    "description": "Read the latest simulation without starting one. A fix with tasks returns one result per task, including scorerVersion and score breakdown. Other fixes return the per-fix result. Poll this tool after run_eval. The eval is null before the first simulation.",
+    "description": "Eval gate on a fix, not the evals_* sandbox evals: read the latest simulation of a fix without starting one. A fix with tasks returns one result per task, including scorerVersion and score breakdown. Other fixes return the per-fix result. Poll this tool after run_eval. The eval is null before the first simulation.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4169,7 +4169,7 @@
   {
     "name": "get_fix_eval_set",
     "title": "Get the evals of a fix",
-    "description": "Read the evals that a fix is simulated on. Each eval has its expected outcome, role (holdout or evidence) and latest result. The result also has the change, method, block reason, latest simulation (interval, evidence, breakdown, judge) and earlier runs. Use change_fix_eval_set to edit the evals. Use run_eval to simulate the fix.",
+    "description": "Eval gate on a fix, not the evals_* sandbox evals: read the evals that a fix is simulated on. Each eval has its expected outcome, role (holdout or evidence) and latest result. The result also has the change, method, block reason, latest simulation (interval, evidence, breakdown, judge) and earlier runs. Use change_fix_eval_set to edit the evals. Use run_eval to simulate the fix.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5743,7 +5743,7 @@
   {
     "name": "run_eval",
     "title": "Run eval on a fix",
-    "description": "Queue one simulation per affected task when the evalGate flag is on. A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
+    "description": "Eval gate on a fix, not the evals_* sandbox evals: check a fix before it ships by queueing one simulation per affected task (evalGate flag). A fix without tasks uses the per-fix eval. Poll get_eval while runs are pending. If the status is drafting, read get_fix. Call run_eval when the draft is ready. Call mark_fix_shipped when the fix is live.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5977,7 +5977,7 @@
   {
     "name": "change_task_eval_set",
     "title": "Change a task's eval set",
-    "description": "Edit the runs a task's fixes are tested on: pin, unpin or exclude a case (caseId), add a run (runId, with an optional proposal from draft_task_test to save it as a test), restore an excluded run (caseId or runId), or refresh the set (returns jobId for get_job_status).",
+    "description": "Eval gate on a fix, not the evals_* sandbox evals: edit the runs a task's fixes are tested on. Pin, unpin or exclude a case (caseId), add a run (runId; a draft_task_test proposal saves it as a test), restore an excluded run (caseId or runId), or refresh the set (jobId for get_job_status).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -6370,7 +6370,7 @@
   {
     "name": "change_fix_eval_set",
     "title": "Change a fix's eval set",
-    "description": "Edit the runs a fix is simulated on: create picks them from history, top_up adds more, add_run adds one (runId: a run or trace id), update_case changes a case's expected outcome (fields left out keep their value), remove_case drops one. Read it with get_fix_eval_set.",
+    "description": "Eval gate on a fix, not the evals_* sandbox evals: edit the runs a fix is simulated on. Actions: create picks them from history, top_up adds more, add_run adds one (runId: a run or trace id), update_case changes a case's expected outcome (fields left out keep their value), remove_case drops one. Read it with get_fix_eval_set.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

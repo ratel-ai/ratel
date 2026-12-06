@@ -14,6 +14,7 @@ import {
   mayReadContent,
   readContentOptIn,
   withheldMarker,
+  withheldStep,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import {
@@ -30,6 +31,7 @@ import {
   traceFilters,
   traceIdParam,
 } from "@/lib/mcp/operations/runs";
+import { consoleUrl } from "@/lib/mcp/public-origin";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
@@ -141,6 +143,8 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
     traceId: string,
     profile?: ResolvedProfile | null,
   ) => Promise<TraceViewProps | null>;
+  /** An absolute console link for a path (`public-origin.ts`); the default is this deployment's. */
+  consoleUrl?: (path: string) => string | null;
   /**
    * What the project is (RTL-410), as the console reads it: null when
    * unreadable. Optional, so a stub without it reads none.
@@ -382,6 +386,8 @@ export function observabilityOperations(
             })),
             ...(facets ? { facets: capFacets(facets, tracker) } : {}),
             ...withheldMarker(content),
+            // Withheld text is a person's step: say it and link Settings, as evals_preview_dataset does.
+            ...withheldStep(content, ctx.projectId, deps.consoleUrl ?? consoleUrl),
             // RTL-410: what the project is; null when unreadable.
             ...(profile ? { profile } : {}),
           },
@@ -394,6 +400,7 @@ export function observabilityOperations(
               page.hasMore
                 ? "Pass nextCursor as cursor, with the same filters, for the next page. get_run_summary opens one run."
                 : "get_run_summary tells one run as a conversation; get_trace lists its spans. list_span_groups aggregates across runs.",
+              { projectId: ctx.projectId, link: deps.consoleUrl ?? consoleUrl },
             ),
           ),
         };
