@@ -30,3 +30,6 @@ span and trace summary of the project; the span attributes stay as long as the s
 `pnpm backfill:trace-properties --project <id> [--apply]` fills the traces by hand: from the raw
 store, then from the stored attributes of the traces the raw store no longer holds. It fills the
 values of names that are indexed already: it records no key name, so a key appears only when ingest sees it.
+`pnpm backfill:span-attributes --project <id> [--apply]` gives the spans stored before ingest kept
+the project's own keys (RTL-1775) those keys, from the raw store only (a span older than its
+window keeps what it has). Run it before `backfill:trace-properties`, so that fill reads them too.
