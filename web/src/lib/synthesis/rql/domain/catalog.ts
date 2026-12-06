@@ -320,6 +320,47 @@ export const RQL_TABLES: readonly RqlTable[] = [
       },
       PROPERTIES,
       TASKS,
+      // RP-1803, RP-1806: per-run figures of the rollup. Null on a trace stored before them.
+      {
+        name: "tool_calls",
+        type: "integer",
+        description: "The tool calls of the trace (null on old rows).",
+      },
+      {
+        name: "llm_calls",
+        type: "integer",
+        description: "The model calls (steps) of the trace (null on old rows).",
+        hints: ["steps", "model_calls"],
+      },
+      {
+        name: "first_input_tokens",
+        type: "integer",
+        description: "The input tokens of the first model call: the starting prompt size.",
+      },
+      {
+        name: "idle_ms",
+        type: "number",
+        description:
+          "Milliseconds of the root span with no model or tool call open (null without either).",
+      },
+      {
+        name: "max_gap_ms",
+        type: "number",
+        description: "The longest stretch in milliseconds with no model or tool call open.",
+      },
+      {
+        name: "finish_reason",
+        type: "text",
+        description:
+          "Why the last model call stopped: stop, length, tool_call, content_filter, or as sent.",
+      },
+      {
+        name: "ttft_ms",
+        type: "number",
+        description:
+          "The slowest time to first token of the trace's streamed model calls, in milliseconds.",
+        hints: ["ttft", "time_to_first_token"],
+      },
     ],
   },
   {

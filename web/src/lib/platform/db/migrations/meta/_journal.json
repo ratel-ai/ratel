@@ -841,6 +841,27 @@
       "when": 1796460681240,
       "tag": "0119_events_cache_write_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1796463154378,
+      "tag": "0120_trace_run_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1796463242731,
+      "tag": "0121_trace_finish_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1796463251154,
+      "tag": "0122_ttft",
+      "breakpoints": true
     }
   ]
 }

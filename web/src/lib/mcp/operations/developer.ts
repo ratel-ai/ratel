@@ -30,6 +30,11 @@ import {
   summarizeRuntimeEventClientDrops,
   sumRuntimeEventClientDrops,
 } from "@/lib/ingest/runtime-events/queries";
+import {
+  countRuntimeEventsByTypeAndSubject,
+  type RuntimeEventCount,
+  type RuntimeEventCountFilters,
+} from "@/lib/ingest/runtime-events/tool-call-stats";
 import type { RuntimeEventsRange } from "@/lib/ingest/runtime-events/view";
 import { notFound } from "@/lib/mcp/errors";
 import {
@@ -42,6 +47,7 @@ import {
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, MAX_LIMIT, TruncationTracker } from "@/lib/mcp/serialize";
+import { resolveWindow, windowParams } from "@/lib/mcp/windows";
 import { type ApiKeyRecord, toApiKeySummary } from "@/lib/platform/api-key-actions";
 import {
   type BoundReadDb,
@@ -82,6 +88,10 @@ export interface DeveloperOperationDeps extends ContentAccessDeps {
     projectId: string,
     filters: WindowFilters & { limit?: number },
   ) => Promise<RuntimeEventClientDropGroup[]>;
+  countRuntimeEventsByTypeAndSubject: (
+    projectId: string,
+    filters: RuntimeEventCountFilters,
+  ) => Promise<RuntimeEventCount[]>;
   listRuntimeEventFacets: (projectId: string) => Promise<RuntimeEventFacets>;
   getRuntimeEvent: (projectId: string, identifier: string) => Promise<RuntimeEventRow | null>;
   listApiKeysForProject: (projectId: string) => Promise<ApiKeyRecord[]>;
@@ -124,6 +134,10 @@ export const defaultDeveloperDeps: DeveloperOperationDeps = {
     bounded("mcp_sdk_events_drop_groups", readTimeoutMs(), (db) =>
       summarizeRuntimeEventClientDrops(projectId, filters, db),
     ),
+  countRuntimeEventsByTypeAndSubject: (projectId, filters) =>
+    bounded("mcp_sdk_events_counts", readTimeoutMs(), (db) =>
+      countRuntimeEventsByTypeAndSubject(projectId, filters, db),
+    ),
   listRuntimeEventFacets: (projectId) =>
     bounded("mcp_sdk_events_facets", supplementaryReadTimeoutMs(), (db) =>
       listRuntimeEventFacets(projectId, {}, db),
@@ -140,7 +154,8 @@ export const defaultDeveloperDeps: DeveloperOperationDeps = {
 };
 
 const RANGE_DAYS: Record<RuntimeEventsRange, number> = { "24h": 1, "7d": 7, "30d": 30 };
-const DAY_MS = 86_400_000;
+/** The widest since/until window list_sdk_events reads. */
+const MAX_WINDOW_DAYS = 90;
 
 /** Payload text carried by get_sdk_event before it says it was cut. */
 export const SDK_EVENT_PAYLOAD_CHARS = 4_000;
@@ -186,6 +201,26 @@ function summarizeEvent(row: RuntimeEventRow, tracker: TruncationTracker, conten
   };
 }
 
+/** A search's subject would be its query, an end user's words: the counts never group on it. */
+function summarizeCount(count: RuntimeEventCount) {
+  return {
+    type: count.type,
+    label: sdkEventLabel(count.type),
+    subject: count.subject,
+    count: count.count,
+  };
+}
+
+function viewHint(view: "events" | "counts" | "rejects" | "drops", clamped: boolean): string {
+  const hint =
+    view === "events"
+      ? "Rows are newest first. get_sdk_event with an identifier returns its payload; get_trace takes a traceId."
+      : view === "counts"
+        ? "Counts cover the whole window, largest first. get_tool_call_stats adds errors and p50/p95 per tool."
+        : "Rejects and drops never became events. Fix the reason given, then check view events again.";
+  return clamped ? `The window was cut to ${MAX_WINDOW_DAYS} days. ${hint}` : hint;
+}
+
 function summarizeReject(row: RuntimeEventRejectRow) {
   const { key: _key, ...view } = toRejectView(row);
   return view;
@@ -220,7 +255,7 @@ export function developerOperations(
       domain: "observability",
       title: "SDK events",
       description:
-        "What Settings › Developer shows: SDK events received over 24h, 7d or 30d with received, dropped and rejected counts, type and source facets, and the newest rows. view rejects lists events Ratel refused (reason, size); view drops lists what the SDK dropped before sending. get_sdk_event returns one event's payload.",
+        "What Settings \u203a Developer shows: SDK events over 24h, 7d or 30d (or since/until, at most 90 days) with received, dropped and rejected counts, type and source facets, and the newest rows. view counts: event counts per type and subject (tool, skill, server); view rejects: events Ratel refused (reason, size); view drops: what the SDK dropped. get_sdk_event returns one payload.",
       keywords: [
         "sdk events",
         "runtime events",
@@ -229,6 +264,7 @@ export function developerOperations(
         "developer",
         "ingest",
         "sdk not sending",
+        "event counts",
       ],
       scope: "project",
       mutates: false,
@@ -237,12 +273,13 @@ export function developerOperations(
         range: z
           .enum(["24h", "7d", "30d"])
           .default("7d")
-          .describe("The window, as on the Developer page."),
+          .describe("The window, as on the Developer page. since/until replace it."),
+        ...windowParams,
         view: z
-          .enum(["events", "rejects", "drops"])
+          .enum(["events", "counts", "rejects", "drops"])
           .default("events")
           .describe(
-            "events: what arrived. rejects: what Ratel refused. drops: what the SDK reported dropping.",
+            "events: what arrived. counts: how many per type and subject. rejects: what Ratel refused. drops: what the SDK reported dropping.",
           ),
         type: z
           .string()
@@ -262,8 +299,12 @@ export function developerOperations(
       }),
       async execute(ctx, params) {
         const tracker = new TruncationTracker();
-        const until = deps.now();
-        const since = new Date(until.getTime() - RANGE_DAYS[params.range] * DAY_MS);
+        const window = resolveWindow(
+          params,
+          { defaultDays: RANGE_DAYS[params.range], maxDays: MAX_WINDOW_DAYS },
+          deps.now(),
+        );
+        const { since, until } = window;
         // The summary answers for the window (and source); the lists also honor the type filter.
         const windowFilters: WindowFilters = { sourceId: params.sourceId, since, until };
         const listFilters: ListFilters = {
@@ -285,16 +326,24 @@ export function developerOperations(
           orNull(ctx, "sdk_events_facets", () => deps.listRuntimeEventFacets(ctx.projectId)),
           params.view === "events"
             ? deps.listRuntimeEvents(ctx.projectId, listFilters).then((list) => ({ events: list }))
-            : params.view === "rejects"
+            : params.view === "counts"
               ? deps
-                  .listRuntimeEventRejects(ctx.projectId, listFilters)
-                  .then((list) => ({ rejects: list }))
-              : deps
-                  .summarizeRuntimeEventClientDrops(ctx.projectId, {
-                    ...windowFilters,
-                    limit: params.limit + 1,
+                  .countRuntimeEventsByTypeAndSubject(ctx.projectId, {
+                    ...listFilters,
+                    since,
+                    until,
                   })
-                  .then((list) => ({ drops: list })),
+                  .then((list) => ({ counts: list }))
+              : params.view === "rejects"
+                ? deps
+                    .listRuntimeEventRejects(ctx.projectId, listFilters)
+                    .then((list) => ({ rejects: list }))
+                : deps
+                    .summarizeRuntimeEventClientDrops(ctx.projectId, {
+                      ...windowFilters,
+                      limit: params.limit + 1,
+                    })
+                    .then((list) => ({ drops: list })),
         ]);
 
         const activeSources = facets
@@ -319,9 +368,13 @@ export function developerOperations(
                   .take(capRows(rows.events, params.limit))
                   .map((row) => summarizeEvent(row, tracker, content)),
               }
-            : "rejects" in rows
-              ? { rejects: tracker.take(capRows(rows.rejects, params.limit)).map(summarizeReject) }
-              : { drops: tracker.take(capRows(rows.drops, params.limit)).map(summarizeDrop) };
+            : "counts" in rows
+              ? { counts: tracker.take(capRows(rows.counts, params.limit)).map(summarizeCount) }
+              : "rejects" in rows
+                ? {
+                    rejects: tracker.take(capRows(rows.rejects, params.limit)).map(summarizeReject),
+                  }
+                : { drops: tracker.take(capRows(rows.drops, params.limit)).map(summarizeDrop) };
 
         return {
           data: {
@@ -334,13 +387,8 @@ export function developerOperations(
             ...withheldMarker(content),
           },
           truncated: tracker.value,
-          window: { since: since.toISOString(), until: until.toISOString() },
-          hint: contentHint(
-            content,
-            params.view === "events"
-              ? "Rows are newest first. get_sdk_event with an identifier returns its payload; get_trace takes a traceId."
-              : "Rejects and drops never became events. Fix the reason given, then check view events again.",
-          ),
+          window: window.toJSON(),
+          hint: contentHint(content, viewHint(params.view, window.clamped)),
         };
       },
     }),

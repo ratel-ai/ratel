@@ -85,6 +85,7 @@ function deps(overrides: Partial<DeveloperOperationDeps> = {}): DeveloperOperati
     listRuntimeEvents: async () => [eventRow()],
     listRuntimeEventRejects: unused("listRuntimeEventRejects"),
     summarizeRuntimeEventClientDrops: unused("summarizeRuntimeEventClientDrops"),
+    countRuntimeEventsByTypeAndSubject: unused("countRuntimeEventsByTypeAndSubject"),
     listRuntimeEventFacets: async () => ({
       types: ["invoke_error", "search"],
       sources: [
@@ -184,6 +185,68 @@ test("list_sdk_events over-fetches by one so a full page says there is more", as
   assert.deepEqual(seen, [3]);
   assert.equal((result.data.events as unknown[]).length, 2);
   assert.equal(result.truncated, true);
+});
+
+// RP-1805: counts per type and subject over an exact since/until, uncut by the 100-row list.
+test("view counts returns counts per type and subject over the exact since/until", async () => {
+  const seen: unknown[] = [];
+  const result = await run(
+    "list_sdk_events",
+    {
+      view: "counts",
+      since: "2026-11-01T00:00:00.000Z",
+      until: "2026-11-02T00:00:00.000Z",
+      sourceId: "source-a",
+    },
+    {
+      listRuntimeEvents: unused("listRuntimeEvents"),
+      countRuntimeEventsByTypeAndSubject: async (_projectId, filters) => {
+        seen.push(filters);
+        return [
+          { type: "invoke_end", subject: "search_docs", count: 18_125 },
+          { type: "invoke_error", subject: "search_docs", count: 40 },
+          { type: "search", subject: null, count: 7 },
+        ];
+      },
+    },
+  );
+
+  assert.deepEqual(seen, [
+    {
+      sourceId: "source-a",
+      since: new Date("2026-11-01T00:00:00.000Z"),
+      until: new Date("2026-11-02T00:00:00.000Z"),
+      type: undefined,
+      limit: 26,
+    },
+  ]);
+  assert.deepEqual(result.window, {
+    since: "2026-11-01T00:00:00.000Z",
+    until: "2026-11-02T00:00:00.000Z",
+  });
+  assert.deepEqual(result.data.counts, [
+    { type: "invoke_end", label: "Tool call finished", subject: "search_docs", count: 18_125 },
+    { type: "invoke_error", label: "Tool call failed", subject: "search_docs", count: 40 },
+    { type: "search", label: "Tool search", subject: null, count: 7 },
+  ]);
+});
+
+test("since/until also set the window of the events view", async () => {
+  const seen: unknown[] = [];
+  const result = await run(
+    "list_sdk_events",
+    { since: "2026-11-05T06:00:00.000Z" },
+    {
+      countRuntimeEvents: async (_projectId, filters) => {
+        seen.push(filters);
+        return 1;
+      },
+    },
+  );
+  assert.deepEqual(seen, [
+    { sourceId: undefined, since: new Date("2026-11-05T06:00:00.000Z"), until: NOW },
+  ]);
+  assert.deepEqual(result.window, { since: "2026-11-05T06:00:00.000Z", until: NOW.toISOString() });
 });
 
 test("view rejects lists what Ratel refused, with reason and size", async () => {

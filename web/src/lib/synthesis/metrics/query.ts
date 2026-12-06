@@ -171,6 +171,8 @@ export const SUMMARY_GROUPS = {
   user: { column: sql`s.end_user_id`, array: false },
   session: { column: sql`s.session_id`, array: false },
   task: { column: traceTasks(sql`s`), array: true, filtered: (f) => f.tasks },
+  // RP-1806: why the run's last model call stopped.
+  finish_reason: { column: sql`s.finish_reason`, array: false },
 } as const satisfies Partial<Record<Dimension, MetricGroup>>;
 
 /** A group of one trace property: the value of the summary `s`, as text. */
@@ -194,6 +196,10 @@ const SOURCES: Record<"traces" | "context", MetricSourceQuery> = {
       latency: { value: sql`s.duration_ms` },
       tokens: { value: TRACE_TOKENS },
       cost: { value: sql`s.cost_usd` },
+      // Null on a row written before migration 0120: left out, never a zero.
+      tool_call_count: { value: sql`s.tool_calls`, where: sql`s.tool_calls is not null` },
+      step_count: { value: sql`s.llm_calls`, where: sql`s.llm_calls is not null` },
+      ttft: { value: sql`s.ttft_ms`, where: sql`s.ttft_ms is not null` },
     },
     groups: SUMMARY_GROUPS,
   },
