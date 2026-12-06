@@ -47,7 +47,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       domain: "observability",
       title: "Describe the RQL schema",
       description:
-        "Gives RQL (Ratel Query Language), the read-only query language over trace data. It lists the tables (events, traces, scores, sessions, users, prompts), their columns, the functions, the operators, the limits, the rules, example queries, and the trace properties of the project: the indexed ones, which properties['name'] reads, and apart the detected ones. Call it before run_rql.",
+        "Gives RQL (Ratel Query Language), the read-only query language over trace data. It lists the tables (events, traces, scores, sessions, users, prompts, tool_calls), their columns, the functions, the operators, the limits, the rules, example queries, and the trace properties of the project: the indexed ones, which properties['name'] reads, and apart the detected ones. Call it before run_rql.",
       keywords: ["rql schema", "rql tables", "query language"],
       scope: "project",
       mutates: false,

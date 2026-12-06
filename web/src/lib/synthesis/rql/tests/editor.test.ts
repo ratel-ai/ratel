@@ -128,10 +128,10 @@ test("inside properties[' the editor offers the project's properties: the detect
   assert.equal(rqlCompletions("select properties['", 19, true), null);
 });
 
-test("the editor offers tasks on traces and scores (RTL-397)", () => {
-  for (const table of ["traces", "scores"])
+test("the editor offers tasks on traces, scores and events (RTL-397, RP-1811)", () => {
+  for (const table of ["traces", "scores", "events"])
     assert.ok((labels(`select | from ${table}`) ?? []).includes("tasks"), table);
-  assert.ok(!(labels("select | from events") ?? []).includes("tasks"));
+  assert.ok(!(labels("select | from prompts") ?? []).includes("tasks"));
 });
 
 const types = (text: string) => [...new Set(at(text)?.options.map((option) => option.type))];

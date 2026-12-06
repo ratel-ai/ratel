@@ -34,13 +34,15 @@ const RULES = [
   "RQL (Ratel Query Language) is a read-only query language over the trace data of one project.",
   "Send one SELECT from one table: select <columns> from <table> [where] [group by] [having] [order by] [limit].",
   `Every query reads a window of time: by default the last ${RQL_LIMITS.defaultWindowHours} hours, at most ${RQL_LIMITS.maxWindowDays} days for run_rql (a dashboard, Explore or an alert rule reads the range of its page, at most ${RQL_LIMITS.consoleMaxWindowDays} days). The caller of the tool gives the window, not the query. A time filter in WHERE narrows it.`,
-  "For events, traces, scores and prompts the window applies to each row. For sessions and users the window applies to their traces, before the totals. An alert rule reads its window by known time: traces.known_at and scores.scored_at.",
+  "For events, traces, scores, prompts and tool_calls the window applies to each row. For sessions and users the window applies to their traces, before the totals. An alert rule reads its window by known time: traces.known_at, scores.scored_at and tool_calls.known_at.",
   "A page filter (a dashboard, Explore) keeps the rows whose trace matches. prompts has no trace, so the page filter keeps all of its rows. Under a page filter of a list, each(list) gives only the values it keeps.",
   `A query gives at most ${RQL_LIMITS.maxLimit} rows. With no LIMIT it gives ${RQL_LIMITS.defaultLimit}.`,
   `A query has at most ${RQL_LIMITS.maxTextChars} characters, ${RQL_LIMITS.maxSelectItems} output columns (each column of * counts), ${RQL_LIMITS.maxListItems} items in one list and ${RQL_LIMITS.maxExpressionDepth} levels of nesting.`,
   `A cell longer than ${RQL_LIMITS.maxCellChars} characters is cut, and the rows stop at ${RQL_LIMITS.maxResultBytes / 1_000_000} MB of JSON. Either cut marks the result truncated: select fewer or shorter columns.`,
   `run_rql runs at most ${RQL_LIMITS.parallelQueriesPerProject} queries of a project at the same time. One more gives rql_busy: run it again when one ends.`,
-  "There are no joins, subqueries, UNION, WITH, CASE, window functions, casts or Postgres operators. Each table copies the trace columns that a question needs.",
+  `One level of subquery in FROM answers "per run, then across runs": select avg(errors) from (select trace_id, count_if(status = 'error') as errors from events group by trace_id) as per_run. The window and the page filter apply inside it, the ${RQL_LIMITS.maxLimit}-row cap applies to the outer result only, and the outer query reads the inner columns by their names (lowercase letters, digits and _). A subquery inside a subquery is refused.`,
+  "The window functions are lead and lag, over (partition by ... order by ...), in the select or ORDER BY of a query that does not group. To filter or aggregate their values, compute them in a subquery in FROM.",
+  "There are no joins, subqueries outside FROM, UNION, WITH, CASE, other window functions, casts or Postgres operators. Each table copies the trace columns that a question needs.",
   "Write text in single quotes. Compare a timestamp with an ISO 8601 text, for example '2026-11-01T00:00:00Z'.",
   "Write a number with digits and at most one point: 1000, 0.5. There is no exponent (1e3), no _ between digits and no 0x number.",
   "Read a span attribute with attributes['key']: the value is text. list_attribute_keys gives the keys that the spans of the project carry. A select reads any key, the project's own keys included. A WHERE, GROUP BY or HAVING on a key of the project's own (not gen_ai.*, ratel.* or error.type) is refused: index it as a trace property, then read it with properties['key']. Test a list with contains(list, 'value'). Group by each value of a list with each(list).",
@@ -81,6 +83,14 @@ const EXAMPLES: { question: string; rql: string }[] = [
   {
     question: "How many context tokens did the captured prompts use each day?",
     rql: "select time_bucket('1 day', occurred_at) as day, coalesce(sum(context_tokens), 0) as tokens from prompts group by day order by day",
+  },
+  {
+    question: "How many errors does a run have on average, and what share of runs has one?",
+    rql: "select avg(errors) as avg_errors, rate(errors > 0) as runs_with_error, count(*) as runs from (select trace_id, count_if(status = 'error') as errors from events group by trace_id) as per_run",
+  },
+  {
+    question: "Which model does each run start with, across runs?",
+    rql: "select first_model, count(*) as runs from (select trace_id, first(model) as first_model from events where type = 'llm_call' group by trace_id) as per_run group by first_model order by runs desc",
   },
   {
     question: "Which sessions were the longest?",

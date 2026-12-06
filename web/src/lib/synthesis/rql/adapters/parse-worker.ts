@@ -27,7 +27,13 @@ export interface ParseWorkerOptions {
   entry: string;
   /** The second argument of `entry`. */
   options?: unknown;
-  /** How long a new worker may take to load the package before the parse fails. */
+  /**
+   * Texts the worker parses after it loads the package and before it says it is ready. A grammar
+   * that never ran is 10 to 20 times slower on its first parse, and the deadline of a parse counts
+   * only the time after ready: the warm-up keeps that cold parse out of each deadline.
+   */
+  warmup?: readonly string[];
+  /** How long a new worker may take to load the package and parse `warmup` before the parse fails. */
   startMs?: number;
 }
 
@@ -170,6 +176,7 @@ export class ParseWorker<T> {
         modulePath,
         entry: this.options.entry,
         options: this.options.options,
+        warmup: this.options.warmup ?? [],
         port: channel.port2,
       },
       transferList: [channel.port2],
@@ -229,9 +236,10 @@ function stop<T>(slot: Slot<T>): void {
 }
 
 /**
- * The code of the worker. It loads the package, says it is ready, or exits when it cannot, then
- * answers each text with the result of `entry`: the value, or the message of the error it threw.
- * Each text gets an answer.
+ * The code of the worker. It loads the package, or exits when it cannot, parses each warm-up text
+ * (an error is no fault: a warm-up runs the grammar only), and says it is ready. Then it answers
+ * each text with the result of `entry`: the value, or the message of the error it threw. Each text
+ * gets an answer.
  */
 const WORKER_SOURCE = `
 const { workerData } = require("node:worker_threads");
@@ -241,6 +249,13 @@ try {
   parser = require(workerData.modulePath);
 } catch {
   process.exit(1);
+}
+for (const text of workerData.warmup) {
+  try {
+    parser[workerData.entry](text, workerData.options);
+  } catch {
+    // A warm-up runs the grammar: its result is not used.
+  }
 }
 port.on("message", ({ serial, text }) => {
   let answer;
