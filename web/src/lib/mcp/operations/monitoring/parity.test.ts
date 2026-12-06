@@ -35,7 +35,6 @@ test("each operation without a console action exists, says why, and is no action
   assert.deepEqual(Object.keys(MCP_ONLY).sort(), [
     "describe_rql_schema",
     "github_commit_get",
-    "list_attribute_keys",
     "run_rql",
   ]);
   const covering = new Set(Object.values(PARITY).filter((covered) => typeof covered === "string"));
