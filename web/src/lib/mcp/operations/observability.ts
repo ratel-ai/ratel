@@ -1,7 +1,12 @@
 import { z } from "zod";
 import type { ToolsByName } from "@/lib/ingest/categorize";
+import { addCostSplits, type CostSplit, getDailyCostSplit } from "@/lib/ingest/cost-split";
 import { isGatewayTool } from "@/lib/ingest/gateway-tools";
-import { getDailyAggregates, getToolMetrics } from "@/lib/ingest/otlp/queries";
+import {
+  type DailyAggregateRow,
+  getDailyAggregates,
+  getToolMetrics,
+} from "@/lib/ingest/otlp/queries";
 import { notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
@@ -115,6 +120,7 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   listTraceOperations: typeof listTraceOperations;
   getTracesIngestDiagnostics: typeof getTracesIngestDiagnostics;
   getDailyAggregates: typeof getDailyAggregates;
+  getDailyCostSplit: typeof getDailyCostSplit;
   getToolMetrics: typeof getToolMetrics;
   countToolCalls: typeof countToolCalls;
   listRunTools: typeof listRunTools;
@@ -197,6 +203,7 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   listTraceOperations,
   getTracesIngestDiagnostics,
   getDailyAggregates,
+  getDailyCostSplit,
   getToolMetrics,
   countToolCalls,
   listRunTools,
@@ -523,20 +530,46 @@ export function observabilityOperations(
       domain: "observability",
       title: "Cost and tokens per day",
       description:
-        "Per-day token counts and cost from the derived event metrics, broken down by context source. This is the series the project home page and dashboard render, so it is the number to quote for spend, and it is available whether or not trace surfaces are enabled. Use the span-based tools instead for latency or individual requests.",
+        "Tokens and cost per day: the series of the home page and dashboards, so quote it for spend. For latency or single requests, use the span tools. runs counts distinct runs; modelCalls counts model calls. isLowerBound: unpricedCalls or tokenlessCalls above 0. costSplit: cacheReadCost, cacheWriteCost, uncachedInputCost, outputCost, unsplitCost; a null cache cost was not reported.",
       keywords: ["cost", "spend", "budget", "tokens", "per day", "over time", "how much"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped, ...windowParams }),
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.aggregates);
-        const rows = await deps.getDailyAggregates(ctx.projectId, window.since, window.until);
+        // RP-1793..1795: distinct runs, lower-bound marks, cost split.
+        const [aggregates, splits] = await Promise.all([
+          deps.getDailyAggregates(ctx.projectId, window.since, window.until, undefined, {
+            accurate: true,
+          }),
+          deps.getDailyCostSplit(ctx.projectId, window.since, window.until),
+        ]);
+        // RP-1795: what each day's cost paid for.
+        const rows = aggregates.map((row) => ({
+          ...row,
+          costSplit: roundedSplit(splits.get(row.day) ?? NO_COST_SPLIT),
+        }));
+        const totals = {
+          ...costTotals(aggregates),
+          costSplit: roundedSplit([...splits.values()].reduce(addCostSplits, NO_COST_SPLIT)),
+        };
+        const hints = [
+          window.clamped
+            ? "The requested window exceeded the 90-day maximum and was clamped."
+            : null,
+          totals.isLowerBound
+            ? `The total is a lower bound: ${totals.unpricedCalls} model calls have no price and ${totals.tokenlessCalls} reported no tokens. A project model price prices the unpriced ones; a call with no tokens cannot be priced.`
+            : null,
+        ].filter((hint): hint is string => hint !== null);
         return {
-          data: { source: METRICS_SOURCE, days: rows.length, series: rows },
+          data: {
+            source: METRICS_SOURCE,
+            days: rows.length,
+            series: rows,
+            totals,
+          },
           window: window.toJSON(),
-          ...(window.clamped
-            ? { hint: "The requested window exceeded the 90-day maximum and was clamped." }
-            : {}),
+          ...(hints.length > 0 ? { hint: hints.join(" ") } : {}),
         };
       },
     }),
@@ -545,7 +578,7 @@ export function observabilityOperations(
       domain: "observability",
       title: "Cost and tokens per tool",
       description:
-        "Context tokens and calls for each tool in a window, largest token footprint first. Tokens come from the derived event metrics: quote them for per-tool spend. calls counts the tool calls that ran, from the tool spans. promptCalls counts the tool calls that the stored prompts show. usedTokens and unusedTokens split the tokens by promptCalls. Use list_span_groups by tool for latency or errors.",
+        "Tool-definition tokens and calls per tool, largest first. tokens is the definition size in the prompts, not the tokens of its calls. calls counts the tool calls that ran. promptCalls counts the tool calls that the stored prompts show. usedTokens/unusedTokens: in prompts that did or did not call it (also definitionTokens, usedDefinitionTokens, unusedDefinitionTokens). Errors: list_span_groups.",
       keywords: [
         "cost per tool",
         "which tool costs most",
@@ -564,7 +597,14 @@ export function observabilityOperations(
           deps.getToolMetrics(ctx.projectId, window.since, window.until),
           deps.countToolCalls(ctx.projectId, window.since, window.until),
         ]);
-        const tools = toolCostRows(perEvent ?? [], executedCalls);
+        const rows = toolCostRows(perEvent ?? [], executedCalls);
+        // RP-1796: the token fields under names that say what they count.
+        const tools = rows.map((row) => ({
+          ...row,
+          definitionTokens: row.tokens,
+          usedDefinitionTokens: row.usedTokens,
+          unusedDefinitionTokens: row.unusedTokens,
+        }));
         const page = tracker.take(capRows(tools, params.limit));
         return {
           data: {
@@ -595,6 +635,49 @@ export function observabilityOperations(
       },
     }),
   ];
+}
+
+/** The split of a day with no priced call: nothing reported, nothing to place. */
+const NO_COST_SPLIT: CostSplit = {
+  cacheReadCost: null,
+  cacheWriteCost: null,
+  uncachedInputCost: 0,
+  outputCost: 0,
+  unsplitCost: 0,
+};
+
+/** A split at the stored cost precision (6 places); a null cache figure stays null. */
+function roundedSplit(split: CostSplit): CostSplit {
+  const at6 = (usd: number) => round(usd, 6) ?? 0;
+  return {
+    cacheReadCost: split.cacheReadCost === null ? null : at6(split.cacheReadCost),
+    cacheWriteCost: split.cacheWriteCost === null ? null : at6(split.cacheWriteCost),
+    uncachedInputCost: at6(split.uncachedInputCost),
+    outputCost: at6(split.outputCost),
+    unsplitCost: at6(split.unsplitCost),
+  };
+}
+
+/**
+ * get_cost_by_day's window totals. No run total: a run
+ * that crosses midnight counts on each of its days.
+ */
+function costTotals(rows: DailyAggregateRow[]) {
+  const sum = (pick: (row: DailyAggregateRow) => number | undefined) =>
+    rows.reduce((total, row) => total + (pick(row) ?? 0), 0);
+  const unpricedCalls = sum((row) => row.unpricedCalls);
+  const tokenlessCalls = sum((row) => row.tokenlessCalls);
+  return {
+    costUsd:
+      round(
+        sum((row) => row.costUsd),
+        6,
+      ) ?? 0,
+    modelCalls: sum((row) => row.modelCalls),
+    unpricedCalls,
+    tokenlessCalls,
+    isLowerBound: unpricedCalls > 0 || tokenlessCalls > 0,
+  };
 }
 
 /** Facet values capped per dimension, most frequent first as the query ranks them. */

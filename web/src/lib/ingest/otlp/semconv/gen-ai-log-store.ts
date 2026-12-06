@@ -114,6 +114,7 @@ async function restateCalls(
           inputTokens: event.inputTokens,
           outputTokens: event.outputTokens,
           cachedTokens: event.cachedTokens,
+          cacheWriteTokens: event.cacheWriteTokens,
           reasoningTokens: event.reasoningTokens,
           costUsd,
           payload: event.payload,

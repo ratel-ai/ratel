@@ -48,6 +48,9 @@ export const events = pgTable(
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
     cachedTokens: integer("cached_tokens"),
+    // Prompt tokens written to the cache (`gen_ai.usage.cache_creation.input_tokens`). Null:
+    // the call did not report it (RP-1795), never "no write".
+    cacheWriteTokens: integer("cache_write_tokens"),
     reasoningTokens: integer("reasoning_tokens"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
     // The full, unmodified agent event (messages, tools, params, …). The raw

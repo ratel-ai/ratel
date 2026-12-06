@@ -885,7 +885,7 @@
   {
     "name": "get_cost_by_day",
     "title": "Cost and tokens per day",
-    "description": "Per-day token counts and cost from the derived event metrics, broken down by context source. This is the series the project home page and dashboard render, so it is the number to quote for spend, and it is available whether or not trace surfaces are enabled. Use the span-based tools instead for latency or individual requests.",
+    "description": "Tokens and cost per day: the series of the home page and dashboards, so quote it for spend. For latency or single requests, use the span tools. runs counts distinct runs; modelCalls counts model calls. isLowerBound: unpricedCalls or tokenlessCalls above 0. costSplit: cacheReadCost, cacheWriteCost, uncachedInputCost, outputCost, unsplitCost; a null cache cost was not reported.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -924,7 +924,7 @@
   {
     "name": "get_cost_by_tool",
     "title": "Cost and tokens per tool",
-    "description": "Context tokens and calls for each tool in a window, largest token footprint first. Tokens come from the derived event metrics: quote them for per-tool spend. calls counts the tool calls that ran, from the tool spans. promptCalls counts the tool calls that the stored prompts show. usedTokens and unusedTokens split the tokens by promptCalls. Use list_span_groups by tool for latency or errors.",
+    "description": "Tool-definition tokens and calls per tool, largest first. tokens is the definition size in the prompts, not the tokens of its calls. calls counts the tool calls that ran. promptCalls counts the tool calls that the stored prompts show. usedTokens/unusedTokens: in prompts that did or did not call it (also definitionTokens, usedDefinitionTokens, unusedDefinitionTokens). Errors: list_span_groups.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
