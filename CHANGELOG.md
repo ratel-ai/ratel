@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.13.0](https://github.com/ratel-ai/ratel/compare/v0.12.0...v0.13.0) (2026-12-06)
+
+
+### Features
+
+* Hallucination detection ([#440](https://github.com/ratel-ai/ratel/issues/440)) ([57802e0](https://github.com/ratel-ai/ratel/commit/57802e00a49cc568f9b97ce708ba3eaac0642faf))
+* **platform:** a feature check per vendor, one command and one table ([#592](https://github.com/ratel-ai/ratel/issues/592)) ([e404738](https://github.com/ratel-ai/ratel/commit/e40473815a8b3b2f15ca88348fade48af18b14db))
+* **platform:** choose the vendor of each kind of model ([#442](https://github.com/ratel-ai/ratel/issues/442)) ([a36a4cb](https://github.com/ratel-ai/ratel/commit/a36a4cbd28f4bc43e1fd51c8db5068af37bf8968))
+* **platform:** OpenRouter and Vercel AI Gateway as model vendors ([#572](https://github.com/ratel-ai/ratel/issues/572)) ([a6b97f4](https://github.com/ratel-ai/ratel/commit/a6b97f4cbfdf6fc7fabdb2db3078979ab829fde2))
+* **repositories:** show the branch Ratel builds and follow GitHub default-branch changes ([#605](https://github.com/ratel-ai/ratel/issues/605)) ([ec2304b](https://github.com/ratel-ai/ratel/commit/ec2304beaaf2848ef298c7da82ead86d1daddef4))
+* **rql:** per-run queries: subquery, lead/lag, first/last/arg_max, tool_calls table ([#612](https://github.com/ratel-ai/ratel/issues/612)) ([5b43386](https://github.com/ratel-ai/ratel/commit/5b433860423a2bc889c7356febca5a984c2d43b9))
+* **sandboxes:** Playground as a chat with lanes to compare ([#599](https://github.com/ratel-ai/ratel/issues/599)) ([b28c013](https://github.com/ratel-ai/ratel/commit/b28c0136e26ece7400060945ff7f86b9fbf8251f))
+* Sentiment analysis, task completion and root causes ([#439](https://github.com/ratel-ai/ratel/issues/439)) ([8bf7f83](https://github.com/ratel-ai/ratel/commit/8bf7f83db646b0b5b8a87ec6860067affd61d71f))
+* **traces:** keep custom span attributes readable; filters and group-bys need the index ([#597](https://github.com/ratel-ai/ratel/issues/597)) ([f009fb0](https://github.com/ratel-ai/ratel/commit/f009fb0d4ce8f3394e9e008e5d165cb7562f2910))
+* **traces:** per-run trace columns, Idle split, tool call stats, TTFT ([#611](https://github.com/ratel-ai/ratel/issues/611)) ([96c78b3](https://github.com/ratel-ai/ratel/commit/96c78b36a565ca2465bb29cbb336f1410e685f94))
+* **web:** agent answers as Markdown, cards that lead with the decision ([#593](https://github.com/ratel-ai/ratel/issues/593)) ([6b71d4f](https://github.com/ratel-ai/ratel/commit/6b71d4f7fbd8d8ad7427a43457a344fc93ffc2a6))
+
+
+### Bug Fixes
+
+* **cost:** accurate cost figures in get_cost_by_day and get_cost_by_tool ([#608](https://github.com/ratel-ai/ratel/issues/608)) ([692b467](https://github.com/ratel-ai/ratel/commit/692b4671e4988dfc3e8c6b2c62435f971e0ced32))
+* **health:** Agent health reads the shown window behind healthFixedWindow ([#610](https://github.com/ratel-ai/ratel/issues/610)) ([eadb8a4](https://github.com/ratel-ai/ratel/commit/eadb8a43e9154476db25ab8a3c00aad16ef54638))
+* **mcp-apps:** keep list view within its size budget ([#594](https://github.com/ratel-ai/ratel/issues/594)) ([d1de9fc](https://github.com/ratel-ai/ratel/commit/d1de9fc2e766c18cb4ebc4db40698f61cc5ba49d))
+* **sandboxes:** let the run container flush its traces before removal ([#604](https://github.com/ratel-ai/ratel/issues/604)) ([5845b74](https://github.com/ratel-ai/ratel/commit/5845b748f903865a40a8b1b08e8e68ccf494a1ad))
+* **sandboxes:** stop run container before removal so its traces flush ([5845b74](https://github.com/ratel-ai/ratel/commit/5845b748f903865a40a8b1b08e8e68ccf494a1ad))
+* **traces:** one failed-run rule behind unifiedRunStatus ([#609](https://github.com/ratel-ai/ratel/issues/609)) ([f8c5f5e](https://github.com/ratel-ai/ratel/commit/f8c5f5e6aaabccf7962f406542a5e5d53383e946))
+* **web:** give rql console review test its PGlite property names ([#614](https://github.com/ratel-ai/ratel/issues/614)) ([58bf26e](https://github.com/ratel-ai/ratel/commit/58bf26e4d34cc8ac10cdb832f29a83ff6daa2d89))
+* **web:** record trace property keys on kafka ingest ([#596](https://github.com/ratel-ai/ratel/issues/596)) ([821b23a](https://github.com/ratel-ai/ratel/commit/821b23a30c99eb0d8456653dae596a194a6f2840))
+
 ## [0.12.0](https://github.com/ratel-ai/ratel/compare/v0.11.0...v0.12.0) (2026-12-03)
 
 
