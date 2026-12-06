@@ -75,7 +75,12 @@ These differ from their `ratel-cloud` origin ("upstream").
   and `page-state-copy.ts`: the plan a wider window needs, and its name, come from the
   entitlements port's `plans` (none without an edition's plans), and import sources are named by
   the edition; `page-state.test.ts` accordingly; `mock-fixture.ts`: the development fixture with a neutral tenant;
-  `imports-types.ts`: new, see above.
+  `imports-types.ts`: new, see above. With `healthFixedWindow` on (RP-1800), `page-model.ts`
+  runs the detectors again over the shown window (`signals/fixed-window.ts`: the stored open
+  issues with the window's figures) and sets `figureBasis`; a run over the budget falls back to
+  the stored issues. `health/import-issues.ts` (owned, RP-1802): a failed or held import, the
+  latest settled one per source, is an issue with the days it was to read; the page's callout and
+  `get_agent_health` (`importIssues`) read it from the `ImportSummary` contract.
 - `tasks/tasks-ui.test.ts` and the components `TasksView` and `TaskSections` are copies again: the
   live scores, run-to-test and session replay links they carried land with the task loop.
 - `tasks/page-model.ts` and `tasks/queries.ts`: the crafter's reads are `tasksSeams` and

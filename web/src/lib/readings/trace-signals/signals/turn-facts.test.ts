@@ -106,6 +106,19 @@ test("error_loop's retries per tool are the module's retries after an error", ()
   assert.equal(stats.entries.get("tool:a")?.retries, 4);
 });
 
+test("wait and planning calls again make no Repeat shape and no wasted repeat (RP-1801)", () => {
+  for (const tool of [
+    "wait_for_chat",
+    "AskUserQuestion",
+    "mcp__tasks__TaskCreate",
+    "update_plan",
+  ]) {
+    const [again] = signalTurns([fresh().search([tool]).invoke(tool).invoke(tool).invoke(tool)]);
+    assert.equal(turnWaste(again!, 0).repeats, 0, tool);
+    assert.notEqual(classifyTurnShape(again!), "repeat", tool);
+  }
+});
+
 test("framework bookkeeping calls again are no wasted repeats; another tool's are", () => {
   const [tasks, plain, failing] = signalTurns([
     fresh()
@@ -122,4 +135,14 @@ test("framework bookkeeping calls again are no wasted repeats; another tool's ar
   const mixed = turnWaste(failing!, 0);
   assert.equal(mixed.retries, 1, "a framework tool's retry after an error still counts");
   assert.equal(mixed.repeats, 1, "and does not eat another tool's repeat");
+});
+
+test("a turn whose search went out as experiment events is not blind (RP-1801)", () => {
+  const [ran] = signalTurns([fresh().invoke("create_ticket")]);
+  assert.equal(classifyTurnShape(ran!), "blind", "no search, no experiment: blind");
+  assert.equal(
+    classifyTurnShape({ ...ran!, searchedByExperiment: true }),
+    null,
+    "a shadow arm searched without a search event: its shape is not measured",
+  );
 });

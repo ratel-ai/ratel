@@ -72,6 +72,13 @@ test("an OpenTelemetry project: completed runs and calls that worked; no top-5 r
   assert.deepEqual(pillars.calls, { pillar: "calls", good: 1 - 16 / 200, n: 200 });
 });
 
+test("with healthFixedWindow, calls work counts only the failed calls, as the span tools and the Failed calls tile do", () => {
+  const pillars = byPillar(
+    outcomePillars({ daily: [otelDay("2026-11-06")] }, WINDOW, { failedCallsOnly: true }),
+  );
+  assert.deepEqual(pillars.calls, { pillar: "calls", good: 1 - 10 / 200, n: 200 });
+});
+
 test("a mixed project adds both kinds of run into one rate", () => {
   const sdk = sdkDay("2026-11-05", { deadEnds: 10 });
   const pillars = byPillar(outcomePillars({ daily: [sdk, otelDay("2026-11-05")] }, WINDOW));

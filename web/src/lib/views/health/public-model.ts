@@ -87,6 +87,8 @@ const MODEL_RULES: Rules<HealthPageModel> = {
   score: (m) => m.score ?? undefined,
   // Turn counts only; the shared page's loader never sets it (RC-828).
   lowConfidence: same("lowConfidence"),
+  // The window, a count and a time: nothing a run or a user wrote.
+  figureBasis: same("figureBasis"),
 };
 
 const SIGNAL_RULES: Rules<SignalView> = {

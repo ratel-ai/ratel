@@ -25,6 +25,7 @@ import {
   type HallucinationBudget,
   recordHallucinationsForRun,
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
+import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { outcomePillars, type PillarReading } from "@/lib/readings/trace-signals/health-outcomes";
 import {
   HEALTH_SCORE_VERSION,
@@ -218,6 +219,8 @@ export interface ComputeJobDeps {
     projectId: string,
     organization: unknown,
   ) => Promise<Partial<WorkflowConfig> | null>;
+  /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
+  fixedWindow?: (projectId: string) => Promise<boolean>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -276,6 +279,7 @@ function defaultDeps(config: Config): ComputeJobDeps {
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
     unifiedRunStatus: readUnifiedRunStatus,
+    fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -422,11 +426,13 @@ export async function computeProjectTraceSignals(
     const unified =
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
+    const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
       ...(unified ? { unifiedRunStatus: true } : {}),
+      ...(fixedWindow ? { fixedWindow: true } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -541,6 +547,7 @@ export async function computeProjectTraceSignals(
           workflows: result.summary.workflows,
         },
         { end: window.end, days },
+        { failedCallsOnly: fixedWindow },
       );
       await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, deps);
     }
