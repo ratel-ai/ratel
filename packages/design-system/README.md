@@ -38,6 +38,7 @@ The rules for using them, and for any UI in the platform, are in [`DESIGN.md`](D
 | `src/cn.ts` | `clsx` plus a `tailwind-merge` that knows the custom scale |
 | `src/components/*.tsx` | primitives |
 | `src/components/*.ts` | pure logic: keyboard, sorting, tree, peek URL state, the task colors (`task-colors.ts`), the reduced-motion hook |
+| `src/components/link-selection.ts`, `link-pending.tsx` | a nav whose selection moves on click: `LinkPending` marks a link while its page loads (Next's `useLinkStatus`), and the classes (`selectionLink`, `selectionMark`, the `SELECTION_SCOPE` and `SELECTION_BRANCH` groups) give the clicked link the selected look and make the current one let go. `TabNav`, `SideNav` and the console rail use them |
 | `src/components/entity.tsx` | the product's nouns as pins and icons (`NounIcon`, `ToolPin`, `TaskPin`, `IntentPin`) |
 | `test/` | `node:test` suites, run with `pnpm test` |
 | `DESIGN.md` | the design language: principles, tokens, components, patterns, copy |

@@ -85,7 +85,8 @@ One prompt per view, in a new chat with the server on:
   `useRatelView().binding.config`.
 - A link to a console page (`/projects/…`) opens on this app's console (the
   origin the server writes into the view, else app.ratel.sh) through the
-  host; `?peek=` links stay in the view.
+  host; `?peek=` links stay in the view. Such a link never navigates the view,
+  so the shim's `useLinkStatus` is never pending.
 - Fonts: the console's Geist comes from next/font, which a view cannot load.
   The build inlines Geist and Geist Mono from the `geist` package, cut to the
   latin range and weights 400–600 (~62 KB of base64 for both, in every view).
