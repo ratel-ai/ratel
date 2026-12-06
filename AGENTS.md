@@ -87,6 +87,22 @@ A core switch is a flag that the code in `web/` reads. Each switch has a semanti
 `agents`, …). An edition may decide switches through its optional `featureFlags` port
 ([ADR-0003](docs/adr/0003-two-editions-one-application.md)).
 
+### When a change needs a switch
+
+Feature flag policy: recommended
+
+Answer these questions in this order. The first "yes" decides.
+
+1. Is the change a new feature that ships in parts across several PRs, or that the team wants to give to some organizations first? Add a switch.
+2. Does the change make a request or a job do much more work (a new scan, a recompute on each page load, a new job), or does it write, delete or backfill user data? Add a switch.
+3. Does the change give a new definition to a figure that more than one surface shows (console, MCP, alerts, dashboards)? Add a switch. Then you can compare the old and the new figures on real data before everyone gets the new ones.
+4. Does an open PR change the same rule or the same figure? Add a switch.
+5. If all answers are "no", the change is a fix. A fix makes a figure, a card, a text or an answer agree with the definition that it already has. Do not add a switch. Write `No flag: <reason>` in the PR description. A revert is the off switch.
+
+- An additive item (a new field, a new function, a new column, a new tool) that changes no existing output needs no switch, unless question 1 or 2 is "yes".
+- A fix that changes a value is still a fix. The definition stays the same. Example: a model-call count that counted wrapper spans by mistake.
+- In a review, a missing switch is `[major]` only when one of questions 1 to 4 is "yes". A switch on a change where all answers are "no" is `[minor]`: remove it.
+
 **Add a switch**
 
 1. Add the key to `CORE_FLAGS` in `web/src/lib/contracts/feature-flags.ts`. Above it, write a
