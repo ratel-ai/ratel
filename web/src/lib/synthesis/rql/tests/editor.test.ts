@@ -101,7 +101,7 @@ test("nothing the compiler refuses: no Postgres function, nothing in a string or
   assert.equal(rqlCompletions("select count(*)", 15, false), null);
 });
 
-test("inside properties[' the editor offers the project's properties: the detected ones off", () => {
+test("inside properties[' the editor offers the project's properties: the detected ones marked", () => {
   const data = rqlEditorData({ indexed: ["organization", "plan"], detected: ["tenant"] });
   assert.deepEqual(data.properties, { indexed: ["organization", "plan"], detected: ["tenant"] });
   // The catalog part stays the static one.
@@ -110,20 +110,20 @@ test("inside properties[' the editor offers the project's properties: the detect
   const found = rqlCompletions(text, text.length, false, data);
   assert.equal(found?.from, text.length - 2);
   assert.deepEqual(
-    found?.options.map(({ label, disabled }) => [label, Boolean(disabled)]),
+    found?.options.map(({ label, needsIndex }) => [label, needsIndex ?? null]),
     [
-      ["organization", false],
-      ["plan", false],
-      ["tenant", true],
+      ["organization", null],
+      ["plan", null],
+      ["tenant", "always"],
     ],
   );
   const tenant = found?.options.find(({ label }) => label === "tenant");
-  assert.match(tenant?.detail ?? "", /not indexed/);
+  assert.match(tenant?.detail ?? "", /to be indexed/);
   assert.match(tenant?.info ?? "", /index it in project settings/i);
   // Right after the quote, and with a space before the bracket.
   assert.equal(rqlCompletions("select properties [ '", 21, false, data)?.options.length, 3);
-  // Another string is still not completed, nor attributes['.
-  assert.equal(rqlCompletions("select attributes['pl", 21, true, data), null);
+  // Another string is still not completed.
+  assert.equal(rqlCompletions("select 'pl", 10, true, data), null);
   // No property: nothing to offer.
   assert.equal(rqlCompletions("select properties['", 19, true), null);
 });
@@ -136,7 +136,8 @@ test("the editor offers tasks on traces, scores and events (RTL-397, RP-1811)", 
 
 const types = (text: string) => [...new Set(at(text)?.options.map((option) => option.type))];
 const TRACES = RQL_TABLES.find((t) => t.name === "traces")?.columns.map((c) => c.name) ?? [];
-const FUNCTIONS = RQL_FUNCTIONS.map((fn) => fn.name);
+// attributes[...] reads a column of events only: traces do not offer it.
+const FUNCTIONS = RQL_FUNCTIONS.map((fn) => fn.name).filter((name) => name !== "attributes");
 
 test("where an operand is expected the editor offers the columns, then the functions, no operator", () => {
   for (const text of [

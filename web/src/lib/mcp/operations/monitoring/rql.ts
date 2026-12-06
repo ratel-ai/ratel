@@ -24,8 +24,8 @@ import {
  * RQL over MCP: `describe_rql_schema` gives the language, `list_attribute_keys` gives the keys
  * that `attributes['key']` reads in the caller's project, `run_rql` runs one query and gives its
  * table. `run_rql` is kind `sql` of the query object, through `runQuery`: the same path as
- * `query_monitoring`. The console has no RQL page yet, so the tools have no console action
- * (`parity.ts`, `MCP_ONLY`).
+ * `query_monitoring`. The RQL field of the console reads `list_attribute_keys` for its completion
+ * (`listAttributeKeysAction`); the other two have no console action yet (`parity.ts`, `MCP_ONLY`).
  */
 
 /** The window of RQL: its default of 24 hours, and its longest window. */

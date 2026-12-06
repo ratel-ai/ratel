@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   dimensionOfValue,
   dimensionValue,
+  indexNotice,
   NO_PROPERTIES,
   type PropertyChoices,
   propertyBlock,
@@ -71,4 +72,46 @@ test("the options list the indexed properties, then the detected ones off, under
     },
   ]);
   assert.deepEqual(propertyOptions(NO_PROPERTIES), []);
+});
+
+test("the note under the RQL field: the keys to index, and the link to the trace properties", () => {
+  assert.equal(indexNotice(PROJECT, CHOICES, []), null);
+  assert.deepEqual(indexNotice(PROJECT, CHOICES, [{ key: "release", as: "property" }]), {
+    keys: ["release"],
+    message: "release must be indexed before this query can run.",
+    link: { href: propertySettingsHref(PROJECT, "release"), label: "Index it in project settings" },
+  });
+  assert.deepEqual(
+    indexNotice(PROJECT, CHOICES, [
+      { key: "release", as: "property" },
+      { key: "customer_tier", as: "attribute" },
+    ]),
+    {
+      keys: ["release", "customer_tier"],
+      message: "release and customer_tier must be indexed before this query can run.",
+      link: {
+        href: `/project/${PROJECT}/settings#trace-properties`,
+        label: "Index them in project settings",
+      },
+    },
+  );
+});
+
+test("the note without the entitlement: a key of the project's own needs a paid plan first", () => {
+  const off = { ...CHOICES, entitled: false };
+  // A custom attribute is a key of the project's own, as a detected user property is.
+  for (const key of [
+    { key: "customer_tier", as: "attribute" as const },
+    { key: "tenant id", as: "property" as const },
+  ])
+    assert.deepEqual(indexNotice(PROJECT, off, [{ key: "release", as: "property" }, key]), {
+      keys: ["release", key.key],
+      message: `release and ${key.key} must be indexed before this query can run. Indexing your own properties needs a paid plan.`,
+      link: { href: "/org/acme/billing", label: "Upgrade" },
+    });
+  // A standard property only: no plan needed.
+  assert.equal(
+    indexNotice(PROJECT, off, [{ key: "release", as: "property" }])?.link.label,
+    "Index it in project settings",
+  );
 });

@@ -68,7 +68,8 @@ RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no que
   examples, and the trace properties of the caller's project only (`properties.indexed`, which
   `properties['name']` reads, and apart `properties.detected`).
 - `list_attribute_keys` (RP-1118) gives the keys that `attributes['key']` reads in the caller's project
-  (`synthesis/traces/attribute-keys.ts`). `list_trace_properties` cannot: it lists only the keys a
+  (`synthesis/traces/attribute-keys.ts`). The console's RQL field reads the same keys for its completion
+  (`listAttributeKeysAction`, over 30 days, 200 keys). `list_trace_properties` cannot: it lists only the keys a
   project can index, so it leaves out `gen_ai.*`, `ratel.*` and the other keys a span row keeps. It
   takes `since`/`until` (default: the last 24 hours; a longer window is cut to 30 days) and `limit`
   (100 keys by default, at most 200; more keys mark the result `truncated`). One statement on the

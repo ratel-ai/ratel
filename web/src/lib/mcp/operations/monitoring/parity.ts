@@ -247,6 +247,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "change_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#exportDashboardAction": "get_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#previewWidgetAction": "query_monitoring",
+  "app/(console)/project/[projectId]/dashboards/attribute-key-actions.ts#listAttributeKeysAction":
+    "list_attribute_keys",
   "app/(console)/project/[projectId]/dashboards/ask-actions.ts#draftWidgetsAction": "draft_widgets",
   "app/(console)/project/[projectId]/dashboards/ask-actions.ts#askSuggestionsAction":
     "suggest_prompts",
@@ -284,7 +286,6 @@ export const MCP_ONLY: Readonly<Record<string, string>> = {
   describe_rql_schema: "the console has no RQL page yet",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
-  list_attribute_keys: "the console has no RQL page yet",
   run_rql: "the console has no RQL page yet",
 };
 

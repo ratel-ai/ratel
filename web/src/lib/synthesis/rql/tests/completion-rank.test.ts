@@ -13,7 +13,8 @@ import { NO_USAGE, type RqlCompletionUsage, usageKey } from "../domain/usage";
  */
 
 const TRACES = RQL_TABLES.find((t) => t.name === "traces")?.columns.map((c) => c.name) ?? [];
-const FUNCTIONS = RQL_FUNCTIONS.map((fn) => fn.name);
+// The functions on traces: attributes[...] reads a column of events only.
+const FUNCTIONS = RQL_FUNCTIONS.map((fn) => fn.name).filter((name) => name !== "attributes");
 
 /** The ranked labels at `|`. */
 function ranked(text: string, usage: RqlCompletionUsage, properties = rqlEditorData()) {
