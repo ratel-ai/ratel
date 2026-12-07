@@ -3,7 +3,7 @@ import { type PiiRule, SHAPED, secondGroup } from "@/lib/ingest/pii/rules/rule";
 /**
  * A name in free text, only where the writer says it is one: "my name is Ana Rios", "me llamo
  * Lucía", "ich heiße Jonas Weber". Only phrases that introduce a name and nothing else; "I am",
- * "soy" and "je suis" introduce a job or a mood as often (phase 2's model finds those names).
+ * "soy" and "je suis" introduce a job or a mood as often, so a name after them stays readable.
  *
  * The name is one to three words, each with a capital letter first; `de`, `van` and the like may
  * stand between them. Only the name is masked: "my name is [NAME]".

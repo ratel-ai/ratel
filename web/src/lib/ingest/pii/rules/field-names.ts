@@ -4,7 +4,7 @@ import type { Segment } from "@/lib/ingest/pii/types";
 
 /**
  * Field names that say what their value is: `{"first_name": "Ana"}` holds a name, whatever the
- * name looks like. This is how phase 1 finds names, addresses, cities and postal codes: only as
+ * name looks like. This is how the rules find names, addresses, cities and postal codes: only as
  * the value of a named field, never in free text.
  *
  * Names are compared in one form: `fullName`, `full-name` and `full_name` are `full_name`, and a

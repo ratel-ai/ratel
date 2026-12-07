@@ -2,7 +2,7 @@
  * What PII Redaction can identify: one entry per type a project switches on or off. Safe for the
  * browser: the settings page lists these, and ingest reads the same list.
  *
- * The page has one template with every type. `found` says how phase 1 finds it: by a `pattern`
+ * The page has one template with every type. `found` says how the rules find it: by a `pattern`
  * anywhere in text, or only as the value of a named `field` (`{"first_name": "…"}`), or as a
  * field and after a phrase that introduces it (`intro`: "my name is …"); a model can find them in
  * free text later, under the same id.

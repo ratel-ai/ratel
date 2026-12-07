@@ -20,8 +20,7 @@ Two more facts shaped the decision:
 
 - A pattern finds what has a shape: emails, cards, IBANs, national numbers, keys. It does not find a
   name, an address, a city or a health term in a sentence. That needs a model (NER), which is slower
-  and can be unreachable. It is the next phase, and the first phase must not have to be rewritten
-  for it.
+  and can be unreachable. No model is planned: the rules are the whole of the detection.
 - Ingest has three ways in (the inline routes, the Postgres queue of ADR-0009, the Kafka consumer
   of ADR-0010) and three kinds of data (spans, logs, runtime events). A way that is missed stores
   raw text.
@@ -36,8 +35,8 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 
 `web/src/lib/ingest/pii/` holds it. Collecting, merging, masking and writing back do not know which
 detector found a value. A detector reads text segments and answers character ranges
-(`PiiDetector` in `types.ts`); it may answer with a promise. Phase 1 has one detector, the rules,
-which runs in the process. A model behind HTTP is one more entry in the list.
+(`PiiDetector` in `types.ts`); it may answer with a promise. There is one detector, the rules,
+which runs in the process.
 
 **Where it runs.** In the store functions, not in the routes, so that every way in passes it:
 
@@ -107,7 +106,7 @@ project that redacts adds no row there (the rule that a located batch already fo
   a span's own number stays, unless its name says it is personal (`card_number`, `user.phone`).
 - A detector cannot be reached (`PiiDetectorUnavailableError`), or the `piiRedaction` switch or
   the project's choice cannot be read (a failed read of the switch is not "off" at ingest): nothing of the batch is stored, and the answer tells the sender or the queue to try again.
-  Phase 1 has no remote detector; the class exists so that phase 2 adds no new path.
+  The rules run in the process, so today only an unreadable switch or choice stops a batch.
 
 **What is recorded about redaction.** A count on each changed span (`ratel.pii.redacted`) and one
 log line per batch with counts per type. No value, and no table of findings: a redelivered batch
@@ -134,6 +133,3 @@ gives the same rows.
   real records and reports counts, field names and shapes, never a value.
 - **Cost at ingest.** The rules run at a few megabytes per second on one core and give the process
   back between chunks. A batch waits for them before it is stored.
-- **Phase 2** adds a detector to the list, maps its outage to the queue's retry, and lets the
-  model find the field-only types in free text under the same type ids. Stored settings need no
-  migration: a project stores only the types it switched against the template.

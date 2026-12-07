@@ -124,7 +124,7 @@ export interface PiiDetector {
 
 /**
  * A detector that cannot be reached. Nothing is stored without its answer, so the batch fails and
- * the queue delivers it again. Phase 1 has no such detector: the rules run in process.
+ * the queue delivers it again. The rules run in process, so none of today's detectors throws it.
  */
 export class PiiDetectorUnavailableError extends Error {
   constructor(detector: string, options?: { cause?: unknown }) {

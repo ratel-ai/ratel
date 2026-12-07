@@ -15,12 +15,12 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 | Step | File | What it does |
 |---|---|---|
 | collect | `collect.ts` | Walks a value (text, an attribute map, any JSON value) and gives text segments with the field name and the object each one sits in. Text that is JSON is opened, up to four levels of JSON in JSON. An object or array nested more than 64 levels deep (`MAX_NESTING`) is not walked: it becomes `[REDACTION_FAILED]` and counts as failed, so a deep document cannot overflow the stack and fail the batch on every delivery. The name of a field of an object is a segment too when it could hold a value (`{"ana@example.com": 1}`): only a rule whose match has a shape reads it, and what it finds becomes a long hashed token in every style, so two names stay two names; two names that become the same mask (no secret: `[EMAIL]`) are `[EMAIL]` and `[EMAIL]#2`, in an object and in JSON text. A span's own attribute names are not read. |
-| detect | `detect-rules.ts` | The rule detector. A detector reads segments and answers character ranges (`PiiDetector` in `types.ts`). It may answer with a promise, so a model behind HTTP is one more entry in the list. |
-| merge | `merge.ts` | One finding per character range: rules before a model, then the longer one, then the higher confidence. A finding that loses a part of its range keeps the rest, masked as its label in every style. |
+| detect | `detect-rules.ts` | The rule detector. A detector reads segments and answers character ranges (`PiiDetector` in `types.ts`). It may answer with a promise. The rules are the only detector; no model is planned. |
+| merge | `merge.ts` | One finding per character range: a rule before another detector, then the longer one, then the higher confidence. A finding that loses a part of its range keeps the rest, masked as its label in every style. |
 | mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential is a label in every style. The settings page offers `label` only. |
 | write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
 
-`catalogue.ts` is the list of PII types (group, label, placeholder, example, how phase 1 finds
+`catalogue.ts` is the list of PII types (group, label, placeholder, example, how the rules find
 it). `presets.ts` turns a project's choice (the one template, `standard`, with every type on, plus
 the switches that differ) into a `PiiPolicy`. `hash.ts` is SHA-256 and HMAC-SHA-256 in plain
 TypeScript, because the browser has no synchronous digest.
