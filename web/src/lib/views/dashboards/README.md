@@ -45,7 +45,8 @@ query kind has the one chart of its name. The page filter (the dashboard's, or E
 to the RQL text when it runs: the compiler keeps the rows whose trace matches, on every table, so
 the text of the form gives the form's numbers under a filter
 (`metric-rql-parity.integration.test.ts`: every cell of the matrix, also under page filters, and the
-alert value by known time; `property-rql-parity.integration.test.ts`: a property filter and
+alert value by known time; a text refused as `rql_busy`, when the suite passes its project's parse
+time on a busy runner, waits as the fix says and runs again; `property-rql-parity.integration.test.ts`: a property filter and
 group-by, by the form, by its text and by RQL written by hand, and the refusal of a property that is
 not indexed). A widget on a property that is no longer indexed shows "Property is not indexed" with
 the link to it in project settings. A new metric widget starts as a table of the newest traces (`NEW_SQL_TEXT`). A refusal of RQL is the widget's result
