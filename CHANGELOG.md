@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.14.0](https://github.com/ratel-ai/ratel/compare/v0.13.0...v0.14.0) (2026-12-07)
+
+
+### Features
+
+* **catalog:** prompts and models in the Catalog, served to the SDK ([#626](https://github.com/ratel-ai/ratel/issues/626)) ([01e0ea0](https://github.com/ratel-ai/ratel/commit/01e0ea09f4ce4aeec913529f1c80c15bce69e489))
+* **oss:** open-source launch: data in, integrations and public text for self-hosters (RAT-1046) ([#627](https://github.com/ratel-ai/ratel/issues/627)) ([1edc976](https://github.com/ratel-ai/ratel/commit/1edc976cdb611608120f517744dce48eca0b6e0c))
+* **rql:** suggest property and attribute keys in the RQL field, name keys to index ([#618](https://github.com/ratel-ai/ratel/issues/618)) ([2a7f6a2](https://github.com/ratel-ai/ratel/commit/2a7f6a2612e1515c8db4f2d14295089d97897a38))
+* **rql:** suggest property/attribute keys in RQL field, note keys to index ([2a7f6a2](https://github.com/ratel-ai/ratel/commit/2a7f6a2612e1515c8db4f2d14295089d97897a38))
+* **traces:** fill custom span attributes of spans stored before RTL-1775 ([#616](https://github.com/ratel-ai/ratel/issues/616)) ([81bd319](https://github.com/ratel-ai/ratel/commit/81bd3194ab50b41ee7a0f2504b53bb785d680d8c))
+* **traces:** fill custom span attrs of spans stored before RTL-1775 from raw store ([81bd319](https://github.com/ratel-ai/ratel/commit/81bd3194ab50b41ee7a0f2504b53bb785d680d8c))
+* **web:** a flow run is a turn, linked by its conversation; steps show their own time ([f86497d](https://github.com/ratel-ai/ratel/commit/f86497d71204ff14c645dcba887fefa46586462d))
+* **web:** with flows, ask for content only on step types the traces show ([b638e94](https://github.com/ratel-ai/ratel/commit/b638e94963d3dba3c3e6395c963a5150a5073a65))
+
+
+### Bug Fixes
+
+* **rql:** parser never fails on worker start; Explore error boundary and logs ([#623](https://github.com/ratel-ai/ratel/issues/623)) ([6d56ed1](https://github.com/ratel-ai/ratel/commit/6d56ed1282041450fc766593f4fa619558225802))
+* **web:** reload once when a tab from an older deploy loses a chunk or a server action ([#624](https://github.com/ratel-ai/ratel/issues/624)) ([4727686](https://github.com/ratel-ai/ratel/commit/4727686f2443e7b9ee455b930be5e55100dc8d4d))
+* **web:** reload once when a tab from an older deploy loses a chunk or action ([4727686](https://github.com/ratel-ai/ratel/commit/4727686f2443e7b9ee455b930be5e55100dc8d4d))
+* **web:** RQL parity and alert-turn tests pass on a busy CI runner ([#621](https://github.com/ratel-ai/ratel/issues/621)) ([8bbe964](https://github.com/ratel-ai/ratel/commit/8bbe964d55f206307a4eb8d09d2e5fcb55bbb597))
+
 ## [0.13.0](https://github.com/ratel-ai/ratel/compare/v0.12.0...v0.13.0) (2026-12-06)
 
 
