@@ -161,7 +161,7 @@ export async function RunsPageV2({
           { operation: "trace_experiments", timeoutMs },
         ),
     }),
-    // RTL-410: what the project is, for the Run panel; null when unreadable.
+    // ADR-0020: what content the traces hold, for the Run panel; null when unreadable.
     traceProfileFor(project.id),
   ]);
 

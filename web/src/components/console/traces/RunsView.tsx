@@ -82,8 +82,8 @@ export interface RunsViewProps {
   empty: TracesEmptyKind | null;
   /** The project has a usable API key: the "no-telemetry" state then sends the first trace. */
   hasApiKey?: boolean;
-  /** What the project is (RTL-410), for the Run panel's copy; null keeps today's. */
-  profile?: Pick<ReadProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020), for the Run panel's copy; null keeps today's. */
+  profile?: ReadProfile | null;
   latestRunAt: string | null;
   /** A wider preset to offer when nothing is in the window. */
   widerPreset: { id: RangePreset; label: string } | null;

@@ -116,7 +116,7 @@ export async function readSelfCorrectionsCard(
   projectId: string,
   windowDays: WindowDays,
   now: Date = new Date(),
-  profile: Pick<ReadProfile, "watch" | "content"> | null = null,
+  profile: ReadProfile | null = null,
 ): Promise<SelfCorrectionsCardModel> {
   const run = await loadCorrectionRun(db, projectId);
   if (!run) return emptyCard("not_read", projectId, windowDays);
@@ -202,7 +202,7 @@ export function loadSelfCorrectionsCard(
   projectId: string,
   windowDays: WindowDays,
   db?: BoundReadDb,
-  profile: Pick<ReadProfile, "watch" | "content"> | null = null,
+  profile: ReadProfile | null = null,
 ): Promise<SelfCorrectionsCardModel> {
   return withStatementTimeout(
     (tx) => readSelfCorrectionsCard(tx, projectId, windowDays, new Date(), profile),

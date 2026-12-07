@@ -1,5 +1,4 @@
 import type { StoredFlows } from "@/lib/readings/trace-signals/flows/types";
-import type { StoredProfile } from "@/lib/readings/trace-signals/project-profile";
 import { RUN_BOUND_KINDS } from "@/lib/readings/trace-signals/run-bound";
 import type { StoredSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
@@ -114,8 +113,6 @@ export interface RunSummary {
   windowShrunk?: boolean;
   /** What the project sends, data point by data point (`setup-facts.ts`). Set by the compute job; absent on older runs. */
   setup?: StoredSetup;
-  /** What the project is, read from the same counts (`project-profile.ts`, RTL-410). Set by the compute job; absent on older runs. */
-  profile?: StoredProfile;
   /** The window's steps as flows (`flows/`, RAT-1787), behind `flows`. Set by the compute job; absent otherwise. */
   flows?: StoredFlows;
   /** The workflows mined from the window's turns. Absent on runs stored before
@@ -228,11 +225,9 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   const exactOnly = context.runBasis?.basis === "exact";
   const read = (turn: SignalTurn): boolean => !exactOnly || isExactRun(turn.turnSource);
   // OTel signals read OTLP-lane turns with the facts ingest recorded beside them; none without facts.
-  // The root-span facts are project profiles' (RTL-410): off, Completed and every OTel reading
-  // read the runs as before them, whatever the loader passed.
-  // The root-span facts serve project profiles (RTL-410) and the shared failed-run rule
+  // The root-span facts serve `flows`' run-level issues (ADR-0020) and the shared failed-run rule
   // (`unifiedRunStatus`, RP-1797): with both off, Completed and every OTel reading read the runs as
-  // before them, whatever the loader passed.
+  // before #571, whatever the loader passed.
   const otelFacts = context.otel
     ? withRunFacts(
         context.otel,

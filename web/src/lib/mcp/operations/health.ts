@@ -83,7 +83,7 @@ import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-correctio
 import { selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
-import { detectedLine, profileLabel } from "@/lib/views/project-profile/copy";
+import { askCopy } from "@/lib/views/project-profile/copy";
 
 /**
  * Agent health over MCP: the Summary page (`get_agent_health`), an issue's
@@ -115,7 +115,7 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     range?: { since: Date; until: Date },
   ) => Promise<HealthPageModel | null>;
   /**
-   * What the project is (RTL-410), as the page reads it: null when unreadable. Optional: absent, no profile.
+   * What content the traces hold (ADR-0020), as the page reads it: null when unreadable. Optional: absent, no profile.
    */
   loadProfile?: (projectId: string, organizationId: string) => Promise<ReadProfile | null>;
   /** The project's recent imports; null when they could not be read (unknown, not none). */
@@ -536,16 +536,9 @@ function stateView(
   return { ...state, title: copy.title, body: copy.body };
 }
 
-/** The profile as MCP returns it: both axes, what was detected, and whether a setting changed it. */
+/** What MCP returns of the profile behind `flows` (ADR-0020): the content the traces hold, no kind. */
 export function profileView(profile: ReadProfile) {
-  return {
-    watch: profile.watch,
-    content: profile.content,
-    detected: profile.detected,
-    overridden: profile.overridden,
-    // No kind with `flows` (ADR-0020): what content the traces hold, and no label.
-    label: profile.watch ? profileLabel({ watch: profile.watch, content: profile.content }) : null,
-  };
+  return { content: profile.content };
 }
 
 function healthHint(
@@ -778,7 +771,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               )
             : null;
         const tracker = new TruncationTracker();
-        // As the page: the project's profile (RTL-410) decides its setup facts; null when unreadable.
+        // As the page: what content the traces hold (ADR-0020) decides its setup facts; null when unreadable.
         const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [loaded, imports, sourceLabel] = await Promise.all([
           deps.loadHealthModel(
@@ -886,7 +879,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           },
           truncated: tracker.value,
           hint: [
-            ...(profile ? [detectedLine(profile)] : []),
+            ...(profile ? [askCopy(profile)?.detail ?? null] : []),
             healthHint(model, state, openIssues),
             ...importOpen.map((issue) => issue.claim),
           ]

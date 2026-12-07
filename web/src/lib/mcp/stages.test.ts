@@ -10,7 +10,6 @@ const published = [
     evals: true,
     repositories: true,
     agents: true,
-    projectProfiles: true,
   }).map((operation) => operation.id),
 ];
 

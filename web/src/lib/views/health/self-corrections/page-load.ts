@@ -51,8 +51,8 @@ export interface SelfCorrectionsPageRequest {
   windowDays: WindowDays;
   filters?: SelfCorrectionFilters;
   now?: Date;
-  /** What the project is (RTL-410); absent or null when unreadable. */
-  profile?: Pick<ReadProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); absent or null when unreadable. */
+  profile?: ReadProfile | null;
 }
 
 const metricText = (metrics: Readonly<Record<string, unknown>>, key: string): string | null => {

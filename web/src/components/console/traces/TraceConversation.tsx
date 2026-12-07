@@ -23,8 +23,8 @@ export function TraceConversation({
   profile = null,
 }: {
   content: TraceContentView;
-  /** What the project is (RTL-410); null keeps today's copy. */
-  profile?: Pick<ReadProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); null keeps today's copy. */
+  profile?: ReadProfile | null;
 }) {
   // RC-500: what earlier turns sent again as history folds away.
   const all = conversationMessages(content.messages);

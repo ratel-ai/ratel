@@ -176,7 +176,6 @@ test("each flag has its own env var and file key", () => {
     FF_HALLUCINATION_DETECTION: "1",
     FF_UNIFIED_RUN_STATUS: "1",
     FF_HEALTH_FIXED_WINDOW: "1",
-    FF_PROJECT_PROFILES: "1",
     FF_FLOWS: "1",
     FF_AGENT_CONFIG: "1",
   };
@@ -210,7 +209,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "hallucinationDetection",
       "unifiedRunStatus",
       "healthFixedWindow",
-      "projectProfiles",
       "flows",
       "agentConfig",
     ],

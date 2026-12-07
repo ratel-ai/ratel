@@ -265,22 +265,22 @@ function panelWith(extra: { askNote?: AskCopy | null; asRuns?: boolean }): strin
 
 test("RTL-410: with content off the session Panel says so once, never per bubble", () => {
   const html = panelWith({
-    askNote: askCopy({ watch: "conversational", content: "structure_only" }),
+    askNote: askCopy({ content: "structure_only" }),
   });
   assert.equal(html.split("Message content isn&#x27;t captured").length - 1, 1);
   assert.doesNotMatch(html, /The message was not captured/);
   assert.equal(html.match(/data-chat-bubble="person"/g)?.length, 3, "the bubbles stay, quiet");
 });
 
-test("RTL-410: an agent host's session Panel lists runs, no bubbles, and never says not captured", () => {
+test("ADR-0020: traces without a model call: the session Panel lists runs, no bubbles, and never says not captured", () => {
   const html = panelWith({
-    askNote: askCopy({ watch: "agent_host", content: "none_by_design" }),
+    askNote: askCopy({ content: "none_by_design" }),
     asRuns: true,
   });
   assert.equal(html.match(/data-chat-bubble=/g), null);
   assert.match(html, /Run 1/);
   assert.match(html, /Run 3/);
-  assert.match(html, /The ask went to the calling agent/);
+  assert.match(html, /No message in these traces/);
   assert.doesNotMatch(html, /not captured|isn&#x27;t captured/i);
 });
 

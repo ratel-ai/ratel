@@ -33,7 +33,7 @@ export function ProfileAskNotice({
   profile,
   fallback,
 }: {
-  profile: Pick<ReadProfile, "watch" | "content"> | null | undefined;
+  profile: ReadProfile | null | undefined;
   fallback: ReactNode;
 }) {
   const copy = askCopy(profile ?? null);

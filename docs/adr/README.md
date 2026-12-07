@@ -21,10 +21,10 @@ history holds the earlier records and how they changed.
 | [0014](0014-editions-ports-and-client-versions.md) | Editions: Cloud-only capabilities behind ports, and client versions on API requests |
 | [0015](0015-ratel-cloud-remote-services.md) | A self-hosted install can use Ratel Cloud as a remote service: VMs, builder and simulator with a Ratel Cloud API key |
 | [0016](0016-agents-on-the-operations.md) | Agents: a Project Agent and a User Agent that run on the MCP operations, as background jobs |
-| [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) |
+| [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) (Superseded by 0020) |
 | [0018](0018-model-vendors.md) | Model calls go through one kit, and a deployment names its vendors (Proposed) |
 | [0019](0019-prompts-and-models-in-the-catalog.md) | Prompts and models are catalog items the SDK fetches from `GET /v1/agent-config` (Proposed) |
-| [0020](0020-flows.md) | Flows: one model of steps for every project, in place of a project kind (Proposed, behind `flows`) |
+| [0020](0020-flows.md) | Flows: one model of steps for every project, in place of a project kind (behind `flows`) |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives.
