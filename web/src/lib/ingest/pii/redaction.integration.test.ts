@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { resolveConfig } from "@/config";
 import { handleLogsRequest } from "@/lib/ingest/otlp/logs-route-handler";
 import { handleTracesRequest } from "@/lib/ingest/otlp/route-handler";
 import { createPiiIngest, type PiiIngestDeps } from "@/lib/ingest/pii/ingest";
@@ -26,6 +27,7 @@ import {
   tracesRouteDeps,
 } from "@/lib/ingest/queue/test-support";
 import { handleRuntimeEventsRequest } from "@/lib/ingest/trace-events/route-handler";
+import { piiRedactionDecided } from "@/lib/platform/pii-redaction-flag";
 
 /**
  * PII Redaction through the real ingest paths, over a real database (ADR-0019): what a customer
@@ -505,6 +507,45 @@ test("a detector that cannot be reached: nothing is stored, and the sender is to
       },
     };
     const redaction = redactionOf(fresh, { detectors: [down] });
+    assert.equal((await sendTraces(fresh, redaction)).status, 500);
+    const logs = await handleLogsRequest(
+      ingestRequest("logs", logsBody()),
+      logsRouteDeps(fresh, { redaction }),
+    );
+    assert.equal(logs.status, 500);
+    const events = await handleRuntimeEventsRequest(
+      ingestRequest("events", eventsBody()),
+      eventsRouteDeps(fresh, { redaction }),
+    );
+    assert.equal(events.status, 500);
+    for (const table of ["otel_spans", "events", "otel_logs", "trace_events", "otlp_raw_exports"]) {
+      assert.equal(await count(fresh, table), 0, table);
+    }
+  } finally {
+    await fresh.client.close();
+  }
+});
+
+test("a switch that cannot be read: nothing is stored, and the sender is told to retry", async () => {
+  const fresh = await setupDeployment();
+  try {
+    await savePiiSettings(PROJECT_ID, ON, null, fresh.db as never);
+    // The edition's flags do not answer: ingest reads the switch as the routes do.
+    const redaction = redactionOf(fresh, {
+      available: (projectId) =>
+        piiRedactionDecided(
+          { projectId },
+          {
+            config: resolveConfig(),
+            edition: "Ratel",
+            port: {
+              enabled: async () => {
+                throw new Error("flags are down");
+              },
+            },
+          },
+        ),
+    });
     assert.equal((await sendTraces(fresh, redaction)).status, 500);
     const logs = await handleLogsRequest(
       ingestRequest("logs", logsBody()),

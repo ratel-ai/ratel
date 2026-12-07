@@ -23,17 +23,29 @@ export async function featureEnabled(
   subject: FlagSubject,
   deps: Partial<FeatureFlagDeps> = {},
 ): Promise<boolean> {
+  try {
+    return await featureDecision(flag, subject, deps);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `featureEnabled`, for a caller to whom "off" and "not known" are not the same: it rejects when
+ * the edition's read fails. For a switch whose "off" lets something through that "on" would stop.
+ */
+export async function featureDecision(
+  flag: CoreFlag,
+  subject: FlagSubject,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
   const config = deps.config ?? getConfig();
   const port = "port" in deps ? deps.port : composition.featureFlags;
   if (!port) return experimentalFeatureEnabled(flag, config, deps.edition ?? composition.edition);
 
   const forced = config.flags[flag];
   if (forced !== undefined) return forced;
-  try {
-    return await port.enabled(flag, subject);
-  } catch {
-    return false;
-  }
+  return port.enabled(flag, subject);
 }
 
 /**

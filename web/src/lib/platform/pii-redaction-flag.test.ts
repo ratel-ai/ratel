@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Config, resolveConfig } from "@/config";
 import { CORE_FLAGS, type CoreFlag, type FlagSubject } from "@/lib/contracts/feature-flags";
-import { PII_REDACTION_FLAG, piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
+import {
+  PII_REDACTION_FLAG,
+  piiRedactionDecided,
+  piiRedactionOn,
+} from "@/lib/platform/pii-redaction-flag";
 
 const PROJECT = { projectId: "p1" };
 const NOTHING_SET = resolveConfig();
@@ -47,4 +51,30 @@ test("Cloud: the flags port decides it for the project; a failed decision is off
   assert.deepEqual(asked, [["piiRedaction", PROJECT]]);
   assert.equal(await piiRedactionOn(PROJECT, cloud(false)), false);
   assert.equal(await piiRedactionOn(PROJECT, cloud(new Error("flags are down"))), false);
+});
+
+test("ingest asks for the decision itself: a failed one is an error, not off", async () => {
+  const port = (answer: boolean | Error) => ({
+    config: NOTHING_SET,
+    edition: "Ratel",
+    port: {
+      async enabled() {
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    },
+  });
+  assert.equal(await piiRedactionDecided(PROJECT, port(true)), true);
+  assert.equal(await piiRedactionDecided(PROJECT, port(false)), false);
+  await assert.rejects(
+    piiRedactionDecided(PROJECT, port(new Error("flags are down"))),
+    /flags are down/,
+  );
+  // A value the operator forced is read without the port, and without the port there is no read to fail.
+  const forced = {
+    ...port(new Error("flags are down")),
+    config: resolveConfig({ override: { flags: { piiRedaction: true } } }),
+  };
+  assert.equal(await piiRedactionDecided(PROJECT, forced), true);
+  assert.equal(await piiRedactionDecided(PROJECT, oss(NOTHING_SET)), false);
 });

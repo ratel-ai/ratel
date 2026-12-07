@@ -101,8 +101,8 @@ project that redacts adds no row there (the rule that a located batch already fo
 - A detector fails on one value: the value becomes `[REDACTION_FAILED]`, the failure is reported,
   and the batch is stored. The original is never written. The trace keeps its tokens and its cost:
   a span's own number stays, unless its name says it is personal (`card_number`, `user.phone`).
-- A detector cannot be reached (`PiiDetectorUnavailableError`), or the project's choice cannot be
-  read: nothing of the batch is stored, and the answer tells the sender or the queue to try again.
+- A detector cannot be reached (`PiiDetectorUnavailableError`), or the `piiRedaction` switch or
+  the project's choice cannot be read (a failed read of the switch is not "off" at ingest): nothing of the batch is stored, and the answer tells the sender or the queue to try again.
   Phase 1 has no remote detector; the class exists so that phase 2 adds no new path.
 
 **What is recorded about redaction.** A count on each changed span (`ratel.pii.redacted`) and one

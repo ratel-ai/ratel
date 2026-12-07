@@ -254,3 +254,25 @@ test("a detector that cannot be reached, or a choice that cannot be read, stops 
   await assert.rejects(unread.ingest.enabled("p"), /database does not answer/);
   await assert.rejects(unread.ingest.spans("p", [one]), /database does not answer/);
 });
+
+test("a switch that cannot be read stops the batch, and is asked again on the next one", async () => {
+  let down = true;
+  const { ingest, reads } = setup({
+    available: async () => {
+      if (down) throw new Error("the flags do not answer");
+      return true;
+    },
+  });
+  const one = span({ attributes: { text: "mail ana@example.com" } });
+  await assert.rejects(ingest.enabled("p"), /flags do not answer/);
+  await assert.rejects(ingest.spans("p", [one]), /flags do not answer/);
+  await assert.rejects(ingest.logs("p", [{ body: "ana@example.com", attributes: {} }]), /flags/);
+  // Nothing was masked and nothing was decided: the batch is not stored as it is.
+  assert.equal(one.attributes.text, "mail ana@example.com");
+  assert.deepEqual(reads, []);
+  // The failed read is not kept for a minute as "off".
+  down = false;
+  assert.equal(await ingest.enabled("p"), true);
+  await ingest.spans("p", [one]);
+  assert.equal(one.attributes.text, "mail [EMAIL]");
+});

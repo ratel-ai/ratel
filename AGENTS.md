@@ -117,7 +117,9 @@ Answer these questions in this order. The first "yes" decides.
 5. Read the switch only through `featureEnabled(flag, subject)` in
    `web/src/lib/platform/experimental-features.ts`. A feature usually wraps it in a small `gate.ts`
    (see `web/src/lib/views/evals/gate.ts`). Never read `getConfig().flags` or the
-   `featureFlags` port directly.
+   `featureFlags` port directly. When "off" lets through what "on" would stop (ingest's PII
+   Redaction), read it with `featureDecision` in the same file: it rejects when the edition's read
+   fails, where `featureEnabled` answers off.
 6. Give `featureEnabled` the most exact subject you know: `organizationId`, `projectId` and `actor`
    (the person, or `project:<id>` for an API key).
 7. In a route, call `featureOffForAll(flag)` first. It is true when no subject can have the switch,

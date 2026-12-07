@@ -1,5 +1,9 @@
 import type { FlagSubject } from "@/lib/contracts/feature-flags";
-import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
+import {
+  type FeatureFlagDeps,
+  featureDecision,
+  featureEnabled,
+} from "@/lib/platform/experimental-features";
 
 /**
  * `piiRedaction`: PII Redaction (ADR-0019). On, a project's Settings have a Privacy tab, and the
@@ -18,4 +22,16 @@ export function piiRedactionOn(
   deps: Partial<FeatureFlagDeps> = {},
 ): Promise<boolean> {
   return featureEnabled(PII_REDACTION_FLAG, subject, deps);
+}
+
+/**
+ * The same decision for ingest, where "off" stores a project's telemetry as it was sent. It
+ * rejects when the edition's read fails: ingest then stores nothing of the batch, and the sender
+ * or the queue tries again (ADR-0019).
+ */
+export function piiRedactionDecided(
+  subject: FlagSubject,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  return featureDecision(PII_REDACTION_FLAG, subject, deps);
 }

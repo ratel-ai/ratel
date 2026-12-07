@@ -12,7 +12,7 @@ import {
 } from "@/lib/ingest/pii/telemetry";
 import type { PiiDetector, PiiPolicy } from "@/lib/ingest/pii/types";
 import { getLogger } from "@/lib/platform/logger";
-import { piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
+import { piiRedactionDecided } from "@/lib/platform/pii-redaction-flag";
 import { reportServerException } from "@/lib/platform/telemetry";
 
 /** How long a project's choice is kept: a change takes effect within it. */
@@ -33,7 +33,7 @@ export interface PiiBatchReport {
 export interface PiiIngestDeps {
   /** The project's row; null when it never chose. */
   settings(projectId: string): Promise<StoredPiiSettings | null>;
-  /** The `piiRedaction` switch for the project. */
+  /** The `piiRedaction` switch for the project. It rejects when the switch cannot be read. */
   available(projectId: string): Promise<boolean>;
   now(): number;
   /** The detectors, in order. Absent, the rules. */
@@ -53,7 +53,8 @@ const logger = getLogger("ingest/pii");
  */
 export const piiIngest = createPiiIngest({
   settings: (projectId) => loadPiiSettings(projectId),
-  available: (projectId) => piiRedactionOn({ projectId }),
+  // Not `piiRedactionOn`: a switch that cannot be read is not "off" here.
+  available: (projectId) => piiRedactionDecided({ projectId }),
   now: Date.now,
   report: ({ projectId, signal, found, failed, types, ms }) =>
     logger.info({ project_id: projectId, signal, found, failed, types, ms }, "pii redacted"),
@@ -73,7 +74,8 @@ export function createPiiIngest(deps: PiiIngestDeps) {
 
   /**
    * Whether the project redacts. Its raw request body must then not be kept. Throws when the
-   * choice cannot be read: a batch is not stored without knowing.
+   * switch or the choice cannot be read: a batch is not stored without knowing, and a failed read
+   * is not kept.
    */
   async function enabled(projectId: string): Promise<boolean> {
     return (await policy(projectId)) !== null;
