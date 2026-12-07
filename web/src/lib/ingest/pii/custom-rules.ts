@@ -124,7 +124,9 @@ function checkRule(raw: unknown, n: number): PiiCustomRule | string {
   const seen = new Set<string>();
   for (const value of raw.values as string[]) {
     const text = value.trim();
-    if (text === "" || seen.has(sameValue(text))) continue;
+    // A pattern is itself: `\d` and `\D` are not one value in two spellings.
+    const same = kind === "patterns" ? text : sameValue(text);
+    if (text === "" || seen.has(same)) continue;
     const most = kind === "patterns" ? CUSTOM_LIMITS.patternChars : CUSTOM_LIMITS.valueChars;
     if (text.length > most) return `${where}: a value is longer than ${most} characters.`;
     if (kind === "patterns") {
@@ -145,7 +147,7 @@ function checkRule(raw: unknown, n: number): PiiCustomRule | string {
         return `${where}: "${text}" has more than ${CUSTOM_LIMITS.phraseWords} words.`;
       }
     }
-    seen.add(sameValue(text));
+    seen.add(same);
     values.push(text);
   }
   if (values.length === 0) return `${where} needs at least one value.`;

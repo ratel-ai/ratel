@@ -220,6 +220,22 @@ test("a pattern that would stall a backtracking engine runs in linear time", () 
   assert.ok(performance.now() - started < 2_000, "RE2 does not backtrack");
 });
 
+test("two patterns that differ only by case are two patterns; two words that do are one", () => {
+  const checked = checkCustomRules([
+    { kind: "patterns", label: "CODE", values: ["\\d{4}-X", "\\D{4}-X", "\\d{4}-X", " \\D{4}-X "] },
+    { kind: "terms", label: "PROJECT", values: ["Bluebird", "bluebird", "BLUEBIRD"] },
+  ]);
+  assert.ok(checked.ok);
+  if (!checked.ok) return;
+  assert.deepEqual(checked.rules[0].values, ["\\d{4}-X", "\\D{4}-X"]);
+  assert.deepEqual(checked.rules[1].values, ["Bluebird"]);
+  // Both patterns run: digits and letters before the mark.
+  assert.equal(
+    redactText("codes 1234-X and abcd-X", policy(checked.rules)),
+    "codes [CODE] and [CODE]",
+  );
+});
+
 test("patterns are checked on Save: RE2 syntax, no empty match, length and count", () => {
   const one = (values: string[]) => checkCustomRules([{ kind: "patterns", label: "X_ID", values }]);
   assert.ok(one(["rtl_[0-9]{12}", "(?i)codename\\s+[a-z]+"]).ok);
