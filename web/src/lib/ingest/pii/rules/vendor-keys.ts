@@ -1,3 +1,4 @@
+import { fieldName, PAGING_NAME } from "@/lib/ingest/pii/rules/field-names";
 import { CONTEXT_ONLY, type PiiRule, SHAPED, secondGroup } from "@/lib/ingest/pii/rules/rule";
 
 /**
@@ -18,6 +19,8 @@ function looksRandom(value: string): boolean {
 /** What follows `password=` or `"api_key": "…"`: the value in quotes, or up to the next space. */
 function assignedValue(match: RegExpMatchArray): readonly [number, number] | null {
   const prefix = match[1] ?? "";
+  // `next_page_token=…`: a page of results.
+  if (PAGING_NAME.test(fieldName(prefix.replace(/\\?["']?\s*[:=]\s*$/, "")))) return null;
   const quoted = match[2] ?? match[3];
   const value = quoted ?? match[4];
   if (value === undefined) return null;

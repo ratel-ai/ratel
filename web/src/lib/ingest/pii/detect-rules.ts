@@ -80,7 +80,7 @@ const DIALING_PREFIX = /\+\d{1,3}[ .-]?$/;
 const wordsOf = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ");
 
 /** A field that says it holds the id of a record: `id`, `invocation_id`, `spanId`, `uuid`. */
-const ID_FIELD = /(?:^| )(?:ids?|uuid|guid)$/i;
+const ID_FIELD = /(?:^| )(?:ids?|uids?|uuid|guid)$/i;
 /** The groups whose rules stand on a check digit: one id in ten passes one by chance. */
 const CHECK_DIGIT_GROUPS: ReadonlySet<string> = new Set(["financial", "government", "device"]);
 

@@ -183,6 +183,42 @@ test("a field's own name that is an email or a phone is masked, and two names st
   assert.deepEqual(Object.keys(attributes), ["ana@example.com", "password"]);
 });
 
+test("what is not personal is left: dates, paging tokens, a `cid`, a `uid`, a number that is no date", () => {
+  const cases: [string, string][] = [
+    // A date and a time after a word about phones is still a date and a time.
+    ["Phone call started 2024-01-15 10:30:00", "Phone call started 2024-01-15 10:30:00"],
+    ["Mobile launch date: 2024-01-15", "Mobile launch date: 2024-01-15"],
+    ["phone check at 15.01.2024 09:12", "phone check at 15.01.2024 09:12"],
+    ["phone 0532 123 45 67", "phone [PHONE]"],
+    ["call me 06 12 34 56 78", "call me [PHONE]"],
+    // A page of results is not a credential; an access token still is.
+    [
+      '{"next_page_token":"abc123def456ghi789","nextPageToken":"CgwI2Lu","sync_token":"x1y2z3","continuation_token":"c0ffee42"}',
+      '{"next_page_token":"abc123def456ghi789","nextPageToken":"CgwI2Lu","sync_token":"x1y2z3","continuation_token":"c0ffee42"}',
+    ],
+    [
+      "next_page_token=abc123def456ghi789&access_token=abc123def456ghi789",
+      "next_page_token=abc123def456ghi789&access_token=[SECRET]",
+    ],
+    ['{"page_token":"p1","token":"Tr0ub4dor3xx"}', '{"page_token":"p1","token":"[SECRET]"}'],
+    // `cid` is a client, a content or a correlation id far more often than a card code.
+    ['{"cid":"1234"}', '{"cid":"1234"}'],
+    ["cvv 123", "cvv [CVV]"],
+    ['{"cvv":"123"}', '{"cvv":"[CVV]"}'],
+    // A Swedish personal number starts with a date: 12-34-56 is none.
+    ["123456-7897", "123456-7897"],
+    ["811228-9874", "[SE_PERSONNUMMER]"],
+    ["19811228-9874", "[SE_PERSONNUMMER]"],
+    // A samordningsnummer adds 60 to the day.
+    ["811288-9871", "[SE_PERSONNUMMER]"],
+    // `uid` is a record id: its value is only an Aadhaar number when a word says so.
+    ['{"uid":"234123412346"}', '{"uid":"234123412346"}'],
+    ['{"aadhaar":"2341 2341 2346"}', '{"aadhaar":"[IN_AADHAAR]"}'],
+    ["UIDAI 2341 2341 2346", "UIDAI [IN_AADHAAR]"],
+  ];
+  for (const [text, masked] of cases) assert.equal(redactText(text, policy()), masked, text);
+});
+
 test("text that only looks like JSON is read as text", () => {
   const cut = '{"email":"ana@example.com","first_name":"Ana","note":"cut he';
   assert.equal(

@@ -238,8 +238,17 @@ export function bsn(text: string): boolean {
   return (sum - Number(d[8])) % 11 === 0 && d !== "000000000";
 }
 
+/**
+ * A Swedish personal number: a date of birth (a samordningsnummer adds 60 to the day), then the
+ * Luhn check over the last ten digits.
+ */
 export function personnummer(text: string): boolean {
-  return luhn(digits(text).slice(-10));
+  const d = digits(text);
+  const month = Number(d.slice(-8, -6));
+  const day = Number(d.slice(-6, -4));
+  if (month < 1 || month > 12) return false;
+  if (!((day >= 1 && day <= 31) || (day >= 61 && day <= 91))) return false;
+  return luhn(d.slice(-10));
 }
 
 export function hetu(text: string): boolean {

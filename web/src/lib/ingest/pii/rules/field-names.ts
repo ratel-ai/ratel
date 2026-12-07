@@ -140,6 +140,12 @@ const NOT_PERSONAL = new Set([
   "token_address",
 ]);
 
+/**
+ * Names that end like a credential's and hold a page of results: `next_page_token`, `cursor`.
+ * Paging through an API is not signing in to it, and the value is what a reader follows.
+ */
+export const PAGING_NAME = /(^|_)(page_token|continuation_token|sync_token|cursor)$/;
+
 /** More names for a credential than the raw view's list has. */
 const MORE_CREDENTIALS = /(^|_)(jwt|otp|passcode|pin_code|bearer|session_key|signing_key)$/;
 
@@ -219,6 +225,7 @@ function lookUp(key: string): PiiType | "name" | null {
   const name = fieldName(key);
   let found: PiiType | "name" | null = null;
   if (name === "name") found = "name";
+  else if (PAGING_NAME.test(name)) found = null;
   else if (CREDENTIAL_NAME.test(name) || MORE_CREDENTIALS.test(name)) found = "SECRET";
   else {
     for (let rest = name; rest; ) {

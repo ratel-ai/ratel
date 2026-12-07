@@ -219,7 +219,8 @@ export const NATIONAL_ID_RULES: readonly PiiRule[] = [
     type: "IN_AADHAAR",
     re: /(?<![\w-])[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?![\w-])/g,
     validate: verhoeff,
-    context: ["aadhaar", "aadhar", "uidai", "uid"],
+    // Not `uid`: a user or a record id far more often than an Aadhaar number.
+    context: ["aadhaar", "aadhar", "uidai"],
     needs: "unless-strict",
     digits: true,
     confidence: CHECKED,

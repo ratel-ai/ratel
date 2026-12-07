@@ -63,7 +63,6 @@ export const FINANCIAL_RULES: readonly PiiRule[] = [
       "cvc",
       "cvv2",
       "cvc2",
-      "cid",
       "security code",
       "card code",
       "prüfziffer",

@@ -54,7 +54,9 @@ a span's own number under a name that says nothing personal stays too, so the tr
 tokens and its cost.
 
 What the rules leave on purpose: the id of a record (`span_id`, a number
-introduced as `pixel_id:`), a host under `address`, a version in a user agent, a login in a URL.
+introduced as `pixel_id:`, a value under `uid`), a host under `address`, a version in a user agent,
+a login in a URL, a date and a time after a word about phones, a page of results
+(`next_page_token`, `cursor`), and a `cid` (it is not read as a card code).
 
 Rules do not find a name without such a phrase, nor an address, a city or a health term in free
 text. That needs a model, which plugs in as a second detector.

@@ -2,6 +2,12 @@ import { CONTEXT_ONLY, type PiiRule, SHAPED } from "@/lib/ingest/pii/rules/rule"
 
 const URL_LOGIN_BEFORE = /:\/\/(?:[^\s/?#@]*:)?$/;
 
+/** A date at the start of a match: `2024-01-15`, `2024/1/15`, `15.01.2024`. */
+const DATE_START =
+  /^(?:\d{4}([-./])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([-./])(?:0?[1-9]|1[0-2])\2\d{4})(?!\d)/;
+/** A time right after a match: its last digits were the hour. */
+const TIME_AFTER = /^:\d{2}/;
+
 export const CONTACT_RULES: readonly PiiRule[] = [
   {
     id: "EMAIL",
@@ -51,9 +57,13 @@ export const CONTACT_RULES: readonly PiiRule[] = [
     id: "PHONE_LOCAL",
     type: "PHONE",
     re: /(?<![\w+.-])\(?0?\d{2,4}\)?(?:[ .-]?\d{2,4}){2,4}(?![\w-])/g,
-    validate: (match) => {
+    validate: (match, at) => {
       const count = match.replace(/\D/g, "").length;
-      return count >= 7 && count <= 13;
+      if (count < 7 || count > 13) return false;
+      // "Phone call started 2024-01-15 10:30:00": a date and an hour, not a number to call.
+      if (DATE_START.test(match.replace(/^\(/, ""))) return false;
+      const end = at.index + match.length;
+      return !TIME_AFTER.test(at.text.slice(end, end + 3));
     },
     context: [
       "phone",
