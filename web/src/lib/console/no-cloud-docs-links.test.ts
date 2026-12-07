@@ -6,12 +6,13 @@ import { describe, it } from "node:test";
 /**
  * The open-source console links only to docs that apply to a self-hosted install. Pages under
  * the Cloud docs (`/docs/cloud/`) describe a hosted product a self-hoster does not have, so no
- * file the open-source console renders may link to one. Edition routes copied into `app/(ee)`
- * by `scripts/link-ee.mjs` are not open source and are skipped.
+ * file the open-source console renders, or the code under `lib` that feeds it, may link to one.
+ * Test files are skipped, and so are the edition routes that `scripts/link-ee.mjs` copies into
+ * `app/(ee)`, which are not open source.
  */
 
 const SRC = resolve(import.meta.dirname, "../..");
-const SCANNED = ["components", "app"] as const;
+const SCANNED = ["components", "app", "lib"] as const;
 const SKIPPED_DIRS = new Set(["node_modules", "(ee)"]);
 const RENDERED = /\.(tsx|ts|mdx?)$/;
 const TEST_FILE = /\.test\.(tsx|ts)$/;
