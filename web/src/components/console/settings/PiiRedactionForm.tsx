@@ -284,7 +284,7 @@ function CategoryList({
   };
   return (
     <div className="flex flex-col gap-3" data-pii-template>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex h-7 items-center gap-3" data-pii-count-row>
         <p className="text-ui text-fg-muted">
           {count} of {all.length} types on.
         </p>

@@ -121,6 +121,9 @@ test("one template: no preset tabs, every category on, a reset once something is
   const switched = form({ overrides: { IP_ADDRESS: false } });
   assert.match(switched, /data-pii-group="network" data-chosen="some"/);
   assert.match(textOf(slice(switched, "data-reset", "</div>")), /Reset to template/);
+  // The row has the height of the button, so the button appearing does not move the table.
+  for (const page of [html, switched])
+    assert.match(page, /class="flex h-7 items-center gap-3" data-pii-count-row/);
 });
 
 test("each category is one row with one box that opens in place, with no emoji, closed at first", () => {
