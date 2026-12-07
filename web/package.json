@@ -30,6 +30,7 @@
     "load-test:ingest": "tsx scripts/load-test-ingest-queue.mts",
     "otlp-raw:keys": "tsx scripts/otlp-raw-keys.ts",
     "otlp-raw:reprocess": "tsx scripts/reprocess-otlp-raw.ts",
+    "otlp:replay": "tsx scripts/otlp-replay.mts",
     "backfill:costs": "tsx scripts/backfill-costs.ts",
     "backfill:entity-dimensions": "tsx scripts/backfill-entity-dimensions.ts",
     "backfill:session-user-ids": "tsx scripts/backfill-session-user-ids.ts",

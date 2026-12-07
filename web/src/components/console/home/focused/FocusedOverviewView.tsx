@@ -40,6 +40,7 @@ export function FocusedOverviewView({
   setup,
   contextPanel,
   agentPanel,
+  notice,
 }: {
   data: FocusedOverviewData;
   now: Date;
@@ -59,6 +60,8 @@ export function FocusedOverviewView({
   contextPanel?: ReactNode;
   /** The project agent's panel above the widgets (the `agents` flag): its cards, then its composer. */
   agentPanel?: ReactNode;
+  /** Shown above the widgets once data is in, e.g. spans that carry no model call. */
+  notice?: ReactNode;
 }) {
   const { project, root, hasTelemetry } = data;
   return (
@@ -92,6 +95,7 @@ export function FocusedOverviewView({
         <PageBody>
           {agentPanel}
           {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
+          {hasTelemetry ? notice : null}
           {hasTelemetry ? (
             <OverviewGrid
               bodies={{ ...widgetBodies(data, linked), ...itemBodies(data) }}

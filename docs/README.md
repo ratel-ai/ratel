@@ -8,6 +8,7 @@ Project documentation that doesn't belong in a code folder.
 adr/                              Architecture decision records
 assets/                           Images and other static assets
 schemas/                          JSON Schemas of the platform's documents
+self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 self-hosting/integrations.md      Self-hosting: Slack, sandboxes and the Ratel Cloud services
 geography.md                      Where traces come from: the map widget and its data
 baseline-capture-distributed.md   Collecting seeding evidence from a multi-instance host
@@ -16,6 +17,8 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 ```
 
 ## Guides
+
+[Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, and which attributes unlock which pages.
 
 [Integrations on a self-hosted install](self-hosting/integrations.md) — Slack alerts, the Slack app, sandboxes (`SANDBOX_CALLBACK_URL`) and the optional Ratel Cloud services, with what works on a `localhost` install.
 

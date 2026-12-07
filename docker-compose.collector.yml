@@ -1,0 +1,22 @@
+# Adds an OpenTelemetry Collector next to Ratel, for OTLP over gRPC and for fan-out to a
+# second backend. Config and fan-out example: deploy/otel-collector.yaml.
+#   RATEL_API_KEY=rtl_... docker compose -f docker-compose.yml -f docker-compose.collector.yml up -d
+# Your app then sends to localhost:4317 (gRPC) or localhost:4318 (HTTP), with no key of its own.
+# RATEL_API_KEY is a project key from Settings › API keys; traces land in that project.
+# Both ports stay on 127.0.0.1, like the console's.
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector:${OTEL_COLLECTOR_VERSION:-0.166.0}
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/ratel.yaml"]
+    volumes:
+      - ./deploy/otel-collector.yaml:/etc/otelcol/ratel.yaml:ro
+    environment:
+      RATEL_API_KEY: ${RATEL_API_KEY:?set RATEL_API_KEY to a project key from Settings › API keys}
+      RATEL_ENDPOINT: ${RATEL_ENDPOINT:-http://web:3000}
+    depends_on:
+      web:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${OTEL_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${OTEL_HTTP_PORT:-4318}:4318"
