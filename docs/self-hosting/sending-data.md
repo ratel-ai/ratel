@@ -88,9 +88,12 @@ SDK, Mastra and Logfire (Pydantic AI).
 The console's setup snippets (Overview, and **Settings › API keys**) have a tab for each, with
 this install's address filled in:
 
-- **TypeScript**: `RatelSpanProcessor` from `@ratel-ai/cloud-sdk/otel`, added to your own
-  `NodeSDK`. It forwards only `gen_ai.*` and `ratel.*` spans. Pass `endpoint:
-  "$RATEL_URL/v1/traces"` to it: its default address is not your install.
+- **TypeScript**: `RatelSpanProcessor` from `@ratel-ai/sdk/otel` (`npm install @ratel-ai/sdk`,
+  0.16.0 or later), added to your own `NodeSDK`. It forwards only `gen_ai.*` and `ratel.*` spans.
+  The SDK has no default address: pass `endpoint: "$RATEL_URL/v1/traces"`, or set
+  `RATEL_BASE_URL=$RATEL_URL/api/v1` (the API root). With neither, it throws an error
+  that names `RATEL_BASE_URL` and sends nothing. `@ratel-ai/cloud-sdk` is deprecated: do not
+  install it.
 - **Python**: the OpenTelemetry SDK with `opentelemetry-exporter-otlp-proto-http`, pointed at
   `$RATEL_URL/v1/traces` with the key in its headers.
 - **curl**: one span, to check a key with nothing installed.

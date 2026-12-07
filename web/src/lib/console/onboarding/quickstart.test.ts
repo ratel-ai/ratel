@@ -46,9 +46,9 @@ test("every snippet targets the endpoint it was built for", () => {
   }
 });
 
-test("TypeScript wires the cloud SDK's span processor onto a host provider", () => {
+test("TypeScript wires the SDK's span processor onto a host provider", () => {
   const { code, install } = buildQuickstart("typescript", TARGET);
-  assert.match(code, /import \{ RatelSpanProcessor \} from "@ratel-ai\/cloud-sdk\/otel";/);
+  assert.match(code, /import \{ RatelSpanProcessor \} from "@ratel-ai\/sdk\/otel";/);
   assert.match(
     code,
     /new RatelSpanProcessor\(\{\n {6}endpoint: "https:\/\/app\.ratel\.sh\/api\/v1\/traces",\n {4}\}\),/,
@@ -60,11 +60,11 @@ test("TypeScript wires the cloud SDK's span processor onto a host provider", () 
     assert.ok(line.length <= 72, `line stays readable without wrapping: ${line}`);
   }
   assert.match(code, /sdk\.start\(\);/);
-  // The OTel packages are optional peers of the cloud SDK: a snippet that
+  // The OTel packages are optional peers of the SDK: a snippet that
   // omits them from the install line fails at import, not at export time.
   assert.ok(install);
   for (const pkg of [
-    "@ratel-ai/cloud-sdk",
+    "@ratel-ai/sdk",
     "@opentelemetry/api",
     "@opentelemetry/sdk-node",
     "@opentelemetry/sdk-trace-base",
@@ -74,7 +74,7 @@ test("TypeScript wires the cloud SDK's span processor onto a host provider", () 
   }
 });
 
-test("the no-SDK env-var tab comes first, the cloud SDK second", () => {
+test("the no-SDK env-var tab comes first, the SDK second", () => {
   // An app that already runs OTel needs no Ratel package; TypeScript is the
   // cloud SDK; Python is the plain OTel SDK (there is no Python cloud SDK);
   // curl is the zero-install check.
@@ -163,7 +163,7 @@ test("buildQuickstartSet returns one entry per language", () => {
 // can never change it by accident.
 const TYPESCRIPT_WITHOUT_CAPTURE = [
   'import { NodeSDK } from "@opentelemetry/sdk-node";',
-  'import { RatelSpanProcessor } from "@ratel-ai/cloud-sdk/otel";',
+  'import { RatelSpanProcessor } from "@ratel-ai/sdk/otel";',
   "",
   "const sdk = new NodeSDK({",
   '  serviceName: "support-copilot",',

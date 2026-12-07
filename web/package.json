@@ -71,7 +71,7 @@
     "@opentelemetry/sdk-trace-base": "~2.12.0",
     "@opentelemetry/sdk-trace-node": "~2.12.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
-    "@ratel-ai/sdk": "0.13.0-rc.9",
+    "@ratel-ai/sdk": "0.16.0",
     "@ratel-ai/telemetry": "^0.5.1",
     "@ratel/brand": "workspace:*",
     "@ratel/design-system": "workspace:*",

@@ -8,12 +8,13 @@
  * OpenTelemetry SDK (any language) needs only the two standard OTLP env vars,
  * no Ratel package. The exporter appends `/v1/traces` to the base address.
  *
- * TypeScript is the SDK path: `@ratel-ai/cloud-sdk/otel` exposes
+ * TypeScript is the SDK path: `@ratel-ai/sdk/otel` exposes
  * `RatelSpanProcessor`, a filtered batch processor you compose onto a provider
  * *you* own, so an existing exporter (Langfuse, a vendor OTLP endpoint) keeps
- * working.
+ * working. The SDK has no default address, so the snippet always names this
+ * install's traces URL (`endpoint`).
  *
- * Python has no cloud SDK, so its tab is the plain OTel SDK with an OTLP/HTTP
+ * Python has no OTLP span processor in the SDK, so its tab is the plain OTel SDK with an OTLP/HTTP
  * exporter pointed at this install; any GenAI instrumentation (OpenInference,
  * opentelemetry-instrumentation-*) then sends its spans through it.
  *
@@ -109,11 +110,11 @@ function typescriptSnippet({
   return {
     lang: "typescript",
     install:
-      "npm install @ratel-ai/cloud-sdk @opentelemetry/api @opentelemetry/sdk-node " +
+      "npm install @ratel-ai/sdk @opentelemetry/api @opentelemetry/sdk-node " +
       "@opentelemetry/sdk-trace-base @opentelemetry/exporter-trace-otlp-proto",
     code: [
       'import { NodeSDK } from "@opentelemetry/sdk-node";',
-      'import { RatelSpanProcessor } from "@ratel-ai/cloud-sdk/otel";',
+      'import { RatelSpanProcessor } from "@ratel-ai/sdk/otel";',
       "",
       ...(captureContent ? CAPTURE_LINES : []),
       "const sdk = new NodeSDK({",
@@ -179,7 +180,7 @@ const PYTHON_CAPTURE_LINES: readonly string[] = [
   "",
 ];
 
-/** Plain OTel SDK with an OTLP/HTTP exporter: there is no Python cloud SDK. */
+/** Plain OTel SDK with an OTLP/HTTP exporter: the Python SDK has no span processor for it. */
 function pythonSnippet({
   endpoint,
   serviceName,
