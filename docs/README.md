@@ -8,6 +8,7 @@ Project documentation that doesn't belong in a code folder.
 adr/                              Architecture decision records
 assets/                           Images and other static assets
 schemas/                          JSON Schemas of the platform's documents
+self-hosting/integrations.md      Self-hosting: Slack, sandboxes and the Ratel Cloud services
 geography.md                      Where traces come from: the map widget and its data
 baseline-capture-distributed.md   Collecting seeding evidence from a multi-instance host
 internal-api.md                   The service-to-service routes, off by default
@@ -15,6 +16,8 @@ github-repositories.md            Design note: a project linked to its GitHub re
 ```
 
 ## Guides
+
+[Integrations on a self-hosted install](self-hosting/integrations.md) — Slack alerts, the Slack app, sandboxes (`SANDBOX_CALLBACK_URL`) and the optional Ratel Cloud services, with what works on a `localhost` install.
 
 [Geography](geography.md) — the map widget: the attributes a location is read from, how to resolve IP addresses with DB-IP Lite, what is stored, and the licences of the data.
 
