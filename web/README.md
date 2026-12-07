@@ -35,6 +35,7 @@ pnpm --filter @ratel/platform build
 pnpm --filter @ratel/platform typecheck
 pnpm --filter @ratel/platform lint         # biome
 pnpm --filter @ratel/platform test         # node:test; integration tests run on an embedded Postgres (pglite)
+TEST_CONCURRENCY=8 pnpm --filter @ratel/platform test  # test files run in parallel; default 4 so parallel runs don't overload a laptop
 pnpm --filter @ratel/platform seed         # Site Copilot OTLP + catalog into the local database
 pnpm --filter @ratel/platform seed:quality # Quality: its searches, answer key, runs and rewrites (needs the seed above)
 pnpm --filter @ratel/platform load-test:ingest -- --mode queued  # ADR-0009's load test, local database only
