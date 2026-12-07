@@ -79,6 +79,11 @@ export interface Segment {
    */
   identity: boolean;
   /**
+   * An object or array nested deeper than the collector walks (`MAX_NESTING`). Its text is empty;
+   * the whole value is replaced with `[REDACTION_FAILED]` and counted as failed.
+   */
+  tooDeep?: true;
+  /**
    * Where an offset of `text` stands in the string the collector was given. Only set when the
    * collector was asked to locate (the evaluation): ingest does not need it.
    */

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
-import { createCollector, scanJson } from "@/lib/ingest/pii/collect";
+import { createCollector, MAX_NESTING, scanJson } from "@/lib/ingest/pii/collect";
 import { sha256Hex } from "@/lib/ingest/pii/hash";
 import { hashedLabel, maskValue } from "@/lib/ingest/pii/mask";
 import { mergeFindings } from "@/lib/ingest/pii/merge";
@@ -522,4 +522,43 @@ test("a project's choice: the template, and only the switches that differ from i
     policyOf({ preset: "standard", overrides: {}, maskStyle: "hashed" }, "s").strict,
     false,
   );
+});
+
+test("an object nested past the limit is replaced whole; the batch and its siblings go on", async () => {
+  const nest = (levels: number, inner: unknown) => {
+    let value = inner;
+    for (let i = 0; i < levels; i++) value = { a: value };
+    return value;
+  };
+  const leaf = (value: unknown, levels: number) => {
+    let at = value;
+    for (let i = 0; i < levels; i++) at = (at as { a: unknown }).a;
+    return at;
+  };
+  // At the limit, a value is still read and masked.
+  const within: Record<string, unknown> = { x: nest(MAX_NESTING, "ana@example.com") };
+  const kept = createCollector();
+  kept.map(within);
+  assert.equal(redactCollectedSync(kept, policy()).failed, 0);
+  kept.finish();
+  assert.equal(leaf(within.x, MAX_NESTING), "[EMAIL]");
+
+  // Far past it (deep enough to overflow the stack before), the deep part becomes the marker.
+  for (const levels of [MAX_NESTING + 1, 20_000]) {
+    const attributes: Record<string, unknown> = {
+      x: nest(levels, "ana@example.com"),
+      y: "bob@example.com",
+      z: [nest(levels, ["+14155552671"])],
+    };
+    const collector = createCollector();
+    collector.map(attributes);
+    const outcome = await redactCollected(collector, policy());
+    collector.finish();
+    assert.equal(outcome.failed, 2, String(levels));
+    assert.equal(leaf(attributes.x, MAX_NESTING), REDACTION_FAILED);
+    assert.equal(attributes.y, "[EMAIL]");
+    assert.equal(leaf((attributes.z as unknown[])[0], MAX_NESTING - 1), REDACTION_FAILED);
+    assert.equal(JSON.stringify(attributes).includes("example.com"), false);
+    assert.equal(JSON.stringify(attributes).includes("4155552671"), false);
+  }
 });

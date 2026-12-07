@@ -133,6 +133,11 @@ function settle(
   wrap?: Wrap,
 ): void {
   const segment = collector.segments[index];
+  if (segment.tooDeep) {
+    outcome.failed++;
+    collector.result(index, REDACTION_FAILED, 1);
+    return;
+  }
   const findings: PiiFinding[] = [];
   for (const detection of detections) {
     if (Array.isArray(detection)) {

@@ -15,6 +15,12 @@ import type { Scope, Segment } from "@/lib/ingest/pii/types";
 
 /** JSON inside JSON inside JSON: deeper than this a string is read as plain text. */
 const MAX_JSON_DEPTH = 4;
+/**
+ * Objects and arrays inside each other: deeper than this a value is not walked. It is replaced
+ * whole with `[REDACTION_FAILED]`, as a value that could not be checked, so that a hostile or
+ * broken document cannot overflow the stack and fail the batch on every delivery.
+ */
+export const MAX_NESTING = 64;
 /** `type` and `role` values that say an object is a tool call or a tool result. */
 const TOOL_KINDS = new Set([
   "tool",
@@ -37,6 +43,8 @@ interface Place {
   topLevel: boolean;
   identity: boolean;
   depth: number;
+  /** Objects and arrays around the value, counted from the value the collector was given. */
+  nesting: number;
   /** Maps an offset in this text to an offset in the text the collector was given. */
   origin?: (offset: number) => number;
 }
@@ -84,7 +92,13 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
   const renamed: { object: Record<string, unknown>; names: Map<string, string> }[] = [];
   let current: Owner | undefined;
 
-  function segment(text: string, place: Place, numeric: boolean, asKey = false): number {
+  function segment(
+    text: string,
+    place: Place,
+    numeric: boolean,
+    asKey = false,
+    tooDeep = false,
+  ): number {
     segments.push({
       text,
       key: place.key,
@@ -93,6 +107,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
       numeric,
       identity: place.identity,
       ...(asKey ? { asKey } : {}),
+      ...(tooDeep ? { tooDeep } : {}),
       ...(place.origin ? { origin: place.origin } : {}),
     });
     owners.push(current);
@@ -115,6 +130,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
               topLevel: false,
               identity: false,
               depth: place.depth + 1,
+              nesting: place.nesting,
               ...(origin
                 ? {
                     origin:
@@ -175,6 +191,14 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
       writers.push({ node: { kind: "text", segment: segment(String(value), place, true) }, set });
       return;
     }
+    if (value && typeof value === "object" && place.nesting >= MAX_NESTING) {
+      writers.push({
+        node: { kind: "text", segment: segment("", place, false, false, true) },
+        set,
+      });
+      return;
+    }
+    const inside = place.nesting + 1;
     if (Array.isArray(value)) {
       value.forEach((item, i) => {
         walk(
@@ -182,7 +206,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
           (next) => {
             value[i] = next;
           },
-          place,
+          { ...place, nesting: inside },
         );
       });
       return;
@@ -203,7 +227,14 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
             kind: "text",
             segment: segment(
               key,
-              { key: null, scope, topLevel: false, identity: false, depth: place.depth },
+              {
+                key: null,
+                scope,
+                topLevel: false,
+                identity: false,
+                depth: place.depth,
+                nesting: inside,
+              },
               false,
               true,
             ),
@@ -220,7 +251,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
           (next) => {
             object[key] = next;
           },
-          { key, scope, topLevel: false, identity: false, depth: place.depth },
+          { key, scope, topLevel: false, identity: false, depth: place.depth, nesting: inside },
         );
       }
     }
@@ -242,7 +273,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
           (next) => {
             attributes[key] = next;
           },
-          { key, scope, topLevel: true, identity: false, depth: 0 },
+          { key, scope, topLevel: true, identity: false, depth: 0, nesting: 0 },
         );
       }
     },
@@ -303,6 +334,7 @@ function placeOf(options: PlaceOptions): Place {
     topLevel: options.topLevel ?? false,
     identity: options.identity ?? false,
     depth: 0,
+    nesting: 0,
     ...(options.locate ? { origin: (offset: number) => offset } : {}),
   };
 }

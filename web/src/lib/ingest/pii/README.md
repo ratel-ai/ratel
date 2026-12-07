@@ -14,7 +14,7 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 
 | Step | File | What it does |
 |---|---|---|
-| collect | `collect.ts` | Walks a value (text, an attribute map, any JSON value) and gives text segments with the field name and the object each one sits in. Text that is JSON is opened, up to four levels of JSON in JSON. The name of a field of an object is a segment too when it could hold a value (`{"ana@example.com": 1}`): only a rule whose match has a shape reads it, and what it finds becomes a long hashed token in every style, so two names stay two names. A span's own attribute names are not read. |
+| collect | `collect.ts` | Walks a value (text, an attribute map, any JSON value) and gives text segments with the field name and the object each one sits in. Text that is JSON is opened, up to four levels of JSON in JSON. An object or array nested more than 64 levels deep (`MAX_NESTING`) is not walked: it becomes `[REDACTION_FAILED]` and counts as failed, so a deep document cannot overflow the stack and fail the batch on every delivery. The name of a field of an object is a segment too when it could hold a value (`{"ana@example.com": 1}`): only a rule whose match has a shape reads it, and what it finds becomes a long hashed token in every style, so two names stay two names. A span's own attribute names are not read. |
 | detect | `detect-rules.ts` | The rule detector. A detector reads segments and answers character ranges (`PiiDetector` in `types.ts`). It may answer with a promise, so a model behind HTTP is one more entry in the list. |
 | merge | `merge.ts` | One finding per character range: rules before a model, then the longer one, then the higher confidence. A finding that loses a part of its range keeps the rest, masked as its label in every style. |
 | mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential is a label in every style. The settings page offers `label` only. |
@@ -116,6 +116,10 @@ A detector that fails on a value gives `[REDACTION_FAILED]` for that value: the 
 written. A detector that cannot be reached throws `PiiDetectorUnavailableError`, which stops the
 batch so that it can be tried again: nothing of it is stored, the route answers 500 and the queue
 delivers it again. A choice that cannot be read does the same.
+
+An object or array nested past `MAX_NESTING` (64) is also replaced whole with
+`[REDACTION_FAILED]`. Without the limit it would overflow the stack, and the batch would fail on
+every delivery.
 
 ## Measuring the rules
 
