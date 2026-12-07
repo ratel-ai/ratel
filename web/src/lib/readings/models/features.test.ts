@@ -36,7 +36,7 @@ const FEATURE_LITERAL = /(?:\bfeature|FEATURE|Feature)\w*\s*[:=]\s*"([a-z][a-z0-
 /** A feature handed over as an argument, which the patterns above cannot see. Add one here when you add such a call. */
 const PASSED_AS_ARGUMENT = ["topics_sentiment"];
 /** Labels of a product area (its spans, its access checks), not of a model call. */
-const NOT_A_MODEL_CALL = new Set(["evals", "sandboxes"]);
+const NOT_A_MODEL_CALL = new Set(["evals", "sandboxes", "agent_config"]);
 /**
  * Model calls that came from main before they moved onto the kit: each still calls Claude itself,
  * so a deployment that names another vendor does not reach them. Remove each as it moves.

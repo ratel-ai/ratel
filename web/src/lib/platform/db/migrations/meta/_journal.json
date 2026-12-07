@@ -869,6 +869,13 @@
       "when": 1796463298359,
       "tag": "0123_rql_events_tool_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1796660616396,
+      "tag": "0124_agent_config",
+      "breakpoints": true
     }
   ]
 }
