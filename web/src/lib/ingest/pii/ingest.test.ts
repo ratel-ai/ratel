@@ -217,11 +217,19 @@ test("a detector that fails on a value: the value is not stored, the batch is, a
   };
   const { ingest, reports, failures } = setup({ detectors: [broken] });
   const one = span({
-    attributes: { text: "mail ana@example.com", "gen_ai.usage.input_tokens": 3 },
+    attributes: {
+      text: "mail ana@example.com",
+      "gen_ai.usage.input_tokens": 3,
+      card_number: 4111111111111111,
+      "user.phone": 14155552671,
+    },
   });
   await ingest.spans("p", [one]);
   assert.equal(one.attributes.text, "[REDACTION_FAILED]");
+  // The trace keeps its tokens; a number under a name that says what it is goes as text does.
   assert.equal(one.attributes["gen_ai.usage.input_tokens"], 3);
+  assert.equal(one.attributes.card_number, "[REDACTION_FAILED]");
+  assert.equal(one.attributes["user.phone"], "[REDACTION_FAILED]");
   assert.equal(reports[0].failed > 0, true);
   assert.equal(failures.length, 1);
   assert.match(String((failures[0] as Error).message), /could not check a value/);

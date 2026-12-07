@@ -162,7 +162,8 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
       return;
     }
     if (typeof value === "number") {
-      if (place.key === null || place.topLevel) return;
+      // With its field name, a number can be told from a count: a span's own attribute too.
+      if (place.key === null) return;
       writers.push({ node: { kind: "text", segment: segment(String(value), place, true) }, set });
       return;
     }

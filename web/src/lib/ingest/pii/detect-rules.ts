@@ -7,7 +7,7 @@ import {
   fitsField,
 } from "@/lib/ingest/pii/rules/field-names";
 import { PII_RULES } from "@/lib/ingest/pii/rules/index";
-import type { PiiRule } from "@/lib/ingest/pii/rules/rule";
+import { CHECKED, type PiiRule } from "@/lib/ingest/pii/rules/rule";
 import type {
   Detection,
   PiiDetector,
@@ -204,14 +204,16 @@ export function detectSegment(segment: Segment, policy: PiiPolicy): PiiFinding[]
   }
   // The project's own rules, before the numeric cut: a field it named counts with a number in it.
   if (policy.custom) for (const finding of findCustom(segment, policy.custom)) out.push(finding);
-  if (segment.numeric) return out;
   const hasDigit = /\d/.test(text);
   for (const rule of PII_RULES) {
     if (!policy.types.has(rule.type)) continue;
+    // A number is a count far more often than a value: only a check digit says otherwise (a card,
+    // or a national number under a field name that says what it is).
+    if (segment.numeric && rule.confidence !== CHECKED) continue;
     if (rule.digits && !hasDigit) continue;
     for (const finding of findWithRule(rule, segment, policy)) out.push(finding);
   }
-  for (const finding of fieldsInText(text, policy.types)) out.push(finding);
+  if (!segment.numeric) for (const finding of fieldsInText(text, policy.types)) out.push(finding);
   return out;
 }
 

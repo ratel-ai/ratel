@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createCollector } from "@/lib/ingest/pii/collect";
 import {
   CUSTOM_LIMITS,
   checkCustomRules,
@@ -7,7 +8,7 @@ import {
   readCustomRules,
 } from "@/lib/ingest/pii/custom-rules";
 import { policyOf } from "@/lib/ingest/pii/presets";
-import { previewRedaction, redactText } from "@/lib/ingest/pii/redact";
+import { previewRedaction, redactCollectedSync, redactText } from "@/lib/ingest/pii/redact";
 
 const RULES: PiiCustomRule[] = [
   { kind: "fields", label: "POLICY_NUMBER", values: ["policy_number", "*_policy_id"] },
@@ -50,6 +51,13 @@ test("a field rule masks the whole value of the field, in every spelling of its 
     redactText('{"policy_number":4411,"policyNumber":""}', policy()),
     '{"policy_number":"[POLICY_NUMBER]","policyNumber":""}',
   );
+  // And as a span attribute that is a number, not text.
+  const attributes: Record<string, unknown> = { policy_number: 998877, "claim.count": 998877 };
+  const collector = createCollector();
+  collector.map(attributes);
+  redactCollectedSync(collector, policy());
+  collector.finish();
+  assert.deepEqual(attributes, { policy_number: "[POLICY_NUMBER]", "claim.count": 998877 });
 });
 
 test("a words rule masks whole words in any case, and a phrase across spaces and dashes", () => {

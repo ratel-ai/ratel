@@ -1,9 +1,10 @@
 import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { type Collector, createCollector } from "@/lib/ingest/pii/collect";
-import { isAllowed } from "@/lib/ingest/pii/custom-rules";
+import { findCustom, isAllowed } from "@/lib/ingest/pii/custom-rules";
 import { detectWithRules, ruleDetector } from "@/lib/ingest/pii/detect-rules";
 import { maskFinding, maskIdentityFinding } from "@/lib/ingest/pii/mask";
 import { mergeFindings } from "@/lib/ingest/pii/merge";
+import { fieldNameType } from "@/lib/ingest/pii/rules/field-names";
 import {
   CUSTOM_TYPE,
   type Detection,
@@ -92,6 +93,23 @@ function maskSegment(
   return { text: out + text.slice(at), count: merged.length };
 }
 
+/**
+ * A span's own number under a name that says nothing personal: its tokens, its cost, its
+ * duration. When a detector fails it stays as it is, so that the trace keeps them. A number under
+ * a name that does say something (`card_number`, `user.phone`, a field the project named) is
+ * replaced as any other value.
+ */
+function isPlainNumber(segment: Segment, policy: PiiPolicy): boolean {
+  if (!segment.numeric || !segment.topLevel || segment.key === null) return false;
+  try {
+    const named = fieldNameType(segment.key);
+    if (named !== null && named !== "SECRET") return false;
+    return !policy.custom || findCustom(segment, policy.custom).length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Stores one segment's result from every detector's answer for it. */
 function settle(
   collector: Collector,
@@ -108,8 +126,9 @@ function settle(
       for (const finding of detection as readonly PiiFinding[]) findings.push(finding);
       continue;
     }
-    outcome.failed++;
     outcome.errors.push((detection as { error: unknown }).error);
+    if (isPlainNumber(segment, policy)) return;
+    outcome.failed++;
     collector.result(index, REDACTION_FAILED, 1);
     return;
   }

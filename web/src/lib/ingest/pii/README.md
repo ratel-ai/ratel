@@ -44,7 +44,16 @@ A rule is a pattern, plus what makes a match believable:
   words. Only phrases that introduce nothing but a name: "I am", "soy" and "je suis" are left.
 
 `contact.ts`, `financial.ts`, `names.ts`, `national-ids.ts`, `network.ts` and `vendor-keys.ts` hold the rules;
-`index.ts` is the list. What the rules leave on purpose: the id of a record (`span_id`, a number
+`index.ts` is the list.
+
+A value that is a number (a span attribute, or a number in JSON) is read with its field name. It
+is masked when the name says what it is (`user.phone`, `phone` in a tool result, a field the
+project named) or when a check digit does (a card under any name, except under the id of a
+record). Every other number stays a number: a count, a duration, a price. When a detector fails,
+a span's own number under a name that says nothing personal stays too, so the trace keeps its
+tokens and its cost.
+
+What the rules leave on purpose: the id of a record (`span_id`, a number
 introduced as `pixel_id:`), a host under `address`, a version in a user agent, a login in a URL.
 
 Rules do not find a name without such a phrase, nor an address, a city or a health term in free

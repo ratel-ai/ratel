@@ -80,6 +80,53 @@ test("JSON in JSON in a string, and a number under a field name", () => {
   assert.equal(masked.count, 3);
 });
 
+test("a number that is a card is masked, as an attribute and in JSON; a count stays a number", () => {
+  // In JSON in a string, under a name that says nothing.
+  assert.equal(
+    redactText('{"n":4111111111111111,"count":4111111111111112,"ms":1796643310021}', policy()),
+    '{"n":"[CARD]","count":4111111111111112,"ms":1796643310021}',
+  );
+  // The id of a record is still that id, with a check digit or not.
+  assert.equal(
+    redactText('{"order_id":4111111111111111}', policy()),
+    '{"order_id":4111111111111111}',
+  );
+  // A span's own numbers: a card under any name, a phone under a person's name, nothing else.
+  const attributes: Record<string, unknown> = {
+    card_number: 4111111111111111,
+    "payment.reference": 5555555555554444,
+    "user.phone": 14155552671,
+    "gen_ai.usage.input_tokens": 1200,
+    "gen_ai.request.max_tokens": 4096,
+    "http.response.status_code": 200,
+    "server.port": 8443,
+    start_ns: 1796643310021000000,
+    token: 128000,
+  };
+  const collector = createCollector();
+  collector.map(attributes);
+  const outcome = redactCollectedSync(collector, policy());
+  collector.finish();
+  assert.deepEqual(attributes, {
+    card_number: "[CARD]",
+    "payment.reference": "[CARD]",
+    "user.phone": "[PHONE]",
+    "gen_ai.usage.input_tokens": 1200,
+    "gen_ai.request.max_tokens": 4096,
+    "http.response.status_code": 200,
+    "server.port": 8443,
+    start_ns: 1796643310021000000,
+    token: 128000,
+  });
+  assert.deepEqual(
+    [...outcome.counts],
+    [
+      ["CREDIT_CARD", 2],
+      ["PHONE", 1],
+    ],
+  );
+});
+
 test("text that only looks like JSON is read as text", () => {
   const cut = '{"email":"ana@example.com","first_name":"Ana","note":"cut he';
   assert.equal(
