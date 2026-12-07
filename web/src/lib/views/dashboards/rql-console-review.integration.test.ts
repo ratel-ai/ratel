@@ -128,7 +128,10 @@ test("major 1: project B's rule evaluates in the same tick while project A has 2
       new Date(NOW.getTime() + 1),
       victim,
     ]);
-    await evaluateAlerts({ now: () => tick, timeBudgetMs: 400, projectBudgetMs: 200 }, store);
+    // The tick's budget leaves room for a cold compile on a busy CI runner. It is still less than
+    // A's 20 rules take one after another (2,000 ms): B runs only because the rules go in turns
+    // by project and A stops at its own budget.
+    await evaluateAlerts({ now: () => tick, timeBudgetMs: 1_500, projectBudgetMs: 200 }, store);
     const [row] = (
       await database.client.query<{ last_evaluated_at: Date }>(
         "select last_evaluated_at from alert_rules where id = $1",
