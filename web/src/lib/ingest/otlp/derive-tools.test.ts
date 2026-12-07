@@ -240,6 +240,16 @@ test("content becomes an argument hash and an empty-result bit, never text", () 
   assert.equal("arg_hash" in noContent.payload, false);
 });
 
+test("an emitter's own argument hash is kept apart from the hash of the sent arguments", () => {
+  const [sentOnly] = deriveToolInvocations([
+    span({
+      attributes: { "gen_ai.operation.name": "execute_tool", "ratel.tool.arg_hash": "h-1" },
+    }),
+  ]);
+  assert.equal(sentOnly.payload.sent_arg_hash, "h-1");
+  assert.equal("arg_hash" in sentOnly.payload, false, "arg_hash stays what it was before RTL-410");
+});
+
 test("isEmptyResult", () => {
   for (const empty of [
     "[]",

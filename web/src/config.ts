@@ -88,6 +88,8 @@ const FLAG_ENV = {
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
+  projectProfiles: "FF_PROJECT_PROFILES",
+  flows: "FF_FLOWS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

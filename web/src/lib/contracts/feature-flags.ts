@@ -33,6 +33,13 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
+  // Project profiles (ADR-0017, RTL-410): the project kind Agent health, Traces, Session replay and
+  // MCP read a project by, the Project kind setting and the run-level issues. Off, every project
+  // reads as a chat, as before. Owner: kayraucklnc.
+  "projectProfiles",
+  // Flows (RAT-1787): one model of steps for every project, grouped by conversation or trace, with
+  // per-step fail rate, retries, latency and transitions. Replaces the project kind. Owner: kayraucklnc.
+  "flows",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

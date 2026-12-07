@@ -68,12 +68,31 @@ Stored signals carry
 `metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
 release resolves at its first miss instead of its second.
 
-**Project profiles (RTL-410).** Not every project is a chat. `project-profile.ts` reads two
+**Flows (RAT-1787), behind `flows`.** One model of steps for every project, with no project
+kind. `flows/query.ts` reads a window's `otel_spans` (the newest 50,000 at most), and
+`flows/fold.ts` folds them: a run is one turn (one trace's spans), its conversation counted per flow
+but not the unit; a step is
+any span, named as the Traces view names it (`ingest/otlp/step-kind.ts`); a span inside a model,
+tool or search call is part of that step. It keeps per step calls, failures, retries (the same
+step right after it failed), the median time and own time (less the steps inside it), per hop the runs that moved from one step to the
+next, and the commonest shapes with runs, finish rate and run time. The compute job stores it as
+`summary.flows` (`flows/types.ts`) with the flag on, best-effort: a failed read stores none.
+Nothing is expected that the spans do not show, so nothing reads as missing: `flows/content.ts`
+reads what content the traces hold from the stored setup facts (model calls with or without their
+words, or none), and `profile-store.ts` hands the pages only that, with no kind (`watch` null),
+when `flows` is on and `projectProfiles` off (`ReadProfile`). `resolvedProfileFor` is the kind, for
+Settings and the project-kind MCP tools only.
+
+**Project profiles (RTL-410), behind `projectProfiles`.** Not every project is a chat. `project-profile.ts` reads two
 axes from the setup counts every run already takes: who we watch (`conversational`,
 `agent_host`, `tool_server`, `search_gateway`, `pipeline`) and what content exists (`text`,
 `structure_only`, `none_by_design`, `partial`); the run stores it as `summary.profile`.
 `profile-store.ts` resolves it with the project's override (`project_profile_overrides`, set by
-an admin through `profile-actions.ts`); unreadable, it is null and every page reads as a chat. The setup facts follow it (`setupFactsFor`: an agent host is asked
+an admin through `profile-actions.ts`); with the flag off or unreadable, it is null and every page
+reads as a chat. With the flag off the run is the one before #571: no profile is detected or
+stored, the root spans (`loadOtelFacts` `runFacts`) and the spans' shape (`loadSetupCounts`
+`spanShapes`) are not read, so Completed counts a run by its calls, and the run-level kinds count
+as measured with nothing found, so an open one closes. The setup facts follow it (`setupFactsFor`: an agent host is asked
 for `gen_ai.agent.name`, `ratel.run.outcome` and argument hashes, never content or tool
 definitions). `signals/detect-host.ts` adds the run-level issues a tool
 provider has without any content: failures by release, one caller misusing a tool, a tool

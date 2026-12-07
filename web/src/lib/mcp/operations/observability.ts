@@ -35,7 +35,7 @@ import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/seriali
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
 import { getLogger } from "@/lib/platform/logger";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import {
   readUnifiedRunStatus,
   type UnifiedRunStatusRead,
@@ -58,7 +58,7 @@ import {
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
 import { runStatus, unifiedRunStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
-import { profileLabel } from "@/lib/views/project-profile/copy";
+import { askCopy, profileLabel } from "@/lib/views/project-profile/copy";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 import type { TraceViewProps } from "@/lib/views/traces/trace-view-types";
 import { withoutCapturedText } from "@/lib/views/traces/without-captured-text";
@@ -139,7 +139,7 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   loadTraceViewProps: (
     projectId: string,
     traceId: string,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
   ) => Promise<TraceViewProps | null>;
   /**
    * What the project is (RTL-410), as the console reads it: null when
@@ -148,12 +148,15 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   projectProfile?: (
     projectId: string,
     organizationId: string | null,
-  ) => Promise<ResolvedProfile | null>;
+  ) => Promise<ReadProfile | null>;
 }
 
 /** The profile's one line for a tool's hint, or null without one. */
-function profileHint(profile: ResolvedProfile | null): string | null {
-  return profile ? `Project read as ${profileLabel(profile)}.` : null;
+function profileHint(profile: ReadProfile | null): string | null {
+  if (!profile) return null;
+  // No kind with `flows` (ADR-0019): only what the step types say.
+  if (profile.watch === null) return askCopy(profile)?.detail ?? null;
+  return `Project read as ${profileLabel({ watch: profile.watch, content: profile.content })}.`;
 }
 
 /** get_trace's hint, by whether content may be read. */
@@ -167,7 +170,7 @@ function getTraceHint(content: boolean): string | undefined {
 }
 
 function withProfileHint(
-  profile: ResolvedProfile | null,
+  profile: ReadProfile | null,
   hint: string | undefined,
 ): string | undefined {
   const line = profileHint(profile);
@@ -180,7 +183,7 @@ const logger = getLogger("mcp/observability");
 async function readTraceViewProps(
   projectId: string,
   traceId: string,
-  profile?: ResolvedProfile | null,
+  profile?: ReadProfile | null,
 ): Promise<TraceViewProps | null> {
   const tracesPath = `/project/${encodeURIComponent(projectId)}/traces`;
   try {

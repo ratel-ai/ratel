@@ -90,6 +90,8 @@ export interface AssembleOptions {
   repositories?: boolean;
   /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
   agents?: boolean;
+  /** List `get_project_profile` and `set_project_profile` (`projectProfiles` of the caller). Off, they do not exist. */
+  projectProfiles?: boolean;
   /**
    * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
@@ -162,7 +164,7 @@ export function assembleOperations(
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
-    ...projectProfileReadOperations(),
+    ...(options.projectProfiles ? projectProfileReadOperations() : []),
     ...writeOperations(),
     ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
@@ -175,7 +177,7 @@ export function assembleOperations(
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
-    ...projectProfileWriteOperations(),
+    ...(options.projectProfiles ? projectProfileWriteOperations() : []),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);

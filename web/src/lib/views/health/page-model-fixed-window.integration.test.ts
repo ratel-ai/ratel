@@ -72,7 +72,7 @@ function windowDeps(db: Db, on: boolean): Partial<PageModelDeps> {
       computeSignals(projectId, window, {
         ...options,
         listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
-        loadContext: (p, w) => loadAnalysisContext(p, w, db),
+        loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
         linkPage: (p, turns) => linkRunsPage(p, turns, db),
       }),
   };

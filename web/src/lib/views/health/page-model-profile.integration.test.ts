@@ -84,7 +84,11 @@ async function agentHost(client: PGlite, db: Db): Promise<void> {
 test("an agent host: profile stored, Completed counts the run's own failure, the failing release found", async () => {
   const { client, db } = await setupDb();
   await agentHost(client, db);
-  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, jobDeps(db, NOW));
+  await computeProjectTraceSignals(
+    PROJECT_ID,
+    { trigger: "manual" },
+    { ...jobDeps(db, NOW), projectProfiles: async () => true },
+  );
 
   const [run] = (
     await client.query<{ summary: { profile?: unknown } }>(
@@ -124,4 +128,36 @@ test("an agent host: profile stored, Completed counts the run's own failure, the
   const beforeKeys = before.setup?.facts.map((f) => f.key) ?? [];
   assert.ok(!beforeKeys.includes("otel_run_outcome"));
   assert.equal(before.profile, undefined);
+});
+
+test("projectProfiles off: as before #571, no profile stored, no run-level issue, Completed by the calls", async () => {
+  const { client, db } = await setupDb();
+  await agentHost(client, db);
+  await computeProjectTraceSignals(
+    PROJECT_ID,
+    { trigger: "manual" },
+    { ...jobDeps(db, NOW), projectProfiles: async () => false },
+  );
+
+  const [run] = (
+    await client.query<{ summary: { profile?: unknown; setup?: unknown } }>(
+      "select summary from trace_signal_runs where status = 'completed'",
+    )
+  ).rows;
+  assert.ok(run?.summary.setup, "the setup facts are read as before");
+  assert.equal(run?.summary.profile, undefined, "no detection is stored");
+
+  const model = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
+    db,
+    getLimits: async () => PLUS,
+    now: () => NOW,
+  });
+  assert.equal(model.profile, undefined);
+  assert.equal(
+    model.signals.find((s) => s.kind === "release_failing"),
+    undefined,
+    "no run-level issue with the flag off",
+  );
+  const completed = model.tiles.find((t) => t.key === "completed");
+  assert.equal(completed?.value, 1, "a run's own root failure does not count: every call worked");
 });

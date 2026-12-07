@@ -8,7 +8,7 @@ import { SegmentedControl, Tabs } from "@ratel/design-system/tabs";
 import { useMemo, useState } from "react";
 import type { TraceContentView } from "@/lib/ingest/otlp/content-view";
 import type { RawSpanView } from "@/lib/ingest/otlp-raw/trace-raw-route";
-import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { ROLE_LABEL } from "@/lib/synthesis/traces/v2/conversation";
 import { formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import {
@@ -58,7 +58,7 @@ export function SpanIOPanel({
   turnHasContent?: boolean;
   onSelectSpan?: (spanId: string) => void;
   /** What the project is (RTL-410); null keeps today's copy. */
-  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
+  profile?: Pick<ReadProfile, "watch" | "content"> | null;
   /** Whether the run has a model call at all: without one, no message sits on one. */
   hasModelCalls?: boolean;
 }) {
@@ -141,7 +141,7 @@ function IOFormatted({
   io: SpanIO;
   rawState: RawState;
   turnHasContent: boolean;
-  profile: Pick<ProjectProfile, "watch" | "content"> | null;
+  profile: Pick<ReadProfile, "watch" | "content"> | null;
   hasModelCalls: boolean;
   onSelectSpan?: (spanId: string) => void;
 }) {

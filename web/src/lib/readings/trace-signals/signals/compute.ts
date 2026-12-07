@@ -122,6 +122,11 @@ export interface ComputeDeps {
    * the RP-1801 Blind and repeat rules. Absent, as before.
    */
   fixedWindow?: boolean;
+  /**
+   * `projectProfiles` (RTL-410): read the runs' root spans and raise the run-level issues. Absent,
+   * off: the reading is the one before project profiles.
+   */
+  hostSignals?: boolean;
 }
 
 function defaultDeps(): ComputeDeps {
@@ -159,11 +164,16 @@ export async function computeSignals(
 ): Promise<ComputeOutcome> {
   const deps = { ...defaultDeps(), ...overrides };
   const startedAt = deps.now().getTime();
-  const loaded = await deps.loadContext(projectId, {
-    start: window.start,
-    end: window.end,
-    scanStart: window.scanStart,
-  });
+  const loaded = await deps.loadContext(
+    projectId,
+    { start: window.start, end: window.end, scanStart: window.scanStart },
+    undefined,
+    // The root spans serve project profiles and the shared failed-run rule.
+    {
+      runFacts: deps.hostSignals === true || deps.unifiedRunStatus === true,
+      emitterArgHash: deps.hostSignals === true,
+    },
+  );
   const fingerprint = loaded.fingerprint;
   const context = loaded.context;
   const analysis = createAnalysis(context, {
@@ -172,6 +182,7 @@ export async function computeSignals(
     ...(deps.workflowMining ? { workflowMining: deps.workflowMining } : {}),
     ...(deps.unifiedRunStatus ? { unifiedRunStatus: true } : {}),
     ...(deps.fixedWindow ? { fixedWindow: true } : {}),
+    ...(deps.hostSignals ? { hostSignals: true } : {}),
   });
   let pages = 0;
 

@@ -14,6 +14,7 @@ test("a member, a stranger and a support session change nothing; an admin does",
     [scope(null), /^Only organization admins/],
     [{ findProjectScope: async () => null }, /^Only organization admins/],
     [{ isRestricted: async () => true }, /^A support session/],
+    [{ enabled: async () => false }, /^The project kind is not available/],
   ];
   for (const [over, error] of refused) {
     const { deps, saved, observed } = setup(over);
@@ -64,6 +65,7 @@ function setup(over: Partial<ProfileActionDeps> = {}) {
   const observed: unknown[] = [];
   const deps = {
     ...scope("admin"),
+    enabled: async () => true,
     isRestricted: async () => false,
     save: async (...args: unknown[]) => {
       saved.push(args);

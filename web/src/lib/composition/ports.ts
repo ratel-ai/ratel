@@ -48,6 +48,7 @@ export type NavIconName =
   | "ship"
   | "self-corrections"
   | "hallucinations"
+  | "flows"
   | "apis"
   | "evals"
   | "datasets"
