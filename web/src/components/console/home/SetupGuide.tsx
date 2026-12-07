@@ -1,8 +1,8 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { CodeBlock } from "@ratel/design-system/code";
-import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { Section } from "@ratel/design-system/section";
 import type { ReactNode } from "react";
+import { FirstDataWait } from "@/components/console/home/FirstDataWait";
 import { ApiKeyCta } from "@/components/console/settings/ApiKeyCta";
 import {
   buildQuickstartSet,
@@ -14,8 +14,9 @@ const DOCS_URL = "https://docs.ratel.sh";
 
 /**
  * Before the first event, Overview is a checklist (DESIGN.md, Empty states):
- * a key, the snippet, and a live wait for the first run. The page replaces it
- * with the numbers as soon as anything arrives. A project that already has a
+ * a key, the snippet, and a live wait for the first run (`FirstDataWait`, with
+ * "Send a test trace"). The page replaces it with the numbers as soon as
+ * anything arrives, without a reload. A project that already has a
  * key (onboarding issues one) is not asked for another: step 1 points at it.
  */
 export function SetupGuide({
@@ -77,11 +78,7 @@ export function SetupGuide({
           </div>
         </Step>
         <Step number={3} title="Watch it arrive" last>
-          <div className="flex items-center gap-3 text-ui text-fg-muted">
-            <DotLoader label="Waiting for your first event" size="sm" />
-            {/* The loader already announces this; the words are for sighted readers. */}
-            <span aria-hidden>Waiting for your first event…</span>
-          </div>
+          <FirstDataWait projectId={projectId} />
         </Step>
       </ol>
     </Section>
