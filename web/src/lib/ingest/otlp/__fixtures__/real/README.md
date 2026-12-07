@@ -7,9 +7,12 @@ several export requests, in the order they were sent (the file name starts
 with the receive time).
 
 Captured on 2026-10-01, offline: every model was a mock or a local fake
-OpenAI-compatible server, so nothing secret is inside. The capture scripts,
-their pinned dependencies and the shared spec (`SPEC.md`) are in
-`web/scripts/otel-fixtures/`.
+OpenAI-compatible server, so nothing secret is inside. The capture scripts
+were not committed. To capture a new body, run one of the agents in
+`examples/` (one per framework, see `examples/README.md`) against a local
+install, then read the raw request body from the `otlp_raw_exports` table
+(`body`, by `trace_ids`). The examples call a real model, so swap in a mock
+model and check the body for secrets before you commit a capture.
 
 Every capture ran the same agent: one conversation (`sess-<folder>`, user
 `user-42` where the library has a place for them), three requests one second

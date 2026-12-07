@@ -41,7 +41,7 @@ export function RepositoryStep(props: {
       <WizardFrame
         trail={trail}
         title="Connect GitHub"
-        line="Install the Ratel GitHub App on the repositories that hold your agents."
+        line="Install the GitHub App on the repositories that hold your agents."
         footer={
           <Button
             variant="primary"

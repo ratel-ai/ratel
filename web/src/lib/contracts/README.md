@@ -14,10 +14,10 @@ sentence); without it the copy keeps its neutral words.
 and what that kind asks; never the time window), with `parseQuery` and the `MEASURES` vocabulary.
 Kind `sql` is RQL text (`text`, at most `MAX_SQL_TEXT` characters) with the RQL version it was
 written in (`rqlVersion`, a whole number from 1); `synthesis/rql` checks the version and runs it.
-A trace filter has `properties` (RTL-396): indexed trace properties by name, any of the values of
+A trace filter has `properties`: indexed trace properties by name, any of the values of
 each name, at most 20 names (`MAX_FILTER_PROPERTIES`) of 100 characters. It also has
-`withoutProperties` (names the trace has no value of), `users`, `sessions` and `tasks` (RTL-397).
-A flow, a step flow, a funnel and a geography query take `groupBy` (RTL-398): `task`, `user`,
+`withoutProperties` (names the trace has no value of), `users`, `sessions` and `tasks`.
+A flow, a step flow, a funnel and a geography query take `groupBy`: `task`, `user`,
 `session` or `{ "property": "<name>" }`, and `groupLimit` (1 to 12, 6 by default), one small chart
 per value; `isGrouped` tells them apart. Their filter takes `without` (`user`, `session`, `task`:
 the trace has none), the group of no value; a metric refuses it. A metric groups by
@@ -45,7 +45,7 @@ edition also `experimentalFeatures`). With it, the edition decides each switch p
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
-`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index, RTL-395; absent reads as none). Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
+`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index; absent reads as none). Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
 table of an edition that sells plans: the organization's plan and subscription state
 (`summary`), the cheapest plan whose Agent health window reaches a number of days, the cheapest
 that shows Agent health in full (optional, named by the locks), and a plan's name. The open-source edition leaves it out, so no plan is named and billing is never self-serve.
@@ -150,7 +150,7 @@ or organization), loop stage and the core tool it is listed `after`, and its par
 core's `notFound`. The open-source edition registers none, so its tool list is unchanged.
 A registration's optional `liveJobs` names running jobs it knows are alive however long they run
 (Cloud's import with a fresh heartbeat); the stale-job reaper spares them.
-`session.ts` also has the optional `supportSessionPresent`: whether the request carries a support-session marker at all, valid or not, since upstream refuses writes on the marker alone. And it carries `SUPPORT_BLOCKED_MESSAGE` and `isSupportBlockedError`, the message an edition's refused support-session write throws with, so the core's error page shows it as such instead of reporting a fault.
+`session.ts` also has the optional `supportSessionPresent`: whether the request carries a support-session marker at all, valid or not, since a write is refused on the marker alone. And it carries `SUPPORT_BLOCKED_MESSAGE` and `isSupportBlockedError`, the message an edition's refused support-session write throws with, so the core's error page shows it as such instead of reporting a fault.
 
 `telemetry.ts` also carries the core's model calls to an edition that accounts for spend: the
 optional `recordModelCall` takes each raw `ModelCallRecord` (ids, a model name, tokens, an outcome;

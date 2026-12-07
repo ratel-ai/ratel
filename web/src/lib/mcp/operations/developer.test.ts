@@ -470,23 +470,27 @@ test("get_sdk_setup hands out the page's snippets with the key read from the env
   assert.equal(data.keyEnvVar, "RATEL_API_KEY");
   assert.deepEqual(
     snippets.map((snippet) => snippet.lang),
-    ["typescript", "curl"],
+    ["otel", "typescript", "python", "curl"],
   );
-  assert.match(snippets[0]?.code ?? "", /"support-bot"/);
-  assert.match(snippets[1]?.code ?? "", /\$RATEL_API_KEY/);
+  const byLang = (lang: string) => snippets.find((snippet) => snippet.lang === lang)?.code ?? "";
+  assert.match(byLang("typescript"), /"support-bot"/);
+  assert.match(byLang("python"), /"support-bot"/);
+  assert.match(byLang("otel"), /OTEL_EXPORTER_OTLP_ENDPOINT="https:\/\/cloud\.example\.test"/);
+  assert.match(byLang("curl"), /\$RATEL_API_KEY/);
   // An agent following these never leans on the cloud SDK's default address.
   for (const snippet of snippets) {
     assert.ok(snippet.code.includes(data.endpoint as string), `${snippet.lang} names the endpoint`);
   }
-  assert.match(snippets[0]?.code ?? "", /endpoint: "https:\/\/cloud\.example\.test\/v1\/traces"/);
+  assert.match(byLang("typescript"), /endpoint: "https:\/\/cloud\.example\.test\/v1\/traces"/);
   assert.ok(!/rtl_[A-Za-z0-9]/.test(JSON.stringify(data)), "no key is ever inlined");
   assert.equal(data.contentCapture, undefined);
 });
 
 test("get_sdk_setup with captureContent adds the capture lines", async () => {
   const { data } = await run("get_sdk_setup", { captureContent: true });
-  const snippets = data.snippets as Array<{ code: string }>;
-  assert.match(snippets[0]?.code ?? "", /OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT/);
+  const snippets = data.snippets as Array<{ lang: string; code: string }>;
+  const typescript = snippets.find((snippet) => snippet.lang === "typescript")?.code ?? "";
+  assert.match(typescript, /OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT/);
   assert.deepEqual(data.contentCapture, {
     envVar: "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
     value: "SPAN_AND_EVENT",

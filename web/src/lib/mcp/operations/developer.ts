@@ -482,7 +482,7 @@ export function developerOperations(
       domain: "account",
       title: "SDK setup",
       description:
-        "The quickstart Settings › API keys shows: the traces endpoint, the env var the key is read from, the install line and a snippet per language (TypeScript, curl). Set captureContent to include the content capture lines. No key is inlined; list_api_keys shows the project's keys.",
+        "The quickstart Settings › API keys shows: the traces endpoint, the env var the key is read from, the install line and a snippet per tab (existing OTel exporter env vars, TypeScript, Python, curl). Set captureContent to include the content capture lines. No key is inlined; list_api_keys shows the project's keys.",
       keywords: [
         "setup",
         "quickstart",

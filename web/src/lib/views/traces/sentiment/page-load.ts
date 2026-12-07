@@ -39,7 +39,10 @@ export function sentimentMinSessions(config: Pick<Config, "traceOutcomes"> = get
   return config.traceOutcomes.minSessions;
 }
 
-/** Whether the model that reads the person's words can be asked: an edition's question engine, configured. */
+/**
+ * Whether the model that reads the person's words can be asked: an edition's question engine, else
+ * the deployment's decision vendor, configured.
+ */
 export function outcomeModelConfigured(
   port: ClosedQuestionsPort | undefined = closedQuestionsPort(composition.closedQuestions),
 ): boolean {
