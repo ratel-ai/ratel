@@ -80,6 +80,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "healthFixedWindow",
     note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
   },
+  {
+    key: "piiRedaction",
+    note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
+  },
 ];
 
 export interface AccountOperationDeps {

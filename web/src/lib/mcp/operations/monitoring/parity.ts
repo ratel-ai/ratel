@@ -36,6 +36,7 @@ export const ACTION_FILES = {
     "lib/agents/user-agent/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
+  privacy: ["lib/ingest/pii/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
   evals: ["lib/views/evals/console-api.ts", "lib/views/evals/baseline-api.ts"],
   console: [
@@ -47,6 +48,7 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/profile-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
+    "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
     "app/(repositories)/project/[projectId]/settings/repositories/actions.ts",
@@ -64,7 +66,13 @@ const CONSENT: Covered = {
   none: "Slack's consent needs a browser; list_slack_channels returns the link",
 };
 
+const PRIVACY: Covered = {
+  none: "what a project redacts decides what personal data is stored: a project admin changes it on the Privacy page, signed in, and no API key does (ADR-0019)",
+};
+
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
+  "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",

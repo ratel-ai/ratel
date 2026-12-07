@@ -294,6 +294,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["hallucinationDetection", false],
       ["unifiedRunStatus", false],
       ["healthFixedWindow", false],
+      ["piiRedaction", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -307,6 +308,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["hallucinationDetection", subject],
     ["unifiedRunStatus", subject],
     ["healthFixedWindow", subject],
+    ["piiRedaction", subject],
   ]);
 });
 
