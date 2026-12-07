@@ -2,6 +2,11 @@
 
 An organization's Slack app and its one connected workspace, for the alerts (`../alerts`). Core-owned.
 
+Self-hosting: [`docs/self-hosting/integrations.md`](../../../../../docs/self-hosting/integrations.md)
+is the setup guide. In short: an alert's incoming webhook needs only `RATEL_SECRET_KEY` and works
+on `localhost`; the Slack app needs an https `APP_PUBLIC_URL`; a direct message to a person is never
+sent on open source, because the open-source session has no member email (`memberEmail` is null).
+
 | Table | Holds |
 |---|---|
 | `slack_apps` | the app an organization saved: its client id, its client secret and, with the `agents` flag on, its signing secret, sealed (migrations 0053, 0103) |

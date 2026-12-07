@@ -102,7 +102,7 @@ test("FF_SENTIMENT_ANALYSIS=1: the run writes a row per turn, per session and pe
   const outcomes = (run?.summary as { outcomes?: { turns: number; sessions: number } } | undefined)
     ?.outcomes;
   assert.deepEqual([outcomes?.turns, outcomes?.sessions], [12, 12]);
-  // The open-source edition has no question engine: every row is the rules'.
+  // No question engine is configured here (no edition engine, no decision vendor): every row is the rules'.
   assert.equal(
     await count(
       client,

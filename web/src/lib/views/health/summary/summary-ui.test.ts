@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
 import { setupPill } from "@/components/console/health/setup-card-model";
 import { IssueDetail } from "@/components/console/health/v2/IssueDetail";
+import { IMPORT_CAPTURE_GUIDE_URL } from "@/components/console/health/v2/PartialReading";
 import { Guide } from "@/components/console/health/v2/SetupGuidePanel";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import {
@@ -767,11 +768,7 @@ test("tool calls inferred from imported span shape: one callout near the top say
   const text = visibleText(html);
   assert.match(text, /Tool calls inferred from span shape · content not captured/);
   assert.equal((html.match(/data-health-inferred-tools=""/g) ?? []).length, 1, "one callout");
-  assert.match(
-    html,
-    /href="https:\/\/www\.ratel\.sh\/docs\/cloud\/import-tool-calls"/,
-    "it links the guide",
-  );
+  assert.ok(html.includes(`href="${IMPORT_CAPTURE_GUIDE_URL}"`), "it links the guide");
   assert.ok(
     html.indexOf("<h2") > 0 && html.indexOf("data-health-inferred-tools") < html.indexOf("<h2"),
     "above every section",

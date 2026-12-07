@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (RTL-395). On for every deployment. Amended by RTL-1775: spans store the values of the
+Accepted. On for every deployment. Amended: spans store the values of the
 scalar keys the sender set, instrumentation and content-named keys included; indexing adds the trace-level rollup that filters and group-bys need.
 
 ## Context
@@ -10,7 +10,7 @@ scalar keys the sender set, instrumentation and content-named keys included; ind
 Customers send their own span and resource attributes (an organization id, a plan, a release) and
 want to read them on a span, and to filter and group traces by them. Two things are needed: which
 keys a project sends, and the value of chosen keys on each trace, in a structure that serves every
-project with no index per project or per key and no DDL at run time. Until RTL-1775 ingest kept
+project with no index per project or per key and no DDL at run time. Until that amendment, ingest kept
 only `gen_ai.*`, `ratel.*` and a few safe keys in `otel_spans.attributes`, so the value of a key of
 the customer's own could be read nowhere until a person indexed it, and only the raw store (30
 days) held it before.
@@ -35,7 +35,7 @@ letters, digits, `_`, `.` and `-`, and is never a reserved object key (`__proto_
 canonical name. One write per export at most, and none for keys this process wrote in the last
 hour; the indexed names are read once a minute per project.
 
-**Span values: the sender's own keys in `otel_spans.attributes` (RTL-1775).** Ingest keeps each
+**Span values: the sender's own keys in `otel_spans.attributes`.** Ingest keeps each
 scalar span and resource attribute the sender set (`isKeptAttributeKey` in
 `lib/ingest/properties/keys.ts`), the span's value over its resource's, a string cut to 256
 characters. That includes instrumentation keys (`otel.`, `process.`, `telemetry.`, `ai.`, `llm.`,
@@ -75,7 +75,7 @@ project's rows in the window.
 **Fill and erase.** A property that becomes indexed (by a person, or a standard one at first
 sight) queues `fill_trace_properties`: the backfill reads the raw store (`otlp_raw_exports`, so
 only its retention window), then the stored `attributes` of the traces the raw store no longer
-holds, and adds the values to spans and summaries that lack them. A trace stored before RTL-1775
+holds, and adds the values to spans and summaries that lack them. A trace stored before the amendment
 and older than the raw window has no value to fill. Stopping a
 property stops capture; its stored values stay until a person erases them, which removes the key
 from the project's spans and summaries.
@@ -106,7 +106,7 @@ months of a 1,000,000-trace project reads every row of the window in both design
 jsonb): that bound comes from the rows read, not from the design, and the reads run under the
 statement timeout of their pool.
 
-**Reads (RTL-396).** The metric form, the query object and RQL read only an indexed property: a
+**Reads.** The metric form, the query object and RQL read only an indexed property: a
 filter is `properties` of a trace filter (any of the values of each name), a group-by is
 `{ "property": "<name>" }`, and RQL is `properties['name']` (ADR-0011). A property that is not
 indexed is refused with its name and the fix, not answered with no rows. The console lists a
@@ -116,7 +116,7 @@ offers the 50 most frequent values of each indexed property in the range, in one
 RQL reads `->>` through the `security_barrier` views, so the GIN index serves the console's other
 filters and pages, not RQL.
 The Flow, Step flow, Funnel and Map kinds and the page filter of a dashboard and of Explore take
-the same filter (RTL-397). The absence of a property (`withoutProperties`, a group-by's "no value")
+the same filter. The absence of a property (`withoutProperties`, a group-by's "no value")
 is `properties ->> 'k' is null`: the index cannot answer it, so it reads the project's rows in the
 window, as a group-by does.
 
@@ -126,7 +126,7 @@ a newly indexed key needs no index and no schema change.
 ## Privacy
 
 Ratel stores the key names of every project's traces; the values of the standard properties,
-automatically; and, since RTL-1775, the scalar values of the keys the sender set on each span
+automatically; and, since the amendment, the scalar values of the keys the sender set on each span
 (`otel_spans.attributes`), instrumentation and content-named keys included, by default, on every
 project, for as long as the spans are kept. Content keys are stored only as the sender sends them:
 the sender's capture switch decides, as for `gen_ai.*` content, and no content key is ever indexed.
@@ -138,7 +138,7 @@ field and cannot be stopped), and erases its rollup values there; the span attri
 the spans are deleted.
 
 A flow, step flow, funnel or map widget groups by one property, a task, a user or a session as
-small multiples (RTL-398): one bounded query gives the values of the most traces, then each value's
+small multiples: one bounded query gives the values of the most traces, then each value's
 chart is the same query with the value as one more filter, at most 12 of them, and the traces without
 a value are one group. No other query engine reads the properties. The small queries of one project
 run at most two at a time in a process, each under the widget's own read timeout.

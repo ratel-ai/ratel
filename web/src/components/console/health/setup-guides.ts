@@ -238,9 +238,9 @@ const GUIDES: Readonly<Record<SetupKey, readonly SetupGuide[]>> = {
     {
       stack: "ratel_sdk",
       code: lines(
-        'import * as ratelCloud from "@ratel-ai/cloud-sdk/runtime";',
+        'import { attach } from "@ratel-ai/sdk/platform";',
         "",
-        `ratelCloud.attach(r, { baseUrl: "${apiUrl()}" });`,
+        `attach(r, { baseUrl: "${apiUrl()}" }); // Reads RATEL_API_KEY.`,
       ),
       note: "Each search sends its query once attached. Using ratel-local? Set privacy to Tool details or Full content.",
     },

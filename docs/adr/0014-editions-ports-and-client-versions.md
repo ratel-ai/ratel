@@ -23,8 +23,11 @@ versions call it.
 **1. A Cloud-only capability is an in-process adapter behind an optional port.** The adapter lives
 in `ee/src` and plugs into an optional member of `CompositionPorts`
 (`web/src/lib/contracts/composition.ts`). The open-source build has no adapter, and the console
-shows the capability as absent. The open-source console makes no request to a Ratel Cloud API.
-Checked on `main` for this record:
+shows the capability as absent. The open-source console makes no request to a Ratel Cloud API,
+with one exception: when the operator sets `RATEL_CLOUD_API_KEY`, the install calls the Ratel
+Cloud remote services of [ADR-0015](0015-ratel-cloud-remote-services.md) (VMs, builder,
+simulator) under `/api/cloud/v1`. Without that key, it makes no such request. ADR-0015 is the
+remote service that decision 4 below allows. Checked on `main` for this record:
 
 - `web/src/lib/adapters/oss/`: no adapter makes an HTTP request, except the embedding provider,
   which calls the OpenAI-compatible URL that the operator configures (default
@@ -53,8 +56,8 @@ It accepts only that pattern at the start of the header, with a version of at mo
 and no line break. It never refuses or changes a response on the header, and it stores nothing in
 a table. A request with no header, or the header of another tool, is accepted as before.
 
-**4. A Cloud capability offered to self-hosted consoles is a versioned remote service.** If we later
-offer one, the console becomes one more client of decision 3: it sends
+**4. A Cloud capability offered to self-hosted consoles is a versioned remote service.** The first
+one is ADR-0015 (`RATEL_CLOUD_API_KEY`). For each one, the console becomes one more client of decision 3: it sends
 `User-Agent: ratel-console/<version> (oss)`. The service is versioned (`/v1/...`) and keeps each
 version alive for a period that we state when we publish it.
 
