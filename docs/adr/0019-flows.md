@@ -23,15 +23,18 @@ because the turn ledger keeps search, invoke and agent steps and no model call o
 
 ## Decision
 
-**A flow is a run's steps; a step is whatever the spans show.** A run is a conversation's spans
-(`otel_spans.session_id`), or one trace's when it has none. A step is any span, named as the
+**A flow is a run's steps; a step is whatever the spans show.** A run is one turn: one trace's
+spans. The conversation (`otel_spans.session_id`) links turns and is counted per flow, but is not
+the unit: grouping by conversation made each hours-long agent-host conversation a flow of its own,
+and nothing grouped. A step is any span, named as the
 Traces view names it (`web/src/lib/ingest/otlp/step-kind.ts`): a model call, a tool call, a
 search, an agent step, or any other span by its own name (a memory read, a handoff, a pipeline
 stage). A span inside a model, tool or search call (its HTTP request) is part of that step.
 
 **One reading, the same numbers for every project.** `readings/trace-signals/flows/` folds a
 window's spans (the newest 50,000 at most) into: per step, calls, failures, retries (the same step
-right after it failed) and the median time; per hop, the runs that moved from one step to the
+right after it failed), the median time and the median own time (less the steps inside it, so an
+agent's root does not always read slowest); per hop, the runs that moved from one step to the
 next; and the commonest shapes (the same steps in the same order, repeats collapsed) with runs,
 finish rate and run time. The signal run stores it as `summary.flows`, best-effort.
 

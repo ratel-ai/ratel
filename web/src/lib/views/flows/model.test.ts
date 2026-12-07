@@ -79,3 +79,35 @@ test("the kinds of step are the ones the spans hold, busiest first", () => {
     ["Tool call", "Model call", "Step"],
   );
 });
+
+test("own time shows only where steps inside a step take a real share of it", () => {
+  const page = buildFlowsPage(
+    "p",
+    {
+      ...FLOWS,
+      conversations: 4,
+      steps: [
+        {
+          ...step("agent:planner", "tool", 5),
+          kind: "agent",
+          medianMs: 10_000,
+          medianOwnMs: 1_000,
+        },
+        { ...step("tool:fetch", "tool", 5), medianMs: 300, medianOwnMs: 300 },
+        step("model:gpt-5", "model", 5),
+      ],
+    },
+    AT,
+  );
+  assert.ok(page.state === "ready");
+  assert.equal(page.conversations, 4);
+  assert.deepEqual(
+    page.steps.map((s) => [s.label, s.ownMs]),
+    [
+      ["planner", 1_000],
+      ["fetch", null],
+      ["gpt-5", null],
+    ],
+    "an older reading without own time reads null",
+  );
+});

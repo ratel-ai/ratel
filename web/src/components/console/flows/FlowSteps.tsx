@@ -57,6 +57,11 @@ function StepFacts({ step }: { step: FlowStepView }) {
         <dd className="inline-flex items-center gap-1">
           <KindIcon icon={Timer} />
           <span className="text-fg tabular-nums">{formatMs(step.medianMs)}</span>
+          {step.ownMs !== null ? (
+            <span title="Its own time, less the steps inside it">
+              · own <span className="text-fg tabular-nums">{formatMs(step.ownMs)}</span>
+            </span>
+          ) : null}
         </dd>
       </div>
     </dl>

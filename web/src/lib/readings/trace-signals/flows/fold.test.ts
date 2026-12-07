@@ -53,18 +53,57 @@ test("a trace without a conversation is one run; its steps keep their order and 
   );
 });
 
-test("traces of one conversation make one run, in time order", () => {
+test("each turn (trace) is a run; its conversation only links the turns", () => {
   const flows = foldFlows([
     tool("t1", "search_docs", { sessionId: "conv-1" }),
+    model("t1", { sessionId: "conv-1" }),
+    tool("t2", "search_docs", { sessionId: "conv-1" }),
     model("t2", { sessionId: "conv-1" }),
     tool("t3", "search_docs"),
+    model("t3"),
   ]);
-  assert.equal(flows.runs, 2, "conv-1 is one run; t3 without a conversation is its own");
-  const conv = flows.shapes.find((s) => s.steps.length === 2);
+  assert.equal(flows.runs, 3, "three turns, though two share a conversation");
+  assert.equal(flows.conversations, 2, "conv-1, and t3 standing alone");
+  assert.equal(flows.shapes.length, 1, "the three turns are one flow");
+  assert.equal(flows.shapes[0]?.runs, 3);
+  assert.equal(flows.shapes[0]?.conversations, 2);
   assert.deepEqual(
-    conv?.steps.map((s) => s.label),
+    flows.shapes[0]?.steps.map((s) => s.label),
     ["search_docs", "gpt-5"],
   );
+});
+
+test("a long conversation's turns group into common flows instead of one unique flow", () => {
+  const turns = Array.from({ length: 12 }, (_, i) => [
+    tool(`turn-${i}`, "task_get", { sessionId: "conv-long" }),
+    tool(`turn-${i}`, "plan_update", { sessionId: "conv-long" }),
+  ]).flat();
+  const flows = foldFlows(turns);
+  assert.equal(flows.shapes[0]?.runs, 12);
+});
+
+test("an enclosing step's own time leaves out the steps inside it", () => {
+  const root = span({
+    traceId: "t1",
+    name: "invoke_agent planner",
+    operationName: "invoke_agent",
+    startedAt: new Date(T0),
+    durationMs: 10_000,
+  });
+  const flows = foldFlows([
+    root,
+    model("t1", { parentSpanId: root.spanId, startedAt: new Date(T0 + 100), durationMs: 6_000 }),
+    tool("t1", "fetch", {
+      parentSpanId: root.spanId,
+      startedAt: new Date(T0 + 6_200),
+      durationMs: 3_000,
+    }),
+  ]);
+  const agent = flows.steps.find((s) => s.kind === "agent");
+  assert.equal(agent?.medianMs, 10_000, "the total, as before");
+  assert.equal(agent?.medianOwnMs, 1_000, "its own time: 10 s less the 9 s of its steps");
+  const gpt = flows.steps.find((s) => s.kind === "model");
+  assert.equal(gpt?.medianOwnMs, 6_000, "a model call's HTTP span is part of its own time");
 });
 
 test("a span inside a model or tool call is part of that step, not a step of its own", () => {

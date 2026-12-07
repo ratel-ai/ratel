@@ -23,6 +23,8 @@ export interface StoredFlowStep {
   /** Calls that repeat the same step right after it failed. */
   retries: number;
   medianMs: number;
+  /** Median time less the steps inside it (RAT-1921). Absent on readings stored before it. */
+  medianOwnMs?: number;
 }
 
 /** How many runs went from one step to the next, back-to-back repeats collapsed. */
@@ -34,7 +36,10 @@ export interface StoredFlowTransition {
 
 /** Runs with the same steps in the same order. */
 export interface StoredFlowShape {
+  /** Turns (traces) with these steps. */
   runs: number;
+  /** The conversations those turns came from (a turn without one counts alone). Absent before RAT-1919. */
+  conversations?: number;
   /** Runs whose step that ended last (an agent's root, when it encloses the run) did not fail. */
   finished: number;
   /** Median run time, first step's start to last step's end. */
@@ -46,7 +51,10 @@ export interface StoredFlowShape {
 
 export interface StoredFlows {
   version: typeof FLOWS_VERSION;
+  /** Turns read: a run is one trace (RAT-1919). */
   runs: number;
+  /** The conversations the turns came from. Absent before RAT-1919. */
+  conversations?: number;
   spansRead: number;
   /** The window had more spans than one reading reads: the newest were read. */
   truncated?: true;

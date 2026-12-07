@@ -38,14 +38,22 @@ const FLOW_COLUMNS: readonly Column<FlowRow>[] = [
   },
   {
     id: "runs",
-    header: "Runs",
+    header: "Turns",
     align: "right",
     width: "5rem",
     cell: (row) => formatCount(row.runs),
   },
   {
+    id: "conversations",
+    header: "Conversations",
+    align: "right",
+    width: "7.5rem",
+    hiddenBelow: "lg",
+    cell: (row) => (row.conversations === null ? "—" : formatCount(row.conversations)),
+  },
+  {
     id: "share",
-    header: "Of all runs",
+    header: "Of all turns",
     align: "right",
     width: "6.5rem",
     hiddenBelow: "md",
@@ -60,7 +68,7 @@ const FLOW_COLUMNS: readonly Column<FlowRow>[] = [
   },
   {
     id: "time",
-    header: "Typical run",
+    header: "Typical turn",
     align: "right",
     width: "7rem",
     hiddenBelow: "sm",
@@ -133,6 +141,16 @@ const STEP_COLUMNS: readonly Column<FlowStepView>[] = [
     align: "right",
     width: "7rem",
     cell: (step) => formatMs(step.medianMs),
+  },
+  {
+    id: "own",
+    header: "Own time",
+    align: "right",
+    width: "6.5rem",
+    hiddenBelow: "md",
+    cell: (step) => (
+      <span className="text-fg-muted">{step.ownMs === null ? "—" : formatMs(step.ownMs)}</span>
+    ),
   },
 ];
 

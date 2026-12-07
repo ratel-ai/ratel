@@ -32,12 +32,19 @@ export interface FlowStepView {
   failureShare: number | null;
   retries: number;
   medianMs: number;
+  /**
+   * Its own time, less the steps inside it, when that differs from the total by a tenth or more
+   * (an agent's root encloses its calls); null otherwise or on an older reading.
+   */
+  ownMs: number | null;
 }
 
 export interface FlowShapeView {
   /** The shape's steps joined, for its title and its key. */
   title: string;
   runs: number;
+  /** The conversations its turns came from; null on an older reading. */
+  conversations: number | null;
   /** This shape's runs over all runs read. */
   runShare: number;
   finished: number;
@@ -64,6 +71,7 @@ export type FlowsPageModel =
       projectId: string;
       readAt: Date;
       runs: number;
+      conversations: number | null;
       finishShare: number;
       truncated: boolean;
       kinds: { kind: FlowStepKind; label: string; calls: number }[];
@@ -102,6 +110,7 @@ export function buildFlowsPage(
     (shape): FlowShapeView => ({
       title: shape.steps.map((s) => s.label).join(" > "),
       runs: shape.runs,
+      conversations: shape.conversations ?? null,
       runShare: shape.runs / flows.runs,
       finished: shape.finished,
       finishShare: shape.runs ? shape.finished / shape.runs : 0,
@@ -118,6 +127,7 @@ export function buildFlowsPage(
     projectId,
     readAt,
     runs: flows.runs,
+    conversations: flows.conversations ?? null,
     finishShare: shownRuns ? shownFinished / shownRuns : 0,
     truncated: flows.truncated === true,
     kinds: kindsOf(steps),
@@ -151,7 +161,17 @@ function stepView(step: StoredFlowStep): FlowStepView {
     failureShare: step.calls ? step.failed / step.calls : null,
     retries: step.retries,
     medianMs: step.medianMs,
+    ownMs: ownTime(step),
   };
+}
+
+/** Own time differs enough from the total to be worth saying. */
+const OWN_TIME_GAP = 0.1;
+
+function ownTime(step: StoredFlowStep): number | null {
+  const own = step.medianOwnMs;
+  if (own === undefined || step.medianMs <= 0) return null;
+  return step.medianMs - own >= step.medianMs * OWN_TIME_GAP ? own : null;
 }
 
 /** The kinds of step the project's spans hold, busiest first: what the page is about. */

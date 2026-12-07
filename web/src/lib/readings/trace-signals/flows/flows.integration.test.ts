@@ -122,7 +122,11 @@ test("pipelines, chats and tool servers read as one model of steps", async () =>
   await seedSpans(client);
   const flows = await readFlows(PROJECT_ID, WINDOW, db);
 
-  assert.equal(flows.runs, 15, "5 pipeline traces, 5 conversations, 5 tool-call traces");
+  assert.equal(flows.runs, 20, "a run is a turn: 5 pipeline traces, 10 chat turns, 5 tool calls");
+  assert.equal(flows.conversations, 15, "the 10 chat turns came from 5 conversations");
+  const chat = flows.shapes.find((s) => s.steps[0]?.label === "gpt-5");
+  assert.equal(chat?.runs, 10);
+  assert.equal(chat?.conversations, 5);
   const labels = flows.shapes.map((s) => s.steps.map((step) => step.label).join(" > ")).sort();
   assert.deepEqual(labels, ["gpt-5", "nightly_ingest > extract > load", "task_get"]);
   const load = flows.steps.find((s) => s.label === "load");
@@ -160,7 +164,7 @@ test("the signal run stores flows only with the flows flag on", async () => {
       )
     ).rows;
     assert.ok(run, "the run completed");
-    if (on) assert.equal(parseStoredFlows(run.summary.flows)?.runs, 15);
+    if (on) assert.equal(parseStoredFlows(run.summary.flows)?.runs, 20);
     else assert.equal(run.summary.flows, undefined, "off: nothing stored, as before");
   }
 });

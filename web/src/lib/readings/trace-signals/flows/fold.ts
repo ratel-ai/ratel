@@ -16,13 +16,15 @@ import { FLOWS_VERSION, OTHER_STEP } from "@/lib/readings/trace-signals/flows/ty
 /**
  * Flows (RAT-1787), pure: a project's spans folded into runs of steps, with no project kind.
  *
- * - A run is a conversation's spans (`session_id`), or one trace's when it has none.
+ * - A run is one turn: one trace's spans. Its conversation (`session_id`) only links the turns:
+ *   a conversation that lasts hours would otherwise be one run unlike any other (RAT-1919).
  * - A step is a span, named as the Traces view names it (`step-kind.ts`): a model call, a tool
  *   call, a search, an agent step, or any other span by its name. A span inside a model, tool or
  *   search call (an HTTP request, a retry of the client) is part of that step, not a step.
  * - A run's shape is its steps in order, with a step repeated back to back counted once.
- * - Per step: calls, failures (status error), retries (the same step right after it failed) and
- *   the median time. Per hop: how many runs went from one step to the next.
+ * - Per step: calls, failures (status error), retries (the same step right after it failed), the
+ *   median time and the median own time (less the steps inside it: an agent's root encloses its
+ *   calls). Per hop: how many runs went from one step to the next.
  *
  * Nothing is expected that the spans do not show, so nothing reads as missing.
  */
@@ -49,6 +51,8 @@ export interface FoldOptions {
   maxTransitions?: number;
   /** Timings kept per step for its median. */
   maxSamples?: number;
+  /** Conversations counted per flow at most. */
+  maxConversations?: number;
 }
 
 const DEFAULTS: Required<FoldOptions> = {
@@ -57,6 +61,7 @@ const DEFAULTS: Required<FoldOptions> = {
   maxShapeSteps: 16,
   maxTransitions: 120,
   maxSamples: 400,
+  maxConversations: 5_000,
 };
 
 /** A span's status code for an error (OTLP `STATUS_CODE_ERROR`). */
@@ -68,6 +73,8 @@ interface RunStep {
   key: string;
   failed: boolean;
   ms: number;
+  /** Its time less the steps inside it. */
+  ownMs: number;
   /** When the step ended: the one that ends last says how the run ended. */
   endMs: number;
 }
@@ -76,6 +83,9 @@ interface Run {
   steps: RunStep[];
   startMs: number;
   endMs: number;
+  traceId: string;
+  /** The conversation the turn belongs to, or null. */
+  conversation: string | null;
 }
 
 interface StepTally {
@@ -85,6 +95,7 @@ interface StepTally {
   failed: number;
   retries: number;
   samples: number[];
+  ownSamples: number[];
 }
 
 export function foldFlows(spans: readonly FlowSpan[], options: FoldOptions = {}): StoredFlows {
@@ -109,9 +120,11 @@ export function foldFlows(spans: readonly FlowSpan[], options: FoldOptions = {})
     tallyShape(run, blocks, shapes, named.labels, o);
   }
 
+  const conversations = new Set([...runs.values()].map(conversationOf));
   return {
     version: FLOWS_VERSION,
     runs: runs.size,
+    conversations: conversations.size,
     spansRead: spans.length,
     steps: [...steps.entries()]
       .map(([key, t]) => storedStep(key, t))
@@ -129,8 +142,8 @@ export function foldFlows(spans: readonly FlowSpan[], options: FoldOptions = {})
 /* ------------------------------ naming steps ------------------------------ */
 
 interface NamedSteps {
-  /** Each span that is a step, with its key, in time order. */
-  steps: { span: FlowSpan; key: string }[];
+  /** Each span that is a step, with its key and own time, in time order. */
+  steps: { span: FlowSpan; key: string; ownMs: number }[];
   labels: Map<string, { kind: StepKind | "other"; label: string }>;
 }
 
@@ -138,17 +151,29 @@ function nameSteps(spans: readonly FlowSpan[]): NamedSteps {
   const ordered = [...spans].sort(
     (a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.spanId.localeCompare(b.spanId),
   );
-  const kindOf = new Map(ordered.map((s) => [`${s.traceId}/${s.spanId}`, stepKind(s)] as const));
+  const kindOf = new Map<string, StepKind>(
+    ordered.map((s) => [`${s.traceId}/${s.spanId}`, stepKind(s)]),
+  );
   const parentOf = new Map(ordered.map((s) => [`${s.traceId}/${s.spanId}`, s.parentSpanId]));
   const labels: NamedSteps["labels"] = new Map([[OTHER_STEP, { kind: "other", label: "Other" }]]);
+  const stepSpans = ordered.filter((span) => !insideLeaf(span, kindOf, parentOf));
+  // A step's own time leaves out the steps right inside it; inside a leaf nothing is a step, so a
+  // model call keeps its HTTP request's time.
+  const childMs = new Map<string, number>();
+  for (const span of stepSpans) {
+    if (!span.parentSpanId) continue;
+    const parent = `${span.traceId}/${span.parentSpanId}`;
+    childMs.set(parent, (childMs.get(parent) ?? 0) + Math.max(0, span.durationMs));
+  }
   const steps: NamedSteps["steps"] = [];
-  for (const span of ordered) {
-    if (insideLeaf(span, kindOf, parentOf)) continue;
-    const kind = kindOf.get(`${span.traceId}/${span.spanId}`) ?? "step";
+  for (const span of stepSpans) {
+    const id = `${span.traceId}/${span.spanId}`;
+    const kind = kindOf.get(id) ?? "step";
     const label = kind === "step" ? humanSpanName(span.name) : stepTitle(span);
     const key = `${kind}:${label}`;
     if (!labels.has(key)) labels.set(key, { kind, label });
-    steps.push({ span, key });
+    const ownMs = Math.max(0, Math.max(0, span.durationMs) - (childMs.get(id) ?? 0));
+    steps.push({ span, key, ownMs });
   }
   return { steps, labels };
 }
@@ -185,22 +210,34 @@ function commonestKeys(named: NamedSteps, max: number): Set<string> {
 
 function groupRuns(named: NamedSteps, keep: ReadonlySet<string>): Map<string, Run> {
   const runs = new Map<string, Run>();
-  for (const { span, key } of named.steps) {
-    const id = span.sessionId ? `session:${span.sessionId}` : `trace:${span.traceId}`;
+  for (const { span, key, ownMs } of named.steps) {
     const start = span.startedAt.getTime();
     const end = start + Math.max(0, span.durationMs);
-    const run = runs.get(id) ?? { steps: [], startMs: start, endMs: end };
+    const run = runs.get(span.traceId) ?? {
+      steps: [],
+      startMs: start,
+      endMs: end,
+      traceId: span.traceId,
+      conversation: null,
+    };
+    run.conversation ??= span.sessionId;
     run.steps.push({
       key: keep.has(key) ? key : OTHER_STEP,
       failed: span.statusCode === STATUS_ERROR,
       ms: Math.max(0, span.durationMs),
+      ownMs,
       endMs: end,
     });
     run.startMs = Math.min(run.startMs, start);
     run.endMs = Math.max(run.endMs, end);
-    runs.set(id, run);
+    runs.set(span.traceId, run);
   }
   return runs;
+}
+
+/** The conversation a turn counts under: its own, or the turn itself when it has none. */
+function conversationOf(run: Run): string {
+  return run.conversation ? `conversation:${run.conversation}` : `trace:${run.traceId}`;
 }
 
 function tallySteps(
@@ -211,11 +248,19 @@ function tallySteps(
 ): void {
   run.steps.forEach((step, i) => {
     const named = labels.get(step.key) ?? { kind: "other" as const, label: "Other" };
-    const tally = steps.get(step.key) ?? { ...named, calls: 0, failed: 0, retries: 0, samples: [] };
+    const tally = steps.get(step.key) ?? {
+      ...named,
+      calls: 0,
+      failed: 0,
+      retries: 0,
+      samples: [],
+      ownSamples: [],
+    };
     tally.calls += 1;
     if (step.failed) tally.failed += 1;
     if (isRetry(run.steps, i)) tally.retries += 1;
     if (tally.samples.length < maxSamples) tally.samples.push(step.ms);
+    if (tally.ownSamples.length < maxSamples) tally.ownSamples.push(step.ownMs);
     steps.set(step.key, tally);
   });
 }
@@ -259,6 +304,7 @@ function collapse(steps: readonly RunStep[]): Block[] {
 interface ShapeTally {
   signature: string;
   runs: number;
+  conversations: Set<string>;
   finished: number;
   runMs: number[];
   stepCounts: number[];
@@ -277,6 +323,7 @@ function tallyShape(
   const shape = shapes.get(signature) ?? {
     signature,
     runs: 0,
+    conversations: new Set<string>(),
     finished: 0,
     runMs: [],
     stepCounts: [],
@@ -287,9 +334,11 @@ function tallyShape(
       failed: 0,
       retries: 0,
       samples: [],
+      ownSamples: [],
     })),
   };
   shape.runs += 1;
+  if (shape.conversations.size < o.maxConversations) shape.conversations.add(conversationOf(run));
   if (!lastToEnd(run.steps)?.failed) shape.finished += 1;
   if (shape.runMs.length < o.maxSamples) shape.runMs.push(run.endMs - run.startMs);
   if (shape.stepCounts.length < o.maxSamples) shape.stepCounts.push(run.steps.length);
@@ -300,6 +349,7 @@ function tallyShape(
       if (step.failed) tally.failed += 1;
       if (isRetry(run.steps, block.first + j)) tally.retries += 1;
       if (tally.samples.length < o.maxSamples) tally.samples.push(step.ms);
+      if (tally.ownSamples.length < o.maxSamples) tally.ownSamples.push(step.ownMs);
     });
   });
   shapes.set(signature, shape);
@@ -316,12 +366,14 @@ function storedStep(key: string, t: StepTally): StoredFlowStep {
     failed: t.failed,
     retries: t.retries,
     medianMs: median(t.samples),
+    medianOwnMs: median(t.ownSamples),
   };
 }
 
 function storedShape(s: ShapeTally): StoredFlowShape {
   return {
     runs: s.runs,
+    conversations: s.conversations.size,
     finished: s.finished,
     medianMs: median(s.runMs),
     medianSteps: median(s.stepCounts),

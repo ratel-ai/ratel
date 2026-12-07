@@ -20,7 +20,7 @@ import { formatCount, formatMs, formatShare } from "@/lib/views/tasks/format";
  */
 
 export const FLOWS_DESCRIPTION =
-  "Every run as the steps its traces show, grouped by conversation, or by trace without one.";
+  "Every turn as the steps its trace shows: model calls, tool calls, searches, agent steps and any other step. A conversation links its turns.";
 
 export function FlowsView({
   model,
@@ -73,9 +73,12 @@ function Body({ model, now, selected }: { model: FlowsPageModel; now: string; se
       <StatRow
         stats={[
           {
-            label: "Runs",
+            label: "Turns",
             value: formatCount(model.runs),
-            hint: `read ${formatRelativeTime(model.readAt, now)}`,
+            hint:
+              model.conversations !== null
+                ? `in ${plural(model.conversations, "conversation", "conversations")} · read ${formatRelativeTime(model.readAt, now)}`
+                : `read ${formatRelativeTime(model.readAt, now)}`,
           },
           {
             label: "Finish rate",
@@ -100,8 +103,11 @@ function Body({ model, now, selected }: { model: FlowsPageModel; now: string; se
           title={<NounTitle noun="flow">Steps</NounTitle>}
           actions={
             <span className="text-xs text-fg-muted">
-              {plural(open.runs, "run", "runs")} · finish {formatShare(open.finishShare)} ·{" "}
-              {formatMs(open.medianMs)} typical
+              {plural(open.runs, "turn", "turns")}
+              {open.conversations !== null
+                ? ` in ${plural(open.conversations, "conversation", "conversations")}`
+                : ""}{" "}
+              · finish {formatShare(open.finishShare)} · {formatMs(open.medianMs)} typical
             </span>
           }
         >
@@ -118,11 +124,14 @@ function Body({ model, now, selected }: { model: FlowsPageModel; now: string; se
       ) : null}
       <Section
         title="Common flows"
-        description="Runs with the same steps in the same order. Open one to see its steps."
+        description="Turns with the same steps in the same order. Open one to see its steps."
       >
         <FlowsTable projectId={model.projectId} shapes={model.shapes} selected={selected} />
       </Section>
-      <Section title="Every step" description="All runs, busiest step first.">
+      <Section
+        title="Every step"
+        description="All turns, busiest step first. Own time leaves out the steps inside a step."
+      >
         <StepsTable steps={model.steps} />
       </Section>
     </>
