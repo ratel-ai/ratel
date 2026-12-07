@@ -219,6 +219,34 @@ test("what is not personal is left: dates, paging tokens, a `cid`, a `uid`, a nu
   for (const [text, masked] of cases) assert.equal(redactText(text, policy()), masked, text);
 });
 
+test("values the rules missed: an IPv6 with one group before `::`, Maestro, more IBAN countries, emails", () => {
+  const cases: [string, string][] = [
+    ["host fe80::1 is up", "host [IP] is up"],
+    ["addr fe80::1ff:fe23:4567:890a", "addr [IP]"],
+    // A time is not an address: it has neither eight groups nor `::`.
+    ["12:30 meeting at 10:30:00", "12:30 meeting at 10:30:00"],
+    ["maestro 6759649826438453", "maestro [CARD]"],
+    ["card 6304950600000000", "card [CARD]"],
+    ["card 5000 0000 0000 0611", "card [CARD]"],
+    // Only Maestro issues it, and no word says "card": a date of birth with a serial passes too.
+    ["6759649826438453", "6759649826438453"],
+    ["VA59001123000012345678", "[IBAN]"],
+    ["BY13NBRB3600900000002Z00AB00", "[IBAN]"],
+    ["IQ98NBIQ850123456789012", "[IBAN]"],
+    ["SV62CENR00000000000000700025", "[IBAN]"],
+    ["LY83002048000020100120361", "[IBAN]"],
+    ["SC18SSCB11010000000000001497USD", "[IBAN]"],
+    ["LC55HEMM000100010012001200023015", "[IBAN]"],
+    ["RU0204452560040702810412345678901", "[IBAN]"],
+    ["_ana@example.com", "[EMAIL]"],
+    ["--ana@example.com", "--[EMAIL]"],
+    ["o'brien@example.com", "[EMAIL]"],
+    ["'ana@example.com'", "'[EMAIL]'"],
+    ["first-last@example.com", "[EMAIL]"],
+  ];
+  for (const [text, masked] of cases) assert.equal(redactText(text, policy()), masked, text);
+});
+
 test("text that only looks like JSON is read as text", () => {
   const cut = '{"email":"ana@example.com","first_name":"Ana","note":"cut he';
   assert.equal(

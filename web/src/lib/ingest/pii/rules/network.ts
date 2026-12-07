@@ -32,7 +32,9 @@ export const NETWORK_RULES: readonly PiiRule[] = [
   {
     id: "IPV6",
     type: "IP_ADDRESS",
-    re: /(?<![\w:.])(?:[0-9A-Fa-f]{1,4}:){2,7}(?::?[0-9A-Fa-f]{1,4}){1,7}(?![\w:])|(?<![\w:.])::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4}(?![\w:])/g,
+    // One group before `::` too (`fe80::1`): `ipv6` wants eight groups or `::`, so a time
+    // (`10:30:00`) is not one.
+    re: /(?<![\w:.])(?:[0-9A-Fa-f]{1,4}:){1,7}(?::?[0-9A-Fa-f]{1,4}){1,7}(?![\w:])|(?<![\w:.])::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4}(?![\w:])/g,
     validate: ipv6,
     confidence: SHAPED,
   },

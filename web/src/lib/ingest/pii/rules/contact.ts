@@ -13,7 +13,8 @@ export const CONTACT_RULES: readonly PiiRule[] = [
     id: "EMAIL",
     type: "EMAIL",
     // Letters of any alphabet: `josé.núñez@correo.example.es` is one address, not the end of one.
-    re: /(?<![\p{L}\p{N}_.+-])[\p{L}\p{N}][\p{L}\p{N}._%+-]{0,63}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.){1,8}\p{L}{2,24}(?![\p{L}\p{N}_-])/gu,
+    // It may start with `_` and hold `'` (`o'brien@`); after `--` the address is what follows.
+    re: /(?<![\p{L}\p{N}_.+])[\p{L}\p{N}_][\p{L}\p{N}._%+'-]{0,63}@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.){1,8}\p{L}{2,24}(?![\p{L}\p{N}_-])/gu,
     // A team mailbox (`info@`, `support@`) is masked like any other: it is how a small business
     // is reached, and one email in three in real telemetry is one.
     validate: (_match, at) =>

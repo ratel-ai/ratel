@@ -127,10 +127,11 @@ export const VENDOR_KEY_RULES: readonly PiiRule[] = [
     confidence: SHAPED,
   },
   {
-    // A value after a name that says it is a credential. A placeholder is not a value.
+    // A value after a name that says it is a credential. A placeholder is not a value, but only
+    // when it is the whole value: `[A]hunter2hunter2` is a value that starts like one.
     id: "ASSIGNMENT",
     type: "SECRET",
-    re: /(\b[\w.-]{0,40}(?:api[_-]?key|access[_-]?key|secret(?:[_-]?key)?|private[_-]?key|passwd|password|token|credentials?)\\?["']?\s*[:=]\s*)(?:\\?"((?!\[[A-Z_]+(?:_[0-9a-f]+)?\])[^"\\\n]{8,200})\\?"|'((?!\[[A-Z_]+(?:_[0-9a-f]+)?\])[^'\n]{8,200})'|((?!\[[A-Z_]+(?:_[0-9a-f]+)?\])[^\s"',;&\\]{8,200}))/gi,
+    re: /(\b[\w.-]{0,40}(?:api[_-]?key|access[_-]?key|secret(?:[_-]?key)?|private[_-]?key|passwd|password|token|credentials?)\\?["']?\s*[:=]\s*)(?:\\?"((?!\[[A-Z_]+(?:_[0-9a-f]+)?\]\\?")[^"\\\n]{8,200})\\?"|'((?!\[[A-Z_]+(?:_[0-9a-f]+)?\]')[^'\n]{8,200})'|((?!\[[A-Z_]+(?:_[0-9a-f]+)?\](?:[\s"',;&\\]|$))[^\s"',;&\\]{8,200}))/gi,
     range: assignedValue,
     confidence: SHAPED,
   },

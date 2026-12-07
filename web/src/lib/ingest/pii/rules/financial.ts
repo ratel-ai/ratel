@@ -1,4 +1,11 @@
-import { aba, base58check, card, iban, ibanLength } from "@/lib/ingest/pii/rules/checksums";
+import {
+  aba,
+  base58check,
+  card,
+  iban,
+  ibanLength,
+  maestroOnly,
+} from "@/lib/ingest/pii/rules/checksums";
 import {
   CHECKED,
   CONTEXT_ONLY,
@@ -39,8 +46,9 @@ const ID_BEFORE =
  */
 function isCard(match: string, at: { text: string; index: number; strict: boolean }): boolean {
   if (!card(match)) return false;
-  if (at.strict || /\D/.test(match)) return true;
   const before = at.text.slice(Math.max(0, at.index - 40), at.index);
+  if (maestroOnly(match)) return CARD_WORD.test(before);
+  if (at.strict || /\D/.test(match)) return true;
   return CARD_WORD.test(before) || !ID_BEFORE.test(before);
 }
 

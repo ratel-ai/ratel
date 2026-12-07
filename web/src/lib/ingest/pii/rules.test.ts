@@ -273,11 +273,16 @@ const SAMPLES: Record<string, { pos: Sample[]; neg: string[] }> = {
       [fake('password": "', "Tr0ub4dor&3xx", '"'), "Tr0ub4dor&3xx"],
       [fake('\\"access_token\\":\\"', "abcDEF123456", '\\"'), "abcDEF123456"],
       [fake("password: '", "correct horse battery", "'"), "correct horse battery"],
+      // A value that only starts like a mask is still a value.
+      [fake("password=", "[A]hunter2hunter2"), "[A]hunter2hunter2"],
+      [fake('password": "', "[X]Tr0ub4dor3", '"'), "[X]Tr0ub4dor3"],
     ],
     neg: [
       "token count: 12",
       "password=[SECRET]",
+      "password=[EMAIL_3c374c43] next",
       'password": "[SECRET]"',
+      "password: '[SECRET]'",
       "password: required",
       "max_tokens: 4096",
       "token_count=128000",
