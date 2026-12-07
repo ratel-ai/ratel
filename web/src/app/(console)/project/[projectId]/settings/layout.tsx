@@ -3,7 +3,7 @@ import { SettingsChrome } from "@/components/console/settings/SettingsChrome";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 import { isDbConfigured } from "@/lib/platform/db/client";
-import { piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
+import { piiRedactionOffForAll, piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
 import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 
 /**
@@ -21,7 +21,10 @@ export default async function ProjectSettingsLayout({
   if (!isDbConfigured()) return children;
   const { projectId } = await params;
   const repositories = await repositoriesEnabledForProject(projectId).catch(() => false);
-  const scope = await findProjectScope(projectId);
+  // Off for every project: no project is read for the tab.
+  const scope = piiRedactionOffForAll()
+    ? null
+    : await findProjectScope(projectId).catch(() => null);
   const privacy = scope
     ? await piiRedactionOn({ projectId: scope.project.id, organizationId: scope.organization.id })
     : false;

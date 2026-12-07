@@ -5,6 +5,7 @@ import { CORE_FLAGS, type CoreFlag, type FlagSubject } from "@/lib/contracts/fea
 import {
   PII_REDACTION_FLAG,
   piiRedactionDecided,
+  piiRedactionOffForAll,
   piiRedactionOn,
 } from "@/lib/platform/pii-redaction-flag";
 
@@ -77,4 +78,14 @@ test("ingest asks for the decision itself: a failed one is an error, not off", a
   };
   assert.equal(await piiRedactionDecided(PROJECT, forced), true);
   assert.equal(await piiRedactionDecided(PROJECT, oss(NOTHING_SET)), false);
+});
+
+test("off for all is known with no project: OSS without the switch, or the operator turned it off", () => {
+  assert.equal(piiRedactionOffForAll(oss(NOTHING_SET)), true);
+  const set = (piiRedaction: boolean) => resolveConfig({ override: { flags: { piiRedaction } } });
+  assert.equal(piiRedactionOffForAll(oss(set(true))), false);
+  // With the edition's port, each project is decided on its own, unless the operator forced off.
+  const port = { enabled: async () => true };
+  assert.equal(piiRedactionOffForAll({ config: NOTHING_SET, edition: "Ratel", port }), false);
+  assert.equal(piiRedactionOffForAll({ config: set(false), edition: "Ratel", port }), true);
 });

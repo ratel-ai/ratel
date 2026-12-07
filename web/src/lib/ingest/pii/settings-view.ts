@@ -296,11 +296,15 @@ const PATTERN_SIGNS = [
   /\[|\\/, // a class or an escape, even one not closed yet: rtl_[0-9
 ];
 
-/** `policy_number`, `claim.policy_number`, `policyNumber`, `*_policy_id`: one name, no spaces. */
+/**
+ * `policy_number`, `claim.policy_number`, `policyNumber`, `*_policy_id`: one name, no spaces.
+ * Lowercase words joined by `_` or `.`, or camelCase whose first word has two letters or more. A
+ * name of a product or a company is a word: `iPhone`, `eBay`, `Acme_Corp`, `Project.Falcon`.
+ */
 const FIELD_LIKE = [
   /^\*[\w.-]+$/,
-  /^[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z][A-Za-z0-9]*)+$/,
-  /^[a-z][a-z0-9]*(?:[A-Z][a-z0-9]+)+$/,
+  /^[a-z][a-z0-9]*(?:[_.][a-z][A-Za-z0-9]*)+$/,
+  /^[a-z][a-z0-9]+(?:[A-Z][a-z0-9]+)+$/,
 ];
 
 /** The first value that looks like a pattern (regex), or null. */
@@ -397,16 +401,30 @@ export function withLines(draft: RuleDraft, text: string): RuleDraft {
   return withValues(draft, linesOf(`${draft.values}\n${text}`));
 }
 
-/** The draft with one value changed in place; an empty value removes it. */
+/** Why a value cannot replace `from`, or null: it is already a value of the rule. */
+export function lineValueProblem(draft: RuleDraft, from: string, to: string): string | null {
+  const value = to.trim();
+  if (value === "" || value === from) return null;
+  return linesOf(draft.values).includes(value) ? `${value} is already a value of this rule.` : null;
+}
+
+/**
+ * The draft with one value changed in place; an empty value removes it. A value that is already
+ * in the rule changes nothing (`lineValueProblem` says why). The line keeps a kind the reader
+ * chose for it.
+ */
 export function withLineValue(draft: RuleDraft, from: string, to: string): RuleDraft {
   const value = to.trim();
   const lines = linesOf(draft.values);
   if (value === from) return draft;
-  if (value === "" || lines.includes(value)) return withoutLine(draft, from);
-  return withValues(
+  if (value === "") return withoutLine(draft, from);
+  if (lines.includes(value)) return draft;
+  const changed = withValues(
     draft,
     lines.map((line) => (line === from ? value : line)),
   );
+  const chosen = draft.kinds[from];
+  return chosen === undefined ? changed : withLineKind(changed, value, chosen);
 }
 
 /** The draft without one value. */
@@ -711,4 +729,36 @@ export function testRule(draft: RuleDraft, text: string, selection: PiiSelection
   };
 }
 
-export const RULES_LIMIT_NOTE = `Up to ${CUSTOM_LIMITS.rules} rules, ${CUSTOM_LIMITS.values} values each, ${CUSTOM_LIMITS.valueChars} characters a value (${CUSTOM_LIMITS.patternChars} for a pattern).`;
+export const RULES_LIMIT_NOTE = `Up to ${CUSTOM_LIMITS.rules} rules: a label with words, field names and patterns counts once for each kind. ${CUSTOM_LIMITS.values} values a rule, ${CUSTOM_LIMITS.valueChars} characters a value (${CUSTOM_LIMITS.patternChars} for a pattern).`;
+
+/** What a save leaves on the page: the settings now saved, the error to show, and the toast. */
+export interface PageSave {
+  saved: PiiSettings;
+  error: string | null;
+  toast: string | null;
+}
+
+/**
+ * Saves what the page holds. A refused or failed save keeps the last saved settings, so the page
+ * still has changes to save, and says why.
+ */
+export async function savePage(
+  settings: PiiSettings,
+  saved: PiiSettings,
+  send: (settings: PiiSettings) => Promise<{ ok: true } | { ok: false; error: string }>,
+): Promise<PageSave> {
+  let result: { ok: true } | { ok: false; error: string };
+  try {
+    result = await send(settings);
+  } catch {
+    result = { ok: false, error: SAVE_FAILED };
+  }
+  if (!result.ok) return { saved, error: result.error, toast: null };
+  return {
+    saved: settings,
+    error: null,
+    toast: settings.enabled ? "PII Redaction is on" : "PII Redaction is off",
+  };
+}
+
+export const SAVE_FAILED = "Could not save. Try again.";

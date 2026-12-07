@@ -2,19 +2,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { CategoryTypes } from "@/components/console/settings/PiiCategories";
+import { syncPreviewAnimations } from "@/components/console/settings/PiiPreview";
+import { PiiRedactionForm } from "@/components/console/settings/PiiRedactionForm";
 import {
-  CategoryTypes,
-  PiiRedactionForm,
+  isLineEdit,
   RuleGuide,
   RuleLines,
   RulesReadout,
   RuleTester,
-  syncPreviewAnimations,
-} from "@/components/console/settings/PiiRedactionForm";
+} from "@/components/console/settings/PiiRuleDialog";
 import { PII_GROUPS, PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { DEFAULT_PII_SETTINGS, type PiiSettings } from "@/lib/ingest/pii/settings";
 import {
   draftLines,
+  lineValueProblem,
   NEW_RULE,
   PII_FIELD_AND_INTRO,
   PII_FIELD_ONLY,
@@ -369,7 +371,7 @@ function lineTable(values: string, masks = true, adding = "") {
       adding,
       onAdding: () => {},
       onAdd: () => {},
-      onValue: () => {},
+      onValue: () => true,
       onRemove: () => {},
       onKind: () => {},
     }),
@@ -425,16 +427,45 @@ test("the line table adds, changes and removes values; a value is read once it i
   );
   draft = withLineKind(draft, "api_key", "terms");
   assert.deepEqual(draft.kinds, { api_key: "terms" });
-  // A changed value is read again: the kind picked for the old one does not stay.
+  // A changed value keeps the kind the reader picked for it.
   draft = withLineValue(draft, "api_key", "policyNumber");
-  assert.deepEqual(draft.kinds, {});
+  assert.deepEqual(draft.kinds, { policyNumber: "terms" });
   assert.equal(draft.values, "Project Falcon\npolicyNumber\nrtl_[0-9]{12}");
   assert.equal(withLineValue(draft, "policyNumber", " ").values, "Project Falcon\nrtl_[0-9]{12}");
+  // A value the rule already has changes nothing, and the table says why.
+  assert.equal(withLineValue(draft, "policyNumber", "Project Falcon"), draft);
   assert.equal(
-    withLineValue(draft, "policyNumber", "Project Falcon").values,
-    "Project Falcon\nrtl_[0-9]{12}",
+    lineValueProblem(draft, "policyNumber", " Project Falcon "),
+    "Project Falcon is already a value of this rule.",
   );
+  assert.equal(lineValueProblem(draft, "policyNumber", "policyNumber"), null);
+  assert.equal(lineValueProblem(draft, "policyNumber", "claim_id"), null);
   assert.equal(withoutLine(draft, "Project Falcon").values, "policyNumber\nrtl_[0-9]{12}");
+});
+
+test("Escape in a value being changed puts it back and keeps the rule dialog open", () => {
+  const inside = {
+    closest: (selector: string) => (selector === "[data-pii-line-value]" ? {} : null),
+  };
+  const outside = { closest: () => null };
+  assert.equal(isLineEdit(inside), true);
+  assert.equal(isLineEdit(outside), false);
+  assert.equal(isLineEdit(null), false);
+  assert.equal(isLineEdit({}), false);
+  // Each value of the table is marked, so the dialog can tell.
+  const html = renderToStaticMarkup(
+    createElement(RuleLines, {
+      lines: [{ value: "api_key", kind: "fields", told: "fields", problem: null, hint: null }],
+      masks: true,
+      adding: "",
+      onAdding: () => {},
+      onAdd: () => {},
+      onValue: () => true,
+      onRemove: () => {},
+      onKind: () => {},
+    }),
+  );
+  assert.match(html, /data-pii-line-value/);
 });
 
 test("the JSON read-out lists each value as Ratel reads it, once the rules are checked", () => {

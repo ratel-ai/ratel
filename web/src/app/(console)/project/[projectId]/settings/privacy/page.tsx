@@ -3,7 +3,7 @@ import { PiiRedactionSection } from "@/components/console/settings/PiiRedactionS
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
-import { piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
+import { piiRedactionOffForAll, piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Privacy" };
@@ -21,6 +21,8 @@ export default async function PrivacySettingsPage({
       </DatabaseUnavailable>
     );
   }
+  // Off for every project: 404 before any project is read.
+  if (piiRedactionOffForAll()) notFound();
   const scope = await requireProjectScope((await params).projectId);
   const available = await piiRedactionOn({
     projectId: scope.project.id,

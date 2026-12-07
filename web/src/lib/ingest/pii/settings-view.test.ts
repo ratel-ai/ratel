@@ -19,7 +19,9 @@ import {
   ruleSummary,
   rulesJson,
   rulesOfJson,
+  SAVE_FAILED,
   sameSettings,
+  savePage,
   settingsOfPage,
   testRule,
   typeGroups,
@@ -361,4 +363,44 @@ test("a never-mask rule is tested against the types the page has on", () => {
   );
   assert.ok(mixed.ok);
   assert.equal(mixed.summary, "Masks 2 values.");
+});
+
+test("a name with a capital inside is a word unless it reads as camelCase of two words", () => {
+  for (const word of ["iPhone", "eBay", "Acme_Corp", "Project.Falcon", "McDonald"]) {
+    assert.equal(kindOfValue(word), "terms", word);
+  }
+  for (const field of ["policyNumber", "claim.policy_number", "user_id", "*.email"]) {
+    assert.equal(kindOfValue(field), "fields", field);
+  }
+});
+
+test("Save keeps what it stored; a refused or failed save keeps the page's changes", async () => {
+  const saved = pageSettings(DEFAULT_PII_SETTINGS);
+  const state = pageStateOf(DEFAULT_PII_SETTINGS);
+  const next = settingsOfPage({ ...state, enabled: true });
+  assert.ok(!sameSettings(next, saved), "a switch is a change to save");
+
+  const ok = await savePage(next, saved, async () => ({ ok: true }));
+  assert.deepEqual(ok, { saved: next, error: null, toast: "PII Redaction is on" });
+  assert.ok(sameSettings(settingsOfPage({ ...state, enabled: true }), ok.saved), "no change left");
+
+  const refused = await savePage(next, saved, async () => ({ ok: false, error: "No." }));
+  assert.deepEqual(refused, { saved, error: "No.", toast: null });
+  assert.ok(!sameSettings(next, refused.saved), "the change is still there to save");
+
+  const thrown = await savePage(next, saved, async () => {
+    throw new Error("network");
+  });
+  assert.deepEqual(thrown, { saved, error: SAVE_FAILED, toast: null });
+});
+
+test("JSON Apply puts the rules on the page as a change to save", () => {
+  const state = pageStateOf({ ...DEFAULT_PII_SETTINGS, enabled: true });
+  const saved = settingsOfPage(state);
+  const read = rulesOfJson('{"rules":[{"label":"policy","values":["policy_number"]}]}');
+  assert.ok(read.ok);
+  const applied = settingsOfPage({ ...state, rules: read.rules });
+  assert.deepEqual(applied.rules, [{ kind: "fields", label: "POLICY", values: ["policy_number"] }]);
+  assert.ok(!sameSettings(applied, saved));
+  assert.deepEqual(rulesOfJson("{"), { ok: false, error: "The text is not JSON." });
 });

@@ -41,10 +41,29 @@ test("a member, a stranger and a support session change nothing; an admin does",
 });
 
 test("a choice that is not valid is not saved", async () => {
-  const { deps, saved } = setup();
-  const result = await changePiiSettings("p", { ...CHOICE, preset: "paranoid" }, deps);
-  assert.equal(result.ok, false);
-  assert.deepEqual(saved, []);
+  const many = Array.from({ length: 51 }, (_, index) => ({
+    kind: "terms",
+    label: `RULE_${index}`,
+    values: [`word${index}`],
+  }));
+  const invalid: [unknown, RegExp][] = [
+    [{ ...CHOICE, preset: "paranoid" }, /invalid/],
+    [{ ...CHOICE, overrides: { NOT_A_TYPE: false } }, /"NOT_A_TYPE" is not a PII type/],
+    [{ ...CHOICE, rules: [{ kind: "patterns", label: "X", values: ["rtl_[0-9"] }] }, /pattern/],
+    [{ ...CHOICE, rules: many }, /50/],
+    [{ ...CHOICE, maskStyle: "hashed" }, /invalid/],
+    [{ ...CHOICE, extra: true }, /invalid/],
+  ];
+  for (const [choice, error] of invalid) {
+    const { deps, saved, observed } = setup();
+    const result = await changePiiSettings("p", choice as PiiSettings, deps);
+    assert.ok(
+      !result.ok && error.test(result.error),
+      `${String(error)}: ${JSON.stringify(result)}`,
+    );
+    assert.deepEqual(saved, []);
+    assert.deepEqual(observed, []);
+  }
 });
 
 function scope(role: string | null): Partial<PiiActionDeps> {

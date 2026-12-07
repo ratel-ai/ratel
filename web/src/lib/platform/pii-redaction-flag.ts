@@ -3,6 +3,7 @@ import {
   type FeatureFlagDeps,
   featureDecision,
   featureEnabled,
+  featureOffForAll,
 } from "@/lib/platform/experimental-features";
 
 /**
@@ -34,4 +35,12 @@ export function piiRedactionDecided(
   deps: Partial<FeatureFlagDeps> = {},
 ): Promise<boolean> {
   return featureDecision(PII_REDACTION_FLAG, subject, deps);
+}
+
+/**
+ * Whether the switch is off for every project, known with no project: a page answers 404 and the
+ * settings frame hides the tab before any project is read.
+ */
+export function piiRedactionOffForAll(deps: Partial<FeatureFlagDeps> = {}): boolean {
+  return featureOffForAll(PII_REDACTION_FLAG, deps);
 }
