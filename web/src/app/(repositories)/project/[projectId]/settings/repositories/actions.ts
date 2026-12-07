@@ -71,7 +71,7 @@ export async function linkRepositoryAction(
       ok: false,
       error:
         result.reason === "not_configured"
-          ? "The Ratel GitHub App is not set up on this deployment."
+          ? "The GitHub App is not set up on this install. An admin creates it in Settings > Repositories."
           : "This repository is not in an installation of this project. Install the App on it first.",
     };
   }
@@ -480,8 +480,9 @@ const SETUP_REFUSALS: Record<SetupRefusal, string> = {
   not_found: "This was not found in the project.",
   not_admin: "Only a project admin can do this.",
   restricted: SUPPORT_SESSION_RESTRICTED_MESSAGE,
-  not_configured: "The Ratel GitHub App is not set up on this deployment.",
-  not_installed: "The Ratel GitHub App is not installed on this repository. Install it first.",
+  not_configured:
+    "The GitHub App is not set up on this install. An admin creates it in Settings > Repositories.",
+  not_installed: "The GitHub App is not installed on this repository. Install it first.",
   not_granted:
     "This project's GitHub grant does not hold this repository with push access. Connect GitHub again as a person who can push to it.",
   bad_request: "This request is not valid.",
