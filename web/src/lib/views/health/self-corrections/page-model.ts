@@ -773,8 +773,8 @@ export interface BuildInput {
   filters: SelfCorrectionFilters;
   reads: CorrectionReads;
   names: CorrectionNames;
-  /** What the project is (RTL-410); null or absent when unreadable. */
-  profile?: Pick<ReadProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); null or absent when unreadable. */
+  profile?: ReadProfile | null;
 }
 
 function stateOf(reads: CorrectionReads): PageState {

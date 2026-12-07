@@ -2,8 +2,9 @@
 
 ## Status
 
-Proposed, behind the `flows` flag (`FF_FLOWS`), off by default. Supersedes the project kind of
-[ADR 0017](0017-project-profiles.md) once it is on for every project.
+Accepted, behind one switch, `flows` (`FF_FLOWS`; Ratel Cloud's `cloud-flows` in Admin › Flags),
+off by default. Supersedes the project kind of [ADR 0017](0017-project-profiles.md): its detection,
+its picker and its MCP tools are removed. Off, everything reads as before #571.
 
 ## Context
 
@@ -39,7 +40,7 @@ next; and the commonest shapes (the same steps in the same order, repeats collap
 finish rate and run time. The signal run stores it as `summary.flows`, best-effort.
 
 **No kind, and nothing missing.** Nothing is expected that the spans do not show, so no page says
-"not captured" for a step type the project never sends. With `flows` on and `projectProfiles` off,
+"not captured" for a step type the project never sends. With `flows` on,
 `projectProfileFor` returns only what content the traces hold (`flows/content.ts`, from the stored
 setup facts) and no kind (`watch` null): without a model call, Agent health asks for no model
 call, content or tool definitions, Traces and Session replay say "No message in these traces" and
@@ -53,11 +54,11 @@ detector even with the flag off. Off, nothing is read, stored or shown (Insights
 
 ## Consequences
 
-- The project-profile code stays behind `projectProfiles` (off) until flows replace its readers.
-  Then the kind axes, the override table, the Settings picker and `get_project_profile` /
-  `set_project_profile` are removed.
-- Kept from ADR 0017: the run's root-span failure reads, and the run-level detectors (failures by
-  release, stalled calls, gave up after a failure), which move onto flow steps.
+- One switch for the whole fix: `flows` turns on the flows reading and page, content asked for
+  per step type, and ADR 0017's run-level issues (failures by release, stalled calls, gave up
+  after a failure) with the root-span reads they need. There is no separate project-kind switch.
+- No project kind is read, stored or shown. The `project_profile_overrides` table stays until a
+  later migration drops it, so this change deletes no data.
 - Content is asked for per step type that is seen: model calls with empty text mean content is
   off. A project with no model calls is asked for nothing about content.
 - A busy window reads its newest spans and says so. Medians keep at most 400 timings per step.

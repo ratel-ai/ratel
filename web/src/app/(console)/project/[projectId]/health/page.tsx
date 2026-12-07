@@ -98,7 +98,7 @@ export default async function AgentHealthPage({
   const billingEnabled = billingSelfServe(organization);
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
-  // What the project is (RTL-410); null with an unreadable profile, and the page reads as a chat.
+  // What content the traces hold (ADR-0020); null with an unreadable profile, and the page reads as a chat.
   const profile = await projectProfileFor(project.id, organization.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
   const lowConfidenceFloor = (await toolRunInsightsEnabled(project.id, organization))

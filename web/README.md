@@ -74,15 +74,15 @@ stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `projectProfiles`, `flows`, `agentConfig`): in the file
+`unifiedRunStatus`, `healthFixedWindow`, `flows`, `agentConfig`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_PROJECT_PROFILES`, `FF_FLOWS` and `FF_AGENT_CONFIG`. `agentConfig` gates Prompts and Models in the
+`FF_FLOWS` and `FF_AGENT_CONFIG`. `agentConfig` gates Prompts and Models in the
 Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
-`flows` gates Flows: a project's runs as steps grouped by conversation (or trace), read from its spans
-with every signal run ([ADR-0020](../docs/adr/0020-flows.md)). `projectProfiles` gates the project kind
-([ADR-0017](../docs/adr/0017-project-profiles.md)): off, every project reads as a chat. `evals` gates Ratel
+`flows` gates the fix for projects that are not chats ([ADR-0020](../docs/adr/0020-flows.md)): every
+turn read as the steps its spans show, content asked for only on the step types the traces hold, and
+the run-level issues; off, everything reads as before. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
@@ -114,7 +114,7 @@ session replay; read by rules
 with every signal run, except one kind that stands on the outcome reading's model answers and is
 shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
-`healthFixedWindow`, `projectProfiles`, `flows`) on its own. The eval gate's pages live in the
+`healthFixedWindow`, `flows`) on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout answers a real 404 with the feature off, above
 the project's loading boundary. Everything else is on for everyone:
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,

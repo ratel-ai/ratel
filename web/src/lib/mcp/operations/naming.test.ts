@@ -19,7 +19,6 @@ const operations = assembleOperations({
   evals: true,
   repositories: true,
   agents: true,
-  projectProfiles: true,
 });
 const byId = new Map(operations.map((operation) => [operation.id, operation]));
 

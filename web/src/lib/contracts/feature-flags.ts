@@ -33,12 +33,9 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
-  // Project profiles (ADR-0017, RTL-410): the project kind Agent health, Traces, Session replay and
-  // MCP read a project by, the Project kind setting and the run-level issues. Off, every project
-  // reads as a chat, as before. Owner: kayraucklnc.
-  "projectProfiles",
-  // Flows (RAT-1787): one model of steps for every project, grouped by conversation or trace, with
-  // per-step fail rate, retries, latency and transitions. Replaces the project kind. Owner: kayraucklnc.
+  // Flows (RAT-1787, ADR-0020): the fix for projects that are not chats, in one switch. Every turn
+  // read as the steps its spans show (the Flows page), content asked for only on the step types the
+  // traces hold, and the run-level issues. Off, everything reads as before #571. Owner: kayraucklnc.
   "flows",
   // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
   // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.

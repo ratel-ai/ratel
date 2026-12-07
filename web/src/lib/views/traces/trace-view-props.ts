@@ -39,7 +39,7 @@ export async function loadTraceViewProps(
     compareHref: string;
     tab: string | undefined;
     spanId: string | null;
-    /** What the project is (RTL-410), read by the caller for its reader; absent or null, as before. */
+    /** What content the traces hold (ADR-0020), read by the caller for its reader; absent or null, as before. */
     profile?: ReadProfile | null;
     /**
      * The `unifiedRunStatus` switch, when the caller read it for the project's organization;
@@ -109,8 +109,8 @@ function subAgentRows(agents: AgentSubtree[]): AgentSubtree[] {
 }
 
 /**
- * The tab the address asks for, or Timeline. `run` is project profiles' (RTL-410): without a
- * profile it is no tab, as before, and reads as Timeline.
+ * The tab the address asks for, or Timeline. `run` is `flows`' (ADR-0020): without a profile it
+ * is no tab, as before #571, and reads as Timeline.
  */
 export function initialTabOf(tab: string | undefined, hasProfile: boolean): TraceTab {
   if (!tab || !TABS.has(tab) || (tab === "run" && !hasProfile)) return "timeline";

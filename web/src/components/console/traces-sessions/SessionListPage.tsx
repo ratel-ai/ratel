@@ -80,7 +80,7 @@ export async function SessionListPage({
           },
         ),
     }),
-    // RTL-410: null with an unreadable profile, and the list reads as a chat.
+    // ADR-0020: null with `flows` off or nothing read, and the list reads as a chat.
     projectProfileFor(project.id),
   ]);
   // RC-752: turns with no session read "No sessions yet", not "No turns yet".

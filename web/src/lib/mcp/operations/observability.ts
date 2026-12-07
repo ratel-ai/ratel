@@ -58,7 +58,7 @@ import {
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
 import { runStatus, unifiedRunStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
-import { askCopy, profileLabel } from "@/lib/views/project-profile/copy";
+import { askCopy } from "@/lib/views/project-profile/copy";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 import type { TraceViewProps } from "@/lib/views/traces/trace-view-types";
 import { withoutCapturedText } from "@/lib/views/traces/without-captured-text";
@@ -142,7 +142,7 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
     profile?: ReadProfile | null,
   ) => Promise<TraceViewProps | null>;
   /**
-   * What the project is (RTL-410), as the console reads it: null when
+   * What content the traces hold (ADR-0020), as the console reads it: null when
    * unreadable. Optional, so a stub without it reads none.
    */
   projectProfile?: (
@@ -153,10 +153,8 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
 
 /** The profile's one line for a tool's hint, or null without one. */
 function profileHint(profile: ReadProfile | null): string | null {
-  if (!profile) return null;
-  // No kind with `flows` (ADR-0020): only what the step types say.
-  if (profile.watch === null) return askCopy(profile)?.detail ?? null;
-  return `Project read as ${profileLabel({ watch: profile.watch, content: profile.content })}.`;
+  // Behind `flows` (ADR-0020): only what the step types say.
+  return profile ? (askCopy(profile)?.detail ?? null) : null;
 }
 
 /** get_trace's hint, by whether content may be read. */
@@ -385,7 +383,7 @@ export function observabilityOperations(
             })),
             ...(facets ? { facets: capFacets(facets, tracker) } : {}),
             ...withheldMarker(content),
-            // RTL-410: what the project is; null when unreadable.
+            // ADR-0020: what content the traces hold; null when unreadable.
             ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,
@@ -459,7 +457,7 @@ export function observabilityOperations(
               ...spanFacts(span, tracker, content),
             })),
             ...withheldMarker(content),
-            // RTL-410: what the project is; null when unreadable.
+            // ADR-0020: what content the traces hold; null when unreadable.
             ...(profile ? { profile } : {}),
           },
           truncated: tracker.value,

@@ -178,7 +178,7 @@ export interface PageInputs {
   lowConfidenceFloor?: number;
   /** Earlier readings' stored Health scores, newest first (`listEarlierHealthScores`). */
   scoreHistory?: readonly unknown[];
-  /** What the project is (RTL-410); absent when unreadable. */
+  /** What content the traces hold (ADR-0020); absent when unreadable. */
   profile?: ReadProfile | null;
   /**
    * `healthFixedWindow` (RP-1800): `run` is the shown window's own reading, so the band reads its
@@ -343,7 +343,7 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
       insights: inputs.insights,
     }),
     // Written by every run since the setup card; older summaries read as null.
-    // The facts this kind of project is asked for (RTL-410); without a profile, exactly as before.
+    // The facts asked for, from the step types the traces hold (ADR-0020); without a profile, as before.
     setup: setupFactsFor(
       parseStoredSetup((summary as RunSummary & { setup?: unknown }).setup),
       inputs.profile ?? null,

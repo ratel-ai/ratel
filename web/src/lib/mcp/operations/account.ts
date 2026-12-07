@@ -81,12 +81,8 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
   },
   {
-    key: "projectProfiles",
-    note: "the project kind: Agent health, Traces, Session replay and MCP read the project as its detected kind (agent host, tool server, content off), the Project kind setting, get_project_profile and set_project_profile, and the run-level issues. Off, every project reads as a chat",
-  },
-  {
     key: "flows",
-    note: "Flows: each signal run reads the project's runs as steps grouped by conversation (or trace), with fail rate, retries, latency and transitions per step, and the console's Flows page shows them. No tool reads them yet.",
+    note: "Flows, the fix for projects that are not chats: each signal run reads every turn as the steps its spans show (fail rate, retries, latency, transitions; the console's Flows page), Agent health and Traces ask for content only on the step types the traces hold, and the run-level issues are raised. Off, as before #571.",
   },
   {
     key: "agentConfig",

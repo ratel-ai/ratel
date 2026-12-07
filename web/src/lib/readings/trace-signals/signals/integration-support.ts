@@ -187,7 +187,7 @@ export function jobDeps(
         loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
         linkPage: (p, turns) => linkRunsPage(p, turns, db),
       }),
-    loadSetupCounts: (p, w, _db, options) => loadSetupCounts(p, w, db, options),
+    loadSetupCounts: (p, w) => loadSetupCounts(p, w, db),
     enqueueLabels: async () => null,
     canLabel: () => false,
     countUnbuilt: (p, since) => countUnbuiltTurnEvents(p, since, UNBUILT_COUNT_CAP, db),

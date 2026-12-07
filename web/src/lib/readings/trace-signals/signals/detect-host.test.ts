@@ -230,7 +230,7 @@ test("a run that failed on its own counts for the release even when its calls wo
   );
 });
 
-test("with projectProfiles off a run-level kind is measured but never raised", () => {
+test("with flows off a run-level kind is measured but never raised", () => {
   const specs = [...times(40, () => failed("3.7.0")), ...times(40, () => ok("3.7.1"))];
   assert.equal(only(analyze(specs).signals, "release_failing").length, 1, "on: raised");
   const off = analyze(specs, false);

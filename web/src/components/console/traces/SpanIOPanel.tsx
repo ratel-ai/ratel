@@ -57,8 +57,8 @@ export function SpanIOPanel({
   /** Whether the turn carries any message content, on its spans or its payload. */
   turnHasContent?: boolean;
   onSelectSpan?: (spanId: string) => void;
-  /** What the project is (RTL-410); null keeps today's copy. */
-  profile?: Pick<ReadProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); null keeps today's copy. */
+  profile?: ReadProfile | null;
   /** Whether the run has a model call at all: without one, no message sits on one. */
   hasModelCalls?: boolean;
 }) {
@@ -141,7 +141,7 @@ function IOFormatted({
   io: SpanIO;
   rawState: RawState;
   turnHasContent: boolean;
-  profile: Pick<ReadProfile, "watch" | "content"> | null;
+  profile: ReadProfile | null;
   hasModelCalls: boolean;
   onSelectSpan?: (spanId: string) => void;
 }) {

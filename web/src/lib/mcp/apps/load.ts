@@ -52,7 +52,6 @@ export const defaultMcpAppLoadDeps: McpAppLoadDeps = {
       ...assembleOperations({
         evals: true,
         agents: true,
-        projectProfiles: true,
         agentConfig: true,
       }).map((operation) => operation.id),
     ]),
