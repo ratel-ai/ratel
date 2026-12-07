@@ -90,6 +90,8 @@ function settings(builderAvailable: boolean): string {
         agents: { agents: [], agentKeys: [] },
         pane: { kind: "repository" as const, repositoryId: 7 },
         installUrl: null,
+        appSetup: { kind: "ready" as const },
+        appCreated: false,
         installed: null,
         restricted: false,
         firstBuild: {

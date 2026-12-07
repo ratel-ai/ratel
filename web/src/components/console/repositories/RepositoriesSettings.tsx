@@ -29,8 +29,10 @@ import type {
   LinkedRepository,
   ProjectRepositories,
 } from "@/lib/views/repositories/links";
+import type { GitHubAppSetupView } from "@/lib/views/repositories/wiring";
 import { BuildBranchLine } from "./BuildBranchLine";
 import { CodeAgents } from "./CodeAgents";
+import { CreateGitHubApp } from "./CreateGitHubApp";
 
 /** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
 export type FirstBuild = { href: string; label: string } | null;
@@ -52,6 +54,8 @@ export function RepositoriesSettings({
   agents,
   pane,
   installUrl,
+  appSetup,
+  appCreated,
   installed,
   restricted,
   firstBuild,
@@ -64,6 +68,10 @@ export function RepositoriesSettings({
   pane: RepositoriesPane;
   /** The App's install link for this project and person; null until the App is set up. */
   installUrl: string | null;
+  /** What to offer while the install has no GitHub App (`ready` once it has one). */
+  appSetup: GitHubAppSetupView;
+  /** GitHub just sent the admin back from creating the App. */
+  appCreated: boolean;
   /** The installation GitHub just sent the person back from, if any. */
   installed: number | null;
   /** Inside an admin support session: nothing is linked or unlinked. */
@@ -100,36 +108,33 @@ export function RepositoriesSettings({
               Finishing the GitHub connection.
             </p>
           ) : null}
-          <ConnectCard installUrl={installUrl} restricted={restricted} />
+          {appCreated && installUrl ? (
+            <Callout tone="success">
+              The GitHub App is created. Install it on your repositories to connect them.
+            </Callout>
+          ) : null}
+          {installUrl ? (
+            <ConnectCard installUrl={installUrl} restricted={restricted} />
+          ) : (
+            <CreateGitHubApp setup={appSetup} restricted={restricted} />
+          )}
         </>
       )}
     </div>
   );
 }
 
-function ConnectCard({
-  installUrl,
-  restricted,
-}: {
-  installUrl: string | null;
-  restricted: boolean;
-}) {
+function ConnectCard({ installUrl, restricted }: { installUrl: string; restricted: boolean }) {
   return (
     <div className="flex flex-col items-start gap-4 rounded-lg border border-line p-5">
-      <p className="text-sm text-fg">
-        {installUrl
-          ? "Connect a GitHub account to find your agents."
-          : "The Ratel GitHub App is not set up on this deployment yet."}
-      </p>
-      {installUrl ? (
-        <Button
-          variant="primary"
-          disabled={restricted}
-          onClick={() => window.location.assign(installUrl)}
-        >
-          Connect GitHub
-        </Button>
-      ) : null}
+      <p className="text-sm text-fg">Connect a GitHub account to find your agents.</p>
+      <Button
+        variant="primary"
+        disabled={restricted}
+        onClick={() => window.location.assign(installUrl)}
+      >
+        Connect GitHub
+      </Button>
     </div>
   );
 }
