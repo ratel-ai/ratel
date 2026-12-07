@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { hasNoNul, NUL_PROBLEM } from "@/lib/contracts/json-text";
 import type { GeoAttributes } from "@/lib/ingest/geo/attributes";
-import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/span-rows";
+import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
 
 const key = z
   .string()

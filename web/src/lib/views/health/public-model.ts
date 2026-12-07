@@ -72,6 +72,8 @@ const MODEL_RULES: Rules<HealthPageModel> = {
   evidenceTurnsPerSignal: () => 0,
   captureUnlocks: () => [],
   setup: () => null,
+  // What the team set its project kind to is its own setting: a shared page reads as a chat.
+  profile: () => undefined,
   computedAt: same("computedAt"),
   signalWindowDays: same("signalWindowDays"),
   workflows: (m) => (m.workflows ? pick(m.workflows, WORKFLOWS_RULES) : null),
@@ -85,6 +87,8 @@ const MODEL_RULES: Rules<HealthPageModel> = {
   score: (m) => m.score ?? undefined,
   // Turn counts only; the shared page's loader never sets it (RC-828).
   lowConfidence: same("lowConfidence"),
+  // The window, a count and a time: nothing a run or a user wrote.
+  figureBasis: same("figureBasis"),
 };
 
 const SIGNAL_RULES: Rules<SignalView> = {

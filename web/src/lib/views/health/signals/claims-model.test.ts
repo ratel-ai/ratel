@@ -110,6 +110,39 @@ test("every kind renders a claim, figure, cost and fix without two-decimal numbe
   }
 });
 
+test("sequence_chain states the stronger direction, at or above the always floor", () => {
+  // After list_x the agent runs assign in 94% of turns; list_x precedes only 2% of assign's turns.
+  const strong = { n: 47, turnsA: 50, turnsB: 2_350, conditional: 0.94, shareOfB: 0.02 };
+  const after = claimModel(
+    record("sequence_chain", { metrics: { ...strong, strongSide: "after_a" } }),
+    NAMES,
+    30,
+  );
+  assert.equal(after.claim, "After Find task, the agent runs Assign task in 94% of turns.");
+  assert.equal(after.figure?.value, 0.94);
+  const legacy = claimModel(record("sequence_chain", { metrics: strong }), NAMES, 30);
+  assert.equal(legacy.claim, after.claim, "rows stored before strongSide read the same");
+  const before = claimModel(
+    record("sequence_chain", {
+      metrics: {
+        n: 47,
+        turnsA: 2_350,
+        turnsB: 50,
+        conditional: 0.02,
+        shareOfB: 0.94,
+        strongSide: "before_b",
+      },
+    }),
+    NAMES,
+    30,
+  );
+  assert.equal(
+    before.claim,
+    "Find task precedes Assign task in 94% of the turns that run Assign task.",
+  );
+  for (const model of [after, legacy, before]) assert.ok((model.figure?.value ?? 0) >= 0.75);
+});
+
 test("subject chips carry catalog names and ids in claim order", () => {
   const model = claimModel(record("sequence_chain"), NAMES, 30);
   // The share is of the second tool's turns (`shareOfB`), so the sentence has
@@ -337,6 +370,57 @@ test("the padding claim states the same share its big figure shows", () => {
     /^Lists are filled to 10, and 76% of what they show scores far below the top hit\.$/,
   );
   assert.match(model.cost, /picked below #5 in 4% of its picks/);
+});
+
+test("the padding card names the threshold it fired on (RP-1801)", () => {
+  const base = {
+    medianTopK: 10,
+    pickCutoff: 5,
+    picks: 400,
+    picksBelowCutoff: 4,
+    belowCutoffShare: 4 / 400,
+    searches: 900,
+    minSearches: 100,
+    minMedianTopK: 8,
+    maxPickRankP95: 3,
+    minJunkLow: 0.5,
+  };
+  const byRank = claimModel(
+    record("padding_share", { metrics: { ...base, byRank: true, byJunk: false } }),
+    NAMES,
+    30,
+  );
+  assert.equal(
+    byRank.caveat,
+    "This card opens at 100 or more searches, when lists hold 8 or more results and 95 in 100 picks sit at #3 or higher.",
+  );
+  const byJunk = claimModel(
+    record("padding_share", {
+      metrics: {
+        ...base,
+        junkHits: 2986,
+        scoredHits: 3934,
+        junkShare: 2986 / 3934,
+        byRank: false,
+        byJunk: true,
+      },
+    }),
+    NAMES,
+    30,
+  );
+  assert.match(
+    byJunk.caveat ?? "",
+    /^This card opens at 100 or more searches, when at least 50% of the hits score far below the top hit\./,
+  );
+  // A card stored before the floors were: the floors it was read with by default.
+  const old = claimModel(
+    record("padding_share", {
+      metrics: { medianTopK: 10, pickCutoff: 5, picks: 400, byRank: true },
+    }),
+    NAMES,
+    30,
+  );
+  assert.match(old.caveat ?? "", /^This card opens at 100 or more searches/);
 });
 
 test("no customer-facing line names an engine or a statistic", () => {

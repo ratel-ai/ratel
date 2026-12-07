@@ -16,8 +16,11 @@ import type {
  *   runs, and the Wilson lower bound of the failure share at least
  *   `minFailureLow`. Severity is that bound; impact is failed runs. Route
  *   `show_turns`: the failing step is named in the metrics.
- * - `workflow_slow`: median run time at least `minRatio` x the median of all
- *   workflows' medians, and at least `minMedianMs`. Severity is
+ * - `workflow_slow`: median run time at least `minRatio` x the baseline, and
+ *   at least `minMedianMs`. The baseline is the median of all workflows'
+ *   medians, or with `baseline: "others"` (`healthFixedWindow`) the median of
+ *   the other workflows' medians, so the claim "N times as long as your other
+ *   tasks" is true. Severity is
  *   1 - baseline / median (the part of a typical run the baseline does not
  *   explain); impact is extra seconds over all runs. Route `show_turns`.
  * - `workflow_fixed_chain`: `minCoreSize`+ core tools first-called in the
@@ -97,24 +100,28 @@ function subject({ workflow, health }: WorkflowWithHealth) {
 
 function failing(entry: WorkflowWithHealth, t: WorkflowThresholds["failing"]): WorkflowSignal[] {
   const { health } = entry;
-  if (health.runs < t.minRuns || health.completion > t.maxCompletion) return [];
-  const low = wilsonLow(health.failedRuns, health.runs);
+  // Live runs only: imported history's failures are not what the agent does now.
+  const runs = health.runs - (health.importedRuns ?? 0);
+  const failedRuns = health.failedRuns - (health.importedFailedRuns ?? 0);
+  const completion = runs > 0 ? (runs - failedRuns) / runs : 0;
+  if (runs < t.minRuns || completion > t.maxCompletion) return [];
+  const low = wilsonLow(failedRuns, runs);
   if (low < t.minFailureLow) return [];
   return [
     {
       kind: "workflow_failing",
       ...subject(entry),
       severity: round4(low),
-      impact: health.failedRuns,
+      impact: failedRuns,
       route: "show_turns",
       metrics: {
-        completion: round4(health.completion),
-        runs: health.runs,
-        failedRuns: health.failedRuns,
+        completion: round4(completion),
+        runs,
+        failedRuns,
         failingStep: health.failingStep?.toolId ?? null,
         failingStepShare: health.failingStep ? round4(health.failingStep.share) : null,
       },
-      evidence: evidence(health.failedExamples, health.failedRuns, health),
+      evidence: evidence(health.failedExamples, failedRuns, health),
     },
   ];
 }
@@ -199,18 +206,34 @@ function fixedChain(
   ];
 }
 
+/** What a slow workflow is compared with: every workflow (itself too), or the other workflows only. */
+export type SlowBaseline = "all" | "others";
+
+export interface WorkflowDetectOptions {
+  /** Default `all`; `others` with `healthFixedWindow` on. */
+  baseline?: SlowBaseline;
+}
+
 /** Every workflow signal over a run's workflows, in input order, kinds in catalog order. */
 export function detectWorkflowSignals(
   entries: readonly WorkflowWithHealth[],
   thresholds: WorkflowThresholds = WORKFLOW_THRESHOLDS,
+  options: WorkflowDetectOptions = {},
 ): WorkflowSignal[] {
-  const medians = entries.flatMap((entry) =>
-    entry.health.medianMs === null ? [] : [entry.health.medianMs],
-  );
-  const baselineMs = median(medians);
+  const allBaselineMs = median(mediansOf(entries));
+  const baselineOf = (entry: WorkflowWithHealth): number | null =>
+    options.baseline === "others"
+      ? median(mediansOf(entries.filter((other) => other !== entry)))
+      : allBaselineMs;
   return entries.flatMap((entry) => [
     ...failing(entry, thresholds.failing),
-    ...slow(entry, baselineMs, thresholds.slow),
+    ...slow(entry, baselineOf(entry), thresholds.slow),
     ...fixedChain(entry, thresholds.fixedChain),
   ]);
+}
+
+function mediansOf(entries: readonly WorkflowWithHealth[]): number[] {
+  return entries.flatMap((entry) =>
+    entry.health.medianMs === null ? [] : [entry.health.medianMs],
+  );
 }

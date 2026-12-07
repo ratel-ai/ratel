@@ -1,16 +1,29 @@
 import { cn } from "@ratel/design-system/cn";
-import { ArrowLeft, ArrowRight, ArrowUpRight, HeartPulse, History } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  HeartPulse,
+  History,
+  TriangleAlert,
+} from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StepGlyph } from "@/components/console/health/kinds";
+import { TurnAfter, TurnAsked } from "@/components/console/traces/TurnConversation";
 import { TurnLinkedPanel } from "@/components/console/traces/TurnLinkedPanel";
 import { formatDuration } from "@/lib/readings/trace-signals/claims";
+import { GROUP_OF } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import {
   agentHealthHref,
   evidenceTraceHref,
   turnEventAnchor,
   turnTracesHref,
 } from "@/lib/readings/trace-signals/view";
+import { formatDuration as formatLongDuration } from "@/lib/synthesis/traces/v2/format";
+import type { TurnMarker } from "@/lib/views/health/hallucinations/turn-markers";
+import type { AfterSearch, CallAfterSearch } from "@/lib/views/traces/after-search";
+import type { TurnConversation as Conversation } from "@/lib/views/traces/sentiment/example";
 import type { TurnDetail, TurnDetailCall } from "@/lib/views/traces/turn-detail";
 
 /**
@@ -43,6 +56,14 @@ export interface TurnDetailViewProps {
   focusEventId: string | null;
   /** The session replay of this turn's session. */
   sessionHref?: string | null;
+  /** What was asked, replied and said next; null while both flags that show it are off, or nothing was read. */
+  conversation?: Conversation | null;
+  /** The turn's hallucinations, each on the call it sits on; empty while `hallucinationDetection` is off. */
+  hallucinations?: readonly TurnMarker[];
+  /** What the session ran next, when the turn ended on a search. */
+  afterSearch?: AfterSearch | null;
+  /** Inside a Panel: without the page's own navigation, which would leave the list. */
+  embedded?: boolean;
 }
 
 export function TurnDetailView({
@@ -50,7 +71,17 @@ export function TurnDetailView({
   turn,
   focusEventId,
   sessionHref = null,
+  conversation = null,
+  hallucinations = [],
+  afterSearch = null,
+  embedded = false,
 }: TurnDetailViewProps) {
+  // A false "done" (either completion kind) is about the reply: it shows there, when the reply is on the
+  // page; else on the call it was stored on.
+  const onReply = conversation?.reply
+    ? hallucinations.filter((marker) => GROUP_OF[marker.kind] === "completion")
+    : [];
+  const onCalls = hallucinations.filter((marker) => !onReply.includes(marker));
   const started = new Date(turn.startedAt);
   const spanMs = Math.max(0, new Date(turn.endedAt).getTime() - started.getTime());
   const errors = turn.calls.filter((call) => call.outcome === "error").length;
@@ -58,15 +89,20 @@ export function TurnDetailView({
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6" data-turn-detail={turn.id}>
       <header className="pixel-header flex flex-wrap items-end justify-between gap-4 border-b border-forest-300 pb-6">
         <div className="min-w-0">
-          <div className="eyebrow">Traces · Turn</div>
-          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-cream">
+          {embedded ? null : <div className="eyebrow">Traces · Turn</div>}
+          <h1
+            className={cn(
+              "mt-1 font-display font-bold tracking-tight text-cream",
+              embedded ? "text-lg" : "text-2xl",
+            )}
+          >
             A turn on {DAY.format(started)}, {TIME.format(started)} UTC
           </h1>
           <p className="mt-2 text-sm text-warm-muted">
             {turn.calls.length} {turn.calls.length === 1 ? "call" : "calls"} over{" "}
             {formatDuration(spanMs)}
             {errors > 0 && (
-              <span className="text-coral">
+              <span className="text-accent-mark">
                 {" "}
                 · {errors} {errors === 1 ? "error" : "errors"}
               </span>
@@ -82,11 +118,17 @@ export function TurnDetailView({
           </p>
         </div>
         <nav aria-label="Turn navigation" className="flex flex-wrap items-center gap-2 text-[12px]">
-          <NavLink href={agentHealthHref(projectId)}>
-            <HeartPulse className="size-3.5" aria-hidden />
-            Agent health
-          </NavLink>
-          <NavLink href={`/project/${encodeURIComponent(projectId)}/traces`}>All traces</NavLink>
+          {embedded ? null : (
+            <>
+              <NavLink href={agentHealthHref(projectId)}>
+                <HeartPulse className="size-3.5" aria-hidden />
+                Agent health
+              </NavLink>
+              <NavLink href={`/project/${encodeURIComponent(projectId)}/traces`}>
+                All traces
+              </NavLink>
+            </>
+          )}
           {sessionHref && (
             <NavLink href={sessionHref}>
               <History className="size-3.5" aria-hidden />
@@ -96,7 +138,10 @@ export function TurnDetailView({
         </nav>
       </header>
 
-      {turn.linked && <TurnLinkedPanel linked={turn.linked} />}
+      {turn.linked && <TurnLinkedPanel linked={turn.linked} hideAsked={conversation != null} />}
+      {conversation && (
+        <TurnAsked conversation={conversation} fallback={turn.linked?.asked ?? null} />
+      )}
 
       <ol aria-label="Calls in this turn" className="flex flex-col gap-2.5">
         {turn.calls.map((call) => (
@@ -105,6 +150,9 @@ export function TurnDetailView({
             projectId={projectId}
             call={call}
             focused={call.eventId === focusEventId}
+            markers={onCalls.filter((marker) => marker.stepOrdinal === call.ordinal)}
+            afterSearch={afterSearch?.ordinal === call.ordinal ? afterSearch : null}
+            seeAll={!embedded}
           />
         ))}
       </ol>
@@ -113,8 +161,25 @@ export function TurnDetailView({
           No calls were kept for this turn.
         </p>
       )}
+      {/* After the calls, as it happened: the reply, then what came next. */}
+      {conversation && (
+        <TurnAfter
+          conversation={conversation}
+          afterReply={
+            onReply.length > 0 ? (
+              <ul className="flex flex-col gap-2" aria-label="Hallucinations in the reply">
+                {onReply.map((marker) => (
+                  <li key={`${marker.kind}:${marker.stepOrdinal}`}>
+                    <HallucinationMarker marker={marker} seeAll={!embedded} />
+                  </li>
+                ))}
+              </ul>
+            ) : null
+          }
+        />
+      )}
 
-      {(turn.previousTurnId || turn.nextTurnId) && (
+      {!embedded && (turn.previousTurnId || turn.nextTurnId) && (
         <nav
           aria-label="Same session"
           className="flex items-center justify-between gap-3 border-t border-forest-300 pt-4 text-[13px]"
@@ -139,11 +204,39 @@ export function TurnDetailView({
   );
 }
 
+/** One hallucination, where it happened: the kind, what the trace shows, and the way to every case of it. */
+function HallucinationMarker({ marker, seeAll }: { marker: TurnMarker; seeAll: boolean }) {
+  return (
+    <div
+      className="rounded-lg border border-coral/40 bg-coral/5 px-3 py-2 text-[12px] leading-5"
+      data-hallucination-marker={marker.kind}
+    >
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="inline-flex items-center gap-1.5 font-medium text-coral">
+          <TriangleAlert className="size-3.5" aria-hidden />
+          Hallucination
+        </span>
+        <span className="text-cream">{marker.label}</span>
+        {seeAll ? (
+          <Link
+            href={marker.href}
+            className="ml-auto inline-flex items-center gap-1 rounded text-cream-dim underline decoration-forest-300 underline-offset-4 outline-none hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+          >
+            See all like this
+            <ArrowUpRight className="size-3" aria-hidden />
+          </Link>
+        ) : null}
+      </p>
+      <p className="mt-0.5 text-cream-dim [overflow-wrap:anywhere]">{marker.detail}</p>
+    </div>
+  );
+}
+
 function NavLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-1.5 rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+      className="inline-flex items-center gap-1.5 rounded-md border border-forest-300 px-2.5 py-1.5 text-cream-dim outline-none transition-colors hover:bg-forest hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
     >
       {children}
     </Link>
@@ -154,10 +247,16 @@ function CallRow({
   projectId,
   call,
   focused,
+  markers,
+  afterSearch,
+  seeAll,
 }: {
   projectId: string;
   call: TurnDetailCall;
   focused: boolean;
+  markers: readonly TurnMarker[];
+  afterSearch: AfterSearch | null;
+  seeAll: boolean;
 }) {
   const glyph = call.kind === "search" ? "search" : call.targetType === "skill" ? "skill" : "tool";
   const failed = call.outcome === "error";
@@ -189,6 +288,15 @@ function CallRow({
           The call this example is about
         </p>
       )}
+      {markers.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-2" aria-label="Hallucinations on this call">
+          {markers.map((marker) => (
+            <li key={marker.kind}>
+              <HallucinationMarker marker={marker} seeAll={seeAll} />
+            </li>
+          ))}
+        </ul>
+      )}
 
       <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-[12px] leading-5">
         {call.kind === "search" ? (
@@ -214,6 +322,25 @@ function CallRow({
                 </ol>
               )}
             </dd>
+            {afterSearch && (
+              <>
+                <dt className="text-warm-muted">Next</dt>
+                <dd className="text-cream-dim" data-after-search="">
+                  {afterSearch.next ? (
+                    <>
+                      ran <AfterCall call={afterSearch.next} />
+                      {afterSearch.listed ? (
+                        <>
+                          , and <AfterCall call={afterSearch.listed} from=" from this list" />
+                        </>
+                      ) : null}
+                    </>
+                  ) : (
+                    "nothing more was run in this session"
+                  )}
+                </dd>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -226,7 +353,7 @@ function CallRow({
               </>
             )}
             <dt className="text-warm-muted">Outcome</dt>
-            <dd className={failed ? "text-coral" : "text-cream-dim"}>
+            <dd className={failed ? "text-accent-mark" : "text-cream-dim"}>
               {call.outcome === "error"
                 ? "Failed"
                 : call.outcome === "ok"
@@ -239,7 +366,7 @@ function CallRow({
             {call.errorMessage && (
               <>
                 <dt className="text-warm-muted">Error</dt>
-                <dd className="whitespace-pre-wrap font-mono text-[11px] text-coral/90 [overflow-wrap:anywhere]">
+                <dd className="whitespace-pre-wrap font-mono text-[11px] text-accent-mark/90 [overflow-wrap:anywhere]">
                   {call.errorMessage}
                 </dd>
               </>
@@ -253,7 +380,7 @@ function CallRow({
           {call.traceId && (
             <Link
               href={`${evidenceTraceHref(projectId, call.traceId)}${call.spanId ? `?span=${encodeURIComponent(call.spanId)}` : ""}`}
-              className="inline-flex items-center gap-1 rounded font-sans text-[12px] text-cream-dim underline decoration-forest-300 underline-offset-4 outline-none hover:text-cream focus-visible:ring-2 focus-visible:ring-coral/60"
+              className="inline-flex items-center gap-1 rounded font-sans text-[12px] text-cream-dim underline decoration-forest-300 underline-offset-4 outline-none hover:text-cream focus-visible:ring-2 focus-visible:ring-accent-mark/60"
             >
               Open trace
               <ArrowUpRight className="size-3" aria-hidden />
@@ -262,6 +389,18 @@ function CallRow({
         </dd>
       </dl>
     </li>
+  );
+}
+
+/** To the minute from one minute on: how long after is a rough thing. */
+const wholeMinutes = (ms: number): number => (ms < 60_000 ? ms : Math.round(ms / 60_000) * 60_000);
+
+function AfterCall({ call, from = "" }: { call: CallAfterSearch; from?: string }) {
+  return (
+    <>
+      <span className="font-mono text-[11px] text-cream [overflow-wrap:anywhere]">{call.id}</span>
+      {`${from} ${formatLongDuration(wholeMinutes(call.afterMs))} later`}
+    </>
   );
 }
 

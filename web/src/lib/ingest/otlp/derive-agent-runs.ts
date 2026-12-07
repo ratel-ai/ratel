@@ -12,6 +12,7 @@ import {
 import { GEN_AI } from "./constants";
 import { promptOf } from "./prompt-text";
 import { plausibleOccurredAt } from "./reconstruct";
+import { type ReportedOutcome, reportedOutcomeOf } from "./reported-outcome";
 import type { DecodedSpan } from "./types";
 
 /**
@@ -62,7 +63,8 @@ function agentRunRow(
 ): ParsedTraceEvent {
   const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
-  const errorType = runErrorType(span);
+  const reported = reportedOutcomeOf(span);
+  const errorType = runErrorType(span, reported);
   const ask = promptOf(span.attributes);
   const agent = firstString(span.attributes, AGENT_KEYS)?.slice(0, MAX_ID);
   return {
@@ -102,14 +104,23 @@ function agentRunRow(
       ...(agent ? { agent } : {}),
       ...(ask ? { prompt: ask } : {}),
       ...(errorType ? { error_type: errorType } : {}),
+      ...(reported ? { reported_outcome: reported } : {}),
       ...(tookMs !== null ? { took_ms: tookMs } : {}),
     },
     hits: [],
   };
 }
 
-function runErrorType(span: DecodedSpan): string | null {
+function runErrorType(span: DecodedSpan, reported: ReportedOutcome | null): string | null {
   const named = attrString(span.attributes, "error.type")?.trim();
   if (named) return named.slice(0, MAX_ID);
-  return span.statusCode === STATUS_ERROR ? "error" : null;
+  if (span.statusCode === STATUS_ERROR) return "error";
+  return reported === "failed" ? "failed" : null;
 }
+
+export {
+  REPORTED_OUTCOME_KEYS,
+  REPORTED_OUTCOME_WORDS,
+  type ReportedOutcome,
+  reportedOutcomeOf,
+} from "./reported-outcome";

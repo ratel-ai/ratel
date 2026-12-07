@@ -18,6 +18,7 @@ import {
 import { matchPrevious } from "@/lib/readings/trace-signals/workflows/assign";
 import {
   detectWorkflowSignals,
+  type WorkflowDetectOptions,
   type WorkflowThresholds,
   type WorkflowWithHealth,
 } from "@/lib/readings/trace-signals/workflows/detect";
@@ -181,6 +182,7 @@ export function compactTurn(turn: SignalTurn): WorkflowTurn | null {
     steps,
     ...(model ? { model } : {}),
     ...(corrections.length > 0 ? { corrections } : {}),
+    ...(turn.imported ? { imported: true as const } : {}),
   };
 }
 
@@ -273,6 +275,8 @@ export function createWorkflowCollector(
   fixedBasis?: RunBasis,
   /** Mining tunables over the defaults (RC-725, `cloud-tool-run-insights`); absent, the defaults. */
   mining: Partial<WorkflowConfig> = {},
+  /** How the slow-task baseline is read (`healthFixedWindow`); absent, against every workflow. */
+  detect: WorkflowDetectOptions = {},
 ): WorkflowCollector {
   const turns: WorkflowTurn[] = [];
   const agentRuns: WorkflowTurn[] = [];
@@ -323,7 +327,7 @@ export function createWorkflowCollector(
         }),
       ].sort(mostRunsFirst);
       const byKey = new Map(entries.map((entry) => [entry.workflow.id, entry]));
-      const signals = detectWorkflowSignals(entries, workflowThresholds(floors)).map((s) =>
+      const signals = detectWorkflowSignals(entries, workflowThresholds(floors), detect).map((s) =>
         toDetected(s, byKey.get(s.subjectKey)),
       );
       const items = entries.map((entry) =>

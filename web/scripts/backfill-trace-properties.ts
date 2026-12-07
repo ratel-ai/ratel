@@ -2,7 +2,8 @@
 /**
  * Fill the values of indexed trace properties (RTL-395, ADR-0012) for the traces a project stored
  * before a property became indexed, from the raw OTLP exports the raw store still holds
- * (`otlp_raw_exports`, kept `OTLP_RAW_RETENTION_DAYS`): older traces cannot be filled.
+ * (`otlp_raw_exports`, kept `OTLP_RAW_RETENTION_DAYS`), then, for older traces, from the
+ * attributes their spans store (keys of the project's own and the release, RTL-1775).
  *
  * Indexing a property in Settings or with `change_trace_property` queues the same fill as a job
  * (`fill_trace_properties`), and so does ingest for a standard property it indexes at first sight.
@@ -31,17 +32,15 @@ async function main() {
     `${apply ? "Filling" : "Dry run (pass --apply to write): counting"} trace property values of project ${projectId}` +
       `${names ? ` for ${names.join(", ")}` : " for every indexed property"}`,
   );
-  const { exports, undecodable, spans, summaries, batches } = await backfillTraceProperties(
-    getDb(),
-    {
+  const { exports, undecodable, storedTraces, spans, summaries, batches } =
+    await backfillTraceProperties(getDb(), {
       ...options,
       onBatch: (progress) =>
         console.log(
-          `… ${progress.spans} spans and ${progress.summaries} summaries from ${progress.exports} exports, ${progress.batches} batches`,
+          `… ${progress.spans} spans and ${progress.summaries} summaries from ${progress.exports} exports and ${progress.storedTraces} older traces, ${progress.batches} batches`,
         ),
-    },
-  );
-  const read = `${exports} exports (${undecodable} undecodable), ${batches} batches`;
+    });
+  const read = `${exports} exports (${undecodable} undecodable) and ${storedTraces} older traces, ${batches} batches`;
   console.log(
     apply
       ? `✓ Trace property fill complete: ${spans} spans and ${summaries} summaries filled from ${read}.`

@@ -28,12 +28,13 @@ async function insertModelCall(
   client: PGlite,
   traceId: string,
   n: number,
-  opts: { at?: Date; project?: string; menu?: unknown } = {},
+  opts: { at?: Date; project?: string; menu?: unknown; finishReason?: string } = {},
 ) {
   const payload = JSON.stringify({
     type: "otlp_model_call",
     derived_from: "otlp",
     ...(opts.menu !== undefined ? { menu: opts.menu } : {}),
+    ...(opts.finishReason !== undefined ? { finish_reason: opts.finishReason } : {}),
   });
   await client.query(
     `insert into trace_events (id, project_id, type, occurred_at, received_at, ingest_source, client_event_id, trace_id,
@@ -88,6 +89,7 @@ test("the OTel facts read takes OTLP rows with a fact, in the window, of this pr
   await insertModelCall(client, "sw-0", 99, { at: new Date("2026-07-01T00:00:00Z") });
   await insertModelCall(client, "sw-0", 98, { project: OTHER_PROJECT });
   await insertModelCall(client, "odd-menu", 0, { menu: "not a list" });
+  await insertModelCall(client, "cut", 0, { finishReason: "aborted" });
   await client.exec(
     `update trace_events set ingest_source = 'runtime' where tool_id = 'a' and trace_id = 'ok-0'`,
   );
@@ -110,7 +112,9 @@ test("the OTel facts read takes OTLP rows with a fact, in the window, of this pr
   assert.equal(facts.traces.get("sw-0")?.inputTokens, 1_200);
   assert.deepEqual([...(facts.traces.get("sw-0")?.menus ?? [])].sort(), ["a", "b"]);
   assert.equal(facts.traces.get("odd-menu")?.menuCalls, 0, "a menu that is not a list is no menu");
-  assert.equal(facts.traces.size, 33);
+  assert.equal(facts.traces.get("cut")?.aborted, true, "the finish reason is read from the row");
+  assert.equal(facts.traces.get("sw-0")?.aborted, false, "rows without one cut nothing off");
+  assert.equal(facts.traces.size, 34);
 
   const capped = await loadOtelFacts(PROJECT_ID, WINDOW, db, 5);
   assert.equal(

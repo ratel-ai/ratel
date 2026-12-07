@@ -56,11 +56,25 @@ test("the fill gives old traces the values of a newly indexed key, and a second 
   const before = await snapshot(client);
 
   const dryRun = await backfillTraceProperties(db, { projectId: PROJECT_ID, pageSize: 1 });
-  assert.deepEqual(dryRun, { exports: 1, undecodable: 0, spans: 2, summaries: 1, batches: 1 });
+  assert.deepEqual(dryRun, {
+    exports: 1,
+    undecodable: 0,
+    storedTraces: 0,
+    spans: 2,
+    summaries: 1,
+    batches: 1,
+  });
   assert.deepEqual(await snapshot(client), before, "a dry run writes nothing");
 
   const first = await backfillTraceProperties(db, { projectId: PROJECT_ID, apply: true });
-  assert.deepEqual(first, { exports: 1, undecodable: 0, spans: 2, summaries: 1, batches: 1 });
+  assert.deepEqual(first, {
+    exports: 1,
+    undecodable: 0,
+    storedTraces: 0,
+    spans: 2,
+    summaries: 1,
+    batches: 1,
+  });
   const { rows: spans } = await client.query<{ span_id: string; properties: unknown }>(
     `select span_id, properties from otel_spans where trace_id = $1 order by span_id`,
     [TRACE],
@@ -88,7 +102,14 @@ test("the fill gives old traces the values of a newly indexed key, and a second 
   );
 
   const second = await backfillTraceProperties(db, { projectId: PROJECT_ID, apply: true });
-  assert.deepEqual(second, { exports: 1, undecodable: 0, spans: 0, summaries: 0, batches: 1 });
+  assert.deepEqual(second, {
+    exports: 1,
+    undecodable: 0,
+    storedTraces: 0,
+    spans: 0,
+    summaries: 0,
+    batches: 1,
+  });
   assert.deepEqual(await snapshot(client), after);
   // The sweep agrees with the fill.
   await client.exec(`update otel_spans set received_at = now()`);
@@ -105,17 +126,82 @@ test("the fill gives old traces the values of a newly indexed key, and a second 
   await client.close();
 });
 
+test("spans older than the raw store fill from their stored attributes (RTL-1775)", async () => {
+  const { client, db } = await setup();
+  // The raw store pruned the export: only the spans' own attributes hold the key now.
+  await client.exec(`delete from otlp_raw_exports`);
+  await setTracePropertyState(PROJECT_ID, "app.plan", "indexed", db);
+  const before = await snapshot(client);
+
+  const dryRun = await backfillTraceProperties(db, { projectId: PROJECT_ID, pageSize: 1 });
+  assert.deepEqual(dryRun, {
+    exports: 0,
+    undecodable: 0,
+    storedTraces: 1,
+    spans: 2,
+    summaries: 1,
+    batches: 1,
+  });
+  assert.deepEqual(await snapshot(client), before, "a dry run writes nothing");
+
+  const first = await backfillTraceProperties(db, { projectId: PROJECT_ID, apply: true });
+  assert.equal(first.spans, 2);
+  assert.equal(first.summaries, 1);
+  const { rows: spans } = await client.query<{ span_id: string; properties: unknown }>(
+    `select span_id, properties from otel_spans where trace_id = $1 order by span_id`,
+    [TRACE],
+  );
+  assert.deepEqual(Object.fromEntries(spans.map((row) => [row.span_id, row.properties])), {
+    [ROOT]: { organization: "acme", release: "1.2.3", "app.plan": "pro" },
+    [CHILD]: { organization: "other", release: "1.2.3", "app.plan": "free" },
+  });
+  const { rows: summaries } = await client.query<{ properties: unknown }>(
+    `select properties from otel_trace_summaries where project_id = $1 and trace_id = $2`,
+    [PROJECT_ID, TRACE],
+  );
+  assert.deepEqual(summaries[0]?.properties, {
+    organization: "acme",
+    release: "1.2.3",
+    "app.plan": "pro",
+  });
+  // The other project's trace is never read.
+  const { rows: other } = await client.query<{ properties: unknown }>(
+    `select properties from otel_trace_summaries where project_id = $1`,
+    [OTHER_PROJECT],
+  );
+  assert.deepEqual(other[0]?.properties, { organization: "acme", release: "1.2.3" });
+
+  const second = await backfillTraceProperties(db, { projectId: PROJECT_ID, apply: true });
+  assert.equal(second.spans, 0);
+  assert.equal(second.summaries, 0);
+  await client.close();
+});
+
 test("with no indexed key of its own, the fill has nothing to do", async () => {
   const { client, db } = await setup();
   // The standard ones are stored already: nothing changes.
   const result = await backfillTraceProperties(db, { projectId: PROJECT_ID, apply: true });
-  assert.deepEqual(result, { exports: 1, undecodable: 0, spans: 0, summaries: 0, batches: 1 });
+  assert.deepEqual(result, {
+    exports: 1,
+    undecodable: 0,
+    storedTraces: 0,
+    spans: 0,
+    summaries: 0,
+    batches: 1,
+  });
   const nothing = await backfillTraceProperties(db, {
     projectId: PROJECT_ID,
     names: [],
     apply: true,
   });
-  assert.deepEqual(nothing, { exports: 0, undecodable: 0, spans: 0, summaries: 0, batches: 0 });
+  assert.deepEqual(nothing, {
+    exports: 0,
+    undecodable: 0,
+    storedTraces: 0,
+    spans: 0,
+    summaries: 0,
+    batches: 0,
+  });
   await client.close();
 });
 
@@ -133,7 +219,14 @@ test("a queued fill of a property stopped since writes nothing: an erase stays e
     names: ["app.plan"],
     apply: true,
   });
-  assert.deepEqual(result, { exports: 0, undecodable: 0, spans: 0, summaries: 0, batches: 0 });
+  assert.deepEqual(result, {
+    exports: 0,
+    undecodable: 0,
+    storedTraces: 0,
+    spans: 0,
+    summaries: 0,
+    batches: 0,
+  });
   assert.deepEqual(await snapshot(client), before);
   await client.close();
 });

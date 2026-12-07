@@ -210,7 +210,7 @@ test("content-present: full split reconciles to input_tokens with real used/unus
 
 /* --- content-absent degradation --------------------------------------------- */
 
-test("content-absent: all input tokens fold to user_input, tools_unused=0", () => {
+test("content-absent: all input tokens are unattributed, tools_unused=0", () => {
   const m = categorize(
     toCloudEvent({
       anchor: span({ attributes: baseUsage }),
@@ -218,7 +218,8 @@ test("content-absent: all input tokens fold to user_input, tools_unused=0", () =
       toolSpans: [],
     }),
   );
-  assert.equal(m.tokensByCategory.user_input, 1000);
+  assert.equal(m.tokensByCategory.unattributed, 1000);
+  assert.equal(m.tokensByCategory.user_input, 0);
   assert.equal(m.tokensByCategory.skills, 0);
   assert.equal(m.tokensByCategory.tools, 0);
   assert.equal(m.splits.tools_unused, 0);
@@ -409,6 +410,23 @@ test("toRow prices cache writes", () => {
   });
   // 40k written at $0.125 + 10k uncached at $0.10.
   assert.equal(row.event.costUsd, "0.006");
+});
+
+test("toRow stores cache writes, and null when the call did not report them (RP-1795)", () => {
+  const written = toRow("proj-1", {
+    anchor: span({
+      attributes: { ...baseUsage, "gen_ai.usage.cache_creation.input_tokens": 300 },
+    }),
+    detailsEvent: null,
+    toolSpans: [],
+  });
+  assert.equal(written.event.cacheWriteTokens, 300);
+  const silent = toRow("proj-1", {
+    anchor: span({ attributes: baseUsage }),
+    detailsEvent: null,
+    toolSpans: [],
+  });
+  assert.equal(silent.event.cacheWriteTokens, null);
 });
 
 test("toRow buckets a broken clock by receipt time (occurredAt=null)", () => {

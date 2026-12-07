@@ -1,4 +1,5 @@
-import { SIGNAL_CATALOG } from "@/lib/readings/trace-signals/signals/catalog";
+import { sequenceSideOf } from "@/lib/readings/trace-signals/claims";
+import { DEFAULT_FLOORS, SIGNAL_CATALOG } from "@/lib/readings/trace-signals/signals/catalog";
 import type {
   ClaimSegment,
   EvidenceChart,
@@ -19,6 +20,7 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
+import { HOST_COPY } from "@/lib/views/health/signals/claims-host";
 import {
   type Ctx,
   count,
@@ -151,32 +153,41 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
     cost: "Each one still takes space in the catalog the agent searches.",
     fix: "Retire them, or merge each into a tool that does get used.",
   }),
-  sequence_chain: ({ m, name, a, b, period, route }) => ({
-    parts: [
-      { chip: a },
-      " precedes ",
-      { chip: b },
-      ` in ${shareText(num(m, "n"), num(m, "turnsB"), num(m, "shareOfB"))} of the turns that run ${name(b)}.`,
-    ],
-    figure: share(
-      num(m, "shareOfB"),
-      `${count(num(m, "n"))} of ${count(num(m, "turnsB"))} turns`,
-      num(m, "n"),
-      num(m, "turnsB"),
-    ),
-    cost:
-      num(m, "viaSearch") > 0
-        ? `${count(num(m, "viaSearch"))} of these chains needed a second search to reach ${name(b)} ${period}.`
-        : `The two ran together in ${plural(num(m, "n"), "turn", "turns")} ${period}.`,
-    fix:
-      route === "workflow_skill"
-        ? `Write a skill that runs ${name(a)} and ${name(b)} as one step.`
-        : `Nothing to change yet. The agent reaches ${name(b)} without searching again.`,
-    caveat:
-      m.relation === "co_occurrence"
-        ? "The two also run in the other order, so this is a habit more than a dependency."
-        : undefined,
-  }),
+  sequence_chain: ({ m, name, a, b, period, route }) => {
+    // State the direction the "always" floor held on: the weak side can be 2%.
+    const afterA = sequenceSideOf(m) === "after_a";
+    const of = afterA ? num(m, "turnsA") : num(m, "turnsB");
+    const shown = afterA ? num(m, "conditional") : num(m, "shareOfB");
+    return {
+      parts: afterA
+        ? [
+            "After ",
+            { chip: a },
+            ", the agent runs ",
+            { chip: b },
+            ` in ${shareText(num(m, "n"), of, shown)} of turns.`,
+          ]
+        : [
+            { chip: a },
+            " precedes ",
+            { chip: b },
+            ` in ${shareText(num(m, "n"), of, shown)} of the turns that run ${name(b)}.`,
+          ],
+      figure: share(shown, `${count(num(m, "n"))} of ${count(of)} turns`, num(m, "n"), of),
+      cost:
+        num(m, "viaSearch") > 0
+          ? `${count(num(m, "viaSearch"))} of these chains needed a second search to reach ${name(b)} ${period}.`
+          : `The two ran together in ${plural(num(m, "n"), "turn", "turns")} ${period}.`,
+      fix:
+        route === "workflow_skill"
+          ? `Write a skill that runs ${name(a)} and ${name(b)} as one step.`
+          : `Nothing to change yet. The agent reaches ${name(b)} without searching again.`,
+      caveat:
+        m.relation === "co_occurrence"
+          ? "The two also run in the other order, so this is a habit more than a dependency."
+          : undefined,
+    };
+  },
   sibling_confusion: ({ m, a, b, name }) => ({
     parts: [{ chip: a }, " and ", { chip: b }, " are shown together and picked at random."],
     figure: {
@@ -198,7 +209,7 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
       display: count(num(m, "errors")),
       raw: `errors · ${plural(num(m, "loopTurns"), "looping turn", "looping turns")}`,
     },
-    cost: `${plural(num(m, "errors"), "failed call", "failed calls")} ${period}, ${count(num(m, "retries"))} of them retries of a call that had just failed.`,
+    cost: `${plural(num(m, "errors"), "failed call", "failed calls")} ${period}, ${count(num(m, "retries"))} of them retries of a call that had just failed.${afterErrors(m)}`,
     fix: `Show these turns to whoever owns ${name(a)}. The retries repeat a call that just failed.`,
   }),
   no_follow_through: ({ m, name, a, period }) => ({
@@ -261,7 +272,11 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
         route === "lower_top_k"
           ? `Return ${count(num(m, "suggestedTopK"))} results per search instead. The agent rarely picks below #${cutoff}, and every extra hit costs tokens.`
           : "Tighten the searchable descriptions so fewer weak matches score close to the top.",
-      caveat: junk ? "Junk is estimated from score gaps, not judged." : undefined,
+      // RP-1801: the floors it fired on first.
+      caveat: [
+        paddingThreshold(m, junk),
+        ...(junk ? ["Junk is estimated from score gaps, not judged."] : []),
+      ].join(" "),
     };
   },
   latency_outlier: ({ r, m, name, a }) => {
@@ -332,6 +347,7 @@ const COPY: Record<SignalKind, (c: Ctx) => KindCopy> = {
     fix: "Write a skill that covers both asks.",
   }),
   ...OTEL_COPY,
+  ...HOST_COPY,
   ...WORKFLOW_COPY,
   ...SELF_CORRECTION_COPY,
 };
@@ -361,6 +377,20 @@ const ROUTES: ReadonlySet<string> = new Set([
  * found it (see `evidenceSpanDays`), never a window with days the project had
  * not sent turns in yet.
  */
+/**
+ * What the agent did after the tool's errors besides retrying, folded in from
+ * the tool's self-corrections (`self-corrections/fold.ts`); empty when none.
+ */
+function afterErrors(m: Readonly<Record<string, unknown>>): string {
+  const parts = [
+    num(m, "switched") > 0
+      ? `switched to another tool ${plural(num(m, "switched"), "time", "times")}`
+      : "",
+    num(m, "gaveUp") > 0 ? `gave up ${plural(num(m, "gaveUp"), "time", "times")}` : "",
+  ].filter((part) => part !== "");
+  return parts.length === 0 ? "" : ` After its errors the agent ${parts.join(" and ")}.`;
+}
+
 export function claimModel(
   record: SignalRecord,
   names: ReadonlyMap<string, string>,
@@ -467,4 +497,18 @@ function chartOf(record: SignalRecord): EvidenceChart | null {
       count: typeof bands[i] === "number" ? (bands[i] as number) : 0,
     })),
   };
+}
+
+/**
+ * The floors a padding card fired on, in words (RP-1801): by rank, long lists whose picks sit
+ * near the top; by junk, lists whose hits mostly score far below the top hit. A card stored
+ * before the floors were reads the default floors.
+ */
+function paddingThreshold(m: Readonly<Record<string, unknown>>, junk: boolean): string {
+  const f = DEFAULT_FLOORS.padding_share;
+  const searches = count(num(m, "minSearches", f.minSearches));
+  const byJunk = typeof m.byJunk === "boolean" ? m.byJunk && !m.byRank : junk;
+  return byJunk
+    ? `This card opens at ${searches} or more searches, when at least ${Math.round(num(m, "minJunkLow", f.minJunkLow) * 100)}% of the hits score far below the top hit.`
+    : `This card opens at ${searches} or more searches, when lists hold ${count(num(m, "minMedianTopK", f.minMedianTopK))} or more results and 95 in 100 picks sit at #${count(num(m, "maxPickRankP95", f.maxPickRankP95))} or higher.`;
 }

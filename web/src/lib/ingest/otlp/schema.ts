@@ -48,6 +48,9 @@ export const events = pgTable(
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
     cachedTokens: integer("cached_tokens"),
+    // Prompt tokens written to the cache (`gen_ai.usage.cache_creation.input_tokens`). Null:
+    // the call did not report it (RP-1795), never "no write".
+    cacheWriteTokens: integer("cache_write_tokens"),
     reasoningTokens: integer("reasoning_tokens"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
     // The full, unmodified agent event (messages, tools, params, …). The raw
@@ -160,6 +163,9 @@ export const otelSpans = pgTable(
     cachedTokens: integer("cached_tokens"),
     reasoningTokens: integer("reasoning_tokens"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }),
+    // RP-1807: time to first token of a streamed model call, in ms (`otlp/first-token.ts`).
+    // Null on other spans, on a call that did not report it, and on rows stored before 0122.
+    ttftMs: doublePrecision("ttft_ms"),
     searchOrigin: text("search_origin"),
     searchTarget: text("search_target"),
     searchQuery: text("search_query"),

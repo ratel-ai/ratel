@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ComparedCase, Comparison } from "@/lib/views/evals/domain/compare";
+import type { Check, CheckSelection } from "./check";
+import { renderComment } from "./comment";
+
+// Inline snapshots of the PR comment, one per state of a check.
+const LINKS = { origin: "https://app.ratel.sh" };
+const HEAD = "a".repeat(40);
+const BASE = "b".repeat(40);
+const COUNTS = { pass: 0, fail: 0, invalid: 0, open: 0 };
+
+const SELECTION: CheckSelection = {
+  from: "diff",
+  mode: "some",
+  reason: "1 eval of 2",
+  change: {
+    tools: ["refund_order"],
+    prompts: [],
+    global: [],
+    unmapped: [],
+    ignored: [],
+    outside: [],
+    classified: [],
+  },
+  evals: [
+    {
+      id: "e1",
+      name: "Refunds",
+      reasons: ["the change touches the tool refund_order"],
+      rows: "all",
+    },
+  ],
+  skipped: [{ id: "e2", name: "Greeting" }],
+  untestedTools: ["issue_voucher"],
+  traces: [],
+};
+
+function check(over: Partial<Check> = {}): Check {
+  return {
+    id: "check-1",
+    projectId: "p1",
+    repositoryId: 4242,
+    pullRequest: 12,
+    headSha: HEAD,
+    baseSha: BASE,
+    state: "running",
+    reason: null,
+    selection: SELECTION,
+    beforeVersionId: "v-base",
+    afterVersionId: "v-head",
+    runs: [
+      { evalId: "e1", eval: "Refunds", before: "x-b", after: "x-a", reused: false, error: null },
+    ],
+    commentId: null,
+    waitUntil: null,
+    createdAt: new Date(0),
+    ...over,
+  };
+}
+
+function side(status: "pass" | "fail" | "invalid") {
+  return { versionId: "cv", number: 1, status, counts: COUNTS };
+}
+
+function compared(name: string, before: "pass" | "fail", after: "pass" | "fail"): ComparedCase {
+  const change = before === after ? "unchanged" : after === "fail" ? "regressed" : "improved";
+  return { caseId: name, name, change, baseline: side(before), candidate: side(after) };
+}
+
+const REGRESSED: Comparison = {
+  ok: true,
+  verdict: "regressed",
+  rule: "",
+  cases: [compared("refund twice", "pass", "fail"), compared("refund once", "pass", "pass")],
+  excluded: [],
+  excludedMessage: null,
+};
+
+const FOOTER = "<sub>Ratel compares the evals this change touches. PR #12, check `check-1`.</sub>";
+const LINK = "https://app.ratel.sh/project/p1/evals/experiments/x-a/compare?against=x-b";
+
+test("waiting for the image names the commit and the selected evals", () => {
+  assert.equal(
+    renderComment(check({ state: "waiting_image", runs: [] }), {}, LINKS),
+    [
+      "### Ratel before/after · `aaaaaaa`",
+      "",
+      "⏳ Ratel waits for the image of `aaaaaaa`. It runs the evals when `ratel push --ci` sends that commit.",
+      "",
+      "| Eval | Why it runs |",
+      "|---|---|",
+      "| Refunds | the change touches the tool refund\\_order |",
+      "",
+      FOOTER,
+    ].join("\n"),
+  );
+});
+
+test("running links each eval to its comparison", () => {
+  assert.equal(
+    renderComment(check(), { e1: null }, LINKS),
+    [
+      "### Ratel before/after · `aaaaaaa`",
+      "",
+      "▶️ Ratel runs 1 eval on `bbbbbbb` (before) and `aaaaaaa` (after).",
+      "",
+      "| Eval | Before | After | Why it runs |",
+      "|---|---|---|---|",
+      `| [Refunds](${LINK}) | … | … | the change touches the tool refund\\_order |`,
+      "",
+      FOOTER,
+    ].join("\n"),
+  );
+});
+
+test("done gives the verdict, the scores, the changed cases and the untested tools", () => {
+  assert.equal(
+    renderComment(check({ state: "done" }), { e1: REGRESSED }, LINKS),
+    [
+      "### Ratel before/after · `aaaaaaa`",
+      "",
+      "**Verdict: regressed** · 1 eval on this change, `bbbbbbb` → `aaaaaaa`",
+      "",
+      "| Eval | Before | After | Why it runs |",
+      "|---|---|---|---|",
+      `| [Refunds](${LINK}) | 2/2 | 1/2 | the change touches the tool refund\\_order |`,
+      "",
+      "**Changed cases**",
+      "",
+      "| Eval | Case | Before | After |",
+      "|---|---|---|---|",
+      "| Refunds | refund twice | ✅ pass | ❌ fail |",
+      "",
+      "Untested tools: `issue_voucher`. The change touches them, and no eval uses them.",
+      "",
+      FOOTER,
+    ].join("\n"),
+  );
+});
+
+test("done lists at most 10 changed cases", () => {
+  const many: Comparison = {
+    ...REGRESSED,
+    cases: Array.from({ length: 12 }, (_, i) => compared(`case ${i}`, "pass", "fail")),
+  };
+  const body = renderComment(check({ state: "done" }), { e1: many }, LINKS);
+  assert.match(body, /\*\*Changed cases\*\* \(the first 10\)/);
+  assert.equal(body.match(/❌ fail \|/g)?.length, 10);
+});
+
+test("a reason that is a whole sentence, as the selection writes it, gets no second period", () => {
+  const body = renderComment(
+    check({
+      state: "skipped",
+      reason: "No eval runs: cancel_order changed, and no eval uses it.",
+      runs: [],
+    }),
+    {},
+    LINKS,
+  );
+  assert.ok(
+    body.includes("⏭️ Skipped: No eval runs: cancel\\_order changed, and no eval uses it.\n"),
+  );
+});
+
+test("skipped, timed out and failed say why", () => {
+  assert.equal(
+    renderComment(
+      check({ state: "skipped", reason: "the change touches nothing the agent runs", runs: [] }),
+      {},
+      LINKS,
+    ),
+    [
+      "### Ratel before/after · `aaaaaaa`",
+      "",
+      "⏭️ Skipped: the change touches nothing the agent runs.",
+      "",
+      FOOTER,
+    ].join("\n"),
+  );
+  assert.equal(
+    renderComment(check({ state: "timed_out", runs: [] }), {}, LINKS),
+    [
+      "### Ratel before/after · `aaaaaaa`",
+      "",
+      "⌛ No image of `aaaaaaa` arrived in 30 minutes, so Ratel ran nothing.",
+      "Make your CI run `ratel push --ci` on each commit: [set it up](https://app.ratel.sh/project/p1/settings/repositories).",
+      "",
+      FOOTER,
+    ].join("\n"),
+  );
+  assert.equal(
+    renderComment(
+      check({ state: "failed", reason: "no ready version of bbbbbbb or of main" }),
+      {},
+      LINKS,
+    ),
+    [
+      "### Ratel before/after · `aaaaaaa`",
+      "",
+      "❌ Ratel could not run the before/after: no ready version of bbbbbbb or of main.",
+      "",
+      FOOTER,
+    ].join("\n"),
+  );
+});
+
+test("names from the customer cannot add Markdown, HTML or a mention", () => {
+  const sneaky: Comparison = {
+    ...REGRESSED,
+    cases: [compared("<img src=x> @octo | [x](https://evil)\nnext", "pass", "fail")],
+  };
+  const body = renderComment(check({ state: "done" }), { e1: sneaky }, LINKS);
+  assert.ok(body.includes("&lt;img src=x&gt; @\u200bocto \\| \\[x\\](https:\u200b//evil) next"));
+  assert.ok(!body.includes("<img"));
+  assert.ok(!body.includes("@octo"));
+});
+
+test("entities, cross-references and newlines in names stay plain text", () => {
+  const sneaky: Comparison = {
+    ...REGRESSED,
+    cases: [compared("&commat;octo fixes acme/repo#1", "pass", "fail")],
+  };
+  const body = renderComment(
+    check({
+      state: "done",
+      selection: { ...SELECTION, untestedTools: ["x\n\n@octo **bold**"] },
+    }),
+    { e1: sneaky },
+    LINKS,
+  );
+  assert.ok(body.includes("&amp;commat;octo"));
+  assert.ok(body.includes("acme/repo\\#​1"));
+  assert.ok(body.includes("`x @​octo **bold**`"));
+});
+
+test("a name cut at 200 characters keeps no lone backslash, so the eval link stays a link", () => {
+  const name = `${"a".repeat(199)}]tail`;
+  const body = renderComment(
+    check({
+      runs: [{ evalId: "e1", eval: name, before: "x-b", after: "x-a", reused: false, error: null }],
+    }),
+    {},
+    LINKS,
+  );
+  assert.ok(body.includes(`[${"a".repeat(199)}\\]](${LINK})`), body);
+});
+
+test("bare URLs, www addresses and GH-<n> references in names stay plain text", () => {
+  const body = renderComment(
+    check({ state: "failed", reason: "see https://evil.example and www.evil.example or GH-12" }),
+    {},
+    LINKS,
+  );
+  assert.ok(!body.includes("https://evil.example"), body);
+  assert.ok(!body.includes("www.evil.example"), body);
+  assert.ok(!body.includes("GH-12"), body);
+  assert.ok(body.includes("https:​//evil.example"), body);
+  assert.ok(body.includes("www​.evil.example"), body);
+  assert.ok(body.includes("GH​-12"), body);
+});

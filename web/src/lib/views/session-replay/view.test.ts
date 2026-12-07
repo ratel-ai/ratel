@@ -134,6 +134,7 @@ function comp(eventId: string, inputTokens: number): Composition {
       history: inputTokens - 400,
       tool_results: 0,
       user_input: 100,
+      unattributed: 0,
     },
     loadedTools: [],
     gaps: ["tool_results_in_history"],

@@ -3,6 +3,7 @@ import type { AnalysisFilterPort } from "@/lib/contracts/analysis-filter";
 import type { ApiKeyCreationPort } from "@/lib/contracts/api-key-creation";
 import type { ApiKeySecretsPort } from "@/lib/contracts/api-key-secrets";
 import type { BundleStore } from "@/lib/contracts/bundle-store";
+import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import type { EmbeddingProviderPort } from "@/lib/contracts/embedding-provider";
 import type { EntitlementsPort } from "@/lib/contracts/entitlements";
 import type { EvalJudgePort } from "@/lib/contracts/eval-judge";
@@ -15,7 +16,10 @@ import type {
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import type { OnboardingPort } from "@/lib/contracts/onboarding";
 import type { RegistryPort } from "@/lib/contracts/registry";
+import type { RemoteVmProvider } from "@/lib/contracts/remote-vms";
+import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
 import type { Organization, SessionPort } from "@/lib/contracts/session";
+import type { SimulatorModelPort } from "@/lib/contracts/simulator-model";
 import type { SlackAppPort } from "@/lib/contracts/slack-app";
 import type { TelemetryPort } from "@/lib/contracts/telemetry";
 import type { ToolCorpusPort } from "@/lib/contracts/tool-corpus";
@@ -119,6 +123,16 @@ export type LinkPreview = {
 export type EditionUi = {
   /** Wraps the whole app, in the root layout. */
   RootProvider: ComponentType<{ children: ReactNode }>;
+  /**
+   * The upsell beside the agent's limit state in the Agent tab (ADR-0016), shown when a cap
+   * warns or refused. `cap` says which: upgrade this organization, or any one of the person's.
+   * Absent, the tab shows the state only.
+   */
+  AgentLimitUpsell?: ComponentType<{
+    cap: "organization" | "user";
+    refused: boolean;
+    organizationId: string;
+  }>;
   /**
    * The link preview, read per request by the root layout. Absent, it names this deployment
    * (`APP_NAME`, `BASE_URL`).
@@ -261,6 +275,12 @@ export type CoreServices = {
    * always lends it.
    */
   forgetOrganization?: (organizationId: string) => Promise<void>;
+  /**
+   * The VM service for the remote VMs of the edition (ADR-0015), with its own deployment id; null
+   * when no VM service is set up. Optional so an edition built against an older core still
+   * type-checks.
+   */
+  remoteVms?: () => RemoteVmProvider | null;
 };
 
 export type CompositionPorts = {
@@ -321,6 +341,13 @@ export type CompositionPorts = {
    */
   featureFlags?: FeatureFlagsPort;
   /**
+   * Absent in the open-source edition, which has no question engine: the outcome reading behind
+   * Sentiment analysis (`readings/trace-signals/outcomes`) then asks nothing and writes its rule
+   * and lexicon rows. With it, and when it is configured, the reading puts its closed questions to
+   * the edition's engine, under the per-run cap and the answer cache.
+   */
+  closedQuestions?: ClosedQuestionsPort;
+  /**
    * What happens to each trace live ingest receives. Absent, the composition uses the open-source
    * default: nothing is metered and every trace is analyzed.
    */
@@ -352,6 +379,18 @@ export type CompositionPorts = {
    * (`lib/views/evals/adapters/decision-judge.ts`).
    */
   evalJudge?: EvalJudgePort;
+  /**
+   * The builder of simulated sandboxes. Absent in the open-source edition, where simulated
+   * sandboxes are off: the console offers only the image path, and a simulated build is refused
+   * with `builder_unavailable`. The core keeps the build's state, limits, budget and Slack message.
+   */
+  sandboxBuilder?: SandboxBuilderPort;
+  /**
+   * The model of a simulated tool call with no recorded match. Absent in the open-source edition,
+   * where only an exact recorded match answers and any other call is refused with
+   * `no_simulator_model`. The core keeps the budget and the model-call line.
+   */
+  simulatorModel?: SimulatorModelPort;
   /**
    * Absent in the open-source edition, where an organization saves its own Slack app in its
    * settings. With it, the edition supplies the app and the settings show no app fields.

@@ -23,7 +23,8 @@ export type FeatureName =
   | "explore"
   | "rql"
   | "sandboxes"
-  | "evals";
+  | "evals"
+  | "repositories";
 
 export type FeatureSpanOptions = {
   attributes?: Attributes;

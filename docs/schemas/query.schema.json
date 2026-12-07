@@ -127,6 +127,73 @@
                 "properties": {
                   "measure": {
                     "type": "string",
+                    "const": "tool_call_count"
+                  },
+                  "aggregation": {
+                    "type": "string",
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "p50",
+                      "p95"
+                    ]
+                  }
+                },
+                "required": [
+                  "measure",
+                  "aggregation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "measure": {
+                    "type": "string",
+                    "const": "step_count"
+                  },
+                  "aggregation": {
+                    "type": "string",
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "p50",
+                      "p95"
+                    ]
+                  }
+                },
+                "required": [
+                  "measure",
+                  "aggregation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "measure": {
+                    "type": "string",
+                    "const": "ttft"
+                  },
+                  "aggregation": {
+                    "type": "string",
+                    "enum": [
+                      "p50",
+                      "p95"
+                    ]
+                  }
+                },
+                "required": [
+                  "measure",
+                  "aggregation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "measure": {
+                    "type": "string",
                     "const": "context_tokens"
                   },
                   "aggregation": {
@@ -243,7 +310,8 @@
                   "user",
                   "session",
                   "task",
-                  "scorer"
+                  "scorer",
+                  "finish_reason"
                 ]
               },
               {
@@ -2085,6 +2153,73 @@
                 "properties": {
                   "measure": {
                     "type": "string",
+                    "const": "tool_call_count"
+                  },
+                  "aggregation": {
+                    "type": "string",
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "p50",
+                      "p95"
+                    ]
+                  }
+                },
+                "required": [
+                  "measure",
+                  "aggregation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "measure": {
+                    "type": "string",
+                    "const": "step_count"
+                  },
+                  "aggregation": {
+                    "type": "string",
+                    "enum": [
+                      "sum",
+                      "avg",
+                      "p50",
+                      "p95"
+                    ]
+                  }
+                },
+                "required": [
+                  "measure",
+                  "aggregation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "measure": {
+                    "type": "string",
+                    "const": "ttft"
+                  },
+                  "aggregation": {
+                    "type": "string",
+                    "enum": [
+                      "p50",
+                      "p95"
+                    ]
+                  }
+                },
+                "required": [
+                  "measure",
+                  "aggregation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "measure": {
+                    "type": "string",
                     "const": "context_tokens"
                   },
                   "aggregation": {
@@ -2689,6 +2824,73 @@
                     "properties": {
                       "measure": {
                         "type": "string",
+                        "const": "tool_call_count"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "sum",
+                          "avg",
+                          "p50",
+                          "p95"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "step_count"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "sum",
+                          "avg",
+                          "p50",
+                          "p95"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
+                        "const": "ttft"
+                      },
+                      "aggregation": {
+                        "type": "string",
+                        "enum": [
+                          "p50",
+                          "p95"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "measure",
+                      "aggregation"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "measure": {
+                        "type": "string",
                         "const": "context_tokens"
                       },
                       "aggregation": {
@@ -2805,7 +3007,8 @@
                       "user",
                       "session",
                       "task",
-                      "scorer"
+                      "scorer",
+                      "finish_reason"
                     ]
                   },
                   {

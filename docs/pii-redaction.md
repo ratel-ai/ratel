@@ -1,6 +1,6 @@
 # PII Redaction
 
-Ratel can mask personal data and credentials in the telemetry a project sends, before anything is stored. The console, the exports and every data processor then read the masked text only. The decision record is [ADR-0014](adr/0014-pii-redaction.md).
+Ratel can mask personal data and credentials in the telemetry a project sends, before anything is stored. The console, the exports and every data processor then read the masked text only. The decision record is [ADR-0019](adr/0019-pii-redaction.md).
 
 ## Turn it on
 

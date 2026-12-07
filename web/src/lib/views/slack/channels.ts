@@ -1,4 +1,5 @@
 import type { CallSlack } from "@/lib/views/slack/api";
+import { SLACK_DM_SCOPES } from "@/lib/views/slack/app";
 import { isLostConnection } from "@/lib/views/slack/errors";
 import { botTokenOf, type SealedSlackConnection } from "@/lib/views/slack/store";
 
@@ -26,7 +27,19 @@ export type ChannelAccess =
   /** `name` when Slack shows the channel though the app cannot post to it. */
   | { ok: false; code: string; teamId?: string; name?: string };
 
+/**
+ * Who a direct message goes to: the Slack user of an email, or why not. `no_scope`: the install
+ * did not grant the DM scopes (an older one has none stored): connect again. `not_found`: no member
+ * of the workspace has that email. `no_connection`: no workspace, or a lost one. `slack_error`:
+ * another answer of Slack (its code).
+ */
+export type DirectMessageTarget =
+  | { ok: true; userId: string }
+  | { ok: false; reason: "no_scope" | "not_found" | "no_connection" }
+  | { ok: false; reason: "slack_error"; code: string };
+
 const PAGE = 999;
+const USER_ID = /^[UW][A-Z0-9]{6,20}$/;
 const MAX_PAGES = 10;
 const CHANNEL_ID = /^[CG][A-Z0-9]{6,20}$/;
 
@@ -84,28 +97,120 @@ export async function channelAccess(
   return { ok: true, teamId, name };
 }
 
-/** Posts as the app. */
+/** A message as the app writes it: the text, and Block Kit blocks when it has them. */
+export interface SlackMessage {
+  /** The notification's text, and the whole message where blocks are not shown. */
+  text: string;
+  blocks?: readonly unknown[];
+}
+
+type ChannelTarget = { organizationId: string; teamId: string; channelId: string };
+
+/** Posts as the app. `ts` names the message, for an update. */
 export async function postToChannel(
-  {
-    organizationId,
-    teamId,
-    channelId,
-  }: {
-    organizationId: string;
-    teamId: string;
-    channelId: string;
-  },
-  message: { text: string },
+  { organizationId, teamId, channelId }: ChannelTarget,
+  message: SlackMessage,
   deps: SlackWorkspaceDeps,
-): Promise<{ ok: true } | { ok: false; code: string }> {
+): Promise<{ ok: true; ts: string | null } | { ok: false; code: string }> {
   const answer = await callWorkspace(
     organizationId,
     "chat.postMessage",
     deps,
-    { channel: channelId, text: message.text, unfurl_links: "false" },
+    { channel: channelId, unfurl_links: "false", ...messageParams(message) },
+    teamId,
+  );
+  if (!answer.ok) return { ok: false, code: answer.code };
+  return { ok: true, ts: typeof answer.data.ts === "string" ? answer.data.ts : null };
+}
+
+/** Changes a message the app posted, in place. */
+export async function updateMessage(
+  { organizationId, teamId, channelId, ts }: ChannelTarget & { ts: string },
+  message: SlackMessage,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const answer = await callWorkspace(
+    organizationId,
+    "chat.update",
+    deps,
+    { channel: channelId, ts, ...messageParams(message) },
     teamId,
   );
   return answer.ok ? { ok: true } : { ok: false, code: answer.code };
+}
+
+/**
+ * The Slack user that a direct message to this email reaches. The email goes to Slack only: it is
+ * never in the answer, an error or a log.
+ */
+export async function directMessageTarget(
+  organizationId: string,
+  email: string,
+  deps: SlackWorkspaceDeps,
+): Promise<DirectMessageTarget> {
+  const connection = await deps.connection(organizationId);
+  if (!connection || connection.lost) return { ok: false, reason: "no_connection" };
+  if (!canDirectMessage(connection.scopes)) return { ok: false, reason: "no_scope" };
+  const answer = await callWorkspace(organizationId, "users.lookupByEmail", deps, { email });
+  if (!answer.ok) {
+    if (answer.code === "users_not_found") return { ok: false, reason: "not_found" };
+    if (answer.code === "missing_scope") return { ok: false, reason: "no_scope" };
+    if (answer.code === "not_connected" || isLostConnection(answer.code)) {
+      return { ok: false, reason: "no_connection" };
+    }
+    return { ok: false, reason: "slack_error", code: answer.code };
+  }
+  const { id, deleted, is_bot } = (answer.data.user ?? {}) as Record<string, unknown>;
+  if (typeof id !== "string" || !USER_ID.test(id) || deleted === true || is_bot === true) {
+    return { ok: false, reason: "not_found" };
+  }
+  return { ok: true, userId: id };
+}
+
+/** Whether these granted scopes let the app find a person and message them. */
+export function canDirectMessage(scopes: readonly string[] | null): boolean {
+  return scopes !== null && SLACK_DM_SCOPES.every((scope) => scopes.includes(scope));
+}
+
+/** Posts as the app to a person: their direct message with the app (its Messages tab). */
+export async function postToUser(
+  { organizationId, teamId, userId }: { organizationId: string; teamId: string; userId: string },
+  message: { text: string },
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  if (!USER_ID.test(userId)) return { ok: false, code: "bad_user" };
+  const answer = await callWorkspace(
+    organizationId,
+    "chat.postMessage",
+    deps,
+    { channel: userId, text: message.text, unfurl_links: "false" },
+    teamId,
+  );
+  return answer.ok ? { ok: true } : { ok: false, code: answer.code };
+}
+
+/** Opens a modal for the person who pressed a button, with the press's `trigger_id`. */
+export async function openView(
+  { organizationId, teamId }: { organizationId: string; teamId: string },
+  triggerId: string,
+  view: Record<string, unknown>,
+  deps: SlackWorkspaceDeps,
+): Promise<{ ok: true } | { ok: false; code: string }> {
+  const answer = await callWorkspace(
+    organizationId,
+    "views.open",
+    deps,
+    { trigger_id: triggerId, view: JSON.stringify(view) },
+    teamId,
+  );
+  return answer.ok ? { ok: true } : { ok: false, code: answer.code };
+}
+
+function messageParams(message: SlackMessage): Record<string, string> {
+  return {
+    text: message.text,
+    ...(message.blocks ? { blocks: JSON.stringify(message.blocks) } : {}),
+  };
 }
 
 /** Asks Slack to end the token, at best. */

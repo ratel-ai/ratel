@@ -87,7 +87,14 @@ test("parts are rescaled to input_tokens when the stored split does not sum to i
   const c = composition({
     eventId: "e1",
     inputTokens: 200,
-    tokensByCategory: { skills: 10, tools: 20, history: 30, memory: 0, user_input: 40 },
+    tokensByCategory: {
+      skills: 10,
+      tools: 20,
+      history: 30,
+      memory: 0,
+      user_input: 40,
+      unattributed: 0,
+    },
     splits: { tools_used: 5, tools_unused: 15, history_cached: 0, history_uncached: 30 },
     toolsByName: {},
     shape: null,
@@ -124,6 +131,7 @@ function call(
     history,
     tool_results: toolResults,
     user_input: inputTokens - history - toolResults,
+    unattributed: 0,
   };
   return {
     eventId,

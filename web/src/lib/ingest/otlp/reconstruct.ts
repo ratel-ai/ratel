@@ -29,7 +29,7 @@ import type { AttrMap, DecodedSpan, GroupedCall } from "./types";
  * same keys on the anchor span's attributes (SPAN_ONLY-mode emitters and Mastra's
  * otel-exporter put content there), and `gen_ai.tool.definitions`; a call with no
  * captured content degrades to a totals-only event (the categorizer then
- * attributes all input tokens to `user_input`).
+ * attributes all input tokens to `unattributed`).
  */
 
 // Plausible-timestamp bounds, lifted verbatim from the retired events route: a
@@ -423,7 +423,7 @@ function buildEvent(
   const tools = assembleTools(toolDefsRaw, call.toolSpans, content, scope);
 
   // The categorizer needs at least one message (its "current turn" anchor); a
-  // content-absent call gets an empty placeholder so all input folds to user_input.
+  // content-absent call gets an empty placeholder; its input is all `unattributed`.
   if (messages.length === 0) messages.push({ role: "user", content: "" });
 
   const latencyMs = Math.max(0, Math.round(call.anchor.endUnixMs - call.anchor.startUnixMs));
@@ -568,6 +568,7 @@ function rowOf(
 
   const usage = e.usage;
   const inputTokens = usage?.input_tokens ?? null;
+  const cacheWriteTokens = attrNumber(call.anchor.attributes, GEN_AI.usageCacheCreation);
   const outputTokens = usage?.output_tokens ?? null;
   const latencyMs = e.latency_ms != null ? Math.round(e.latency_ms) : null;
   // As `toOtelSpanRows`: the book first, then the emitter's own cost (AOBS-3).
@@ -578,7 +579,7 @@ function rowOf(
           e.model,
           {
             ...usage,
-            cache_write_tokens: attrNumber(call.anchor.attributes, GEN_AI.usageCacheCreation),
+            cache_write_tokens: cacheWriteTokens,
           },
           prices,
         ) ?? emitterCostUsd(call.anchor.attributes));
@@ -604,6 +605,7 @@ function rowOf(
       inputTokens,
       outputTokens,
       cachedTokens: usage?.cached_tokens ?? null,
+      cacheWriteTokens: cacheWriteTokens === undefined ? null : intOrZero(cacheWriteTokens),
       reasoningTokens: usage?.reasoning_tokens ?? null,
       costUsd,
       payload: e,

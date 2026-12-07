@@ -8,12 +8,15 @@ import {
 } from "@/lib/readings/trace-signals/signals/build";
 import { DEFAULT_FLOORS, type Floors } from "@/lib/readings/trace-signals/signals/catalog";
 import { median, quantile, wilson, wilsonLow } from "@/lib/readings/trace-signals/signals/severity";
+import { waitsByName } from "@/lib/readings/trace-signals/signals/tool-names";
 import type {
   AnalysisContext,
   DetectedSignal,
   DetectionResult,
 } from "@/lib/readings/trace-signals/signals/types";
 import type { SignalKind } from "@/lib/readings/trace-signals/view";
+
+export { waitsByName };
 
 /**
  * Health signals: failures, slowness, tools nobody reaches, searches that lead
@@ -68,10 +71,12 @@ type Entry = ReturnType<typeof sortedEntries>[number];
 
 function errorLoop(entry: Entry, floors: Floors): DetectedSignal[] {
   const f = floors.error_loop;
-  const low = wilsonLow(entry.errors, entry.invocations);
+  // Live calls only: imported history's failures were never counted (`accumulators.ts`).
+  const invocations = entry.invocations - entry.importedInvocations;
+  const low = wilsonLow(entry.errors, invocations);
   if (entry.errors < f.minErrors) return [];
   if (entry.loopTurns < f.minLoopTurns && low < f.minLow) return [];
-  const interval = wilson(entry.errors, entry.invocations);
+  const interval = wilson(entry.errors, invocations);
   return [
     {
       kind: "error_loop",
@@ -79,15 +84,15 @@ function errorLoop(entry: Entry, floors: Floors): DetectedSignal[] {
       lane: laneOf(entry.mix),
       severity: round4(low),
       impact: entry.errors + entry.loopTurns,
-      n: entry.invocations,
+      n: invocations,
       route: "show_turns",
       metrics: {
         errors: entry.errors,
-        invocations: entry.invocations,
+        invocations,
         errorTurns: entry.errorTurns,
         loopTurns: entry.loopTurns,
         retries: entry.retries,
-        errorShare: round4(entry.errors / Math.max(1, entry.invocations)),
+        errorShare: round4(entry.errors / Math.max(1, invocations)),
         low: round4(interval?.low ?? 0),
         high: round4(interval?.high ?? 1),
       },
@@ -96,23 +101,28 @@ function errorLoop(entry: Entry, floors: Floors): DetectedSignal[] {
   ];
 }
 
-/** A tool id that names a wait: `wait_for_chat`, `eve__task_wait`, `poll_status`. */
-const WAIT_NAME = /(^|[^a-z])(wait|poll|sleep)(?=[^a-z]|$)/i;
 /** Share of a tool's sampled calls at its ceiling that marks a timeout cap. */
 const CAP_SHARE = 0.05;
 const CAP_MIN_CALLS = 3;
+/** A wait's shape: a typical call this long, and a p95 this many times it (someone answering). */
+const WAIT_TYPICAL_MS = 30_000;
+const WAIT_TAIL_MULTIPLE = 10;
 
 /**
  * Whether a tool's calls look like a deliberate wait rather than slowness:
- * a waiting name, or at least {@link CAP_SHARE} of its sampled calls ending
- * within 1% of the slowest one while that ceiling is at least twice the
- * typical call (a timeout cap, as a long-poll returns at).
+ * a waiting name ({@link waitsByName}); a wait's shape, a typical call over
+ * {@link WAIT_TYPICAL_MS} with a p95 over {@link WAIT_TAIL_MULTIPLE} times
+ * it; or at least {@link CAP_SHARE} of its sampled calls ending within 1% of
+ * the slowest one while that ceiling is at least twice the typical call (a
+ * timeout cap, as a long-poll returns at).
  */
 export function builtToWait(toolId: string, sample: readonly number[]): boolean {
-  if (WAIT_NAME.test(toolId)) return true;
+  if (waitsByName(toolId)) return true;
   if (sample.length === 0) return false;
   const max = Math.max(...sample);
   const typical = quantile(sample, 0.5) ?? 0;
+  const p95 = quantile(sample, 0.95) ?? 0;
+  if (typical > WAIT_TYPICAL_MS && p95 > WAIT_TAIL_MULTIPLE * typical) return true;
   if (max < 2 * typical) return false;
   const atCap = sample.filter((ms) => ms >= max * 0.99).length;
   return atCap >= CAP_MIN_CALLS && atCap / sample.length >= CAP_SHARE;

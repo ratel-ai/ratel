@@ -1,4 +1,5 @@
 import { type BoundReadDb, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import {
@@ -55,6 +56,8 @@ export interface SelfCorrectionsCardModel {
   topPhrase: { phrase: string; events: number } | null;
   /** Whether the agent's replies were read at all (content capture is on). */
   phrasesCaptured: boolean;
+  /** The project sends no words by what it is (RTL-410): phrases read "Not measured". */
+  phrasesNotMeasured?: boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -113,6 +116,7 @@ export async function readSelfCorrectionsCard(
   projectId: string,
   windowDays: WindowDays,
   now: Date = new Date(),
+  profile: Pick<ProjectProfile, "watch" | "content"> | null = null,
 ): Promise<SelfCorrectionsCardModel> {
   const run = await loadCorrectionRun(db, projectId);
   if (!run) return emptyCard("not_read", projectId, windowDays);
@@ -147,6 +151,7 @@ export async function readSelfCorrectionsCard(
     windowDays,
     filters: NO_FILTERS,
     names: { tools, tasks: new Map(), topics: new Map() },
+    profile,
     reads: {
       run: {
         computedAt: (run.finishedAt ?? run.windowEnd).toISOString(),
@@ -188,6 +193,7 @@ export async function readSelfCorrectionsCard(
     recoveredShare: failed.failed > 0 ? failed.recovered / failed.failed : null,
     topPhrase: phrase ? { phrase: phrase.phrase, events: phrase.events } : null,
     phrasesCaptured: page.phrases.captured,
+    ...(page.phrases.notMeasured ? { phrasesNotMeasured: true } : {}),
   };
 }
 
@@ -196,11 +202,15 @@ export function loadSelfCorrectionsCard(
   projectId: string,
   windowDays: WindowDays,
   db?: BoundReadDb,
+  profile: Pick<ProjectProfile, "watch" | "content"> | null = null,
 ): Promise<SelfCorrectionsCardModel> {
-  return withStatementTimeout((tx) => readSelfCorrectionsCard(tx, projectId, windowDays), {
-    operation: "self_corrections_card",
-    ...(db ? { db } : {}),
-  });
+  return withStatementTimeout(
+    (tx) => readSelfCorrectionsCard(tx, projectId, windowDays, new Date(), profile),
+    {
+      operation: "self_corrections_card",
+      ...(db ? { db } : {}),
+    },
+  );
 }
 
 /** The card when its read failed. */

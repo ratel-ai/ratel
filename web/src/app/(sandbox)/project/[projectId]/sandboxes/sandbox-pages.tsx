@@ -1,9 +1,15 @@
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
-import { SandboxView } from "@/components/console/sandboxes/SandboxView";
+import {
+  type PendingRow,
+  type SandboxCreateEntry,
+  SandboxesList,
+} from "@/components/console/sandboxes/SandboxesList";
+import { type SandboxGitHub, SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { getConfig } from "@/config";
+import { buildPageHref, wizardHref } from "@/lib/console/sandboxes/create-wizard";
+import { sandboxCreateEntry, sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
@@ -12,6 +18,17 @@ import { sealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
+import {
+  installLink,
+  listCodeAgents,
+  listPendingSandboxBuilds,
+  listProjectRepositories,
+  listPullRequestChecks,
+  listSandboxBuilds,
+  repositoriesEnabledForProject,
+  repositoryLinkDeps,
+  simulatedOffer,
+} from "@/lib/views/repositories";
 import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "@/lib/views/sandboxes/adapters/drizzle-sandbox-index";
 import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle-secret-store";
@@ -27,6 +44,8 @@ import {
   loadSandboxList,
 } from "@/lib/views/sandboxes/page-model";
 import type { SandboxSection } from "@/lib/views/sandboxes/paths";
+import { sandboxProviderChoices } from "@/lib/views/sandboxes/provider-choices";
+import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
 
 /**
  * The server side of the Sandboxes pages (the `evals` flag). Next renders a page next to its
@@ -37,6 +56,12 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
   const { project, canEdit, db, server } = context;
+  const offer = await simulatedOffer(project.id);
+  const builderAvailable = offer === "builder";
+  const [create, pending] = await Promise.all([
+    createEntry(project.id, context.userId),
+    pendingRows(project.id),
+  ]);
   const model = await withFeatureSpan(
     "sandboxes",
     "load_list",
@@ -54,16 +79,23 @@ export async function sandboxListPage(projectId: string): Promise<ReactNode> {
       projectName={project.name}
       ratelUrl={publicBaseUrl()}
       now={new Date().toISOString()}
+      create={create}
+      pending={pending}
+      words={sandboxEntryWords(offer !== "none")}
     />
   );
 }
 
-/** One section of one sandbox. A name with no version answers 404. */
+/**
+ * One section of one sandbox. A name with no version answers 404. `versionId`: the version that
+ * Configuration shows. `preset`: the version and the params that the Playground starts with.
+ */
 export async function sandboxSectionPage(
   projectId: string,
   name: string,
   section: SandboxSection,
   versionId: string | null = null,
+  preset: PlaygroundPreset | null = null,
 ): Promise<ReactNode> {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context.unavailable;
@@ -81,15 +113,101 @@ export async function sandboxSectionPage(
     { attributes: { "project.id": project.id } },
   );
   if (!model) notFound();
+  const github = await sandboxGitHub(
+    project.id,
+    model.name,
+    model.versions.map((version) => version.id),
+    !canEdit,
+  );
+  if (section === "pull-requests" && !github) notFound();
   return (
     <SandboxView
+      github={github}
       model={model}
       section={section}
       configurationVersionId={versionId}
+      preset={preset}
       canSaveCases={canSaveCases}
       now={new Date().toISOString()}
     />
   );
+}
+
+/** The newest checks read per linked repository, before the sandbox's own are kept. */
+const CHECKS_READ = 20;
+
+/**
+ * With `githubRepositories` on: the pull request checks that ran on this sandbox's versions, and
+ * the simulated code agent whose active version is this sandbox, with its build.
+ */
+async function sandboxGitHub(
+  projectId: string,
+  name: string,
+  versionIds: readonly string[],
+  restricted: boolean,
+): Promise<SandboxGitHub | null> {
+  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return null;
+  const [repositories, simulated, codeAgents] = await Promise.all([
+    listProjectRepositories(projectId, repositoryLinkDeps()),
+    listSandboxBuilds(projectId),
+    listCodeAgents(projectId),
+  ]);
+  const build = simulated.find((agent) => agent.active?.sandboxName === name) ?? null;
+  const ownRepository = build
+    ? codeAgents.agents.find((agent) => agent.id === build.codeAgentId)?.repositoryId
+    : undefined;
+  const versions = new Set(versionIds);
+  const checks = (
+    await Promise.all(
+      repositories.linked.map(({ repositoryId }) =>
+        listPullRequestChecks(projectId, { repositoryId, limit: CHECKS_READ }),
+      ),
+    )
+  )
+    .flat()
+    .filter(
+      (check) =>
+        check.repositoryId === ownRepository ||
+        (check.beforeVersionId !== null && versions.has(check.beforeVersionId)) ||
+        (check.afterVersionId !== null && versions.has(check.afterVersionId)),
+    );
+  const shown = new Set([...checks.map((check) => check.repositoryId), ownRepository]);
+  return {
+    repositories: repositories.linked.filter((repository) => shown.has(repository.repositoryId)),
+    checks,
+    build,
+    restricted,
+  };
+}
+
+/** The simulated agents in creation, as rows that open their build page. With a builder only. */
+async function pendingRows(projectId: string): Promise<PendingRow[]> {
+  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return [];
+  const builds = await listPendingSandboxBuilds(projectId);
+  return builds.map((build) => ({
+    buildId: build.buildId,
+    name: build.name,
+    repository: build.repository,
+    state: build.state,
+    startedAt: build.startedAt,
+    href: buildPageHref(projectId, build.buildId),
+  }));
+}
+
+/**
+ * The `Connect a GitHub repository` option of `New sandbox` (`githubRepositories` on): the wizard at
+ * its Repository step, which connects GitHub first when no account is connected.
+ */
+async function createEntry(projectId: string, userId: string): Promise<SandboxCreateEntry> {
+  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) return null;
+  const repositories = await listProjectRepositories(projectId, repositoryLinkDeps());
+  const href = wizardHref(projectId, "repository");
+  return sandboxCreateEntry({
+    enabled: true,
+    connected: repositories.installations.length > 0 || repositories.linked.length > 0,
+    installUrl: installLink({ projectId, userId, returnTo: href }),
+    wizardHref: href,
+  });
 }
 
 async function pageContext(projectId: string) {
@@ -116,9 +234,11 @@ async function pageContext(projectId: string) {
         sandboxProviderKind(getConfig(), process.env.NODE_ENV),
         sealedSecretsKey(),
       ),
+    choices: () => sandboxProviderChoices(getConfig().app.composition),
   };
   return {
     project,
+    userId: session.user.id,
     canEdit: role === "admin" && !restricted,
     canSaveCases,
     db: getDb(),

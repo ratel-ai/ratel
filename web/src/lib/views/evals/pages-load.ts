@@ -18,6 +18,7 @@ import { evalPageModel } from "./eval-page";
 import { evalsPageModel } from "./evals-page";
 import { evalHistory, evalsOverview, withPinnedRuns } from "./history-view";
 import { PREVIEW_CHARS } from "./page-model";
+import { runComparison, runOfEval } from "./run-comparison";
 import { runPageModel } from "./run-page";
 import { listScorerLibrary } from "./scorer-library";
 import { pairedTrial } from "./suite-view";
@@ -126,7 +127,16 @@ export async function loadEvalPage(projectId: string, evalId: string) {
   return { model, dialog, defaults: runDefaults(definition), definition: editDraftOf(definition) };
 }
 
-export async function loadRunPage(projectId: string, evalId: string, runId: string) {
+/**
+ * One run of the eval. `against`: another run to compare it with. A bad id, a run of another eval
+ * or a run that has not ended gives no comparison.
+ */
+export async function loadRunPage(
+  projectId: string,
+  evalId: string,
+  runId: string,
+  options: { against?: string } = {},
+) {
   if (!z.uuid().safeParse(evalId).success || !z.uuid().safeParse(runId).success) return null;
   const db = getDb();
   const store = createDrizzleExperimentStore(db);
@@ -135,16 +145,29 @@ export async function loadRunPage(projectId: string, evalId: string, runId: stri
     store.get(projectId, runId),
   ]);
   if (!definition || !experiment || !runOfEval(experiment, evalId)) return null;
-  const [trials, versions, outputs, readContent] = await Promise.all([
+  const [trials, versions, outputs, readContent, against] = await Promise.all([
     store.trials(experiment.id),
     store.caseVersions(experiment.caseVersions.map(({ versionId }) => versionId)),
     // One more character than the grid shows, so a cut output gets its "…".
     store.outputPreviews(experiment.id, PREVIEW_CHARS + 1),
     contentOptIn(projectId),
+    options.against && z.uuid().safeParse(options.against).success
+      ? oneRun(projectId, options.against)
+      : null,
   ]);
   return {
     evalName: definition.name,
     model: runPageModel({ projectId, evalId, experiment, trials, versions, outputs, readContent }),
+    comparison: against ? runComparison(projectId, evalId, against, { experiment, trials }) : null,
+    /**
+     * What the playground needs to run the version of this run again: the params the run used,
+     * the eval's defaults with the run's own over them.
+     */
+    run: {
+      sandboxName: experiment.sandboxName,
+      versionId: experiment.sandboxVersionId,
+      params: experiment.evalVersions[0]?.params ?? experiment.params,
+    },
   };
 }
 
@@ -276,13 +299,6 @@ export function editDraftOf(definition: EvalDefinition) {
   };
 }
 export type EditDraft = ReturnType<typeof editDraftOf>;
-
-function runOfEval(experiment: Compared["experiment"], evalId: string): boolean {
-  return (
-    experiment.evalId === evalId ||
-    (experiment.evalId === null && experiment.evalVersions.some((one) => one.evalId === evalId))
-  );
-}
 
 async function recentRuns(projectId: string): Promise<Compared[]> {
   const store = createDrizzleExperimentStore(getDb());

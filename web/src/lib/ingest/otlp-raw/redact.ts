@@ -1,4 +1,4 @@
-import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/span-rows";
+import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import type {
   AttrMap,
   AttrValue,

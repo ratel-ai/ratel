@@ -63,6 +63,13 @@ export const IMAGE_WAIT_S = 60;
 /** The time that a command needs beyond its own timeout. */
 const SLACK_S = 30;
 const DOCKER_STEP_S = 120;
+/**
+ * The grace period of `docker stop` at the end of a run: the agent gets SIGTERM, then SIGKILL after
+ * this many seconds. Its OTLP exporter may still send the spans of the run after the answer, and a
+ * kill cuts that export, so the trace of the run never reaches Ratel. A container that exits on
+ * SIGTERM, or has exited already, ends the wait at once.
+ */
+export const STOP_GRACE_S = 5;
 /** The shell keeps at most this end of the logs, before the redaction cuts it again. */
 const SHELL_LOG_BYTES = 256 * 1024;
 /** The VM sends at most this much of an answer: one byte more than the cap shows that it is over. */
@@ -264,14 +271,14 @@ async function ended(
 }
 
 /**
- * Removes the container with its anonymous volumes, and the files. A failure is logged: the caller
- * decides about the VM.
+ * Stops the container ({@link STOP_GRACE_S}), then removes it with its anonymous volumes, and the
+ * files. A failure is logged: the caller decides about the VM.
  */
 async function clean(vm: VmSession, run: Run): Promise<boolean> {
   try {
     const removed = await vm.exec({
-      command: `docker rm -f -v ${run.name} >/dev/null 2>&1; rm -f ${run.files.env} ${run.files.request} ${run.files.exit} ${run.files.stderr}; true`,
-      timeoutS: DOCKER_STEP_S,
+      command: `docker stop -t ${STOP_GRACE_S} ${run.name} >/dev/null 2>&1; docker rm -f -v ${run.name} >/dev/null 2>&1; rm -f ${run.files.env} ${run.files.request} ${run.files.exit} ${run.files.stderr}; true`,
+      timeoutS: STOP_GRACE_S + DOCKER_STEP_S,
     });
     return removed.exitCode === 0;
   } catch (error) {

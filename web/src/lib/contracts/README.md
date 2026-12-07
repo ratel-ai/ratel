@@ -35,17 +35,17 @@ name ingest records is made of (letters, digits, `_`, `.`, `-`). `queryPropertie
 `docs/schemas`.
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `sandboxes`,
-`evals`) and the
+`rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`,
+`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
 each switch is its configured value for the deployment, off when unset (in the open-source
 edition also `experimentalFeatures`). With it, the edition decides each switch per organization,
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
-and `get_flag_status` reports what it returns.
+and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
-`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index, RTL-395; absent reads as none). Its optional `plans` is the plan
+`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index, RTL-395; absent reads as none). Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
 table of an edition that sells plans: the organization's plan and subscription state
 (`summary`), the cheapest plan whose Agent health window reaches a number of days, the cheapest
 that shows Agent health in full (optional, named by the locks), and a plan's name. The open-source edition leaves it out, so no plan is named and billing is never self-serve.
@@ -65,6 +65,41 @@ keeps their snapshots. Evals depend on sandboxes, so the composition root
 `eval-judge.ts` is the judge of evals: one yes or no question about a trial, with a reason from a
 fixed list. The port supplies the model and says who pays. `eval-judge.contract.ts` is the test every
 adapter passes. The composition port is optional.
+
+`sandbox-builder.ts` is `SandboxBuilderPort`, the builder of a code agent's simulated sandbox, a
+Ratel Cloud feature. `build(request, tools)` gets plain data (the agent's facts, the commit, up to
+20 redacted traces, the limits in USD and minutes, the tool names, Ratel's API address) and what the
+core lends one build: the repository tarball, VMs of the core's sandbox provider (start, write a
+file, run a command, delete) and a push key that the core makes and revokes. It answers a status
+(`succeeded`, `failed`, `over_budget`, `timed_out`), a log, the spend and a note per tool. The
+edition owns its model and its model key. The core keeps the build's states, limits, daily budget,
+replay and Slack message. `sandbox-builder.contract.ts` is the test every adapter passes, with the
+in-memory tools it lends (`fakeBuildTools`), and `sandbox-builder.fake.ts` is the in-memory adapter.
+The composition port is optional: without it simulated sandboxes are off and a simulated build is
+refused with `builder_unavailable`.
+
+`cloud-remote/` is the wire contract of the Ratel Cloud remote service (ADR-0015), not a port: the
+VMs, builds, simulated calls and account of `/api/cloud/v1` that a self-hosted install calls with a
+Ratel Cloud API key. `CLOUD_REMOTE_ENDPOINTS` gives each endpoint's method, path, scope, idempotency
+and size limits (`CLOUD_REMOTE_LIMITS`); the errors are a closed list of codes. The valid and invalid
+vectors in `cloud-remote/vectors/` pin each schema, and the open-source client and the Cloud routes
+run the same files. No field names the service that runs the VMs. Idempotency: Cloud keeps an
+`Idempotency-Key` 24 hours, for each organization; the same key and body give the first answer
+again (only a 2xx is kept), and the same key with another body, or while the first request still
+runs, gets `invalid`. `listVms` and `listSnapshots` give at most 500 items and have no pages in v1.
+`cloud-remote/client.ts` is the shape of the client (`RatelCloudClient`: `call`, `upload`,
+`download`) and its two errors, so an adapter of L0 takes a client; the client itself is
+`lib/platform/ratel-cloud/client.ts`.
+
+`simulator-model.ts` is `SimulatorModelPort`, the model of a simulated tool call with no recorded
+match, a Ratel Cloud feature. `answer({tool, args, schema, description, notes, examples})` gives a
+result and its usage; `maxUsd` is the most an answer can cost. The core keeps the exact recorded
+match, the daily budget and the model-call line. `simulator-model.contract.ts` is the test every
+adapter passes, and `simulator-model.fake.ts` is the in-memory adapter. The composition port is
+optional: without it the simulate route answers an exact recorded match only, and any other call
+with 501 `no_simulator_model`. An answer that the service of the model refused throws an error with a
+`refusal` (`budget_exceeded`, `quota_exceeded` or `service_off`), and the route answers with its
+own Ratel Cloud code.
 
 `CoreServices` (`composition.ts`) is the other direction: what only the core implements, lent to the
 edition once at startup through the optional `connect`. It holds `toolCorpus`
@@ -131,6 +166,14 @@ nobody with an account. Its optional `launchAccess` is the console's allowlist f
 for a later reveal. The core hands it every key it issues (`store`, after the key's row exists) and
 its copy says "reveal it later" when `revealable()`; the reveal itself is on the edition's pages. The
 open-source edition has none: keys are stored as hash and prefix only and shown once.
+
+`closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
+answers closed questions (yes/no, choice) about one piece of content with a probability. The file
+holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both
+sides of the boundary), the request sizing (`estimate*`, `packBatches`) and the port:
+`configured()` and `client({ feature, projectId })`. The outcome reading behind Sentiment analysis
+(`readings/trace-signals/outcomes`) asks it; the edition's client records each call through the
+model-call seam. The open-source edition has none: nothing is asked and the reading is rule-only.
 
 `trace-metering.ts` and `analysis-filter.ts` are optional ports with an open-source default, so
 `composition.traceMetering` and `composition.analysisFilter` are always there. The first decides
@@ -200,6 +243,10 @@ can happen first and then goes unreported.
 unreadable sets `reason` on the error it throws; its optional `noteUnavailable` is told when a
 run wanted vectors with no key, so the edition can record the call it skipped.
 
+`models.ts` is not a port: it is what a model is to the platform, whoever serves it (ADR-0018).
+`TextModel`, `ChatModel` and `DecisionClient` are implemented once per provider under
+`lib/readings/models`, and both editions choose a provider by environment, not by composition.
+It lives here so that nothing above it, and nothing in an edition, has to name a vendor's types.
 `ingest-queue.ts` is the queue that a worker reads telemetry from (ADR-0010): `publish` and `consume`,
 with what a handler answers. It is not part of a composition: the core's driver is in
 `lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on.

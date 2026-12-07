@@ -1,6 +1,6 @@
 import type { BinaryOp, UnaryOp } from "./ast";
 import type { RqlTable } from "./catalog";
-import type { CheckedExpr, CheckedSelect, ParamType, ParamValue } from "./check";
+import type { CheckedExpr, CheckedOrder, CheckedSelect, ParamType, ParamValue } from "./check";
 import { pageFilterConditions, pageFilterListValues, type RqlPageFilter } from "./page-filter";
 import type { RqlWindow } from "./window";
 
@@ -18,6 +18,8 @@ export interface RewrittenSql {
 }
 
 export const RQL_SCHEMA = "rql";
+/** The alias of a subquery in FROM: the outer query reads its columns by name. */
+const SUBQUERY_ALIAS = "sub";
 /** The origin of `time_bucket`: a Monday at midnight UTC, so a day starts at midnight and a week on Monday. */
 const BUCKET_ORIGIN = "timestamptz '2000-01-03 00:00:00+00'";
 
@@ -61,36 +63,82 @@ export function rewriteSelect(
   filter: RqlPageFilter = {},
 ): RewrittenSql {
   const params = new Params();
+  // The window bounds are $1 and $2 also when only a subquery reads them.
+  params.add(window.from.toISOString(), "timestamptz");
+  params.add(window.to.toISOString(), "timestamptz");
+  const sql = printSelect(select, params, window, filter, "positions");
+  const limitParam = params.addOwn(limit, "bigint");
+  return {
+    sql: `${sql} limit ${limitParam.placeholder}`,
+    params: params.values,
+    limitParam: limitParam.index,
+  };
+}
+
+/**
+ * The SQL of a select with no outer LIMIT. Its output columns are `cN` (`positions`) or, in a
+ * subquery, their names (`names`), which the outer query reads. A subquery's own LIMIT is kept:
+ * `maxLimit` caps the outer result only.
+ */
+function printSelect(
+  select: CheckedSelect,
+  params: Params,
+  window: RqlWindow,
+  filter: RqlPageFilter,
+  outputs: "positions" | "names",
+): string {
   const lists = eachLists(select);
+  const table = select.table;
+  // The window and the page filter apply where a table is read: inside a subquery, not around it.
   const scope = [
-    windowCondition(select.table, params, window),
-    ...pageFilterCondition(select.table, params, filter),
+    ...(table.grain === "derived" ? [] : [windowCondition(table, params, window)]),
+    ...(table.grain === "derived" ? [] : pageFilterCondition(table, params, filter)),
     ...lists.flatMap((column) => eachFilterConditions(column, params, filter)),
   ];
-  const windowSql = scope.join(" and ");
-  const print = (expr: CheckedExpr) => printExpr(expr, params);
+  // In a subquery the outputs have their names: an alias in ORDER BY or GROUP BY prints its name.
+  const names = outputs === "names" ? select.items.map((item) => item.name) : undefined;
+  const print = (expr: CheckedExpr) => printExpr(expr, params, names);
 
-  const items = select.items.map((item, i) => `${print(item.expr)} as ${outputName(i)}`);
+  const items = select.items.map(
+    (item, i) => `${print(item.expr)} as ${outputs === "names" ? quote(item.name) : outputName(i)}`,
+  );
   const parts = [`select ${select.distinct ? "distinct " : ""}${items.join(", ")}`];
-  if (select.table.grain === "rows") {
-    parts.push(`from ${[view(select.table), ...lists.map(eachJoin)].join(" ")}`);
-    parts.push(`where ${windowSql}${select.where ? ` and ${print(select.where)}` : ""}`);
+  const where = (conditions: string[]) => {
+    const all = [...conditions, ...(select.where ? [print(select.where)] : [])];
+    if (all.length > 0) parts.push(`where ${all.join(" and ")}`);
+  };
+  if (table.grain === "derived") {
+    const inner = printSelect(table.inner, params, window, filter, "names");
+    const innerLimit =
+      table.inner.limit === undefined ? "" : ` limit ${params.add(table.inner.limit, "bigint")}`;
+    parts.push(
+      `from ${[`(${inner}${innerLimit}) as ${quote(SUBQUERY_ALIAS)}`, ...lists.map(eachJoin)].join(" ")}`,
+    );
+    where(scope);
+  } else if (table.grain === "rows") {
+    parts.push(`from ${[view(table), ...lists.map(eachJoin)].join(" ")}`);
+    where(scope);
   } else {
-    parts.push(`from (${totalsQuery(select.table, windowSql)}) as ${quote(select.table.name)}`);
-    if (select.where) parts.push(`where ${print(select.where)}`);
+    parts.push(`from (${totalsQuery(table, scope.join(" and "))}) as ${quote(table.name)}`);
+    where([]);
   }
-  if (select.groupBy.length > 0) parts.push(`group by ${select.groupBy.map(print).join(", ")}`);
+  if (select.groupBy.length > 0) {
+    // Postgres reads a GROUP BY name as an input column first: a subquery groups by the expression.
+    const key = (expr: CheckedExpr) =>
+      names && expr.kind === "output" ? print(select.items[expr.index].expr) : print(expr);
+    parts.push(`group by ${select.groupBy.map(key).join(", ")}`);
+  }
   if (select.having) parts.push(`having ${print(select.having)}`);
   if (select.orderBy.length > 0) {
-    const keys = select.orderBy.map(
-      (order) =>
-        `${print(order.expr)}${order.direction ? ` ${order.direction}` : ""}${order.nulls ? ` nulls ${order.nulls}` : ""}`,
+    parts.push(
+      `order by ${select.orderBy.map((order) => printOrder(order, params, names)).join(", ")}`,
     );
-    parts.push(`order by ${keys.join(", ")}`);
   }
-  const limitParam = params.addOwn(limit, "bigint");
-  parts.push(`limit ${limitParam.placeholder}`);
-  return { sql: parts.join(" "), params: params.values, limitParam: limitParam.index };
+  return parts.join(" ");
+}
+
+function printOrder(order: CheckedOrder, params: Params, names?: readonly string[]): string {
+  return `${printExpr(order.expr, params, names)}${order.direction ? ` ${order.direction}` : ""}${order.nulls ? ` nulls ${order.nulls}` : ""}`;
 }
 
 /** The bound parameters of one query. */
@@ -187,7 +235,14 @@ function childrenOf(expr: CheckedExpr): CheckedExpr[] {
       return [];
     case "aggregate":
     case "rate":
+    case "count_if":
       return [expr.arg];
+    case "pick":
+      return [expr.value, expr.by];
+    case "window":
+      return [expr.arg, ...expr.partitionBy, ...expr.orderBy.map((order) => order.expr)];
+    case "cardinality":
+      return [expr.list];
     case "percentile":
       return typeof expr.fraction === "number" ? [expr.arg] : [expr.arg, expr.fraction];
     case "time_bucket":
@@ -217,15 +272,16 @@ function totalsQuery(table: RqlTable, windowSql: string): string {
   return `select ${columns.join(", ")} from ${view(table)} where ${windowSql} group by ${quote(table.key ?? "")}`;
 }
 
-function printExpr(expr: CheckedExpr, params: Params): string {
-  const print = (inner: CheckedExpr) => printExpr(inner, params);
+/** `names`: the output names of a subquery, which an output reference prints in place of `cN`. */
+function printExpr(expr: CheckedExpr, params: Params, names?: readonly string[]): string {
+  const print = (inner: CheckedExpr) => printExpr(inner, params, names);
   switch (expr.kind) {
     case "column":
       return quote(expr.name);
     case "param":
       return params.add(expr.value, expr.paramType);
     case "output":
-      return outputName(expr.index);
+      return names ? quote(names[expr.index]) : outputName(expr.index);
     case "count_star":
       return "count(*)";
     case "aggregate":
@@ -240,7 +296,27 @@ function printExpr(expr: CheckedExpr, params: Params): string {
     case "contains":
       return `(${print(expr.list)} @> array[${print(expr.value)}])`;
     case "rate":
-      return `avg(case when ${print(expr.arg)} then 1.0 else 0.0 end)`;
+      return `avg(case when ${print(expr.arg)} then 1.0 else 0.0 end)::double precision`;
+    case "count_if":
+      return `count(*) filter (where ${print(expr.arg)})`;
+    case "pick": {
+      // Postgres has no first or last aggregate: the sorted values, filtered, then the first.
+      const value = print(expr.value);
+      const by = print(expr.by);
+      const order = `${by} ${expr.direction}, ${value} ${expr.direction}`;
+      return `(array_agg(${value} order by ${order}) filter (where ${value} is not null and ${by} is not null))[1]`;
+    }
+    case "cardinality":
+      return `coalesce(cardinality(${print(expr.list)}), 0)`;
+    case "window": {
+      // The offset is a checked whole number from 1 to 100: Postgres reads it as an integer.
+      const partition =
+        expr.partitionBy.length > 0
+          ? `partition by ${expr.partitionBy.map(print).join(", ")} `
+          : "";
+      const order = expr.orderBy.map((key) => printOrder(key, params, names)).join(", ");
+      return `${expr.fn}(${print(expr.arg)}, ${expr.offset}) over (${partition}order by ${order})`;
+    }
     case "coalesce":
       return `coalesce(${expr.args.map(print).join(", ")})`;
     case "each":

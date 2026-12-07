@@ -28,7 +28,7 @@ export function RankingKpiBand({
     {
       key: "comparisons",
       label: "Comparisons",
-      accent: "var(--color-indigo-300)",
+      accent: "var(--color-violet)",
       value: pair.comparisonCount.toLocaleString("en-US"),
       sub: `${pair.mismatchCount.toLocaleString("en-US")} mismatch${
         pair.mismatchCount === 1 ? "" : "es"
@@ -37,28 +37,28 @@ export function RankingKpiBand({
     {
       key: "match-score",
       label: "Match score",
-      accent: "var(--color-green)",
+      accent: "var(--color-brand-green)",
       value: formatScore(pair.averageJaccardAtK),
       sub: matchScoreSub(pair),
     },
     {
       key: "top1",
       label: "Top-1 agreement",
-      accent: "var(--color-ctx-tools)",
+      accent: "var(--color-amber)",
       value: formatScore(pair.top1Rate),
       sub: "same first result on both arms",
     },
     {
       key: "exact-order",
       label: "Exact order",
-      accent: "var(--color-ctx-memory)",
+      accent: "var(--color-steel)",
       value: formatScore(pair.exactOrderRate),
       sub: "identical ranked lists",
     },
     {
       key: "coverage",
       label: "Shadow coverage",
-      accent: "var(--color-coral)",
+      accent: "var(--color-accent-mark)",
       value: formatScore(shadowCoverage),
       sub: "comparisons over eligible shadows",
     },

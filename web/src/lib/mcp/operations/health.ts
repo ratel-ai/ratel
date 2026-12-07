@@ -2,7 +2,7 @@ import { z } from "zod";
 import { composition } from "@/lib/composition/ports";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
-import type { McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
@@ -14,6 +14,7 @@ import {
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
+import { resolveWindow, windowParams } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import {
   type AgentHealthLimits,
@@ -32,7 +33,10 @@ import {
 } from "@/lib/readings/topics/queries";
 import { signalsTitle } from "@/lib/readings/trace-signals/claims";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
+import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
 import { type RunTrigger, setSignalDismissed } from "@/lib/readings/trace-signals/signals/queries";
 import {
   agentHealthHref,
@@ -51,6 +55,7 @@ import {
 import { issueHref } from "@/lib/views/fixes/href";
 import { agentHealthEnabled, toIngestFlagOrganization } from "@/lib/views/health/agent-health-flag";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
+import { importIssues } from "@/lib/views/health/import-issues";
 import type { ImportSummary } from "@/lib/views/health/imports-types";
 import {
   type ExampleLimits,
@@ -78,6 +83,7 @@ import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-correctio
 import { selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
 import { isHealthUnlocked } from "@/lib/views/health/unlock";
 import { chainFolding } from "@/lib/views/health/workflows-view";
+import { detectedLine, profileLabel } from "@/lib/views/project-profile/copy";
 
 /**
  * Agent health over MCP: the Summary page (`get_agent_health`), an issue's
@@ -104,7 +110,14 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     projectId: string,
     windowDays: WindowDays,
     limits: AgentHealthLimits,
+    profile?: ResolvedProfile | null,
+    /** `since`/`until` of the call; the reading uses them only with `healthFixedWindow` on. */
+    range?: { since: Date; until: Date },
   ) => Promise<HealthPageModel | null>;
+  /**
+   * What the project is (RTL-410), as the page reads it: null when unreadable. Optional: absent, no profile.
+   */
+  loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
   /** The project's recent imports; null when they could not be read (unknown, not none). */
   listImports: (projectId: string) => Promise<ImportSummary[] | null>;
   /**
@@ -113,6 +126,11 @@ export interface HealthOperationDeps extends ContentAccessDeps {
    */
   importSourceLabels?: () => Promise<Readonly<Record<string, string>>>;
   loadPageState: (input: PageStateInput) => Promise<HealthPageState | null>;
+  /**
+   * `healthFixedWindow` for the project (RP-1800). On, the result adds the import issues
+   * (RP-1802). Optional: absent, off.
+   */
+  fixedWindowOn?: (projectId: string) => Promise<boolean>;
   readIssueExamples: (
     projectId: string,
     ids: readonly string[],
@@ -134,23 +152,26 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   loadSelfCorrectionsCard: (
     projectId: string,
     windowDays: WindowDays,
+    profile?: ResolvedProfile | null,
   ) => Promise<SelfCorrectionsCardModel>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
 }
 
 export const defaultHealthDeps: HealthOperationDeps = {
+  fixedWindowOn: (projectId) => healthFixedWindowOn({ projectId }),
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
-  loadHealthModel: (projectId, windowDays, limits) =>
+  loadProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  loadHealthModel: (projectId, windowDays, limits, profile = null, range) =>
     loadOrFallback<HealthPageModel | null>({
       operation: "mcp_agent_health_model",
       distinctId: `project:${projectId}`,
       fallback: null,
       // As the page reads it: example turns are read per issue (list_issue_examples).
       load: () =>
-        loadHealthPageModel({ projectId, windowDays }, process.env.NODE_ENV, {
+        loadHealthPageModel({ projectId, windowDays, profile, range }, process.env.NODE_ENV, {
           getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
         }),
     }),
@@ -182,12 +203,12 @@ export const defaultHealthDeps: HealthOperationDeps = {
     }),
   scheduleProjectDrain: (projectId) => scheduleProjectDrain(projectId),
   loadSelfCorrectionsPage: (request) => loadSelfCorrectionsPage(request),
-  loadSelfCorrectionsCard: (projectId, windowDays) =>
+  loadSelfCorrectionsCard: (projectId, windowDays, profile = null) =>
     loadOrFallback({
       operation: "mcp_self_corrections_card",
       distinctId: `project:${projectId}`,
       fallback: unavailableSelfCorrectionsCard(projectId, windowDays),
-      load: () => loadSelfCorrectionsCard(projectId, windowDays),
+      load: () => loadSelfCorrectionsCard(projectId, windowDays, undefined, profile),
     }),
   trackServerEvent,
   now: () => new Date(),
@@ -196,13 +217,13 @@ export const defaultHealthDeps: HealthOperationDeps = {
 
 /** Who acted, as stored rows and events name them: `project:<id>` for a key, the Clerk id for OAuth. */
 export function mcpActor(auth: McpAuthContext, projectId: string): string {
-  return auth.kind === "api-key" ? `project:${projectId}` : auth.externalUserId;
+  return isProjectBound(auth) ? `project:${projectId}` : auth.externalUserId;
 }
 
 /** The analytics context of an MCP write, as `loop/index.ts` builds it. */
 export function mcpEventContext(ctx: OperationContext) {
   const orgId = ctx.organizationId ? { orgId: ctx.organizationId } : {};
-  return ctx.auth.kind === "api-key"
+  return isProjectBound(ctx.auth)
     ? { projectId: ctx.projectId, ...orgId }
     : { externalId: ctx.auth.externalUserId, projectId: ctx.projectId, ...orgId };
 }
@@ -515,6 +536,17 @@ function stateView(
   return { ...state, title: copy.title, body: copy.body };
 }
 
+/** The profile as MCP returns it: both axes, what was detected, and whether a setting changed it. */
+export function profileView(profile: ResolvedProfile) {
+  return {
+    watch: profile.watch,
+    content: profile.content,
+    detected: profile.detected,
+    overridden: profile.overridden,
+    label: profileLabel(profile),
+  };
+}
+
 function healthHint(
   model: HealthPageModel,
   state: HealthPageState | null,
@@ -707,10 +739,11 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       domain: "observability",
       title: "Get agent health",
       description:
-        "Agent health for a 7, 30 or 90 day window: tiles, turn shapes, flow map, capture level and what more capture unlocks, setup, page state, open issues (cut to the plan) and hidden ones, recent imports. Call list_issue_examples for an issue's turns.",
+        "Use this tool to read Agent health over 7, 30 or 90 days. It returns the tiles, the turn shapes, the flow map, the capture level, the setup, the page state, the issues and the recent imports. The plan limits the open issues. The Aborted shape counts the runs whose last model call was cut off before an answer. The Completed tile does not count them. Call list_issue_examples for an issue's turns.",
       keywords: [
         "health summary",
         "turn shapes",
+        "aborted runs",
         "flow map",
         "capture level",
         "too early to call",
@@ -718,14 +751,42 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       ],
       scope: "project",
       mutates: false,
-      params: z.object({ ...projectScoped, windowDays: windowDaysParam, limit: limitParam }),
+      params: z.object({
+        ...projectScoped,
+        windowDays: windowDaysParam,
+        since: windowParams.since.describe(
+          "ISO-8601 start of the window the issues, tiles and score read. Defaults to windowDays before until. Read only when the result has a window: then each figure gives its window, turnsScanned and computedAt. importIssues lists a failed or stopped import with the days the reading is missing.",
+        ),
+        until: windowParams.until,
+        limit: limitParam,
+      }),
       async execute(ctx, params) {
         const organization = await requireAgentHealth(deps, ctx.projectId);
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
+        // `healthFixedWindow`: every figure names what it stands on, and a failed or held import is
+        // an issue. Off, the output is as before: since and until are not read.
+        const fixedWindow = (await deps.fixedWindowOn?.(ctx.projectId)) ?? false;
+        // Never wider than the plan's longest window.
+        const range =
+          fixedWindow && (params.since || params.until)
+            ? resolveWindow(
+                params,
+                { defaultDays: windowDays, maxDays: limits.agentHealthWindowDays },
+                deps.now(),
+              )
+            : null;
         const tracker = new TruncationTracker();
+        // As the page: the project's profile (RTL-410) decides its setup facts; null when unreadable.
+        const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [loaded, imports, sourceLabel] = await Promise.all([
-          deps.loadHealthModel(ctx.projectId, windowDays, limits),
+          deps.loadHealthModel(
+            ctx.projectId,
+            windowDays,
+            limits,
+            profile,
+            range ? { since: range.since, until: range.until } : undefined,
+          ),
           deps.listImports(ctx.projectId),
           deps.importSourceLabels?.() ?? {},
         ]);
@@ -744,6 +805,10 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         // The Health score and the page's rows go to the view alone.
         const view = ctx.forView ? healthScoreViewData(ctx.projectId, model) : null;
         const issues = tracker.take(capRows(model.signals, params.limit));
+        // `healthFixedWindow`: every figure names what it stands on. Absent, the output is as before.
+        const basis = model.figureBasis ?? null;
+        const importOpen = importIssues(imports, sourceLabel);
+        const withBasis = <T extends object>(row: T) => (basis ? { ...row, basis } : row);
         return {
           ...(view ? { view } : {}),
           data: {
@@ -764,6 +829,13 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             floor: model.floor,
             computedAt: model.computedAt,
             signalWindowDays: model.signalWindowDays,
+            ...(basis
+              ? {
+                  window: basis.window,
+                  turnsScanned: basis.turnsScanned,
+                  ...(range?.clamped ? { windowClamped: true } : {}),
+                }
+              : {}),
             sourceMode: model.sourceMode,
             turnSourceMix: model.turnSourceMix,
             captureLevel: model.captureLevel,
@@ -772,26 +844,30 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               description: unlock.description,
             })),
             setup: model.setup ?? null,
-            tiles: model.tiles.map(tileView),
+            ...(profile ? { profile: profileView(profile) } : {}),
+            tiles: model.tiles.map((tile) => withBasis(tileView(tile))),
             shapes: model.shapes.map((shape) => ({
               shape: shape.shape,
               label: shape.label,
+              description: shape.description,
               share: round(shape.share),
               count: shape.count,
             })),
             flow: flowView(model.flow, tracker),
             tasks: model.workflows
-              ? tracker.take(capRows(model.workflows.items, SECTION_ROWS)).map((row) => ({
-                  id: row.id,
-                  name: row.name,
-                  runs: row.runs,
-                  share: round(row.share),
-                  completion: round(row.completion),
-                  medianMs: row.medianMs,
-                }))
+              ? tracker.take(capRows(model.workflows.items, SECTION_ROWS)).map((row) =>
+                  withBasis({
+                    id: row.id,
+                    name: row.name,
+                    runs: row.runs,
+                    share: round(row.share),
+                    completion: round(row.completion),
+                    medianMs: row.medianMs,
+                  }),
+                )
               : null,
             openIssueCount: openIssues,
-            issues: issues.map((signal) => signalRow(ctx.projectId, signal, tracker)),
+            issues: issues.map((signal) => withBasis(signalRow(ctx.projectId, signal, tracker))),
             lockedIssueCount: model.lockedCount,
             tooEarly: model.tooEarly.map((signal) => signalRow(ctx.projectId, signal, tracker)),
             hiddenIssues: (model.dismissed ?? []).map((hidden) => ({
@@ -802,10 +878,17 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             })),
             exampleTurnsPerIssue: model.evidenceTurnsPerSignal,
             imports: imports ? imports.map((item) => importView(item, tracker)) : null,
+            // A failed or held import: the reading is missing those days (RP-1802). Null when the
+            // imports could not be read.
+            importIssues: imports ? importOpen : null,
             href: agentHealthHref(ctx.projectId, windowDays),
           },
           truncated: tracker.value,
-          hint: healthHint(model, state, openIssues),
+          hint: [
+            ...(profile ? [detectedLine(profile)] : []),
+            healthHint(model, state, openIssues),
+            ...importOpen.map((issue) => issue.claim),
+          ].join(" "),
         };
       },
     }),
@@ -1075,14 +1158,21 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           topic: params.intent ?? null,
         };
         const tracker = new TruncationTracker();
+        const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
         const [page, card, content] = await Promise.all([
-          deps.loadSelfCorrectionsPage({ projectId: ctx.projectId, windowDays, filters }),
-          deps.loadSelfCorrectionsCard(ctx.projectId, windowDays),
+          deps.loadSelfCorrectionsPage({
+            projectId: ctx.projectId,
+            windowDays,
+            filters,
+            ...(profile ? { profile } : {}),
+          }),
+          deps.loadSelfCorrectionsCard(ctx.projectId, windowDays, profile),
           mayReadContent(ctx, deps),
         ]);
         return {
           data: {
             ...selfCorrectionsView(page, card, params.limit, tracker, content),
+            ...(profile ? { profile: profileView(profile) } : {}),
             ...(windowDays !== params.windowDays ? { requestedWindowDays: params.windowDays } : {}),
             href: selfCorrectionsHref(ctx.projectId, { days: windowDays, filters }),
             ...withheldMarker(content),

@@ -1,4 +1,5 @@
 import { columnProperty, MAX_PROPERTY_NAME_CHARS } from "@/lib/contracts/trace-properties";
+import { isCustomAttributeKey } from "@/lib/ingest/properties/keys";
 import type { RqlTable } from "./catalog";
 import { nearestName, type RqlError } from "./errors";
 
@@ -56,22 +57,67 @@ export function propertyRefusal(
 
 /**
  * The refusal of a property that is not indexed: its name, and the fix. The console's metric form
- * and `runQuery` give it for a filter or a group-by too.
+ * and `runQuery` give it for a filter or a group-by too. Only a detected name is sent to Settings.
+ * A name that the detected names leave out has not reached Ratel yet (RTL-1774). Without the
+ * detected names, the refusal says only that the name is not indexed: absent is not unseen.
  */
 export function notIndexed(
   name: string,
   properties: RqlProperties = { indexed: [] },
 ): Omit<RqlError, "at"> {
-  const near = properties.detected?.includes(name)
-    ? undefined
-    : nearestName(
-        name,
-        properties.indexed.map((indexed) => ({ name: indexed })),
-      );
+  const { indexed, detected } = properties;
+  if (detected?.includes(name))
+    return {
+      code: "property_not_indexed",
+      property: name,
+      message: `The property ${name} is not indexed: traces hold no values of it to filter or group by. A select reads a key of the project's own on its spans with attributes['${name}'].`,
+      fix: `Index it in project settings (${PROPERTY_SETTINGS}), then run the query again.`,
+    };
+  const near = nearestName(
+    name,
+    [...indexed, ...(detected ?? [])].map((known) => ({ name: known })),
+  );
+  const didYouMean = near ? `Did you mean ${near}? ` : "";
+  if (detected)
+    return {
+      code: "property_not_indexed",
+      property: name,
+      message: `Ratel has not seen the property ${name} yet: no trace of this project carries it.`,
+      fix: `${didYouMean}A property shows once a trace of this project carries it as a span or resource attribute. Then you can index it.`,
+    };
   return {
     code: "property_not_indexed",
     property: name,
-    message: `The property ${name} is not indexed: Ratel stores no values of it.`,
-    fix: `${near ? `Did you mean ${near}? ` : ""}Index it in project settings (${PROPERTY_SETTINGS}), then run the query again.`,
+    message: `The property ${name} is not indexed: traces hold no values of it to filter or group by. A select reads a key of the project's own on its spans with attributes['${name}'].`,
+    fix: `${didYouMean}Index it in project settings (${PROPERTY_SETTINGS}), then run the query again.`,
+  };
+}
+
+/**
+ * The refusal of a filter or a group-by on a custom attribute (RTL-1775), or null for a key no one
+ * can index (`gen_ai.*`, `ratel.*`, a safe, an instrumentation or a content-named key): it has no
+ * paid gate to keep. Spans store the values of a custom key, so a
+ * select reads `attributes['key']` with no index; a filter and a group-by need the trace-level
+ * index and read `properties['key']`.
+ */
+export function customAttributeRefusal(
+  key: string,
+  clause: string,
+  properties: RqlProperties,
+): RqlError | null {
+  if (!isCustomAttributeKey(key)) return null;
+  const read = `properties['${key}']`;
+  if (properties.indexed.includes(key))
+    return {
+      code: "attribute_is_property",
+      property: key,
+      message: `attributes['${key}'] in ${clause} reads the span attribute. ${key} is an indexed trace property: filters and group-bys read it as a property.`,
+      fix: `Write ${read} in ${clause}.`,
+    };
+  return {
+    code: "property_not_indexed",
+    property: key,
+    message: `attributes['${key}'] in ${clause} reads a custom attribute that is not indexed. A filter or a group-by on a custom attribute needs an index.`,
+    fix: `Index ${key} in project settings (${PROPERTY_SETTINGS}), then write ${read} in ${clause}. A select reads attributes['${key}'] with no index.`,
   };
 }

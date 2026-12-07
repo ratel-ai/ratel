@@ -28,7 +28,7 @@ import {
 import { handleRuntimeEventsRequest } from "@/lib/ingest/trace-events/route-handler";
 
 /**
- * PII Redaction through the real ingest paths, over a real database (ADR-0014): what a customer
+ * PII Redaction through the real ingest paths, over a real database (ADR-0019): what a customer
  * sends with personal data in it, and then every table searched for each value that was sent.
  */
 
@@ -433,7 +433,7 @@ test("the Postgres queue: a worker redacts what it stores, and a stored batch ke
       logs: [logsBody()],
       events: [eventsBody()],
     });
-    // Queued as sent (ADR-0014): the rows hold the requests until a worker stores them.
+    // Queued as sent (ADR-0019): the rows hold the requests until a worker stores them.
     assert.equal(await count(fresh, "ingest_batches"), 3);
     assert.equal(await count(fresh, "otel_spans"), 0);
 

@@ -24,6 +24,41 @@ const ISSUE_TONE_LABELS = { fix_now: "Fix now", watch: "Watch", early: "Too earl
 /** A scorer's switch, and an alert's state as the Alerts page says it. */
 export const SWITCH_TONES = { on: "success", off: "neutral" } as const;
 export const SWITCH_LABELS = { on: "On", off: "Off" };
+/** A project agent thread's state, as the Agent tab says it. */
+export const THREAD_TONES = {
+  running: "info",
+  idle: "neutral",
+  failed: "danger",
+  stopped: "warning",
+} as const;
+export const THREAD_LABELS = {
+  running: "Working",
+  idle: "Answered",
+  failed: "Failed",
+  stopped: "Stopped",
+};
+/** A routine's switch and a routine run's status, as the Routines section says them. */
+export const ROUTINE_TONES = { on: "success", paused: "neutral" } as const;
+export const ROUTINE_LABELS = { on: "On", paused: "Paused" };
+export const ROUTINE_RUN_TONES = {
+  queued: "neutral",
+  running: "info",
+  succeeded: "success",
+  failed: "danger",
+  stopped: "warning",
+} as const;
+export const ROUTINE_RUN_LABELS = {
+  queued: "Queued",
+  running: "Running",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  stopped: "Stopped",
+};
+/** A memory item's scope and source, as the Memory section says them. */
+export const MEMORY_SCOPE_TONES = { project: "accent", user: "neutral" } as const;
+export const MEMORY_SCOPE_LABELS = { project: "Project", user: "Only you" };
+export const MEMORY_SOURCE_LABELS = { card: "Card", thread: "Thread", user: "Member" };
+
 export const ALERT_TONES = {
   OK: "success",
   Alerting: "danger",
@@ -597,6 +632,160 @@ export const listBindings: ListBinding[] = [
     },
   },
   {
+    tool: "list_agent_threads",
+    config: {
+      rows: "threads",
+      rowKey: "id",
+      title: "title",
+      noun: { one: "thread", many: "threads" },
+      columns: [
+        {
+          key: "status",
+          label: "State",
+          format: "badge",
+          width: "8rem",
+          tones: THREAD_TONES,
+          labels: THREAD_LABELS,
+        },
+        { key: "title", label: "Thread" },
+        { key: "lastMessageAt", label: "Last message", format: "relative", width: "8rem" },
+      ],
+      search: ["title"],
+      filters: [{ key: "status", label: "State", kind: "values" }],
+      detail: { tool: "get_agent_thread", args: { threadId: "id" } },
+      empty: {
+        title: "No thread yet",
+        description: "Send the project agent a message: it answers with the project's data.",
+      },
+    },
+  },
+  {
+    tool: "list_agent_routines",
+    config: {
+      rows: "routines",
+      rowKey: "id",
+      title: "name",
+      noun: { one: "routine", many: "routines" },
+      // components/console/agent/AgentRoutines.tsx: name, on or paused, origin, schedule, next run.
+      columns: [
+        {
+          key: "state",
+          label: "State",
+          format: "badge",
+          width: "7rem",
+          tones: ROUTINE_TONES,
+          labels: ROUTINE_LABELS,
+        },
+        { key: "name", label: "Routine" },
+        {
+          key: "kind",
+          label: "Runs",
+          format: "badge",
+          width: "8rem",
+          labels: { periodic: "On a schedule", triggered: "On events", manual: "By hand" },
+        },
+        { key: "schedule", label: "Schedule", width: "9rem", hiddenBelow: "md", optional: true },
+        {
+          key: "origin",
+          label: "Origin",
+          format: "badge",
+          width: "7rem",
+          labels: { system: "System", agent: "Agent", user: "Member" },
+          hiddenBelow: "sm",
+        },
+        { key: "nextRunAt", label: "Next run", format: "relative", width: "8rem", optional: true },
+      ],
+      search: ["name", "description"],
+      filters: [
+        { key: "state", label: "State", kind: "values", badgeLabels: ROUTINE_LABELS },
+        { key: "origin", label: "Origin", kind: "values" },
+      ],
+      empty: {
+        title: "No routine yet",
+        description:
+          "Ask the project agent for one: “check every Monday that the error rate is under 2%”.",
+      },
+    },
+  },
+  {
+    tool: "list_agent_memory",
+    config: {
+      rows: "items",
+      rowKey: "id",
+      title: "content",
+      noun: { one: "memory item", many: "memory items" },
+      // components/console/agent/AgentMemory.tsx: content, scope, source, confidence, author, end.
+      columns: [
+        {
+          key: "scope",
+          label: "Scope",
+          format: "badge",
+          width: "6rem",
+          tones: MEMORY_SCOPE_TONES,
+          labels: MEMORY_SCOPE_LABELS,
+        },
+        { key: "content", label: "Memory" },
+        {
+          key: "source",
+          label: "Source",
+          format: "badge",
+          width: "6rem",
+          labels: MEMORY_SOURCE_LABELS,
+        },
+        { key: "confidence", label: "Conf.", format: "percent", width: "4.5rem" },
+        { key: "author", label: "Author", width: "6.5rem" },
+        // The day it stops counting; a dash when it has no end.
+        { key: "expiresOn", label: "Until", format: "date", width: "6.5rem" },
+      ],
+      search: ["content", "author"],
+      filters: [
+        { key: "scope", label: "Scope", kind: "values", badgeLabels: MEMORY_SCOPE_LABELS },
+        { key: "source", label: "Source", kind: "values", badgeLabels: MEMORY_SOURCE_LABELS },
+      ],
+      empty: {
+        title: "Nothing remembered yet",
+        description:
+          "Reject a card with feedback, or tell the agent a fact with save_agent_memory: its runs follow what it remembers.",
+      },
+    },
+  },
+  {
+    tool: "list_agent_routine_runs",
+    config: {
+      rows: "runs",
+      rowKey: "id",
+      title: "createdAt",
+      noun: { one: "run", many: "runs" },
+      // The Routines section's run history: started, by, status, cost, cards, trace.
+      columns: [
+        {
+          key: "status",
+          label: "Status",
+          format: "badge",
+          width: "8rem",
+          tones: ROUTINE_RUN_TONES,
+          labels: ROUTINE_RUN_LABELS,
+        },
+        { key: "createdAt", label: "Started", format: "relative", width: "8rem" },
+        {
+          key: "trigger",
+          label: "By",
+          format: "badge",
+          width: "7rem",
+          labels: { schedule: "Schedule", manual: "A member", event: "Events" },
+        },
+        { key: "costUsd", label: "Cost", format: "currency", align: "right", width: "6rem" },
+        { key: "cards", label: "Cards", format: "number", align: "right", width: "5rem" },
+        { key: "traceId", label: "Trace", format: "id", width: "8rem", optional: true },
+      ],
+      filters: [
+        { key: "status", label: "Status", kind: "values", badgeLabels: ROUTINE_RUN_LABELS },
+      ],
+      defaultSort: { key: "createdAt", direction: "desc" },
+      empty: { title: "No run yet", description: "run_agent_routine starts one now." },
+    },
+  },
+  {
     tool: "list_alerts",
     config: {
       rows: "alerts",
@@ -691,7 +880,7 @@ export const listBindings: ListBinding[] = [
           key: "source",
           label: "Source",
           format: "badge",
-          width: "7rem",
+          width: "6rem",
           labels: { default: "Default", custom: "Changed" },
           tones: { default: "neutral", custom: "info" },
         },
@@ -712,7 +901,7 @@ export const listBindings: ListBinding[] = [
           key: "source",
           label: "Source",
           format: "badge",
-          width: "7rem",
+          width: "6rem",
           labels: { standard: "Standard", user: "Your own" },
           tones: { standard: "info", user: "neutral" },
         },
@@ -776,7 +965,9 @@ const view: ViewBindings<ListBinding> = {
   // size regressions, not a host limit.
   // +70 KB since RW-26: Geist and Geist Mono, inlined in every view (~62 KB of base64).
   // +20 KB since RW-42: views compile the console's own app/globals.css (one stylesheet), ~17 KB more CSS.
-  budgetKb: 630,
+  // +10 KB since 0.12.0: the agent lists and project profile detail (#557, #571) add ~5 KB of
+  // bindings, and the semantic color tokens and light theme (#562, #563) ~3 KB more CSS.
+  budgetKb: 640,
   title: "List",
   description: "A filterable, sortable list of Ratel records; a row opens its detail.",
   bindings: listBindings,

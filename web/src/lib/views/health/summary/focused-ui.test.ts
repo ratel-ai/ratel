@@ -301,3 +301,22 @@ test("shared: the edition's dialog stays in the header", () => {
   });
   assert.match(html, /data-share-dialog/);
 });
+
+test("a failed import shows above the score only when the page passes import issues", () => {
+  const issue = {
+    importId: "imp-1",
+    source: "langfuse",
+    status: "failed" as const,
+    window: { since: "2026-10-21T10:00:00.000Z", until: "2026-11-20T10:00:00.000Z" },
+    failure: "auth",
+    claim:
+      "The Langfuse import of Oct 21 to Nov 20, 2026 failed. Agent health is missing the runs of those days.",
+    fix: "Run the import again from Agent health. The issue goes away when an import succeeds.",
+  };
+  const on = page({ importIssues: [issue] });
+  assertHouseStyle(on);
+  assert.match(on, /data-health-import-issue="failed"/);
+  assert.match(visibleText(on), /The Langfuse import of Oct 21 to Nov 20, 2026 failed\./);
+  for (const off of [page(), page({ importIssues: null })])
+    assert.doesNotMatch(off, /data-health-import-issue/);
+});

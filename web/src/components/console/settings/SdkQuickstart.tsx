@@ -57,7 +57,7 @@ export function SdkQuickstart({
           <CodeBlock caption="Install" samples={[{ label: "Shell", code: install }]} />
         ) : null}
         <CodeBlock caption="Send" samples={samples} />
-        <p className="text-xs text-fg-subtle">
+        <p data-help-extra className="text-xs text-fg-subtle">
           {APP_NAME} answers <code className="font-mono">202</code> and the trace shows up in Traces
           within seconds.
         </p>

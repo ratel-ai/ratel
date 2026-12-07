@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { isImportedSourceId } from "@/lib/ledger/constants";
 import { createImportedRuns, type ImportedRunsDeps } from "@/lib/ledger/imported-runs";
 
@@ -74,6 +75,13 @@ describe("createImportedRuns", () => {
     await persistDeps.traceTurns.enqueueBuild("p");
     persistDeps.traceTurns.scheduleProjectDrain("p");
     assert.deepEqual(calls.slice(1), [["build", "p", undefined]]);
+  });
+
+  it("records the trace property keys of imported spans, as live ingest does", async () => {
+    const { calls, port } = fakes(true);
+    await port.persist("p", ORG, [], { logError: () => {}, captureFailure: () => {} });
+    const [, , , persistDeps] = calls[0] as [string, unknown, unknown, { properties?: unknown }];
+    assert.equal(persistDeps.properties, propertyIngest.capture);
   });
 
   it("asks for a manual reading, and drains only where this process runs jobs", async () => {

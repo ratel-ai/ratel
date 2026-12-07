@@ -78,6 +78,52 @@ export function propertyBlock(
   };
 }
 
+/** The note under the RQL field: the keys of the text to index first, and the link that does it. */
+export interface IndexNotice {
+  keys: string[];
+  message: string;
+  link: { href: string; label: string };
+}
+
+/**
+ * The note of the keys that the RQL text must have indexed before it runs (`rqlKeysToIndex`), or
+ * null when there are none. One key links to its row of the trace properties, more keys to the
+ * section. A key of the project's own on a plan that does not index them needs a paid plan first:
+ * a detected user property, or a custom span attribute.
+ */
+export function indexNotice(
+  projectId: string,
+  choices: PropertyChoices,
+  found: readonly { key: string; as: "property" | "attribute" }[],
+): IndexNotice | null {
+  const keys = [...new Set(found.map(({ key }) => key))];
+  const [first] = keys;
+  if (first === undefined) return null;
+  const message = `${listed(keys)} must be indexed before this query can run.`;
+  const own = found.some(
+    ({ key, as }) =>
+      as === "attribute" ||
+      choices.detected.some(({ name, source }) => name === key && source === "user"),
+  );
+  if (own && !choices.entitled && choices.upgradeHref)
+    return {
+      keys,
+      message: `${message} Indexing your own properties needs a paid plan.`,
+      link: { href: choices.upgradeHref, label: "Upgrade" },
+    };
+  return {
+    keys,
+    message,
+    link:
+      keys.length === 1
+        ? { href: propertySettingsHref(projectId, first), label: "Index it in project settings" }
+        : {
+            href: `/project/${encodeURIComponent(projectId)}/settings#trace-properties`,
+            label: "Index them in project settings",
+          },
+  };
+}
+
 /** One option of a dropdown: a property under the heading, off when it is only detected. */
 export interface PropertyOption {
   value: string;
@@ -126,4 +172,9 @@ export function dimensionOfValue(value: string): MetricDimension {
 /** The property a dropdown value names, or undefined for a built-in field. */
 export function propertyOfValue(value: string): string | undefined {
   return value.startsWith(PROPERTY_PREFIX) ? value.slice(PROPERTY_PREFIX.length) : undefined;
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function listed(names: readonly string[]): string {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }

@@ -24,11 +24,14 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 
 | Metric | Source | Unit | Aggregations | Dimensions | Filter | Buckets |
 |---|---|---|---|---|---|---|
-| `trace_count` | `otel_trace_summaries` | count | count | model, service, environment, agent, tool | yes | hour, day |
+| `trace_count` | `otel_trace_summaries` | count | count | model, service, environment, agent, tool, finish_reason | yes | hour, day |
 | `error_rate` | `otel_trace_summaries` | ratio | rate | same | yes | hour, day |
 | `latency` | `otel_trace_summaries` | ms | p50, p95 | same | yes | hour, day |
 | `tokens` | `otel_trace_summaries` | tokens | sum, avg | same | yes | hour, day |
 | `cost` | `otel_trace_summaries` | usd | sum, avg | same | yes | hour, day |
+| `tool_call_count` | `otel_trace_summaries` (`tool_calls`) | count | sum, avg, p50, p95 | same | yes | hour, day |
+| `step_count` | `otel_trace_summaries` (`llm_calls`) | count | sum, avg, p50, p95 | same | yes | hour, day |
+| `ttft` | `otel_trace_summaries` (`ttft_ms`) | ms | p50, p95 | same | yes | hour, day |
 | `context_tokens` | `event_metrics` | tokens | sum | none | no | day |
 | `context_cost` | `event_metrics` | usd | sum | none | no | day |
 | `scorer_pass_rate` | `trace_scores` | ratio | rate | scorer, model, service, environment | yes, and by scorer | hour, day |
@@ -39,6 +42,7 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 
 - Buckets are UTC. A window of 3 days or less is read by the hour, else by the day.
 - The error rate is the run's own outcome (`root_error`, else `has_error`), as on the Traces KPI band.
+- `tool_call_count` and `step_count` leave out a trace stored before migration 0120 (null column), never count it as 0. `finish_reason` is the reason of the run's last model call. `ttft` reads a trace's slowest time to first token, so one provider stall shows; a trace without a streamed call is left out.
 - A query groups by two dimensions at most. Each series has one `groups` value per dimension.
 - A grouped result keeps the 10 groups with the highest total. A trace with two models counts once in
   each. A trace without the property is in no group.

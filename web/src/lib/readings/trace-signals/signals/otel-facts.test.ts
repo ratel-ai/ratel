@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildOtelFacts,
+  modelCallCutOff,
   type OtelFactRow,
   otelTraceIdOf,
 } from "@/lib/readings/trace-signals/signals/otel-facts";
@@ -80,4 +81,102 @@ test("an OTLP-lane turn maps to its trace through its turn key", () => {
   assert.equal(otelTraceIdOf({ lane: "otlp", turnKey: "otlp:" }), null);
   assert.equal(otelTraceIdOf({ lane: "runtime", turnKey: "otlp:abc" }), null, "only the OTLP lane");
   assert.equal(otelTraceIdOf({ lane: "otlp", turnKey: "declared:x" }), null);
+});
+
+const model = (id: string, over: Partial<OtelFactRow> = {}): OtelFactRow =>
+  row({ id, type: "otlp_model_call", ...over });
+const abortedOf = (rows: OtelFactRow[]): boolean | undefined =>
+  buildOtelFacts(rows).traces.get("t1")?.aborted;
+
+test("a last model call that says it was aborted cuts the run off", () => {
+  for (const finishReason of ["aborted", "Abort", "cancelled", "canceled"]) {
+    assert.equal(
+      abortedOf([
+        model("m1", { finishReason: "tool-calls", outputTokens: 40 }),
+        model("m2", { finishReason, outputTokens: 0 }),
+      ]),
+      true,
+      finishReason,
+    );
+  }
+  assert.equal(
+    abortedOf([model("m1", { finishReason: "aborted" })]),
+    true,
+    "the span says so itself: no other call is needed",
+  );
+});
+
+test("a last model call with no finish reason and no output is cut off only when the trace reports both elsewhere", () => {
+  assert.equal(
+    abortedOf([model("m1", { finishReason: "tool-calls", outputTokens: 40 }), model("m2")]),
+    true,
+    "an earlier call reported both, the last one neither",
+  );
+  assert.equal(
+    abortedOf([
+      model("m1", { finishReason: "tool-calls", outputTokens: 40 }),
+      model("m2", { outputTokens: 0 }),
+    ]),
+    true,
+    "zero output tokens is no output",
+  );
+  assert.equal(abortedOf([model("m1")]), false, "one silent call proves nothing");
+  assert.equal(
+    abortedOf([model("m1", { outputTokens: 40 }), model("m2")]),
+    false,
+    "an SDK that never reports finish reasons",
+  );
+  assert.equal(
+    abortedOf([model("m1", { finishReason: "stop" }), model("m2", { finishReason: null })]),
+    false,
+    "an SDK that never reports usage",
+  );
+  assert.equal(
+    abortedOf([
+      model("m1", { finishReason: "tool-calls", outputTokens: 40 }),
+      model("m2", { outputTokens: 12 }),
+    ]),
+    false,
+    "the last call produced output",
+  );
+});
+
+test("a complete last model call is never cut off, whatever came before", () => {
+  assert.equal(
+    abortedOf([model("m1", { finishReason: "tool-calls", outputTokens: 40 })]),
+    false,
+    "a run that ends on a terminal tool: its last model call asked for the tool",
+  );
+  assert.equal(
+    abortedOf([
+      model("m1", { finishReason: "tool-calls", outputTokens: 40 }),
+      model("m2", { finishReason: "stop", outputTokens: 0 }),
+    ]),
+    false,
+    "a finish reason that is not an abort stands, even with no usage",
+  );
+  assert.equal(
+    abortedOf([
+      model("m1", { finishReason: "aborted" }),
+      model("m2", { finishReason: "stop", outputTokens: 9 }),
+    ]),
+    false,
+    "only the last call counts: the run went on after the abort",
+  );
+  assert.equal(
+    abortedOf([
+      model("m1", { finishReason: "tool-calls", outputTokens: 40 }),
+      model("m2", { errorType: "timeout" }),
+    ]),
+    false,
+    "a failed call is an error, not a silent cut-off",
+  );
+});
+
+test("the cut-off rule reads one call against what the trace reported before it", () => {
+  const silent = { finishReason: null, outputTokens: null, failed: false };
+  assert.equal(modelCallCutOff(silent, true), true);
+  assert.equal(modelCallCutOff(silent, false), false);
+  assert.equal(modelCallCutOff({ ...silent, finishReason: "  " }, true), true, "blank is none");
+  assert.equal(modelCallCutOff({ ...silent, finishReason: "aborted", failed: true }, true), false);
 });

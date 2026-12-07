@@ -2,7 +2,7 @@ import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimental-features";
 
 /**
- * `piiRedaction`: PII Redaction (ADR-0014). On, a project's Settings have a Privacy tab, and the
+ * `piiRedaction`: PII Redaction (ADR-0019). On, a project's Settings have a Privacy tab, and the
  * telemetry of a project that turned redaction on there is redacted before it is stored. Off, the
  * tab is hidden and ingest redacts nothing, whatever a project's row says.
  *

@@ -524,7 +524,7 @@ export function DetailTabs({
               onClick={() => setTab(key)}
               onKeyDown={onKeyDown}
               className={cn(
-                "rounded-md px-3 py-1 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-coral/60",
+                "rounded-md px-3 py-1 text-[12px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent-mark/60",
                 tab === key ? "bg-forest text-cream" : "text-warm-muted hover:text-cream",
               )}
             >
@@ -710,7 +710,7 @@ function SubjectChipLink({
 }) {
   const shared = useSharedSurface();
   const className = cn(
-    "rounded font-mono underline underline-offset-4 outline-none transition-colors hover:decoration-cream-dim focus-visible:ring-2 focus-visible:ring-coral/60",
+    "rounded font-mono underline underline-offset-4 outline-none transition-colors hover:decoration-cream-dim focus-visible:ring-2 focus-visible:ring-accent-mark/60",
     // In a list, a quiet name that underlines on hover; a wall of underlines is noise.
     compact
       ? "block truncate text-[12px] leading-6 text-cream-dim decoration-transparent hover:text-cream"

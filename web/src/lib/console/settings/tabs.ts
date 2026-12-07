@@ -14,31 +14,108 @@ export function organizationSettingsRoot(slug: string): string {
   return `${organizationRoot(slug)}/settings`;
 }
 
+/** The icon of a settings section, by name: the shell maps it to a lucide icon. */
+export type SettingsIcon =
+  | "general"
+  | "api-keys"
+  | "privacy"
+  | "notifications"
+  | "developer"
+  | "repositories"
+  | "danger"
+  | "organization"
+  | "slack"
+  | "cloud"
+  | "models";
+
+/**
+ * A settings section: its URL tab, plus the icon and the one line that the shell shows (the
+ * tabbed frame shows only the label). Plain data, so a server layout can pass it to the shell.
+ */
+export type SettingsSection = TabLink & { label: string; icon: SettingsIcon; description: string };
+
 /**
  * General, API keys, Privacy (PII Redaction, only where the `piiRedaction` switch is on),
- * Notifications (the alert destinations), Developer (SDK events) and Danger zone.
+ * Notifications (the alert destinations), Developer (SDK events), Repositories (the linked GitHub
+ * repositories, with `githubRepositories` on) and Danger zone.
  */
 export function projectSettingsTabs(
   projectId: string,
-  options: { privacy?: boolean } = {},
-): TabLink[] {
+  options: { privacy?: boolean; repositories?: boolean } = {},
+): SettingsSection[] {
   const root = projectSettingsRoot(projectId);
+  const repositories: SettingsSection = {
+    href: `${root}/repositories`,
+    label: "Repositories",
+    icon: "repositories",
+    description: "Connect GitHub and find the agents in your repositories.",
+  };
+  const privacy: SettingsSection = {
+    href: `${root}/privacy`,
+    label: "Privacy",
+    icon: "privacy",
+    description: "Mask personal data in this project's telemetry before it is stored.",
+  };
   return [
     // `exact`: every other tab lives under this path.
-    { href: root, label: "General", exact: true },
-    { href: `${root}/api-keys`, label: "API keys" },
-    ...(options.privacy ? [{ href: `${root}/privacy`, label: "Privacy" }] : []),
-    { href: `${root}/notifications`, label: "Notifications" },
-    { href: `${root}/developer`, label: "Developer" },
-    { href: `${root}/danger`, label: "Danger zone" },
+    {
+      href: root,
+      label: "General",
+      exact: true,
+      icon: "general",
+      description: "The project's name, model prices and trace data.",
+    },
+    {
+      href: `${root}/api-keys`,
+      label: "API keys",
+      icon: "api-keys",
+      description: "The keys that send traces and SDK events to this project.",
+    },
+    ...(options.privacy ? [privacy] : []),
+    {
+      href: `${root}/notifications`,
+      label: "Notifications",
+      icon: "notifications",
+      description: "Where this project's alerts are sent.",
+    },
+    {
+      href: `${root}/developer`,
+      label: "Developer",
+      icon: "developer",
+      description: "The SDK events that this project receives.",
+    },
+    ...(options.repositories ? [repositories] : []),
+    {
+      href: `${root}/danger`,
+      label: "Danger zone",
+      icon: "danger",
+      description: "Delete this project and its data.",
+    },
   ];
 }
 
 /** General for everyone; Danger zone only for the admins who can use it. */
-export function organizationSettingsTabs(slug: string, options: { danger: boolean }): TabLink[] {
+export function organizationSettingsTabs(
+  slug: string,
+  options: { danger: boolean },
+): SettingsSection[] {
   const root = organizationSettingsRoot(slug);
-  const tabs: TabLink[] = [{ href: root, label: "General", exact: true }];
-  if (options.danger) tabs.push({ href: `${root}/danger`, label: "Danger zone" });
+  const tabs: SettingsSection[] = [
+    {
+      href: root,
+      label: "General",
+      exact: true,
+      icon: "organization",
+      description: "Your organization's name and address.",
+    },
+  ];
+  if (options.danger)
+    tabs.push({
+      href: `${root}/danger`,
+      label: "Danger zone",
+      icon: "danger",
+      description: "Delete this organization and its data.",
+    });
   return tabs;
 }
 

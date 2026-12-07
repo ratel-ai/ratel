@@ -15,15 +15,33 @@ import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId as getOrganizationByProjectIdFn } from "@/lib/platform/organizations";
 import { reportServerException } from "@/lib/platform/telemetry";
-import { anthropicConfigured } from "@/lib/readings/anthropic/client";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
+import { models } from "@/lib/readings/models";
+import type {
+  HallucinationRunInput,
+  HallucinationRunResult,
+} from "@/lib/readings/trace-signals/hallucinations/run";
+import {
+  type HallucinationBudget,
+  recordHallucinationsForRun,
+} from "@/lib/readings/trace-signals/hallucinations/run-job";
+import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { outcomePillars, type PillarReading } from "@/lib/readings/trace-signals/health-outcomes";
 import {
   HEALTH_SCORE_VERSION,
   healthScore,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
+import { sentimentQuestionsEnabled } from "@/lib/readings/trace-signals/outcomes/questions-gate";
+import type { OutcomeRunInput, OutcomeRunResult } from "@/lib/readings/trace-signals/outcomes/run";
+import {
+  type OutcomeBudget,
+  recordOutcomesForRun,
+} from "@/lib/readings/trace-signals/outcomes/run-job";
+import { type StoredProfile, storedProfileOf } from "@/lib/readings/trace-signals/project-profile";
+import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
+import { foldFailureCards } from "@/lib/readings/trace-signals/self-corrections/fold";
 import type {
   SelfCorrectionRunInput,
   SelfCorrectionRunResult,
@@ -144,6 +162,36 @@ export interface ComputeJobDeps {
     input: SelfCorrectionRunInput,
     budget: SelfCorrectionBudget,
   ) => Promise<SelfCorrectionRunResult>;
+  /**
+   * The window's outcomes (`outcomes/run.ts`): rewrites its
+   * `trace_turn_outcomes` rows and folds their sessions, from the trace alone.
+   */
+  recordOutcomes?: (
+    projectId: string,
+    input: OutcomeRunInput,
+    budget: OutcomeBudget,
+  ) => Promise<OutcomeRunResult>;
+  /**
+   * Owned: whether the outcomes are read for this project at all, the core's `sentimentAnalysis`
+   * switch. Upstream reads them with every run; here a deployment with the switch off writes no
+   * outcome row. Absent (a test's deps), the reading runs.
+   */
+  outcomesEnabled?: (projectId: string) => Promise<boolean>;
+  /**
+   * The window's hallucinations (`hallucinations/run.ts`): rewrites its
+   * `trace_hallucinations` rows. Null when its switch is off for the
+   * project's organization (`hallucinationDetection`).
+   */
+  recordHallucinations?: (
+    projectId: string,
+    input: HallucinationRunInput,
+    budget: HallucinationBudget,
+  ) => Promise<HallucinationRunResult | null>;
+  /**
+   * The `unifiedRunStatus` switch for the project's organization (RP-1797): Agent health counts
+   * failed runs with the shared rule. Absent (a test's deps), off.
+   */
+  unifiedRunStatus?: (projectId: string, organizationId: string | null) => Promise<boolean>;
   /** Queue the topic reading that follows every run; a seam the topics registration fills. */
   enqueueTopics?: (projectId: string) => Promise<unknown>;
   /** Queue the tool-explorer run that reads this run's ledger window; a seam its registration fills. */
@@ -171,6 +219,8 @@ export interface ComputeJobDeps {
     projectId: string,
     organization: unknown,
   ) => Promise<Partial<WorkflowConfig> | null>;
+  /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
+  fixedWindow?: (projectId: string) => Promise<boolean>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -214,16 +264,22 @@ function defaultDeps(config: Config): ComputeJobDeps {
     observability: createBackgroundObservability(),
     loadSetupCounts: (projectId, window) => loadSetupCountsFn(projectId, window),
     enqueueLabels: (projectId) => enqueueLabelWorkflowsJobFn(projectId),
-    canLabel: () => anthropicConfigured(config) || decisionEngineConfigured(config),
+    canLabel: () =>
+      models.text("workflow_label", { config }) !== null || decisionEngineConfigured(config),
     countUnbuilt: (projectId, since) =>
       countUnbuiltTurnEventsFn(projectId, since, UNBUILT_COUNT_CAP),
     writePlacement: (projectId, input) => writeTaskPlacementFn(projectId, input),
     recordSelfCorrections: recordSelfCorrectionsForRun,
+    recordOutcomes: recordOutcomesForRun,
+    outcomesEnabled: (projectId) => sentimentQuestionsEnabled(projectId),
+    recordHallucinations: recordHallucinationsForRun,
     ...computeSeams,
     // Imports are the edition's: without an importer, no import is ever running.
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
+    unifiedRunStatus: readUnifiedRunStatus,
+    fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -367,23 +423,31 @@ export async function computeProjectTraceSignals(
   };
   try {
     const mining = (await deps.workflowMining?.(projectId, organization)) ?? null;
+    const unified =
+      (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
+      false;
+    const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
+      ...(unified ? { unifiedRunStatus: true } : {}),
+      ...(fixedWindow ? { fixedWindow: true } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
     // A reading of the fixed runs says what is sent since the fix, not what the older runs lacked.
     const since = basis?.basis === "exact" && basis.since ? new Date(basis.since) : null;
     const setupWindow = since && since > window.start ? { ...window, start: since } : window;
-    const setup = await setupFor(
+    const read = await setupFor(
       projectId,
       setupWindow,
       deps,
       result.linking,
       basis?.blocked === "mixed_runs",
     );
+    const setup = read?.setup ?? null;
+    const profile = read?.profile ?? null;
     // Each run's task first: the self-corrections read it from the runs, and the jobs this
     // run queues (names, the tool reading) read every run's task.
     const placement = await writePlacementFor(projectId, window, result.placement, deps);
@@ -394,6 +458,8 @@ export async function computeProjectTraceSignals(
       startedAt,
       deps,
     );
+    const outcomes = await outcomesFor(projectId, window, startedAt, deps);
+    const hallucinations = await hallucinationsFor(projectId, window, startedAt, deps);
     const finishedAt = deps.now();
     const partial = missedBacklog(unbuiltAtStart, result.turnsScanned);
     const earlyReading =
@@ -407,7 +473,10 @@ export async function computeProjectTraceSignals(
     const persisted = await deps.persist({
       runId: run.id,
       projectId,
-      signals: corrections ? [...result.signals, ...corrections.signals] : result.signals,
+      // One failure, one card: self-corrections that only repeat an error_loop fold into it.
+      signals: corrections
+        ? foldFailureCards([...result.signals, ...corrections.signals])
+        : result.signals,
       measured: corrections
         ? new Set([...result.measured, ...corrections.measured])
         : result.measured,
@@ -415,9 +484,16 @@ export async function computeProjectTraceSignals(
         ...result.summary,
         ...(windowShrunk ? { windowShrunk } : {}),
         ...(setup ? { setup } : {}),
+        ...(profile ? { profile } : {}),
         ...(partial ? { unbuiltAtStart } : {}),
         ...(earlyReading ? { earlyReading } : {}),
         ...(corrections ? { selfCorrections: corrections.stored } : {}),
+        ...(outcomes ? { outcomes: outcomes.stored } : {}),
+        ...(hallucinations === "partial"
+          ? { hallucinations: { partial: true } }
+          : hallucinations
+            ? { hallucinations: hallucinations.stored }
+            : {}),
       },
       turnsScanned: result.turnsScanned,
       turnSourceMix: result.turnSourceMix,
@@ -438,6 +514,16 @@ export async function computeProjectTraceSignals(
       queries_truncated: result.queriesEvicted > 0,
       self_corrections: corrections?.stored.events ?? null,
       self_correcting_issues: corrections?.signals.length ?? null,
+      outcome_turns: outcomes?.stored.turns ?? null,
+      outcome_sessions: outcomes?.stored.sessions ?? null,
+      outcome_failed_calls: outcomes?.stored.failedCalls ?? null,
+      outcome_errors_unread: outcomes?.stored.errorsUnread ?? null,
+      outcome_other_causes: outcomes?.stored.causes.other ?? null,
+      hallucinations:
+        hallucinations === "partial" ? null : (hallucinations?.stored.findings ?? null),
+      hallucination_turns:
+        hallucinations === "partial" ? null : (hallucinations?.stored.turnsAffected ?? null),
+      hallucinations_partial: hallucinations === "partial",
       duration_ms: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
     };
     if (result.queriesEvicted > 0) {
@@ -461,6 +547,7 @@ export async function computeProjectTraceSignals(
           workflows: result.summary.workflows,
         },
         { end: window.end, days },
+        { failedCallsOnly: fixedWindow },
       );
       await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, deps);
     }
@@ -545,6 +632,73 @@ async function selfCorrectionsFor(
   }
 }
 
+/**
+ * Best-effort: outcomes are one more reading of the same window under the
+ * same budget, so a failure or an overrun never fails the run. The reading
+ * writes nothing until its walk is done, so the window keeps its earlier rows.
+ * Owned: behind the core's `sentimentAnalysis` switch; a switch that cannot be
+ * read is off.
+ */
+async function outcomesFor(
+  projectId: string,
+  window: { start: Date; end: Date },
+  startedAt: Date,
+  deps: Pick<ComputeJobDeps, "recordOutcomes" | "outcomesEnabled" | "now" | "timeBudgetMs">,
+): Promise<OutcomeRunResult | null> {
+  if (!deps.recordOutcomes) return null;
+  if (deps.outcomesEnabled && !(await deps.outcomesEnabled(projectId).catch(() => false))) {
+    return null;
+  }
+  try {
+    return await deps.recordOutcomes(
+      projectId,
+      { window: { start: window.start, end: window.end } },
+      { startedAt: startedAt.getTime(), now: deps.now, timeBudgetMs: deps.timeBudgetMs },
+    );
+  } catch (err) {
+    if (err instanceof TimeBudgetError) {
+      logger.warn({ project_id: projectId }, "outcome reading over time budget");
+      return null;
+    }
+    logger.error({ err, project_id: projectId }, "outcome reading failed");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_signals_outcomes" });
+    return null;
+  }
+}
+
+/**
+ * Best-effort, last, and behind its own switch: one more reading of the same
+ * window under the same budget. It writes nothing until its walk is done, so
+ * a failure or an overrun leaves the window's earlier rows and never fails
+ * the run. An overrun is said in the run summary (`hallucinations.partial`),
+ * so the pages can tell the last full check from this one.
+ */
+async function hallucinationsFor(
+  projectId: string,
+  window: { start: Date; end: Date },
+  startedAt: Date,
+  deps: Pick<ComputeJobDeps, "recordHallucinations" | "now" | "timeBudgetMs">,
+): Promise<HallucinationRunResult | "partial" | null> {
+  if (!deps.recordHallucinations) return null;
+  try {
+    return await deps.recordHallucinations(
+      projectId,
+      { window: { start: window.start, end: window.end } },
+      { startedAt: startedAt.getTime(), now: deps.now, timeBudgetMs: deps.timeBudgetMs },
+    );
+  } catch (err) {
+    if (err instanceof TimeBudgetError) {
+      logger.warn({ project_id: projectId }, "hallucination reading over time budget");
+      return "partial";
+    }
+    logger.error({ err, project_id: projectId }, "hallucination reading failed");
+    reportServerException(err, `project:${projectId}`, {
+      operation: "trace_signals_hallucinations",
+    });
+    return null;
+  }
+}
+
 /** Best-effort: the backlog only marks a reading partial, so a failed count never fails the run. */
 async function unbuiltFor(
   projectId: string,
@@ -599,9 +753,14 @@ async function setupFor(
   deps: Pick<ComputeJobDeps, "loadSetupCounts">,
   linking?: SetupLinking,
   mixedRuns = false,
-): Promise<StoredSetup | null> {
+): Promise<{ setup: StoredSetup; profile: StoredProfile | null } | null> {
   try {
-    return buildSetupFacts(await deps.loadSetupCounts(projectId, window), linking, { mixedRuns });
+    const counts = await deps.loadSetupCounts(projectId, window);
+    // What the project is (RTL-410), read from the same counts.
+    return {
+      setup: buildSetupFacts(counts, linking, { mixedRuns }),
+      profile: storedProfileOf(counts),
+    };
   } catch (err) {
     logger.error({ err, project_id: projectId }, "setup facts unreadable for trace signals");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_setup_facts" });

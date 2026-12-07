@@ -10,7 +10,7 @@ import { cn } from "../cn";
 
 export const TONE = {
   neutral: "text-fg-subtle",
-  accent: "text-accent-mark",
+  accent: "text-accent-glyph",
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger",

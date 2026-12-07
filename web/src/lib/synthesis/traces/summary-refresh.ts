@@ -107,6 +107,72 @@ export const TRACE_PROPERTIES = sql`trace_properties as (
       ) p
       group by p.project_id, p.trace_id
     )`;
+/**
+ * A model call (RP-1803): an `llm_call` span that carries a model or tokens. Ingest now stores a
+ * cost-only wrapper as `other` (the anchor rule of RP-1793), but rows stored before that keep
+ * `llm_call` with no model and no tokens. Reads the span row aliased `s`.
+ */
+const MODEL_CALL_SQL = `(s.span_class = 'llm_call' and (
+  nullif(btrim(s.model), '') is not null or s.input_tokens is not null or s.output_tokens is not null))`;
+const MODEL_CALL = sql.raw(MODEL_CALL_SQL);
+/**
+ * A model call's finish reason (RP-1806): the first of `gen_ai.response.finish_reasons` (an array,
+ * or a string from a lax sender), lower case, with the aliases `reconstruct.ts` maps made the same
+ * word. Reads the span row aliased `s`.
+ */
+const FIRST_FINISH_REASON = `lower(btrim(case jsonb_typeof(s.attributes -> 'gen_ai.response.finish_reasons')
+      when 'array' then s.attributes -> 'gen_ai.response.finish_reasons' ->> 0
+      else s.attributes ->> 'gen_ai.response.finish_reasons' end))`;
+const FINISH_REASON = sql.raw(`(case ${FIRST_FINISH_REASON}
+    when 'tool_calls' then 'tool_call'
+    when 'function_call' then 'tool_call'
+    when 'max_tokens' then 'length'
+    when 'end_turn' then 'stop'
+    when 'stop_sequence' then 'stop'
+    else nullif(${FIRST_FINISH_REASON}, '') end)`);
+/**
+ * The CTE `run_gaps` (RP-1803): per trace, the time in the root's window that no model or tool
+ * span covers (`idle_ms`) and the longest such gap (`max_gap_ms`). Work spans are clipped to the
+ * root's window and merged in start order: a span's gap is how far it starts after the latest end
+ * so far. The lead (root start to first work) and the tail (last work to root end) are gaps too.
+ * A trace with no work span has no row. Reads `representatives` and `changed`.
+ */
+const RUN_GAPS = sql.raw(`work as (
+      select s.project_id, s.trace_id, s.span_id,
+        greatest(s.started_at, r.started_at) as work_start,
+        least(s.ended_at, r.started_at + r.duration_ms * interval '1 millisecond') as work_end,
+        r.started_at as run_start,
+        r.started_at + r.duration_ms * interval '1 millisecond' as run_end
+      from otel_spans s
+      join representatives r on r.project_id = s.project_id and r.trace_id = s.trace_id
+      where s.span_class = 'tool' or ${MODEL_CALL_SQL}
+    ),
+    work_steps as (
+      select w.*,
+        max(w.work_end) over (
+          partition by w.project_id, w.trace_id
+          order by w.work_start, w.work_end, w.span_id
+          rows between unbounded preceding and 1 preceding
+        ) as prior_end
+      from work w
+      -- A span wholly outside the root's window clips to nothing.
+      where w.work_end >= w.work_start
+    ),
+    work_bounds as (
+      select project_id, trace_id,
+        coalesce(sum(greatest(0, extract(epoch from (work_start - prior_end)) * 1000)), 0) as inner_idle_ms,
+        coalesce(max(greatest(0, extract(epoch from (work_start - prior_end)) * 1000)), 0) as inner_max_ms,
+        greatest(0, extract(epoch from (min(work_start) - min(run_start))) * 1000) as lead_ms,
+        greatest(0, extract(epoch from (min(run_end) - max(work_end))) * 1000) as tail_ms
+      from work_steps
+      group by project_id, trace_id
+    ),
+    run_gaps as (
+      select project_id, trace_id,
+        (inner_idle_ms + lead_ms + tail_ms)::double precision as idle_ms,
+        greatest(inner_max_ms, lead_ms, tail_ms)::double precision as max_gap_ms
+      from work_bounds
+    )`);
 const EPOCH = "1970-01-01 00:00:00+00";
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const MAX_INTERVAL_MS = 2_000_000_000;
@@ -284,18 +350,28 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
         (array_agg(${GEO_REGION} order by ${CANONICAL})
           filter (where ${LOCATED}))[1] as geo_region,
         ${TRACE_SESSION_ID} as session_id,
-        ${TRACE_END_USER_ID} as end_user_id
+        ${TRACE_END_USER_ID} as end_user_id,
+        count(*) filter (where s.span_class = 'tool')::int as tool_calls,
+        count(*) filter (where ${MODEL_CALL})::int as llm_calls,
+        (array_agg(s.input_tokens order by s.started_at, s.span_id)
+          filter (where ${MODEL_CALL}))[1] as first_input_tokens,
+        (array_agg(${FINISH_REASON} order by s.started_at desc, s.span_id desc)
+          filter (where ${MODEL_CALL} and ${FINISH_REASON} is not null))[1] as finish_reason,
+        max(s.ttft_ms) filter (where ${MODEL_CALL}) as ttft_ms
       from otel_spans s
       join changed c
         on c.project_id = s.project_id and c.trace_id = s.trace_id
       group by s.project_id, s.trace_id
     ),
-    ${TRACE_PROPERTIES}
+    ${TRACE_PROPERTIES},
+    ${RUN_GAPS}
     insert into otel_trace_summaries (
       project_id, trace_id, started_at, duration_ms, has_error,
       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at,
       models, tools, service_name, environment, agents, mcp_servers, root_error, geo_country, geo_region,
-      session_id, end_user_id, properties
+      session_id, end_user_id, properties,
+      tool_calls, llm_calls, first_input_tokens, idle_ms, max_gap_ms, finish_reason,
+      ttft_ms
     )
     select
       r.project_id,
@@ -319,12 +395,21 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
       a.geo_region,
       a.session_id,
       a.end_user_id,
-      coalesce(tp.properties, '{}'::jsonb)
+      coalesce(tp.properties, '{}'::jsonb),
+      a.tool_calls,
+      a.llm_calls,
+      a.first_input_tokens,
+      g.idle_ms,
+      g.max_gap_ms,
+      a.finish_reason,
+      a.ttft_ms
     from representatives r
     join aggregates a
       on a.project_id = r.project_id and a.trace_id = r.trace_id
     left join trace_properties tp
       on tp.project_id = r.project_id and tp.trace_id = r.trace_id
+    left join run_gaps g
+      on g.project_id = r.project_id and g.trace_id = r.trace_id
     on conflict (project_id, trace_id) do update set
       started_at = excluded.started_at,
       duration_ms = excluded.duration_ms,
@@ -345,7 +430,14 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
       geo_region = excluded.geo_region,
       session_id = excluded.session_id,
       end_user_id = excluded.end_user_id,
-      properties = excluded.properties
+      properties = excluded.properties,
+      tool_calls = excluded.tool_calls,
+      llm_calls = excluded.llm_calls,
+      first_input_tokens = excluded.first_input_tokens,
+      idle_ms = excluded.idle_ms,
+      max_gap_ms = excluded.max_gap_ms,
+      finish_reason = excluded.finish_reason,
+      ttft_ms = excluded.ttft_ms
   `);
 }
 

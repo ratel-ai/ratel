@@ -1,7 +1,6 @@
+import { agentsRegistration } from "@/lib/agents/register";
 import { composition } from "@/lib/composition/ports";
 import type { DrainStep, JobHandler, Registration, WorkerLane } from "@/lib/contracts/registry";
-import { geoIngest } from "@/lib/ingest/geo/ingest";
-import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import {
   findStoredOtelSpans,
   findTracesWithModelCalls,
@@ -10,10 +9,7 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
-import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
-import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
 import { piiIngest } from "@/lib/ingest/pii/ingest";
-import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import type { IngestPersistDeps } from "@/lib/ingest/queue/persist";
 import {
@@ -21,6 +17,7 @@ import {
   type IngestQueueRuntimeDeps,
   ingestQueueAcceptDeps,
 } from "@/lib/ingest/queue/register";
+import { spanEnrichment } from "@/lib/ingest/span-enrichment";
 import type { IntentGraphFoldScheduleDeps } from "@/lib/ingest/trace-events/fold-schedule";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { ingestTraceEventsRegistration } from "@/lib/ingest/trace-events/register";
@@ -28,7 +25,6 @@ import { runsJobsAfterResponse } from "@/lib/jobs/role";
 import { drainProjectJobs } from "@/lib/jobs/store";
 import { ledgerRegistration } from "@/lib/ledger/register";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
-import { getDb } from "@/lib/platform/db/client";
 import { incrementEventUsage } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
@@ -53,6 +49,7 @@ import { evalGateRegistration } from "@/lib/views/eval-gate/register";
 import { evalsRegistration } from "@/lib/views/evals/register";
 import { evalSandboxVersionHolds } from "@/lib/views/evals/version-holds";
 import { fixDraftsRegistration } from "@/lib/views/fix-drafts/register";
+import { repositoriesRegistration } from "@/lib/views/repositories/register";
 import { createSandboxesRegistration } from "@/lib/views/sandboxes/register";
 import { scorersRegistration } from "@/lib/views/scorers/register";
 import { sessionReplayRegistration } from "@/lib/views/session-replay/register";
@@ -88,11 +85,7 @@ export function ingestPersistDeps(): IngestPersistDeps {
     enqueueBuild: (projectId: string) => enqueueBuildTraceTurnsJob(projectId),
     scheduleProjectDrain: kickProjectJobs,
   };
-  const genAiLogs = createGenAiLogStore();
-  const otlpRawCapture = { store: createOtlpRawStore() };
-  const modelPricing = {
-    loadOverrides: (projectId: string) => loadPriceOverrides(projectId, getDb()),
-  };
+  const enrichment = spanEnrichment();
   return {
     getOrganizationByProjectId,
     traces: {
@@ -109,20 +102,12 @@ export function ingestPersistDeps(): IngestPersistDeps {
         findTracesWithModelCalls: (projectId, traceIds) =>
           findTracesWithModelCalls(projectId, traceIds),
       },
-      genAiLogs,
-      otlpRawCapture,
-      locate: geoIngest.locate,
-      // Personal data out before a row is built, for a project that turned redaction on.
-      redaction: piiIngest,
-      properties: propertyIngest.capture,
-      modelPricing,
+      ...enrichment.traces,
       trackServerEvent,
     },
     logs: {
       insertOtelLogs,
-      otlpRawCapture,
-      redaction: piiIngest,
-      genAiLogJoin: { store: genAiLogs, modelPricing },
+      ...enrichment.logs,
       trackServerEvent,
     },
     events: {
@@ -170,12 +155,14 @@ const CORE: Registration[] = [
   toolCrafterRegistration,
   evalGateRegistration,
   fixDraftsRegistration,
+  agentsRegistration,
   sessionReplayRegistration,
   taskScorersRegistration,
   taskEvalsRegistration,
   // Evals depend on sandboxes, never the other way round: the versions that evals need reach the
   // snapshot sweep of sandboxes here.
   createSandboxesRegistration({ versionHolds: evalSandboxVersionHolds }),
+  repositoriesRegistration,
   scorersRegistration,
   alertsRegistration,
   // After the sandboxes: their sweep ends the runs that a trial waits for.

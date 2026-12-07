@@ -1,3 +1,5 @@
+import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
+import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
 import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
 
 /**
@@ -9,7 +11,7 @@ import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
  * `otlp_model_call` per model round trip (never a step). The step rows carry a
  * few facts the ledger has no column for (the error type, whether a captured
  * result was empty, an argument hash); the model-call rows carry the round
- * trips, tokens and, when captured, the tool menu. This module folds both into
+ * trips, tokens, how each call ended and, when captured, the tool menu. This module folds both into
  * {@link OtelFacts}, keyed the way the detectors look them up: by the step's
  * `trace_events` id, and by the turn's trace id (an OTLP-lane turn is one trace,
  * `turn_key = otlp:<traceId>`).
@@ -45,14 +47,61 @@ export interface OtelTraceFact {
    * person. Null when no prompt was captured.
    */
   startedBy?: StartedBy | null;
+  /**
+   * How the customer's code said the run ended (`ratel.run.outcome`,
+   * `agent.turn.outcome` on its `invoke_agent` root), when it said.
+   * Preferred over what the calls suggest (`otel-day.ts`).
+   */
+  reportedOutcome?: ReportedOutcome | null;
+  /** The trace's last model call was cut off ({@link modelCallCutOff}). */
+  aborted?: boolean;
+  /** The trace's last model call ended with an error status: the shared rule fails the run (RP-1797). */
+  lastModelCallFailed?: boolean;
+  /**
+   * A model call of the trace reported a finish reason and output tokens: the
+   * export carries both, so a later call with neither is not an SDK gap.
+   */
+  reportsEndings?: boolean;
+}
+
+/** How one model call ended, as much as the cut-off rule reads. */
+export interface ModelCallEnding {
+  /** As the span wrote it; null when it reported none. */
+  finishReason: string | null;
+  /** Null when the call reported no usage. */
+  outputTokens: number | null;
+  /** The span ended with an error status. */
+  failed: boolean;
 }
 
 export type StartedBy = "system" | "person";
 
+/**
+ * The root span of one trace (RTL-410): how the run itself ended, the release
+ * that ran it, and whether it sent the `ratel.run.*` summary. Read from
+ * `otel_spans`, which keeps `service.version`, `error.type` and `ratel.*`.
+ */
+export interface OtelRootFact {
+  /** The root span errored, or `ratel.run.outcome` says the run failed. */
+  failed: boolean;
+  /** `service.version`, when sent. */
+  version: string | null;
+  /** The root carried any `ratel.run.*` attribute. */
+  runAttrs: boolean;
+  /** The root is an `invoke_agent` span (someone's agent run), not a tool call. */
+  agentRun: boolean;
+}
+
 export interface OtelFacts {
   stepFacts: Map<string, OtelStepFact>;
   traces: Map<string, OtelTraceFact>;
+  /** Root spans by trace id. Absent on facts built before RTL-410 and in tests that do not need them. */
+  roots?: Map<string, OtelRootFact>;
+  /** Tool spans per trace, and those naming no `gen_ai.agent.name` (RTL-410). Absent as `roots`. */
+  toolNaming?: Map<string, { tools: number; unnamed: number }>;
 }
+
+export { FAILED_RUN_OUTCOMES, rootFailed } from "@/lib/readings/trace-signals/signals/run-outcome";
 
 /** One OTLP-derived `trace_events` row, as much of it as the facts need. */
 export interface OtelFactRow {
@@ -72,11 +121,27 @@ export interface OtelFactRow {
   agent?: string | null;
   /** On a model call: who started its turn, when its prompt was captured. */
   startedBy?: StartedBy | null;
+  /** On an agent run: the outcome the customer reported for it. */
+  reportedOutcome?: ReportedOutcome | null;
+  /** On a model call: its finish reason. Absent on rows ingested before it was kept. */
+  finishReason?: string | null;
 }
 
 export const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
-export const OTEL_FACT_TYPES = ["invoke_end", "invoke_error", OTLP_MODEL_CALL_TYPE] as const;
+export const OTEL_FACT_TYPES = [
+  "invoke_end",
+  "invoke_error",
+  AGENT_RUN_EVENT_TYPE,
+  OTLP_MODEL_CALL_TYPE,
+] as const;
 const OTLP_TURN_KEY_PREFIX = "otlp:";
+/** Finish reasons that say the caller stopped the model call (lower case). */
+const ABORT_FINISH_REASONS: ReadonlySet<string> = new Set([
+  "aborted",
+  "abort",
+  "cancelled",
+  "canceled",
+]);
 
 export function emptyOtelFacts(): OtelFacts {
   return { stepFacts: new Map(), traces: new Map() };
@@ -104,12 +169,41 @@ export function createOtelFactsBuilder(): OtelFactsBuilder {
   return {
     add(row) {
       if (row.type === OTLP_MODEL_CALL_TYPE) addModelCall(facts, row, intern);
+      else if (row.type === AGENT_RUN_EVENT_TYPE) addRun(facts, row);
       else addStepFact(facts, row);
     },
     finish() {
       return facts;
     },
   };
+}
+
+/**
+ * Whether a model call was cut off: the caller stopped it (a client timeout,
+ * an abort signal) before the model answered. The span of such a call ends
+ * with an OK status, so nothing else reads it as a failure. A run whose last
+ * model call was cut off is **aborted**: the agent gave no answer.
+ *
+ * A call with an error status is never cut off: it is a failure of its own.
+ * Otherwise the call is cut off when one of these is true:
+ *
+ * 1. Its finish reason says so ({@link ABORT_FINISH_REASONS}). This is enough
+ *    alone: the SDK names the abort.
+ * 2. It reports no finish reason and no output tokens, and `reportsEndings`
+ *    is true: an earlier model call of the same trace reported both. The two
+ *    gaps alone prove nothing, because some SDKs and streaming setups never
+ *    report a finish reason or usage. The earlier call shows that this export
+ *    does, so the gaps on this call mean the call did not end.
+ *
+ * Any other finish reason means a complete call. A run that ends on a
+ * terminal tool has a last model call that asked for the tool (`tool-calls`):
+ * it is complete. No duration is read: a timeout value differs per customer.
+ */
+export function modelCallCutOff(call: ModelCallEnding, reportsEndings: boolean): boolean {
+  if (call.failed) return false;
+  const reason = call.finishReason?.trim().toLowerCase() ?? "";
+  if (reason.length > 0) return ABORT_FINISH_REASONS.has(reason);
+  return reportsEndings && (call.outputTokens ?? 0) === 0;
 }
 
 function addStepFact(facts: OtelFacts, row: OtelFactRow): void {
@@ -132,18 +226,44 @@ function addStepFact(facts: OtelFacts, row: OtelFactRow): void {
   });
 }
 
+function traceOf(facts: OtelFacts, traceId: string): OtelTraceFact {
+  return (
+    facts.traces.get(traceId) ?? {
+      modelCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      menus: new Set<string>(),
+      menuCalls: 0,
+      startedBy: null,
+      aborted: false,
+      reportsEndings: false,
+    }
+  );
+}
+
+/** An agent run's reported outcome, on its trace. */
+function addRun(facts: OtelFacts, row: OtelFactRow): void {
+  if (!row.traceId || !row.reportedOutcome) return;
+  const trace = traceOf(facts, row.traceId);
+  trace.reportedOutcome = row.reportedOutcome;
+  facts.traces.set(row.traceId, trace);
+}
+
 function addModelCall(facts: OtelFacts, row: OtelFactRow, intern: (name: string) => string): void {
   if (!row.traceId) return;
-  const trace = facts.traces.get(row.traceId) ?? {
-    modelCalls: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    menus: new Set<string>(),
-    menuCalls: 0,
-    startedBy: null,
-  };
+  const trace = traceOf(facts, row.traceId);
   // Rows arrive in time order: the first call that captured a prompt says who started the turn.
   if (!trace.startedBy && row.startedBy) trace.startedBy = row.startedBy;
+  // In time order too: each call replaces the reading, so the last call decides.
+  const ending: ModelCallEnding = {
+    finishReason: row.finishReason ?? null,
+    outputTokens: row.outputTokens,
+    failed: row.errorType !== null,
+  };
+  trace.aborted = modelCallCutOff(ending, trace.reportsEndings ?? false);
+  trace.lastModelCallFailed = ending.failed;
+  trace.reportsEndings ||=
+    !ending.failed && (ending.finishReason?.trim() ?? "") !== "" && (ending.outputTokens ?? 0) > 0;
   trace.modelCalls += 1;
   trace.inputTokens += row.inputTokens ?? 0;
   trace.outputTokens += row.outputTokens ?? 0;

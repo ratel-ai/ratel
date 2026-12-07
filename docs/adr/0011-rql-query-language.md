@@ -53,11 +53,12 @@ second statement and each name that is not in the catalog. Each refusal has a co
 and a fix; an unknown name gets the nearest one by edit distance or a hint.
 
 **Neutral functions, no Postgres syntax.** `count` (with `*` and `distinct`), `count_distinct`,
-`sum`, `avg`, `min`, `max`, `p50`/`p90`/`p95`/`p99`, `percentile(x, f)`, `rate(condition)`,
-`coalesce(x, y, ...)`, `time_bucket('<n> minute|hour|day|week', ts)`, `contains(list, value)` and
-`each(list)` for `models`, `tools`, `agents` and `mcp_servers`, `attributes['key']`, and
-`properties['name']` for the trace properties a project indexes (ADR-0012). The rewrite maps them to
-Postgres (`percentile_cont ... within group`, `avg(case when ...)`, `date_bin`, `@> array[...]`, a
+`count_if(condition)`, `sum`, `avg`, `min`, `max`, `p50`/`p90`/`p95`/`p99`, `percentile(x, f)`,
+`rate(condition)`, `coalesce(x, y, ...)`, `time_bucket('<n> minute|hour|day|week', ts)`,
+`contains(list, value)` and `each(list)` for `models`, `tools`, `agents` and `mcp_servers`,
+`attributes['key']`, and `properties['name']` for the trace properties a project indexes
+(ADR-0012). The rewrite maps them to Postgres (`percentile_cont ... within group`,
+`avg(case when ...)`, `count(*) filter (where ...)`, `date_bin`, `@> array[...]`, a
 lateral join of `unnest`, `->>`).
 
 **Trace properties: `properties['name']` (decision `rql-properties`).** `traces`, `events` and

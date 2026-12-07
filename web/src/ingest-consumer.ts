@@ -1,7 +1,5 @@
 import { composition } from "@/lib/composition/ports";
 import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
-import { geoIngest } from "@/lib/ingest/geo/ingest";
-import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { processLogs } from "@/lib/ingest/otlp/process-logs";
 import { processTraces } from "@/lib/ingest/otlp/process-traces";
 import {
@@ -12,17 +10,15 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
-import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
-import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
 import { piiIngest } from "@/lib/ingest/pii/ingest";
 import { startIngestConsumer } from "@/lib/ingest/queue/consumer";
 import { ingestQueue } from "@/lib/ingest/queue/ingest-queue";
 import type { EnvelopeConsumer, EnvelopeHandler } from "@/lib/ingest/queue/port/envelope-queue";
 import { createEnvelopeHandler } from "@/lib/ingest/queue/process";
+import { spanEnrichment } from "@/lib/ingest/span-enrichment";
 import { processEvents } from "@/lib/ingest/trace-events/process-events";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
-import { getDb } from "@/lib/platform/db/client";
 import { incrementEventUsage } from "@/lib/platform/entitlements";
 import { getOrganizationById, type Organization } from "@/lib/platform/organizations";
 import { getProjectById, touchApiKeyAt } from "@/lib/platform/projects/queries";
@@ -70,11 +66,9 @@ export function configuredHandler(replay?: ReplayDeps): EnvelopeHandler {
     ) => enqueueClusterIntentsJob(projectId, undefined, options),
     scheduleProjectDrain,
   };
-  const modelPricing = {
-    loadOverrides: (projectId: string) => loadPriceOverrides(projectId, getDb()),
-  };
-  const genAiLogs = createGenAiLogStore();
-  const otlpRawCapture = { store: createOtlpRawStore() };
+  // As the routes and the Postgres queue's worker enrich (RTL-1774). A replay captures the property
+  // keys too: a capture only adds a key or its count, and fills the values of indexed properties.
+  const enrichment = spanEnrichment();
   const shared = replay
     ? { touchApiKeyAt: async () => ({ first: false }), trackServerEvent: async () => undefined }
     : { touchApiKeyAt, trackServerEvent };
@@ -106,21 +100,13 @@ export function configuredHandler(replay?: ReplayDeps): EnvelopeHandler {
           findTracesWithModelCalls: (projectId, traceIds) =>
             findTracesWithModelCalls(projectId, traceIds),
         },
-        genAiLogs,
-        otlpRawCapture,
-        // Codes instead of addresses in every row, and no raw copy of a body that holds one.
-        locate: geoIngest.locate,
-        // Personal data out before a row is built, for a project that turned redaction on.
-        redaction: piiIngest,
-        modelPricing,
+        ...enrichment.traces,
       }),
     logs: (envelope, context) =>
       processLogs(envelope, context, {
         ...shared,
         insertOtelLogs,
-        otlpRawCapture,
-        redaction: piiIngest,
-        genAiLogJoin: { store: genAiLogs, modelPricing },
+        ...enrichment.logs,
       }),
     events: (envelope, context) =>
       processEvents(envelope, context, {

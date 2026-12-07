@@ -36,7 +36,9 @@ const stubDeps = {
   listTraceOperations: async () => [],
   getTracesIngestDiagnostics: async () => ({}),
   getDailyAggregates: async () => [],
+  getDailyCostSplit: async () => new Map(),
   getToolMetrics: async () => [],
+  countToolCalls: async () => new Map(),
   listRunTools: async () => new Map(),
   listRunAsks: async () => new Map(),
   loadTraceViewProps: async () => null,
@@ -455,39 +457,63 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
     { Bash: { calls: 2, tokens: 300 }, Read: { calls: 0, tokens: 50 } },
     { Bash: { calls: 1, tokens: 100 }, search_capabilities: { calls: 1, tokens: 20 } },
   ];
+  // Tool spans per tool: the calls that ran. Ingest saw 3 of the 7 Bash calls in the prompts.
+  const countToolCalls = async () =>
+    new Map([
+      ["Bash", 7],
+      ["search_capabilities", 1],
+    ]);
   const result = (await dispatchWith(
     "get_cost_by_tool",
     {},
-    { getToolMetrics },
+    { getToolMetrics, countToolCalls },
   )) as DispatchSuccess & {
-    data: { count: number; total: number; tools: Array<Record<string, unknown>> };
+    data: {
+      callsSource: string;
+      count: number;
+      total: number;
+      tools: Array<Record<string, unknown>>;
+    };
   };
 
   assert.equal(result.ok, true);
+  assert.equal(result.data.callsSource, "spans", "calls names its own pipeline");
   assert.deepEqual(result.data.tools, [
     {
       name: "Bash",
       isGatewayMetaTool: false,
-      calls: 3,
+      calls: 7,
+      promptCalls: 3,
       tokens: 400,
       usedTokens: 400,
       unusedTokens: 0,
+      definitionTokens: 400,
+      usedDefinitionTokens: 400,
+      unusedDefinitionTokens: 0,
     },
     {
       name: "Read",
       isGatewayMetaTool: false,
       calls: 0,
+      promptCalls: 0,
       tokens: 50,
       usedTokens: 0,
       unusedTokens: 50,
+      definitionTokens: 50,
+      usedDefinitionTokens: 0,
+      unusedDefinitionTokens: 50,
     },
     {
       name: "search_capabilities",
       isGatewayMetaTool: true,
       calls: 1,
+      promptCalls: 1,
       tokens: 20,
       usedTokens: 20,
       unusedTokens: 0,
+      definitionTokens: 20,
+      usedDefinitionTokens: 20,
+      unusedDefinitionTokens: 0,
     },
   ]);
   assert.deepEqual([result.data.count, result.data.total], [3, 3]);
@@ -495,7 +521,7 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
   const capped = (await dispatchWith(
     "get_cost_by_tool",
     { limit: 1 },
-    { getToolMetrics },
+    { getToolMetrics, countToolCalls },
   )) as DispatchSuccess & {
     data: { count: number; total: number; tools: Array<{ name: string }> };
   };
@@ -504,6 +530,76 @@ test("get_cost_by_tool returns one row per tool, keyed by its name, largest foot
     ["Bash"],
   );
   assert.deepEqual([capped.data.count, capped.data.total, capped.truncated], [1, 3, true]);
+});
+
+test("get_cost_by_tool counts the tool spans of its own window (RP-1115)", async () => {
+  const seen: Array<{ projectId: string; since: Date; until?: Date }> = [];
+  const countToolCalls = async (projectId: string, since: Date, until?: Date) => {
+    seen.push({ projectId, since, until });
+    return new Map<string, number>();
+  };
+  await dispatchWith(
+    "get_cost_by_tool",
+    { since: "2026-11-23T00:00:00.000Z", until: "2026-11-30T00:00:00.000Z" },
+    { countToolCalls },
+  );
+
+  assert.deepEqual(seen, [
+    {
+      projectId: PROJECT,
+      since: new Date("2026-11-23T00:00:00.000Z"),
+      until: new Date("2026-11-30T00:00:00.000Z"),
+    },
+  ]);
+});
+
+test("get_cost_by_tool lists a tool that ran but that no stored prompt shows (RP-1115)", async () => {
+  const result = (await dispatchWith(
+    "get_cost_by_tool",
+    {},
+    {
+      getToolMetrics: async (): Promise<ToolsByName[]> => [{ Read: { calls: 1, tokens: 50 } }],
+      countToolCalls: async () =>
+        new Map([
+          ["Read", 4],
+          ["classify_docs", 9],
+        ]),
+    },
+  )) as DispatchSuccess & { data: { total: number; tools: Array<Record<string, unknown>> } };
+
+  assert.deepEqual(result.data.tools, [
+    {
+      name: "Read",
+      isGatewayMetaTool: false,
+      calls: 4,
+      promptCalls: 1,
+      tokens: 50,
+      usedTokens: 50,
+      unusedTokens: 0,
+      definitionTokens: 50,
+      usedDefinitionTokens: 50,
+      unusedDefinitionTokens: 0,
+    },
+    {
+      name: "classify_docs",
+      isGatewayMetaTool: false,
+      calls: 9,
+      promptCalls: 0,
+      tokens: 0,
+      usedTokens: 0,
+      unusedTokens: 0,
+      definitionTokens: 0,
+      usedDefinitionTokens: 0,
+      unusedDefinitionTokens: 0,
+    },
+  ]);
+  assert.equal(result.data.total, 2);
+});
+
+test("get_cost_by_tool says what a call is (RP-1115)", () => {
+  const description = operations.get("get_cost_by_tool")?.description ?? "";
+  assert.match(description, /calls counts the tool calls that ran/);
+  assert.match(description, /promptCalls counts the tool calls that the stored prompts show/);
 });
 
 /** AOBS-5: `list_span_groups` takes the coding-agent groupings. */
@@ -548,4 +644,156 @@ test("list_span_groups groups cost by chat, task and repo", async () => {
     calls.map((call) => call.groupBy),
     ["chat", "task", "repo"],
   );
+});
+
+/**
+ * RP-1793: `runs` counted model calls (one event_metrics row each), so cost per
+ * run read 10–13× too low. get_cost_by_day asks for distinct runs and reports
+ * modelCalls beside them.
+ */
+const COST_DAY = {
+  day: "2026-07-01",
+  spend: { skills: 0, tools: 0, history: 0, memory: 0, user_input: 0, unattributed: 0 },
+  splits: { history_cached: 0, history_uncached: 0, tools_used: 0, tools_unused: 0 },
+  outputTokens: 0,
+  latencyMs: 0,
+  costUsd: 0.3,
+};
+
+async function costByDay() {
+  const asked: unknown[] = [];
+  const splitsAsked: unknown[] = [];
+  const operation = observabilityOperations({
+    ...stubDeps,
+    getDailyCostSplit: async (...args: unknown[]) => {
+      splitsAsked.push(args[0]);
+      // Day 2 has no priced call, so no split row.
+      return new Map([["2026-07-01", DAY1_SPLIT]]);
+    },
+    getDailyAggregates: (async (...args: unknown[]) => {
+      const options = args[4] as { accurate?: boolean } | undefined;
+      asked.push(options);
+      return options?.accurate ? ACCURATE_DAYS : [{ ...COST_DAY, runs: 3 }];
+    }) as ObservabilityOperationDeps["getDailyAggregates"],
+  }).find((o) => o.id === "get_cost_by_day");
+  assert.ok(operation);
+  const result = await operation.execute(
+    {
+      auth,
+      projectId: PROJECT,
+      organizationId: "org-1",
+      logger: { info() {}, warn() {}, error() {} } as never,
+    },
+    operation.params.parse({}) as never,
+  );
+  const data = result.data as { series: unknown[]; totals?: unknown };
+  return {
+    asked,
+    splitsAsked,
+    series: data.series,
+    totals: data.totals,
+    hint: result.hint,
+  };
+}
+
+/** RP-1795: what day 1's cost paid for. Day 2 has no priced call. */
+const DAY1_SPLIT = {
+  cacheReadCost: 0.0123456789,
+  cacheWriteCost: null,
+  uncachedInputCost: 0.1,
+  outputCost: 0.1876543211,
+  unsplitCost: 0,
+};
+const NO_SPLIT = {
+  cacheReadCost: null,
+  cacheWriteCost: null,
+  uncachedInputCost: 0,
+  outputCost: 0,
+  unsplitCost: 0,
+};
+
+const ACCURATE_DAYS = [
+  {
+    ...COST_DAY,
+    runs: 1,
+    modelCalls: 3,
+    unpricedCalls: 1,
+    tokenlessCalls: 0,
+    isLowerBound: true,
+  },
+  {
+    ...COST_DAY,
+    day: "2026-07-02",
+    costUsd: 0.2,
+    runs: 2,
+    modelCalls: 2,
+    unpricedCalls: 0,
+    tokenlessCalls: 2,
+    isLowerBound: true,
+  },
+];
+
+test("get_cost_by_day reports distinct runs, modelCalls and a lower-bound total", async () => {
+  const { asked, splitsAsked, series, totals, hint } = await costByDay();
+  assert.deepEqual(asked, [{ accurate: true }]);
+  assert.deepEqual(splitsAsked, [PROJECT]);
+  const day1Split = { ...DAY1_SPLIT, cacheReadCost: 0.012346, outputCost: 0.187654 };
+  assert.deepEqual(series, [
+    { ...ACCURATE_DAYS[0], costSplit: day1Split },
+    { ...ACCURATE_DAYS[1], costSplit: NO_SPLIT },
+  ]);
+  assert.deepEqual(totals, {
+    costUsd: 0.5,
+    modelCalls: 5,
+    unpricedCalls: 1,
+    tokenlessCalls: 2,
+    isLowerBound: true,
+    costSplit: day1Split,
+  });
+  assert.match(String(hint), /lower bound/);
+});
+
+/**
+ * RP-1796: tokens, usedTokens and unusedTokens are the size of the tool's
+ * definition in the prompts, not the tokens of its calls, so "37.3M tokens for
+ * 27 calls" read as call cost. The rows name them.
+ */
+test("get_cost_by_tool adds the definition token fields", async () => {
+  const getToolMetrics = async (): Promise<ToolsByName[]> => [
+    { Bash: { calls: 1, tokens: 300 }, Read: { calls: 0, tokens: 50 } },
+  ];
+  const countToolCalls = async () => new Map([["Bash", 2]]);
+  const rows = async () =>
+    (
+      (await dispatchWith(
+        "get_cost_by_tool",
+        {},
+        { getToolMetrics, countToolCalls },
+      )) as DispatchSuccess & { data: { tools: Array<Record<string, unknown>> } }
+    ).data.tools;
+
+  const legacy = {
+    name: "Bash",
+    isGatewayMetaTool: false,
+    calls: 2,
+    promptCalls: 1,
+    tokens: 300,
+    usedTokens: 300,
+    unusedTokens: 0,
+  };
+  assert.deepEqual((await rows())[0], {
+    ...legacy,
+    definitionTokens: 300,
+    usedDefinitionTokens: 300,
+    unusedDefinitionTokens: 0,
+  });
+});
+
+test("get_cost_by_tool says its token fields count tool-definition size in the prompt", () => {
+  const description = operations.get("get_cost_by_tool")?.description ?? "";
+  assert.match(description, /definition/i);
+  assert.match(description, /not the tokens of (its|the) calls/i);
+  for (const field of ["definitionTokens", "usedDefinitionTokens", "unusedDefinitionTokens"]) {
+    assert.ok(description.includes(field), field);
+  }
 });

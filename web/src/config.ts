@@ -20,6 +20,7 @@ import { z } from "zod";
 import { CONFIG_DEFAULTS as D } from "@/config-defaults";
 import type { CoreFlag } from "@/lib/contracts/feature-flags";
 import { SANDBOX_HARD_LIMITS as HARD } from "@/lib/contracts/usage-limits";
+import { featureVariable, MODEL_FEATURES } from "@/lib/readings/models/features";
 
 type Env = Readonly<Record<string, string | undefined>>;
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -81,7 +82,13 @@ const FLAG_ENV = {
   agentsPages: "FF_AGENTS_PAGES",
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
   piiRedaction: "FF_PII_REDACTION",
+  sentimentAnalysis: "FF_SENTIMENT_ANALYSIS",
   evals: "FF_EVALS",
+  githubRepositories: "FF_GITHUB_REPOSITORIES",
+  agents: "FF_AGENTS",
+  hallucinationDetection: "FF_HALLUCINATION_DETECTION",
+  unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
+  healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -117,6 +124,11 @@ const SHARE_FLOORS: ReadonlySet<string> = new Set([
   "workflow_failing.minFailureLow",
   "workflow_fixed_chain.minOrderStability",
   "self_correcting.minLow",
+  "release_failing.minLow",
+  "caller_misuse.minLow",
+  "tool_mostly_failing.minLow",
+  "gave_up_after_failure.minLow",
+  "telemetry_gap.minShare",
 ]);
 
 const CONFIG_SCHEMA = schema({
@@ -194,6 +206,38 @@ const CONFIG_SCHEMA = schema({
   slack: {
     /** Where Slack's consent page and API are: another address for GovSlack. */
     url: setting("SLACK_URL", trimmed.pipe(z.url({ protocol: /^https?$/ })), D.slack.url),
+  },
+  ratelCloud: {
+    /**
+     * A Ratel Cloud API key (ADR-0015). With it, this install can run its sandboxes on the VMs of
+     * Ratel Cloud (`SANDBOX_PROVIDER=ratel`). Unset, the console sends no request to Ratel Cloud.
+     */
+    apiKey: optional("RATEL_CLOUD_API_KEY", configured, { sensitive: true }),
+    /** The address of Ratel Cloud: https, or http on localhost only. Only its origin is used. */
+    url: setting("RATEL_CLOUD_URL", trimmed.pipe(cloudUrl()), D.ratelCloud.url),
+  },
+  github: {
+    /**
+     * The secret GitHub signs each webhook delivery with (`githubRepositories`). Unset, the
+     * webhook route answers 404: nothing from GitHub is read.
+     */
+    webhookSecret: optional("GITHUB_WEBHOOK_SECRET", configured, { sensitive: true }),
+    /**
+     * The Ratel GitHub App's id. With `privateKey`, Ratel mints installation tokens to read a
+     * linked repository (`lib/views/repositories/github`). Unset, nothing calls GitHub.
+     */
+    appId: optional("GITHUB_APP_ID", configured),
+    /** The App's URL name: the install link is `https://github.com/apps/<slug>/installations/new`. */
+    appSlug: optional("GITHUB_APP_SLUG", configured),
+    /** The App's private key (PEM; escaped `\n` are read as new lines). Never logged. */
+    privateKey: optional("GITHUB_APP_PRIVATE_KEY", configured, { sensitive: true }),
+    /**
+     * The App's OAuth client. After an install, GitHub sends a code that Ratel trades for the
+     * person's installations, so a person links only an installation GitHub reports for them.
+     * Unset, the setup refuses every installation. The secret also signs the setup `state`.
+     */
+    clientId: optional("GITHUB_APP_CLIENT_ID", configured),
+    clientSecret: optional("GITHUB_APP_CLIENT_SECRET", configured, { sensitive: true }),
   },
   logging: {
     /** Unset: `debug` in development, else `info`. */
@@ -333,8 +377,9 @@ const CONFIG_SCHEMA = schema({
     /** Comma-separated Bedrock model ids this account has not enabled. */
     bedrockModelsNotEnabled: optional("BEDROCK_MODELS_NOT_ENABLED", configured),
     /**
-     * A long-term Bedrock key. The AWS SDK reads the variable itself; the app reads it only to
-     * refuse a Bedrock client, so the calls stay signed by the credential chain (the task role).
+     * A long-term Bedrock key. The AWS SDK reads the variable itself; with `backend` `bedrock` the
+     * app reads it only to refuse a Bedrock client, so the calls stay signed by the credential
+     * chain (the task role). With `modelVendor.name` `bedrock` it signs the calls.
      */
     bedrockBearerToken: optional("AWS_BEARER_TOKEN_BEDROCK", configured, { sensitive: true }),
   },
@@ -343,8 +388,59 @@ const CONFIG_SCHEMA = schema({
     baseUrl: optional("OPENAI_BASE_URL", configured),
     embeddingModel: optional("OPENAI_EMBEDDING_MODEL", configured),
     decisionsModel: optional("OPENAI_DECISIONS_MODEL", configured),
-    /** The decision engine asked for; this edition has one. */
+    /** The private edition's setting for its own calls; the core's is `decisions.vendor`. */
     decisionEngine: optional("DECISION_ENGINE", configured),
+  },
+  /** The vendor of the text and chat models (`lib/readings/models`); unset, Claude as `anthropic` says. */
+  modelVendor: {
+    /** A vendor's name; a name that is not one turns the models off. */
+    name: optional("MODEL_PROVIDER", configured),
+    /** A server's address, or another address for a hosted vendor. */
+    baseUrl: optional("MODEL_BASE_URL", configured),
+    /** Ahead of the vendor's own key, and the only one sent to `baseUrl`. */
+    apiKey: optional("MODEL_API_KEY", configured, { sensitive: true }),
+    /** The model of every feature, once `name` is set; unset, the vendor's own for each. */
+    model: optional("MODEL", configured),
+    /** The model of one feature, by its id; ahead of `model`. */
+    features: Object.fromEntries(
+      MODEL_FEATURES.map((row) => [row.id, optional(featureVariable(row.id), configured)]),
+    ) as Record<string, ReturnType<typeof optional<typeof configured>>>,
+    /** Comma-separated id prefixes of a server's models that think. */
+    reasoningModels: optional("MODEL_REASONING_MODELS", configured),
+    /** The most any call may ask a model to generate. */
+    maxOutputTokens: optional("MODEL_MAX_OUTPUT_TOKENS", positiveInt),
+    /** Model id to `{ input, output, cachedInput? }`, dollars per million tokens; JSON in the environment. */
+    prices: optional("MODEL_PRICES", z.union([configured, z.record(z.string(), z.unknown())])),
+  },
+  /** What each vendor of `modelVendor` or `decisions` is reached with, beside `anthropic` and `openai`. */
+  vendors: {
+    typesafeApiKey: optional("TYPESAFE_API_KEY", configured, { sensitive: true }),
+    sageApiKey: optional("SAGE_API_KEY", configured, { sensitive: true }),
+    geminiApiKey: optional("GEMINI_API_KEY", configured, { sensitive: true }),
+    openrouterApiKey: optional("OPENROUTER_API_KEY", configured, { sensitive: true }),
+    aiGatewayApiKey: optional("AI_GATEWAY_API_KEY", configured, { sensitive: true }),
+    googleCloudProject: optional("GOOGLE_CLOUD_PROJECT", configured),
+    /** `global`, `us`, `eu` or a region. */
+    googleCloudLocation: optional("GOOGLE_CLOUD_LOCATION", configured),
+    awsRegion: optional("AWS_REGION", configured),
+    /** `global`, `us`, `eu`, `jp` or `au`; unset, the region's own. */
+    bedrockProfile: optional("BEDROCK_PROFILE", configured),
+  },
+  /** The vendor of the decision model (`lib/readings/decisions`); unset, OpenAI as `openai` says. */
+  decisions: {
+    /** A vendor's name; a name that is not one turns the decisions off. */
+    vendor: optional("DECISION_PROVIDER", configured),
+    baseUrl: optional("DECISION_BASE_URL", configured),
+    apiKey: optional("DECISION_API_KEY", configured, { sensitive: true }),
+    model: optional("DECISION_MODEL", configured),
+    /** Below it the judge abstains; unset, the vendor's. */
+    minConfidence: optional("DECISION_MIN_CONFIDENCE", share),
+  },
+  /** The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash. */
+  embeddings: {
+    baseUrl: optional("EMBEDDING_BASE_URL", configured),
+    apiKey: optional("EMBEDDING_API_KEY", configured, { sensitive: true }),
+    model: optional("EMBEDDING_MODEL", configured),
   },
   /** Model overrides; unset, each job uses its own default. */
   models: {
@@ -352,6 +448,28 @@ const CONFIG_SCHEMA = schema({
     traceWorkflowLabel: optional("TRACE_WORKFLOW_LABEL_MODEL", trimmed),
     topicsLabel: optional("TOPICS_LABEL_MODEL", trimmed),
     intentEngineName: optional("INTENT_ENGINE_NAME_MODEL", trimmed),
+    /** The agents' model for routine steps (`lib/agents/config.ts`). */
+    agentCheap: optional("AGENTS_CHEAP_MODEL", trimmed),
+    /** The agents' model for the steps that need judgment. */
+    agentStrong: optional("AGENTS_STRONG_MODEL", trimmed),
+  },
+  agents: {
+    /** What one agent run may spend on model calls, in USD; the run stops with a message there. */
+    runBudgetUsd: setting("AGENTS_RUN_BUDGET_USD", nonNegative, D.agents.runBudgetUsd),
+    /** Model steps one agent run may take. */
+    runMaxSteps: setting(
+      "AGENTS_RUN_MAX_STEPS",
+      z.number().finite().min(1).transform(Math.floor),
+      D.agents.runMaxSteps,
+    ),
+    /** New cards one project's agent may open per day; a finding that updates a card is free. */
+    cardDailyCap: setting("AGENTS_CARD_DAILY_CAP", nonNegativeInt, D.agents.cardDailyCap),
+    /** The lowest severity of a new card; a finding below it opens none. */
+    cardMinSeverity: setting(
+      "AGENTS_CARD_MIN_SEVERITY",
+      z.enum(["info", "low", "medium", "high", "critical"]),
+      D.agents.cardMinSeverity,
+    ),
   },
   evalGate: {
     /** Local environments only: stand-in models instead of Claude. */
@@ -459,6 +577,55 @@ const CONFIG_SCHEMA = schema({
     /** Each detector's floors: `TRACE_SIGNALS_<KIND>_<FLOOR>`, `traceSignals.floors.<kind>.<floor>`. */
     floors: floorSettings(D.traceSignals.floors),
   },
+  /** The outcome reading behind Sentiment analysis (`readings/trace-signals/outcomes`). */
+  traceOutcomes: {
+    /** Fresh questions per run; 0 turns the questions off. */
+    maxAsks: setting(
+      "TRACE_OUTCOMES_MAX_ASKS",
+      nonNegative.transform(Math.floor),
+      D.traceOutcomes.maxAsks,
+    ),
+    /** Estimated input tokens of a run's fresh questions. */
+    maxAskTokens: setting(
+      "TRACE_OUTCOMES_MAX_ASK_TOKENS",
+      nonNegative.transform(Math.floor),
+      D.traceOutcomes.maxAskTokens,
+    ),
+    /** `auto` lets the questions that may reason do so; anything else is off. */
+    reasoning: setting(
+      "TRACE_OUTCOMES_REASONING",
+      z.preprocess(
+        (value) =>
+          typeof value === "string" && value.trim().toLowerCase() === "auto" ? "auto" : "off",
+        z.enum(["off", "auto"]),
+      ),
+      D.traceOutcomes.reasoning,
+    ),
+    /** Characters of a user's message a question reads. */
+    maxMessageChars: setting(
+      "TRACE_OUTCOMES_MAX_MESSAGE_CHARS",
+      positiveCount,
+      D.traceOutcomes.maxMessageChars,
+    ),
+    /** Characters of an agent's reply a question reads. */
+    maxReplyChars: setting(
+      "TRACE_OUTCOMES_MAX_REPLY_CHARS",
+      positiveCount,
+      D.traceOutcomes.maxReplyChars,
+    ),
+    /** The longest search run that is still one need. */
+    searchRunMax: setting(
+      "TRACE_OUTCOMES_SEARCH_RUN_MAX",
+      positive.min(1).transform(Math.floor),
+      D.traceOutcomes.searchRunMax,
+    ),
+    /** An intent with fewer answers than this is still ranked on Sentiment analysis, its score marked as a hint. */
+    minSessions: setting(
+      "TRACE_SIGNALS_OUTCOMES_MIN_SESSIONS",
+      positive.min(1).transform(Math.floor),
+      D.traceOutcomes.minSessions,
+    ),
+  },
   traceWorkflows: {
     maxAsks: setting("TRACE_WORKFLOW_MAX_ASKS", positiveCount, D.traceWorkflows.maxAsks),
     /** The decide job's input-token cap; unset, `maxJudgeTokens`. */
@@ -524,10 +691,15 @@ const CONFIG_SCHEMA = schema({
     /** Seals sandbox secrets: 32 random bytes in base64 (`lib/platform/sealed-secrets.ts`). */
     secretsKey: optional("SANDBOX_SECRETS_KEY", configured, { sensitive: true }),
     /**
-     * The VM service: `boat`, or `local-docker` (the local Docker daemon, for development and proof
-     * only: refused in production and in the Cloud composition). Unset: `boat` when its key is set.
+     * The VM service: `ratel` (the VMs of Ratel Cloud, with `ratelCloud.apiKey`; refused in the
+     * Cloud composition), `boat`, or `local-docker` (the local Docker daemon, for development and
+     * proof only: refused in production and in the Cloud composition). Unset: `boat` when its key
+     * is set, else `ratel` when the Ratel Cloud key is set.
      */
-    provider: optional("SANDBOX_PROVIDER", z.preprocess(lower, z.enum(["boat", "local-docker"]))),
+    provider: optional(
+      "SANDBOX_PROVIDER",
+      z.preprocess(lower, z.enum(["ratel", "boat", "local-docker"])),
+    ),
     /** The API key of the VM service. With none, Sandboxes shows "not configured". */
     boatApiKey: optional("BOAT_API_KEY", configured, { sensitive: true }),
     /** The base URL of the API of the VM service. */
@@ -608,6 +780,11 @@ const CONFIG_SCHEMA = schema({
         "SANDBOX_ACCOUNT_VM_STARTS_PER_DAY",
         atMost(HARD.sandbox_account_vm_starts_per_day),
         D.sandboxes.limits.sandbox_account_vm_starts_per_day,
+      ),
+      sandbox_org_source_builds_per_day: setting(
+        "SANDBOX_ORG_SOURCE_BUILDS_PER_DAY",
+        atMost(HARD.sandbox_org_source_builds_per_day),
+        D.sandboxes.limits.sandbox_org_source_builds_per_day,
       ),
     },
     /** A run VM with no run for this time is deleted. */
@@ -729,6 +906,19 @@ function wantsNumber(type: z.ZodType): boolean {
 
 function toNumber(value: unknown): unknown {
   return typeof value === "string" ? Number(value.trim()) : value;
+}
+
+/** An https URL, or an http URL on the local host: the Ratel Cloud key goes to it. */
+function cloudUrl() {
+  return z.url({ protocol: /^https?$/ }).refine(
+    (value) => {
+      const url = new URL(value);
+      return (
+        url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+      );
+    },
+    { message: "Use an https URL; http is only for localhost." },
+  );
 }
 
 function lower(value: unknown): unknown {

@@ -25,6 +25,8 @@ import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
  * t2 11-02 10:20 300 ms failed 70 tok $0.3 gpt-4o+haiku tools a,b  support/staging agent planner
  * t3 11-03 09:00 500 ms ok    100 tok $0.6 haiku        no tool    billing/prod    agent helper
  * t4 11-03 09:30 tool error, root ok 900 ms 0 tok $0, no property at all
+ * Per-run columns (RP-1806): t1 1 tool call, 2 model calls, stop; t2 3, 4, length; t3 0, 1, stop;
+ * t4 none (a row written before migration 0120). TTFT (RP-1807): t1 200 ms, t2 1 000 ms, t3 none.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -61,6 +63,10 @@ before(async () => {
       serviceName: "support",
       environment: "prod",
       agents: ["planner"],
+      toolCalls: 1,
+      llmCalls: 2,
+      finishReason: "stop",
+      ttftMs: 200,
     }),
     trace("t2", "2026-11-02T10:20:00Z", {
       durationMs: 300,
@@ -74,6 +80,10 @@ before(async () => {
       serviceName: "support",
       environment: "staging",
       agents: ["planner"],
+      toolCalls: 3,
+      llmCalls: 4,
+      finishReason: "length",
+      ttftMs: 1_000,
     }),
     trace("t3", "2026-11-03T09:00:00Z", {
       durationMs: 500,
@@ -84,6 +94,9 @@ before(async () => {
       serviceName: "billing",
       environment: "prod",
       agents: ["helper"],
+      toolCalls: 0,
+      llmCalls: 1,
+      finishReason: "stop",
     }),
     trace("t4", "2026-11-03T09:30:00Z", { durationMs: 900, hasError: true, rootError: false }),
     // Outside the window, and another project's.
@@ -99,7 +112,14 @@ before(async () => {
       eventId: event.id,
       projectId: PROJECT,
       eventTime: new Date(at),
-      tokensByCategory: { skills: 1, tools: 2, history: 3, memory: 4, user_input: 10 },
+      tokensByCategory: {
+        skills: 1,
+        tools: 2,
+        history: 3,
+        memory: 4,
+        user_input: 10,
+        unattributed: 0,
+      },
       splits: { history_cached: 0, history_uncached: 3, tools_used: 1, tools_unused: 1 },
       costUsd: index === 0 ? "0.5" : null,
       categorizerVersion: 1,
@@ -120,6 +140,18 @@ test("each metric returns its series by day, with the window's total", async () 
     ["tokens", "avg", [50, 50, null, null], 50],
     ["cost", "sum", [0.4, 0.6, 0, 0], 1],
     ["cost", "avg", [0.2, 0.3, null, null], 0.25],
+    // A trace without the column (t4) is not a zero.
+    ["tool_call_count", "sum", [4, 0, 0, 0], 4],
+    ["tool_call_count", "avg", [2, 0, null, null], 4 / 3],
+    ["tool_call_count", "p50", [2, 0, null, null], 1],
+    ["tool_call_count", "p95", [2.9, 0, null, null], 2.8],
+    ["step_count", "sum", [6, 1, 0, 0], 7],
+    ["step_count", "avg", [3, 1, null, null], 7 / 3],
+    ["step_count", "p50", [3, 1, null, null], 2],
+    ["step_count", "p95", [3.9, 1, null, null], 3.8],
+    // A trace with no streamed call has no TTFT: left out.
+    ["ttft", "p50", [600, null, null, null], 600],
+    ["ttft", "p95", [960, null, null, null], 960],
     ["context_tokens", "sum", [40, 0, 0, 0], 40],
     ["context_cost", "sum", [0.5, 0, 0, 0], 0.5],
   ];
@@ -214,6 +246,34 @@ test("group by each property: a trace counts once in each of its groups", async 
     samples: 2,
     values: [70, 100, 0, 0],
   });
+});
+
+// RP-1806: the stop reason of a run is a breakdown of any trace measure.
+test("group by finish_reason: traces and their tool calls per stop reason", async () => {
+  const traces = await run({
+    metric: "trace_count",
+    aggregation: "count",
+    dimensions: ["finish_reason"],
+  });
+  assert.deepEqual(
+    traces.series.map((s) => [s.groups.map((g) => g.value), s.total]),
+    [
+      [["stop"], 2],
+      [["length"], 1],
+    ],
+  );
+  const tools = await run({
+    metric: "tool_call_count",
+    aggregation: "sum",
+    dimensions: ["finish_reason"],
+  });
+  assert.deepEqual(
+    tools.series.map((s) => [s.groups.map((g) => g.value), s.total]),
+    [
+      [["length"], 3],
+      [["stop"], 1],
+    ],
+  );
 });
 
 test("cost grouped by model, by day and in total", async () => {

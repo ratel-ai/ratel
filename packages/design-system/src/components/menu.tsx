@@ -1,6 +1,7 @@
 "use client";
 
 import { Menu as BaseMenu } from "@base-ui/react/menu";
+import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../cn";
 import { Kbd } from "./kbd";
@@ -72,6 +73,26 @@ export function MenuLinkItem({ icon, className, children, ...props }: MenuLinkIt
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
     </BaseMenu.LinkItem>
+  );
+}
+
+export type MenuRadioGroupProps = BaseMenu.RadioGroup.Props;
+
+/** A set of choices of which one is on, such as the theme. */
+export const MenuRadioGroup = BaseMenu.RadioGroup;
+
+export type MenuRadioItemProps = BaseMenu.RadioItem.Props & { icon?: ReactNode };
+
+/** One choice of a `MenuRadioGroup`; a check marks the one that is on. */
+export function MenuRadioItem({ icon, className, children, ...props }: MenuRadioItemProps) {
+  return (
+    <BaseMenu.RadioItem className={cn(ITEM, className)} {...props}>
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <BaseMenu.RadioItemIndicator className="flex [&_svg]:text-fg">
+        <Check />
+      </BaseMenu.RadioItemIndicator>
+    </BaseMenu.RadioItem>
   );
 }
 

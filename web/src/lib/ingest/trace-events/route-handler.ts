@@ -50,7 +50,7 @@ export interface RuntimeEventsHandlerDeps extends IntentGraphFoldScheduleDeps {
   setRequestLogContext?: typeof setRequestLogContextFn;
   trackServerEvent?: typeof trackServerEventFn;
   /**
-   * PII Redaction (`lib/ingest/pii`, ADR-0014): masks the query, the error message, the payload
+   * PII Redaction (`lib/ingest/pii`, ADR-0019): masks the query, the error message, the payload
    * and a personal session or user id of the events, in place. A failure fails the batch.
    * Absent, off.
    */
@@ -236,7 +236,7 @@ export async function storeRuntimeEvents(
 ): Promise<StoredRuntimeEvents> {
   const { projectId, organization } = context;
   const parsed = parseTraceEvents(events);
-  // Personal data out of the events that are stored (ADR-0014). A failure fails the batch.
+  // Personal data out of the events that are stored (ADR-0019). A failure fails the batch.
   await deps.redaction?.events(projectId, parsed.valid);
   const rejected = parsed.rejected.map(({ index, error }) => {
     const raw = events[index];

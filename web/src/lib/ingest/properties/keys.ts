@@ -1,6 +1,6 @@
 import { isReservedPropertyName, PROPERTY_NAME_PATTERN } from "@/lib/contracts/trace-properties";
 import { ancestorsOf, indexSpans } from "@/lib/ingest/otlp/attr-resolve";
-import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/span-rows";
+import { isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import type { AttrMap, AttrValue, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { isCredentialKey } from "@/lib/ingest/otlp-raw/redact";
 import { standardProperty, standardPropertyOf } from "./standard";
@@ -61,6 +61,12 @@ const METADATA_PREFIXES = [
 /** A last key segment that names message content. */
 const CONTENT_NAME =
   /^(prompts?|completions?|messages?|content|text|body|input|output|response|query|instructions?|arguments|args|result|documents?)$/;
+/**
+ * Instrumentation keys that carry message content but whose last segment names no content: the
+ * OpenInference `input.*` / `output.*` values and the Vercel AI SDK's structured response.
+ */
+const CONTENT_PREFIXES = ["input.", "output."] as const;
+const CONTENT_KEYS: ReadonlySet<string> = new Set(["ai.response.object", "ai.response.toolCalls"]);
 /** A key that may hold an address or a position: the location attributes resolve and drop them. */
 const LOCATION_NAME = /^(address|ip|client_ip|peer_ip|lat|lon|latitude|longitude)$/;
 
@@ -98,6 +104,47 @@ function propertyNameOf(key: string): string | null {
   if (KEY_NAMES.size >= MAX_MEMO) KEY_NAMES.clear();
   KEY_NAMES.set(key, name);
   return name;
+}
+
+/**
+ * Whether an attribute key is a property of the user's own that a person can index (RTL-1775): a
+ * key {@link isPropertyKey} accepts and no standard property maps. RQL refuses a filter or a
+ * group-by on its span attribute until it is indexed.
+ */
+export function isCustomAttributeKey(key: string): boolean {
+  return standardPropertyOf(key) === undefined && propertyNameOf(key) !== null;
+}
+
+/**
+ * Whether spans store a key the sender set (RTL-1775, decided 2026-12-04): any key with a valid
+ * property name, instrumentation and content-named keys included, but never `gen_ai.*` or
+ * `ratel.*` (their own rules keep them), a reserved name, a credential or a location. Content-named
+ * keys are kept as the sender sent them, as `gen_ai.*` content is, and are never indexed.
+ */
+export function isKeptAttributeKey(key: string): boolean {
+  if (key.length === 0 || key.length > MAX_KEY_LENGTH) return false;
+  if (!PROPERTY_NAME_PATTERN.test(key) || isReservedPropertyName(key)) return false;
+  if (key.startsWith("gen_ai.") || key.startsWith("ratel.")) return false;
+  if (key.startsWith("geo.") || isCredentialKey(key)) return false;
+  return !LOCATION_NAME.test(key.slice(key.lastIndexOf(".") + 1).toLowerCase());
+}
+
+/**
+ * The sender's own attributes of a map (RTL-1775): each scalar value of a
+ * {@link isKeptAttributeKey} key, a string cut to {@link MAX_VALUE_LENGTH}. `truncated` when a
+ * value was cut.
+ */
+export function customAttributes(attributes: AttrMap): { attributes: AttrMap; truncated: boolean } {
+  const out: AttrMap = {};
+  let truncated = false;
+  for (const [key, value] of Object.entries(attributes)) {
+    if (!isScalar(value) || !isKeptAttributeKey(key)) continue;
+    if (typeof value === "string" && value.length > MAX_VALUE_LENGTH) {
+      out[key] = value.slice(0, MAX_VALUE_LENGTH);
+      truncated = true;
+    } else out[key] = value;
+  }
+  return { attributes: out, truncated };
 }
 
 /** The names whose values go in `properties`: a standard property with a column is not stored twice. */
@@ -158,8 +205,24 @@ export function isPropertyKey(key: string): boolean {
   )
     return false;
   if (key.startsWith("geo.") || isCredentialKey(key)) return false;
+  return !namesContentOrLocation(key);
+}
+
+/**
+ * Whether a key the sender set may carry message content (RTL-1775): its last segment names
+ * content, or instrumentation writes content under it. Spans keep it as sent, the size bound drops
+ * it before the sender's other keys, and no one can index it.
+ */
+export function isContentNamedKey(key: string): boolean {
+  if (CONTENT_KEYS.has(key) || CONTENT_PREFIXES.some((prefix) => key.startsWith(prefix)))
+    return true;
+  return CONTENT_NAME.test(key.slice(key.lastIndexOf(".") + 1).toLowerCase());
+}
+
+/** Whether the last segment of a key names message content, an address or a position. */
+export function namesContentOrLocation(key: string): boolean {
   const last = key.slice(key.lastIndexOf(".") + 1).toLowerCase();
-  return !CONTENT_NAME.test(last) && !LOCATION_NAME.test(last);
+  return CONTENT_NAME.test(last) || LOCATION_NAME.test(last);
 }
 
 function firstScalar(maps: readonly AttrMap[], keys: readonly string[]): string | undefined {

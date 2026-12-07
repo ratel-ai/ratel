@@ -1,3 +1,4 @@
+import type { StoredProfile } from "@/lib/readings/trace-signals/project-profile";
 import { RUN_BOUND_KINDS } from "@/lib/readings/trace-signals/run-bound";
 import type { StoredSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
@@ -18,11 +19,17 @@ import {
 } from "@/lib/readings/trace-signals/signals/catalog";
 import { detectDemand } from "@/lib/readings/trace-signals/signals/detect-demand";
 import { detectHealth } from "@/lib/readings/trace-signals/signals/detect-health";
+import { detectHost } from "@/lib/readings/trace-signals/signals/detect-host";
 import { detectOtel } from "@/lib/readings/trace-signals/signals/detect-otel";
 import { detectRetrieval } from "@/lib/readings/trace-signals/signals/detect-retrieval";
 import { detectSequence } from "@/lib/readings/trace-signals/signals/detect-sequence";
 import { detectSiblings } from "@/lib/readings/trace-signals/signals/detect-siblings";
+import { withExperimentSearch } from "@/lib/readings/trace-signals/signals/experiment-search";
 import { buildFlow, type StoredFlow } from "@/lib/readings/trace-signals/signals/flow-model";
+import {
+  accumulateHostTurn,
+  createHostStats,
+} from "@/lib/readings/trace-signals/signals/host-accumulators";
 import {
   countJourneyPath,
   countJourneyPositions,
@@ -105,6 +112,8 @@ export interface RunSummary {
   windowShrunk?: boolean;
   /** What the project sends, data point by data point (`setup-facts.ts`). Set by the compute job; absent on older runs. */
   setup?: StoredSetup;
+  /** What the project is, read from the same counts (`project-profile.ts`, RTL-410). Set by the compute job; absent on older runs. */
+  profile?: StoredProfile;
   /** The workflows mined from the window's turns. Absent on runs stored before
    * workflows existed, and on runs without a single tool call or agent run. */
   workflows?: StoredWorkflows;
@@ -170,6 +179,13 @@ export interface AnalysisOptions {
   maxWorkflowTurns?: number;
   /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`). */
   workflowMining?: Partial<WorkflowConfig>;
+  /** The `unifiedRunStatus` switch: a run's end follows the shared failed-run rule (RP-1797). */
+  unifiedRunStatus?: boolean;
+  /**
+   * `healthFixedWindow` (RP-1800, RP-1820): a slow task against the other tasks only; a turn a
+   * shadow experiment searched for is not Blind; waits and planning tools make no repeat.
+   */
+  fixedWindow?: boolean;
 }
 
 /** Pass two needs at least this many busy tools to form a pair. */
@@ -196,6 +212,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     floors,
     context.runBasis,
     options.workflowMining,
+    options.fixedWindow ? { baseline: "others" } : {},
   );
   // Once enough runs carry turn ids, the guessed ones are left out of the whole reading.
   const exactOnly = context.runBasis?.basis === "exact";
@@ -203,6 +220,12 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   // OTel signals read OTLP-lane turns with the facts ingest recorded beside them; none without facts.
   const otelFacts = context.otel ?? null;
   const otel = otelFacts ? createOtelStats() : null;
+  // The run-level signals (RTL-410) read the same OTLP-lane runs.
+  const host = otelFacts ? createHostStats() : null;
+  const extrasOf = (turn: SignalTurn) => {
+    const extras = otelTurnExtras(turn, otelFacts);
+    return options.unifiedRunStatus ? { ...extras, unifiedRunStatus: true } : extras;
+  };
   const inWindow = (turn: SignalTurn): boolean =>
     turn.endedAt.getTime() >= context.windowStart.getTime() &&
     turn.endedAt.getTime() < context.windowEnd.getTime();
@@ -219,14 +242,17 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   };
 
   return {
-    feed(turn) {
-      if (!read(turn)) return;
-      daily.add(turn, floors, usesOtelShapes(turn) ? otelTurnExtras(turn, otelFacts) : undefined);
+    feed(fed) {
+      if (!read(fed)) return;
+      // RP-1801: a turn an experiment arm searched for is not blind.
+      const turn: SignalTurn = withExperimentSearch(fed, context.experimentSearches);
+      daily.add(turn, floors, usesOtelShapes(turn) ? extrasOf(turn) : undefined);
       if (!inWindow(turn)) return;
       accumulateTurn(stats, turn, floors);
       countJourneyPositions(journey, turn);
       countPrerequisites(prerequisites, turn);
       if (otel && otelFacts) accumulateOtelTurn(otel, turn, otelFacts);
+      if (host && otelFacts) accumulateHostTurn(host, turn, otelFacts);
       workflows.collect(turn);
       if (turn.lane === "runtime") linking.sdkRuns += 1;
       if (turn.linked) linking.linkedRuns += 1;
@@ -259,6 +285,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
         detectHealth(stats, context, floors),
         detectDemand(context.clusters, stats.mix, floors),
         detectOtel(otel, context, floors),
+        detectHost(host, context, floors),
         mined,
       ];
       // Runs mixed together (no turn ids on a busy server) make every per-run

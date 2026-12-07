@@ -12,8 +12,11 @@ import type { JourneyChain } from "@/lib/readings/trace-signals/flow-journey-ins
 export type ToolChipTone = "failing" | "slow";
 
 const CHIP_TONE: Readonly<Record<ToolChipTone, { box: string; icon: string }>> = {
-  failing: { box: "border-coral/60 bg-coral/10 text-cream", icon: "text-coral" },
-  slow: { box: "border-ctx-tools/60 bg-ctx-tools/10 text-cream", icon: "text-ctx-tools" },
+  failing: {
+    box: "border-accent-mark/60 bg-accent-mark/10 text-cream",
+    icon: "text-(--ds-accent-mark)",
+  },
+  slow: { box: "border-amber/60 bg-amber/10 text-cream", icon: "text-amber" },
 };
 
 export function ToolChip({
@@ -79,7 +82,7 @@ export function CommonChains({ chains, active = null, onPoint }: CommonChainsPro
               onPointerLeave={() => onPoint?.(null)}
               onFocus={() => onPoint?.(chain)}
               onBlur={() => onPoint?.(null)}
-              className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-coral ${
+              className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-accent-mark ${
                 on ? "bg-forest-300/40" : "hover:bg-forest-300/25"
               }`}
             >

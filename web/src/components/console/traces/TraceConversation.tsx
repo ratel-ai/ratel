@@ -5,19 +5,27 @@ import { cn } from "@ratel/design-system/cn";
 import { CodeBlock } from "@ratel/design-system/code";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { Callout } from "@ratel/design-system/states";
-import type { TraceContentView, TraceMessageView } from "@/lib/synthesis/traces/content-view";
+import type { TraceContentView, TraceMessageView } from "@/lib/ingest/otlp/content-view";
+import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
 import { formatAttributeValue } from "@/lib/synthesis/traces/format";
 import { conversationMessages, ROLE_LABEL } from "@/lib/synthesis/traces/v2/conversation";
 import { formatDuration } from "@/lib/synthesis/traces/v2/format";
 import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
-import { CONTENT_CAPTURE_DOCS } from "./RunPanel";
+import { CaptureDocsLink, ProfileAskNotice } from "./ProfileAskNotice";
 
 /**
  * The run as it was spoken: each message once, in order, then the tool calls
  * with what went in and what came back. Without content capture it says so
  * and still lists the tool calls it can see.
  */
-export function TraceConversation({ content }: { content: TraceContentView }) {
+export function TraceConversation({
+  content,
+  profile = null,
+}: {
+  content: TraceContentView;
+  /** What the project is (RTL-410); null keeps today's copy. */
+  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
+}) {
   // RC-500: what earlier turns sent again as history folds away.
   const all = conversationMessages(content.messages);
   const earlier = all.filter((message) => message.earlier);
@@ -26,22 +34,15 @@ export function TraceConversation({ content }: { content: TraceContentView }) {
   return (
     <div className="flex max-w-3xl flex-col gap-8" data-conversation>
       {!content.contentCaptured ? (
-        <Callout
-          title="Message content isn't captured"
-          action={
-            <a
-              href={CONTENT_CAPTURE_DOCS}
-              target="_blank"
-              rel="noreferrer"
-              className="text-ui font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg-subtle"
-            >
-              How to turn it on
-            </a>
+        <ProfileAskNotice
+          profile={profile}
+          fallback={
+            <Callout title="Message content isn't captured" action={<CaptureDocsLink />}>
+              Capture is off by default to protect your users&apos; data. Turn it on in your SDK to
+              read what this {noun.lower} was asked and answered.
+            </Callout>
           }
-        >
-          Capture is off by default to protect your users&apos; data. Turn it on in your SDK to read
-          what this {noun.lower} was asked and answered.
-        </Callout>
+        />
       ) : null}
 
       {messages.length > 0 || earlier.length > 0 ? (

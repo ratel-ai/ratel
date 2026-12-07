@@ -7,6 +7,7 @@ import {
 import { detectExperiments } from "./detect";
 import type { ExperimentDetectionAggregates } from "./fold";
 import { detectExperimentIssues } from "./issues";
+import { armSearchHits } from "./search-hits";
 import type {
   ArmMetricAggregate,
   ArmSearchSpan,
@@ -95,7 +96,11 @@ export function createExperimentService(queries: ExperimentQueries) {
         ? getExperimentConversion(projectId, experimentName, window)
         : Promise.resolve(null),
     ]);
-    const arms = compareArmMetrics(summary.baselineArm, metricAggregates);
+    const hits = armSearchHits(searchSpans);
+    const arms = compareArmMetrics(summary.baselineArm, metricAggregates).map((arm) => {
+      const searchHits = hits.get(arm.arm);
+      return searchHits ? { ...arm, searchHits } : arm;
+    });
     const capabilities = compareCapabilities(
       summary.baselineArm,
       arms.map(({ arm }) => arm),

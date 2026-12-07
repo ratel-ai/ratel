@@ -115,6 +115,13 @@ export interface ComputeDeps {
   floors: Floors;
   /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`); absent, the defaults. */
   workflowMining?: Partial<WorkflowConfig>;
+  /** The `unifiedRunStatus` switch for the project (RP-1797); absent, off. */
+  unifiedRunStatus?: boolean;
+  /**
+   * `healthFixedWindow` for the project (RP-1800, RP-1820): a slow task against the others, and
+   * the RP-1801 Blind and repeat rules. Absent, as before.
+   */
+  fixedWindow?: boolean;
 }
 
 function defaultDeps(): ComputeDeps {
@@ -152,14 +159,19 @@ export async function computeSignals(
 ): Promise<ComputeOutcome> {
   const deps = { ...defaultDeps(), ...overrides };
   const startedAt = deps.now().getTime();
-  const { context, fingerprint } = await deps.loadContext(projectId, {
+  const loaded = await deps.loadContext(projectId, {
     start: window.start,
     end: window.end,
+    scanStart: window.scanStart,
   });
+  const fingerprint = loaded.fingerprint;
+  const context = loaded.context;
   const analysis = createAnalysis(context, {
     floors: deps.floors,
     scanStart: window.scanStart,
     ...(deps.workflowMining ? { workflowMining: deps.workflowMining } : {}),
+    ...(deps.unifiedRunStatus ? { unifiedRunStatus: true } : {}),
+    ...(deps.fixedWindow ? { fixedWindow: true } : {}),
   });
   let pages = 0;
 

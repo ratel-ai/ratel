@@ -8,6 +8,10 @@ import {
   type SummaryViewProps,
   TrailingCallouts,
 } from "@/components/console/health/v2/SummaryView";
+import {
+  HallucinationRateRow,
+  TaskCompletionRow,
+} from "@/components/console/health/v2/TaskCompletionRow";
 import { issueCategories } from "@/lib/views/health/issue-categories";
 
 /**
@@ -30,6 +34,7 @@ function FocusedReading(props: SummaryViewProps) {
         model={model}
         imports={imports}
         inferredTools={inferredTools}
+        importIssues={props.importIssues ?? null}
       />
       {score ? (
         <FocusedScore score={score} early={!!model.earlyReading} progress={progress} />
@@ -43,6 +48,12 @@ function FocusedReading(props: SummaryViewProps) {
         imports={imports}
         score={score}
       />
+      {/* Behind `sentimentAnalysis` (and `hallucinationDetection` for the rate): what the window's tasks came to, right above the issues. */}
+      {props.taskCompletion ? (
+        <TaskCompletionRow card={props.taskCompletion} hallucinations={props.hallucinationRate} />
+      ) : props.hallucinationRate ? (
+        <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
+      ) : null}
       <IssueCategories
         projectId={projectId}
         categories={issueCategories(rows, score)}

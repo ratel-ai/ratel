@@ -1,0 +1,320 @@
+{
+  "ok": true,
+  "operation_id": "get_agent_health",
+  "data": {
+    "windowDays": 7,
+    "windowOptions": [
+      7,
+      30,
+      90
+    ],
+    "readiness": "ready",
+    "state": {
+      "kind": "ready",
+      "title": "",
+      "body": ""
+    },
+    "turns": 400,
+    "floor": 50,
+    "computedAt": "2026-11-01T00:00:00.000Z",
+    "signalWindowDays": null,
+    "sourceMode": "sdk",
+    "turnSourceMix": {
+      "declared": 0,
+      "inferred": 0,
+      "otlp": 0
+    },
+    "captureLevel": "events",
+    "captureUnlocks": [
+      {
+        "label": "Intents that travel together",
+        "description": "Asks that arrive in the same turn, drafted into one skill."
+      },
+      {
+        "label": "Detour clusters",
+        "description": "The phrasings that send the agent on a second search."
+      },
+      {
+        "label": "Identical repeat calls",
+        "description": "The same call with the same arguments, told apart from real follow-ups."
+      },
+      {
+        "label": "Junk judged by a classifier",
+        "description": "Which listed hits could never have answered the ask."
+      }
+    ],
+    "setup": null,
+    "tiles": [
+      {
+        "key": "first_try",
+        "label": "First try",
+        "value": null,
+        "unit": "share",
+        "interval": null,
+        "sub": "Waiting for enough turns.",
+        "delta": null,
+        "upIsGood": true,
+        "tier": "deterministic",
+        "n": 0
+      },
+      {
+        "key": "detours",
+        "label": "Detours",
+        "value": null,
+        "unit": "share",
+        "interval": null,
+        "sub": "Waiting for enough turns.",
+        "delta": null,
+        "upIsGood": false,
+        "tier": "deterministic",
+        "n": 0
+      },
+      {
+        "key": "junk",
+        "label": "Junk in lists",
+        "value": null,
+        "unit": "share",
+        "interval": null,
+        "sub": "Waiting for enough turns.",
+        "delta": null,
+        "upIsGood": false,
+        "tier": "deterministic",
+        "n": 0
+      },
+      {
+        "key": "wasted_calls",
+        "label": "Wasted calls",
+        "value": null,
+        "unit": "per_100_turns",
+        "interval": null,
+        "sub": "Waiting for enough turns.",
+        "delta": null,
+        "upIsGood": false,
+        "tier": "deterministic",
+        "n": 0
+      }
+    ],
+    "shapes": [
+      {
+        "shape": "direct",
+        "label": "Direct",
+        "description": "Searched once and ran the right tool.",
+        "share": 0,
+        "count": 0
+      },
+      {
+        "shape": "detour",
+        "label": "Detour",
+        "description": "Searched again for the same thing.",
+        "share": 0,
+        "count": 0
+      },
+      {
+        "shape": "dead_end",
+        "label": "Dead end",
+        "description": "Searched and ran nothing.",
+        "share": 0,
+        "count": 0
+      },
+      {
+        "shape": "retry",
+        "label": "Retry",
+        "description": "Ran a tool, it failed, ran it again.",
+        "share": 0,
+        "count": 0
+      },
+      {
+        "shape": "blind",
+        "label": "Blind",
+        "description": "Ran a tool without searching.",
+        "share": 0,
+        "count": 0
+      },
+      {
+        "shape": "repeat",
+        "label": "Repeat",
+        "description": "Ran the same tool again in one turn.",
+        "share": 0,
+        "count": 0
+      }
+    ],
+    "flow": {
+      "totalTools": 0,
+      "nodes": [],
+      "edges": [],
+      "journeys": null
+    },
+    "tasks": null,
+    "openIssueCount": 5,
+    "issues": [
+      {
+        "id": "22222222-2222-4222-8222-222222222221",
+        "kind": "latency_outlier",
+        "title": "Slow tool",
+        "claim": "render_video takes 12.4 s at the median.",
+        "cost": "About 8 minutes of waiting this week.",
+        "whatToDo": "Run it in the background.",
+        "figure": "12.4 s",
+        "caveat": null,
+        "subject": {
+          "kind": "tool",
+          "label": "render_video",
+          "tools": [
+            {
+              "id": "render_video",
+              "label": "render_video"
+            }
+          ]
+        },
+        "tier": "deterministic",
+        "severity": 0.5123,
+        "impact": 41,
+        "n": 41,
+        "hideable": true,
+        "firstSeenAt": "2026-10-20T00:00:00.000Z",
+        "lastSeenAt": "2026-10-30T00:00:00.000Z",
+        "href": "/project/11111111-1111-4111-8111-111111111111/health#signal-22222222-2222-4222-8222-222222222221"
+      },
+      {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "kind": "latency_outlier",
+        "title": "Slow tool",
+        "claim": "render_video takes 12.4 s at the median.",
+        "cost": "About 8 minutes of waiting this week.",
+        "whatToDo": "Run it in the background.",
+        "figure": "12.4 s",
+        "caveat": null,
+        "subject": {
+          "kind": "tool",
+          "label": "render_video",
+          "tools": [
+            {
+              "id": "render_video",
+              "label": "render_video"
+            }
+          ]
+        },
+        "tier": "deterministic",
+        "severity": 0.5123,
+        "impact": 41,
+        "n": 41,
+        "hideable": true,
+        "firstSeenAt": "2026-10-20T00:00:00.000Z",
+        "lastSeenAt": "2026-10-30T00:00:00.000Z",
+        "href": "/project/11111111-1111-4111-8111-111111111111/health#signal-22222222-2222-4222-8222-222222222222"
+      },
+      {
+        "id": "22222222-2222-4222-8222-222222222223",
+        "kind": "latency_outlier",
+        "title": "Slow tool",
+        "claim": "render_video takes 12.4 s at the median.",
+        "cost": "About 8 minutes of waiting this week.",
+        "whatToDo": "Run it in the background.",
+        "figure": "12.4 s",
+        "caveat": null,
+        "subject": {
+          "kind": "tool",
+          "label": "render_video",
+          "tools": [
+            {
+              "id": "render_video",
+              "label": "render_video"
+            }
+          ]
+        },
+        "tier": "deterministic",
+        "severity": 0.5123,
+        "impact": 41,
+        "n": 41,
+        "hideable": true,
+        "firstSeenAt": "2026-10-20T00:00:00.000Z",
+        "lastSeenAt": "2026-10-30T00:00:00.000Z",
+        "href": "/project/11111111-1111-4111-8111-111111111111/health#signal-22222222-2222-4222-8222-222222222223"
+      },
+      {
+        "id": "22222222-2222-4222-8222-222222222224",
+        "kind": "latency_outlier",
+        "title": "Slow tool",
+        "claim": "render_video takes 12.4 s at the median.",
+        "cost": "About 8 minutes of waiting this week.",
+        "whatToDo": "Run it in the background.",
+        "figure": "12.4 s",
+        "caveat": null,
+        "subject": {
+          "kind": "tool",
+          "label": "render_video",
+          "tools": [
+            {
+              "id": "render_video",
+              "label": "render_video"
+            }
+          ]
+        },
+        "tier": "deterministic",
+        "severity": 0.5123,
+        "impact": 41,
+        "n": 41,
+        "hideable": true,
+        "firstSeenAt": "2026-10-20T00:00:00.000Z",
+        "lastSeenAt": "2026-10-30T00:00:00.000Z",
+        "href": "/project/11111111-1111-4111-8111-111111111111/health#signal-22222222-2222-4222-8222-222222222224"
+      },
+      {
+        "id": "22222222-2222-4222-8222-222222222225",
+        "kind": "latency_outlier",
+        "title": "Slow tool",
+        "claim": "render_video takes 12.4 s at the median.",
+        "cost": "About 8 minutes of waiting this week.",
+        "whatToDo": "Run it in the background.",
+        "figure": "12.4 s",
+        "caveat": null,
+        "subject": {
+          "kind": "tool",
+          "label": "render_video",
+          "tools": [
+            {
+              "id": "render_video",
+              "label": "render_video"
+            }
+          ]
+        },
+        "tier": "deterministic",
+        "severity": 0.5123,
+        "impact": 41,
+        "n": 41,
+        "hideable": true,
+        "firstSeenAt": "2026-10-20T00:00:00.000Z",
+        "lastSeenAt": "2026-10-30T00:00:00.000Z",
+        "href": "/project/11111111-1111-4111-8111-111111111111/health#signal-22222222-2222-4222-8222-222222222225"
+      }
+    ],
+    "lockedIssueCount": 0,
+    "tooEarly": [],
+    "hiddenIssues": [
+      {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "kind": "wait_heavy",
+        "toolId": "deploy",
+        "label": "Deploy"
+      }
+    ],
+    "exampleTurnsPerIssue": 6,
+    "imports": [
+      {
+        "id": "imp-1",
+        "source": "langfuse",
+        "status": "failed",
+        "label": "Production",
+        "windowDays": 30,
+        "runsImported": 0,
+        "truncated": false,
+        "failure": "auth",
+        "failureDetail": null,
+        "startedAt": "2026-11-20T10:00:00.000Z",
+        "finishedAt": "2026-11-20T10:01:00.000Z"
+      }
+    ],
+    "href": "/project/11111111-1111-4111-8111-111111111111/health"
+  },
+  "hint": "list_issue_examples with issue ids shows the turns behind an issue; list_insights and get_fix turn an issue into a change. get_self_corrections reads the agent's self-corrections."
+}

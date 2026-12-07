@@ -1,6 +1,6 @@
 # `lib/ingest/pii/`
 
-PII Redaction ([ADR-0014](../../../../../docs/adr/0014-pii-redaction.md)): finds personal data and
+PII Redaction ([ADR-0019](../../../../../docs/adr/0019-pii-redaction.md)): finds personal data and
 credentials in telemetry text and masks them before anything is stored. The pipeline, the rules
 and the settings view are pure and safe for the browser (no `server-only`, no database), so the
 settings preview runs the same rules that ingest runs. `schema.ts`, `store.ts` and `ingest.ts` are

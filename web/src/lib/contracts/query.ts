@@ -87,6 +87,7 @@ export const DIMENSIONS = [
   "session",
   "task",
   "scorer",
+  "finish_reason",
 ] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 /** A group-by of one indexed trace property (ADR-0012), on a measure a trace filter applies to. */
@@ -128,11 +129,23 @@ interface MeasureRules {
 }
 
 const TRACES = {
-  dimensions: ["model", "service", "environment", "agent", "tool", "user", "session", "task"],
+  dimensions: [
+    "model",
+    "service",
+    "environment",
+    "agent",
+    "tool",
+    "user",
+    "session",
+    "task",
+    "finish_reason",
+  ],
   buckets: ["hour", "day"],
   filterable: true,
   byScorer: false,
 } as const;
+/** A per-run count of the trace rollup (RP-1806): its total, its average run, its spread. */
+const RUN_COUNT = ["sum", "avg", "p50", "p95"] as const;
 const CONTEXT = { dimensions: [], buckets: ["day"], filterable: false, byScorer: false } as const;
 const SCORES = {
   dimensions: ["scorer", "model", "service", "environment", "user", "session", "task"],
@@ -148,6 +161,9 @@ export const MEASURES = {
   latency: { ...TRACES, label: "Latency", aggregations: ["p50", "p95"] },
   tokens: { ...TRACES, label: "Tokens", aggregations: ["sum", "avg"] },
   cost: { ...TRACES, label: "Cost", aggregations: ["sum", "avg"] },
+  tool_call_count: { ...TRACES, label: "Tool calls", aggregations: RUN_COUNT },
+  step_count: { ...TRACES, label: "Steps", aggregations: RUN_COUNT },
+  ttft: { ...TRACES, label: "Time to first token", aggregations: ["p50", "p95"] },
   context_tokens: { ...CONTEXT, label: "Context tokens", aggregations: ["sum"] },
   context_cost: { ...CONTEXT, label: "Context cost", aggregations: ["sum"] },
   scorer_pass_rate: { ...SCORES, label: "Scorer pass rate", aggregations: ["rate"] },

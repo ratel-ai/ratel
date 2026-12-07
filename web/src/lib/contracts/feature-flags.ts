@@ -15,12 +15,27 @@ export const CORE_FLAGS = [
   "mcpApps",
   "agentsPages",
   "toolRunInsights",
-  // PII Redaction (ADR-0014): the Privacy tab of a project's Settings, and redaction in ingest for
+  // PII Redaction (ADR-0019): the Privacy tab of a project's Settings, and redaction in ingest for
   // the projects that turned it on there. Owner: berca. Remove once it is on for every organization.
   "piiRedaction",
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
+  // Owner: marcelloghiozzi (RTL-408). A project links its GitHub repository: each new commit is a
+  // version, and only the evals a change touches run. See docs/github-repositories.md.
+  "githubRepositories",
+  // The Project Agent and the User Agent: the Agent tab, threads, cards and the agent operations
+  // (ADR-0016). Owner: rstagi. Remove once `agents` is on for every organization.
+  "agents",
+  "sentimentAnalysis",
+  "hallucinationDetection",
+  // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
+  // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
+  "unifiedRunStatus",
+  // Owner: rstagi (RP-1800). Agent health figures read the window they show: issues recomputed on
+  // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
+  // failures. Remove once on for every organization.
+  "healthFixedWindow",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

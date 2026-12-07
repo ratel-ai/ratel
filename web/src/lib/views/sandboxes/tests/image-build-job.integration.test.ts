@@ -10,6 +10,7 @@ import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
 import { LONG_JOB_KINDS, SANDBOX_IMAGE_BUILD_JOB } from "@/lib/jobs/kinds";
 import { reapStaleRunningJobs, STALE_JOB_MS } from "@/lib/jobs/queries";
 import { jobs } from "@/lib/jobs/schema";
+import { hashApiKey } from "@/lib/platform/api-keys";
 import { sealSecret } from "@/lib/platform/sealed-secrets";
 import { createDrizzleBuildStore } from "../adapters/drizzle-build-store";
 import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
@@ -36,6 +37,7 @@ import {
   ProviderRefused,
   type SandboxProvider,
 } from "../ports/sandbox-provider";
+import { runOfToken } from "../run-token";
 import { sandboxVms } from "../schema";
 import { type AgentScript, scriptAgent } from "./fake-agent";
 import { createFakeProvider } from "./fake-provider";
@@ -283,14 +285,40 @@ test("the snapshot comes from a VM that got no secret; the secret goes only to t
 
   // The smoke VM starts from the snapshot and gets the secret in the env file only.
   assert.equal(smoke?.fromSnapshot, ready.imageRef);
-  assert.equal(
-    t.provider.fileOf(smoke?.vmRef ?? "", ENV_FILE),
-    `OPENAI_API_KEY=${SECRET}\nPORT=8080\nRATEL_SECRET_NAMES=OPENAI_API_KEY\n`,
+  assert.match(
+    t.provider.fileOf(smoke?.vmRef ?? "", ENV_FILE) ?? "",
+    new RegExp(
+      `^OPENAI_API_KEY=${SECRET}\nRATEL_API_KEY=rtl_run_\\S+\nRATEL_BASE_URL=https://ratel\\.example/api/v1\nPORT=8080\nRATEL_SECRET_NAMES=OPENAI_API_KEY\n$`,
+    ),
   );
   for (const command of t.commands()) assert.doesNotMatch(command, new RegExp(SECRET));
   assert.equal(ready.smoke?.logs, "boot\nusing key [redacted]\nready\n");
   assert.doesNotMatch(JSON.stringify(ready), new RegExp(SECRET));
   assert.equal(t.agent.containers.size, 0);
+});
+
+test("the smoke check can call simulated tools: Ratel takes its token for the version's run id while it prepares, and not after", async () => {
+  const t = await setup();
+  const inner = t.provider.onExec;
+  let during: { token: string; owner: unknown } | null = null;
+  t.provider.onExec = async (vm, request) => {
+    if (request.command.startsWith("docker run -d --name smoke-")) {
+      const env = vm.files.get(ENV_FILE)?.toString() ?? "";
+      const token = /^RATEL_API_KEY=(\S+)$/m.exec(env)?.[1] ?? "";
+      during = { token, owner: await runOfToken(t.db)(hashApiKey(token)) };
+    }
+    return inner(vm, request);
+  };
+  assert.deepEqual(await t.run(), { status: "ready" });
+  const seen = during as { token: string; owner: unknown } | null;
+  assert.ok(seen?.token.startsWith("rtl_run_"), "the container got a run token");
+  // The simulate route takes a token only for the run id of the request: the version's id.
+  assert.deepEqual(seen?.owner, { id: t.version.id, projectId: PROJECT_ID });
+  assert.equal((t.agent.requests[0] as { runId: string }).runId, t.version.id);
+  assert.equal(await runOfToken(t.db)(hashApiKey(seen?.token ?? "")), null, "not after the check");
+  const ready = await t.read();
+  assert.doesNotMatch(JSON.stringify(ready), new RegExp(seen?.token ?? "?"));
+  for (const command of t.commands()) assert.doesNotMatch(command, new RegExp(seen?.token ?? "?"));
 });
 
 test("the prepare and the smoke VM starts each count, and each records usage by its VM row", async () => {
@@ -456,7 +484,7 @@ for (const [what, agent, code, reason] of SMOKE_FAILURES) {
       t.provider.starts.map((start) => start.vmRef),
       "both VMs are deleted",
     );
-    assert.ok(t.commands().some((command) => command.startsWith(`docker rm -f -v smoke-`)));
+    assert.ok(t.commands().some((command) => command.includes(`docker rm -f -v smoke-`)));
     assert.equal(t.agent.containers.size, 0);
   });
 }
@@ -486,7 +514,10 @@ test("command mode: the request goes on stdin, and stdout text is the output", a
       ),
   );
   const vmRef = t.provider.starts[1]?.vmRef ?? "";
-  assert.equal(t.provider.fileOf(vmRef, ENV_FILE), "PORT=8080\nRATEL_SECRET_NAMES=\n");
+  assert.match(
+    t.provider.fileOf(vmRef, ENV_FILE) ?? "",
+    /^RATEL_API_KEY=rtl_run_\S+\nRATEL_BASE_URL=https:\/\/ratel\.example\/api\/v1\nPORT=8080\nRATEL_SECRET_NAMES=\n$/,
+  );
 });
 
 test("command mode: a non-zero exit fails the version with stderr as the logs", async () => {

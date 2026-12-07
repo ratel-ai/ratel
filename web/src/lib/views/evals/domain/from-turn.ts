@@ -3,7 +3,7 @@ import {
   messageText,
   type TraceMessageView,
   type TraceToolCallView,
-} from "@/lib/synthesis/traces/content-view";
+} from "@/lib/ingest/otlp/content-view";
 import { callInput, callMessages } from "@/lib/synthesis/traces/payload-content";
 import { conversationMessages } from "@/lib/synthesis/traces/v2/conversation";
 import { type CaseContent, type EarlierTurn, MAX_LIST, TOOL_NAME } from "./case";

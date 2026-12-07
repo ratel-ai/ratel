@@ -4,6 +4,7 @@ import {
   Bell,
   Blocks,
   BookOpen,
+  Bot,
   Building2,
   Cable,
   Compass,
@@ -26,6 +27,7 @@ import {
   Users,
 } from "lucide-react";
 import type { NavIconName } from "@/lib/console/navigation";
+import { SleepingBot } from "./SleepingBot";
 
 /** One glyph per rail item, kept out of the navigation model so it stays testable. */
 export const NAV_ICONS: Record<NavIconName, LucideIcon> = {
@@ -49,8 +51,10 @@ export const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   "tool-picker": Crosshair,
   ship: Rocket,
   "self-corrections": RotateCcw,
+  hallucinations: SleepingBot,
   apis: Plug,
   evals: FlaskConical,
   datasets: Table2,
+  agent: Bot,
   edition: Blocks,
 };

@@ -818,6 +818,100 @@ test("the shell's organization: the project's own, else the route's, else the ac
   assert.equal(shellOrganization([], projects, "/org/acme", "acme"), undefined);
 });
 
+test("Sentiment analysis sits under Traces only with sentimentAnalysis on, and Root cause analysis is in no menu", () => {
+  const root = `/project/${P1}`;
+  const off = consoleNav({ projectId: P1, additions: [] });
+  const flat = (items: ReturnType<typeof consoleNav>) =>
+    items.flatMap((item) => [item, ...(item.children ?? [])]);
+  assert.ok(
+    !flat(off).some((item) => item.href.endsWith("/sentiment")),
+    "off by default: no rail item",
+  );
+  const commandsOff = commandEntries({
+    items: off,
+    projectId: P1,
+    projects: PROJECTS,
+    pathname: root,
+  });
+  assert.ok(!commandsOff.some((entry) => entry.href.endsWith("/sentiment")), "and nothing in ⌘K");
+  assert.equal(
+    off.find((item) => item.id === "traces")?.children,
+    undefined,
+    "Traces stays one row",
+  );
+
+  const nav = consoleNav({ projectId: P1, additions: [], sentiment: true });
+  assert.deepEqual(
+    nav.find((item) => item.id === "traces")?.children?.map((child) => [child.label, child.href]),
+    [
+      ["All traces", `${root}/traces`],
+      ["Sentiment analysis", `${root}/traces/sentiment`],
+    ],
+  );
+  assert.equal(activeNavItemId(`${root}/traces/sentiment`, nav), "traces-sentiment");
+  // Owned: "All traces" lights the Traces row, as it does beside Agents and MCP servers.
+  assert.equal(activeNavItemId(`${root}/traces`, nav), "traces");
+  assert.equal(
+    activeNavItemId(`${root}/traces/abc`, nav),
+    "traces",
+    "one trace is still All traces",
+  );
+  assert.equal(shortcutHref(nav, "t"), `${root}/traces`);
+  assert.equal(nav.length, off.length, "a child, so the rail keeps its budget");
+  const commands = commandEntries({
+    items: nav,
+    projectId: P1,
+    projects: PROJECTS,
+    pathname: root,
+  });
+  assert.ok(commands.some((entry) => entry.href === `${root}/traces/sentiment`));
+
+  // Root cause analysis opens from task completion on Agent health alone, and lights it.
+  assert.ok(!flat(nav).some((item) => item.href.includes("root-causes")));
+  assert.ok(!commands.some((entry) => entry.href.includes("root-causes")));
+  assert.equal(activeNavItemId(`${root}/health/root-causes`, nav), "health");
+  assert.notEqual(activeNavItemId(`${root}/health/root-causes`, off), "health");
+
+  // Beside the entity pages: Sentiment analysis right after All traces.
+  const both = consoleNav({ projectId: P1, additions: [], sentiment: true, entityPages: true });
+  assert.deepEqual(
+    both.find((item) => item.id === "traces")?.children?.map((child) => child.label),
+    ["All traces", "Sentiment analysis", "Agents", "MCP servers"],
+  );
+});
+
+test("Hallucinations follows Self-corrections under Insights only with hallucinationDetection on", () => {
+  const root = `/project/${P1}`;
+  const commands = (items: ReturnType<typeof consoleNav>) =>
+    commandEntries({ items, projectId: P1, projects: PROJECTS, pathname: root });
+  const off = consoleNav({ projectId: P1, additions: [] });
+  assert.ok(
+    !off.some((item) => item.id === "health-hallucinations"),
+    "off by default: no rail item",
+  );
+  assert.ok(
+    !consoleNav({ projectId: P1, additions: [], sentiment: true }).some(
+      (item) => item.id === "health-hallucinations",
+    ),
+    "its own flag, not Sentiment analysis's",
+  );
+  assert.ok(
+    !commands(off).some((entry) => entry.href === `${root}/health/hallucinations`),
+    "and nothing in ⌘K",
+  );
+
+  const nav = consoleNav({ projectId: P1, additions: [], hallucinations: true });
+  const insights = nav.filter((item) => item.section === "group:insights").map((item) => item.id);
+  assert.deepEqual(insights.slice(-2), ["self-corrections", "health-hallucinations"]);
+  assert.equal(
+    nav.find((item) => item.id === "health-hallucinations")?.href,
+    `${root}/health/hallucinations`,
+  );
+  assert.equal(activeNavItemId(`${root}/health/hallucinations`, nav), "health-hallucinations");
+  assert.equal(activeNavItemId(`${root}/health`, nav), "health");
+  assert.ok(commands(nav).some((entry) => entry.href === `${root}/health/hallucinations`));
+});
+
 test("the command menu finds Self-corrections by its keywords", () => {
   const entries = commandEntries({
     items: consoleNav({ projectId: P1, additions: [] }),
@@ -861,6 +955,30 @@ test("MCP sits in the rail footer of every project rail, and Settings stays last
     ),
     ["projects", "integrations", "org-settings"],
   );
+});
+
+test("with the agents flag on, Agent sits right before Settings in every project rail; off, it is absent", () => {
+  const cloud = createComposition("cloud", { eeComposition: createComposition("oss") });
+  for (const projectGroups of [[], cloud.projectNav]) {
+    const on = railParts(
+      consoleNav({ projectId: P1, additions: [], projectGroups, agentPage: true }),
+    );
+    const ids = on.list.map(({ id }) => id);
+    assert.deepEqual(ids.slice(-2), ["agent", "settings"]);
+    assert.notEqual(ids[0], "agent", "the agent no longer heads the rail");
+    const agent = on.list.at(-2);
+    assert.equal(agent?.section, "settings", "it shares Settings' section, after the gap");
+    assert.equal(agent?.href, `/project/${P1}/agent`);
+    assert.equal(
+      on.footer.some(({ id }) => id === "agent"),
+      false,
+    );
+    const off = flattenNav(consoleNav({ projectId: P1, additions: [], projectGroups }));
+    assert.equal(
+      off.some(({ id }) => id === "agent"),
+      false,
+    );
+  }
 });
 
 test("railParts splits a rail into the scrolling list and the pinned footer, in rail order", () => {
