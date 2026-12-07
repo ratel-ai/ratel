@@ -1,4 +1,4 @@
-import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
+import { PII_TYPE_IDS, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
 import { type Collector, createCollector } from "@/lib/ingest/pii/collect";
 import { findCustom, isAllowed } from "@/lib/ingest/pii/custom-rules";
 import { detectWithRules, ruleDetector } from "@/lib/ingest/pii/detect-rules";
@@ -47,6 +47,17 @@ const CHUNK_CHARS = 64_000;
 /** How a part of a found value is masked, whatever the project's style: no part, no token. */
 const LABEL_ONLY = { style: "label", salt: "" } as const;
 
+/**
+ * What is found in the name of a field: a long token in every style, so that two names are still
+ * two names. A credential is its label, as everywhere: a token of a key lets a reader test a guess.
+ */
+function maskKeyFinding(finding: PiiFinding, original: string, policy: PiiPolicy): string {
+  if (finding.type !== CUSTOM_TYPE && piiTypeInfo(finding.type).group === "secret") {
+    return maskFinding(finding, original, LABEL_ONLY);
+  }
+  return maskIdentityFinding(finding, original, policy);
+}
+
 type Wrap = (
   finding: Pick<PiiFinding, "type" | "label">,
   masked: string,
@@ -85,7 +96,9 @@ function maskSegment(
   let at = 0;
   for (const finding of merged) {
     const original = text.slice(finding.start, finding.end);
-    const masked = maskFinding(finding, original, finding.clipped ? LABEL_ONLY : policy);
+    const masked = segment.asKey
+      ? maskKeyFinding(finding, original, policy)
+      : maskFinding(finding, original, finding.clipped ? LABEL_ONLY : policy);
     out += text.slice(at, finding.start) + (wrap ? wrap(finding, masked, original) : masked);
     at = finding.end;
     count(finding.type);

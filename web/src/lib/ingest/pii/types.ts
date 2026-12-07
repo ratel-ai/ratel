@@ -65,8 +65,14 @@ export interface Segment {
   scope: Scope | null;
   /** The key is a span attribute name (`user.email`), not a field of a JSON object. */
   topLevel: boolean;
-  /** The value is a JSON number: only its field name can make it a finding. */
+  /** The value is a number: only its field name or a check digit can make it a finding. */
   numeric: boolean;
+  /**
+   * The text is the name of a field of an object, not a value (`{"ana@example.com": 1}`). Only a
+   * rule whose match has a shape of its own reads it, and what it finds becomes a long hashed
+   * token in every style, so that two names stay two names.
+   */
+  asKey?: true;
   /**
    * A session or end-user id: one finding replaces the whole value with a long hashed token, in
    * every style, so that grouping by user still works.

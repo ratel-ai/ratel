@@ -127,6 +127,62 @@ test("a number that is a card is masked, as an attribute and in JSON; a count st
   );
 });
 
+test("a field's own name that is an email or a phone is masked, and two names stay two", () => {
+  const token = (type: string) => new RegExp(`^\\[${type}_[0-9a-f]{16}\\]$`);
+  // In JSON in a string: the order and every other byte stay.
+  const masked = redactText(
+    '{"seen": {"ana@example.com": 1, "bo@example.com": 2, "role": "user"}, "+14155552671": {"ok": true}}',
+    policy(),
+  );
+  const parsed = JSON.parse(masked) as Record<string, Record<string, unknown>>;
+  const [ana, bo, role] = Object.keys(parsed.seen);
+  assert.match(ana, token("EMAIL"));
+  assert.match(bo, token("EMAIL"));
+  assert.notEqual(ana, bo);
+  assert.equal(role, "role");
+  assert.deepEqual(Object.values(parsed.seen), [1, 2, "user"]);
+  assert.match(Object.keys(parsed)[1], token("PHONE"));
+  assert.equal(masked.includes("example.com"), false);
+  assert.equal(masked.includes("4155552671"), false);
+
+  // In a value that is an object: the same names, in the same order, with their values.
+  const body: Record<string, unknown> = {
+    counts: {
+      "ana@example.com": 1,
+      plain: 2,
+      "Ana@Example.com": 3,
+      "bo@example.com": "bo@example.com",
+    },
+    order_17518000000000001234: "kept",
+    "550e8400-e29b-41d4-a716-446655440000": "kept",
+  };
+  const collector = createCollector();
+  collector.value(body, () => {});
+  redactCollectedSync(collector, policy({ style: "partial" }));
+  collector.finish();
+  const counts = body.counts as Record<string, unknown>;
+  const names = Object.keys(counts);
+  assert.match(names[0], token("EMAIL"));
+  assert.equal(names[1], "plain");
+  // One person in two spellings is one token: the second name says so, and no value is lost.
+  assert.equal(names[2], `${names[0]}#2`);
+  assert.match(names[3], token("EMAIL"));
+  assert.deepEqual(Object.values(counts), [1, 2, 3, "b***@e***.com"]);
+  assert.deepEqual(Object.keys(body), [
+    "counts",
+    "order_17518000000000001234",
+    "550e8400-e29b-41d4-a716-446655440000",
+  ]);
+
+  // A span's own attribute names are OpenTelemetry's, not data: they are not read.
+  const attributes: Record<string, unknown> = { "ana@example.com": "x", password: "hunter2" };
+  const top = createCollector();
+  top.map(attributes);
+  redactCollectedSync(top, policy());
+  top.finish();
+  assert.deepEqual(Object.keys(attributes), ["ana@example.com", "password"]);
+});
+
 test("text that only looks like JSON is read as text", () => {
   const cut = '{"email":"ana@example.com","first_name":"Ana","note":"cut he';
   assert.equal(

@@ -80,9 +80,11 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
   const found: number[] = [];
   const owners: (Owner | undefined)[] = [];
   const writers: { node: Node; set: (text: string) => void }[] = [];
+  /** The new names of an object's fields, given to it when every value is written. */
+  const renamed: { object: Record<string, unknown>; names: Map<string, string> }[] = [];
   let current: Owner | undefined;
 
-  function segment(text: string, place: Place, numeric: boolean): number {
+  function segment(text: string, place: Place, numeric: boolean, asKey = false): number {
     segments.push({
       text,
       key: place.key,
@@ -90,6 +92,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
       topLevel: place.topLevel,
       numeric,
       identity: place.identity,
+      ...(asKey ? { asKey } : {}),
       ...(place.origin ? { origin: place.origin } : {}),
     });
     owners.push(current);
@@ -107,7 +110,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
           source: text,
           parts: tokens.map((token) => {
             const inner: Place = {
-              key: token.key ?? place.key,
+              key: token.kind === "key" ? null : (token.key ?? place.key),
               scope: token.scope,
               topLevel: false,
               identity: false,
@@ -124,7 +127,12 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
             const node: Node =
               token.kind === "number"
                 ? { kind: "text", segment: segment(token.raw, inner, true) }
-                : plan(JSON.parse(token.raw) as string, inner);
+                : token.kind === "key"
+                  ? {
+                      kind: "text",
+                      segment: segment(JSON.parse(token.raw) as string, inner, false, true),
+                    }
+                  : plan(JSON.parse(token.raw) as string, inner);
             return { start: token.start, end: token.end, node };
           }),
         };
@@ -187,6 +195,25 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
         tool: isToolKind(object.type) || isToolKind(object.role),
         parent: place.scope,
       };
+      const names = new Map<string, string>();
+      for (const key of scope.keys) {
+        if (!couldBeValue(key)) continue;
+        writers.push({
+          node: {
+            kind: "text",
+            segment: segment(
+              key,
+              { key: null, scope, topLevel: false, identity: false, depth: place.depth },
+              false,
+              true,
+            ),
+          },
+          set: (next) => {
+            names.set(key, next);
+          },
+        });
+      }
+      renamed.push({ object, names });
       for (const key of scope.keys) {
         walk(
           object[key],
@@ -234,6 +261,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
         const rendered = render(writer.node);
         if (rendered.changed) writer.set(rendered.text);
       }
+      for (const { object, names } of renamed) if (names.size > 0) rename(object, names);
       const counts = new Map<Owner, number>();
       for (let i = 0; i < segments.length; i++) {
         const owner = owners[i];
@@ -243,6 +271,29 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
       return counts;
     },
   };
+}
+
+/**
+ * A field's name that can hold a value: an email or a number as the name of a field of a map.
+ * Every value a rule finds by its shape has an `@` or a digit, and is not short.
+ */
+function couldBeValue(key: string): boolean {
+  return key.length >= 6 && /[@\d]/.test(key);
+}
+
+/**
+ * Gives an object its new field names, in the order its fields had. Two names that became the
+ * same name (one email in two spellings) stay two fields: the second one is `…#2`.
+ */
+function rename(object: Record<string, unknown>, names: ReadonlyMap<string, string>): void {
+  const entries = Object.entries(object);
+  for (const [key] of entries) delete object[key];
+  for (const [key, value] of entries) {
+    const wanted = names.get(key) ?? key;
+    let name = wanted;
+    for (let n = 2; Object.hasOwn(object, name); n++) name = `${wanted}#${n}`;
+    object[name] = value;
+  }
 }
 
 function placeOf(options: PlaceOptions): Place {
@@ -283,7 +334,8 @@ function firstNonSpace(text: string): number {
 }
 
 interface JsonToken {
-  kind: "string" | "number";
+  /** `key`: the name of a field, when it could hold a value itself. */
+  kind: "string" | "number" | "key";
   start: number;
   end: number;
   raw: string;
@@ -340,6 +392,9 @@ export function scanJson(text: string, parent: Scope | null = null): JsonToken[]
         top.key = JSON.parse(raw) as string;
         top.expectKey = false;
         top.scope?.keys.push(top.key);
+        if (couldBeValue(top.key)) {
+          tokens.push({ kind: "key", start: i, end: end + 1, raw, key: null, scope: top.scope });
+        }
       } else if (top) {
         if (top.object && top.scope && (top.key === "type" || top.key === "role")) {
           if (isToolKind(JSON.parse(raw))) top.scope.tool = true;

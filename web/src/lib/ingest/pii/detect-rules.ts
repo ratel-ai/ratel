@@ -7,7 +7,7 @@ import {
   fitsField,
 } from "@/lib/ingest/pii/rules/field-names";
 import { PII_RULES } from "@/lib/ingest/pii/rules/index";
-import { CHECKED, type PiiRule } from "@/lib/ingest/pii/rules/rule";
+import { CHECKED, type PiiRule, SHAPED } from "@/lib/ingest/pii/rules/rule";
 import type {
   Detection,
   PiiDetector,
@@ -191,6 +191,16 @@ export function detectSegment(segment: Segment, policy: PiiPolicy): PiiFinding[]
   const { text } = segment;
   const out: PiiFinding[] = [];
   if (text.length === 0) return out;
+  if (segment.asKey) {
+    // The name of a field: only what has a shape of its own, with no word near it to go by.
+    const hasDigit = /\d/.test(text);
+    for (const rule of PII_RULES) {
+      if (!policy.types.has(rule.type) || rule.needs || rule.confidence < SHAPED) continue;
+      if (rule.digits && !hasDigit) continue;
+      for (const finding of findWithRule(rule, segment, policy)) out.push(finding);
+    }
+    return out;
+  }
   const named = fieldType(segment);
   if (named && policy.types.has(named)) {
     out.push({
