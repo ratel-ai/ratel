@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (RTL-448). The code lands behind the `agents` flag (`FF_AGENTS`), off by default.
+Accepted. The code lands behind the `agents` flag (`FF_AGENTS`), off by default.
 
 ## Context
 

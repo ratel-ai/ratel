@@ -341,10 +341,12 @@ export type CompositionPorts = {
    */
   featureFlags?: FeatureFlagsPort;
   /**
-   * Absent in the open-source edition, which has no question engine: the outcome reading behind
-   * Sentiment analysis (`readings/trace-signals/outcomes`) then asks nothing and writes its rule
-   * and lexicon rows. With it, and when it is configured, the reading puts its closed questions to
-   * the edition's engine, under the per-run cap and the answer cache.
+   * An edition's own question engine. Absent in the open-source edition, where the outcome reading
+   * behind Sentiment analysis (`readings/trace-signals/outcomes`) puts its closed questions to the
+   * core's engine: the deployment's decision vendor (`readings/decisions/closed-questions.ts`,
+   * feature `outcome_questions`). With it, and while it is configured, the edition's engine is
+   * asked first. With neither, the reading asks nothing and writes its rule and lexicon rows. Both
+   * run under the per-run cap and the answer cache.
    */
   closedQuestions?: ClosedQuestionsPort;
   /**

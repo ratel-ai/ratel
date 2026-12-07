@@ -15,8 +15,8 @@ the next run rewrites it, and nothing stores query text, error text or an end-us
 | `signals/` | the detectors (`detect-*`), accumulators, pairs, prerequisites, journey and flow models, the OpenTelemetry facts, the compute pass (`compute.ts`, `compute-job.ts`), the run and signal queries, the analysis context a run reads besides turns | `trace_signal_runs`, `trace_signals`, `trace_turns.workflow_id` |
 | `workflows/` | mining (`itemsets`, `mine`, `assign`, `order`, `health`, `detect`), placement (`place`), model names (`label*`), judge decisions (`decide*`) | `trace_workflow_labels`, `trace_workflow_verdicts`, `trace_workflow_insights` |
 | `self-corrections/` | the one definition of a retry, switch, give-up, repeated search or repeated ask (`detect`), reply phrases, the per-run reading (`run`, `run-job`, `run-queries`) | `trace_self_corrections` |
-| `outcomes/` | Sentiment analysis's reading (ratel-cloud #553, RC-357), run with each signal run when `sentimentAnalysis` is on for the project's organization: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. `gate.ts` and `questions-gate.ts` are the switch (the page's and the job's). The questions go to an edition's own engine (`composition.closedQuestions`) while it is configured, else to the decision vendor (`decisions/closed-questions.ts`); with neither, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
-| `hallucinations/` | Hallucination detection's reading (ratel-cloud #554), run with each signal run when `hallucinationDetection` is on for the project's organization. Rules, no model call and no settings (rule version 3; a new version makes the next reading rewrite its window and drop older rows elsewhere, as the outcome reading does), except `done_but_person_says_not`, which stands on the outcome reading's model answer and is shown as not checked where no model read the window (`views/health/hallucinations/page-model.ts`, `uncheckedKinds`): `detect` reads a turn's steps with their error text (`error-shapes`), the tool each call asked for and the reply (`claims`, `action-class`) into seven kinds in three groups (`kinds`): `unknown_tool`, `tool_rerouted`, `tool_action_changed`; `unknown_reference`, `value_not_allowed`; `claimed_done_after_failure`, `done_but_person_says_not` (a reply that claims completion on a turn the outcome reading stored as `false_success`: a model read the reply as saying done over a failed trace). A runtime's wrapper around a tool's error ("Error executing tool X: …") is read past, and a claim is read only from statements, not questions, conditions or instructions. `run` pages the window, learns aliases (a requested name that ran as one tool in 3 sessions and 5 calls and worked 90% of the time is a name, not a hallucination; kept in the run summary, `summary.hallucinations.aliases`) and replaces the window's rows (what each group could check is the page's read, `views/health/hallucinations/page-queries.ts`) (`run-queries`, `run-job`). A reading that runs out of the run's time writes nothing and marks the run summary `hallucinations: { partial: true }`; the pages then read the last full check and say a newer one was cut short. `gate.ts` is the switch (the page's, the rail's and the job's) | `trace_hallucinations` |
+| `outcomes/` | Sentiment analysis's reading, run with each signal run when `sentimentAnalysis` is on for the project's organization: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. `gate.ts` and `questions-gate.ts` are the switch (the page's and the job's). The questions go to an edition's own engine (`composition.closedQuestions`) while it is configured, else to the decision vendor (`decisions/closed-questions.ts`); with neither, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
+| `hallucinations/` | Hallucination detection's reading, run with each signal run when `hallucinationDetection` is on for the project's organization. Rules, no model call and no settings (rule version 3; a new version makes the next reading rewrite its window and drop older rows elsewhere, as the outcome reading does), except `done_but_person_says_not`, which stands on the outcome reading's model answer and is shown as not checked where no model read the window (`views/health/hallucinations/page-model.ts`, `uncheckedKinds`): `detect` reads a turn's steps with their error text (`error-shapes`), the tool each call asked for and the reply (`claims`, `action-class`) into seven kinds in three groups (`kinds`): `unknown_tool`, `tool_rerouted`, `tool_action_changed`; `unknown_reference`, `value_not_allowed`; `claimed_done_after_failure`, `done_but_person_says_not` (a reply that claims completion on a turn the outcome reading stored as `false_success`: a model read the reply as saying done over a failed trace). A runtime's wrapper around a tool's error ("Error executing tool X: …") is read past, and a claim is read only from statements, not questions, conditions or instructions. `run` pages the window, learns aliases (a requested name that ran as one tool in 3 sessions and 5 calls and worked 90% of the time is a name, not a hallucination; kept in the run summary, `summary.hallucinations.aliases`) and replaces the window's rows (what each group could check is the page's read, `views/health/hallucinations/page-queries.ts`) (`run-queries`, `run-job`). A reading that runs out of the run's time writes nothing and marks the run summary `hallucinations: { partial: true }`; the pages then read the last full check and say a newer one was cut short. `gate.ts` is the switch (the page's, the rail's and the job's) | `trace_hallucinations` |
 | root | the view-model vocabulary the signals are stored in (`view.ts`), a turn's calls as the readings walk them (`step-calls.ts`), claims and their templates (with the shared figures, `figures.ts`), the Health score and its pillar math (`health-score.ts`, `health-outcomes.ts`, `health-pillars.ts`), the `healthFixedWindow` switch (`health-fixed-window.ts`: a slow task against the other tasks, calls work as the span tools count failures), setup facts, the sweep policy and service, `schema.ts`, `register.ts` | — |
 
 **How a run happens.** `compute_trace_signals` is enqueued three ways: the daily sweep
@@ -33,7 +33,7 @@ when it found workflows and a model key is set, and the readings that follow thr
 ADR-0018): Claude with `ANTHROPIC_API_KEY` (`TRACE_WORKFLOW_LABEL_MODEL`, default
 `readings/model-defaults.ts`), or the provider `MODEL_PROVIDER` names (its model for the feature); the placement of recent asks in workflows and the "does any tool
 do this" check need `OPENAI_API_KEY` through `readings/decisions` (OpenAI is the one judge
-engine in this edition; `TRACE_WORKFLOW_MAX_JEV_TOKENS`, upstream's name, caps a job's spend,
+engine in this edition; `TRACE_WORKFLOW_MAX_JEV_TOKENS` caps a job's spend,
 and `TRACE_WORKFLOW_MAX_JUDGE_TOKENS` is read as an alias). With no key the
 run completes, workflows keep their tool-order names, and the label job reports `no_model` and
 `no_judge`; nothing leaves the process (`readings/no-outbound-without-key.test.ts`). Each workflow the
@@ -43,7 +43,7 @@ the name, decision vendors other than OpenAI answered "none" for most asks. Chan
 bumps `FRAMING_VERSION`, so cached verdicts are asked again once.
 
 **Evidence guards.** Every detector stays on for every project and checks its own evidence
-before it shows a problem (upstream `ff774dda`): an `asked_again` ask needs a user message to
+before it shows a problem: an `asked_again` ask needs a user message to
 open its trace and at least `traceSignals.askedAgainMinWords` content words; repeats count
 rounds, so calls of one tool within `traceSignals.fanOutGapMs` of each other are a fan-out;
 `latency_outlier` compares a tool with its own typical call and skips tools built to wait;
@@ -55,7 +55,7 @@ Round two (`GUARDS_VERSION` 2): `unknown_tool` counts a menu miss only for a cal
 had an unknown outcome or said the tool does not exist, and not after a loader call
 (`isLoaderTool`); framework bookkeeping tools (`isFrameworkTool`, `signals/turn-facts.ts`) never
 open `repeat_invoke` or `sequence_chain` and are no wasted repeats; MCP `mcp__<server>__`
-names, Codex's `update_plan` and wait tools (RP-1801, `repeatsByDesign`, `signals/tool-names.ts`)
+names, Codex's `update_plan` and wait tools (`repeatsByDesign`, `signals/tool-names.ts`)
 repeat by design too, a turn a shadow experiment searched for through `experiment_*` events
 (`signals/experiment-search.ts`) is not Blind, and the padding card states the floors it fired on; `latency_outlier` also skips
 waits for a person in any language, approval tools, sub-agent calls and a wait's shape;
@@ -68,7 +68,7 @@ Stored signals carry
 `metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
 release resolves at its first miss instead of its second.
 
-**Project profiles (RTL-410).** Not every project is a chat. `project-profile.ts` reads two
+**Project profiles.** Not every project is a chat. `project-profile.ts` reads two
 axes from the setup counts every run already takes: who we watch (`conversational`,
 `agent_host`, `tool_server`, `search_gateway`, `pipeline`) and what content exists (`text`,
 `structure_only`, `none_by_design`, `partial`); the run stores it as `summary.profile`.
@@ -89,41 +89,28 @@ reading), `enqueueFixDrafts` (fix drafts, `views/fix-drafts`) and `enqueueTaskSc
 scores, `views/task-scorers`); unset, a run queues nothing
 after itself, and a failed enqueue never fails the run.
 
-**Owned files** (they differ from their `ratel-cloud` origin, "upstream"): `schema.ts`, `register.ts` and
-their tests; `view.ts`, `workflows/decide.ts` and `workflows/label-queries.integration.test.ts`
-(a comment or fixture named a private engine; back to copies once upstream rewords them);
-`workflows/place.ts` and `self-corrections/detect.ts` (a comment named a confidential word);
-`signals/compute-job.ts` (no retired flag gate; the follow-on enqueues are seams; the outcome
-reading runs only with `sentimentAnalysis` on, `outcomesEnabled`, where upstream reads it with
-every run);
-`signals/analysis-context.ts` (the L4 half of upstream's signals ledger module; the closed-turn
-readers are `lib/ledger/closed-turns.ts`); `sweep-service.ts` (no gate, no organization read);
-`workflows/decide-job.ts` and `decide.test.ts` (OpenAI only; the corpus from the runtime
-catalog); `signals/integration-support.ts`, `signals/compute-job.integration.test.ts`,
-`sweep.test.ts` and `workflows/fixed-order.test.ts` (no flag or page-model cases; the
-compose-candidate case lands with the tool crafter); `signals/task-scores.integration.test.ts`
-(the gate is the `evalGate` flag, set through the config). The page read models (`page-model*`,
-`page-state*`, `tiles`, `flow-*`, `issue-examples`, `ledger-facts*`, `signals/claims-*`,
-`signals/story`, the self-corrections page files) are `lib/views/health`; `turn-detail*`,
-`turn-linked` and `linked-copy.test` (the turn page of Traces) are `lib/views/traces`; `replay*`
-and `share/` are not part of this edition.
+**Where things live.** `signals/compute-job.ts` has no flag gate: the follow-on enqueues are
+seams, and the outcome reading runs only with `sentimentAnalysis` on (`outcomesEnabled`).
+`signals/analysis-context.ts` is the L4 half of the signals ledger; the closed-turn readers are
+`lib/ledger/closed-turns.ts`. `sweep-service.ts` has no gate and reads no organization.
+`workflows/decide-job.ts` uses OpenAI only, with the corpus from the runtime catalog. In
+`signals/task-scores.integration.test.ts` the gate is the `evalGate` flag, set through the
+config. The page read models (`page-model*`, `page-state*`, `tiles`, `flow-*`, `issue-examples`,
+`ledger-facts*`, `signals/claims-*`, `signals/story`, the self-corrections page files) are
+`lib/views/health`; `turn-detail*`, `turn-linked` and `linked-copy.test` (the turn page of
+Traces) are `lib/views/traces`.
 
-In `outcomes/`: `gate.ts`, `questions-gate.ts` and their tests (the switch is the core's
-`sentimentAnalysis`, read through `featureEnabled`, with upstream's names and arguments);
-`run-job.ts` (the engine is `composition.closedQuestions` while it is configured, else the
-decision vendor through `decisions/closed-questions.ts`, where upstream built its client from the
-environment); `ask.ts`, `question-content.ts`,
-`search-runs.ts` (their limits are `traceOutcomes.*` in `web/src/config.ts`); `questions.ts` (a
-comment); `ask.test.ts`, `ask-queries.integration.test.ts`, `model-read.test.ts`,
-`model.integration.test.ts` (a neutral model id for the fake engine); `run.test.ts` (the ledger's
-page type); `switch.integration.test.ts` (new: the job with the switch off and on). The page
-files (`page-*`, `overview`, `example`, `completion-card`) are `lib/views/traces/sentiment` and
-`lib/views/health/root-causes`.
+In `outcomes/`: the switch (`gate.ts`, `questions-gate.ts`) is the core's `sentimentAnalysis`,
+read through `featureEnabled`; `run-job.ts` takes the engine from `composition.closedQuestions`
+while it is configured, else the decision vendor through `decisions/closed-questions.ts`; the
+limits of `ask.ts`, `question-content.ts` and `search-runs.ts` are `traceOutcomes.*` in
+`web/src/config.ts`; `switch.integration.test.ts` runs the job with the switch off and on. The
+page files (`page-*`, `overview`, `example`, `completion-card`) are `lib/views/traces/sentiment`
+and `lib/views/health/root-causes`.
 
-In `hallucinations/`: `gate.ts` and its test (the switch is the core's `hallucinationDetection`,
-read through `featureEnabled`, with upstream's names and arguments); `detect.test.ts` (neutral
-names where fixtures named a customer); `run.test.ts` (the ledger's page type);
-`switch.integration.test.ts` (new: the job behind the real gate with `FF_HALLUCINATION_DETECTION`
-unset, `0` and `1`). The reading itself needs no core gate of its own: upstream's `run.ts` asks
-its `enabled` dep first and returns null, so with the switch off nothing is loaded or written.
+In `hallucinations/`: the switch (`gate.ts`) is the core's `hallucinationDetection`, read
+through `featureEnabled`; `switch.integration.test.ts` runs the job behind the real gate with
+`FF_HALLUCINATION_DETECTION` unset, `0` and `1`. The reading needs no core gate of its own:
+`run.ts` asks its `enabled` dep first and returns null, so with the switch off nothing is loaded
+or written.
 The page files (`page-*`, `paths`, `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.

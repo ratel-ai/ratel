@@ -74,7 +74,7 @@ values. A check of the shape alone, with no project (an alert's columns at save)
 `properties['name']` for a property filter and group-by, and `runQuery` refuses a property of a
 query object or of a page filter that is not indexed, with the same code.
 
-**Tasks: a `tasks` list (decision `rql-tasks`, RTL-397).** `traces` and `scores` have `tasks`, the
+**Tasks: a `tasks` list (decision `rql-tasks`).** `traces` and `scores` have `tasks`, the
 sorted ids of the tasks the trace ran in, read by the rule of the task scorers: the trace's own
 OTLP turn, or a turn with a step on an event of the trace, with its `workflow_id`. It is a list, not
 one `task_id`, because a trace can be a step of runs of more than one task. The metric form writes

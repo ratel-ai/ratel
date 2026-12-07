@@ -50,7 +50,7 @@ export const NAV_DELAY_MS = LEAVE_TOTAL_MS;
 export const WELCOME_SURGE_EVENT = "ratel:welcome-surge";
 
 /**
- * The welcome flow's exit, start to route change. Kayra's brief: the rail
+ * The welcome flow's exit, start to route change. The design: the rail
  * slides away left, nothing new falls, the last streaks drop out, and the page
  * opens. Timeline (globals.css `.welcome-*-leave`, Lightfall `drain`):
  *   0ms            the source stops; the rail starts sliding left (1.1s)
