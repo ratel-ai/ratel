@@ -329,7 +329,7 @@ export const NATIONAL_ID_RULES: readonly PiiRule[] = [
   {
     id: "PASSPORT_NUMBER",
     type: "PASSPORT",
-    re: /(?<![A-Za-z0-9])(?=[A-Z0-9]*\d)[A-Z0-9]{6,9}(?![A-Za-z0-9])/g,
+    re: /(?<![A-Za-z0-9])(?=[A-Z0-9]{0,8}\d)[A-Z0-9]{6,9}(?![A-Za-z0-9])/g,
     context: ["passport*", "passeport", "reisepass", "pasaporte", "passaporto", "pasaport"],
     needs: "always",
     digits: true,
@@ -338,7 +338,9 @@ export const NATIONAL_ID_RULES: readonly PiiRule[] = [
   {
     id: "DRIVER_LICENSE",
     type: "DRIVER_LICENSE",
-    re: /(?<![A-Za-z0-9])(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{4,17}[A-Z0-9](?![A-Za-z0-9])/g,
+    // The digit is looked for inside the 19 characters a match can have, never in the rest of the
+    // run: a long run of dashes is read once, not once from each dash.
+    re: /(?<![A-Za-z0-9])(?=[A-Z0-9-]{0,18}\d)[A-Z0-9][A-Z0-9-]{4,17}[A-Z0-9](?![A-Za-z0-9])/g,
     context: [
       "driver*",
       "driving licen*",

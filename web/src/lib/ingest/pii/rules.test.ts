@@ -400,6 +400,20 @@ test("the rules stay fast on text built to make a pattern work hard", () => {
   assert.ok(ms < 1500, `${big.length} characters took ${Math.round(ms)} ms`);
 });
 
+test("no rule reads a long run of one shape again from each character", () => {
+  // A digit and an email first, so that no rule skips the text.
+  const units = ["-", "A-", "1-", "A", "1 ", "a.", "a@", ":", "+1 ", "AB12 ", "sk-", "a_", "//a"];
+  for (const unit of units) {
+    const text = `1 a@b.co ${unit.repeat(Math.ceil(60_000 / unit.length))} 1`;
+    for (const rule of PII_RULES) {
+      const start = performance.now();
+      findWithRule(rule, { text, key: null }, { strict: true }, { ignoreContext: true });
+      const ms = performance.now() - start;
+      assert.ok(ms < 1000, `${rule.id} took ${Math.round(ms)} ms on ${JSON.stringify(unit)}`);
+    }
+  }
+});
+
 test("field names: one form for every spelling, read by the ending", () => {
   assert.equal(fieldName("fullName"), "full_name");
   assert.equal(fieldName("user.full-name"), "full_name");
