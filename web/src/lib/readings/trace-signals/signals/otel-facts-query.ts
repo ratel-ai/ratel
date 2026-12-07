@@ -289,7 +289,7 @@ export async function loadOtelFacts(
   window: { start: Date; end: Date },
   db: OtelFactsDb = getDb(),
   maxRows: number = MAX_OTEL_FACT_ROWS,
-  /** Read the root spans and tool naming too (RTL-410): `projectProfiles` on. Off, they are not read. */
+  /** Read the root spans and tool naming too (ADR-0020): `flows` or `unifiedRunStatus` on. Off, they are not read. */
   {
     runFacts = false,
     emitterArgHash = false,

@@ -188,7 +188,7 @@ export interface AnalysisOptions {
    */
   fixedWindow?: boolean;
   /**
-   * Raise the run-level issues (`detect-host.ts`, RTL-410): `projectProfiles` on. Off (the
+   * Raise the run-level issues (`detect-host.ts`, RTL-410): `flows` on (ADR-0020). Off (the
    * default), they raise nothing, but their kinds still count as measured, so an issue opened
    * while the flag was on closes by the usual missed-run rule.
    */
@@ -236,7 +236,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     : null;
   const otel = otelFacts ? createOtelStats() : null;
   // The run-level signals (RTL-410) read the same OTLP-lane runs.
-  // Behind `projectProfiles`: off, the run-level counts are not kept at all.
+  // Behind `flows`: off, the run-level counts are not kept at all.
   const host = otelFacts && options.hostSignals ? createHostStats() : null;
   const extrasOf = (turn: SignalTurn) => {
     const extras = otelTurnExtras(turn, otelFacts);
@@ -363,9 +363,9 @@ export function analyzeTurns(
   return run.finish();
 }
 
-/** The run-level reading as `projectProfiles` allows it: off, measured with nothing raised. */
+/** The run-level reading as `flows` allows it: off, measured with nothing raised. */
 /**
- * The run-level reading with `projectProfiles` off: every kind measured, none found. #571 shipped
+ * The run-level reading with `flows` off: every kind measured, none found. #571 shipped
  * on for every project, so open run-level issues exist; measured and missing, they close by the
  * usual missed-run rule instead of staying open on Agent health.
  */
