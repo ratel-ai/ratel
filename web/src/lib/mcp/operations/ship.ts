@@ -319,7 +319,7 @@ function sessionRunsData(runs: SessionRuns) {
 function profileHint(profile: ReadProfile | null, runs: SessionRuns | null): string | undefined {
   if (!profile) return undefined;
   const note = askCopy(profile);
-  // No kind with `flows` (ADR-0019): only what the step types say.
+  // No kind with `flows` (ADR-0020): only what the step types say.
   if (profile.watch === null) {
     if (runs)
       return `${runs.runs.length + runs.hiddenRuns} runs, ${runs.failedRuns} failed. ${note?.detail ?? ""} get_trace opens a run.`.trim();

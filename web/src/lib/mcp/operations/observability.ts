@@ -154,7 +154,7 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
 /** The profile's one line for a tool's hint, or null without one. */
 function profileHint(profile: ReadProfile | null): string | null {
   if (!profile) return null;
-  // No kind with `flows` (ADR-0019): only what the step types say.
+  // No kind with `flows` (ADR-0020): only what the step types say.
   if (profile.watch === null) return askCopy(profile)?.detail ?? null;
   return `Project read as ${profileLabel({ watch: profile.watch, content: profile.content })}.`;
 }

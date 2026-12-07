@@ -88,6 +88,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "flows",
     note: "Flows: each signal run reads the project's runs as steps grouped by conversation (or trace), with fail rate, retries, latency and transitions per step, and the console's Flows page shows them. No tool reads them yet.",
   },
+  {
+    key: "agentConfig",
+    note: "Prompts and Models in the Catalog: list_prompts, create_prompt, list_models, create_model and their edit, publish and archive tools, and GET /v1/agent-config, where the SDK fetches the published ones",
+  },
 ];
 
 export interface AccountOperationDeps {

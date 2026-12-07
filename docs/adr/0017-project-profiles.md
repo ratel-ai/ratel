@@ -3,7 +3,7 @@
 ## Status
 
 Accepted, behind the `projectProfiles` flag (`FF_PROJECT_PROFILES`), off by default. To be
-superseded by [ADR 0019](0019-flows.md) (flows): the kind axes and the override go once flows are
+superseded by [ADR 0020](0020-flows.md) (flows): the kind axes and the override go once flows are
 on for every project.
 
 It first shipped behind a flag. The flag was removed once the detector read all ten projects with

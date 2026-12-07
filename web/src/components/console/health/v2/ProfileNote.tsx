@@ -22,7 +22,7 @@ export function ProfileNote({
     return null;
   const ask = askCopy(profile);
   const line = detectedLine(profile);
-  // No kind (`flows`, ADR-0019): only what the step types say, and nothing to change in Settings.
+  // No kind (`flows`, ADR-0020): only what the step types say, and nothing to change in Settings.
   if (profile.watch === null || line === null) {
     if (!ask) return null;
     return (

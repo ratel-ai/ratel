@@ -38,6 +38,8 @@ export const ACTION_FILES = {
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
   evals: ["lib/views/evals/console-api.ts", "lib/views/evals/baseline-api.ts"],
+  // The Prompts and Models pages call session routes; these are their handlers.
+  agentConfig: ["lib/views/agent-config/console-api.ts"],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
@@ -92,6 +94,18 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "repository_provision_ci_key",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
     "repository_open_setup_pr",
+  "lib/views/agent-config/console-api.ts#handleListPrompts": "list_prompts",
+  "lib/views/agent-config/console-api.ts#handleGetPrompt": "get_prompt",
+  "lib/views/agent-config/console-api.ts#handleCreatePrompt": "create_prompt",
+  "lib/views/agent-config/console-api.ts#handleEditPrompt": "edit_prompt",
+  "lib/views/agent-config/console-api.ts#handlePublishPrompt": "publish_prompt",
+  "lib/views/agent-config/console-api.ts#handleArchivePrompt": "archive_prompt",
+  "lib/views/agent-config/console-api.ts#handleListModels": "list_models",
+  "lib/views/agent-config/console-api.ts#handleGetModel": "get_model",
+  "lib/views/agent-config/console-api.ts#handleCreateModel": "create_model",
+  "lib/views/agent-config/console-api.ts#handleEditModel": "edit_model",
+  "lib/views/agent-config/console-api.ts#handlePublishModel": "publish_model",
+  "lib/views/agent-config/console-api.ts#handleArchiveModel": "archive_model",
   "lib/views/evals/console-api.ts#handleCreateDatasetByMember": "evals_create_dataset",
   "lib/views/evals/console-api.ts#handleAddDatasetRowsByMember": "evals_add_dataset_row",
   "lib/views/evals/console-api.ts#handleRemoveDatasetRowByMember": "evals_remove_dataset_row",

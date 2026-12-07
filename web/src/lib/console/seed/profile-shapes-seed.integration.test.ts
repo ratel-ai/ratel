@@ -21,7 +21,9 @@ test("the agent host seed reads as an agent host, the content-off seed as a chat
   const seeded = await seedProfileShapes({ organizationId: LOCAL_ORGANIZATION_ID, anchorMs }, db);
   const window = { start: new Date(anchorMs - 15 * 86_400_000), end: new Date(anchorMs) };
   const [host, chat] = await Promise.all(
-    seeded.map(async (shape) => detectProfile(await loadSetupCounts(shape.projectId, window, db, { spanShapes: true }))),
+    seeded.map(async (shape) =>
+      detectProfile(await loadSetupCounts(shape.projectId, window, db, { spanShapes: true })),
+    ),
   );
   assert.deepEqual(host, { watch: "agent_host", content: "none_by_design" });
   assert.deepEqual(chat, { watch: "conversational", content: "structure_only" });

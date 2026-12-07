@@ -7,8 +7,12 @@ import {
   fixes,
   intentDetail,
   intents,
+  modelConfigs,
+  modelDetail,
   projectOverview,
   projects,
+  promptDetail,
+  prompts,
   scorerDetail,
   scorers,
   sdkEventDetail,
@@ -115,6 +119,29 @@ const fixtures: ViewFixtures = {
   "get_skill · empty": {
     tool: "get_skill",
     result: okResult(skillDetail({ ...skills(4)[3] }, true)),
+  },
+  get_prompt: { tool: "get_prompt", result: okResult(promptDetail(prompts(3)[0])) },
+  "get_prompt · dense": {
+    tool: "get_prompt",
+    result: okResult(promptDetail({ ...prompts(3)[0], description: "A long-lived prompt." })),
+  },
+  "get_prompt · empty": {
+    tool: "get_prompt",
+    result: okResult(promptDetail(prompts(3)[1], true)),
+  },
+  get_model: { tool: "get_model", result: okResult(modelDetail(modelConfigs(3)[0])) },
+  "get_model · dense": {
+    tool: "get_model",
+    result: okResult(
+      modelDetail({
+        ...modelConfigs(3)[0],
+        settings: { temperature: 0.7, topP: 0.9, maxOutputTokens: 8192 },
+      }),
+    ),
+  },
+  "get_model · empty": {
+    tool: "get_model",
+    result: okResult(modelDetail(modelConfigs(3)[1])),
   },
   get_sdk_event: { tool: "get_sdk_event", result: okResult(sdkEventDetail(search)) },
   "get_sdk_event · dense": {

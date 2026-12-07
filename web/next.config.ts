@@ -67,6 +67,7 @@ const nextConfig: NextConfig = {
       { source: "/v1/runtime-catalog/overrides", destination: "/api/v1/runtime-catalog/overrides" },
       { source: "/v1/intent-graph", destination: "/api/v1/intent-graph" },
       { source: "/v2/catalog", destination: "/api/v2/catalog" },
+      { source: "/v1/agent-config", destination: "/api/v1/agent-config" },
     ];
   },
   // Shared Agent health pages are bearer links: keep them out of indexes, referers, caches and frames.

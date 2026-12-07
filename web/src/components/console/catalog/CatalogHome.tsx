@@ -9,6 +9,7 @@ import { expandableIds, treePath } from "@ratel/design-system/tree-model";
 import { SearchX } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
+import { agentConfigRoots } from "@/lib/console/catalog/agent-config-tree";
 import { ITEM_PARAM, itemKey, parseItemKey } from "@/lib/console/catalog/item-id";
 import type { SkillsCatalogData, ToolsCatalogData } from "@/lib/console/catalog/load";
 import { TOOL_CATALOG_SNIPPET } from "@/lib/console/catalog/sync-snippet";
@@ -20,6 +21,7 @@ import {
   integrationOf,
   searchExpanded,
 } from "@/lib/console/catalog/tree";
+import { type AgentConfigData, AgentConfigPane } from "./agent-config/AgentConfigPane";
 import { CatalogItemDetail } from "./CatalogItemDetail";
 import { CatalogTree } from "./CatalogTree";
 import { SkillActions } from "./SkillActions";
@@ -37,11 +39,14 @@ export function CatalogHome({
   now,
   tools,
   skills,
+  agentConfig = null,
 }: {
   projectId: string;
   now: string;
   tools: ToolsCatalogData;
   skills: SkillsCatalogData;
+  /** Prompts and Models (`agentConfig` on): two more branches of the tree. */
+  agentConfig?: AgentConfigData | null;
 }) {
   const store = useCatalogStore({ projectId, tools, skills });
   const items = useMemo(
@@ -49,13 +54,27 @@ export function CatalogHome({
     [store.toolItems, store.skillItems],
   );
   const byKey = useMemo(() => new Map(items.map((item) => [item.key, item])), [items]);
-  const tree = useMemo(() => buildCatalogTree(items.map(catalogTreeEntry)), [items]);
+  const tree = useMemo(
+    () => [
+      ...buildCatalogTree(items.map(catalogTreeEntry)),
+      ...(agentConfig ? agentConfigRoots(agentConfig.prompts, agentConfig.models.models) : []),
+    ],
+    [items, agentConfig],
+  );
 
   const [itemParam, setItemParam] = useUrlParam(ITEM_PARAM);
   const [query, setQuery] = useSearchParamState("q");
   const ref = parseItemKey(itemParam);
   const selectedKey = ref ? itemKey(ref.kind, ref.id) : null;
   const selected = selectedKey ? (byKey.get(selectedKey) ?? null) : null;
+  const configRecord =
+    ref && agentConfig
+      ? ref.kind === "prompt"
+        ? (agentConfig.prompts.find((prompt) => prompt.id === ref.id) ?? null)
+        : ref.kind === "model"
+          ? (agentConfig.models.models.find((model) => model.id === ref.id) ?? null)
+          : null
+      : null;
 
   const [expanded, setExpanded] = useState(() => initialExpanded(tree, selectedKey));
   const [closedWhileSearching, setClosedWhileSearching] = useState<ReadonlySet<string>>(
@@ -106,21 +125,25 @@ export function CatalogHome({
     setClosedWhileSearching(new Set(expandableIds(visibleTree).filter((id) => !next.has(id))));
   }
 
-  const empty = items.length === 0;
+  const empty =
+    items.length === 0 &&
+    (agentConfig?.prompts.length ?? 0) === 0 &&
+    (agentConfig?.models.models.length ?? 0) === 0;
+  const noun = agentConfig ? "the catalog" : "tools and skills";
   const skillsHref = `/project/${encodeURIComponent(projectId)}/catalogs/skills`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <aside
-        aria-label="Tools and skills"
+        aria-label={agentConfig ? "Catalog" : "Tools and skills"}
         className="flex min-h-0 flex-col border-line max-lg:border-b lg:w-80 lg:shrink-0 lg:border-r"
       >
         <div className="border-b border-line p-3">
           <SearchInput
             value={query}
             onValueChange={search}
-            placeholder="Search tools and skills…"
-            label="Search tools and skills"
+            placeholder={`Search ${noun}…`}
+            label={`Search ${noun}`}
             className="max-w-none"
           />
         </div>
@@ -156,7 +179,15 @@ export function CatalogHome({
         className="min-w-0 flex-1 scroll-mt-12 lg:overflow-y-auto"
       >
         <div className="max-w-4xl px-6 py-6 lg:px-8">
-          {selected ? (
+          {configRecord && agentConfig && (ref?.kind === "prompt" || ref?.kind === "model") ? (
+            <AgentConfigPane
+              projectId={projectId}
+              now={now}
+              kind={ref.kind}
+              record={configRecord}
+              data={agentConfig}
+            />
+          ) : selected ? (
             <CatalogItemDetail
               item={selected}
               now={now}
@@ -221,7 +252,11 @@ export function CatalogHome({
           ) : (
             <EmptyState
               emblem
-              title="Pick a tool or skill to see how it is found"
+              title={
+                agentConfig
+                  ? "Pick an item to see what your agent gets"
+                  : "Pick a tool or skill to see how it is found"
+              }
               className="py-24"
             />
           )}

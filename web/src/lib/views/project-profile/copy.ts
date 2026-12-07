@@ -20,7 +20,7 @@ import {
  * A null profile (unreadable) returns null everywhere:
  * the caller keeps the words it had.
  *
- * With `flows` and no kind (`watch` null, ADR-0019) it reads the step types only: traces without a
+ * With `flows` and no kind (`watch` null, ADR-0020) it reads the step types only: traces without a
  * model call say there is no message in them, never "not captured"; model calls without their
  * words still say capture is off.
  */
@@ -66,7 +66,7 @@ const ELSEWHERE: Readonly<Record<ProjectProfile["watch"], AskCopy | null>> = {
   conversational: null,
 };
 
-/** No kind, no model call: what the traces show is all there is (ADR-0019). */
+/** No kind, no model call: what the traces show is all there is (ADR-0020). */
 const NO_MESSAGE: AskCopy = {
   absence: "elsewhere",
   title: "No message in these traces",

@@ -40,6 +40,9 @@ export const CORE_FLAGS = [
   // Flows (RAT-1787): one model of steps for every project, grouped by conversation or trace, with
   // per-step fail rate, retries, latency and transitions. Replaces the project kind. Owner: kayraucklnc.
   "flows",
+  // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
+  // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
+  "agentConfig",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

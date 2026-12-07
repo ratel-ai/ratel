@@ -49,9 +49,12 @@ export const defaultMcpAppLoadDeps: McpAppLoadDeps = {
   toolIds: () =>
     new Set([
       "whoami",
-      ...assembleOperations({ evals: true, agents: true, projectProfiles: true }).map(
-        (operation) => operation.id,
-      ),
+      ...assembleOperations({
+        evals: true,
+        agents: true,
+        projectProfiles: true,
+        agentConfig: true,
+      }).map((operation) => operation.id),
     ]),
 };
 

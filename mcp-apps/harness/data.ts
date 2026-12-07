@@ -749,6 +749,82 @@ export function skillDetail(skill: ReturnType<typeof skills>[number], empty = fa
   };
 }
 
+const PROMPT_NAMES = ["support-agent", "triage", "refund-desk", "handoff-note", "tone"];
+
+/** list_prompts rows (the record without its text, plus a preview), as lib/mcp/operations/agent-config.ts. */
+export function prompts(count: number, seed = 47) {
+  const random = seeded(seed);
+  return Array.from({ length: count }, (_, index) => {
+    const status = index % 5 === 4 ? "archived" : index % 3 === 2 ? "draft" : "published";
+    return {
+      id: uuid(random),
+      name:
+        PROMPT_NAMES[index % PROMPT_NAMES.length] +
+        (index >= PROMPT_NAMES.length ? `-${Math.floor(index / PROMPT_NAMES.length) + 1}` : ""),
+      description: index % 2 === 0 ? "The system prompt of the support agent." : "",
+      status,
+      version: 1 + Math.floor(random() * 6),
+      variables: index % 2 === 0 ? ["company", "customer"] : [],
+      preview: "You are the support agent for {{company}}. Look up the order before you refund it.",
+      createdAt: ago(60 * 24 * (30 + index)),
+      updatedAt: ago(60 * (3 + index * 13)),
+      publishedAt: status === "published" ? ago(60 * 24 * (index + 1)) : null,
+    };
+  });
+}
+
+/** get_prompt's data. */
+export function promptDetail(row: ReturnType<typeof prompts>[number], empty = false) {
+  const { preview, ...rest } = row;
+  return {
+    prompt: {
+      ...rest,
+      variables: empty ? [] : rest.variables,
+      text: empty
+        ? "You help customers with their orders."
+        : `${preview}\nNever share another customer's data.`,
+    },
+  };
+}
+
+const MODEL_ROWS = [
+  ["support-agent", "anthropic", "claude-opus-5-5"],
+  ["fast", "anthropic", "claude-haiku-5-5"],
+  ["planner", "openai", "gpt-5.1"],
+  ["summaries", "google", "gemini-3-pro"],
+] as const;
+
+/** list_models rows, as lib/mcp/operations/agent-config.ts. */
+export function modelConfigs(count: number, seed = 53) {
+  const random = seeded(seed);
+  return Array.from({ length: count }, (_, index) => {
+    const [name, provider, model] = MODEL_ROWS[index % MODEL_ROWS.length];
+    const status = index % 5 === 4 ? "archived" : index % 3 === 2 ? "draft" : "published";
+    return {
+      id: uuid(random),
+      name:
+        name + (index >= MODEL_ROWS.length ? `-${Math.floor(index / MODEL_ROWS.length) + 1}` : ""),
+      description: index === 0 ? "The model of the support agent." : "",
+      provider,
+      model,
+      settings:
+        index % 2 === 0
+          ? { temperature: 0.2, maxOutputTokens: 2048 }
+          : ({} as Record<string, number>),
+      status,
+      version: 1 + Math.floor(random() * 4),
+      createdAt: ago(60 * 24 * (20 + index)),
+      updatedAt: ago(60 * (5 + index * 17)),
+      publishedAt: status === "published" ? ago(60 * 24 * (index + 2)) : null,
+    };
+  });
+}
+
+/** get_model's data. */
+export function modelDetail(row: ReturnType<typeof modelConfigs>[number]) {
+  return { model: row };
+}
+
 /** list_shipments rows. */
 export function shipments(count: number, seed = 43) {
   const random = seeded(seed);

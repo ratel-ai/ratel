@@ -543,7 +543,7 @@ export function profileView(profile: ReadProfile) {
     content: profile.content,
     detected: profile.detected,
     overridden: profile.overridden,
-    // No kind with `flows` (ADR-0019): what content the traces hold, and no label.
+    // No kind with `flows` (ADR-0020): what content the traces hold, and no label.
     label: profile.watch ? profileLabel({ watch: profile.watch, content: profile.content }) : null,
   };
 }

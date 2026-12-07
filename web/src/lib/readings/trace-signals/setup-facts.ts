@@ -292,7 +292,7 @@ export function setupFactsFor(
   if (!setup) return null;
   const keep = (key: SetupKey): boolean => {
     if (!profile) return !HOST_SETUP_KEYS.has(key);
-    // No kind (`flows`, ADR-0019): only the step types seen. Without a model call there is no
+    // No kind (`flows`, ADR-0020): only the step types seen. Without a model call there is no
     // model call, content or tool definition to ask for.
     if (profile.watch === null)
       return (

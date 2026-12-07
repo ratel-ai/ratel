@@ -119,7 +119,7 @@ const DEFAULT_DEPS: ProfileReadDeps = {
  *
  * - `projectProfiles` on: the detected kind and content, with the override on top (ADR-0017).
  * - Else `flows` on: only what content the traces hold, from their step types, and no kind
- *   (`watch` null, ADR-0019): a project without model calls is never asked for content.
+ *   (`watch` null, ADR-0020): a project without model calls is never asked for content.
  * - Neither: null, as before #571.
  *
  * `organizationId`, when the caller knows it, scopes the flags.
