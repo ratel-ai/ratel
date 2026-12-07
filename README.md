@@ -137,6 +137,8 @@ Without `APP_ROLE`, the one container serves the console and runs the jobs. `GET
 
 Tasks and Ship, testing a fix before it ships, session replay and the improvement-loop MCP tools are off by default. Add `RATEL_EXPERIMENTAL_FEATURES=1` to `.env` and run `docker compose up -d --wait` to turn them on; remove the line (or set `0`) and run it again to turn them off. With them on, **Tasks** becomes a page of its own in the rail and replaces the Tasks tab under Agent health, and the MCP server lists 9 more tools (40 without).
 
+They also include PII Redaction: a project's Settings get a **Privacy** tab, where an admin turns on masking of personal data before it is stored. To make only PII Redaction available, add `FF_PII_REDACTION=1` instead. Keep `TRACE_SIGNALS_HASH_SALT` set, because it keys the hashed tokens. See [docs/pii-redaction.md](docs/pii-redaction.md).
+
 ### Explore with demo data (optional)
 
 ```sh

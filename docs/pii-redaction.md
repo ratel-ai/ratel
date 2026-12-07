@@ -4,11 +4,12 @@ Ratel can mask personal data and credentials in the telemetry a project sends, b
 
 ## Turn it on
 
-1. Make the feature available to the deployment: set `FF_PII_REDACTION=1` (or `flags.piiRedaction` in the config file).
-2. Open the project, then Settings > Privacy. Only an organization admin can change this page.
-3. Switch on "Redact personal data before it is stored". The rest of the page shows only when the switch is on.
-4. Change the template as you like: every type starts on. Switch a category off or on. Open a category's row (it slides open) to see its types, each with an example, and switch them one by one. "Reset to template" turns every type on again.
-5. Check the preview, then Save. In the preview, each masked value has a soft orange haze and fades softly between your text and what is stored. "Edit text" lets you type or paste your own text.
+1. Make the feature available to the deployment: set `FF_PII_REDACTION=1` (or `flags.piiRedaction` in the config file). In the open-source edition, `RATEL_EXPERIMENTAL_FEATURES=1` makes it available too, with the other experimental features.
+2. On a server, set `TRACE_SIGNALS_HASH_SALT` (`openssl rand -hex 32`; the one-command installer sets it). It is the key of the hashed tokens (see [How masked data looks](#how-masked-data-looks)). Without it, Docker Compose runs as `APP_ENV=development` and uses the public development value, so anyone with a copy of the database could recompute a token from a guessed email. With `APP_ENV=production` and no secret, no token is made: each of those values becomes its label, and grouping by user stops working.
+3. Open the project, then Settings > Privacy. Only an organization admin can change this page.
+4. Switch on "Redact personal data before it is stored". The rest of the page shows only when the switch is on.
+5. Change the template as you like: every type starts on. Switch a category off or on. Open a category's row (it slides open) to see its types, each with an example, and switch them one by one. "Reset to template" turns every type on again.
+6. Check the preview, then Save. In the preview, each masked value has a soft orange haze and fades softly between your text and what is stored. "Edit text" lets you type or paste your own text.
 
 Ingest reads the choice within one minute. It applies to the traces, logs and runtime events that arrive from then on. Data that is already stored stays as it is.
 
@@ -59,7 +60,7 @@ Your rules apply on top of the types you chose, and the preview runs them. Save 
 
 A value becomes the name of its type in brackets: an email is stored as `[EMAIL]`, a card number as `[CARD]`, an API key as `[API_KEY]`. The text around it stays as it was, and JSON stays valid.
 
-A session id or an end-user id that holds personal data (an email as `user.id`) becomes one long token. Grouping by user and by session still works.
+A session id or an end-user id that holds personal data (an email as `user.id`) becomes one long token. Grouping by user and by session still works. The token is keyed by the deployment's `TRACE_SIGNALS_HASH_SALT`: set it on a server (see [Turn it on](#turn-it-on)).
 
 ## What is stored
 
