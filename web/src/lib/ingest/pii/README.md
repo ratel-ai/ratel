@@ -16,7 +16,7 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 |---|---|---|
 | collect | `collect.ts` | Walks a value (text, an attribute map, any JSON value) and gives text segments with the field name and the object each one sits in. Text that is JSON is opened, up to four levels of JSON in JSON. |
 | detect | `detect-rules.ts` | The rule detector. A detector reads segments and answers character ranges (`PiiDetector` in `types.ts`). It may answer with a promise, so a model behind HTTP is one more entry in the list. |
-| merge | `merge.ts` | One finding per character range: rules before a model, then the longer one, then the higher confidence. |
+| merge | `merge.ts` | One finding per character range: rules before a model, then the longer one, then the higher confidence. A finding that loses a part of its range keeps the rest, masked as its label in every style. |
 | mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential is a label in every style. The settings page offers `label` only. |
 | write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
 

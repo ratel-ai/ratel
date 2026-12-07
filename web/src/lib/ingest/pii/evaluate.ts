@@ -119,7 +119,7 @@ export function findSpans(
   detections.forEach((detection, i) => {
     if (!Array.isArray(detection)) throw (detection as { error: unknown }).error;
     const origin = collector.segments[i].origin ?? ((offset: number) => offset);
-    for (const finding of mergeFindings(detection)) {
+    for (const finding of mergeFindings(detection, collector.segments[i].text)) {
       found.push({
         type: finding.type,
         start: origin(finding.start),

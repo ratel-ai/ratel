@@ -196,10 +196,41 @@ test("merge: a rule before a model, then the longer range, with no overlap left"
   assert.deepEqual(
     merged.map(({ type, start, end }) => [type, start, end]),
     [
+      // What the card leaves of the name is still masked, as a name.
+      ["PERSON_NAME", 0, 10],
       ["CREDIT_CARD", 10, 29],
+      ["PERSON_NAME", 29, 30],
       ["PHONE", 40, 50],
     ],
   );
+  assert.deepEqual(
+    merged.map(({ clipped }) => clipped ?? false),
+    [true, false, true, false],
+  );
+});
+
+test("merge: a finding that overlaps a part of another keeps the part that is its own", () => {
+  // The account number and the card share "4111 1111": the card wins it, the rest is still masked.
+  const text = "account number 12345678 4111 1111 1111 1111";
+  assert.equal(redactText(text, policy()), "account number [BANK_ACCOUNT] [CARD]");
+  // A part of a value shows nothing of it: a label in every style.
+  assert.equal(
+    redactText(text, policy({ style: "partial" })),
+    "account number [BANK_ACCOUNT] **** **** **** 1111",
+  );
+  assert.match(
+    redactText(text, policy({ style: "hashed" })),
+    /^account number \[BANK_ACCOUNT\] \[CARD_[0-9a-f]{6}\]$/,
+  );
+});
+
+test("merge: many findings in one text are merged in one pass", () => {
+  const text = "ana@example.com ".repeat(60_000);
+  const start = performance.now();
+  const masked = redactText(text, policy());
+  const ms = performance.now() - start;
+  assert.equal(masked, "[EMAIL] ".repeat(60_000));
+  assert.ok(ms < 1500, `60,000 findings took ${Math.round(ms)} ms`);
 });
 
 test("a card number after 'account number' is masked once, as a card", () => {

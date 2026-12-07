@@ -43,6 +43,9 @@ export interface RedactOptions {
 /** Text per detector call. Small enough to pause often, large enough to batch a remote call. */
 const CHUNK_CHARS = 64_000;
 
+/** How a part of a found value is masked, whatever the project's style: no part, no token. */
+const LABEL_ONLY = { style: "label", salt: "" } as const;
+
 type Wrap = (
   finding: Pick<PiiFinding, "type" | "label">,
   masked: string,
@@ -67,7 +70,7 @@ function maskSegment(
         (finding) => !isAllowed(text.slice(finding.start, finding.end), policy.custom),
       )
     : findings;
-  const merged = mergeFindings(kept);
+  const merged = mergeFindings(kept, text);
   if (merged.length === 0) return { text, count: 0 };
   const count = (type: FindingType) =>
     outcome.counts.set(type, (outcome.counts.get(type) ?? 0) + 1);
@@ -81,7 +84,7 @@ function maskSegment(
   let at = 0;
   for (const finding of merged) {
     const original = text.slice(finding.start, finding.end);
-    const masked = maskFinding(finding, original, policy);
+    const masked = maskFinding(finding, original, finding.clipped ? LABEL_ONLY : policy);
     out += text.slice(at, finding.start) + (wrap ? wrap(finding, masked, original) : masked);
     at = finding.end;
     count(finding.type);

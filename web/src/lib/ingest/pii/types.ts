@@ -91,6 +91,12 @@ export interface PiiFinding {
   source: "rule" | "key" | "model";
   /** Which rule, for the evaluation. */
   rule?: string;
+  /**
+   * The range is a part of what was found: another finding won the rest (`mergeFindings`). A part
+   * is masked as its label in every style, because a partial form or a token of a part says
+   * nothing true about the value.
+   */
+  clipped?: true;
 }
 
 /** What a detector answers for one segment: its findings, or the error that stopped it. */

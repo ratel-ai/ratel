@@ -218,7 +218,7 @@ async function privateRun(data: string, out: string) {
       detectWithRules(collector.segments, rules).forEach((detection, i) => {
         if (!Array.isArray(detection)) return;
         const segment = collector.segments[i];
-        for (const finding of mergeFindings(detection)) {
+        for (const finding of mergeFindings(detection, segment.text)) {
           const by = finding.rule ?? `field ${segment.key === null ? "?" : fieldName(segment.key)}`;
           bump(foundByRule, `${finding.type} by ${by}`);
           bump(foundUnder, `${finding.type} under ${segment.key === null ? "(no field)" : fieldName(segment.key)}`);
