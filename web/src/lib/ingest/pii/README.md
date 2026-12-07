@@ -134,6 +134,11 @@ sample per line:
 a sentence): it is counted apart and is not a miss. `¦` is a joint inside a made-up key, dropped
 when the file is read, so that no scanner reads the fixture as a leaked credential.
 
+The generated part of the corpus builds its ids with the same check-digit functions the rules
+use, so it cannot show that a check is wrong. `rules.test.ts` pins each check in
+`rules/checksums.ts` to published values (test cards, IBAN registry examples, the samples in
+national id documentation), each also with its check character changed.
+
 - `generated.jsonl`: 2,550 samples from `scripts/pii-corpus.mts` (a fixed seed; run
   `pnpm pii:corpus` after a change to the generator). Every value is made up. Six languages, the
   shapes that real telemetry has (a message around JSON, a tool result as JSON in JSON, a prompt

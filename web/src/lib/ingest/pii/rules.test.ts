@@ -3,6 +3,36 @@ import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES, type PiiType } from "@/lib/ingest/pii/catalogue";
 import { detectSegment, findWithRule, ruleNeedsContext } from "@/lib/ingest/pii/detect-rules";
 import { policyOf } from "@/lib/ingest/pii/presets";
+import {
+  aba,
+  base58check,
+  belgianNn,
+  bsn,
+  card,
+  chinaId,
+  cnpj,
+  codiceFiscale,
+  cpf,
+  dni,
+  ean13,
+  hetu,
+  iban,
+  maestroOnly,
+  nhs,
+  nie,
+  nifPt,
+  nir,
+  nric,
+  personnummer,
+  pesel,
+  rrn,
+  rut,
+  steuerId,
+  tckn,
+  tfn,
+  verhoeff,
+  vin,
+} from "@/lib/ingest/pii/rules/checksums";
 import { fieldName, fieldNameType, fieldType } from "@/lib/ingest/pii/rules/field-names";
 import { PII_RULES } from "@/lib/ingest/pii/rules/index";
 import type { PiiPolicy, Scope, Segment } from "@/lib/ingest/pii/types";
@@ -593,4 +623,70 @@ test("a name after a phrase that introduces one, in six languages; only the name
   ]) {
     assert.deepEqual(names(text), [], text);
   }
+});
+
+/**
+ * Each check digit against values published by the issuer or the standard (test cards, IBAN
+ * registry examples, the samples of national id documentation), and each with its check
+ * character changed. The corpus builds its ids with these same functions, so only fixed values
+ * can show that a check is the real one.
+ */
+const PUBLISHED: [check: (text: string) => boolean, valid: string[], invalid: string[]][] = [
+  [
+    card,
+    [
+      "4111111111111111",
+      "5555555555554444",
+      "378282246310005",
+      "6011111111111117",
+      "3530111333300000",
+    ],
+    ["4111111111111112", "5555555555554445", "378282246310006"],
+  ],
+  [
+    iban,
+    [
+      "GB82WEST12345698765432",
+      "DE89370400440532013000",
+      "FR1420041010050500013M02606",
+      "NL91ABNA0417164300",
+    ],
+    ["GB82WEST12345698765431", "GB83WEST12345698765432", "DE89370400440532013001"],
+  ],
+  [base58check, ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"], ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb"]],
+  [tckn, ["10000000146"], ["10000000147"]],
+  [pesel, ["44051401359", "02070803628"], ["44051401358"]],
+  [codiceFiscale, ["RSSMRA85T10A562S"], ["RSSMRA85T10A562T"]],
+  [dni, ["12345678Z"], ["12345678A"]],
+  [nie, ["X1234567L"], ["X1234567M"]],
+  [nir, ["255081416802538"], ["255081416802539"]],
+  [verhoeff, ["2363", "234123412346"], ["2364", "234123412347"]],
+  [cpf, ["52998224725"], ["52998224726"]],
+  [cnpj, ["11222333000181"], ["11222333000182"]],
+  [nhs, ["9434765919"], ["9434765918"]],
+  [steuerId, ["86095742719", "65929970489"], ["86095742718"]],
+  [bsn, ["111222333"], ["111222334"]],
+  [personnummer, ["8112189876"], ["8112189877"]],
+  [hetu, ["131052-308T"], ["131052-308U"]],
+  [ean13, ["4006381333931"], ["4006381333932"]],
+  [nifPt, ["123456789"], ["123456788"]],
+  [belgianNn, ["85073003328"], ["85073003329"]],
+  [rut, ["12.345.678-5"], ["12.345.678-6"]],
+  [chinaId, ["11010519491231002X"], ["110105194912310021"]],
+  [nric, ["S1234567D"], ["S1234567E"]],
+  [rrn, ["8801011234568"], ["8801011234569"]],
+  [tfn, ["123456782"], ["123456783"]],
+  [aba, ["011000015", "021000021"], ["011000016"]],
+  [vin, ["1M8GDM9AXKP042788"], ["1M8GDM9AYKP042788"]],
+];
+
+test("each check digit accepts published values and refuses them with the check changed", () => {
+  for (const [check, valid, invalid] of PUBLISHED) {
+    for (const value of valid) assert.equal(check(value), true, `${check.name} ${value}`);
+    for (const value of invalid) assert.equal(check(value), false, `${check.name} ${value}`);
+  }
+  // A Maestro test card is a card, and only Maestro issues it.
+  assert.equal(card("6759649826438453"), true);
+  assert.equal(maestroOnly("6759649826438453"), true);
+  assert.equal(maestroOnly("4111111111111111"), false);
 });
