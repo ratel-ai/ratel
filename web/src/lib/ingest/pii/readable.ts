@@ -23,7 +23,7 @@ function escapeAt(raw: string, at: number): number | null {
 
 /** Plain ASCII with no escape reads as it is: most telemetry stops here. */
 function asIs(raw: string): boolean {
-  return !raw.includes("\\u") && /^[\x00-\x7f]*$/.test(raw);
+  return !raw.includes("\\u") && /^\p{ASCII}*$/u.test(raw);
 }
 
 /** The text the rules read, or null when it is the raw text itself. */
