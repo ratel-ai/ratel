@@ -77,7 +77,7 @@ export function maskValue(type: PiiType, value: string, policy: Pick<PiiPolicy, 
 }
 
 /** A session or user id that is PII: one long token for the whole value, in every style. */
-export function maskIdentity(type: PiiType, value: string, policy: Pick<PiiPolicy, "salt">) {
+function maskIdentity(type: PiiType, value: string, policy: Pick<PiiPolicy, "salt">) {
   return hashedLabel(type, value, policy.salt, true);
 }
 

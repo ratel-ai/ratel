@@ -9,6 +9,7 @@ import {
   labelOf,
   markTitle,
   NEW_RULE,
+  PII_FIELD_ONLY,
   PREVIEW_SAMPLE,
   pageSettings,
   pageStateOf,
@@ -86,7 +87,7 @@ test("the list has every type once, each with an example that the rules mask", (
     assert.ok(!row.original.includes("\n") && row.original.length <= 44, row.id);
   }
   assert.deepEqual(
-    rows.filter((row) => row.fieldOnly).map((row) => row.id),
+    rows.filter((row) => row.badge === PII_FIELD_ONLY).map((row) => row.id),
     PII_TYPES.filter((type) => type.found === "field").map((type) => type.id),
   );
   const email = rows.find((row) => row.id === "EMAIL");

@@ -62,6 +62,11 @@ import {
 } from "@/lib/ingest/pii/settings-view";
 
 const PANE = "min-h-64 w-full rounded-md border font-mono text-xs leading-6";
+/**
+ * What the Label box takes: a label, and room for the brackets and spaces a reader types around
+ * it (`[ ACCOUNT_ID ]`). `labelOf` takes them away, and the check says when the rest is too long.
+ */
+const LABEL_INPUT_CHARS = CUSTOM_LIMITS.labelChars + 8;
 
 /**
  * Settings > Privacy: whether the project redacts and, once it does, what it identifies (one
@@ -605,7 +610,7 @@ export function CustomRules({
                     <Input
                       {...control}
                       value={editing.draft.label}
-                      maxLength={CUSTOM_LIMITS.labelChars + 8}
+                      maxLength={LABEL_INPUT_CHARS}
                       autoComplete="off"
                       spellCheck={false}
                       placeholder="ACCOUNT_ID"
@@ -686,10 +691,7 @@ export function CustomRules({
                     readOnly={!canChange}
                     autoComplete="off"
                     spellCheck={false}
-                    onChange={(event) => {
-                      setError(null);
-                      setJson(event.currentTarget.value);
-                    }}
+                    onChange={(event) => setJson(event.currentTarget.value)}
                   />
                 )}
               </Field>

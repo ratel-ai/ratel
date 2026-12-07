@@ -12,9 +12,12 @@ export interface PiiActionDeps {
   /** The `piiRedaction` switch for the project. */
   available(projectId: string, organizationId: string): Promise<boolean>;
   save(projectId: string, settings: PiiSettings, updatedBy: string): Promise<void>;
+  /** The change, for product analytics: who made it, and whether redaction is on after it. */
   observe(fields: {
     project_id: string;
     organization_id: string;
+    /** The admin who saved, as the identity provider names them. */
+    external_id: string;
     field: "pii_redaction";
     enabled: boolean;
   }): Promise<void>;
@@ -39,6 +42,7 @@ export async function changePiiSettings(
   await deps.observe({
     project_id: scope.project.id,
     organization_id: scope.organization.id,
+    external_id: scope.user.externalId,
     field: "pii_redaction",
     enabled: parsed.settings.enabled,
   });

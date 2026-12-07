@@ -537,7 +537,7 @@ test("every type can be found, and its example changes", () => {
   for (const type of PII_TYPES) {
     if (type.found === "pattern") assert.ok(byRule.has(type.id), `${type.id} has no rule`);
     const types = detectSegment(segmentOf(type.example), {
-      ...all(type.since === "strict"),
+      ...all(false),
       types: new Set([type.id]),
     }).map((finding) => finding.type);
     assert.ok(types.includes(type.id), `${type.id}: ${type.example}`);

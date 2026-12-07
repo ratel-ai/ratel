@@ -146,8 +146,6 @@ export interface TypeRow {
   id: PiiType;
   label: string;
   checked: boolean;
-  /** Found only as the value of a named field in phase 1. */
-  fieldOnly: boolean;
   /** How the type is found when it is not by its shape anywhere in text: the row's badge. */
   badge: string | null;
   original: string;
@@ -193,7 +191,6 @@ export function typeGroups(settings: PiiSelection): TypeGroup[] {
         id: type.id,
         label: type.label,
         checked: chosen.has(type.id),
-        fieldOnly: type.found === "field",
         badge:
           type.found === "field"
             ? PII_FIELD_ONLY
@@ -520,8 +517,8 @@ export function withRule(
   const gone = new Set(replaced?.indices ?? []);
   const at = replaced ? Math.min(...replaced.indices) : rules.length;
   const kept: unknown[] = rules.filter((_, index) => !gone.has(index));
-  const before = rules.slice(0, at).filter((_, index) => !gone.has(index)).length;
-  kept.splice(before, 0, ...rulesOfDraft(draft));
+  // `at` is the first of the replaced rules, so no rule before it is gone.
+  kept.splice(at, 0, ...rulesOfDraft(draft));
   const checked = checkCustomRules(kept);
   // The editor names the rule it shows; the place in the list says nothing there.
   return checked.ok ? checked : { ok: false, error: checked.error.replace(/^Rule \d+(: | )/, "") };

@@ -24,21 +24,16 @@ export async function savePiiSettingsAction(
       isRestricted: isRestrictedBySupportSession,
       available: (id, organizationId) => piiRedactionOn({ projectId: id, organizationId }),
       save: (id, settings, updatedBy) => savePiiSettings(id, settings, updatedBy),
-      observe: async ({ project_id, organization_id, field, enabled }) => {
-        const scope = await findProjectScope(project_id);
-        await trackProductEvent(
+      observe: ({ project_id, organization_id, external_id, field, enabled }) =>
+        trackProductEvent(
           "project_settings_updated",
-          {
-            externalId: scope?.user.externalId ?? "",
-            orgId: organization_id,
-            projectId: project_id,
-          },
+          { externalId: external_id, orgId: organization_id, projectId: project_id },
           { field, enabled },
-        );
-        revalidatePath(`/project/${project_id}/settings/privacy`);
-      },
+        ),
     });
-    return result.ok ? { ok: true } : result;
+    if (!result.ok) return result;
+    revalidatePath(`/project/${projectId}/settings/privacy`);
+    return { ok: true };
   } catch (err) {
     logger.error({ err }, "pii redaction settings save failed");
     reportServerException(err, "system:settings", { operation: "pii_redaction" });

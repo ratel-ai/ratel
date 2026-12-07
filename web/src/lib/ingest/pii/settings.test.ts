@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
-import { presetTypes, selectedTypes } from "@/lib/ingest/pii/presets";
+import { selectedTypes } from "@/lib/ingest/pii/presets";
 import {
   DEFAULT_PII_SETTINGS,
   type PiiSettings,
@@ -13,7 +13,7 @@ const CHOICE: PiiSettings = {
   enabled: true,
   preset: "standard",
   overrides: { IP_ADDRESS: false, IBAN: false },
-  maskStyle: "hashed",
+  maskStyle: "label",
   rules: [],
 };
 
@@ -64,13 +64,13 @@ test("a stored row is read without trust: what is not valid falls back to the de
       enabled: true,
       preset: "standard",
       overrides: { CITY: false },
-      maskStyle: "partial",
+      maskStyle: "label",
     }),
     {
       enabled: true,
       preset: "standard",
       overrides: { CITY: false },
-      maskStyle: "partial",
+      maskStyle: "label",
       rules: [],
     },
   );
@@ -98,32 +98,27 @@ test("a stored row is read without trust: what is not valid falls back to the de
   );
 });
 
-test("a row saved with a preset of an earlier draft reads as the template with the same types", () => {
-  const relax = settingsOfRow({
+test("a row that names another preset reads as the template, with its own switches", () => {
+  const row = settingsOfRow({
     enabled: true,
     preset: "relaxed",
-    overrides: { EMAIL: true },
+    overrides: { EMAIL: false },
     maskStyle: "label",
   });
-  assert.equal(relax.preset, "standard");
-  assert.deepEqual(
-    [...selectedTypes(relax)].sort(),
-    [...new Set([...presetTypes("relaxed"), "EMAIL"])].sort(),
-  );
-  const strict = settingsOfRow({
-    enabled: true,
-    preset: "strict",
-    overrides: {},
-    maskStyle: "label",
-  });
-  assert.deepEqual(strict.overrides, {});
-  const custom = settingsOfRow({
-    enabled: true,
-    preset: "custom",
-    overrides: { EMAIL: true },
-    maskStyle: "label",
-  });
-  assert.deepEqual([...selectedTypes(custom)], ["EMAIL"]);
+  assert.equal(row.preset, "standard");
+  assert.deepEqual(row.overrides, { EMAIL: false });
+  assert.equal(selectedTypes(row).size, PII_TYPE_IDS.length - 1);
+});
+
+test("only the label style is saved; a stored other style reads as a label", () => {
+  for (const maskStyle of ["partial", "hashed"]) {
+    const result = parsePiiSettings({ ...CHOICE, maskStyle });
+    assert.ok(!result.ok, maskStyle);
+    assert.equal(
+      settingsOfRow({ enabled: true, preset: "standard", overrides: {}, maskStyle }).maskStyle,
+      "label",
+    );
+  }
 });
 
 test("the project's own rules are checked with the choice, and say what is wrong", () => {

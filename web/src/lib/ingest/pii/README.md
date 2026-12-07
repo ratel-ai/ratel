@@ -20,11 +20,10 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 | mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential is a label in every style. The settings page offers `label` only. |
 | write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
 
-`catalogue.ts` is the list of PII types (group, label, placeholder, example, the preset each one
-tier it belongs to). `presets.ts` turns a project's choice (the one template, `standard`, with
-every type on, plus the switches that differ) into a `PiiPolicy`. A row saved with a preset of an
-earlier draft (`relaxed`, `strict`, `custom`) is read as the template with the same types. `hash.ts` is SHA-256 in plain TypeScript, because the browser has
-no synchronous digest.
+`catalogue.ts` is the list of PII types (group, label, placeholder, example, how phase 1 finds
+it). `presets.ts` turns a project's choice (the one template, `standard`, with every type on, plus
+the switches that differ) into a `PiiPolicy`. `hash.ts` is SHA-256 in plain TypeScript, because
+the browser has no synchronous digest.
 
 ## Rules (`rules/`)
 

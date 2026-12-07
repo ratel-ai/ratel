@@ -255,7 +255,7 @@ test("a project's choice is stored, and its salt is made once", async () => {
     enabled: true,
     preset: "standard",
     overrides: { CITY: false },
-    maskStyle: "hashed",
+    maskStyle: "label",
     rules: [{ kind: "terms", label: "PROJECT", values: ["Bluebird"] }],
   };
   await savePiiSettings(PROJECT_ID, choice, "user_2", deployment.db as never);

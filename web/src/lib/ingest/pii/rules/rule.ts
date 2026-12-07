@@ -14,7 +14,7 @@ export interface PiiRule {
   /** Unique, and stable: the evaluation reports by it. */
   id: string;
   type: PiiType;
-  /** Global. `matchAll` copies it, so one object serves every call. */
+  /** Global. `findWithRule` sets its `lastIndex` to 0 before each search, so one object serves every call. */
   re: RegExp;
   validate?: (match: string, at: MatchPlace) => boolean;
   context?: readonly string[];

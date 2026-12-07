@@ -30,7 +30,7 @@ export type { CustomMatcher };
  * The label of a rule is its mask: `[POLICY_NUMBER]`.
  */
 
-export const CUSTOM_RULE_KINDS = ["fields", "terms", "allow", "patterns"] as const;
+const CUSTOM_RULE_KINDS = ["fields", "terms", "allow", "patterns"] as const;
 export type CustomRuleKind = (typeof CUSTOM_RULE_KINDS)[number];
 
 export type PiiCustomRule =

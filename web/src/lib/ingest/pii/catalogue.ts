@@ -2,25 +2,15 @@
  * What PII Redaction can identify: one entry per type a project switches on or off. Safe for the
  * browser: the settings page lists these, and ingest reads the same list.
  *
- * `since` is the tier of a type: `relaxed` for what nobody needs to read to debug an agent
- * (secrets, payment data, government IDs), `strict` for who a person is and where. The page has
- * one template with every type; stored rows of earlier drafts name a tier. `found` says how
- * phase 1 finds it: by a `pattern` anywhere in text, or only as the value of a named `field`
- * (`{"first_name": "…"}`), or as a field and after a phrase that introduces it (`intro`: "my name
- * is …"); a model can find them in free text later, under the same id.
+ * The page has one template with every type. `found` says how phase 1 finds it: by a `pattern`
+ * anywhere in text, or only as the value of a named `field` (`{"first_name": "…"}`), or as a
+ * field and after a phrase that introduces it (`intro`: "my name is …"); a model can find them in
+ * free text later, under the same id.
  */
-
-/** The tiers of a type, loosest first. */
-export const PII_TIERS = ["relaxed", "strict"] as const;
-export type PiiTier = (typeof PII_TIERS)[number];
 
 /** The one template: every type on, and the project switches types off and on. */
 export const PII_PRESETS = ["standard"] as const;
 export type PiiPreset = (typeof PII_PRESETS)[number];
-
-/** Presets of earlier drafts (Relax, Strict, Custom): a stored row that names one is read as the template. */
-export const LEGACY_PRESETS = [...PII_TIERS, "custom"] as const;
-export type LegacyPreset = (typeof LEGACY_PRESETS)[number];
 
 export const PII_GROUPS = [
   { id: "contact", label: "Contact" },
@@ -42,7 +32,6 @@ interface Entry {
   label: string;
   /** The text between the brackets: `[EMAIL]`. */
   placeholder: string;
-  since: PiiTier;
   partial: PartialKind;
   found: "pattern" | "field" | "intro";
   /** A made-up value the rules find, with the context word it needs. */
@@ -62,7 +51,6 @@ const id = (
   group: "government",
   label,
   placeholder: code,
-  since: "relaxed",
   partial,
   found: "pattern",
   example,
@@ -74,7 +62,6 @@ export const PII_TYPES = [
     group: "contact",
     label: "Email addresses",
     placeholder: "EMAIL",
-    since: "strict",
     partial: "email",
     found: "pattern",
     example: "ana.rios@example.com",
@@ -84,7 +71,6 @@ export const PII_TYPES = [
     group: "contact",
     label: "Phone numbers",
     placeholder: "PHONE",
-    since: "strict",
     partial: "last2",
     found: "pattern",
     example: "+34 612 345 678",
@@ -94,7 +80,6 @@ export const PII_TYPES = [
     group: "personal",
     label: "Names",
     placeholder: "NAME",
-    since: "strict",
     partial: "initial",
     found: "intro",
     example: '{"first_name": "Ana", "last_name": "Rios"}',
@@ -104,7 +89,6 @@ export const PII_TYPES = [
     group: "personal",
     label: "Street addresses",
     placeholder: "ADDRESS",
-    since: "strict",
     partial: "label",
     found: "field",
     example: '{"address": "Calle Mayor 12"}',
@@ -114,7 +98,6 @@ export const PII_TYPES = [
     group: "personal",
     label: "Postal codes",
     placeholder: "POSTAL_CODE",
-    since: "strict",
     partial: "label",
     found: "field",
     example: '{"postal_code": "28013"}',
@@ -124,7 +107,6 @@ export const PII_TYPES = [
     group: "personal",
     label: "Cities",
     placeholder: "CITY",
-    since: "strict",
     partial: "label",
     found: "field",
     example: '{"city": "Madrid"}',
@@ -134,7 +116,6 @@ export const PII_TYPES = [
     group: "personal",
     label: "Dates of birth",
     placeholder: "DATE_OF_BIRTH",
-    since: "strict",
     partial: "label",
     found: "pattern",
     example: "born 1985-12-10",
@@ -144,7 +125,6 @@ export const PII_TYPES = [
     group: "financial",
     label: "Card numbers",
     placeholder: "CARD",
-    since: "relaxed",
     partial: "last4",
     found: "pattern",
     example: "4111 1111 1111 1111",
@@ -154,7 +134,6 @@ export const PII_TYPES = [
     group: "financial",
     label: "Card security codes",
     placeholder: "CVV",
-    since: "relaxed",
     partial: "label",
     found: "pattern",
     example: "CVV 123",
@@ -164,7 +143,6 @@ export const PII_TYPES = [
     group: "financial",
     label: "Card expiry dates",
     placeholder: "CARD_EXPIRY",
-    since: "relaxed",
     partial: "label",
     found: "pattern",
     example: "exp 08/27",
@@ -174,7 +152,6 @@ export const PII_TYPES = [
     group: "financial",
     label: "IBANs",
     placeholder: "IBAN",
-    since: "relaxed",
     partial: "last4",
     found: "pattern",
     example: "DE89 3704 0044 0532 0130 00",
@@ -184,7 +161,6 @@ export const PII_TYPES = [
     group: "financial",
     label: "Bank account, routing and SWIFT numbers",
     placeholder: "BANK_ACCOUNT",
-    since: "relaxed",
     partial: "last4",
     found: "pattern",
     example: "account number 12345678",
@@ -194,7 +170,6 @@ export const PII_TYPES = [
     group: "financial",
     label: "Crypto wallet addresses",
     placeholder: "CRYPTO_ADDRESS",
-    since: "strict",
     partial: "label",
     found: "pattern",
     example: "0x52908400098527886E0F7030069857D2E4169EE7",
@@ -232,7 +207,6 @@ export const PII_TYPES = [
     group: "secret",
     label: "API keys of known providers",
     placeholder: "API_KEY",
-    since: "relaxed",
     partial: "label",
     found: "pattern",
     example: sample("sk_", "live_", "Ex4mpleKeyN0tReal7Qw9Zr2Lp"),
@@ -242,7 +216,6 @@ export const PII_TYPES = [
     group: "secret",
     label: "Access tokens (JWT, Bearer)",
     placeholder: "TOKEN",
-    since: "relaxed",
     partial: "label",
     found: "pattern",
     example: sample(
@@ -259,7 +232,6 @@ export const PII_TYPES = [
     group: "secret",
     label: "Private keys",
     placeholder: "PRIVATE_KEY",
-    since: "relaxed",
     partial: "label",
     found: "pattern",
     example: sample(
@@ -275,7 +247,6 @@ export const PII_TYPES = [
     group: "secret",
     label: "Passwords and other credentials",
     placeholder: "SECRET",
-    since: "relaxed",
     partial: "label",
     found: "pattern",
     example: sample("pass", "word=", "Tr0ub4dor-3xx"),
@@ -285,7 +256,6 @@ export const PII_TYPES = [
     group: "network",
     label: "IP addresses",
     placeholder: "IP",
-    since: "strict",
     partial: "ip",
     found: "pattern",
     example: "203.0.113.42",
@@ -295,7 +265,6 @@ export const PII_TYPES = [
     group: "network",
     label: "MAC addresses",
     placeholder: "MAC",
-    since: "strict",
     partial: "label",
     found: "pattern",
     example: "00:1A:2B:3C:4D:5E",
@@ -305,7 +274,6 @@ export const PII_TYPES = [
     group: "network",
     label: "Coordinates",
     placeholder: "COORDINATES",
-    since: "strict",
     partial: "label",
     found: "pattern",
     example: "location 41.008240, 28.978359",
@@ -315,7 +283,6 @@ export const PII_TYPES = [
     group: "device",
     label: "IMEI numbers",
     placeholder: "IMEI",
-    since: "strict",
     partial: "last4",
     found: "pattern",
     example: "IMEI 490154203237518",
@@ -325,7 +292,6 @@ export const PII_TYPES = [
     group: "device",
     label: "Vehicle identification numbers",
     placeholder: "VIN",
-    since: "strict",
     partial: "last4",
     found: "pattern",
     example: "VIN 1HGCM82633A004352",

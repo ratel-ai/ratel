@@ -5,21 +5,22 @@ import {
   type PiiCustomRule,
   readCustomRules,
 } from "@/lib/ingest/pii/custom-rules";
-import {
-  isLegacyPreset,
-  isPiiPreset,
-  overridesFor,
-  type PiiOverrides,
-  selectedTypes,
-} from "@/lib/ingest/pii/presets";
-import { MASK_STYLES, type MaskStyle } from "@/lib/ingest/pii/types";
+import { overridesFor, type PiiOverrides, selectedTypes } from "@/lib/ingest/pii/presets";
+import type { MaskStyle } from "@/lib/ingest/pii/types";
+
+/**
+ * The mask styles a project can choose: the page offers labels only. Ingest can mask the other
+ * styles (`MASK_STYLES`), but a choice the page cannot show is not saved, and a stored one is
+ * read as a label, so that ingest masks as the page shows.
+ */
+const OFFERED_MASK_STYLES = ["label"] as const satisfies readonly MaskStyle[];
 
 /**
  * What a project chose for PII Redaction. Safe for the browser.
  *
- * `overrides` holds only the types the project switched against its preset, so a type that a
- * later version adds to a preset reaches the project without a migration. `rules` are the
- * project's own (`custom-rules.ts`): they apply whatever the preset.
+ * `overrides` holds only the types the project switched against the template, so a type that a
+ * later version adds reaches the project without a migration. `rules` are the project's own
+ * (`custom-rules.ts`).
  */
 export interface PiiSettings {
   enabled: boolean;
@@ -42,14 +43,14 @@ const schema = z.strictObject({
   enabled: z.boolean(),
   preset: z.enum(PII_PRESETS).default("standard"),
   overrides: z.record(z.string(), z.boolean()),
-  maskStyle: z.enum(MASK_STYLES),
+  maskStyle: z.enum(OFFERED_MASK_STYLES),
   /** Checked by `checkCustomRules`, which says what is wrong. */
   rules: z.unknown().optional(),
 });
 
 export type ParsedPiiSettings = { ok: true; settings: PiiSettings } | { ok: false; error: string };
 
-/** A choice sent by the settings page. A switch that says what the preset says is dropped. */
+/** A choice sent by the settings page. A switch that says what the template says is dropped. */
 export function parsePiiSettings(raw: unknown): ParsedPiiSettings {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "The PII Redaction settings are invalid." };
@@ -78,8 +79,6 @@ export function settingsOfRow(row: {
   maskStyle: string;
   customRules?: unknown;
 }): PiiSettings {
-  // A preset of an earlier draft is read as the template with the same types.
-  const stored = isPiiPreset(row.preset) || isLegacyPreset(row.preset) ? row.preset : "standard";
   const preset = DEFAULT_PII_SETTINGS.preset;
   const overrides: PiiOverrides = {};
   if (row.overrides && typeof row.overrides === "object" && !Array.isArray(row.overrides)) {
@@ -90,8 +89,8 @@ export function settingsOfRow(row: {
   return {
     enabled: row.enabled,
     preset,
-    overrides: overridesFor(preset, selectedTypes({ preset: stored, overrides })),
-    maskStyle: (MASK_STYLES as readonly string[]).includes(row.maskStyle)
+    overrides: overridesFor(preset, selectedTypes({ preset, overrides })),
+    maskStyle: (OFFERED_MASK_STYLES as readonly string[]).includes(row.maskStyle)
       ? (row.maskStyle as MaskStyle)
       : DEFAULT_PII_SETTINGS.maskStyle,
     rules: readCustomRules(row.customRules),

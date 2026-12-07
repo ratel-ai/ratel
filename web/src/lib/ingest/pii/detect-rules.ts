@@ -97,7 +97,6 @@ function isRecordId(rule: PiiRule, key: string | null, strict: boolean): boolean
 }
 
 /** The findings of one pattern rule in one text, whatever the policy's types. */
-
 export function findWithRule(
   rule: PiiRule,
   segment: Pick<Segment, "text" | "key">,

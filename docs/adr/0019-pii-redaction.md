@@ -59,13 +59,13 @@ phrase that introduces one ("my name is", "me llamo", "ich heiße"). The id of a
 (`span_id`, `order_id`) is left alone.
 
 **A project starts from one template** with every type on, and switches types off and on; it
-stores only the switches. Earlier drafts had presets (Relax, Strict, Custom); a row saved with
-one is read as the template with the same types. A mode that takes a digit-only ID on its check
+stores only the switches. A mode that takes a digit-only ID on its check
 digit alone, with no word that says what it is, is not offered: on real data it was right 0 of
 46 times (the evaluation still measures it). A
 value is masked as the name of its type (`[EMAIL]`). The pipeline also knows a `partial` style
 (`a***@e***.com`) and a `hashed` one (`[EMAIL_3f9a1c]`); the page does not offer them, to keep the
-choice simple, and saves `label`. The choice is one row in `pii_redaction_settings` (no row: off),
+choice simple: a save with another style is refused, and a stored one is read as `label`, so
+that ingest masks as the page shows. The choice is one row in `pii_redaction_settings` (no row: off),
 with a salt per project that never leaves the server. Ingest reads the choice once a minute. The
 page is Settings > Privacy: the switch alone while redaction is off; once on, the categories (or
 single types in a category's row, which opens in place), the project's own rules, and one preview that runs the same

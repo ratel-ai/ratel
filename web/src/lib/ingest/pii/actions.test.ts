@@ -7,7 +7,7 @@ const CHOICE: PiiSettings = {
   enabled: true,
   preset: "standard",
   overrides: { CITY: false },
-  maskStyle: "partial",
+  maskStyle: "label",
   rules: [{ kind: "fields", label: "POLICY_NUMBER", values: ["policy_number"] }],
 };
 
@@ -30,7 +30,13 @@ test("a member, a stranger and a support session change nothing; an admin does",
   assert.deepEqual(await changePiiSettings("p", CHOICE, deps), { ok: true, settings: CHOICE });
   assert.deepEqual(saved, [["p", CHOICE, "user_1"]]);
   assert.deepEqual(observed, [
-    { project_id: "p", organization_id: "o", field: "pii_redaction", enabled: true },
+    {
+      project_id: "p",
+      organization_id: "o",
+      external_id: "user_1",
+      field: "pii_redaction",
+      enabled: true,
+    },
   ]);
 });
 
