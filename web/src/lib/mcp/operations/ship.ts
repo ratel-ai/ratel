@@ -18,7 +18,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId, type Organization } from "@/lib/platform/organizations";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { evalGateEnabledForActor } from "@/lib/views/eval-gate/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { loadAnalysisFreshness, loadSectionProgress } from "@/lib/views/freshness/load";
@@ -143,7 +143,7 @@ export interface ShipOperationDeps {
    * The project's profile as the replay page reads it (RTL-410, `projectProfileFor`): null with
    * an unreadable profile. Optional, so a caller without it reads as before.
    */
-  loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
+  loadProfile?: (projectId: string, organizationId: string) => Promise<ReadProfile | null>;
   /** An agent host's or a tool server's conversation as its runs, as the replay page reads it. */
   loadSessionRuns?: (projectId: string, sessionId: string) => Promise<SessionRuns>;
   now: () => Date;
@@ -316,13 +316,16 @@ function sessionRunsData(runs: SessionRuns) {
 }
 
 /** The one line that says how the session reads for this kind of project (RTL-410). */
-function profileHint(
-  profile: ResolvedProfile | null,
-  runs: SessionRuns | null,
-): string | undefined {
+function profileHint(profile: ReadProfile | null, runs: SessionRuns | null): string | undefined {
   if (!profile) return undefined;
-  const label = profileLabel(profile);
   const note = askCopy(profile);
+  // No kind with `flows` (ADR-0019): only what the step types say.
+  if (profile.watch === null) {
+    if (runs)
+      return `${runs.runs.length + runs.hiddenRuns} runs, ${runs.failedRuns} failed. ${note?.detail ?? ""} get_trace opens a run.`.trim();
+    return note?.detail;
+  }
+  const label = profileLabel({ watch: profile.watch, content: profile.content });
   if (runs)
     return `This project reads as ${label}: ${runs.runs.length + runs.hiddenRuns} runs, ${runs.failedRuns} failed. ${note?.detail ?? ""} get_trace opens a run.`.trim();
   return note

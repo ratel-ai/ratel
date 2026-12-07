@@ -39,7 +39,11 @@ next; and the commonest shapes (the same steps in the same order, repeats collap
 finish rate and run time. The signal run stores it as `summary.flows`, best-effort.
 
 **No kind, and nothing missing.** Nothing is expected that the spans do not show, so no page says
-"not captured" for a step type the project never sends. Configuration comes from what users
+"not captured" for a step type the project never sends. With `flows` on and `projectProfiles` off,
+`projectProfileFor` returns only what content the traces hold (`flows/content.ts`, from the stored
+setup facts) and no kind (`watch` null): without a model call, Agent health asks for no model
+call, content or tool definitions, Traces and Session replay say "No message in these traces" and
+read the trace as runs on a time axis; model calls without their words still say capture is off. Configuration comes from what users
 choose to show and how they define tasks, intents and fixes, not from a kind.
 
 **Behind a flag, read beside the ledger.** The reading reads `otel_spans` directly and leaves the

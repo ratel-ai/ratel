@@ -1,5 +1,5 @@
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { loadPayloadContentSafely } from "@/lib/synthesis/traces/payload-content";
 import {
   getTraceSpansWithTruncation,
@@ -39,7 +39,7 @@ export async function loadTraceViewProps(
     tab: string | undefined;
     spanId: string | null;
     /** What the project is (RTL-410), read by the caller for its reader; absent or null, as before. */
-    profile?: ResolvedProfile | null;
+    profile?: ReadProfile | null;
   },
 ): Promise<TraceViewProps | null> {
   const id = traceId.toLowerCase();

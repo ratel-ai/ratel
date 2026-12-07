@@ -48,3 +48,53 @@ test("a failed flag decision reads as a chat, never throws", async () => {
   });
   assert.equal(profile, null);
 });
+
+const TOOLS_ONLY = {
+  version: 1 as const,
+  lanes: { sdk: false, otel: true },
+  facts: [
+    { key: "otel_tool_spans" as const, status: "on" as const, share: 1 },
+    { key: "otel_model_calls" as const, status: "off" as const, share: 0 },
+  ],
+};
+
+test("flows on, projectProfiles off: only the content the steps show, no kind", async () => {
+  const profile = await projectProfileFor("p", "o", {
+    enabled: async () => false,
+    flowsEnabled: async () => true,
+    setup: async () => TOOLS_ONLY,
+    detected: async () => DETECTED,
+    override: async () => null,
+  });
+  assert.deepEqual(profile, {
+    watch: null,
+    content: "none_by_design",
+    detected: null,
+    overridden: false,
+  });
+});
+
+test("both flags off: null, as before #571, and no setup is read", async () => {
+  let read = false;
+  const profile = await projectProfileFor("p", "o", {
+    enabled: async () => false,
+    flowsEnabled: async () => false,
+    setup: async () => {
+      read = true;
+      return TOOLS_ONLY;
+    },
+  });
+  assert.equal(profile, null);
+  assert.equal(read, false);
+});
+
+test("projectProfiles on wins over flows: the kind as detected", async () => {
+  const profile = await projectProfileFor("p", null, {
+    enabled: async () => true,
+    flowsEnabled: async () => true,
+    setup: async () => TOOLS_ONLY,
+    detected: async () => DETECTED,
+    override: async () => null,
+  });
+  assert.equal(profile?.watch, "tool_server");
+});

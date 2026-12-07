@@ -1,6 +1,9 @@
 import { Section } from "@ratel/design-system/section";
 import type { ProjectScope } from "@/lib/console/scope/project-scope";
-import { loadProfileOverride, projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import {
+  loadProfileOverride,
+  resolvedProfileFor,
+} from "@/lib/readings/trace-signals/profile-store";
 import { ProjectProfileForm } from "./ProjectProfileForm";
 
 /**
@@ -12,7 +15,7 @@ export async function ProjectProfileSection({
 }: {
   scope: Pick<ProjectScope, "project" | "organization" | "role">;
 }) {
-  const profile = await projectProfileFor(project.id, organization.id);
+  const profile = await resolvedProfileFor(project.id, organization.id);
   if (!profile) return null;
   const override = await loadProfileOverride(project.id);
   return (

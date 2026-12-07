@@ -74,7 +74,11 @@ tool or search call is part of that step. It keeps per step calls, failures, ret
 step right after it failed), the median time and own time (less the steps inside it), per hop the runs that moved from one step to the
 next, and the commonest shapes with runs, finish rate and run time. The compute job stores it as
 `summary.flows` (`flows/types.ts`) with the flag on, best-effort: a failed read stores none.
-Nothing is expected that the spans do not show, so nothing reads as missing.
+Nothing is expected that the spans do not show, so nothing reads as missing: `flows/content.ts`
+reads what content the traces hold from the stored setup facts (model calls with or without their
+words, or none), and `profile-store.ts` hands the pages only that, with no kind (`watch` null),
+when `flows` is on and `projectProfiles` off (`ReadProfile`). `resolvedProfileFor` is the kind, for
+Settings and the project-kind MCP tools only.
 
 **Project profiles (RTL-410), behind `projectProfiles`.** Not every project is a chat. `project-profile.ts` reads two
 axes from the setup counts every run already takes: who we watch (`conversational`,

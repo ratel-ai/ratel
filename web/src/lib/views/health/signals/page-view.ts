@@ -6,7 +6,7 @@ import {
   type StoredHealthScore,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { parseStoredSetup, setupFactsFor } from "@/lib/readings/trace-signals/setup-facts";
 import type { RunSummary } from "@/lib/readings/trace-signals/signals/analyze";
@@ -179,7 +179,7 @@ export interface PageInputs {
   /** Earlier readings' stored Health scores, newest first (`listEarlierHealthScores`). */
   scoreHistory?: readonly unknown[];
   /** What the project is (RTL-410); absent when unreadable. */
-  profile?: ResolvedProfile | null;
+  profile?: ReadProfile | null;
 }
 
 function toSignalView(

@@ -13,7 +13,7 @@ import { changeProjectProfile } from "@/lib/readings/trace-signals/profile-actio
 import {
   loadDetectedProfile,
   loadProfileOverride,
-  projectProfileFor,
+  resolvedProfileFor,
   saveProfileOverride,
 } from "@/lib/readings/trace-signals/profile-store";
 import {
@@ -75,7 +75,7 @@ async function resolved(
   deps: ProfileOperationDeps,
   projectId: string,
 ): Promise<ResolvedProfile | null> {
-  return projectProfileFor(projectId, null, {
+  return resolvedProfileFor(projectId, null, {
     // The operations check the flag first (`requireProfiles`).
     enabled: async () => true,
     detected: (id) => loadDetectedProfile(id, deps.db()),

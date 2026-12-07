@@ -16,7 +16,7 @@ import {
   type TraceContentView,
 } from "@/lib/ingest/otlp/content-view";
 import type { RawSpanView, TraceRawRouteResponse } from "@/lib/ingest/otlp-raw/trace-raw-route";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import { formatDuration, formatInteger, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
@@ -92,7 +92,7 @@ export interface TraceViewProps {
    * Run timeline instead of a Conversation, and the copy says where the ask
    * lives. Absent or null (unreadable): as a chat, as before.
    */
-  profile?: ResolvedProfile | null;
+  profile?: ReadProfile | null;
 }
 
 /**

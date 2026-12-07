@@ -290,3 +290,15 @@ test("a tool server keeps the trace context fact and is not asked for content", 
   assert.ok(!keys.includes("otel_content"));
   assert.ok(!keys.includes("otel_tool_definitions"));
 });
+
+test("no kind (flows): a project without a model call is not asked for model calls, content or tool definitions", () => {
+  const setup = buildSetupFacts(BELUGA_MCP);
+  const keys = (s: ReturnType<typeof setupFactsFor>) => s?.facts.map((f) => f.key) ?? [];
+  const steps = keys(setupFactsFor(setup, { watch: null, content: "none_by_design" }));
+  for (const asked of ["otel_model_calls", "otel_content", "otel_tool_definitions"])
+    assert.ok(!steps.includes(asked as never), asked);
+  for (const host of ["otel_agent_name", "otel_run_outcome", "otel_arg_hash"])
+    assert.ok(!steps.includes(host as never), `${host} is project profiles', not flows'`);
+  const before = keys(setupFactsFor(setup, null));
+  assert.ok(before.includes("otel_model_calls"), "flags off: asked as before #571");
+});

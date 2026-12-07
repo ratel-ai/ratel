@@ -11,7 +11,7 @@ import {
   isDismissable,
 } from "@/lib/readings/trace-signals/dismiss";
 import { SCORE_TREND_READINGS } from "@/lib/readings/trace-signals/health-score";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import {
   loadCatalogNames,
   loadSucceededTools,
@@ -224,7 +224,7 @@ export async function loadHealthPageModel(
     windowDays: WindowDays;
     lowConfidenceFloor?: number;
     /** What the project is (RTL-410, `projectProfileFor`); null when unreadable. */
-    profile?: ResolvedProfile | null;
+    profile?: ReadProfile | null;
   },
   nodeEnv: string | undefined = process.env.NODE_ENV,
   overrides: Partial<PageModelDeps> = {},

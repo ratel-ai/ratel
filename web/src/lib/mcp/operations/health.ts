@@ -34,7 +34,7 @@ import { signalsTitle } from "@/lib/readings/trace-signals/claims";
 import { DISMISSABLE_KINDS, isDismissable } from "@/lib/readings/trace-signals/dismiss";
 import { gainOf, type HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { type RunTrigger, setSignalDismissed } from "@/lib/readings/trace-signals/signals/queries";
 import {
   agentHealthHref,
@@ -107,12 +107,12 @@ export interface HealthOperationDeps extends ContentAccessDeps {
     projectId: string,
     windowDays: WindowDays,
     limits: AgentHealthLimits,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
   ) => Promise<HealthPageModel | null>;
   /**
    * What the project is (RTL-410), as the page reads it: null when unreadable. Optional: absent, no profile.
    */
-  loadProfile?: (projectId: string, organizationId: string) => Promise<ResolvedProfile | null>;
+  loadProfile?: (projectId: string, organizationId: string) => Promise<ReadProfile | null>;
   /** The project's recent imports; null when they could not be read (unknown, not none). */
   listImports: (projectId: string) => Promise<ImportSummary[] | null>;
   /**
@@ -142,7 +142,7 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   loadSelfCorrectionsCard: (
     projectId: string,
     windowDays: WindowDays,
-    profile?: ResolvedProfile | null,
+    profile?: ReadProfile | null,
   ) => Promise<SelfCorrectionsCardModel>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
@@ -526,13 +526,14 @@ function stateView(
 }
 
 /** The profile as MCP returns it: both axes, what was detected, and whether a setting changed it. */
-export function profileView(profile: ResolvedProfile) {
+export function profileView(profile: ReadProfile) {
   return {
     watch: profile.watch,
     content: profile.content,
     detected: profile.detected,
     overridden: profile.overridden,
-    label: profileLabel(profile),
+    // No kind with `flows` (ADR-0019): what content the traces hold, and no label.
+    label: profile.watch ? profileLabel({ watch: profile.watch, content: profile.content }) : null,
   };
 }
 
@@ -831,9 +832,9 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             href: agentHealthHref(ctx.projectId, windowDays),
           },
           truncated: tracker.value,
-          hint: profile
-            ? `${detectedLine(profile)} ${healthHint(model, state, openIssues)}`
-            : healthHint(model, state, openIssues),
+          hint: [profile ? detectedLine(profile) : null, healthHint(model, state, openIssues)]
+            .filter(Boolean)
+            .join(" "),
         };
       },
     }),
