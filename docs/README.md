@@ -8,6 +8,7 @@ Project documentation that doesn't belong in a code folder.
 adr/                              Architecture decision records
 assets/                           Images and other static assets
 schemas/                          JSON Schemas of the platform's documents
+self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 geography.md                      Where traces come from: the map widget and its data
 baseline-capture-distributed.md   Collecting seeding evidence from a multi-instance host
 internal-api.md                   The service-to-service routes, off by default
@@ -15,6 +16,8 @@ github-repositories.md            Design note: a project linked to its GitHub re
 ```
 
 ## Guides
+
+[Sending data](self-hosting/sending-data.md): how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, and which attributes unlock which pages.
 
 [Geography](geography.md) — the map widget: the attributes a location is read from, how to resolve IP addresses with DB-IP Lite, what is stored, and the licences of the data.
 
