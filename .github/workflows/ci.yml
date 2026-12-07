@@ -369,6 +369,26 @@ jobs:
           test "$web" -eq 0
           test "$worker" -gt 0
           grep --quiet 'the worker never migrates' <<<"$worker_logs"
+      - name: RQL parser starts on half a CPU
+        # Production runs the web task on 0.5 vCPU. The web container starts again with that
+        # limit: its boot starts the RQL parse workers, and each one must log that it is ready,
+        # with no failed start. Only the logs of the new start count.
+        run: |
+          web=$(docker compose ps --quiet web)
+          docker update --cpus 0.5 "$web"
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          docker compose restart web
+          docker compose up --detach --wait --wait-timeout 120 web
+          ready=0
+          for _ in $(seq 1 60); do
+            web_logs=$(docker logs --since "$since" "$web" 2>&1)
+            ready=$(grep -c '"msg":"rql_parser_\(ready\|slow_start\)"' <<<"$web_logs" || true)
+            if [ "$ready" -ge 2 ]; then break; fi
+            sleep 1
+          done
+          grep '"msg":"rql_parse' <<<"$web_logs" || true
+          if grep --quiet '"msg":"rql_parser_start_failed"' <<<"$web_logs"; then exit 1; fi
+          test "$ready" -ge 2
       - name: Logs
         if: failure()
         run: docker compose logs
