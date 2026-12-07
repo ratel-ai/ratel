@@ -1,5 +1,6 @@
 import { type PiiType, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
 import { findCustom } from "@/lib/ingest/pii/custom-rules";
+import { readable } from "@/lib/ingest/pii/readable";
 import {
   FIELD_IN_TEXT,
   fieldNameType,
@@ -185,8 +186,21 @@ function fieldsInText(text: string, types: ReadonlySet<PiiType>): PiiFinding[] {
   return out;
 }
 
-/** Everything the rules find in one segment. */
+/**
+ * Everything the rules find in one segment. The rules read the segment as `readable` shows it
+ * (escapes decoded, full-width characters in their plain form), and each finding is given back
+ * as the range of the raw text it came from.
+ */
 export function detectSegment(segment: Segment, policy: PiiPolicy): PiiFinding[] {
+  const view = readable(segment.text);
+  if (view === null) return detectText(segment, policy);
+  return detectText({ ...segment, text: view.text }, policy).map((finding) => {
+    const [start, end] = view.raw(finding.start, finding.end);
+    return { ...finding, start, end };
+  });
+}
+
+function detectText(segment: Segment, policy: PiiPolicy): PiiFinding[] {
   const { text } = segment;
   const out: PiiFinding[] = [];
   if (text.length === 0) return out;

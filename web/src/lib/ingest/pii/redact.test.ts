@@ -628,3 +628,25 @@ test("a token needs the deployment's secret: the database's salt alone cannot ma
   collector.finish();
   assert.deepEqual(Object.keys(object), ["[EMAIL]", "[EMAIL]#2"]);
 });
+
+test("an escaped character and a full-width one are read as what they stand for, and masked in place", () => {
+  const cases: [string, string][] = [
+    // JSON after prose is not opened as JSON, so its escapes stay in the text.
+    [
+      'The tool said: {"email":"ana\\u0040example.com","note":"x"} then stopped',
+      'The tool said: {"email":"[EMAIL]","note":"x"} then stopped',
+    ],
+    ["Write to ana\\u0040example.com please", "Write to [EMAIL] please"],
+    // Full-width forms, as Japanese, Chinese and Korean input methods type them.
+    ["Card ４１１１ １１１１ １１１１ １１１１ was charged", "Card [CARD] was charged"],
+    ["mail ａｎａ＠ｅｘａｍｐｌｅ．ｃｏｍ now", "mail [EMAIL] now"],
+    ["Phone ＋３４ ６１２ ３４５ ６７８", "Phone [PHONE]"],
+    // A pair of escapes for one character keeps the offsets after it right.
+    ["emoji \\ud83d\\ude00 and ana@example.com", "emoji \\ud83d\\ude00 and [EMAIL]"],
+  ];
+  for (const [text, masked] of cases) assert.equal(redactText(text, policy()), masked, text);
+  // An escaped backslash is text: what follows it is not an escape. Text in other scripts stays.
+  for (const text of ["path C:\\\\u0040notanescape", "日本語のテキストです", "ana\\u0040"]) {
+    assert.equal(redactText(text, policy()), text);
+  }
+});
