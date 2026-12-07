@@ -32,7 +32,12 @@ export function SetupGuide({
   serviceName: string;
 }) {
   const snippets = buildQuickstartSet({ endpoint, serviceName });
-  const install = snippets.typescript.install;
+  // One install tab per language that needs a package; the env-var and curl
+  // tabs need none.
+  const installs = QUICKSTART_LANGS.flatMap((lang) => {
+    const line = snippets[lang].install;
+    return line ? [{ label: QUICKSTART_LANG_LABELS[lang], code: line }] : [];
+  });
   const samples = QUICKSTART_LANGS.map((lang) => ({
     label: QUICKSTART_LANG_LABELS[lang],
     code: snippets[lang].code,
@@ -67,9 +72,7 @@ export function SetupGuide({
           title={hasApiKey ? "Add the SDK and send your first trace" : "Add the SDK and send a run"}
         >
           <div className="flex w-full flex-col gap-3">
-            {install ? (
-              <CodeBlock caption="Install" samples={[{ label: "Shell", code: install }]} />
-            ) : null}
+            {installs.length > 0 ? <CodeBlock caption="Install" samples={installs} /> : null}
             <CodeBlock samples={samples} />
           </div>
         </Step>

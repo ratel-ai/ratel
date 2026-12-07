@@ -17,8 +17,9 @@ const OPTIONS = QUICKSTART_LANGS.map((lang) => ({
 }));
 
 /**
- * "Send your first trace": the Ratel SDK wiring for TypeScript, with curl as
- * the zero-install fallback.
+ * "Send your first trace": the OTel env vars for an app that already exports
+ * traces, the Ratel SDK wiring for TypeScript, the OTel SDK for Python, and
+ * curl as the zero-install fallback.
  *
  * Upstream's component sits on its own code block and segmented control; this
  * one is the same shape on the design system's, so the snippet a reader meets
@@ -28,7 +29,7 @@ const OPTIONS = QUICKSTART_LANGS.map((lang) => ({
 export function SdkQuickstart({
   endpoint,
   serviceName,
-  defaultLang = "typescript",
+  defaultLang = QUICKSTART_LANGS[0],
   maxHeight,
   captureContent = false,
   className,
