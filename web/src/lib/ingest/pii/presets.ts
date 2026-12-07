@@ -48,7 +48,7 @@ export function overridesFor(_preset: PiiPreset, types: ReadonlySet<PiiType>): P
  */
 export function policyOf(
   selection: PiiSelection & { maskStyle: MaskStyle; rules?: readonly PiiCustomRule[] },
-  salt: string,
+  salt: string | null,
 ): PiiPolicy {
   return {
     types: selectedTypes(selection),

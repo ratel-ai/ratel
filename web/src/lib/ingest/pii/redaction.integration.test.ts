@@ -58,6 +58,7 @@ after(() => deployment.client.close());
 /** The ingest step over a deployment's own database, read fresh each time. */
 function redactionOf(target: Deployment, over: Partial<PiiIngestDeps> = {}) {
   return createPiiIngest({
+    secret: () => "test-secret",
     settings: (projectId) => loadPiiSettings(projectId, target.db as never),
     available: async () => true,
     now: (() => {

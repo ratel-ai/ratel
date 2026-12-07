@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
-import { createPiiIngest, type PiiBatchReport, type PiiIngestDeps } from "@/lib/ingest/pii/ingest";
+import {
+  createPiiIngest,
+  DEV_PII_HASH_SECRET,
+  type PiiBatchReport,
+  type PiiIngestDeps,
+  piiHashSecret,
+} from "@/lib/ingest/pii/ingest";
 import type { StoredPiiSettings } from "@/lib/ingest/pii/store";
 import { PII_REDACTED_KEY } from "@/lib/ingest/pii/telemetry";
 import { type PiiDetector, PiiDetectorUnavailableError } from "@/lib/ingest/pii/types";
@@ -39,6 +45,7 @@ function setup(over: Partial<PiiIngestDeps> = {}, settings: StoredPiiSettings | 
   const reads: string[] = [];
   let now = 0;
   const ingest = createPiiIngest({
+    secret: () => "test-secret",
     settings: async (projectId) => {
       reads.push(projectId);
       return settings;
@@ -275,4 +282,30 @@ test("a switch that cannot be read stops the batch, and is asked again on the ne
   assert.equal(await ingest.enabled("p"), true);
   await ingest.spans("p", [one]);
   assert.equal(one.attributes.text, "mail [EMAIL]");
+});
+
+test("the secret of tokens: the configured one, a public one only locally, none when deployed", () => {
+  const config = (environment: string, hashSalt?: string) =>
+    ({ app: { environment }, traceSignals: { hashSalt } }) as Parameters<typeof piiHashSecret>[0];
+  assert.equal(piiHashSecret(config("production", "set-secret")), "set-secret");
+  assert.equal(piiHashSecret(config("development")), DEV_PII_HASH_SECRET);
+  assert.equal(piiHashSecret(config("production")), null);
+  assert.equal(piiHashSecret(config("staging")), null);
+});
+
+test("a deployment without the secret masks an id as its label, with no token", async () => {
+  const keyed = setup();
+  const bare = setup({ secret: () => null });
+  const ids = () => span({ attributes: { "session.id": "ana@example.com" } });
+  const withKey = ids();
+  const without = ids();
+  await keyed.ingest.spans("p", [withKey]);
+  await bare.ingest.spans("p", [without]);
+  assert.match(String(withKey.attributes["session.id"]), /^\[EMAIL_[0-9a-f]{16}\]$/);
+  assert.equal(without.attributes["session.id"], "[EMAIL]");
+  // The token depends on the secret, not only on the project's salt.
+  const other = setup({ secret: () => "another-secret" });
+  const third = ids();
+  await other.ingest.spans("p", [third]);
+  assert.notEqual(third.attributes["session.id"], withKey.attributes["session.id"]);
 });

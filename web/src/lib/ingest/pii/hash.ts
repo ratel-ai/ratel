@@ -81,3 +81,40 @@ export function sha256Bytes(input: Uint8Array): Uint8Array {
   });
   return out;
 }
+
+const BLOCK = 64;
+
+/**
+ * HMAC-SHA-256 (RFC 2104) as hex: a digest that only a holder of the key can make. A hashed token
+ * of a value is one, so that a copy of the database alone cannot confirm a guessed email.
+ */
+export function hmacSha256Hex(key: string, text: string): string {
+  const encoder = new TextEncoder();
+  const raw = encoder.encode(key);
+  const secret: Uint8Array = raw.length > BLOCK ? sha256Bytes(raw) : raw;
+  const inner = new Uint8Array(BLOCK);
+  const outer = new Uint8Array(BLOCK);
+  for (let i = 0; i < BLOCK; i++) {
+    inner[i] = (secret[i] ?? 0) ^ 0x36;
+    outer[i] = (secret[i] ?? 0) ^ 0x5c;
+  }
+  const message = encoder.encode(text);
+  const first = new Uint8Array(BLOCK + message.length);
+  first.set(inner);
+  first.set(message, BLOCK);
+  const second = new Uint8Array(BLOCK + 32);
+  second.set(outer);
+  second.set(sha256Bytes(first), BLOCK);
+  let hex = "";
+  for (const byte of sha256Bytes(second)) hex += byte.toString(16).padStart(2, "0");
+  return hex;
+}
+
+/**
+ * The key of a project's hashed tokens: the deployment's secret, bound to the project's salt.
+ * The salt is in the database; the secret is not, so neither alone makes a token. Null without a
+ * secret: no token is made, and each value is its label.
+ */
+export function piiHashKey(projectSalt: string, secret: string | null): string | null {
+  return secret === null ? null : hmacSha256Hex(secret, `ratel-pii\u0000${projectSalt}`);
+}

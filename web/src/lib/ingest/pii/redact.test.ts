@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { test } from "node:test";
 import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { createCollector, MAX_NESTING, scanJson } from "@/lib/ingest/pii/collect";
-import { sha256Hex } from "@/lib/ingest/pii/hash";
+import { hmacSha256Hex, piiHashKey, sha256Hex } from "@/lib/ingest/pii/hash";
 import { hashedLabel, maskValue } from "@/lib/ingest/pii/mask";
 import { mergeFindings } from "@/lib/ingest/pii/merge";
 import { overridesFor, policyOf, selectedTypes } from "@/lib/ingest/pii/presets";
@@ -561,4 +561,70 @@ test("an object nested past the limit is replaced whole; the batch and its sibli
     assert.equal(JSON.stringify(attributes).includes("example.com"), false);
     assert.equal(JSON.stringify(attributes).includes("4155552671"), false);
   }
+});
+
+test("HMAC-SHA-256: the RFC 4231 values, and the platform's digest for any key and text", () => {
+  // RFC 4231, test cases 1 and 2.
+  assert.equal(
+    hmacSha256Hex("\u000b".repeat(20), "Hi There"),
+    "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7",
+  );
+  assert.equal(
+    hmacSha256Hex("Jefe", "what do ya want for nothing?"),
+    "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+  );
+  // A key longer than a block is hashed first; an empty key and text work too.
+  for (const [key, text] of [
+    ["k".repeat(131), "a long key"],
+    ["", ""],
+    ["key", "é".repeat(300)],
+    ["s".repeat(64), "a key of exactly one block"],
+  ]) {
+    assert.equal(hmacSha256Hex(key, text), createHmac("sha256", key).update(text).digest("hex"));
+  }
+});
+
+test("a token needs the deployment's secret: the database's salt alone cannot make it", () => {
+  const value = "ana@example.com";
+  const key = piiHashKey("salt-of-project", "deployment-secret");
+  assert.ok(key);
+  const token = hashedLabel("EMAIL", value, key, true);
+  assert.match(token, /^\[EMAIL_[0-9a-f]{16}\]$/);
+  // The same value in the same project: the same token, so grouping by user still works.
+  assert.equal(hashedLabel("EMAIL", " ANA@example.com ", key, true), token);
+  // Another project, or another secret: another token.
+  assert.notEqual(
+    hashedLabel("EMAIL", value, piiHashKey("other-salt", "deployment-secret"), true),
+    token,
+  );
+  assert.notEqual(
+    hashedLabel("EMAIL", value, piiHashKey("salt-of-project", "other-secret"), true),
+    token,
+  );
+  // A guess made with what the database holds (the salt) does not match.
+  const guess = sha256Hex(`salt-of-project\u0000EMAIL\u0000${value}`).slice(0, 16);
+  assert.notEqual(token, `[EMAIL_${guess}]`);
+  // No secret: no token, the label alone, in every style and for a project's own rule.
+  assert.equal(piiHashKey("salt-of-project", null), null);
+  assert.equal(hashedLabel("EMAIL", value, null, true), "[EMAIL]");
+  assert.equal(maskValue("EMAIL", value, { style: "hashed", salt: null }), "[EMAIL]");
+  const masked = redactText(
+    '{"seen": {"ana@example.com": 1, "bo@example.com": 2}}',
+    policy({ salt: null, style: "hashed" }),
+  );
+  // Two names that both became the label stay two fields, and a name already there is kept.
+  assert.deepEqual(Object.keys((JSON.parse(masked) as { seen: object }).seen), [
+    "[EMAIL]",
+    "[EMAIL]#2",
+  ]);
+  assert.equal(
+    redactText('{"ana@example.com":1,"[EMAIL]":0}', policy({ salt: null })),
+    '{"[EMAIL]#2":1,"[EMAIL]":0}',
+  );
+  const object: Record<string, unknown> = { "ana@example.com": 1, "bo@example.com": 2 };
+  const collector = createCollector();
+  collector.value(object, () => {});
+  redactCollectedSync(collector, policy({ salt: null }));
+  collector.finish();
+  assert.deepEqual(Object.keys(object), ["[EMAIL]", "[EMAIL]#2"]);
 });

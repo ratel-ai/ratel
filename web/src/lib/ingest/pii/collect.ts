@@ -168,8 +168,19 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
     let out = "";
     let at = 0;
     let changed = false;
+    /** The names each object of the text has so far: a masked name that repeats one is `…#2`. */
+    const names = new Map<Scope | null, Set<string>>();
     for (const part of node.parts) {
       const inner = render(part.node);
+      const key = part.node.kind === "text" ? segments[part.node.segment] : null;
+      if (key?.asKey) {
+        const taken = names.get(key.scope) ?? new Set<string>(key.scope?.keys);
+        names.set(key.scope, taken);
+        let name = inner.text;
+        for (let n = 2; inner.changed && taken.has(name); n++) name = `${inner.text}#${n}`;
+        taken.add(name);
+        inner.text = name;
+      }
       if (!inner.changed) continue;
       out += node.source.slice(at, part.start) + JSON.stringify(inner.text);
       at = part.end;

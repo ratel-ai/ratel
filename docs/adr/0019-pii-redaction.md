@@ -91,7 +91,11 @@ and ingest are unchanged. The editor tests a rule on pasted text before it is ad
 counts as `CUSTOM` in the batch log line, so that no label leaves the project.
 
 **Session and end-user ids are hashed, not removed.** An email used as `user.id` becomes one long
-token, the same on every row, so that grouping by user and by session still works.
+token, the same on every row, so that grouping by user and by session still works. The token is
+an HMAC of the value under a key made of the deployment's secret (`TRACE_SIGNALS_HASH_SALT`, as the
+turn ledger) and the project's salt. A salted SHA-256 was rejected: the salt sits in the same
+database as the traces, so a copy of it confirms any guessed email. A deployed environment without
+the secret masks the id as its label, with no token: grouping is lost there, nothing is exposed.
 
 **The raw copy is not kept.** `otlp_raw_exports` holds request bodies as sent. A request of a
 project that redacts adds no row there (the rule that a located batch already follows).

@@ -1,5 +1,5 @@
 import { type PiiType, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
-import { sha256Hex } from "@/lib/ingest/pii/hash";
+import { hmacSha256Hex } from "@/lib/ingest/pii/hash";
 import { CUSTOM_TYPE, type PiiFinding, type PiiPolicy } from "@/lib/ingest/pii/types";
 
 /**
@@ -30,8 +30,15 @@ function canonical(value: string): string {
   return /[a-z@]/.test(text) ? text : text.replace(/[\s().-]/g, "");
 }
 
-export function hashedLabel(type: PiiType, value: string, salt: string, long = false): string {
-  const token = sha256Hex(`${salt}\u0000${type}\u0000${canonical(value)}`);
+/** A token of the value under the key; its label alone when there is no key. */
+export function hashedLabel(
+  type: PiiType,
+  value: string,
+  key: string | null,
+  long = false,
+): string {
+  if (key === null) return label(type);
+  const token = hmacSha256Hex(key, `${type}\u0000${canonical(value)}`);
   return `[${piiTypeInfo(type).placeholder}_${token.slice(0, long ? LONG_TOKEN : TOKEN)}]`;
 }
 
@@ -91,8 +98,8 @@ function customMask(
   policy: Pick<PiiPolicy, "style" | "salt">,
   long: boolean,
 ) {
-  if (policy.style !== "hashed" && !long) return `[${label}]`;
-  const token = sha256Hex(`${policy.salt}\u0000${CUSTOM_TYPE}:${label}\u0000${canonical(value)}`);
+  if ((policy.style !== "hashed" && !long) || policy.salt === null) return `[${label}]`;
+  const token = hmacSha256Hex(policy.salt, `${CUSTOM_TYPE}:${label}\u0000${canonical(value)}`);
   return `[${label}_${token.slice(0, long ? LONG_TOKEN : TOKEN)}]`;
 }
 

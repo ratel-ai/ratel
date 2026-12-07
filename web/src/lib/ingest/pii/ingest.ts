@@ -1,5 +1,7 @@
+import { type Config, getConfig } from "@/config";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
 import type { PiiType } from "@/lib/ingest/pii/catalogue";
+import { piiHashKey } from "@/lib/ingest/pii/hash";
 import { policyOf } from "@/lib/ingest/pii/presets";
 import type { RedactionOutcome } from "@/lib/ingest/pii/redact";
 import { loadPiiSettings, type StoredPiiSettings } from "@/lib/ingest/pii/store";
@@ -11,6 +13,7 @@ import {
   redactSpans,
 } from "@/lib/ingest/pii/telemetry";
 import type { PiiDetector, PiiPolicy } from "@/lib/ingest/pii/types";
+import { isLocalEnvironment } from "@/lib/platform/environment";
 import { getLogger } from "@/lib/platform/logger";
 import { piiRedactionDecided } from "@/lib/platform/pii-redaction-flag";
 import { reportServerException } from "@/lib/platform/telemetry";
@@ -36,6 +39,11 @@ export interface PiiIngestDeps {
   /** The `piiRedaction` switch for the project. It rejects when the switch cannot be read. */
   available(projectId: string): Promise<boolean>;
   now(): number;
+  /**
+   * The deployment's secret for hashed tokens (TRACE_SIGNALS_HASH_SALT, as the turn ledger). Null
+   * in a deployed environment without one: no token is made, each value is its label.
+   */
+  secret(): string | null;
   /** The detectors, in order. Absent, the rules. */
   detectors?: readonly PiiDetector[];
   report?(batch: PiiBatchReport): void;
@@ -56,6 +64,7 @@ export const piiIngest = createPiiIngest({
   // Not `piiRedactionOn`: a switch that cannot be read is not "off" here.
   available: (projectId) => piiRedactionDecided({ projectId }),
   now: Date.now,
+  secret: () => piiHashSecret(),
   report: ({ projectId, signal, found, failed, types, ms }) =>
     logger.info({ project_id: projectId, signal, found, failed, types, ms }, "pii redacted"),
   captureFailure: (error, { projectId, signal, failed }) =>
@@ -66,6 +75,22 @@ export const piiIngest = createPiiIngest({
       failed,
     }),
 });
+
+/** Only a local environment hashes under this public value. */
+export const DEV_PII_HASH_SECRET = "ratel-pii-dev-secret";
+
+/**
+ * The deployment's secret for hashed tokens: TRACE_SIGNALS_HASH_SALT, the secret the turn ledger
+ * hashes end users with. A local environment falls back to a public development value; a deployed
+ * one without it gets null and makes no token, rather than a token anyone could recompute.
+ */
+export function piiHashSecret(
+  config: Pick<Config, "app" | "traceSignals"> = getConfig(),
+): string | null {
+  const configured = config.traceSignals.hashSalt;
+  if (configured) return configured;
+  return isLocalEnvironment(config.app.environment) ? DEV_PII_HASH_SECRET : null;
+}
 
 export function createPiiIngest(deps: PiiIngestDeps) {
   const kept = new Map<string, { policy: PiiPolicy | null; at: number }>();
@@ -144,7 +169,7 @@ export function createPiiIngest(deps: PiiIngestDeps) {
     let made: PiiPolicy | null = null;
     if (await deps.available(projectId)) {
       const settings = await deps.settings(projectId);
-      if (settings?.enabled) made = policyOf(settings, settings.salt);
+      if (settings?.enabled) made = policyOf(settings, piiHashKey(settings.salt, deps.secret()));
     }
     kept.set(projectId, { policy: made, at: now });
     return made;

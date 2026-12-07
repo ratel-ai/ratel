@@ -42,8 +42,11 @@ export interface PiiPolicy {
   /** Strict: a digit-only ID with a valid check digit counts without a context word. */
   strict: boolean;
   style: MaskStyle;
-  /** Keys the `hashed` tokens to the project. */
-  salt: string;
+  /**
+   * The key of hashed tokens (`piiHashKey`: the deployment's secret and the project's salt). Null
+   * when the deployment has no secret: no token is made, and each value is its label.
+   */
+  salt: string | null;
   /** The project's own rules; absent or null when it has none. */
   custom?: CustomMatcher | null;
 }
