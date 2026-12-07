@@ -264,6 +264,9 @@ pnpm --filter @ratel/platform otlp:replay traces.ndjson --key "$RATEL_API_KEY" -
 - It cuts JSON into requests under the limits (1,000 spans per request by default, `--max-spans`
   to change it). A protobuf body goes as it is.
 - Spans go to `/v1/traces`, log records to `/v1/logs`. The key may also come from `RATEL_API_KEY`.
+- Spans keep the times they have in the file. The trace lists show the last 30 days at most, so
+  older traces are stored but do not show in the lists. Open one by its id:
+  `$RATEL_URL/project/<project id>/traces/<trace id>`.
 
 The script is [`web/scripts/otlp-replay.mts`](../../web/scripts/otlp-replay.mts). To try it,
 replay one of the captured fixtures, for example
