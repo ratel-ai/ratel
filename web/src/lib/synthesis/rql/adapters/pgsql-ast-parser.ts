@@ -1,12 +1,13 @@
 // The worker loads the package by its name at run time: this import keeps it in the server output.
-import "pgsql-ast-parser";
-import type {
-  Expr,
-  From,
-  NodeLocation,
-  OrderByStatement,
-  SelectFromStatement,
-  Statement,
+// The server's process parses with it when no worker is ready.
+import {
+  type Expr,
+  type From,
+  type NodeLocation,
+  type OrderByStatement,
+  parse as parseSql,
+  type SelectFromStatement,
+  type Statement,
 } from "pgsql-ast-parser";
 import {
   BINARY_OPS,
@@ -27,7 +28,7 @@ import { RQL_LIMITS } from "../domain/limits";
 import { ParseBudget } from "../domain/parse-budget";
 import type { RqlParser } from "../ports/parser";
 import { ParsePool } from "./parse-pool";
-import { ParseWorker } from "./parse-worker";
+import { type ParserEvent, ParseWorker, type WorkerParse } from "./parse-worker";
 
 /**
  * The `RqlParser` over `pgsql-ast-parser`. The library parses Postgres; this file maps its tree
@@ -35,7 +36,9 @@ import { ParseWorker } from "./parse-worker";
  *
  * The library parses in a pool of worker threads (`parse-pool.ts`, `parse-worker.ts`): the
  * server's thread waits for no parse, a parse that passes `RQL_LIMITS.parseTimeoutMs` is stopped,
- * and each project has its parse time per minute (`parseBudgetMsPerMinute`).
+ * and each project has its parse time per minute (`parseBudgetMsPerMinute`). When no worker is
+ * ready, the text is parsed in the server's process: a query never fails because the workers start.
+ * The text passed the compiler's guard first (`domain/guard.ts`), so that parse is bounded.
  */
 
 const JSON_OPERATORS = new Set(["->", "->>", "#>", "#>>", "?", "?|", "?&", "#-", "@>", "<@"]);
@@ -76,28 +79,72 @@ const WARMUP_ROUNDS = 3;
 /** The key of the parses of a check with no project: they share one budget. */
 export const NO_PROJECT = "";
 
-const pool = new ParsePool<Statement[]>({
-  workers: RQL_LIMITS.parseWorkers,
-  makeWorker: makeRqlParseWorker,
-  queueMax: RQL_LIMITS.parseQueueMax,
-  queuePerProject: RQL_LIMITS.parseQueuePerProject,
-  queueWaitMs: RQL_LIMITS.parseQueueWaitMs,
-  budget: new ParseBudget({
-    budgetMs: RQL_LIMITS.parseBudgetMsPerMinute,
-    windowMs: 60_000,
-    now: () => performance.now(),
-  }),
-  rememberMs: REMEMBER_TIMED_OUT_MS,
-});
+const PARSE_OPTIONS = { locationTracking: true };
+
+/**
+ * The pool and the event reporter of the process, on `globalThis`: Next loads this file once for
+ * the boot (`instrumentation-node.ts`) and once for the routes, and both must share one pool.
+ */
+const SHARED = Symbol.for("ratel.platform.rql-parse-pool");
+
+interface Shared {
+  pool?: ParsePool<Statement[]>;
+  report?: (event: ParserEvent) => void;
+}
+
+function shared(): Shared {
+  const holder = globalThis as typeof globalThis & { [SHARED]?: Shared };
+  holder[SHARED] ??= {};
+  return holder[SHARED];
+}
+
+function pool(): ParsePool<Statement[]> {
+  const state = shared();
+  state.pool ??= new ParsePool<Statement[]>({
+    workers: RQL_LIMITS.parseWorkers,
+    makeWorker: makeRqlParseWorker,
+    queueMax: RQL_LIMITS.parseQueueMax,
+    queuePerProject: RQL_LIMITS.parseQueuePerProject,
+    queueWaitMs: RQL_LIMITS.parseQueueWaitMs,
+    budget: new ParseBudget({
+      budgetMs: RQL_LIMITS.parseBudgetMsPerMinute,
+      windowMs: 60_000,
+      now: () => performance.now(),
+    }),
+    rememberMs: REMEMBER_TIMED_OUT_MS,
+    fallback: parseSqlInProcess,
+    onEvent: reportParserEvent,
+  });
+  return state.pool;
+}
+
+/**
+ * Sends each event of the parser (a start, a late or failed start, a parse in the server's
+ * process) to `report`. The server sets it at boot to log them. Without it, a failed start and a
+ * parse in process are process warnings.
+ */
+export function reportParserEvents(report: (event: ParserEvent) => void): void {
+  shared().report = report;
+}
 
 /** A worker of the pool: `pgsql-ast-parser`, warm before its first parse. */
 export function makeRqlParseWorker(): ParseWorker<Statement[]> {
   return new ParseWorker<Statement[]>({
     module: "pgsql-ast-parser",
     entry: "parse",
-    options: { locationTracking: true },
+    options: PARSE_OPTIONS,
     warmup: Array.from({ length: WARMUP_ROUNDS }, () => RQL_WARMUP_TEXTS).flat(),
+    onEvent: reportParserEvent,
   });
+}
+
+/** The parse of the worker, in the server's process. */
+export function parseSqlInProcess(text: string): WorkerParse<Statement[]> {
+  try {
+    return { ok: true, value: parseSql(text, PARSE_OPTIONS) };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /** The parser of the compiler: each parse has `RQL_LIMITS.parseTimeoutMs`. */
@@ -105,9 +152,12 @@ export const pgsqlAstParser: RqlParser = {
   parse: (text, project) => parseWithin(text, RQL_LIMITS.parseTimeoutMs, project),
 };
 
-/** Starts the parser's workers, so that the next deadline counts the parse alone. */
-export async function warmParser(): Promise<void> {
-  await pool.warm();
+/**
+ * Starts the parser's workers, one after the other, so that the next deadline counts the parse
+ * alone. Waits at most `waitMs` for each. False when a worker is not ready.
+ */
+export function warmParser(waitMs?: number): Promise<boolean> {
+  return pool().warm(waitMs);
 }
 
 /**
@@ -118,13 +168,16 @@ export async function parseWithin(
   text: string,
   deadlineMs: number,
   project: string,
+  /** False: a text that no worker can parse now is `unavailable`, not parsed in this process. */
+  inProcess = true,
 ): Promise<ParseResult> {
   // A shorter deadline (the rest of a budget) says nothing of the text: it is not remembered.
-  const parsed = await pool.parse(
+  const parsed = await pool().parse(
     project,
     text,
     deadlineMs,
     deadlineMs >= RQL_LIMITS.parseTimeoutMs,
+    inProcess,
   );
   if (parsed.ok) return { ok: true, statements: parsed.value.map(mapStatement) };
   if ("busy" in parsed) {
@@ -372,4 +425,15 @@ function span(location: NodeLocation | undefined): Span | undefined {
 
 function firstLine(message: string): string {
   return message.split("\n")[0].trim();
+}
+
+function reportParserEvent(event: ParserEvent): void {
+  const report = shared().report;
+  try {
+    if (report) report(event);
+    else if (event.kind === "start_failed" || event.kind === "fallback")
+      process.emitWarning(`RQL parser: ${JSON.stringify(event)}`);
+  } catch {
+    // A report never fails a parse.
+  }
 }

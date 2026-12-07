@@ -30,6 +30,22 @@ export const RQL_LIMITS = Object.freeze({
    */
   parseWorkers: 2,
   /**
+   * The start time of a parse worker, in milliseconds, as the worker measures it: it loads the
+   * parser package and reads its warm-up texts. A longer start is logged as slow. A parse waits
+   * this long for a worker that starts, then it parses in the server's process. The worker is not
+   * stopped: it takes the next parses when it is ready.
+   */
+  parseStartMs: 2_000,
+  /** A worker that is not ready after this time is stopped, and its start counts as failed. */
+  parseStartGiveUpMs: 60_000,
+  /**
+   * After a failed start, the parses run in the server's process for this time, then a new worker
+   * starts. Each failed start in a row doubles the time, up to `parseRestartMaxMs`.
+   */
+  parseRestartFirstMs: 1_000,
+  /** The longest time between two starts of a parse worker that fail. */
+  parseRestartMaxMs: 30_000,
+  /**
    * The most parses that wait for a worker in one process, all projects together. One more is
    * refused (`rql_busy`). The free workers take the waiting projects in turns.
    */
