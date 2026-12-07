@@ -56,6 +56,7 @@ export function RepositoriesSettings({
   installUrl,
   appSetup,
   appCreated,
+  ownApp = false,
   installed,
   restricted,
   firstBuild,
@@ -72,6 +73,8 @@ export function RepositoriesSettings({
   appSetup: GitHubAppSetupView;
   /** GitHub just sent the admin back from creating the App. */
   appCreated: boolean;
+  /** Open source: the App is the install's own ("your GitHub App"), not Ratel's. */
+  ownApp?: boolean;
   /** The installation GitHub just sent the person back from, if any. */
   installed: number | null;
   /** Inside an admin support session: nothing is linked or unlinked. */
@@ -114,7 +117,7 @@ export function RepositoriesSettings({
             </Callout>
           ) : null}
           {installUrl ? (
-            <ConnectCard installUrl={installUrl} restricted={restricted} />
+            <ConnectCard installUrl={installUrl} restricted={restricted} ownApp={ownApp} />
           ) : (
             <CreateGitHubApp setup={appSetup} restricted={restricted} />
           )}
@@ -124,10 +127,22 @@ export function RepositoriesSettings({
   );
 }
 
-function ConnectCard({ installUrl, restricted }: { installUrl: string; restricted: boolean }) {
+function ConnectCard({
+  installUrl,
+  restricted,
+  ownApp,
+}: {
+  installUrl: string;
+  restricted: boolean;
+  ownApp: boolean;
+}) {
   return (
     <div className="flex flex-col items-start gap-4 rounded-lg border border-line p-5">
-      <p className="text-sm text-fg">Connect a GitHub account to find your agents.</p>
+      <p className="text-sm text-fg">
+        {ownApp
+          ? "Install your GitHub App on the repositories that hold your agents."
+          : "Install the Ratel GitHub App on the repositories that hold your agents."}
+      </p>
       <Button
         variant="primary"
         disabled={restricted}

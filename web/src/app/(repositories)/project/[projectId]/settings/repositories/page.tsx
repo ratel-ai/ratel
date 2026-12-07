@@ -1,5 +1,6 @@
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { getConfig } from "@/config";
 import { offerFirstBuild, selectedPane } from "@/lib/console/repositories/page-model";
 import { wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
@@ -76,6 +77,7 @@ export default async function RepositoriesSettingsPage({
       installUrl={installUrl}
       appSetup={appSetup}
       appCreated={search.github_app === "created"}
+      ownApp={getConfig().app.composition === "oss"}
       installed={installed !== null && Number.isSafeInteger(installed) ? installed : null}
       restricted={restricted}
       firstBuild={

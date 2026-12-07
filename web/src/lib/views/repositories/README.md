@@ -1,6 +1,6 @@
 # Repositories
 
-A project's linked GitHub repositories (RTL-408): the App install and the links, the code agents found in the code, the commits that make versions, the before/after of each pull request, the simulated sandboxes, the setup of the customer's CI and the GitHub events Ratel keeps. It is behind the `githubRepositories` flag. It is a draft, and nothing here is merged or deployed. The design, the flow, the App's permissions and the gaps are in [`docs/github-repositories.md`](../../../../../docs/github-repositories.md).
+A project's linked GitHub repositories (RTL-408): the App install and the links, the code agents found in the code, the commits that make versions, the before/after of each pull request, the simulated sandboxes, the setup of the customer's CI and the GitHub events Ratel keeps. It is behind the `githubRepositories` flag (`FF_GITHUB_REPOSITORIES`). The setup guide, with the App's permissions and events, is [`docs/github-repositories.md`](../../../../../docs/github-repositories.md).
 
 | Table | Holds |
 |---|---|
