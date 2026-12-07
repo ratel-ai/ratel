@@ -26,3 +26,5 @@ f1e10fee9898467b422e21e881ea16e524711d6e:web/src/lib/views/sandboxes/tests/image
 522b082fda86dd0971db529720416786da52d2c1:web/src/lib/console/api-key-cta.test.ts:generic-api-key:37
 522b082fda86dd0971db529720416786da52d2c1:web/src/lib/synthesis/traces/v2/views-ui.test.ts:generic-api-key:31
 522b082fda86dd0971db529720416786da52d2c1:web/src/lib/views/health/summary/summary-ui.test.ts:generic-api-key:60
+# PII redaction rules (PR 620): the regex that finds Bedrock API keys holds their fixed prefix, not a key.
+e4419163ebe4ac5064e28518b950f15bb151c46a:web/src/lib/ingest/pii/rules/vendor-keys.ts:aws-amazon-bedrock-api-key-short-lived:88
