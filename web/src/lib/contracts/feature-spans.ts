@@ -24,7 +24,8 @@ export type FeatureName =
   | "rql"
   | "sandboxes"
   | "evals"
-  | "repositories";
+  | "repositories"
+  | "agent_config";
 
 export type FeatureSpanOptions = {
   attributes?: Attributes;

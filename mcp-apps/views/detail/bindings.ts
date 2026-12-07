@@ -305,6 +305,65 @@ export const detailBindings: DetailBinding[] = [
     },
   },
   {
+    // The prompt Panel (components/console/catalog/agent-config/ConfigDetail.tsx, PromptDetail).
+    tool: "get_prompt",
+    config: {
+      root: "prompt",
+      title: "name",
+      fields: [
+        { key: "description", label: "What it is for" },
+        {
+          key: "status",
+          label: "Status",
+          format: "badge",
+          tones: SKILL_TONES,
+          labels: SKILL_LABELS,
+        },
+        { key: "version", label: "Version", format: "number" },
+        { key: "updatedAt", label: "Changed", format: "date" },
+        { key: "publishedAt", label: "Published", format: "date" },
+        { key: "text", label: "Text" },
+      ],
+      sections: [{ title: "Variables", kind: "list", key: "variables" }],
+    },
+  },
+  {
+    // The model Panel (components/console/catalog/agent-config/ConfigDetail.tsx, ModelDetail).
+    tool: "get_model",
+    config: {
+      root: "model",
+      title: "name",
+      subtitle: "model",
+      fields: [
+        { key: "description", label: "What it is for" },
+        { key: "provider", label: "Provider" },
+        { key: "model", label: "Model id" },
+        {
+          key: "status",
+          label: "Status",
+          format: "badge",
+          tones: SKILL_TONES,
+          labels: SKILL_LABELS,
+        },
+        { key: "version", label: "Version", format: "number" },
+        { key: "updatedAt", label: "Changed", format: "date" },
+        { key: "publishedAt", label: "Published", format: "date" },
+      ],
+      sections: [
+        {
+          title: "Settings",
+          kind: "fields",
+          key: "settings",
+          fields: [
+            { key: "temperature", label: "Temperature", format: "number" },
+            { key: "topP", label: "Top P", format: "number" },
+            { key: "maxOutputTokens", label: "Max output tokens", format: "number" },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // The SDK event panel (components/settings/v2/SdkEventPanel.tsx), in its order. The payload
     // stays in the tool's text answer.
     tool: "get_sdk_event",
