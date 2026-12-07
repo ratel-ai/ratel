@@ -140,7 +140,7 @@ test("a run over the stored ledger maps turns to traces and finds the OTel signa
   const window = signalWindow(WINDOW.end, 7);
   const { result } = await computeSignals(PROJECT_ID, window, {
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
-    loadContext: (p, w) => loadAnalysisContext(p, w, db),
+    loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
     linkPage: (p, turns) => linkRunsPage(p, turns, db),
   });
   const byKind = new Map(result.signals.map((s) => [s.kind, s]));

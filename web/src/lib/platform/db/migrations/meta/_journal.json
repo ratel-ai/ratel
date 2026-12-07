@@ -873,8 +873,15 @@
     {
       "idx": 124,
       "version": "7",
-      "when": 1796647672996,
-      "tag": "0124_github_app_credentials",
+      "when": 1796660616396,
+      "tag": "0124_agent_config",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1796660700000,
+      "tag": "0125_github_app_credentials",
       "breakpoints": true
     }
   ]

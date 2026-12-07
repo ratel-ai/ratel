@@ -100,7 +100,7 @@ async function seedOtelAgent(client: PGlite, db: Db) {
 function deps(db: Db, over: Partial<ComputeDeps> = {}): Partial<ComputeDeps> {
   return {
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
-    loadContext: (p, w) => loadAnalysisContext(p, w, db),
+    loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
     linkPage: (p, turns) => linkRunsPage(p, turns, db),
     ...over,
   };

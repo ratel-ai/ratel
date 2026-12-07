@@ -67,7 +67,7 @@ export const API_KEY_SCOPE_INFO: Readonly<Record<ApiKeyScope, ScopeInfo>> = {
   "catalog:read": {
     group: "Catalog",
     label: "Read the skill catalog",
-    description: "GET /v1/catalog and /v2/catalog",
+    description: "GET /v1/catalog, /v2/catalog and /v1/agent-config",
   },
   "catalog:write": {
     group: "Catalog",

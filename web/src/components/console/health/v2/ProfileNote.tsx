@@ -1,7 +1,7 @@
 import { ScanSearch } from "lucide-react";
 import Link from "next/link";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
-import { type ResolvedProfile, WATCH_MEANING } from "@/lib/readings/trace-signals/project-profile";
+import { type ReadProfile, WATCH_MEANING } from "@/lib/readings/trace-signals/project-profile";
 import { askCopy, detectedLine } from "@/lib/views/project-profile/copy";
 
 /**
@@ -15,12 +15,28 @@ export function ProfileNote({
   profile,
 }: {
   projectId: string;
-  profile: ResolvedProfile | null | undefined;
+  profile: ReadProfile | null | undefined;
 }) {
   if (!profile) return null;
   if (profile.watch === "conversational" && profile.content === "text" && !profile.overridden)
     return null;
   const ask = askCopy(profile);
+  const line = detectedLine(profile);
+  // No kind (`flows`, ADR-0020): only what the step types say, and nothing to change in Settings.
+  if (profile.watch === null || line === null) {
+    if (!ask) return null;
+    return (
+      <div
+        className="flex items-start gap-2 rounded-lg border border-line px-3 py-2 text-ui text-fg-muted"
+        data-health-profile={`steps:${profile.content}`}
+      >
+        <ScanSearch aria-hidden strokeWidth={1.5} className="mt-0.5 size-4 shrink-0" />
+        <p className="min-w-0 flex-1">
+          <span className="text-fg">{ask.title}.</span> {ask.detail}
+        </p>
+      </div>
+    );
+  }
   return (
     <div
       className="flex items-start gap-2 rounded-lg border border-line px-3 py-2 text-ui text-fg-muted"
@@ -28,8 +44,7 @@ export function ProfileNote({
     >
       <ScanSearch aria-hidden strokeWidth={1.5} className="mt-0.5 size-4 shrink-0" />
       <p className="min-w-0 flex-1">
-        <span className="text-fg">{detectedLine(profile)}</span>{" "}
-        {ask ? ask.detail : WATCH_MEANING[profile.watch]}{" "}
+        <span className="text-fg">{line}</span> {ask ? ask.detail : WATCH_MEANING[profile.watch]}{" "}
         <Link
           href={projectSettingsRoot(projectId)}
           className="text-fg underline underline-offset-2 hover:decoration-fg-muted"

@@ -184,10 +184,10 @@ export function jobDeps(
       computeSignals(projectId, window, {
         ...options,
         listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
-        loadContext: (p, w) => loadAnalysisContext(p, w, db),
+        loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
         linkPage: (p, turns) => linkRunsPage(p, turns, db),
       }),
-    loadSetupCounts: (p, w) => loadSetupCounts(p, w, db),
+    loadSetupCounts: (p, w, _db, options) => loadSetupCounts(p, w, db, options),
     enqueueLabels: async () => null,
     canLabel: () => false,
     countUnbuilt: (p, since) => countUnbuiltTurnEvents(p, since, UNBUILT_COUNT_CAP, db),

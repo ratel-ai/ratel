@@ -912,6 +912,22 @@ test("Hallucinations follows Self-corrections under Insights only with hallucina
   assert.ok(commands(nav).some((entry) => entry.href === `${root}/health/hallucinations`));
 });
 
+test("Flows follows Tasks under Insights only with flows on", () => {
+  const root = `/project/${P1}`;
+  const off = consoleNav({ projectId: P1, additions: [] });
+  assert.ok(!off.some((item) => item.id === "flows"), "off by default: no rail item");
+  assert.ok(
+    !commandEntries({ items: off, projectId: P1, projects: PROJECTS, pathname: root }).some(
+      (entry) => entry.href === `${root}/flows`,
+    ),
+    "and nothing in ⌘K",
+  );
+  const nav = consoleNav({ projectId: P1, additions: [], flows: true });
+  const insights = nav.filter((item) => item.section === "group:insights").map((item) => item.id);
+  assert.deepEqual(insights.slice(0, 2), ["tasks", "flows"]);
+  assert.equal(activeNavItemId(`${root}/flows`, nav), "flows");
+});
+
 test("the command menu finds Self-corrections by its keywords", () => {
   const entries = commandEntries({
     items: consoleNav({ projectId: P1, additions: [] }),

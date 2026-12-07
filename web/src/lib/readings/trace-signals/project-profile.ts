@@ -48,6 +48,18 @@ export interface ProfileOverride {
   content: ContentKind | null;
 }
 
+/**
+ * What the pages read a project by. With `projectProfiles`: the resolved profile, a kind and its
+ * content. With `flows` alone: what content the traces hold and no kind (`watch` null, RAT-1920),
+ * so every page says only what the step types it sees support.
+ */
+export interface ReadProfile {
+  watch: WatchKind | null;
+  content: ContentKind;
+  detected: ProjectProfile | null;
+  overridden: boolean;
+}
+
 /** The profile the console reads by: the detection, with the override on top. */
 export interface ResolvedProfile extends ProjectProfile {
   /** What the data said; null before the first reading that stored one. */

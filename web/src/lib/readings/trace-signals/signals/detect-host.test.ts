@@ -19,9 +19,11 @@ import type { SignalKind } from "@/lib/readings/trace-signals/view";
  * calls, no words.
  */
 
-function analyze(specs: readonly OtelTraceSpec[]) {
+function analyze(specs: readonly OtelTraceSpec[], hostSignals = true) {
   const world = otelWorld(specs);
-  return analyzeTurns(world.turns, contextFor(world.turns, { otel: world.facts }));
+  return analyzeTurns(world.turns, contextFor(world.turns, { otel: world.facts }), {
+    hostSignals,
+  });
 }
 
 const only = (signals: readonly DetectedSignal[], kind: SignalKind) =>
@@ -38,7 +40,9 @@ const failed = (version: string, agent = "invoke_agent claude") =>
 
 test("without OTel facts no run-level kind is measured or found", () => {
   const world = otelWorld([...times(40, () => failed("3.7.0")), ...times(40, () => ok("3.7.1"))]);
-  const result = analyzeTurns(world.turns, contextFor(world.turns, { otel: null }));
+  const result = analyzeTurns(world.turns, contextFor(world.turns, { otel: null }), {
+    hostSignals: true,
+  });
   for (const kind of HOST_KINDS) {
     assert.equal(result.measured.has(kind), false, kind);
     assert.equal(only(result.signals, kind).length, 0, kind);
@@ -224,4 +228,15 @@ test("a run that failed on its own counts for the release even when its calls wo
     only(result.signals, "release_failing").map((s) => s.metrics.version),
     ["1.0.0"],
   );
+});
+
+test("with projectProfiles off a run-level kind is measured but never raised", () => {
+  const specs = [...times(40, () => failed("3.7.0")), ...times(40, () => ok("3.7.1"))];
+  assert.equal(only(analyze(specs).signals, "release_failing").length, 1, "on: raised");
+  const off = analyze(specs, false);
+  assert.deepEqual(
+    off.signals.filter((s) => (HOST_KINDS as readonly string[]).includes(s.kind)),
+    [],
+  );
+  assert.ok(off.measured.has("release_failing"), "still measured, so an open one closes");
 });

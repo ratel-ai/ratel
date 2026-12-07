@@ -227,7 +227,7 @@ async function healthFailed(db: Db, unified: boolean): Promise<number> {
   const window = signalWindow(new Date(LATER.getTime() + 60_000), 7);
   const { result } = await computeSignals(PROJECT_ID, window, {
     listPage: (p, range, _db, limit) => listClosedTurnsPage(p, range, db, limit),
-    loadContext: (p, w) => loadAnalysisContext(p, w, db),
+    loadContext: (p, w, _db, options) => loadAnalysisContext(p, w, db, options),
     linkPage: (p, turns) => linkRunsPage(p, turns, db),
     ...(unified ? { unifiedRunStatus: true } : {}),
   });

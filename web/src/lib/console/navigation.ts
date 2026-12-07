@@ -97,9 +97,11 @@ export function consoleNav({
   entityPages = false,
   sentiment = false,
   hallucinations = false,
+  flows = false,
   sandboxPage = false,
   evalsPage = false,
   agentPage = false,
+  agentConfigPages = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -121,6 +123,8 @@ export function consoleNav({
   sentiment?: boolean;
   /** `hallucinationDetection` on for the shown organization: Hallucinations under Insights. */
   hallucinations?: boolean;
+  /** `flows` on for the shown organization (RAT-1787): Flows right after Tasks under Insights. */
+  flows?: boolean;
   /** `sandboxes` on for the shown organization: Sandboxes before Catalog and Settings. */
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
@@ -131,6 +135,8 @@ export function consoleNav({
    * destination, not the head of the rail.
    */
   agentPage?: boolean;
+  /** `agentConfig` on for the shown organization: Prompts and Models under Catalog (ADR-0019). */
+  agentConfigPages?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -232,6 +238,30 @@ export function consoleNav({
               icon: "catalog",
               keywords: ["instructions", "prompts"],
             },
+            ...(agentConfigPages
+              ? [
+                  {
+                    id: "catalog-prompts",
+                    label: "Prompts",
+                    href: `${root}/catalogs/prompts`,
+                    icon: "catalog" as const,
+                    keywords: ["system prompt", "instructions", "agent config", "templates"],
+                  },
+                  {
+                    id: "catalog-models",
+                    label: "Models",
+                    href: `${root}/catalogs/models`,
+                    icon: "catalog" as const,
+                    keywords: [
+                      "llm",
+                      "model settings",
+                      "temperature",
+                      "switch model",
+                      "agent config",
+                    ],
+                  },
+                ]
+              : []),
             {
               id: "catalog-test",
               label: "Test a search",
@@ -399,6 +429,7 @@ export function consoleNav({
           evalsPage,
           agentPage,
           hallucinations,
+          flows,
         })
       : core),
     ...additions.map((item) => ({
@@ -432,6 +463,7 @@ function stageRailNav(
     evalsPage,
     agentPage,
     hallucinations,
+    flows,
   }: {
     entityPages: boolean;
     sentiment: boolean;
@@ -439,6 +471,7 @@ function stageRailNav(
     evalsPage: boolean;
     agentPage: boolean;
     hallucinations: boolean;
+    flows: boolean;
   },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
@@ -515,6 +548,7 @@ function stageRailNav(
     ...stage("monitor", "Monitor", withMonitoringPages(root, { overview, health, traces })),
     ...stage("insights", "Insights", [
       tasks,
+      ...(flows ? [flowsItem(root)] : []),
       pick("intents"),
       selfCorrections,
       ...(hallucinations ? [hallucinationsItem(root)] : []),
@@ -560,6 +594,17 @@ function stageRailNav(
     ...(agentPage ? [agent] : []),
     pick("settings"),
   ];
+}
+
+/** Flows (`flows`, RAT-1787): every run's steps, whatever the spans show, an Insights page. */
+function flowsItem(root: string): NavItem {
+  return {
+    id: "flows",
+    label: "Flows",
+    href: `${root}/flows`,
+    icon: "flows",
+    keywords: ["flows", "steps", "pipeline", "sequence", "transitions", "fail rate", "latency"],
+  };
 }
 
 /** Hallucinations (`hallucinationDetection`): what the agent made up, an Insights page. */

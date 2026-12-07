@@ -33,12 +33,16 @@ export type ShellData = {
   sentimentOrganizations?: readonly string[];
   /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Agent health. */
   hallucinationOrganizations?: readonly string[];
+  /** `flows`: the organizations whose projects show Flows under Insights. */
+  flowsOrganizations?: readonly string[];
   /** The organizations with `sandboxes` on: their rail shows Sandboxes. */
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
   evalsOrganizations?: readonly string[];
   /** The organizations with `agents` on: their rail shows the Agent tab. */
   agentOrganizations?: readonly string[];
+  /** The organizations with `agentConfig` on: their rail shows Prompts and Models under Catalog. */
+  agentConfigOrganizations?: readonly string[];
   /** The edition's rail switcher, rendered on the server for each rail width; the project switcher otherwise. */
   scopeSwitcher: { expanded: ReactNode; collapsed: ReactNode } | null;
   /** Menu items the edition adds to the account menu, rendered on the server. */

@@ -14,6 +14,7 @@ import {
 import { type McpErrorCode, McpOperationError } from "@/lib/mcp/errors";
 import { mcpLaunchAccess } from "@/lib/mcp/launch-access";
 import { buildRequestRegistry } from "@/lib/mcp/operations";
+import { agentConfigForCaller } from "@/lib/mcp/operations/agent-config";
 import { evalsForCaller } from "@/lib/mcp/operations/evals";
 import { loopReadOperations, loopWriteOperations } from "@/lib/mcp/operations/loop";
 import {
@@ -22,6 +23,7 @@ import {
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { agentsForCaller } from "@/lib/mcp/operations/project-agent";
+import { projectProfilesForCaller } from "@/lib/mcp/operations/project-profile";
 import { repositoriesForCaller } from "@/lib/mcp/operations/repositories";
 import { describeCaller } from "@/lib/mcp/operations/scope";
 import { mcpOrigin, mcpResourceMetadataUrl } from "@/lib/mcp/public-origin";
@@ -137,6 +139,10 @@ export interface McpRouteDeps {
   repositories?: (auth: McpAuthContext) => Promise<boolean>;
   /** `agents`, for this caller: whether the project agent's tools exist. */
   agents?: (auth: McpAuthContext) => Promise<boolean>;
+  /** `projectProfiles`, for this caller: whether the project kind tools exist. */
+  projectProfiles?: (auth: McpAuthContext) => Promise<boolean>;
+  /** `agentConfig`, for this caller: whether the prompt and model tools exist. */
+  agentConfig?: (auth: McpAuthContext) => Promise<boolean>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
   now?: () => number;
@@ -493,12 +499,20 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, repositories, agents] = await Promise.all([
+  const [evals, repositories, agents, projectProfiles, agentConfig] = await Promise.all([
     (deps.evals ?? evalsForCaller)(auth),
     (deps.repositories ?? repositoriesForCaller)(auth),
     (deps.agents ?? agentsForCaller)(auth),
+    (deps.projectProfiles ?? projectProfilesForCaller)(auth),
+    (deps.agentConfig ?? agentConfigForCaller)(auth),
   ]);
-  const registry = buildRequestRegistry({ evals, repositories, agents });
+  const registry = buildRequestRegistry({
+    evals,
+    repositories,
+    agents,
+    projectProfiles,
+    agentConfig,
+  });
   const server = createRatelMcpServer({
     auth,
     registry,

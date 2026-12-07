@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
 import { agentsOrganizationIds } from "@/lib/agents/gate";
+import { agentConfigOrganizationIds } from "@/lib/catalog/agent-config/gate";
 import { composition } from "@/lib/composition";
 import { getConsoleScope } from "@/lib/console/shell-data";
 import {
@@ -10,6 +11,8 @@ import {
 } from "@/lib/console/sidebar-cookie";
 import { getThemeChoice } from "@/lib/console/theme/server";
 import type { EditionUi } from "@/lib/contracts/composition";
+import { organizationIdsWithFeature } from "@/lib/platform/experimental-features";
+import { FLOWS_FLAG } from "@/lib/platform/flows-flag";
 import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
@@ -41,6 +44,8 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
     agentOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
+    flowsOrganizations,
+    agentConfigOrganizations,
   ] = await Promise.all([
     entityPagesOrganizationIds(organizations),
     sandboxOrganizationIds(organizations),
@@ -48,6 +53,8 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
     agentsOrganizationIds(organizations),
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
+    organizationIdsWithFeature(FLOWS_FLAG, organizations).catch(() => []),
+    agentConfigOrganizationIds(organizations).catch(() => []),
   ]);
   const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
   const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
@@ -79,9 +86,11 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
           entityPagesOrganizations,
           sentimentOrganizations,
           hallucinationOrganizations,
+          flowsOrganizations,
           sandboxOrganizations,
           evalsOrganizations,
           agentOrganizations,
+          agentConfigOrganizations,
           productName: productName(),
           scopeSwitcher: ScopeSwitcher
             ? {

@@ -24,6 +24,12 @@ test("parsing reads the kind and keeps everything after the first colon", () => 
   );
 });
 
+test("a prompt and a model are items too, keyed by their id", () => {
+  assert.deepEqual(parseItemKey("prompt:p-1"), { kind: "prompt", id: "p-1" });
+  assert.deepEqual(parseItemKey("model:m-1"), { kind: "model", id: "m-1" });
+  assert.equal(parseItemKey("prompts:p-1"), null);
+});
+
 test("anything malformed is no selection", () => {
   for (const value of [
     null,

@@ -57,7 +57,13 @@ async function readPage(
   type: (typeof OTEL_FACT_TYPES)[number],
   range: { from: Date; to: Date; after: Cursor | null },
   db: OtelFactsDb,
+  emitterArgHash: boolean,
 ): Promise<RawRow[]> {
+  // An emitter's own argument hash is project profiles' (RTL-410): off, only the hash of the sent
+  // arguments counts, as before.
+  const argHash = emitterArgHash
+    ? sql`coalesce(${traceEvents.payload} ->> 'sent_arg_hash', ${traceEvents.payload} ->> 'arg_hash')`
+    : sql`${traceEvents.payload} ->> 'arg_hash'`;
   const keyset = range.after
     ? sql`(${eventTime}, ${traceEvents.id}) > (${range.after.atRaw}::timestamptz, ${range.after.id}::uuid)`
     : undefined;
@@ -70,7 +76,7 @@ async function readPage(
             isNotNull(traceEvents.errorMessage),
             sql`jsonb_typeof(${traceEvents.payload} -> 'result_empty') = 'boolean'`,
             sql`${traceEvents.payload} ->> 'result_no_such_tool' = 'true'`,
-            sql`jsonb_typeof(${traceEvents.payload} -> 'arg_hash') = 'string'`,
+            sql`${argHash} is not null`,
             sql`jsonb_typeof(${traceEvents.payload} -> 'agent') = 'string'`,
           );
   return db
@@ -83,7 +89,7 @@ async function readPage(
         boolean | null
       >`case jsonb_typeof(${traceEvents.payload} -> 'result_empty') when 'boolean' then (${traceEvents.payload} ->> 'result_empty')::boolean end`,
       resultNoSuchTool: sql<boolean>`coalesce(${traceEvents.payload} ->> 'result_no_such_tool' = 'true', false)`,
-      argHash: sql<string | null>`${traceEvents.payload} ->> 'arg_hash'`,
+      argHash: sql<string | null>`${argHash}`,
       inputTokens: traceEvents.inputTokens,
       outputTokens: traceEvents.outputTokens,
       menu: sql<
@@ -138,11 +144,12 @@ async function readType(
   budget: number,
   add: (row: OtelFactRow) => void,
   db: OtelFactsDb,
+  emitterArgHash = false,
 ): Promise<number> {
   let read = 0;
   let after: Cursor | null = null;
   while (read < budget) {
-    const rows = await readPage(projectId, type, { ...range, after }, db);
+    const rows = await readPage(projectId, type, { ...range, after }, db, emitterArgHash);
     for (const row of rows.slice(0, budget - read)) add(toFactRow(row));
     read += Math.min(rows.length, budget - read);
     const last = rows.at(-1);
@@ -282,6 +289,16 @@ export async function loadOtelFacts(
   window: { start: Date; end: Date },
   db: OtelFactsDb = getDb(),
   maxRows: number = MAX_OTEL_FACT_ROWS,
+  /** Read the root spans and tool naming too (RTL-410): `projectProfiles` on. Off, they are not read. */
+  {
+    runFacts = false,
+    emitterArgHash = false,
+  }: {
+    /** Read the root spans and tool naming too: project profiles' and the shared failed-run rule's. */
+    runFacts?: boolean;
+    /** Read an emitter's own argument hash (`sent_arg_hash`): project profiles' only. */
+    emitterArgHash?: boolean;
+  } = {},
 ): Promise<OtelFacts | null> {
   const range = {
     from: new Date(window.start.getTime() - OTEL_FACTS_SLACK_MS),
@@ -291,8 +308,17 @@ export async function loadOtelFacts(
     const builder = createOtelFactsBuilder();
     let read = 0;
     for (const type of OTEL_FACT_TYPES) {
-      read += await readType(projectId, type, range, maxRows - read, (row) => builder.add(row), db);
+      read += await readType(
+        projectId,
+        type,
+        range,
+        maxRows - read,
+        (row) => builder.add(row),
+        db,
+        emitterArgHash,
+      );
     }
+    if (!runFacts) return builder.finish();
     // Root spans are extra facts (RTL-410): a failed read drops them, never the facts above.
     const roots = await bestEffort(projectId, "roots", () =>
       readRoots(projectId, range, maxRows - read, db),

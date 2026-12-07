@@ -70,3 +70,29 @@ test("the detected line says what was detected and what was set over it, without
   );
   assert.equal(set.includes(String.fromCharCode(0x2014)), false, "no em dash");
 });
+
+test("no kind (flows): traces without a model call say there is no message, never 'not captured'", () => {
+  const steps = { watch: null, content: "none_by_design" } as const;
+  assert.equal(askCopy(steps)?.title, "No message in these traces");
+  assert.equal(mayCallNotCaptured(steps), false);
+  assert.equal(firstMessageFallback(steps), "No message");
+  assert.equal(readsAsRuns(steps), true, "no model call: runs on a time axis, read from the steps");
+  assert.equal(wordsNotMeasured(steps), true);
+  assert.equal(
+    detectedLine({ ...steps, detected: null, overridden: false }),
+    null,
+    "no kind to name",
+  );
+});
+
+test("no kind (flows): model calls without their words still say capture is off", () => {
+  const off = { watch: null, content: "structure_only" } as const;
+  assert.equal(askCopy(off)?.absence, "turned_off");
+  assert.equal(firstMessageFallback(off), "Not captured");
+  assert.equal(readsAsRuns(off), false);
+  assert.equal(
+    askCopy({ watch: null, content: "text" }),
+    null,
+    "the words are there: nothing to say",
+  );
+});

@@ -2,7 +2,7 @@ import type { PlanLimits } from "@/lib/platform/entitlements";
 import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import type { WorkflowsView } from "@/lib/readings/trace-signals/view-workflows";
@@ -605,7 +605,7 @@ export interface HealthPageModel {
    */
   setup?: StoredSetup | null;
   /** What the project is (RTL-410, `project-profile.ts`); absent when unreadable. */
-  profile?: ResolvedProfile;
+  profile?: ReadProfile;
   /** When the signals were last computed; null before the first run. */
   computedAt: string | null;
   /**

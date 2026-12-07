@@ -97,7 +97,7 @@ test("an agent host's spans count as an agent host, and its roots read as run fa
     [{}],
   );
 
-  const counts = await loadSetupCounts(PROJECT_ID, WINDOW, db);
+  const counts = await loadSetupCounts(PROJECT_ID, WINDOW, db, { spanShapes: true });
   assert.deepEqual(counts.otel.spans, {
     roots: 3,
     agentRoots: 3,
@@ -111,7 +111,10 @@ test("an agent host's spans count as an agent host, and its roots read as run fa
   });
   assert.deepEqual(detectProfile(counts), { watch: "agent_host", content: "none_by_design" });
 
-  const facts = await loadOtelFacts(PROJECT_ID, WINDOW, db);
+  const off = await loadOtelFacts(PROJECT_ID, WINDOW, db);
+  assert.equal(off?.roots, undefined, "projectProfiles off: the root spans are not read");
+  assert.equal(off?.toolNaming, undefined);
+  const facts = await loadOtelFacts(PROJECT_ID, WINDOW, db, undefined, { runFacts: true });
   assert.deepEqual(facts?.roots?.get("a".repeat(32)), {
     failed: false,
     version: "3.8.0",
@@ -138,7 +141,7 @@ test("a search gateway's spans count as Ratel searches with their queries", asyn
       [root],
     );
   }
-  const counts = await loadSetupCounts(PROJECT_ID, WINDOW, db);
+  const counts = await loadSetupCounts(PROJECT_ID, WINDOW, db, { spanShapes: true });
   assert.equal(counts.otel.spans?.searchSpans, 2);
   assert.equal(counts.otel.spans?.searchSpansWithQuery, 2);
   assert.deepEqual(detectProfile(counts), { watch: "search_gateway", content: "text" });
@@ -175,6 +178,7 @@ test("the override is kept per project, cleared with both axes unset, and read o
   });
 
   const resolved = await projectProfileFor(PROJECT_ID, null, {
+    enabled: async () => true,
     detected: (id) => loadDetectedProfile(id, db),
     override: (id) => loadProfileOverride(id, db),
   });
@@ -194,9 +198,23 @@ test("a failed root read drops the root facts only, never the rest of the OTel f
     [PROJECT_ID, "f".repeat(32)],
   );
   await client.exec("drop table otel_spans cascade");
-  const facts = await loadOtelFacts(PROJECT_ID, WINDOW, db);
+  const facts = await loadOtelFacts(PROJECT_ID, WINDOW, db, undefined, { runFacts: true });
   assert.ok(facts, "the facts still load");
   assert.equal(facts.stepFacts.get("99999999-9999-4999-8999-999999999999")?.errorType, "timeout");
   assert.equal(facts.roots?.size, 0);
   assert.equal(facts.toolNaming?.size, 0);
+});
+
+test("an emitter's own argument hash is read only with projectProfiles on", async () => {
+  const { client, db } = await setupDb();
+  await client.query(
+    `insert into trace_events (id, project_id, type, session_id, occurred_at, received_at, client_event_id, trace_id, ingest_source, payload)
+     values ('88888888-8888-4888-8888-888888888888', $1, 'invoke_end', 's-1', '2026-11-10T12:00:00Z', '2026-11-10T12:00:00Z', 'e-1', $2, 'otlp', '{"sent_arg_hash":"h-1"}'::jsonb)`,
+    [PROJECT_ID, "9".repeat(32)],
+  );
+  const id = "88888888-8888-4888-8888-888888888888";
+  const off = await loadOtelFacts(PROJECT_ID, WINDOW, db);
+  assert.equal(off?.stepFacts.get(id)?.argHash ?? null, null, "off: as before RTL-410");
+  const on = await loadOtelFacts(PROJECT_ID, WINDOW, db, undefined, { emitterArgHash: true });
+  assert.equal(on?.stepFacts.get(id)?.argHash, "h-1");
 });

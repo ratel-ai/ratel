@@ -287,11 +287,18 @@ const CHAT_ONLY_KEYS: ReadonlySet<SetupKey> = new Set<SetupKey>([
  */
 export function setupFactsFor(
   setup: StoredSetup | null,
-  profile: { watch: string; content: string } | null,
+  profile: { watch: string | null; content: string } | null,
 ): StoredSetup | null {
   if (!setup) return null;
   const keep = (key: SetupKey): boolean => {
     if (!profile) return !HOST_SETUP_KEYS.has(key);
+    // No kind (`flows`, ADR-0020): only the step types seen. Without a model call there is no
+    // model call, content or tool definition to ask for.
+    if (profile.watch === null)
+      return (
+        !HOST_SETUP_KEYS.has(key) &&
+        !(profile.content === "none_by_design" && CHAT_ONLY_KEYS.has(key))
+      );
     switch (profile.watch) {
       case "agent_host":
       case "tool_server":

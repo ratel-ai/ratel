@@ -2,6 +2,7 @@ import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentApprovalOperations } from "@/lib/mcp/operations/agent-approvals";
 import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
+import { agentConfigOperations } from "@/lib/mcp/operations/agent-config";
 import { agentMemoryOperations } from "@/lib/mcp/operations/agent-memory";
 import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
 import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
@@ -90,6 +91,10 @@ export interface AssembleOptions {
   repositories?: boolean;
   /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
   agents?: boolean;
+  /** List `get_project_profile` and `set_project_profile` (`projectProfiles` of the caller). Off, they do not exist. */
+  projectProfiles?: boolean;
+  /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
+  agentConfig?: boolean;
   /**
    * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
@@ -115,6 +120,7 @@ export function assembleOperations(
     ...scopeOperations(),
     ...overviewOperations(),
     ...catalogOperations(),
+    ...(options.agentConfig ? agentConfigOperations() : []),
     ...observabilityOperations(),
     ...runsOperations(),
     ...mcpServersOperations(),
@@ -162,7 +168,7 @@ export function assembleOperations(
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
-    ...projectProfileReadOperations(),
+    ...(options.projectProfiles ? projectProfileReadOperations() : []),
     ...writeOperations(),
     ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
@@ -175,7 +181,7 @@ export function assembleOperations(
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
-    ...projectProfileWriteOperations(),
+    ...(options.projectProfiles ? projectProfileWriteOperations() : []),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);

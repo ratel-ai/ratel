@@ -14,9 +14,12 @@ import {
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId as getOrganizationByProjectIdFn } from "@/lib/platform/organizations";
+import { projectProfilesOn } from "@/lib/platform/project-profiles-flag";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
 import { models } from "@/lib/readings/models";
+import { flowsEnabled, readFlows } from "@/lib/readings/trace-signals/flows/read";
+import type { StoredFlows } from "@/lib/readings/trace-signals/flows/types";
 import type {
   HallucinationRunInput,
   HallucinationRunResult,
@@ -221,6 +224,12 @@ export interface ComputeJobDeps {
   ) => Promise<Partial<WorkflowConfig> | null>;
   /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
   fixedWindow?: (projectId: string) => Promise<boolean>;
+  /** `projectProfiles` for the project: on, the run-level issues are raised. Absent, off. */
+  projectProfiles?: (projectId: string, organization: unknown) => Promise<boolean>;
+  /** `flows` for the project (RAT-1787): on, the run stores `summary.flows`. Absent, off. */
+  flowsEnabled?: (projectId: string, organization: unknown) => Promise<boolean>;
+  /** The window's spans folded into flows. */
+  readFlows?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredFlows>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -262,7 +271,8 @@ function defaultDeps(config: Config): ComputeJobDeps {
     persist: persistSignalRunFn,
     compute: computeSignalsFn,
     observability: createBackgroundObservability(),
-    loadSetupCounts: (projectId, window) => loadSetupCountsFn(projectId, window),
+    loadSetupCounts: (projectId, window, db, options) =>
+      loadSetupCountsFn(projectId, window, db, options),
     enqueueLabels: (projectId) => enqueueLabelWorkflowsJobFn(projectId),
     canLabel: () =>
       models.text("workflow_label", { config }) !== null || decisionEngineConfigured(config),
@@ -280,6 +290,11 @@ function defaultDeps(config: Config): ComputeJobDeps {
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
     unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
+    flowsEnabled: (projectId, organization) =>
+      flowsEnabled(projectId, organizationIdOf(organization).organizationId, config),
+    readFlows: (projectId, window) => readFlows(projectId, window),
+    projectProfiles: (projectId, organization) =>
+      projectProfilesOn({ projectId, ...organizationIdOf(organization) }, { config }),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -427,12 +442,14 @@ export async function computeProjectTraceSignals(
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
     const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
+    const hostSignals = (await deps.projectProfiles?.(projectId, organization)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
       ...(unified ? { unifiedRunStatus: true } : {}),
       ...(fixedWindow ? { fixedWindow: true } : {}),
+      ...(hostSignals ? { hostSignals } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -445,6 +462,7 @@ export async function computeProjectTraceSignals(
       deps,
       result.linking,
       basis?.blocked === "mixed_runs",
+      hostSignals,
     );
     const setup = read?.setup ?? null;
     const profile = read?.profile ?? null;
@@ -460,6 +478,7 @@ export async function computeProjectTraceSignals(
     );
     const outcomes = await outcomesFor(projectId, window, startedAt, deps);
     const hallucinations = await hallucinationsFor(projectId, window, startedAt, deps);
+    const flows = await flowsFor(projectId, organization, window, deps);
     const finishedAt = deps.now();
     const partial = missedBacklog(unbuiltAtStart, result.turnsScanned);
     const earlyReading =
@@ -485,6 +504,7 @@ export async function computeProjectTraceSignals(
         ...(windowShrunk ? { windowShrunk } : {}),
         ...(setup ? { setup } : {}),
         ...(profile ? { profile } : {}),
+        ...(flows ? { flows } : {}),
         ...(partial ? { unbuiltAtStart } : {}),
         ...(earlyReading ? { earlyReading } : {}),
         ...(corrections ? { selfCorrections: corrections.stored } : {}),
@@ -746,6 +766,26 @@ async function writePlacementFor(
   }
 }
 
+/**
+ * Best-effort, behind `flows` (RAT-1787): the window's steps as flows. Off, or on a failed read,
+ * none: the run stores what it stored before.
+ */
+async function flowsFor(
+  projectId: string,
+  organization: unknown,
+  window: { start: Date; end: Date },
+  deps: Pick<ComputeJobDeps, "flowsEnabled" | "readFlows">,
+): Promise<StoredFlows | null> {
+  if (!deps.readFlows || !(await deps.flowsEnabled?.(projectId, organization))) return null;
+  try {
+    return await deps.readFlows(projectId, { start: window.start, end: window.end });
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "flows unreadable for trace signals");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_signals_flows" });
+    return null;
+  }
+}
+
 /** Best-effort: the setup card is guidance, so a failed read never fails the run. */
 async function setupFor(
   projectId: string,
@@ -753,13 +793,17 @@ async function setupFor(
   deps: Pick<ComputeJobDeps, "loadSetupCounts">,
   linking?: SetupLinking,
   mixedRuns = false,
+  /** `projectProfiles` on: count the spans' shape and store what the project is. */
+  profiles = false,
 ): Promise<{ setup: StoredSetup; profile: StoredProfile | null } | null> {
   try {
-    const counts = await deps.loadSetupCounts(projectId, window);
-    // What the project is (RTL-410), read from the same counts.
+    const counts = await deps.loadSetupCounts(projectId, window, undefined, {
+      spanShapes: profiles,
+    });
+    // What the project is (RTL-410), read from the same counts, behind `projectProfiles`.
     return {
       setup: buildSetupFacts(counts, linking, { mixedRuns }),
-      profile: storedProfileOf(counts),
+      profile: profiles ? storedProfileOf(counts) : null,
     };
   } catch (err) {
     logger.error({ err, project_id: projectId }, "setup facts unreadable for trace signals");
@@ -1069,4 +1113,12 @@ export async function enqueueEarlyFirstReading(
     });
     return false;
   }
+}
+
+/** The organization's id as a flag subject's part, when the record has one. */
+function organizationIdOf(organization: unknown): { organizationId?: string } {
+  if (typeof organization !== "object" || organization === null || !("id" in organization)) {
+    return {};
+  }
+  return typeof organization.id === "string" ? { organizationId: organization.id } : {};
 }
