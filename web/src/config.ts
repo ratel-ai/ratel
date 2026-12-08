@@ -150,9 +150,17 @@ const CONFIG_SCHEMA = schema({
     name: setting("APP_NAME", trimmed, D.app.name),
     /** The origin snippets start from (`lib/platform/app-config.ts`). */
     baseUrl: setting("BASE_URL", trimmed, D.app.baseUrl),
-    /** The canonical public origin (`lib/platform/public-url.ts`); required outside a local environment. */
+    /**
+     * The canonical public origin (`lib/platform/public-url.ts`); required outside a local
+     * environment, except in the open-source edition, where `baseUrl` stands in.
+     */
     publicUrl: optional("APP_PUBLIC_URL", trimmed),
     environment: setting("APP_ENV", trimmed, D.app.environment),
+    /**
+     * `1` lets a deployed open-source install start on the public default secrets (the hash salt,
+     * the database password), with a banner in the log (`lib/platform/deployment-config.ts`).
+     */
+    insecureDefaults: setting("RATEL_INSECURE_DEFAULTS", one, D.app.insecureDefaults),
     organizationName: optional("RATEL_ORG_NAME", trimmed),
     role: setting(
       "APP_ROLE",

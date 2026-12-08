@@ -379,6 +379,7 @@ test("write_env fills every server secret with a fresh random value and prints n
   assert.equal(new Set(secrets).size, secrets.length);
   assert.equal(statSync(join(dir, ".env")).mode & 0o777, 0o600, "only the owner reads .env");
   assert.equal(value(text, "BASE_URL"), "http://localhost:3000", "the rest of .env.example stays");
+  assert.equal(value(text, "RATEL_INSECURE_DEFAULTS"), "0", "a public default secret stops the start");
 
   const other = checkout();
   await sh(`write_env "${other}"`);

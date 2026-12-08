@@ -24,6 +24,9 @@ x-platform: &platform
 x-platform-env: &platform-env
   DATABASE_URL: postgres://ratel:${POSTGRES_PASSWORD:-ratel}@db:5432/ratel
   DATABASE_SSL: disable
+  # The image runs as production, which refuses the public default secrets. With no `.env` this
+  # is a laptop: start on them, with a banner. `.env.example` (and the installer) set 0.
+  RATEL_INSECURE_DEFAULTS: ${RATEL_INSECURE_DEFAULTS:-1}
 
 services:
   db:

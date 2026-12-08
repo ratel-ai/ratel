@@ -19,8 +19,15 @@ test("every default in docker-compose.yml matches .env.example", () => {
   assert.ok(defaults.length > 0);
   for (const [, name, value] of defaults) {
     assert.ok(name in example, `${name} is not in .env.example`);
+    if (name === "RATEL_INSECURE_DEFAULTS") continue;
     assert.equal(example[name], value, name);
   }
+});
+
+test("only a laptop with no .env starts on the public default secrets", () => {
+  assert.match(compose, /RATEL_INSECURE_DEFAULTS: \$\{RATEL_INSECURE_DEFAULTS:-1\}/);
+  assert.equal(example.RATEL_INSECURE_DEFAULTS, "0", ".env.example, and so the installer's .env, refuses them");
+  assert.match(read("web/Dockerfile"), /FROM runtime AS oss\n(?:.*\n)*?ENV APP_ENV=production\n(?:.*\n)*?FROM runtime AS cloud/);
 });
 
 test("web, worker and demo run the published images, and only the override builds", () => {

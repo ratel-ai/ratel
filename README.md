@@ -165,7 +165,10 @@ BASE_URL=https://ratel.example.com
 POSTGRES_PASSWORD=<generated>
 TRACE_SIGNALS_HASH_SALT=<generated>
 RATEL_SECRET_KEY=<generated>
+CRON_SECRET=<generated>
 ```
+
+With a `.env`, the app refuses to start while `POSTGRES_PASSWORD` or `TRACE_SIGNALS_HASH_SALT` is a public default, and the log names each one. `RATEL_INSECURE_DEFAULTS=1` starts anyway, with a banner in the log: use it only on your own machine. Without a `.env`, `docker compose up` sets it for you.
 
 Then start it with `docker compose up -d --wait`. Point your proxy at `127.0.0.1:3000`, and configure it so that:
 
