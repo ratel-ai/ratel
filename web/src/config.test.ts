@@ -133,6 +133,27 @@ test("an invalid number fails with a ConfigError naming the path and the env var
   assert.match(error.message, /DATABASE_POOL_MAX/);
 });
 
+test("a key that cannot go in an HTTP header fails at load, naming the setting", () => {
+  for (const [env, path] of [
+    ["ANTHROPIC_API_KEY", "anthropic.apiKey"],
+    ["OPENAI_API_KEY", "openai.apiKey"],
+    ["MODEL_API_KEY", "modelVendor.apiKey"],
+  ] as const) {
+    const error = configErrorOf(() => resolveConfig({ env: { [env]: "sk-ant-…" } }));
+    assert.equal(error.path, path);
+    assert.match(error.message, new RegExp(env));
+    assert.match(error.message, /HTTP header/);
+    assert.ok(!error.message.includes("sk-ant"), "the value is not printed");
+  }
+  configErrorOf(() => resolveConfig({ env: { ANTHROPIC_API_KEY: "sk-ant-\x01" } }));
+  const ok = resolveConfig({ env: { ANTHROPIC_API_KEY: "  sk-ant-api03-abc_DEF-123  " } });
+  assert.equal(ok.anthropic.apiKey, "sk-ant-api03-abc_DEF-123");
+  assert.equal(
+    resolveConfig({ env: { ANTHROPIC_API_KEY: "REPLACE_ME" } }).anthropic.apiKey,
+    undefined,
+  );
+});
+
 test("an invalid value in the file fails too", () => {
   const configPath = configFile("invalid.json", { database: { poolMax: "many" } });
   const error = configErrorOf(() => resolveConfig({ configPath }));

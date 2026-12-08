@@ -19,6 +19,7 @@ export const CONFIG_DEFAULTS = {
     baseUrl: "http://localhost:3000",
     environment: "development",
     role: "all",
+    insecureDefaults: false,
   },
   experimentalFeatures: false,
   flags: {},

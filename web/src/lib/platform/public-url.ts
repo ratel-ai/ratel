@@ -22,7 +22,9 @@ const DEFAULT_LOCAL = "http://localhost:3000";
  * a page that errors does not.
  */
 export function publicBaseUrl(): string {
-  const configured = getConfig().app.publicUrl;
+  const { app } = getConfig();
+  // The open-source edition names its origin once, in BASE_URL (its image runs as production).
+  const configured = app.publicUrl || (app.composition === "oss" ? app.baseUrl : undefined);
   if (!configured && !isLocalEnvironment()) {
     throw new Error("APP_PUBLIC_URL is not set: a deployed environment needs its public origin");
   }

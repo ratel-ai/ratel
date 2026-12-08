@@ -323,10 +323,18 @@ export async function assertComposition(): Promise<void> {
  */
 export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promise<void> {
   const { getConfig } = await import("@/config");
+  // Public default secrets stop a deployed install, or print a banner with RATEL_INSECURE_DEFAULTS=1 (D10).
+  const { defaultSecretsCheck, defaultSecretsMessage } = await import(
+    "@/lib/platform/deployment-config"
+  );
+  const secrets = defaultSecretsCheck();
+  for (const line of defaultSecretsMessage(secrets)) {
+    if (secrets.action === "refuse") console.error(line);
+    else console.warn(line);
+  }
+  if (secrets.action === "refuse") process.exit(1);
   const url = getConfig().database.url;
   if (!url) return;
-  const { exposureWarnings } = await import("@/lib/platform/deployment-config");
-  for (const warning of exposureWarnings()) console.warn(`[deployment] ${warning}`);
   const { bootPlan } = await import("@/lib/jobs/boot-plan");
   const plan = bootPlan();
   if (plan.migrate) {

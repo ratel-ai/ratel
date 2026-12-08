@@ -73,6 +73,17 @@ const flagValue = z.preprocess(
 const atMost = (max: number) => nonNegativeInt.transform((value) => Math.min(value, max));
 const trimmed = z.string().trim();
 const configured = trimmed.transform((value) => (value === SECRET_PLACEHOLDER ? undefined : value));
+/**
+ * A key sent in an HTTP header: printable ASCII only. A placeholder such as `sk-ant-…` would
+ * otherwise load and fail at the first call with "Cannot convert argument to a ByteString".
+ */
+const headerKey = configured.refine(
+  (value) => value === undefined || /^[\x20-\x7e]+$/.test(value),
+  {
+    error:
+      "has a character an HTTP header cannot carry (non-ASCII, such as the … of a placeholder): set the real key or remove the line",
+  },
+);
 
 /** The env variable of each core flag; its file key is `flags.<key>`. */
 const FLAG_ENV = {
@@ -139,9 +150,17 @@ const CONFIG_SCHEMA = schema({
     name: setting("APP_NAME", trimmed, D.app.name),
     /** The origin snippets start from (`lib/platform/app-config.ts`). */
     baseUrl: setting("BASE_URL", trimmed, D.app.baseUrl),
-    /** The canonical public origin (`lib/platform/public-url.ts`); required outside a local environment. */
+    /**
+     * The canonical public origin (`lib/platform/public-url.ts`); required outside a local
+     * environment, except in the open-source edition, where `baseUrl` stands in.
+     */
     publicUrl: optional("APP_PUBLIC_URL", trimmed),
     environment: setting("APP_ENV", trimmed, D.app.environment),
+    /**
+     * `1` lets a deployed open-source install start on the public default secrets (the hash salt,
+     * the database password), with a banner in the log (`lib/platform/deployment-config.ts`).
+     */
+    insecureDefaults: setting("RATEL_INSECURE_DEFAULTS", one, D.app.insecureDefaults),
     organizationName: optional("RATEL_ORG_NAME", trimmed),
     role: setting(
       "APP_ROLE",
@@ -213,7 +232,7 @@ const CONFIG_SCHEMA = schema({
      * A Ratel Cloud API key (ADR-0015). With it, this install can run its sandboxes on the VMs of
      * Ratel Cloud (`SANDBOX_PROVIDER=ratel`). Unset, the console sends no request to Ratel Cloud.
      */
-    apiKey: optional("RATEL_CLOUD_API_KEY", configured, { sensitive: true }),
+    apiKey: optional("RATEL_CLOUD_API_KEY", headerKey, { sensitive: true }),
     /** The address of Ratel Cloud: https, or http on localhost only. Only its origin is used. */
     url: setting("RATEL_CLOUD_URL", trimmed.pipe(cloudUrl()), D.ratelCloud.url),
   },
@@ -276,8 +295,8 @@ const CONFIG_SCHEMA = schema({
   },
   /** Ratel's own model calls and MCP tool calls as telemetry. */
   selfTelemetry: {
-    apiKey: optional("RATEL_SELF_TELEMETRY_API_KEY", configured, { sensitive: true }),
-    mcpApiKey: optional("RATEL_SELF_TELEMETRY_MCP_API_KEY", configured, { sensitive: true }),
+    apiKey: optional("RATEL_SELF_TELEMETRY_API_KEY", headerKey, { sensitive: true }),
+    mcpApiKey: optional("RATEL_SELF_TELEMETRY_MCP_API_KEY", headerKey, { sensitive: true }),
     endpoint: optional("RATEL_SELF_TELEMETRY_ENDPOINT", configured),
     /** The project those calls write to, whose own analysis is not exported. */
     projectId: optional("RATEL_SELF_TELEMETRY_PROJECT_ID", configured),
@@ -374,7 +393,7 @@ const CONFIG_SCHEMA = schema({
   anthropic: {
     /** `bedrock`, or unset for the API; any other value turns Claude off. */
     backend: optional("ANTHROPIC_BACKEND", configured),
-    apiKey: optional("ANTHROPIC_API_KEY", configured, { sensitive: true }),
+    apiKey: optional("ANTHROPIC_API_KEY", headerKey, { sensitive: true }),
     /** Comma-separated Bedrock model ids this account has not enabled. */
     bedrockModelsNotEnabled: optional("BEDROCK_MODELS_NOT_ENABLED", configured),
     /**
@@ -382,10 +401,10 @@ const CONFIG_SCHEMA = schema({
      * app reads it only to refuse a Bedrock client, so the calls stay signed by the credential
      * chain (the task role). With `modelVendor.name` `bedrock` it signs the calls.
      */
-    bedrockBearerToken: optional("AWS_BEARER_TOKEN_BEDROCK", configured, { sensitive: true }),
+    bedrockBearerToken: optional("AWS_BEARER_TOKEN_BEDROCK", headerKey, { sensitive: true }),
   },
   openai: {
-    apiKey: optional("OPENAI_API_KEY", configured, { sensitive: true }),
+    apiKey: optional("OPENAI_API_KEY", headerKey, { sensitive: true }),
     baseUrl: optional("OPENAI_BASE_URL", configured),
     embeddingModel: optional("OPENAI_EMBEDDING_MODEL", configured),
     decisionsModel: optional("OPENAI_DECISIONS_MODEL", configured),
@@ -399,7 +418,7 @@ const CONFIG_SCHEMA = schema({
     /** A server's address, or another address for a hosted vendor. */
     baseUrl: optional("MODEL_BASE_URL", configured),
     /** Ahead of the vendor's own key, and the only one sent to `baseUrl`. */
-    apiKey: optional("MODEL_API_KEY", configured, { sensitive: true }),
+    apiKey: optional("MODEL_API_KEY", headerKey, { sensitive: true }),
     /** The model of every feature, once `name` is set; unset, the vendor's own for each. */
     model: optional("MODEL", configured),
     /** The model of one feature, by its id; ahead of `model`. */
@@ -415,11 +434,11 @@ const CONFIG_SCHEMA = schema({
   },
   /** What each vendor of `modelVendor` or `decisions` is reached with, beside `anthropic` and `openai`. */
   vendors: {
-    typesafeApiKey: optional("TYPESAFE_API_KEY", configured, { sensitive: true }),
-    sageApiKey: optional("SAGE_API_KEY", configured, { sensitive: true }),
-    geminiApiKey: optional("GEMINI_API_KEY", configured, { sensitive: true }),
-    openrouterApiKey: optional("OPENROUTER_API_KEY", configured, { sensitive: true }),
-    aiGatewayApiKey: optional("AI_GATEWAY_API_KEY", configured, { sensitive: true }),
+    typesafeApiKey: optional("TYPESAFE_API_KEY", headerKey, { sensitive: true }),
+    sageApiKey: optional("SAGE_API_KEY", headerKey, { sensitive: true }),
+    geminiApiKey: optional("GEMINI_API_KEY", headerKey, { sensitive: true }),
+    openrouterApiKey: optional("OPENROUTER_API_KEY", headerKey, { sensitive: true }),
+    aiGatewayApiKey: optional("AI_GATEWAY_API_KEY", headerKey, { sensitive: true }),
     googleCloudProject: optional("GOOGLE_CLOUD_PROJECT", configured),
     /** `global`, `us`, `eu` or a region. */
     googleCloudLocation: optional("GOOGLE_CLOUD_LOCATION", configured),
@@ -432,7 +451,7 @@ const CONFIG_SCHEMA = schema({
     /** A vendor's name; a name that is not one turns the decisions off. */
     vendor: optional("DECISION_PROVIDER", configured),
     baseUrl: optional("DECISION_BASE_URL", configured),
-    apiKey: optional("DECISION_API_KEY", configured, { sensitive: true }),
+    apiKey: optional("DECISION_API_KEY", headerKey, { sensitive: true }),
     model: optional("DECISION_MODEL", configured),
     /** Below it the judge abstains; unset, the vendor's. */
     minConfidence: optional("DECISION_MIN_CONFIDENCE", share),
@@ -440,7 +459,7 @@ const CONFIG_SCHEMA = schema({
   /** The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash. */
   embeddings: {
     baseUrl: optional("EMBEDDING_BASE_URL", configured),
-    apiKey: optional("EMBEDDING_API_KEY", configured, { sensitive: true }),
+    apiKey: optional("EMBEDDING_API_KEY", headerKey, { sensitive: true }),
     model: optional("EMBEDDING_MODEL", configured),
   },
   /** Model overrides; unset, each job uses its own default. */
@@ -702,7 +721,7 @@ const CONFIG_SCHEMA = schema({
       z.preprocess(lower, z.enum(["ratel", "boat", "local-docker"])),
     ),
     /** The API key of the VM service. With none, Sandboxes shows "not configured". */
-    boatApiKey: optional("BOAT_API_KEY", configured, { sensitive: true }),
+    boatApiKey: optional("BOAT_API_KEY", headerKey, { sensitive: true }),
     /** The base URL of the API of the VM service. */
     boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),
     /** The machine size of each VM. */

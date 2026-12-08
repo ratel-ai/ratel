@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveConfig } from "@/config";
 import {
+  defaultSecretsCheck as checkOf,
+  defaultSecretsMessage,
   configuredOrganizationName as organizationNameOf,
-  exposureWarnings as warningsOf,
 } from "./deployment-config";
 
 type Env = Record<string, string | undefined>;
 const configuredOrganizationName = (env: Env) => organizationNameOf(resolveConfig({ env }));
-const exposureWarnings = (env: Env) => warningsOf(resolveConfig({ env }));
+const check = (env: Env) => checkOf(resolveConfig({ env }));
 
 test("the organization name is trimmed, and blank means none", () => {
   assert.equal(configuredOrganizationName({ RATEL_ORG_NAME: "  Acme  " }), "Acme");
@@ -32,58 +33,81 @@ test("the Cloud composition ignores the organization name", () => {
 });
 
 const PUBLIC_URL = "https://ratel.example.com/api/v1";
-const OWN_PASSWORD = "postgres://ratel:0123abcd@db:5432/ratel";
+const DEFAULT_DB = "postgres://ratel:ratel@db:5432/ratel";
+const OWN_DB = "postgres://ratel:0123abcd@db:5432/ratel";
+const DEPLOYED = { APP_ENV: "production" };
 
-test("a local deployment warns about nothing, whatever its secrets", () => {
-  const local = { DATABASE_URL: "postgres://ratel:ratel@db:5432/ratel" };
-  assert.deepEqual(exposureWarnings(local), []);
+test("a deployed install on the default salt or password refuses to start, whatever BASE_URL is", () => {
   for (const BASE_URL of [
-    "http://localhost:3000/api/v1",
-    "http://127.0.0.1:3000/api/v1",
-    "http://[::1]:3000/api/v1",
+    undefined,
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    PUBLIC_URL,
   ]) {
-    assert.deepEqual(exposureWarnings({ ...local, BASE_URL }), []);
-  }
-});
+    const salt = check({ ...DEPLOYED, BASE_URL, DATABASE_URL: OWN_DB });
+    assert.equal(salt.action, "refuse", String(BASE_URL));
+    assert.equal(salt.issues.length, 1);
+    assert.match(salt.issues[0], /TRACE_SIGNALS_HASH_SALT/);
 
-test("a public URL with its own secrets warns about nothing", () => {
-  assert.deepEqual(
-    exposureWarnings({
-      BASE_URL: PUBLIC_URL,
-      DATABASE_URL: OWN_PASSWORD,
-      TRACE_SIGNALS_HASH_SALT: "0123abcd",
-    }),
-    [],
-  );
-});
-
-test("a public URL warns about the default password and never repeats a secret", () => {
-  const warnings = exposureWarnings({
-    BASE_URL: PUBLIC_URL,
-    DATABASE_URL: "postgres://ratel:ratel@db:5432/ratel",
-    TRACE_SIGNALS_HASH_SALT: "s3cret-salt",
-  });
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /POSTGRES_PASSWORD/);
-  assert.doesNotMatch(warnings[0], /s3cret-salt/);
-});
-
-test("a public URL warns about a missing or placeholder salt", () => {
-  for (const salt of [undefined, "  ", "REPLACE_ME"]) {
-    const warnings = exposureWarnings({
-      BASE_URL: PUBLIC_URL,
-      DATABASE_URL: OWN_PASSWORD,
-      TRACE_SIGNALS_HASH_SALT: salt,
+    const password = check({
+      ...DEPLOYED,
+      BASE_URL,
+      DATABASE_URL: DEFAULT_DB,
+      TRACE_SIGNALS_HASH_SALT: "s3cret-salt",
     });
-    assert.equal(warnings.length, 1, String(salt));
-    assert.match(warnings[0], /TRACE_SIGNALS_HASH_SALT/);
+    assert.equal(password.action, "refuse");
+    assert.match(password.issues.join("\n"), /POSTGRES_PASSWORD/);
+    assert.doesNotMatch(password.issues.join("\n"), /s3cret-salt/);
   }
 });
 
-test("an unparsable URL warns about nothing, and the Cloud composition is left alone", () => {
-  assert.deepEqual(
-    exposureWarnings({ BASE_URL: "not a url", DATABASE_URL: "postgres://ratel:ratel@db/r" }),
-    [],
+test("a missing, blank or placeholder salt counts as the default", () => {
+  for (const salt of [undefined, "  ", "REPLACE_ME"]) {
+    assert.equal(
+      check({ ...DEPLOYED, DATABASE_URL: OWN_DB, TRACE_SIGNALS_HASH_SALT: salt }).action,
+      "refuse",
+    );
+  }
+});
+
+test("the refusal names each setting and says how to go on", () => {
+  const lines = defaultSecretsMessage(check({ ...DEPLOYED, DATABASE_URL: DEFAULT_DB })).join("\n");
+  assert.match(lines, /Refusing to start/);
+  assert.match(lines, /TRACE_SIGNALS_HASH_SALT/);
+  assert.match(lines, /POSTGRES_PASSWORD/);
+  assert.match(lines, /RATEL_INSECURE_DEFAULTS=1/);
+});
+
+test("RATEL_INSECURE_DEFAULTS=1 starts on them with a banner", () => {
+  const result = check({ ...DEPLOYED, DATABASE_URL: DEFAULT_DB, RATEL_INSECURE_DEFAULTS: "1" });
+  assert.equal(result.action, "banner");
+  const lines = defaultSecretsMessage(result).join("\n");
+  assert.match(lines, /RATEL_INSECURE_DEFAULTS=1: running on public default secrets/);
+  assert.match(lines, /TRACE_SIGNALS_HASH_SALT/);
+  assert.equal(
+    check({ ...DEPLOYED, DATABASE_URL: DEFAULT_DB, RATEL_INSECURE_DEFAULTS: "0" }).action,
+    "refuse",
   );
-  assert.deepEqual(exposureWarnings({ RATEL_COMPOSITION: "cloud", BASE_URL: PUBLIC_URL }), []);
+});
+
+test("a deployed install with its own secrets starts quietly", () => {
+  const result = check({ ...DEPLOYED, DATABASE_URL: OWN_DB, TRACE_SIGNALS_HASH_SALT: "0123abcd" });
+  assert.deepEqual(result, { action: "none", issues: [] });
+  assert.deepEqual(defaultSecretsMessage(result), []);
+});
+
+test("a local environment only warns, and only with a public BASE_URL", () => {
+  assert.equal(check({ DATABASE_URL: DEFAULT_DB }).action, "none");
+  assert.equal(check({ DATABASE_URL: DEFAULT_DB, BASE_URL: "http://[::1]:3000" }).action, "none");
+  assert.equal(check({ DATABASE_URL: DEFAULT_DB, BASE_URL: "not a url" }).action, "none");
+  const warned = check({ DATABASE_URL: DEFAULT_DB, BASE_URL: PUBLIC_URL });
+  assert.equal(warned.action, "warn");
+  assert.equal(warned.issues.length, 2);
+});
+
+test("the Cloud composition is left alone", () => {
+  assert.equal(
+    check({ ...DEPLOYED, RATEL_COMPOSITION: "cloud", DATABASE_URL: DEFAULT_DB }).action,
+    "none",
+  );
 });
