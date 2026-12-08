@@ -45,6 +45,8 @@ export interface WindowFindings {
   facts: Map<string, Record<string, ProblemMetric>>;
   /** `<kind>:<subject>` to the search for its cause, where the detector made one (`contrast.ts`). */
   causes?: Map<string, ContrastResult>;
+  /** `<kind>:<subject>` to what else that search counted, kept with the cause (`IssueCauseReading.facts`). */
+  causeFacts?: Map<string, Record<string, ProblemMetric>>;
 }
 
 const DAY_MS = 86_400_000;

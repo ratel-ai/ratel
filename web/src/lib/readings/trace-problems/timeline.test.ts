@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { testSession } from "./testing";
 import { buildTimelines, timelineSpanMs } from "./timeline";
 import type { ProblemEventRow } from "./types";
 
@@ -218,4 +219,14 @@ test("searches are steps, model calls carry tokens and a cost stored or priced o
   assert.equal(timeline!.modelCalls[2]!.costUsd, null);
   assert.equal(timelineSpanMs([timeline!]), 2_500);
   assert.equal(timelineSpanMs([]), 0);
+});
+
+test("a model call keeps how long it took only where its row carries it", () => {
+  const session = testSession("timed-model").model(900, 40).call("read");
+  const rows = session.rows.map((row) =>
+    row.type === "otlp_model_call" ? { ...row, tookMs: 1_800 } : row,
+  );
+  assert.equal(buildTimelines(rows)[0]!.modelCalls[0]!.tookMs, 1_800);
+  // A row without a time gives a model call without the field, as before.
+  assert.equal("tookMs" in buildTimelines(session.rows)[0]!.modelCalls[0]!, false);
 });

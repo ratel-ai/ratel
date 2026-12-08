@@ -11,6 +11,7 @@ import {
   ruledOutSentence,
   TIER_LABELS,
   tierMeaning,
+  timeToolsSentence,
 } from "@/lib/readings/trace-problems/cause-copy";
 import {
   type AfterError,
@@ -310,6 +311,8 @@ function CauseBlock({ issue, working }: { issue: IssueRow; working: boolean }) {
   const tier = working ? "verified" : issue.tier;
   const cause = tier === "hypothesis" ? null : (issue.cause?.cause ?? null);
   const out = issue.cause?.ruledOut ?? [];
+  // Where time is the cause: the tools that time goes to.
+  const timeTools = cause?.kind === "tool_time" ? timeToolsSentence(issue.cause?.facts) : null;
   return (
     <Block title="Cause">
       <p className="text-sm text-fg" data-issue-tier={tier}>
@@ -319,6 +322,11 @@ function CauseBlock({ issue, working }: { issue: IssueRow; working: boolean }) {
       {cause ? (
         <p className="text-sm text-fg" data-issue-cause={cause.kind}>
           {causeSentence(issue, cause)}
+        </p>
+      ) : null}
+      {cause && timeTools ? (
+        <p className="text-sm text-fg" data-issue-cause-tools>
+          {timeTools}
         </p>
       ) : null}
       {out.length > 0 ? (

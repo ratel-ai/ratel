@@ -86,11 +86,15 @@ function withoutCause(
   problem: Pick<Problem, "kind" | "toolIds" | "metrics">,
   cause: Cause,
 ): FixProof | null {
-  const { with: withIt, without } = cause;
-  if (without.runs < CONTROL_MIN_RUNS || withIt.runs <= 0 || withIt.hit <= 0) return null;
-  if (!(without.hit / without.runs <= (CONTROL_MAX_RATE_SHARE * withIt.hit) / withIt.runs))
-    return null;
+  if (!controlHolds(cause)) return null;
   return { kind: "without_cause", text: withoutCauseSentence(problem, cause) };
+}
+
+/** Whether a cause's control can stand as the fixed state: enough units without the cause, where the issue is rare. */
+export function controlHolds(cause: Cause): boolean {
+  const { with: withIt, without } = cause;
+  if (without.runs < CONTROL_MIN_RUNS || withIt.runs <= 0 || withIt.hit <= 0) return false;
+  return without.hit / without.runs <= (CONTROL_MAX_RATE_SHARE * withIt.hit) / withIt.runs;
 }
 
 /**

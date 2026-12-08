@@ -294,7 +294,9 @@ export function causeReading(result: ContrastResult): IssueCauseReading {
 /**
  * The kinds whose cause and tier the stored row keeps, for the fix named from
  * the cause (`views/fixes/cause-fixes.ts`). Only kinds added with causes: an
- * existing kind's stored row reads as before.
+ * existing kind's stored row reads as before, but for "Ended without an
+ * answer" where time is the cause (`detect-run.ts`): its row then keeps that
+ * cause, beside its driver.
  */
 export const STORED_CAUSE_KINDS: ReadonlySet<Problem["kind"]> = new Set([
   "answer_truncated",
@@ -310,9 +312,14 @@ export const STORED_CAUSE_KINDS: ReadonlySet<Problem["kind"]> = new Set([
 export function storedCause(
   problem: Pick<Problem, "kind" | "cause" | "tier">,
 ): Record<string, ProblemMetric> {
-  if (!STORED_CAUSE_KINDS.has(problem.kind) || !problem.tier) return {};
+  // "Ended without an answer" is an existing kind: its row gains a cause only where time is the cause.
+  const kept =
+    STORED_CAUSE_KINDS.has(problem.kind) ||
+    (problem.kind === "run_no_answer" && problem.cause?.cause?.kind === "tool_time");
+  if (!kept || !problem.tier) return {};
   const cause = problem.cause?.cause;
   return {
+    ...(cause ? (problem.cause?.facts ?? {}) : {}),
     tier: problem.tier,
     ...(cause
       ? {

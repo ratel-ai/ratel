@@ -60,6 +60,8 @@ function modelCallOf(row: ProblemEventRow): ModelCall {
     traceId: row.traceId ?? null,
     finishReason: row.finishReason ?? null,
     failed: row.error !== null && row.error !== undefined,
+    // Only where the row carries it, so a timeline built from rows without a time is as before.
+    ...(typeof row.tookMs === "number" ? { tookMs: row.tookMs } : {}),
   };
 }
 

@@ -116,6 +116,8 @@ export interface ModelCall {
   finishReason?: string | null;
   /** The call ended on an error. */
   failed?: boolean;
+  /** How long the call took, in ms; absent where its row carries no time. */
+  tookMs?: number;
 }
 
 /** A call or a search, in the order they happened. */
@@ -365,6 +367,8 @@ export interface IssueCauseReading {
   cause: Cause | null;
   /** At most five. */
   ruledOut: readonly TestedCause[];
+  /** What else the search counted, for the words of the cause and of its fix (the tools a run's time goes to). */
+  facts?: Readonly<Record<string, ProblemMetric>>;
 }
 
 /**

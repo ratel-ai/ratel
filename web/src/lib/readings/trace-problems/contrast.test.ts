@@ -143,3 +143,55 @@ test("issues spread at random name a cause in few windows", () => {
   }
   assert.ok(named / windows <= 0.02, `${named} of ${windows} random windows named a cause`);
 });
+
+test("time spent in tool calls is named when the units over it have the issue far more often, and only when it explains more", () => {
+  // A quarter of the units spend 30 s or more in tool calls; three in four of those have the issue.
+  const timed = units(600, (_k, random) => {
+    const long = random() < 0.25;
+    return {
+      toolMs: long ? 30_000 + Math.floor(random() * 9_000) : 1_000 + Math.floor(random() * 1_500),
+      hit: random() < (long ? 0.75 : 0.01),
+    };
+  });
+  const result = contrast(timed, { kinds: [...RUN_DRIVER_KINDS, "tool_time"] });
+  assert.equal(result.cause?.kind, "tool_time");
+  // A whole number of seconds, among the times of the units with the issue.
+  assert.ok(result.cause!.calls! >= 30_000 && result.cause!.calls! % 1_000 === 0);
+  assert.ok(result.cause!.without.runs >= 400);
+  // The same units, where the long ones are also the ones with many calls: the number of calls wins the tie.
+  const tied = timed.map((unit) => ({ ...unit, calls: (unit.toolMs ?? 0) >= 30_000 ? 8 : 2 }));
+  assert.equal(contrast(tied, { kinds: [...RUN_DRIVER_KINDS, "tool_time"] }).cause?.kind, "calls");
+  // Units that carry no time are never on the side with the cause, and under a second nothing is tested.
+  const untimed = contrast(
+    timed.map(({ toolMs: _ms, ...unit }) => unit),
+    { kinds: ["tool_time"] },
+  );
+  assert.deepEqual(untimed, { cause: null, tested: [] });
+  const short = contrast(
+    timed.map((unit) => ({ ...unit, toolMs: 400 })),
+    { kinds: ["tool_time"] },
+  );
+  assert.deepEqual(short.tested, []);
+});
+
+test("issues spread at random name time as a cause in few windows", () => {
+  let named = 0;
+  const windows = 300;
+  for (let seed = 1; seed <= windows; seed += 1) {
+    const result = contrast(
+      units(
+        300,
+        (_k, random) => ({
+          calls: 1 + Math.floor(random() * 10),
+          tools: new Map([[["read", "list", "fetch"][Math.floor(random() * 3)]!, 1]]),
+          toolMs: Math.floor(random() * 60_000),
+          hit: random() < 0.15,
+        }),
+        seed,
+      ),
+      { kinds: [...RUN_DRIVER_KINDS, "tool_time"] },
+    );
+    if (result.cause) named += 1;
+  }
+  assert.ok(named / windows <= 0.02, `${named} of ${windows} random windows named a cause`);
+});

@@ -1,5 +1,12 @@
 import { modelCallCutOff } from "@/lib/readings/trace-signals/signals/cut-off";
-import { type ContrastResult, contrast, RUN_DRIVER_KINDS, type Tally } from "./contrast";
+import {
+  type Cause,
+  type CauseKind,
+  type ContrastResult,
+  contrast,
+  RUN_DRIVER_KINDS,
+  type Tally,
+} from "./contrast";
 import type { WindowFindings } from "./detect-window";
 import type {
   ModelCall,
@@ -31,6 +38,12 @@ import type {
  *   tool in a run of many calls), several times as often as the other runs,
  *   in both halves of the window.
  *
+ * Beside them, where the runs' tool calls carry their time, a cause of time is
+ * searched with the strict minimums of `contrast.ts`: runs that spend this
+ * many seconds or more in tool calls end this way far more often. It is the
+ * cause shown only when it explains more than the driver; the driver and its
+ * facts stay as they are. With it come the tools that time goes to.
+ *
  * Nothing here says how to change the agent, so the issue carries no fix. Pure.
  */
 
@@ -47,6 +60,12 @@ const DRIVER_MIN_RUNS = 20;
 const DRIVER_MIN_HITS = 10;
 /** Without finish reasons, no output tokens says the model did not answer only where at least this share of runs reports them. */
 const MIN_TOKEN_SHARE = 0.8;
+/** Tool time is searched only where at least this share of the runs with tool calls carry it. */
+export const TIMED_MIN_SHARE = 0.8;
+/** The kinds the search for a cause of time compares: the driver's, and the time spent in tool calls. */
+const TIME_KINDS: readonly CauseKind[] = [...RUN_DRIVER_KINDS, "tool_time"];
+/** The tools a cause of time names, at most. */
+const TIME_TOOLS = 3;
 
 const round = (value: number, places = 4): number =>
   Math.round(value * 10 ** places) / 10 ** places;
@@ -136,7 +155,29 @@ interface ScopeRun {
   tools: ReadonlyMap<string, number>;
   /** It ended without an answer. */
   hit: boolean;
+  /** The time it spent in tool calls; null where its calls carry no time. */
+  toolMs?: number | null;
 }
+
+/** The time a call took of its run: its share of the time some call ran; a call still running when the run stopped, the time it ran. */
+function callMs(call: ToolCall, runEnd: number): number | null {
+  if (call.waitedMs !== null) return call.waitedMs;
+  return call.outcome === "unfinished" ? Math.max(0, runEnd - call.at) : null;
+}
+
+/** The time a run spent in tool calls: none without a call, null where no call carries a time. */
+function toolMsOf(run: RunSummary, calls: readonly ToolCall[]): number | null {
+  if (calls.length === 0) return 0;
+  const times = calls.flatMap((call) => {
+    const ms = callMs(call, run.at + run.durationMs);
+    return ms === null ? [] : [ms];
+  });
+  return times.length > 0 ? times.reduce((total, ms) => total + ms, 0) : null;
+}
+
+/** How much of the runs with the issue a cause explains: the share of them it covers, by the gap between the two rates. */
+const explains = (cause: Cause, hits: number): number =>
+  hits > 0 ? (cause.with.hit / hits) * (rate(cause.with) - rate(cause.without)) : 0;
 
 export type RunDriverKind = "calls" | "tool" | "tool_calls";
 
@@ -189,6 +230,8 @@ export const NO_ANSWER_SUBJECT = "runs";
 export function detectNoAnswerRuns(
   runs: readonly RunSummary[],
   timelines: readonly SessionTimeline[],
+  /** Tools whose time is a wait or a sub-agent's work (`waits.ts`): said so where a cause of time names one. */
+  untimed?: ReadonlySet<string>,
 ): WindowFindings {
   const none: WindowFindings = { instances: [], facts: new Map() };
   const byRun = callsByRun(timelines);
@@ -219,14 +262,40 @@ export function detectNoAnswerRuns(
       ? cluster.at
       : null;
 
-  const search = driverSearch(
-    read.map(({ run, entry, noAnswer: hit }) => {
-      const tools = new Map<string, number>();
-      for (const call of entry.calls) tools.set(call.toolId, (tools.get(call.toolId) ?? 0) + 1);
-      return { at: run.at, calls: entry.calls.length, tools, hit };
-    }),
-  );
+  const units = read.map(({ run, entry, noAnswer: hit }): ScopeRun => {
+    const tools = new Map<string, number>();
+    for (const call of entry.calls) tools.set(call.toolId, (tools.get(call.toolId) ?? 0) + 1);
+    return {
+      at: run.at,
+      calls: entry.calls.length,
+      tools,
+      hit,
+      toolMs: toolMsOf(run, entry.calls),
+    };
+  });
+  const search = driverSearch(units);
   const driver = driverOf(search);
+  // A cause of time: searched only where the runs' calls carry their time, and shown only when it explains more than the driver.
+  const withCalls = units.filter((unit) => unit.calls > 0);
+  const timed = withCalls.filter((unit) => unit.toolMs !== null).length;
+  const timeSearch =
+    withCalls.length > 0 && timed >= TIMED_MIN_SHARE * withCalls.length
+      ? contrast(units, { kinds: TIME_KINDS })
+      : null;
+  const timeCause =
+    timeSearch?.cause?.kind === "tool_time" &&
+    (!search.cause ||
+      explains(timeSearch.cause, counted.length) > explains(search.cause, counted.length))
+      ? timeSearch.cause
+      : null;
+  const timeFacts = timeCause
+    ? timeToolFacts(
+        read.filter(
+          (one, index) => one.noAnswer && (units[index]!.toolMs ?? -1) >= timeCause.calls!,
+        ),
+        untimed,
+      )
+    : null;
 
   const instances: ProblemInstance[] = counted.map(({ run, entry }) => {
     const calls = [...entry.calls].sort((a, b) => a.at - b.at);
@@ -277,5 +346,42 @@ export function detectNoAnswerRuns(
       : {}),
   };
   const key = `run_no_answer:${NO_ANSWER_SUBJECT}`;
-  return { instances, facts: new Map([[key, facts]]), causes: new Map([[key, search]]) };
+  return {
+    instances,
+    facts: new Map([[key, facts]]),
+    causes: new Map([[key, timeCause ? timeSearch! : search]]),
+    ...(timeFacts ? { causeFacts: new Map([[key, timeFacts]]) } : {}),
+  };
+}
+
+/** Where the tool time of the runs a cause of time covers goes: the tools that take most of it, and tool time's share of the runs' time. */
+function timeToolFacts(
+  covered: readonly { run: RunSummary; entry: RunCalls }[],
+  untimed: ReadonlySet<string> | undefined,
+): Record<string, ProblemMetric> {
+  const byTool = new Map<string, number>();
+  let toolMs = 0;
+  let runMs = 0;
+  for (const { run, entry } of covered) {
+    runMs += run.durationMs;
+    for (const call of entry.calls) {
+      const ms = callMs(call, run.at + run.durationMs) ?? 0;
+      toolMs += ms;
+      byTool.set(call.toolId, (byTool.get(call.toolId) ?? 0) + ms);
+    }
+  }
+  const top = [...byTool]
+    .filter(([, ms]) => ms > 0)
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, TIME_TOOLS);
+  const facts: Record<string, ProblemMetric> = {
+    ...(runMs > 0 ? { causeToolTimeShare: round(Math.min(1, toolMs / runMs)) } : {}),
+  };
+  top.forEach(([toolId, ms], index) => {
+    const name = index === 0 ? "causeTimeTool" : `causeTimeTool${index + 1}`;
+    facts[name] = toolId;
+    facts[`${name}Share`] = round(ms / toolMs);
+    if (untimed?.has(toolId)) facts[`${name}Waits`] = true;
+  });
+  return facts;
 }

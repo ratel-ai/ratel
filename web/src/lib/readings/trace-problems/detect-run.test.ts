@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { analyzeProblems } from "./analyze";
+import { causeSentence, timeToolsSentence } from "./cause-copy";
 import { problemAdvice, problemLabel, problemSummary } from "./copy";
 import { detectNoAnswerRuns } from "./detect-run";
 import { problemGroup } from "./groups";
@@ -292,4 +293,172 @@ test("not read without the evidence check, or without runs", () => {
     analyzeProblems(rows, options).problems.some((problem) => problem.kind === "run_no_answer");
   assert.equal(has({ runs }), false);
   assert.equal(has({ requireEvidence: true }), false);
+});
+
+/**
+ * Runs that all make the same three calls. In a quarter of them one tool takes
+ * half a minute; most of those are cut at the limit. `timed`: whether the calls
+ * carry their time. `open`: the slow call of a cut run never ended.
+ */
+function timedProject(options: { timed?: boolean; open?: boolean; atRandom?: boolean } = {}) {
+  const { timed = true, open = false, atRandom = false } = options;
+  const runs: RunSummary[] = [];
+  const rows: ProblemEventRow[] = [];
+  for (let i = 0; i < 800; i += 1) {
+    const at = T0 + i * 7 * MIN;
+    const traceId = `t${i}`;
+    const sessionId = `s${i % 43}`;
+    const long = i % 4 === 0;
+    // At random: one run in eleven, whatever its calls take.
+    const cut = atRandom ? i % 11 === 3 : long ? i % 16 !== 0 : i % 199 === 1;
+    const slowMs = long ? 30_000 + (i % 9) * 1_000 : 900 + (i % 7) * 200;
+    const durationMs = cut ? LIMIT + (i % 5) * 50 : 3_000 + slowMs + (i % 9) * 100;
+    runs.push({ traceId, at, durationMs, failed: false });
+    const base = { sessionId, traceId };
+    rows.push(
+      row({
+        ...base,
+        id: `${traceId}-m0`,
+        type: MODEL_CALL_TYPE,
+        at,
+        model: "m",
+        finishReason: "tool-calls",
+        inputTokens: 900,
+        outputTokens: 40,
+      }),
+      row({
+        ...base,
+        id: `${traceId}-0`,
+        type: "invoke_end",
+        at: at + 100,
+        toolId: "list-files",
+        tookMs: timed ? 300 : null,
+      }),
+      row({
+        ...base,
+        id: `${traceId}-1`,
+        type: "invoke_end",
+        at: at + 600,
+        toolId: "read-file",
+        tookMs: timed ? 400 : null,
+      }),
+      open && cut
+        ? row({
+            ...base,
+            id: `${traceId}-2`,
+            type: "invoke_start",
+            at: at + 1_200,
+            toolId: "match_records",
+            invocationId: `${traceId}-2`,
+          })
+        : row({
+            ...base,
+            id: `${traceId}-2`,
+            type: "invoke_end",
+            at: at + 1_200,
+            toolId: "match_records",
+            tookMs: timed ? slowMs : null,
+          }),
+      row({
+        ...base,
+        id: `${traceId}-m1`,
+        type: MODEL_CALL_TYPE,
+        at: at + durationMs - 100,
+        model: "m",
+        ...(cut
+          ? { finishReason: null, inputTokens: null, outputTokens: null }
+          : { finishReason: "stop", inputTokens: 1_200, outputTokens: 80 }),
+      }),
+    );
+  }
+  return { runs, rows };
+}
+
+test("time is the cause when the runs that spend long in tool calls are the ones cut, and every run makes the same calls", () => {
+  const { runs, rows } = timedProject();
+  const found = detectNoAnswerRuns(runs, buildTimelines(rows));
+  const facts = found.facts.get(KEY)!;
+  // No number of calls and no tool sets the runs apart: the driver finds nothing, and the issue's own facts hold no cause.
+  assert.equal(facts.driverKind, undefined);
+  assert.deepEqual(
+    Object.keys(facts).filter((key) => key.startsWith("cause")),
+    [],
+  );
+  const cause = found.causes!.get(KEY)!.cause!;
+  assert.equal(cause.kind, "tool_time");
+  assert.ok(cause.calls! >= 30_000 && cause.calls! <= 39_000, String(cause.calls));
+  assert.ok(cause.with.hit / cause.with.runs > 0.7);
+  assert.ok(cause.without.hit / cause.without.runs < 0.05);
+  // Where the time of those runs goes, largest first.
+  assert.deepEqual(found.causeFacts!.get(KEY), {
+    causeToolTimeShare: found.causeFacts!.get(KEY)!.causeToolTimeShare,
+    causeTimeTool: "match_records",
+    causeTimeToolShare: found.causeFacts!.get(KEY)!.causeTimeToolShare,
+    causeTimeTool2: "read-file",
+    causeTimeTool2Share: found.causeFacts!.get(KEY)!.causeTimeTool2Share,
+    causeTimeTool3: "list-files",
+    causeTimeTool3Share: found.causeFacts!.get(KEY)!.causeTimeTool3Share,
+  });
+  assert.ok(Number(found.causeFacts!.get(KEY)!.causeTimeToolShare) > 0.95);
+
+  // On the issue: beside it, with its words; its metrics are the detector's facts, no more.
+  const problem = analyzeProblems(rows, { runs, requireEvidence: true }).problems.find(
+    (one) => one.id === KEY,
+  )!;
+  assert.equal(problem.cause?.cause?.kind, "tool_time");
+  assert.equal(problem.cause?.facts?.causeTimeTool, "match_records");
+  assert.equal(problem.metrics.causeTimeTool, undefined);
+  assert.match(
+    causeSentence(problem, problem.cause!.cause!),
+    /^\d+ s or more of tool time: \d+% of \d+ runs end without an answer, against [\d.]+% of the other \d+\.$/,
+  );
+  assert.match(
+    timeToolsSentence(problem.cause!.facts)!,
+    /^In these runs the tool time goes to match_records \(\d+%\), read-file \(\d+%\) and list-files \(\d+%\)\.$/,
+  );
+});
+
+test("a tool that waits is said to wait where the time goes to it", () => {
+  const { runs, rows } = timedProject();
+  const found = detectNoAnswerRuns(runs, buildTimelines(rows), new Set(["match_records"]));
+  assert.equal(found.causeFacts!.get(KEY)!.causeTimeToolWaits, true);
+  assert.equal(found.causeFacts!.get(KEY)!.causeTimeTool2Waits, undefined);
+  assert.match(
+    timeToolsSentence(found.causeFacts!.get(KEY))!,
+    /match_records \(\d+%, a wait for a person or a sub-agent\)/,
+  );
+});
+
+test("no cause of time where the calls carry no time, or where runs are cut at random", () => {
+  const untimed = timedProject({ timed: false });
+  const found = detectNoAnswerRuns(untimed.runs, buildTimelines(untimed.rows));
+  assert.ok(found.instances.length > 0);
+  assert.equal(found.causes!.get(KEY)!.cause, null);
+  assert.equal(found.causeFacts, undefined);
+  // The search made is the driver's, as before: time was not among what it tested.
+  assert.ok(found.causes!.get(KEY)!.tested.every((entry) => entry.kind !== "tool_time"));
+
+  const random = timedProject({ atRandom: true });
+  const spread = detectNoAnswerRuns(random.runs, buildTimelines(random.rows));
+  assert.ok(spread.instances.length > 0);
+  assert.equal(spread.causes!.get(KEY)!.cause, null);
+  assert.equal(spread.causeFacts, undefined);
+});
+
+test("a call still running when the run stopped counts for the time it ran", () => {
+  const { runs, rows } = timedProject({ open: true });
+  const found = detectNoAnswerRuns(runs, buildTimelines(rows));
+  const cause = found.causes!.get(KEY)!.cause!;
+  assert.equal(cause.kind, "tool_time");
+  // The open call ran from 1.2 s into the run to its end at the limit: about 44 s.
+  assert.ok(cause.calls! >= 43_000 && cause.calls! <= 45_000, String(cause.calls));
+  assert.equal(found.causeFacts!.get(KEY)!.causeTimeTool, "match_records");
+});
+
+test("where many calls drive the cut and take the time alike, the driver stays the cause shown", () => {
+  // The runs of `withDriver`: six calls of half a second against two. Time says no more than the number of calls.
+  const { found } = find(withDriver());
+  assert.equal(found.facts.get(KEY)!.driverKind, "calls");
+  assert.equal(found.causes!.get(KEY)!.cause?.kind, "calls");
+  assert.equal(found.causeFacts, undefined);
 });

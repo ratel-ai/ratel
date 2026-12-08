@@ -59,6 +59,8 @@ const ROOT_PINS: Readonly<Partial<Record<ProblemKind, number>>> = {
   change_point: 1,
   answer_truncated: 1,
   context_growth: 1,
+  // A run cut because one tool takes the time: time is named, and not where runs are cut at random.
+  run_no_answer: 1,
 };
 
 test("the bench is the same on every build, and moving the anchor moves every event with it", () => {
@@ -222,5 +224,31 @@ test("a sub-agent's work that got longer, and a person who answers later, read a
       );
     assert.deepEqual(untimed("slower-wait"), { [delegate]: "delegates", [wait]: "waits" });
     assert.deepEqual(untimed("slower"), { [delegate]: "delegates" });
+  }
+});
+
+test("a run cut because one tool takes the time names time as its cause, with the tool the time goes to", () => {
+  for (const domain of BENCH_DOMAINS) {
+    const own = (id: string) => windows.find((w) => w.id === `${domain.id}/${id}`)!;
+    const issue = (id: string) =>
+      analyzeProblems(own(id).rows, benchOptions(own(id), T)).problems.find(
+        (problem) => problem.kind === "run_no_answer",
+      )!;
+    const timed = issue("no-answer-timed");
+    assert.equal(timed.cause?.cause?.kind, "tool_time");
+    // The slow runs take 30 s or more of tool time; the others, under 3 s.
+    const ms = timed.cause!.cause!.calls!;
+    assert.ok(ms >= 30_000 && ms <= 39_000, `${domain.id}: ${ms}`);
+    assert.equal(timed.cause!.facts?.causeTimeTool, domain.tools.slow);
+    assert.ok(Number(timed.cause!.facts?.causeTimeToolShare) > 0.9);
+    // Every run makes the same calls: no driver is found, and the issue's own facts are as before.
+    assert.equal(timed.metrics.driverKind, undefined);
+    assert.equal(typeof timed.metrics.limitMs, "number");
+    // Cut at random: no cause of time, and no facts about where the time goes.
+    const random = issue("no-answer-timed-random");
+    assert.equal(random.cause?.cause ?? null, null);
+    assert.equal(random.cause?.facts, undefined);
+    // Where many calls of one tool drive the cut, the driver stays the cause shown.
+    assert.notEqual(issue("no-answer-driven").cause?.cause?.kind, "tool_time");
   }
 });

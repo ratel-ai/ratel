@@ -13,6 +13,8 @@ const pct = (tally: Tally): string => {
 };
 const count = (n: number): string => Math.round(n).toLocaleString("en-US");
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+const seconds = (ms: number): string => `${count(ms / 1_000)} s`;
+const share = (value: number): string => `${Math.round(value * 100)}%`;
 
 /** What the units of an issue are, and what having the issue is, in words. */
 function unitsOf(problem: Pick<Problem, "kind" | "toolIds" | "metrics">): {
@@ -72,6 +74,8 @@ export function candidateWords(
       return problem.kind === "answer_truncated"
         ? `an input of ${count(candidate.calls ?? 0)} tokens or more`
         : `arguments of ${count(candidate.calls ?? 0)} bytes or more`;
+    case "tool_time":
+      return `${seconds(candidate.calls ?? 0)} or more of tool time`;
   }
 }
 
@@ -101,13 +105,15 @@ const textOf = (value: ProblemMetric | undefined): string | null =>
 /**
  * The cause as an issue's stored metrics keep it: the kinds added with causes
  * store theirs (`storedCause` in `causes.ts`), and "Ended without an answer"
- * stores its driver (`detect-run.ts`). Null when the row keeps none.
+ * stores its driver (`detect-run.ts`), or its cause of time where that
+ * explains more. Null when the row keeps none.
  */
 export function causeFromMetrics(
   kind: Problem["kind"],
   m: Readonly<Record<string, ProblemMetric>>,
 ): Cause | null {
-  const driver = kind === "run_no_answer";
+  // "Ended without an answer" keeps its driver in its own facts; a cause of time is kept as the other kinds keep theirs.
+  const driver = kind === "run_no_answer" && m.causeKind !== "tool_time";
   const causeKind = textOf(driver ? m.driverKind : m.causeKind);
   const hit = numberOf(driver ? m.driverHit : m.causeHit);
   const runs = numberOf(driver ? m.driverRuns : m.causeRuns);
@@ -124,6 +130,43 @@ export function causeFromMetrics(
     with: { hit, runs },
     without: { hit: otherHit, runs: otherRuns },
   };
+}
+
+/** The driver "Ended without an answer" keeps in its own facts, whatever cause is shown; null when it found none. */
+export function driverFromMetrics(m: Readonly<Record<string, ProblemMetric>>): Cause | null {
+  const { causeKind: _shown, ...own } = m;
+  return causeFromMetrics("run_no_answer", own);
+}
+
+/** The tools a cause of time names: where the tool time of the runs with the issue goes, largest first. */
+export function timeToolsOf(
+  facts: Readonly<Record<string, ProblemMetric>> | undefined,
+): { toolId: string; share: number; waits: boolean }[] {
+  const out: { toolId: string; share: number; waits: boolean }[] = [];
+  // In order: without the first there is no list, so a later tool never stands in for it.
+  for (const key of ["causeTimeTool", "causeTimeTool2", "causeTimeTool3"]) {
+    const toolId = textOf(facts?.[key]);
+    const part = numberOf(facts?.[`${key}Share`]);
+    if (!toolId || part === null) break;
+    out.push({ toolId, share: part, waits: facts?.[`${key}Waits`] === true });
+  }
+  return out;
+}
+
+/** "In these runs the tool time goes to a (61%), b (20%) and c (8%)."; null when the cause names no tool. */
+export function timeToolsSentence(
+  facts: Readonly<Record<string, ProblemMetric>> | undefined,
+  name: (toolId: string) => string = (toolId) => toolId,
+): string | null {
+  const tools = timeToolsOf(facts);
+  if (tools.length === 0) return null;
+  const words = tools.map(
+    (tool) =>
+      `${name(tool.toolId)} (${share(tool.share)}${tool.waits ? ", a wait for a person or a sub-agent" : ""})`,
+  );
+  const list =
+    words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+  return `In these runs the tool time goes to ${list}.`;
 }
 
 export const DROP_REASON_TEXT: Readonly<Record<DropReason, string>> = {

@@ -439,7 +439,9 @@ export function analyzeProblems(
     ? detectInWindow(timelines, baselines, t, untimed ? new Set(untimed.keys()) : undefined)
     : { instances: [], facts: new Map<string, Record<string, ProblemMetric>>() };
   const noAnswer =
-    options.requireEvidence && options.runs ? detectNoAnswerRuns(options.runs, timelines) : null;
+    options.requireEvidence && options.runs
+      ? detectNoAnswerRuns(options.runs, timelines, untimed ? new Set(untimed.keys()) : undefined)
+      : null;
   // The model-call issues, read with the evidence check only, as the other window issues are.
   const fromModels = options.requireEvidence
     ? [
@@ -457,6 +459,7 @@ export function analyzeProblems(
           instances: parts.flatMap((part) => part.instances),
           facts: new Map(parts.flatMap((part) => [...part.facts])),
           causes: new Map(parts.flatMap((part) => [...(part.causes ?? [])])),
+          causeFacts: new Map(parts.flatMap((part) => [...(part.causeFacts ?? [])])),
         };
   const instances = [...detectInstances(timelines, t), ...windowFindings.instances];
   // Only issues seen in enough sessions are shown: a one-off is not something to fix. Everything that
@@ -552,7 +555,13 @@ export function analyzeProblems(
           // The cause, beside the issue: its metrics, words and evidence are as before.
           const search =
             windowFindings.causes?.get(problem.id) ?? searchCause(problem, timelines, releases);
-          const withCause = search ? { ...told, cause: causeReading(search) } : told;
+          const causeFacts = windowFindings.causeFacts?.get(problem.id);
+          const withCause = search
+            ? {
+                ...told,
+                cause: { ...causeReading(search), ...(causeFacts ? { facts: causeFacts } : {}) },
+              }
+            : told;
           return { ...withCause, tier: issueTier(withCause) };
         });
   const minor: MinorCount[] = PROBLEM_KINDS.flatMap((kind) =>

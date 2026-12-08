@@ -94,6 +94,9 @@ export function causeLabel(cause: Cause | null | undefined): string | null {
     case "calls":
     case "input":
       return `${cause.kind}>=${cause.calls}`;
+    // The threshold is searched, not planted: the kind alone is scored.
+    case "tool_time":
+      return cause.kind;
   }
 }
 

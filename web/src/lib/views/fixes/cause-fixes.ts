@@ -1,4 +1,5 @@
-import { causeProof } from "@/lib/readings/trace-problems/proof";
+import { driverFromMetrics, timeToolsOf } from "@/lib/readings/trace-problems/cause-copy";
+import { causeProof, controlHolds } from "@/lib/readings/trace-problems/proof";
 import type { ProblemMetric } from "@/lib/readings/trace-problems/types";
 import type { CodeFreeFix } from "./code-free";
 import type { SessionIssueInput } from "./session-issues";
@@ -87,6 +88,59 @@ function growthTool(issue: Issue): string | null {
     : null;
 }
 
+const share = (value: number): string => `${Math.round(value * 100)}%`;
+const rateOf = (tally: { hit: number; runs: number }): string => {
+  const value = tally.runs > 0 ? (100 * tally.hit) / tally.runs : 0;
+  return `${value >= 10 || value === 0 ? Math.round(value) : value.toFixed(1)}%`;
+};
+
+/**
+ * "Ended without an answer" where time is the cause: a budget of tool time a
+ * run, under which runs answer. It names the tools the time goes to. A cap on
+ * calls is a step only where the driver's own control holds. No fix where the
+ * time is a wait for a person or a sub-agent: no tool of the project is slow.
+ */
+function timeFix(
+  issue: Issue,
+  name: (id: string) => string,
+  limitMs: number,
+  atLimit: number,
+): CodeFreeFix | null {
+  const m = issue.metrics;
+  const budget = num(m.causeCalls);
+  const tools = timeToolsOf(m);
+  const top = tools[0];
+  if (!shown(issue) || !(budget > 0) || !top || top.waits) return null;
+  const second = tools[1];
+  const driver = driverFromMetrics(m);
+  const cap =
+    driver && (driver.calls ?? 0) > 1 && controlHolds(driver)
+      ? `Or stop the agent at ${count(driver.calls! - 1)} tool calls${driver.toolId ? ` in a run that calls ${name(driver.toolId)}` : " a run"}: under that, ${rateOf(driver.without)} of ${count(driver.without.runs)} runs end without an answer.`
+      : null;
+  return {
+    kind: "limit",
+    suggestion: {
+      what: `Keep the tool time of a run under ${duration(budget)}, so it ends before its time limit of ${duration(limitMs)}.`,
+      steps: [
+        `Start with ${name(top.toolId)}: it takes ${share(top.share)} of the tool time in the runs that stop${second && !second.waits ? `, and ${name(second.toolId)} takes ${share(second.share)}` : ""}.`,
+        `Give a run a budget of ${duration(budget)} of tool time. When it is used, have the agent answer with what it has.`,
+        ...(cap ? [cap] : []),
+      ],
+      rule: "A run stopped at its limit returns nothing. A run that stops its tool calls early can still answer with what it found.",
+      watch: `Runs that end without an answer: ${count(num(m.noAnswerRuns))} of ${count(num(m.runs))} ${overDays(issue)}; ${plural(atLimit, "run")} stopped at ${duration(limitMs)}.`,
+      basis: "cause",
+      size: "parameter",
+      undo: "Remove the budget.",
+      unproven: [
+        `Raising the time limit: no run passes ${duration(limitMs)}, so the traces do not show whether a longer run would answer.`,
+        "Answering first and finishing the slow steps in the background: no run here does it.",
+        `Making ${name(top.toolId)} faster: the traces show how long it takes, not how fast it could be.`,
+        "What the agent answers when it stops early: the traces show that such runs answer, not what they say.",
+      ],
+    },
+  };
+}
+
 /** The fix an issue's cause names in full, with its proof; null when it names none, when its tier shows no cause, or when no trace proves it. */
 export function causeFix(
   issue: Issue,
@@ -163,21 +217,24 @@ function named(issue: Issue, name: (id: string) => string = (id) => id): CodeFre
     case "run_no_answer": {
       const limitMs = num(m.limitMs);
       const atLimit = num(m.atLimit);
-      if (!(limitMs > 0) || !(atLimit > 0) || !text(m.driverKind)) return null;
+      if (!(limitMs > 0) || !(atLimit > 0)) return null;
+      // Time is the cause: the fix is a budget of tool time, with the tools that take it.
+      if (m.causeKind === "tool_time") return timeFix(issue, name, limitMs, atLimit);
+      if (!text(m.driverKind)) return null;
       const tool = text(m.driverTool) ? name(text(m.driverTool)!) : null;
       const calls = num(m.driverCalls);
-      const what = tool ? `calls of ${tool}` : "tool calls";
+      const scope = tool ? `In runs that call ${tool}, keep` : "Keep";
       return {
         kind: "limit",
         suggestion: {
           what:
             calls > 1
-              ? `Keep a run under ${count(calls)} ${what}, so it ends before its time limit of ${duration(limitMs)}.`
-              : `Keep the ${what} of a run low enough to end before its time limit of ${duration(limitMs)}.`,
+              ? `${scope} the run under ${count(calls)} tool calls, so it ends before its time limit of ${duration(limitMs)}.`
+              : `Keep the calls of ${tool ?? "tools"} a run makes low enough to end before its time limit of ${duration(limitMs)}.`,
           steps: [
             calls > 1
-              ? `Stop the agent at ${count(calls - 1)} ${what} a run, and have it answer with what it has.`
-              : `Set a maximum on the ${what} a run makes, and have the agent answer with what it has at that point.`,
+              ? `Stop the agent at ${count(calls - 1)} tool calls${tool ? ` in a run that calls ${tool}` : " a run"}, and have it answer with what it has.`
+              : `Set a maximum on the calls of ${tool ?? "tools"} a run makes, and have the agent answer with what it has at that point.`,
             `Watch the runs that stop at ${duration(limitMs)}: ${plural(atLimit, "run")} without an answer did.`,
           ],
           rule: "A run stopped at its limit returns nothing. A cap on calls lets the agent answer with what it found.",

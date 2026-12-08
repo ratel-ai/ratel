@@ -9,7 +9,8 @@
  * Candidates: the number of tool calls; a tool is used; a tool is used in a
  * unit of that many calls; a tool is called k times or more; the segment
  * (harness or agent); the model; the release (`service.version`); the tool
- * called just before the step read; the input size. A narrower candidate is
+ * called just before the step read; the input size; the time spent in tool
+ * calls. A narrower candidate is
  * named only when it explains more than a broader one: a tool over the number
  * of calls, any other kind over both.
  *
@@ -33,6 +34,8 @@ export interface ContrastUnit {
   before?: string | null;
   /** Input size: tokens for a model call, bytes for a tool call. */
   input?: number | null;
+  /** The time the unit spent in tool calls, in ms; null where its calls carry no time. */
+  toolMs?: number | null;
 }
 
 export const CAUSE_KINDS = [
@@ -45,6 +48,7 @@ export const CAUSE_KINDS = [
   "release",
   "before",
   "input",
+  "tool_time",
 ] as const;
 export type CauseKind = (typeof CAUSE_KINDS)[number];
 
@@ -60,7 +64,7 @@ export interface CauseCandidate {
   kind: CauseKind;
   /** Set on `tool`, `tool_calls`, `tool_count` and `before`. */
   toolId: string | null;
-  /** Set on `calls`, `tool_calls` and `tool_count`: this many or more. Set on `input`: this size or more. */
+  /** Set on `calls`, `tool_calls` and `tool_count`: this many or more. Set on `input`: this size or more. Set on `tool_time`: this many ms of tool time or more. */
   calls: number | null;
   /** Set on `segment`, `model` and `release`. */
   value: string | null;
@@ -128,6 +132,14 @@ export const CAUSE_MIN_HITS = 10;
 export const CAUSE_MIN_Z = 3;
 /** Input sizes tested: the quartiles of the units with the issue. */
 const INPUT_QUANTILES = [0.25, 0.5, 0.75] as const;
+/**
+ * Tool times tested: these points of the times of the units with the issue, in
+ * whole seconds. The low ones are there because a limit is an edge: the units
+ * over it nearly all have the issue, so the lowest time among them says most.
+ */
+const TIME_QUANTILES = [0.05, 0.1, 0.25, 0.5, 0.75] as const;
+/** No tool time under this is tested. */
+export const TOOL_TIME_MIN_MS = 1_000;
 
 const rate = (tally: Tally): number => (tally.runs > 0 ? tally.hit / tally.runs : 0);
 
@@ -304,6 +316,21 @@ export function contrast(
       byOther = better(
         byOther,
         score((unit) => (unit.input ?? -1) >= size, of("input", { calls: size })),
+      );
+  }
+  if (kinds.has("tool_time")) {
+    const times = units
+      .flatMap((unit) => (unit.hit && typeof unit.toolMs === "number" ? [unit.toolMs] : []))
+      .sort((a, b) => a - b);
+    const cuts = new Set(
+      TIME_QUANTILES.map(
+        (q) => Math.floor((times[Math.floor(q * (times.length - 1))] ?? 0) / 1_000) * 1_000,
+      ).filter((ms) => ms >= TOOL_TIME_MIN_MS),
+    );
+    for (const ms of cuts)
+      byOther = better(
+        byOther,
+        score((unit) => (unit.toolMs ?? -1) >= ms, of("tool_time", { calls: ms })),
       );
   }
 

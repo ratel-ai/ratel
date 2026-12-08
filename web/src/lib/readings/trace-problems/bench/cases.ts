@@ -609,6 +609,50 @@ function noAnswerWindow(
   return parts;
 }
 
+/**
+ * Runs cut at a time limit because one tool takes the time, never because of
+ * how many calls they make: every run makes the same calls. `mode`: `timed`,
+ * the runs where the slow tool takes half a minute or more are the ones cut;
+ * `random`, such runs exist and any run is cut alike, so time is no cause.
+ */
+function timedNoAnswerWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  mode: "timed" | "random",
+) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], runs: [], steps: [] };
+  const limitMs = 45_000;
+  for (let k = 0; k < 400; k += 1) {
+    const traceId = `${d.id}-run-time-${mode}-${k}`;
+    const s = benchSession(
+      `${d.id}-noanswer-time-${mode}-${k}`,
+      start + Math.floor((k / 400) * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    const long = random() < 0.25;
+    const hit = mode === "timed" ? random() < (long ? 0.75 : 0.005) : random() < 0.15;
+    s.model({ finishReason: "tool_calls" }).call(d.tools.list);
+    s.model({ finishReason: "tool_calls" }).call(d.tools.read);
+    s.model({ finishReason: "tool_calls" }).call(d.tools.slow, {
+      ms: long ? between(random, 30_000, 39_000) : between(random, 900, 2_400),
+    });
+    const lastCall = s.lastId;
+    if (hit) {
+      const runStart = s.rows[0]!.at;
+      s.wait(Math.max(0, runStart + limitMs - 300 - s.now));
+      s.model({ output: 0, finishReason: "aborted", gapMs: 300 });
+      parts.steps.push(lastCall);
+    } else {
+      s.wait(between(random, 500, 2_500)).model({ finishReason: "stop" });
+    }
+    parts.rows.push(...s.rows);
+    parts.runs!.push(runSummary(traceId, s.rows));
+  }
+  return parts;
+}
+
 /** The output limit planted: cut answers stop at this many tokens. */
 export const OUTPUT_LIMIT = 4_096;
 
@@ -817,7 +861,7 @@ function causeWindow(
   parts: ScenarioParts,
   kind: ProblemKind,
   rootCause: string | null,
-  subjectTool: string = d.tools.write,
+  subjectTool: string | null = d.tools.write,
   days: number = BENCH_DAYS,
 ): BenchWindow {
   return {
@@ -974,6 +1018,24 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         cause: null,
       }),
       control(d, "no-answer-clean", noAnswerWindow(d, anchor, seed + 10, "clean"), "run_no_answer"),
+      // Cut because one tool takes the time: the cause is time, and no number of calls or tool sets the runs apart.
+      causeWindow(
+        d,
+        "no-answer-timed",
+        timedNoAnswerWindow(d, anchor, seed + 33, "timed"),
+        "run_no_answer",
+        "tool_time",
+        null,
+      ),
+      // The same slow runs, cut no more often than the others: time is not the cause.
+      causeWindow(
+        d,
+        "no-answer-timed-random",
+        timedNoAnswerWindow(d, anchor, seed + 34, "random"),
+        "run_no_answer",
+        null,
+        null,
+      ),
       scenario(d, "truncation", truncationWindow(d, anchor, seed + 11, false), {
         kind: "answer_truncated",
         subjectTool: null,
