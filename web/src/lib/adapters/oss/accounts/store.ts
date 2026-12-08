@@ -74,6 +74,14 @@ export async function findAccount(db: AccountsDb, id: string): Promise<Account |
   return row ? asAccount(row) : null;
 }
 
+export async function findAccountByEmail(db: AccountsDb, email: string): Promise<Account | null> {
+  const [row] = await db
+    .select(columns)
+    .from(localAccounts)
+    .where(eq(localAccounts.email, normalizeEmail(email)));
+  return row ? asAccount(row) : null;
+}
+
 export async function createAccount(
   db: AccountsDb,
   input: { email: string; name: string; password: string; role: OrgRole; externalId?: string },

@@ -24,8 +24,7 @@ only through it, and no `ee/` code may be used.
 
 ## Decision
 
-**D1: a built-in sign-in with an email and a password.** OIDC follows, on the same accounts
-(RTL-1074). Passwords are hashed with scrypt (N=2^15, r=8, p=1). An unknown email costs the same
+**D1: a built-in sign-in with an email and a password, and OIDC on the same accounts** (below). Passwords are hashed with scrypt (N=2^15, r=8, p=1). An unknown email costs the same
 check as a wrong password. Each email and each client address get 10 tries a minute.
 
 **D2: named accounts in one organization, each an admin or a member.** The accounts are the
@@ -43,6 +42,21 @@ made a member. A member cannot open Members. The same actions are MCP operations
 `change_member_role`, `remove_member`, `revoke_member_invite`), open to an admin who signed in and
 never to a project key. Making an invite link is console-only: the link is a secret, and an
 operation never returns one.
+
+**OIDC sign-in** is on when `RATEL_OIDC_ISSUER`, its client id and secret, and an allowed list
+(`RATEL_OIDC_ALLOWED_DOMAINS` or `RATEL_OIDC_ALLOWED_EMAILS`) are set; an issuer without a list
+stops the boot, so a provider never lets in all of its users. The console uses the authorization
+code flow as a confidential client (`client_secret_basic`), with PKCE (S256), a state and a nonce
+kept in a 10-minute HTTP-only cookie, and checks the ID token's signature against the provider's
+published keys (RSA, RSA-PSS, ECDSA or EdDSA; never `none` or HMAC), its issuer, audience, expiry
+and nonce. Only a provider-verified email (`email_verified: true`) is used, because the email
+names the account: an unverified one could name someone else's. The person signs in to the
+account with that email, or joins as a member when there is none. OIDC never makes the first
+admin. Email and password sign-in stays on beside it. A removed person whose domain is allowed can
+sign in again as a new member; the provider or the address list keeps them out. The callback's
+errors are codes, and the sign-in page has the words, so a link cannot put text on the page. The
+code is `web/src/lib/adapters/oss/accounts/oidc.ts`, with no library: Node's `crypto` checks the
+signature.
 
 **The first admin** is made in one of two ways, and only while the install has no account:
 

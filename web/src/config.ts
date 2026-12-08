@@ -73,6 +73,13 @@ const flagValue = z.preprocess(
 const atMost = (max: number) => nonNegativeInt.transform((value) => Math.min(value, max));
 const trimmed = z.string().trim();
 const configured = trimmed.transform((value) => (value === SECRET_PLACEHOLDER ? undefined : value));
+/** A comma-separated list of email addresses or domains, lower case (a leading `@` is dropped). */
+const emailList = trimmed.transform((value) =>
+  value
+    .split(",")
+    .map((item) => item.trim().toLowerCase().replace(/^@/, ""))
+    .filter(Boolean),
+);
 /**
  * A key sent in an HTTP header: printable ASCII only. A placeholder such as `sk-ant-…` would
  * otherwise load and fail at the first call with "Cannot convert argument to a ByteString".
@@ -285,6 +292,27 @@ export const CONFIG_SCHEMA = schema({
      * only while the install has no account. The installer generates it and prints it once.
      */
     adminPassword: optional("RATEL_ADMIN_PASSWORD", configured, { sensitive: true }),
+    oidc: {
+      /**
+       * An OpenID Connect provider for the open-source console's sign-in (ADR-0021), for example
+       * `https://accounts.google.com`. Set it with the client id and secret, and with the allowed
+       * domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`.
+       */
+      issuer: optional("RATEL_OIDC_ISSUER", trimmed.pipe(cloudUrl())),
+      /** The console's client id at the OIDC provider. */
+      clientId: optional("RATEL_OIDC_CLIENT_ID", trimmed),
+      /** The console's client secret at the OIDC provider. */
+      clientSecret: optional("RATEL_OIDC_CLIENT_SECRET", configured, { sensitive: true }),
+      /**
+       * Email domains whose people may sign in with the provider, comma-separated (`acme.com`).
+       * A new person joins as a member; the address must be verified by the provider.
+       */
+      allowedDomains: optional("RATEL_OIDC_ALLOWED_DOMAINS", emailList),
+      /** Single email addresses that may sign in with the provider, comma-separated. */
+      allowedEmails: optional("RATEL_OIDC_ALLOWED_EMAILS", emailList),
+      /** The provider's name on the sign-in button. Unset: "your identity provider". */
+      name: optional("RATEL_OIDC_NAME", trimmed),
+    },
   },
   slack: {
     /** Where Slack's consent page and API are: another address for GovSlack. */
@@ -1011,6 +1039,26 @@ function checked(config: Config): Config {
       "embeddings.model",
       false,
     );
+  const oidc = config.login.oidc;
+  if (oidc.issuer) {
+    const missing = [
+      !oidc.clientId && "RATEL_OIDC_CLIENT_ID",
+      !oidc.clientSecret && "RATEL_OIDC_CLIENT_SECRET",
+    ].filter(Boolean);
+    if (missing.length)
+      throw new ConfigError(
+        `RATEL_OIDC_ISSUER is set without ${missing.join(" and ")}: set them from the console's client at the provider, or unset RATEL_OIDC_ISSUER`,
+        "login.oidc",
+        false,
+      );
+    // Without a list, everyone with an account at the provider (any Google account) would get in.
+    if (!oidc.allowedDomains?.length && !oidc.allowedEmails?.length)
+      throw new ConfigError(
+        "RATEL_OIDC_ISSUER is set without RATEL_OIDC_ALLOWED_DOMAINS or RATEL_OIDC_ALLOWED_EMAILS: name who may sign in",
+        "login.oidc",
+        false,
+      );
+  }
   return config;
 }
 

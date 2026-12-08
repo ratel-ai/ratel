@@ -8,7 +8,9 @@ at `ee/src`, never here.
 one organization, their sessions, the one-time setup token and the invite links (`accounts/members.ts`:
 invites, roles and removal, the last admin always kept), in the `local_*` tables
 (`accounts/schema.ts`), with their own small pool (`accounts/db.ts`: the platform's client is a
-higher layer). `accounts/routes.ts` names the routes that need no session. `oss/proxy.ts` guards
+higher layer). `accounts/oidc.ts` is the sign-in with an OpenID Connect provider (PKCE, state,
+nonce, the ID token checked with Node's `crypto`, the allowed domains and emails).
+`accounts/routes.ts` names the routes that need no session. `oss/proxy.ts` guards
 every other request; `scripts/link-ee.mjs` copies `oss/proxy-entry.ts` to `web/src/proxy.ts` when
 `ee/src` is absent, so the Cloud edition never runs it.
 
