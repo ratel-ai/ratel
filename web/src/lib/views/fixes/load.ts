@@ -329,7 +329,7 @@ export async function loadFixes(input: {
       sessionApplied?.map((applied) => ({
         issue: applied.issue,
         appliedAt: new Date(applied.fixedAt).toISOString(),
-        measured: measureFix(applied.baseline, applied.after),
+        measured: measureFix(applied.baseline, applied.after, { sampleSize: provenOnly }),
       })) ?? null,
     // The page reads the plan's window, whatever the signal run read: the links ask for no more.
     sessionIssueWindow: {

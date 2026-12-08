@@ -1,3 +1,4 @@
+import { causeFix } from "./cause-fixes";
 import type { FixKind } from "./kinds";
 import type { SessionIssueInput } from "./session-issues";
 import { limitWords, type SessionSuggestion } from "./session-suggestions";
@@ -9,6 +10,9 @@ import { limitWords, type SessionSuggestion } from "./session-suggestions";
  * or a description does not say it yet. Anything else a pattern in the traces
  * points at (a detour, one agent failing more, a bare code) needs the code to
  * say what to change: it is shown as an issue with its evidence, never as a fix.
+ *
+ * An issue's cause can state a change in full too: a limit, a page size or an
+ * error status (`cause-fixes.ts`).
  *
  * Lists of allowed values are left out on purpose: a hint never keeps them
  * (`hints.ts`), and they often differ per workspace. Pure.
@@ -29,7 +33,15 @@ export interface CodeFreeFix {
 
 type Issue = Pick<
   SessionIssueInput,
-  "kind" | "toolIds" | "calls" | "sessions" | "metrics" | "error" | "hint" | "windowDays"
+  | "kind"
+  | "toolIds"
+  | "occurrences"
+  | "calls"
+  | "sessions"
+  | "metrics"
+  | "error"
+  | "hint"
+  | "windowDays"
 >;
 
 const count = (n: number): string => Math.round(n).toLocaleString("en-US");
@@ -82,6 +94,9 @@ export function codeFreeFix(
   catalog: ReadonlyMap<string, CatalogTool> | null,
   name: (id: string) => string = (id) => id,
 ): CodeFreeFix | null {
+  // A limit, a page size or an error status, named from the issue's cause.
+  const fromCause = causeFix(issue, name);
+  if (fromCause) return fromCause;
   if (issue.kind !== "error_group" || !issue.error || issue.error.noDetail || !issue.hint)
     return null;
   const toolId = issue.toolIds[0];

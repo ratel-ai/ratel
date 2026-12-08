@@ -33,6 +33,8 @@ export const FIX_KIND_GROUP: Readonly<Record<FixKind, FixGroup>> = {
   rename: "tools",
   // The account is the user's to connect; saying that the tool needs one is a change to the tool.
   connect: "tools",
+  // An output limit, a run's limits or a page size: set where the agent and its tools are configured.
+  limit: "tools",
   skill: "skills",
   "fewer-results": "ranking",
 };

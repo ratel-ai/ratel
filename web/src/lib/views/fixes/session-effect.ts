@@ -200,6 +200,27 @@ export const BETTER_BELOW = 0.75;
 export const WORSE_ABOVE = 1.5;
 /** A fix with a target is read once this many calls it applies to have come. */
 export const MEASURE_MIN_CALLS = 10;
+/**
+ * With proven fixes, a target that is a share is read once enough calls have
+ * come that, had the fix done nothing, the issue would have shown at least
+ * once with this much certainty left: the smallest n with (1 − p0)^n at or
+ * under it, p0 the share before the fix.
+ */
+export const MEASURE_MISS_CHANCE = 0.05;
+/** ...and never more calls than this, however rare the issue was. */
+export const MEASURE_MAX_CALLS = 1_000;
+
+/** The calls a target that is a share needs before a verdict: never fewer than {@link MEASURE_MIN_CALLS}. */
+export function callsNeeded(before: number): number {
+  if (!(before > 0 && before < 1)) return MEASURE_MIN_CALLS;
+  const n = Math.ceil(Math.log(MEASURE_MISS_CHANCE) / Math.log(1 - before));
+  return Math.min(MEASURE_MAX_CALLS, Math.max(MEASURE_MIN_CALLS, n));
+}
+
+export interface MeasureOptions {
+  /** Proven fixes: a target that is a share waits for {@link callsNeeded} calls. Off, 10 calls, as before. */
+  sampleSize?: boolean;
+}
 /** With no change after this many days, the change is one to undo. */
 export const UNDO_AFTER_DAYS = 14;
 /** The part of the way from before to the target a fix has to cover to have reached it, to be better, and (the other way) to be worse. */
@@ -222,6 +243,8 @@ export interface FixMeasured {
   target?: { measure: string; before: string; since: string | null; goal: string };
   /** No change long enough that the change is one to undo. */
   undo?: boolean;
+  /** With proven fixes, on a target that is a share: the calls a verdict needs, and how many have come. */
+  calls?: { needed: number; since: number };
 }
 
 export const VERDICT_LABELS: Readonly<Record<FixVerdict, string>> = {
@@ -264,7 +287,10 @@ function measureTargetFix(
   after: FixAfter | null,
   before: FixMeasured["before"],
   since: FixMeasured["since"],
+  options: MeasureOptions,
 ): FixMeasured {
+  const sized = options.sampleSize === true && target.unit === "share";
+  const needed = sized ? callsNeeded(target.now) : MEASURE_MIN_CALLS;
   const said = (value: number) => targetValue(value, target.unit);
   const reading = after?.target ?? null;
   const shown = {
@@ -285,10 +311,17 @@ function measureTargetFix(
   if (!after) return early("No reading since it was applied yet.");
   if (!reading) return early(`Since applied, ${days(after.days)}: no call it applies to yet.`);
   const sinceText = `Since applied, ${days(after.days)}: ${said(reading.value)} over ${count(reading.base)} ${reading.base === 1 ? "call" : "calls"}.`;
-  if (after.days < MEASURE_MIN_DAYS || reading.base < MEASURE_MIN_CALLS) {
-    return early(
-      `${sinceText} A verdict needs ${MEASURE_MIN_DAYS} days and ${MEASURE_MIN_CALLS} calls.`,
-    );
+  if (after.days < MEASURE_MIN_DAYS || reading.base < needed) {
+    if (!sized)
+      return early(
+        `${sinceText} A verdict needs ${MEASURE_MIN_DAYS} days and ${MEASURE_MIN_CALLS} calls.`,
+      );
+    return {
+      ...early(
+        `${sinceText} A verdict needs ${MEASURE_MIN_DAYS} days and ${count(needed)} calls, ${count(reading.base)} so far: fewer could miss an issue that happened in ${said(target.now)} of them.`,
+      ),
+      calls: { needed, since: reading.base },
+    };
   }
   const way = target.now - target.goal;
   const progress =
@@ -322,11 +355,16 @@ function measureTargetFix(
     since,
     target: shown,
     ...(undo ? { undo: true } : {}),
+    ...(sized ? { calls: { needed, since: reading.base } } : {}),
   };
 }
 
 /** Before and since for one applied fix, and the verdict when enough days of events have been read. */
-export function measureFix(baseline: FixBaseline | null, after: FixAfter | null): FixMeasured {
+export function measureFix(
+  baseline: FixBaseline | null,
+  after: FixAfter | null,
+  options: MeasureOptions = {},
+): FixMeasured {
   const before = baseline
     ? {
         times: baseline.times,
@@ -337,7 +375,7 @@ export function measureFix(baseline: FixBaseline | null, after: FixAfter | null)
   const since = after
     ? { times: after.times, days: after.days, perWeek: perWeek(after.times, after.days) }
     : null;
-  if (baseline?.target) return measureTargetFix(baseline.target, after, before, since);
+  if (baseline?.target) return measureTargetFix(baseline.target, after, before, since, options);
   const beforeText = before
     ? `Before: ${times(before.times)} in ${days(before.days)} (${weekly(before.perWeek)} a week).`
     : "No count from before it was applied.";

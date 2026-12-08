@@ -12,6 +12,7 @@ import {
   traceSessionIssues,
 } from "@/lib/readings/session-issues/schema";
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
+import { storedCause } from "@/lib/readings/trace-problems/causes";
 import { measureTarget } from "@/lib/readings/trace-problems/target";
 import {
   DEFAULT_PROBLEM_THRESHOLDS,
@@ -128,7 +129,8 @@ function toRow(
     toolMs: Math.round(problem.toolMs),
     argsBytes: Math.round(problem.argsBytes),
     costUsd: problem.costUsd === null ? null : String(problem.costUsd),
-    metrics: { ...problem.metrics },
+    // The cause and tier of the kinds added with causes, for the fix named from the cause; the other kinds as before.
+    metrics: { ...problem.metrics, ...storedCause(problem) },
     // The fingerprint only: its template has the ids, numbers and quoted values replaced. Never the message as sent.
     errorKey: problem.error?.key ?? null,
     errorTemplate: problem.error?.template ?? null,

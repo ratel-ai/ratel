@@ -3979,7 +3979,8 @@
             "fewer-results",
             "faster",
             "rename",
-            "connect"
+            "connect",
+            "limit"
           ]
         },
         "tool": {

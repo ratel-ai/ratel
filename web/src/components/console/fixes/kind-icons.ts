@@ -6,6 +6,7 @@ import {
   Columns2,
   Diff,
   FoldHorizontal,
+  Gauge,
   Layers,
   ListFilter,
   ListOrdered,
@@ -51,6 +52,7 @@ export const FIX_KIND_ICONS: Readonly<Record<FixKind, LucideIcon>> = {
   faster: Timer,
   rename: Tag,
   connect: Plug,
+  limit: Gauge,
 };
 
 export const FIX_GROUP_ICONS: Readonly<Record<FixGroup, LucideIcon>> = {

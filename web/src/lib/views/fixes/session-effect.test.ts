@@ -5,7 +5,10 @@ import { buildFixes } from "./build";
 import { fixSavingsText } from "./period";
 import { findFix, fixStats } from "./select";
 import {
+  callsNeeded,
   EXPECTED_EFFECT_NOTE,
+  MEASURE_MAX_CALLS,
+  MEASURE_MIN_CALLS,
   MEASURE_MIN_DAYS,
   measureFix,
   parseFixAfter,
@@ -322,4 +325,57 @@ test("a fix with a kept target is read on that number: reached, better, no chang
     ).verdict,
     "worse",
   );
+});
+
+test("with proven fixes, a share waits for the calls that would have shown it: never fewer than before", () => {
+  // (1 - p0)^n <= 0.05: a common issue needs few calls, a rare one many, never under 10, at most 1,000.
+  assert.equal(callsNeeded(0.5), MEASURE_MIN_CALLS);
+  assert.equal(callsNeeded(0.29), MEASURE_MIN_CALLS);
+  assert.equal(callsNeeded(0.1), 29);
+  assert.equal(callsNeeded(0.02), 149);
+  assert.equal(callsNeeded(0.0001), MEASURE_MAX_CALLS);
+  for (const p of [0, 1, -1, Number.NaN]) assert.equal(callsNeeded(p), MEASURE_MIN_CALLS);
+  for (let p = 0.001; p < 1; p += 0.01) {
+    const n = callsNeeded(p);
+    assert.ok(n >= MEASURE_MIN_CALLS && n <= MEASURE_MAX_CALLS);
+    if (n > MEASURE_MIN_CALLS && n < MEASURE_MAX_CALLS)
+      assert.ok((1 - p) ** n <= 0.05 && (1 - p) ** (n - 1) > 0.05);
+  }
+
+  const target = {
+    measure: "Share of save_item's calls failing",
+    now: 0.02,
+    goal: 0,
+    unit: "share" as const,
+    spec: { read: "tool_failure_share" as const, toolId: "save_item" },
+  };
+  const baseline = { times: 19, calls: 950, sessions: 40, windowDays: 7, target };
+  const after = (base: number) => ({
+    times: 0,
+    calls: 0,
+    sessions: 0,
+    days: 9,
+    readAt: "2026-11-30T00:00:00.000Z",
+    target: { value: 0, base },
+  });
+  // Off: 60 calls are enough, as before, and nothing new is said.
+  const before = measureFix(baseline as never, after(60));
+  assert.equal(before.verdict, "working");
+  assert.equal(before.calls, undefined);
+  // On: 60 calls could miss an issue in 2% of them; 149 are needed.
+  const early = measureFix(baseline as never, after(60), { sampleSize: true });
+  assert.equal(early.verdict, "early");
+  assert.deepEqual(early.calls, { needed: 149, since: 60 });
+  assert.match(early.sentence, /A verdict needs 7 days and 149 calls, 60 so far: fewer could miss/);
+  const read = measureFix(baseline as never, after(150), { sampleSize: true });
+  assert.equal(read.verdict, "working");
+  assert.deepEqual(read.calls, { needed: 149, since: 150 });
+  // A target that is not a share is read as before.
+  const ms = measureFix(
+    { ...baseline, target: { ...target, unit: "ms" as const, now: 9_000, goal: 2_000 } } as never,
+    { ...after(60), target: { value: 1_500, base: 60 } },
+    { sampleSize: true },
+  );
+  assert.equal(ms.verdict, "working");
+  assert.equal(ms.calls, undefined);
 });

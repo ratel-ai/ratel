@@ -139,6 +139,10 @@ export function fixTitle(kind: FixKind, ctx: TitleContext): string {
       return `Rename ${a} to the name the agent asks for`;
     case "connect":
       return `Connect the account ${a} needs`;
+    case "limit":
+      return ctx.tools.length > 0
+        ? `Cap what ${a} returns`
+        : "Change the limit that stops the agent";
   }
 }
 
@@ -194,6 +198,8 @@ export function fixShortTitle(kind: FixKind, ctx: Omit<TitleContext, "sentence">
       return "Rename it to what the agent asks for";
     case "connect":
       return "Connect the account it needs";
+    case "limit":
+      return "Change a limit";
   }
 }
 

@@ -145,6 +145,16 @@ export function craftDraft(
     detail,
     measured,
     worse: view.replay?.verdict === "worse",
+    ...(card.backtest?.brokenOtherN === undefined
+      ? {}
+      : {
+          searches: {
+            fixed: card.backtest.fixedN ?? 0,
+            broken: card.backtest.brokenN ?? 0,
+            brokenOther: card.backtest.brokenOtherN,
+            of: card.backtest.n,
+          },
+        }),
     score: view.gain.occurrences > 0 ? view.gain.occurrences : view.support,
   };
 }

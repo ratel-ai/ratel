@@ -29,9 +29,10 @@ export interface SessionSuggestion {
    * Where it came from: specifics read in the error's own words, the kind of
    * issue alone, or the kind of fix a stored hint carries for an error the
    * rules could not classify (`ErrorHint.decided`; nothing in this edition
-   * writes one).
+   * writes one), or the cause found by comparing the runs with the issue
+   * against the runs without it (`cause-fixes.ts`).
    */
-  basis: "message" | "kind" | "model";
+  basis: "message" | "kind" | "model" | "cause";
   /**
    * How large the change is, when it is a small one: a description, a schema
    * constraint, a parameter, an error text, a line of instructions. Absent for
@@ -85,6 +86,7 @@ const SMALL_CHANGE: Readonly<Partial<Record<FixKind, { size: FixSize; undo: stri
   "tell-apart": { size: "description", undo: "Put the old descriptions back." },
   rewrite: { size: "description", undo: "Put the old description back." },
   rename: { size: "parameter", undo: "Remove the alias; the tool keeps its own name." },
+  limit: { size: "parameter", undo: "Set the limit back to its value before." },
 };
 
 /** Whether a fix kind is one small change that can be taken back. */

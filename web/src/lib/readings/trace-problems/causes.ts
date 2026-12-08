@@ -11,7 +11,7 @@ import {
 import { GROWTH_MIN_CALLS, keepsGrowing, stoppedAtLimit, unitsOf } from "./detect-model";
 import { errorGroupId } from "./errors";
 import { fingerprintError } from "./fingerprint";
-import type { IssueCauseReading, Problem, SessionTimeline, ToolCall } from "./types";
+import type { IssueCauseReading, Problem, ProblemMetric, SessionTimeline, ToolCall } from "./types";
 
 /**
  * The cause of each issue a cause is searched for, by `contrast.ts`: the
@@ -289,4 +289,42 @@ export function searchCause(
 /** What the page reads of a search: the cause, and what was ruled out. */
 export function causeReading(result: ContrastResult): IssueCauseReading {
   return { cause: result.cause, ruledOut: ruledOut(result) };
+}
+
+/**
+ * The kinds whose cause and tier the stored row keeps, for the fix named from
+ * the cause (`views/fixes/cause-fixes.ts`). Only kinds added with causes: an
+ * existing kind's stored row reads as before.
+ */
+export const STORED_CAUSE_KINDS: ReadonlySet<Problem["kind"]> = new Set([
+  "answer_truncated",
+  "context_growth",
+  "hidden_error",
+]);
+
+/**
+ * The cause and tier as stored metrics, beside the issue's own: names and
+ * counts only. Empty for the other kinds and for a problem read without its
+ * evidence (no tier).
+ */
+export function storedCause(
+  problem: Pick<Problem, "kind" | "cause" | "tier">,
+): Record<string, ProblemMetric> {
+  if (!STORED_CAUSE_KINDS.has(problem.kind) || !problem.tier) return {};
+  const cause = problem.cause?.cause;
+  return {
+    tier: problem.tier,
+    ...(cause
+      ? {
+          causeKind: cause.kind,
+          ...(cause.toolId === null ? {} : { causeTool: cause.toolId }),
+          ...(cause.calls === null ? {} : { causeCalls: cause.calls }),
+          ...(cause.value === null ? {} : { causeValue: cause.value }),
+          causeHit: cause.with.hit,
+          causeRuns: cause.with.runs,
+          causeOtherHit: cause.without.hit,
+          causeOtherRuns: cause.without.runs,
+        }
+      : {}),
+  };
 }

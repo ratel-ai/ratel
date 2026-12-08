@@ -107,11 +107,12 @@ export function sessionIssueFixKind(
       return "prerequisite";
     case "run_no_answer":
       // What stops the run is in the customer's setup, and nothing in the traces says which change lets it answer.
+      // With proven fixes, a driver and runs stopped at the limit name one (`cause-fixes.ts`).
       return null;
     case "answer_truncated":
     case "context_growth":
     case "hidden_error":
-      // A fix is named from the cause (`lever-fixes`), not from the kind alone.
+      // A fix is named from the cause, with proven fixes only (`cause-fixes.ts`), not from the kind alone.
       return null;
     case "segment_outlier":
       // One harness calls the tool wrong: the tool's schema and description are what every harness reads.
@@ -197,6 +198,27 @@ export function sessionFixTitles(
           short: "Say when the answer is already there",
         }
       : { title: `Let one call to ${a} cover the run`, short: "Cover the run in one call" };
+  }
+  if (kind === "limit" || issue.kind === "hidden_error") {
+    // Named from the cause (`cause-fixes.ts`).
+    const causeTool = typeof issue.metrics.causeTool === "string" ? issue.metrics.causeTool : null;
+    if (issue.kind === "hidden_error")
+      return {
+        title: `Make ${a} mark a failed result as an error`,
+        short: "Mark a failed result as an error",
+      };
+    if (issue.kind === "answer_truncated")
+      return {
+        title: "Raise the output limit where answers are cut",
+        short: "Raise the output limit",
+      };
+    if (issue.kind === "context_growth" && causeTool)
+      return { title: `Cap or page what ${causeTool} returns`, short: "Cap or page its results" };
+    if (issue.kind === "run_no_answer")
+      return {
+        title: "Cap the calls a run makes, or raise its time limit",
+        short: "Cap calls or raise the time limit",
+      };
   }
   if (issue.kind === "large_arguments")
     return {

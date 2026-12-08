@@ -8,6 +8,7 @@ import {
   unknownToolStanding,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import { problemPeekHref, problemsHref } from "@/lib/views/health/session-issues/paths";
+import { causeFix } from "./cause-fixes";
 import { type CatalogTool, catalogIndex, codeFreeFix } from "./code-free";
 import {
   EVIDENCE_LABEL,
@@ -21,7 +22,7 @@ import {
   strengthOf,
   type TitleContext,
 } from "./copy";
-import { craftOffered } from "./craft-proof";
+import { craftOffered, searchesFact } from "./craft-proof";
 import type { EffectChip, SuggestionRow } from "./crafter-types";
 import { expectedEffect, expectedEffectNote } from "./expected-effect";
 import { fixGroup } from "./groups";
@@ -361,9 +362,20 @@ export function buildFixes(raw: FixesInput): FixesModel {
   // One drafted change per kind and tools, whichever rule drafted it: a second draft of the
   // same change (an intent's merge of a pair the project-wide merge names too) opens the first.
   const draftByKey = new Map<string, Seed>();
-  for (const draft of input.drafts) {
+  for (const listed of input.drafts) {
     // Only a description rewrite that replays better, for an open issue that says the tool is not found (`craft-proof.ts`).
-    if (input.provenOnly && !craftOffered(draft, input.issues)) continue;
+    if (input.provenOnly && !craftOffered(listed, input.issues)) continue;
+    // With proven fixes, what the replay did to the stored searches is one of its facts.
+    const draft =
+      input.provenOnly && listed.searches
+        ? {
+            ...listed,
+            detail: {
+              ...listed.detail,
+              facts: [...listed.detail.facts, searchesFact(listed.searches)],
+            },
+          }
+        : listed;
     if (draft.kind === "rewrite_tool") {
       const toolId = draft.toolIds[0];
       const same = toolId ? rewriteByTool.get(toolId) : undefined;
@@ -505,7 +517,12 @@ export function buildFixes(raw: FixesInput): FixesModel {
     if (input.provenOnly && !codeFree) continue;
     const kind = codeFree?.kind ?? sessionIssueFixKind(issue);
     if (kind === null) continue;
-    const key = [kind, [...issue.toolIds].sort().join("|")].join("~");
+    // Limits often name no tool: an output limit, a run's limits and a page size stay apart by their issue.
+    const key = [
+      kind,
+      [...issue.toolIds].sort().join("|"),
+      ...(kind === "limit" ? [issue.kind] : []),
+    ].join("~");
     const link = sessionIssueLink(issue, input.sessionIssueWindow);
     const ref = sessionIssueRef(input.projectId, issue, link);
     const suggestion = codeFree?.suggestion ?? sessionSuggestion(issue, kind, suggestionContext);
@@ -549,7 +566,12 @@ export function buildFixes(raw: FixesInput): FixesModel {
   const fixes = seeds.map((seed) => finish(seed, input, name, colors));
   // Session issues' fixes marked applied: each its own row with before and since, apart from the open list and its totals.
   const measured = (input.sessionApplied ?? []).flatMap((applied): Fix[] => {
-    const kind = sessionIssueFixKind(applied.issue);
+    // A fix named from the cause is one only with proven fixes (`cause-fixes.ts`); the rest as before.
+    const fromCause =
+      input.provenOnly && sessionIssueFixKind(applied.issue) === null
+        ? causeFix(applied.issue, name)
+        : null;
+    const kind = fromCause?.kind ?? sessionIssueFixKind(applied.issue);
     if (kind === null) return [];
     const link = sessionIssueLink(applied.issue, input.sessionIssueWindow);
     const seed = sessionIssueSeed(
@@ -558,7 +580,7 @@ export function buildFixes(raw: FixesInput): FixesModel {
       sessionIssueRef(input.projectId, applied.issue, link),
       link,
       name,
-      sessionSuggestion(applied.issue, kind, suggestionContext),
+      fromCause?.suggestion ?? sessionSuggestion(applied.issue, kind, suggestionContext),
     );
     return [
       finish(

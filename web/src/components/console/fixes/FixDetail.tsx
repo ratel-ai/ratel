@@ -453,6 +453,10 @@ function Suggestion({ suggestion, lead }: { suggestion: SessionSuggestion; lead:
           The rules could not tell what kind of error this is. A decision model picked the kind of
           fix from the error&apos;s words.
         </p>
+      ) : suggestion.basis === "cause" ? (
+        <p className="text-xs text-fg-subtle">
+          Named from the cause: the runs with this issue against the runs without it.
+        </p>
       ) : null}
     </div>
   );
