@@ -15,7 +15,7 @@ npm packages and `web/package.json` (the version in the User-Agent of `ratel-clo
 | `db/tables.ts`, `db/queries.ts` | barrels over the L1 fragments; higher layers export their own |
 | `db/top-queries.ts` | the statements that cost the database most since the last reset (`pg_stat_statements`; null where it is not installed or not preloaded), which the worker logs once a day |
 | `process-stats.ts` | `process_stats` once a minute from every process (memory, event loop delay), started where this process exports its own telemetry (`instrumentation-node.ts`) |
-| `db/test-support.ts` | `createMigratedPGlite()`: one migrated snapshot per process, a fresh copy per test |
+| `db/test-support.ts` | `createMigratedPGlite()`: one migrated snapshot per process, a fresh copy per test, closed when the test that opened it ends (one copy holds a few hundred MB) |
 | `db/tenant-scope.test.ts` | a source check: every read of a big telemetry table names a project, or says why not with a `// cross-project:` comment |
 | `db/statement-timeout.ts` | bounded reads with `SET LOCAL statement_timeout` |
 | `db/project-lock.ts` | `lockProjectScope`: a project's advisory lock for one transaction, so a limit counted under it holds for the insert |
