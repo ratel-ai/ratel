@@ -260,10 +260,12 @@ export const CONFIG_SCHEMA = schema({
     /** Imports run in the worker, not in the request. Set it with `APP_ROLE=api` once a worker runs. */
     importsRunInWorker: setting("IMPORTS_RUN_IN_WORKER", one, D.jobs.importsRunInWorker),
     /**
-     * Deletes spans and logs older than `otel.spanRetentionDays` and `otel.logRetentionDays`.
-     * Raw OTLP bodies follow `ingest.otlpRawRetentionDays` either way.
+     * `1` deletes spans and logs older than `otel.spanRetentionDays` and `otel.logRetentionDays`;
+     * `0` keeps them. Unset: on for a new open-source install, off for one upgraded with data and
+     * in the other editions (`lib/jobs/retention.ts`). Raw OTLP bodies follow
+     * `ingest.otlpRawRetentionDays` either way.
      */
-    dataRetention: setting("DATA_RETENTION_ENABLED", one, D.jobs.dataRetention),
+    dataRetention: optional("DATA_RETENTION_ENABLED", one),
   },
   secrets: {
     /** Seals the secrets the app reads back (`lib/platform/secret-box.ts`); unset, none is stored. */
@@ -350,8 +352,8 @@ export const CONFIG_SCHEMA = schema({
       /** `key=value,…` over the resource of server traces, such as `service.name`. */
       resourceAttributes: optional("SERVER_TRACES_RESOURCE_ATTRIBUTES", trimmed),
     },
-    /** The days of spans that are kept, once `jobs.dataRetention` is on; also how far back reads look. */
-    spanRetentionDays: setting("OTEL_SPAN_RETENTION_DAYS", positiveInt, D.otel.spanRetentionDays),
+    /** The days of spans kept once data retention is on. Unset: 90 in the open-source edition, else 30. */
+    spanRetentionDays: optional("OTEL_SPAN_RETENTION_DAYS", positiveInt),
     /** The days of logs that are kept, once `jobs.dataRetention` is on. Unset: the span retention. */
     logRetentionDays: optional("OTEL_LOG_RETENTION_DAYS", positiveInt),
   },

@@ -133,6 +133,10 @@ Without `APP_ROLE`, the one container serves the console and runs the jobs. `GET
 2. Send a first trace. The same page shows a TypeScript and a curl snippet with your endpoint; the curl one posts a single span to the traces endpoint and answers `202`. Set `RATEL_API_KEY` to the key.
 3. To let an agent query Ratel, connect it over MCP: `POST <BASE_URL>/api/mcp` with `Authorization: Bearer <project key>`. The console's **Integrations** page has copy-paste setup for Claude Code, Claude Desktop, Cursor and VS Code, for example `claude mcp add --transport http ratel <BASE_URL>/api/mcp --header "Authorization: Bearer $RATEL_API_KEY"`. Details are in [web/src/lib/mcp/README.md](web/src/lib/mcp/README.md).
 
+### Data retention
+
+A new install deletes spans and logs older than 90 days, so its disk does not fill up. An install upgraded with data in it, from a release that had no default, deletes nothing until you choose: **Organization settings** says which, and `DATA_RETENTION_ENABLED=1` (delete) or `0` (keep everything) decides. `OTEL_SPAN_RETENTION_DAYS` and `OTEL_LOG_RETENTION_DAYS` set the days ([settings](docs/settings.md#background-jobs-and-data-retention)).
+
 ### Features and flags
 
 Each feature behind a flag has an `FF_*` variable: `1` (or `true`) turns it on, `0` (or `false`) turns it off, and unset keeps the default below. Set it in `.env` and run `docker compose up -d --wait`. The config file key is `flags.<key>` ([web/README.md](web/README.md#configuration)).

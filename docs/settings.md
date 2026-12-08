@@ -91,7 +91,7 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `CRON_DRAIN_TIMEOUT_MS` | `jobs.drainTimeoutMs` | `600000` | How long one drain of the job queue may run before the watchdog reports it. |
 | `JOBS_RUNNING_PER_PROJECT` | `jobs.runningPerProject` | `1` | Jobs one project may have running at once. 0 turns the cap off. |
 | `IMPORTS_RUN_IN_WORKER` | `jobs.importsRunInWorker` | off | Imports run in the worker, not in the request. Set it with `APP_ROLE=api` once a worker runs. Values: `1` for on; anything else is off. |
-| `DATA_RETENTION_ENABLED` | `jobs.dataRetention` | off | Deletes spans and logs older than `otel.spanRetentionDays` and `otel.logRetentionDays`. Raw OTLP bodies follow `ingest.otlpRawRetentionDays` either way. Values: `1` for on; anything else is off. |
+| `DATA_RETENTION_ENABLED` | `jobs.dataRetention` | unset | `1` deletes spans and logs older than `otel.spanRetentionDays` and `otel.logRetentionDays`; `0` keeps them. Unset: on for a new open-source install, off for one upgraded with data and in the other editions (`lib/jobs/retention.ts`). Raw OTLP bodies follow `ingest.otlpRawRetentionDays` either way. Values: `1` for on; anything else is off. |
 
 ## Feature flags
 
@@ -334,7 +334,7 @@ Model overrides; unset, each job uses its own default.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `otel.serverTraces.endpoint` | unset | Server traces (requests, Postgres queries, outbound calls) go to its `/v1/traces`. Off unless set. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | `otel.serverTraces.headers` | unset | **Secret.** The collector's credentials for `endpoint`: `key=value,key=value`. |
 | `SERVER_TRACES_RESOURCE_ATTRIBUTES` | `otel.serverTraces.resourceAttributes` | unset | `key=value,…` over the resource of server traces, such as `service.name`. |
-| `OTEL_SPAN_RETENTION_DAYS` | `otel.spanRetentionDays` | `30` | The days of spans that are kept, once `jobs.dataRetention` is on; also how far back reads look. |
+| `OTEL_SPAN_RETENTION_DAYS` | `otel.spanRetentionDays` | unset | The days of spans kept once data retention is on. Unset: 90 in the open-source edition, else 30. |
 | `OTEL_LOG_RETENTION_DAYS` | `otel.logRetentionDays` | unset | The days of logs that are kept, once `jobs.dataRetention` is on. Unset: the span retention. |
 
 ## Self-telemetry

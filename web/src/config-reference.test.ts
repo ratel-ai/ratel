@@ -47,5 +47,6 @@ test("the descriptions come from the comments of config.ts", () => {
   assert.equal(byEnv.get("DATA_RETENTION_ENABLED")?.values, "`1` for on; anything else is off");
   assert.equal(byEnv.get("FF_EVALS")?.values, "`true`, `1`, `false` or `0`");
   assert.equal(byEnv.get("ANTHROPIC_API_KEY")?.sensitive, true);
-  assert.equal(byEnv.get("OTEL_SPAN_RETENTION_DAYS")?.fallback, "`30`");
+  assert.equal(byEnv.get("OTEL_SPAN_RETENTION_DAYS")?.fallback, undefined);
+  assert.match(byEnv.get("OTEL_SPAN_RETENTION_DAYS")?.doc ?? "", /90/);
 });
