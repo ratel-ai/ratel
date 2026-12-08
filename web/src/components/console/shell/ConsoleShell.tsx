@@ -1,9 +1,10 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { AppFrame } from "@/components/console/shell/AppFrame";
+import { SignOutItem } from "@/components/console/shell/SignOutItem";
 import { agentsOrganizationIds } from "@/lib/agents/gate";
 import { agentConfigOrganizationIds } from "@/lib/catalog/agent-config/gate";
-import { composition } from "@/lib/composition";
+import { composition, OSS_EDITION } from "@/lib/composition";
 import { getConsoleScope } from "@/lib/console/shell-data";
 import {
   parseSidebarCollapsedCookie,
@@ -94,7 +95,11 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
               }
             : null,
           accountMenuItems: AccountMenuItems ? <AccountMenuItems /> : null,
-          accountMenuEndItems: AccountMenuEndItems ? <AccountMenuEndItems /> : null,
+          accountMenuEndItems: AccountMenuEndItems ? (
+            <AccountMenuEndItems />
+          ) : composition.edition === OSS_EDITION ? (
+            <SignOutItem />
+          ) : null,
           theme,
           overlays: ConsoleOverlays ? <ConsoleOverlays /> : null,
           commandActions: ui?.commandActions ?? [],

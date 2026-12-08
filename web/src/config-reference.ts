@@ -36,6 +36,7 @@ const SECTIONS: Record<string, Section> = {
   internal: { title: "Service-to-service routes" },
   database: { title: "Database" },
   secrets: { title: "Secrets" },
+  login: { title: "Console login" },
   jobs: { title: "Background jobs and data retention" },
   experimentalFeatures: { title: "Feature flags" },
   flags: { title: "Feature flags, one by one" },

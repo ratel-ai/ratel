@@ -16,6 +16,7 @@ The root [`.env.example`](../.env.example) has the settings most installs change
 - [Service-to-service routes](#service-to-service-routes)
 - [Database](#database)
 - [Secrets](#secrets)
+- [Console login](#console-login)
 - [Background jobs and data retention](#background-jobs-and-data-retention)
 - [Feature flags](#feature-flags)
 - [Feature flags, one by one](#feature-flags-one-by-one)
@@ -81,6 +82,13 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `RATEL_SECRET_KEY` | `secrets.key` | unset | **Secret.** Seals the secrets the app reads back (`lib/platform/secret-box.ts`); unset, none is stored. |
+
+## Console login
+
+| Variable | Config key | Default | Description |
+| --- | --- | --- | --- |
+| `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0021). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
+| `RATEL_ADMIN_PASSWORD` | `login.adminPassword` | unset | **Secret.** The first admin's password, at least 12 characters; used only with `RATEL_ADMIN_EMAIL`, and only while the install has no account. The installer generates it and prints it once. |
 
 ## Background jobs and data retention
 

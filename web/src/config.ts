@@ -273,6 +273,19 @@ export const CONFIG_SCHEMA = schema({
       sensitive: true,
     }),
   },
+  login: {
+    /**
+     * The open-source console's first admin, made at boot while the install has no account
+     * (ADR-0021). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints
+     * a one-time setup link instead. Ignored once an account exists, and by the Cloud edition.
+     */
+    adminEmail: optional("RATEL_ADMIN_EMAIL", trimmed),
+    /**
+     * The first admin's password, at least 12 characters; used only with `RATEL_ADMIN_EMAIL`, and
+     * only while the install has no account. The installer generates it and prints it once.
+     */
+    adminPassword: optional("RATEL_ADMIN_PASSWORD", configured, { sensitive: true }),
+  },
   slack: {
     /** Where Slack's consent page and API are: another address for GovSlack. */
     url: setting("SLACK_URL", trimmed.pipe(z.url({ protocol: /^https?$/ })), D.slack.url),

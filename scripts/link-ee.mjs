@@ -9,8 +9,9 @@
 // inside one. The stubs are one-line re-exports, so a copy costs nothing; the code they point
 // at stays in ee/src/src. Without ee/src the repository is the open-source edition.
 //
-// The proxy is the same exception: Next.js only reads it from web/src/proxy.ts, and the
-// open-source edition must not have one.
+// The proxy is the same exception: Next.js only reads it from web/src/proxy.ts. With the
+// checkout it is the Cloud edition's; without it, the open-source login's
+// (web/src/lib/adapters/oss/proxy-entry.ts, ADR-0021). Never both.
 //
 // So are static files: Next.js serves only web/public, so the files of the edition's
 // public/ folder (the invite email's images) are copied there, beside the app's own. Real
@@ -48,6 +49,7 @@ const TARGET = join(ROOT, "web", "src", "app", "(ee)");
 const HOOK_INSTALLER = join(ROOT, "ee", "src", "scripts", "install-hooks.sh");
 const PROXY_SOURCE = join(EE_SRC, "proxy.ts");
 const PROXY_TARGET = join(ROOT, "web", "src", "proxy.ts");
+const OSS_PROXY = join(ROOT, "web", "src", "lib", "adapters", "oss", "proxy-entry.ts");
 const PUBLIC_SOURCE = join(EE_SRC, "public");
 const PUBLIC_TARGET = join(ROOT, "web", "public");
 // Outside public/, so it is never served.
@@ -89,13 +91,18 @@ const installPublic = () => {
   if (placed.length) writeFileSync(PUBLIC_PLACED, `${JSON.stringify(placed, null, 2)}\n`);
 };
 
-const remove = () => {
+const removeEe = () => {
   rmSync(TARGET, { recursive: true, force: true });
   rmSync(PROXY_TARGET, { force: true });
   removePublic();
 };
+/** Back to the open-source tree: no edition routes, and the open-source login guards the console. */
+const remove = () => {
+  removeEe();
+  if (existsSync(OSS_PROXY)) cpSync(OSS_PROXY, PROXY_TARGET);
+};
 const install = () => {
-  remove();
+  removeEe();
   cpSync(ROUTES, TARGET, { recursive: true });
   if (existsSync(PROXY_SOURCE)) cpSync(PROXY_SOURCE, PROXY_TARGET);
   installPublic();

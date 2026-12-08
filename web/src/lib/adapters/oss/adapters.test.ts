@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import pino from "pino";
 import { ConfigError, resolveConfig } from "@/config";
-import { memberEmailContract } from "@/lib/contracts/session-member-email-contract";
 import {
   createOpenAiEmbeddingProvider,
   embeddingProviderFromConfig,
@@ -10,38 +9,26 @@ import {
   localEmbedding,
 } from "./embedding-provider";
 import { OSS_LIMITS, ossEntitlements } from "./entitlements";
-import { LOCAL_OPERATOR, LOCAL_ORGANIZATION_ID, localOrganization, ossSession } from "./session";
+import { LOCAL_ORGANIZATION_ID, localOrganization, ossSession } from "./session";
 import { createOssTelemetry } from "./telemetry";
 
 describe("oss session", () => {
-  it("is one local operator, admin of one organization, with no acting-as", async () => {
-    const a = await ossSession.resolveSession();
-    const b = await ossSession.resolveSession();
-    assert.deepEqual(a, b);
-    assert.equal(a?.user, LOCAL_OPERATOR);
-    assert.match(LOCAL_OPERATOR.email ?? "", /\.invalid$/);
-    assert.equal(a?.organization.id, LOCAL_ORGANIZATION_ID);
-    assert.equal(a?.role, "admin");
-    assert.deepEqual(a?.memberships, [{ organization: a?.organization, role: "admin" }]);
-    assert.equal(await ossSession.actingAs(), null);
-  });
-
   it("names the organization from app.organizationName, keeping its id and slug", () => {
     const named = localOrganization(resolveConfig({ env: { RATEL_ORG_NAME: "  Acme Labs " } }));
     assert.deepEqual(named, { id: LOCAL_ORGANIZATION_ID, name: "Acme Labs", slug: "local" });
     assert.equal(localOrganization(resolveConfig()).name, "Local operator");
   });
 
-  it("knows its own organization only, with one member", async () => {
+  it("knows its own organization only, and acts as nobody", async () => {
     assert.equal(
       (await ossSession.getOrganization(LOCAL_ORGANIZATION_ID))?.id,
       LOCAL_ORGANIZATION_ID,
     );
     assert.equal(await ossSession.getOrganization("00000000-0000-4000-8000-000000000999"), null);
-    assert.equal(await ossSession.countMembers(LOCAL_ORGANIZATION_ID), 1);
+    assert.equal(await ossSession.actingAs(), null);
   });
 
-  it("lets a full-access key act as the admin of its own organization only: the operator made it", async () => {
+  it("lets a full-access key act as the admin of its own organization only", async () => {
     assert.equal(await ossSession.keysActAsAdmin?.(LOCAL_ORGANIZATION_ID), true);
     assert.equal(await ossSession.keysActAsAdmin?.("00000000-0000-4000-8000-000000000999"), false);
   });
@@ -377,11 +364,3 @@ describe("oss embedding provider", () => {
     assert.equal(provider.local, true);
   });
 });
-
-memberEmailContract("oss", () => ({
-  port: ossSession,
-  organizationId: LOCAL_ORGANIZATION_ID,
-  // The local operator's address is a placeholder: it is no email that Slack can find.
-  member: { externalId: LOCAL_OPERATOR.externalId, email: null },
-  otherOrganizationId: "00000000-0000-4000-8000-000000000999",
-}));

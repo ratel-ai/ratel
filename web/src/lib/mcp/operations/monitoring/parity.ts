@@ -50,6 +50,8 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
     "app/(repositories)/project/[projectId]/settings/repositories/actions.ts",
+    // The open-source login (ADR-0021).
+    "app/login/actions.ts",
   ],
 } as const;
 
@@ -65,6 +67,12 @@ const CONSENT: Covered = {
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "app/login/actions.ts#signInAction": {
+    none: "a person signs in to the console in a browser; an MCP client sends a project API key instead",
+  },
+  "app/login/actions.ts#setupAction": {
+    none: "the first admin is made in a browser with the token from the log, or by RATEL_ADMIN_EMAIL and RATEL_ADMIN_PASSWORD; no MCP client is signed in before it",
+  },
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#linkRepositoryAction":
     "repository_link",

@@ -357,6 +357,19 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
   if (composition.edition === OSS_EDITION) {
     const { startModelStatus } = await import("@/lib/readings/models/status");
     startModelStatus();
+    // The console login (ADR-0021): while the install has no account, the headless settings
+    // make the first admin, or the log gets a one-time setup link. Only a process that serves
+    // the console does it, so the link points at a live page.
+    const { app, login } = getConfig();
+    if (app.role === "all" || app.role === "api") {
+      try {
+        const { accountsDb } = await import("@/lib/adapters/oss/accounts/db");
+        const { bootstrapAccounts } = await import("@/lib/adapters/oss/accounts/store");
+        await bootstrapAccounts(accountsDb(), login, app.publicUrl || app.baseUrl, console);
+      } catch (error) {
+        console.error("Login: the first-admin check failed; the console stays closed.", error);
+      }
+    }
   }
   const { assertCronConfig, startInProcessScheduler } = await import("@/lib/jobs/scheduler");
   try {

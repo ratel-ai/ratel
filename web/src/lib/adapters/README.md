@@ -4,6 +4,13 @@
 I/O beyond logging and environment reads. The Cloud implementations live in the private checkout
 at `ee/src`, never here.
 
+`oss/session.ts` and `oss/accounts/` are the open-source login (ADR-0021): named accounts of the
+one organization, their sessions and the one-time setup token, in the `local_*` tables
+(`accounts/schema.ts`), with their own small pool (`accounts/db.ts`: the platform's client is a
+higher layer). `accounts/routes.ts` names the routes that need no session. `oss/proxy.ts` guards
+every other request; `scripts/link-ee.mjs` copies `oss/proxy-entry.ts` to `web/src/proxy.ts` when
+`ee/src` is absent, so the Cloud edition never runs it.
+
 `oss/embedding-provider.ts` reads its own variables (ADR-0018); a refused call carries its `status` for the model status: `EMBEDDING_BASE_URL` (any server
 that speaks `/embeddings`; alone, a server that asks for no key), `EMBEDDING_API_KEY` and
 `EMBEDDING_MODEL`. Without the first two it follows `OPENAI_API_KEY` as before. The OpenAI key,
