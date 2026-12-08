@@ -219,8 +219,9 @@ export function sessionFixTitles(
       return { title: `Cap or page what ${causeTool} returns`, short: "Cap or page its results" };
     if (issue.kind === "run_no_answer")
       return {
-        title: "Cap the calls a run makes, or raise its time limit",
-        short: "Cap calls or raise the time limit",
+        // Raising the limit is not offered: no run passes it, so no trace shows what a longer run would do.
+        title: "Keep a run under its time limit",
+        short: "Keep runs under the time limit",
       };
   }
   if (issue.kind === "large_arguments")
