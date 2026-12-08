@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_GEO_ATTRIBUTES } from "@/lib/ingest/geo/attributes";
 import { saveGeoAttributes } from "@/lib/ingest/geo/store";
-import { ingestPropertyExport, testPropertyIngest } from "@/lib/ingest/properties/test-support";
+import { listTraceProperties, recordPropertyKeys } from "@/lib/ingest/properties/store";
+import {
+  ingestPropertyExport,
+  propertyExport,
+  testPropertyIngest,
+} from "@/lib/ingest/properties/test-support";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 import { createPgRqlExecutor } from "@/lib/synthesis/rql/adapters/pg-executor";
 import { compileRql } from "@/lib/synthesis/rql/compile";
@@ -155,6 +160,84 @@ test("the fill gives spans stored before RTL-1775 the sender's keys from the raw
   const again = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
   assert.equal(again.spans, 0, "a second run writes nothing");
   await rql.end();
+});
+
+/** Each property of the project as the settings section and `list_trace_properties` show it. */
+async function propertiesOf(db: Awaited<ReturnType<typeof setupDb>>["db"]) {
+  return (await listTraceProperties(PROJECT_ID, db)).map(({ name, state, source }) => ({
+    name,
+    state,
+    source,
+  }));
+}
+
+test("the fill records the property keys live ingest records, and a second run writes nothing", async () => {
+  // Live ingest today: the keys it records for the export.
+  const live = await setupDb();
+  await ingestPropertyExport(live.db, customExport(), {
+    properties: testPropertyIngest(live.db).capture,
+  });
+  const expected = await propertiesOf(live.db);
+  assert.ok(
+    expected.some((p) => p.name === "tenderscan.market" && p.state === "detected"),
+    "live ingest detects the key",
+  );
+
+  // The same export stored before RTL-1775, with no key recorded.
+  const { client, db } = await setupDb();
+  await ingestPropertyExport(db, customExport());
+  await client.query("update otel_spans set attributes = $1::jsonb", [
+    JSON.stringify(OLD_ATTRIBUTES),
+  ]);
+  assert.deepEqual(await propertiesOf(db), []);
+
+  const dry = await backfillSpanAttributes(db, { projectId: PROJECT_ID });
+  assert.equal(dry.propertyKeys, expected.length, "a dry run counts the keys");
+  assert.deepEqual(await propertiesOf(db), [], "a dry run records no key");
+
+  const applied = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
+  assert.equal(applied.propertyKeys, expected.length);
+  assert.deepEqual(await propertiesOf(db), expected, "the keys and states of live ingest");
+
+  const rows = async () =>
+    (await client.query("select * from trace_property_keys order by name")).rows;
+  const before = await rows();
+  const again = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
+  assert.equal(again.propertyKeys, 0);
+  assert.deepEqual(await rows(), before, "a second run writes nothing");
+});
+
+test("the fill records the keys of spans that hold their attributes already", async () => {
+  const { db } = await setupDb();
+  // Stored by ingest today, but no key was recorded.
+  await ingestPropertyExport(db, customExport());
+  const applied = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
+  assert.equal(applied.spans, 0, "no span to fill");
+  assert.ok(
+    (await propertiesOf(db)).some(
+      (p) => p.name === "tenderscan.market" && p.state === "detected" && p.source === "user",
+    ),
+  );
+});
+
+test("the fill never counts a known key again, and queues the fill of a standard property as ingest", async () => {
+  const { client, db } = await setupDb();
+  await ingestPropertyExport(db, propertyExport(TRACE));
+  await recordPropertyKeys(PROJECT_ID, [{ name: "app.plan", source: "user", count: 5 }], db);
+  const applied = await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
+  const properties = await listTraceProperties(PROJECT_ID, db);
+  assert.equal(properties.find((p) => p.name === "app.plan")?.seenCount, 5, "a known key stays");
+  assert.equal(properties.find((p) => p.name === "organization")?.state, "indexed");
+  assert.equal(applied.propertyKeys, properties.length - 1);
+  const jobs = async () =>
+    (
+      await client.query<{ payload: { names: string[] } }>(
+        "select payload from jobs where kind = 'fill_trace_properties'",
+      )
+    ).rows.map((row) => [...row.payload.names].sort());
+  assert.deepEqual(await jobs(), [["organization", "release"]]);
+  await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
+  assert.equal((await jobs()).length, 1, "a second run queues no fill");
 });
 
 test("the fill never replaces a value a span stores, and keeps the size bound", async () => {

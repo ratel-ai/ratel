@@ -8,7 +8,17 @@ import { normalizeSemconvAliases } from "@/lib/ingest/otlp/semconv/aliases";
 import { MAX_ATTRIBUTE_BYTES, toOtelSpanRows } from "@/lib/ingest/otlp/span-rows";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { type OtlpRawExportBody, readOtlpRawExportPage } from "@/lib/ingest/otlp-raw/store";
+import { enqueuePropertyFill } from "@/lib/ingest/properties/fill";
+import { createPropertyIngest } from "@/lib/ingest/properties/ingest";
 import { isKeptAttributeKey } from "@/lib/ingest/properties/keys";
+import {
+  type KeySighting,
+  listTraceProperties,
+  loadIndexedProperties,
+  MAX_DETECTED_KEYS,
+  type RecordedKey,
+  recordPropertyKeys,
+} from "@/lib/ingest/properties/store";
 import type { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -28,9 +38,17 @@ import type { getDb } from "@/lib/platform/db/client";
  *   row is marked truncated, as ingest does.
  * - The project's address and coordinate keys are never stored, as ingest takes them off.
  * - `received_at` is kept, so the summary sweep does not run again for these traces.
+ * - It records the trace property keys of every export it reads, as live ingest does
+ *   (`propertyIngest.capture`): a key of the user's own is detected, a standard property is indexed
+ *   at first sight and the fill of its values is queued. Only a key the project does not hold is
+ *   written, so a known key keeps its count and state, and a re-run writes no key. It reads every
+ *   stored export, so it records the keys of spans that hold their attributes already too.
  */
 
-export type SpanAttributeBackfillDb = Pick<ReturnType<typeof getDb>, "execute" | "select">;
+export type SpanAttributeBackfillDb = Pick<
+  ReturnType<typeof getDb>,
+  "execute" | "select" | "insert" | "transaction"
+>;
 
 export interface SpanAttributeBackfillOptions {
   projectId: string;
@@ -54,6 +72,8 @@ export interface SpanAttributeBackfillResult {
   spans: number;
   /** Keys added (or, in a dry run, that `apply` would add). */
   keys: number;
+  /** Trace property keys recorded (or, in a dry run, that `apply` would record). */
+  propertyKeys: number;
   batches: number;
 }
 
@@ -88,9 +108,11 @@ export async function backfillSpanAttributes(
     storedSpans: 0,
     spans: 0,
     keys: 0,
+    propertyKeys: 0,
     batches: 0,
   };
   const geo = await loadGeoAttributes(projectId, db);
+  const properties = await propertyKeyCapture(db, projectId, apply, progress);
   let after: OtlpRawExportBody | undefined;
   for (;;) {
     const page = await readOtlpRawExportPage(db, { projectId, since, after, limit: pageSize });
@@ -107,6 +129,8 @@ export async function backfillSpanAttributes(
       // A span resent in two exports: its first row, as ingest keeps the first one.
       for (const [id, attributes] of keptAttributes(projectId, spans, geo))
         if (!rebuilt.has(id)) rebuilt.set(id, attributes);
+      // The spans as ingest captures them: normalized, without the location keys.
+      await properties.capture(projectId, spans);
     }
     if (rebuilt.size > 0) {
       const stored = await readStoredSpans(db, projectId, [...rebuilt.keys()]);
@@ -174,6 +198,48 @@ function keptAttributes(
     if (kept.length > 0) out.set(row.id, Object.fromEntries(kept) as AttrMap);
   }
   return out;
+}
+
+/**
+ * The property capture of live ingest, writing only the keys the project does not hold. A dry run
+ * writes nothing and counts what `recordPropertyKeys` would add: a standard key indexed, a key of
+ * the user's own detected while the project has room for it. Counts in `progress.propertyKeys`.
+ */
+async function propertyKeyCapture(
+  db: SpanAttributeBackfillDb,
+  projectId: string,
+  apply: boolean,
+  progress: SpanAttributeBackfillResult,
+) {
+  const known = await listTraceProperties(projectId, db);
+  const names = new Set(known.map((property) => property.name));
+  let room = MAX_DETECTED_KEYS - known.filter((property) => property.source === "user").length;
+  const wouldRecord = (sightings: KeySighting[]): RecordedKey[] => {
+    const user = sightings
+      .filter((sighting) => sighting.source === "user")
+      .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1))
+      .slice(0, Math.max(0, room));
+    room -= user.length;
+    return [
+      ...sightings
+        .filter((sighting) => sighting.source === "standard")
+        .map(({ name }) => ({ name, state: "indexed" as const, created: true })),
+      ...user.map(({ name }) => ({ name, state: "detected" as const, created: true })),
+    ];
+  };
+  return createPropertyIngest({
+    record: async (id, sightings) => {
+      const unknown = sightings.filter((sighting) => !names.has(sighting.name));
+      if (unknown.length === 0) return [];
+      for (const { name } of unknown) names.add(name);
+      const recorded = apply ? await recordPropertyKeys(id, unknown, db) : wouldRecord(unknown);
+      progress.propertyKeys += recorded.filter((key) => key.created).length;
+      return recorded;
+    },
+    indexed: (id) => loadIndexedProperties(id, db),
+    ...(apply ? { fill: (id: string, fill: string[]) => enqueuePropertyFill(id, fill, db) } : {}),
+    now: Date.now,
+  });
 }
 
 /**

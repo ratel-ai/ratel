@@ -29,7 +29,10 @@ properties (or `change_trace_property`) stops a property, and erases its rollup 
 span and trace summary of the project; the span attributes stay as long as the spans.
 `pnpm backfill:trace-properties --project <id> [--apply]` fills the traces by hand: from the raw
 store, then from the stored attributes of the traces the raw store no longer holds. It fills the
-values of names that are indexed already: it records no key name, so a key appears only when ingest sees it.
+values of names that are indexed already: it records no key name.
 `pnpm backfill:span-attributes --project <id> [--apply]` gives the spans stored before ingest kept
 the project's own keys those keys, from the raw store only (a span older than its
-window keeps what it has). Run it before `backfill:trace-properties`, so that fill reads them too.
+window keeps what it has). It also records the key names of every export the raw store holds, as
+ingest does (`propertyIngest.capture`), but only the names the project does not hold: so the keys of
+traces sent before a key was recorded appear in Settings, ready to index. Run it before
+`backfill:trace-properties`, so that fill reads them too.
