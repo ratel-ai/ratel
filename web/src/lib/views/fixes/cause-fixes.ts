@@ -1,3 +1,4 @@
+import { causeProof } from "@/lib/readings/trace-problems/proof";
 import type { ProblemMetric } from "@/lib/readings/trace-problems/types";
 import type { CodeFreeFix } from "./code-free";
 import type { SessionIssueInput } from "./session-issues";
@@ -15,7 +16,11 @@ import type { SessionIssueInput } from "./session-issues";
  * "Ended without an answer" carries its driver in its own facts
  * (`detect-run.ts`); its fix needs the driver and runs stopped at the limit.
  * Every fix says how large it is, how to take it back, and the number that
- * should drop. Shown with proven fixes only. Pure.
+ * should drop, and carries its proof (`causeProof`): where the fixed state
+ * already holds in the project's own traces. A change no trace can show (a
+ * longer time limit: no run passes the limit) is never a step of a fix; it is
+ * said apart, as not provable. Without a proof there is no fix, and the issue
+ * stays an issue. Shown with proven fixes only. Pure.
  */
 
 type Issue = Pick<
@@ -82,11 +87,18 @@ function growthTool(issue: Issue): string | null {
     : null;
 }
 
-/** The fix an issue's cause names in full; null when it names none, or when its tier shows no cause. */
+/** The fix an issue's cause names in full, with its proof; null when it names none, when its tier shows no cause, or when no trace proves it. */
 export function causeFix(
   issue: Issue,
   name: (id: string) => string = (id) => id,
 ): CodeFreeFix | null {
+  const fix = named(issue, name);
+  if (!fix) return null;
+  const proof = causeProof(issue);
+  return proof ? { ...fix, suggestion: { ...fix.suggestion, proof: proof.text } } : null;
+}
+
+function named(issue: Issue, name: (id: string) => string = (id) => id): CodeFreeFix | null {
   const m = issue.metrics;
   switch (issue.kind) {
     case "hidden_error": {
@@ -103,7 +115,7 @@ export function causeFix(
           ],
           rule: "A result that says it failed should be marked as failed. Then the agent, and your traces, see the failure instead of reading it as data.",
           watch: `Calls of ${tool} that returned an error marked as ok: ${count(issue.calls)} in ${plural(issue.sessions, "session")} ${overDays(issue)}.`,
-          basis: "kind",
+          basis: "cause",
           size: "error_text",
           undo: `Return ${tool}'s failures as ok results again.`,
         },
@@ -155,23 +167,29 @@ export function causeFix(
       const tool = text(m.driverTool) ? name(text(m.driverTool)!) : null;
       const calls = num(m.driverCalls);
       const what = tool ? `calls of ${tool}` : "tool calls";
-      const cap =
-        calls > 1
-          ? `Stop the agent at ${count(calls - 1)} ${what} a run, and have it answer with what it has.`
-          : `Set a maximum on the ${what} a run makes, and have the agent answer with what it has at that point.`;
       return {
         kind: "limit",
         suggestion: {
-          what: `Cap the ${what} a run makes, or raise the run's time limit of ${duration(limitMs)}.`,
+          what:
+            calls > 1
+              ? `Keep a run under ${count(calls)} ${what}, so it ends before its time limit of ${duration(limitMs)}.`
+              : `Keep the ${what} of a run low enough to end before its time limit of ${duration(limitMs)}.`,
           steps: [
-            cap,
-            `Or raise the run's time limit above ${duration(limitMs)}: ${plural(atLimit, "run")} without an answer stopped at it.`,
+            calls > 1
+              ? `Stop the agent at ${count(calls - 1)} ${what} a run, and have it answer with what it has.`
+              : `Set a maximum on the ${what} a run makes, and have the agent answer with what it has at that point.`,
+            `Watch the runs that stop at ${duration(limitMs)}: ${plural(atLimit, "run")} without an answer did.`,
           ],
           rule: "A run stopped at its limit returns nothing. A cap on calls lets the agent answer with what it found.",
           watch: `Runs that end without an answer: ${count(num(m.noAnswerRuns))} of ${count(num(m.runs))} ${overDays(issue)}.`,
           basis: "cause",
           size: "parameter",
-          undo: "Set the limits back to their values before.",
+          undo: "Remove the maximum.",
+          unproven: [
+            `Raising the time limit: no run passes ${duration(limitMs)}, so the traces do not show whether a longer run would answer.`,
+            "Answering first and finishing the slow steps in the background: no run here does it.",
+            "What the agent answers when it stops early: the traces show that such runs answer, not what they say.",
+          ],
         },
       };
     }

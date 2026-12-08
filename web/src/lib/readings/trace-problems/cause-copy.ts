@@ -1,5 +1,5 @@
-import type { Cause, DropReason, Tally, TestedCause } from "./contrast";
-import type { IssueTier, Problem } from "./types";
+import { CAUSE_KINDS, type Cause, type DropReason, type Tally, type TestedCause } from "./contrast";
+import type { IssueTier, Problem, ProblemMetric } from "./types";
 
 /**
  * The words of an issue's cause (`causes.ts`), what was ruled out, and its
@@ -82,6 +82,48 @@ export function causeSentence(
 ): string {
   const { noun, has } = unitsOf(problem);
   return `${capital(candidateWords(problem, cause))}: ${pct(cause.with)} of ${count(cause.with.runs)} ${noun} ${has}, against ${pct(cause.without)} of the other ${count(cause.without.runs)}.`;
+}
+
+/** The control a fix stands on: "Without the model small: 0.5% of 400 answers are cut." */
+export function withoutCauseSentence(
+  problem: Pick<Problem, "kind" | "toolIds" | "metrics">,
+  cause: Cause,
+): string {
+  const { noun, has } = unitsOf(problem);
+  return `Without ${candidateWords(problem, cause)}: ${pct(cause.without)} of ${count(cause.without.runs)} ${noun} ${has}, against ${pct(cause.with)} of ${count(cause.with.runs)} with it.`;
+}
+
+const numberOf = (value: ProblemMetric | undefined): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+const textOf = (value: ProblemMetric | undefined): string | null =>
+  typeof value === "string" && value.length > 0 ? value : null;
+
+/**
+ * The cause as an issue's stored metrics keep it: the kinds added with causes
+ * store theirs (`storedCause` in `causes.ts`), and "Ended without an answer"
+ * stores its driver (`detect-run.ts`). Null when the row keeps none.
+ */
+export function causeFromMetrics(
+  kind: Problem["kind"],
+  m: Readonly<Record<string, ProblemMetric>>,
+): Cause | null {
+  const driver = kind === "run_no_answer";
+  const causeKind = textOf(driver ? m.driverKind : m.causeKind);
+  const hit = numberOf(driver ? m.driverHit : m.causeHit);
+  const runs = numberOf(driver ? m.driverRuns : m.causeRuns);
+  const otherHit = numberOf(driver ? m.otherHit : m.causeOtherHit);
+  const otherRuns = numberOf(driver ? m.otherRuns : m.causeOtherRuns);
+  if (!causeKind || hit === null || runs === null || otherHit === null || otherRuns === null)
+    return null;
+  if (!(CAUSE_KINDS as readonly string[]).includes(causeKind)) return null;
+  return {
+    kind: causeKind as Cause["kind"],
+    toolId: textOf(driver ? m.driverTool : m.causeTool),
+    calls: numberOf(driver ? m.driverCalls : m.causeCalls),
+    value: driver ? null : textOf(m.causeValue),
+    with: { hit, runs },
+    without: { hit: otherHit, runs: otherRuns },
+  };
 }
 
 export const DROP_REASON_TEXT: Readonly<Record<DropReason, string>> = {

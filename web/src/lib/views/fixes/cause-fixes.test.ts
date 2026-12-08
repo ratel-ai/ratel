@@ -37,7 +37,16 @@ function issue(
   };
 }
 
-const HIDDEN = issue("hidden_error", ["fetch_page"], { tier: "supported", hiddenRate: 0.2 });
+const HIDDEN = issue("hidden_error", ["fetch_page"], {
+  tier: "supported",
+  hiddenRate: 0.2,
+  hiddenCalls: 50,
+  retried: 2,
+  markedFailures: 30,
+  markedRetried: 21,
+  projectMarkedFailures: 80,
+  projectMarkedRetried: 40,
+});
 const CUT = issue("answer_truncated", [], {
   truncatedCalls: 40,
   tier: "supported",
@@ -65,6 +74,10 @@ const STOPPED = issue("run_no_answer", [], {
   driverKind: "tool_calls",
   driverTool: "search_logs",
   driverCalls: 5,
+  driverHit: 96,
+  driverRuns: 120,
+  otherHit: 24,
+  otherRuns: 780,
 });
 
 test("cause fixes: each new cause names one change, with its size, its undo and the number that should drop", () => {
@@ -80,7 +93,9 @@ test("cause fixes: each new cause names one change, with its size, its undo and 
   const stopped = causeFix(STOPPED);
   assert.equal(stopped?.kind, "limit");
   assert.match(stopped!.suggestion.steps[0]!, /at 4 calls of search_logs/);
-  assert.match(stopped!.suggestion.steps[1]!, /5 min: 90 runs/);
+  // A longer time limit is no step of the fix: no run passes the limit, so no trace shows it.
+  assert.ok(stopped!.suggestion.steps.every((step) => !/raise/i.test(step)));
+  assert.match(stopped!.suggestion.unproven![0]!, /Raising the time limit: no run passes 5 min/);
   for (const fix of [hidden, cut, growth, stopped]) {
     assert.ok(fix!.suggestion.size, "a small change");
     assert.ok(fix!.suggestion.undo, "with its undo");
@@ -143,4 +158,41 @@ test("stored cause: the new kinds keep their cause and tier; the existing kinds 
   assert.deepEqual(storedCause({ kind: "hidden_error", tier: "supported" }), { tier: "supported" });
   assert.deepEqual(storedCause(problem("error_group", "supported")), {});
   assert.deepEqual(storedCause(problem("answer_truncated")), {}, "read without its evidence");
+});
+
+test("cause fixes: a fix carries its proof, and without one the issue has no fix", () => {
+  assert.equal(
+    causeFix(CUT)!.suggestion.proof,
+    "Without the model small-model: 0.5% of 400 answers are cut, against 50% of 60 with it.",
+  );
+  assert.match(
+    causeFix(GROWTH)!.suggestion.proof!,
+    /^Without a call of read_file: 1\.5% of 200 runs/,
+  );
+  assert.match(
+    causeFix(STOPPED)!.suggestion.proof!,
+    /^Without a call of search_logs, with 5 tool calls or more: 3\.1% of 780 runs end without an answer/,
+  );
+  assert.equal(
+    causeFix(HIDDEN)!.suggestion.proof,
+    "When fetch_page reports a failure as an error, the agent calls it again at once 21 of 30 times; after an error hidden in an ok result, 2 of 50.",
+  );
+  // Too small a control, or a control where the issue is nearly as common: no fix.
+  assert.equal(causeFix({ ...CUT, metrics: { ...CUT.metrics, causeOtherRuns: 12 } }), null);
+  assert.equal(causeFix({ ...CUT, metrics: { ...CUT.metrics, causeOtherHit: 120 } }), null);
+  const { otherRuns: _, ...noControl } = STOPPED.metrics;
+  assert.equal(causeFix({ ...STOPPED, metrics: noControl }), null);
+  // The tool marks too few failures: the project's own stand in; with none, no fix.
+  const few = { ...HIDDEN.metrics, markedFailures: 3, markedRetried: 3 };
+  assert.match(
+    causeFix({ ...HIDDEN, metrics: few })!.suggestion.proof!,
+    /^When a tool of this project reports a failure as an error, the agent calls it again at once 40 of 80 times/,
+  );
+  assert.equal(
+    causeFix({ ...HIDDEN, metrics: { ...few, projectMarkedFailures: 4 } }),
+    null,
+    "no marked failure to compare with",
+  );
+  // Marked failures are not acted on more than hidden ones: marking would change nothing the traces show.
+  assert.equal(causeFix({ ...HIDDEN, metrics: { ...HIDDEN.metrics, retried: 40 } }), null);
 });

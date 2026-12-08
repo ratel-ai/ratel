@@ -55,6 +55,9 @@ test("a hidden error the agent went on from is one occurrence, at the call, on i
   assert.equal(facts.retried, 3);
   assert.equal(facts.hiddenRate, Math.round((9 / 43) * 10_000) / 10_000);
   assert.equal(facts.errorClass, "error");
+  // No marked failure here: nothing for a fix's proof to stand on.
+  assert.equal(facts.markedFailures, 0);
+  assert.equal(facts.projectMarkedFailures, 0);
   // Tools with no hidden error get no figures.
   assert.equal(found.facts.get("hidden_error:list_items"), undefined);
 });
@@ -88,4 +91,21 @@ test("the kind is read only where evidence is required, as an error of its tool"
   assert.equal(issue.occurrences, 12);
   assert.equal(issue.severity, "high");
   assert.ok(issue.evidence);
+});
+
+test("marked failures are counted with what the agent did next, for the tool and for the project", () => {
+  const { rows } = sessions(40, (k) => (k < 6 ? "hidden" : k < 16 ? "failed" : "fine"));
+  // Another tool fails and is called again at once.
+  for (let k = 0; k < 4; k += 1) {
+    rows.push(
+      ...benchSession(`other-${k}`, T0 + k * 60_000)
+        .call("read_item", { error: "Error: not found" })
+        .call("read_item").rows,
+    );
+  }
+  const facts = detectHiddenErrors(buildTimelines(rows)).facts.get("hidden_error:save_item")!;
+  assert.equal(facts.markedFailures, 10);
+  assert.equal(facts.markedRetried, 0);
+  assert.equal(facts.projectMarkedFailures, 14);
+  assert.equal(facts.projectMarkedRetried, 4);
 });

@@ -453,10 +453,22 @@ function Suggestion({ suggestion, lead }: { suggestion: SessionSuggestion; lead:
           The rules could not tell what kind of error this is. A decision model picked the kind of
           fix from the error&apos;s words.
         </p>
-      ) : suggestion.basis === "cause" ? (
-        <p className="text-xs text-fg-subtle">
-          Named from the cause: the runs with this issue against the runs without it.
+      ) : null}
+      {suggestion.basis === "cause" && suggestion.proof ? (
+        <p className="text-xs text-fg-muted" data-fix-proof="">
+          <span className="font-medium text-fg">Already holds in your traces.</span>{" "}
+          {suggestion.proof}
         </p>
+      ) : null}
+      {suggestion.unproven && suggestion.unproven.length > 0 ? (
+        <div className="flex flex-col gap-1 text-xs text-fg-subtle" data-fix-unproven="">
+          <p className="font-medium">Not provable from traces</p>
+          <ul className="flex list-disc flex-col gap-1 pl-5">
+            {suggestion.unproven.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </div>
   );

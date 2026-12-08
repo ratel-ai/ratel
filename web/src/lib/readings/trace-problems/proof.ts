@@ -1,3 +1,5 @@
+import { causeFromMetrics, withoutCauseSentence } from "./cause-copy";
+import type { Cause } from "./contrast";
 import type { Problem, ProblemMetric } from "./types";
 
 /**
@@ -8,7 +10,8 @@ import type { Problem, ProblemMetric } from "./types";
  *   another harness doing the same share of the work, the same tool before the
  *   day it changed, its calls in sessions where the agent did the step first,
  *   its calls that kept to the limit its error names, or the next call after
- *   the error, with the arguments corrected;
+ *   the error, with the arguments corrected, the units without the cause a
+ *   contrast found (`contrast.ts`), or a failure the tool does mark as one;
  * - after: a number the fix moves, read again once it ships (the issue's target).
  *
  * A fix without both is not shown as a fix: its issue is listed to investigate.
@@ -23,6 +26,8 @@ export const PROOF_KINDS = [
   "limit_kept",
   "corrected_call",
   "first_answer",
+  "without_cause",
+  "marked_failure",
 ] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];
 
@@ -32,6 +37,12 @@ export interface FixProof {
   text: string;
 }
 
+/** The least units a contrast's control needs: the side without the cause. */
+export const CONTROL_MIN_RUNS = 20;
+/** Without the cause, the issue happens at most this fraction as often as with it. */
+export const CONTROL_MAX_RATE_SHARE = 1 / 3;
+/** A marked failure is retried at least this many times as often as a hidden one. */
+export const MARKED_RETRY_FACTOR = 2;
 /** The least calls a control needs to stand on. */
 export const PROOF_MIN_CALLS = 10;
 /** A segment's control is the same work only while the tool's share of each side's calls is within this factor. */
@@ -67,9 +78,64 @@ function sameWork(a: number, b: number): boolean {
   return Math.max(a, b) / Math.min(a, b) <= SAME_WORK_FACTOR;
 }
 
+/**
+ * The control of a cause found by contrast: the units without the cause, where
+ * the issue is rare. The fix takes the cause away, so they are the fixed state.
+ */
+function withoutCause(
+  problem: Pick<Problem, "kind" | "toolIds" | "metrics">,
+  cause: Cause,
+): FixProof | null {
+  const { with: withIt, without } = cause;
+  if (without.runs < CONTROL_MIN_RUNS || withIt.runs <= 0 || withIt.hit <= 0) return null;
+  if (!(without.hit / without.runs <= (CONTROL_MAX_RATE_SHARE * withIt.hit) / withIt.runs))
+    return null;
+  return { kind: "without_cause", text: withoutCauseSentence(problem, cause) };
+}
+
+/**
+ * The proof of a fix named from an issue's cause (`views/fixes/cause-fixes.ts`):
+ * the control of the contrast that found the cause, or, for an error hidden in
+ * an ok result, what the agent does after a failure that is marked as one.
+ * "Ended without an answer" is read here only: its Panel shows what it showed.
+ */
+export function causeProof(
+  problem: Pick<Problem, "kind" | "toolIds" | "metrics"> & Partial<Pick<Problem, "cause">>,
+): FixProof | null {
+  const m = problem.metrics;
+  const tool = problem.toolIds[0] ?? "the tool";
+  switch (problem.kind) {
+    case "answer_truncated":
+    case "context_growth":
+    case "run_no_answer": {
+      // Named from a cause: the units without it are where the issue does not happen.
+      const cause =
+        (problem.kind === "run_no_answer" ? null : problem.cause?.cause) ??
+        causeFromMetrics(problem.kind, m);
+      return cause ? withoutCause(problem, cause) : null;
+    }
+    case "hidden_error": {
+      // A failure marked as one is seen: the agent calls again. The tool's own marked failures, else the project's.
+      const own = num(m.markedFailures) >= PROOF_MIN_CALLS;
+      const failures = own ? num(m.markedFailures) : num(m.projectMarkedFailures);
+      const retried = own ? num(m.markedRetried) : num(m.projectMarkedRetried);
+      const hidden = num(m.hiddenCalls);
+      if (failures < PROOF_MIN_CALLS || hidden <= 0 || retried <= 0) return null;
+      if (!(retried / failures >= (MARKED_RETRY_FACTOR * num(m.retried)) / hidden)) return null;
+      return {
+        kind: "marked_failure",
+        text: `When ${own ? tool : "a tool of this project"} reports a failure as an error, the agent calls it again at once ${count(retried)} of ${count(failures)} times; after an error hidden in an ok result, ${count(num(m.retried))} of ${count(hidden)}.`,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
 /** The proof of a fix's result in the traces, or null: then it is not shown as a fix. */
 export function fixProof(
-  problem: Pick<Problem, "kind" | "toolIds" | "calls" | "metrics" | "hint" | "error">,
+  problem: Pick<Problem, "kind" | "toolIds" | "calls" | "metrics" | "hint" | "error"> &
+    Partial<Pick<Problem, "cause">>,
 ): FixProof | null {
   const m = problem.metrics;
   const tool = problem.toolIds[0] ?? "the tool";
@@ -149,6 +215,10 @@ export function fixProof(
       }
       return null;
     }
+    case "answer_truncated":
+    case "context_growth":
+    case "hidden_error":
+      return causeProof(problem);
     case "repeated_call":
       return num(m.duplicates) > 0
         ? {

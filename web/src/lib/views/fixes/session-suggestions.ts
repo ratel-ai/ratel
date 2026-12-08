@@ -48,6 +48,8 @@ export interface SessionSuggestion {
    * the suggestion is something to investigate, not a fix to make.
    */
   proof?: string;
+  /** What could also help and no trace can show: said apart, never as a step of the fix. */
+  unproven?: string[];
 }
 
 export const FIX_SIZES = [

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fixProof } from "./proof";
+import { causeProof, fixProof } from "./proof";
 import type { Problem, ProblemKind } from "./types";
 
 /** A fix is shown only with a proof: the fixed state already working somewhere in the project's own traces. */
@@ -124,4 +124,39 @@ test("what nothing in the traces can show is never proven", () => {
     assert.equal(fixProof(problem(kind, { duplicates: 3, resent: 4 })), null, kind);
   }
   assert.equal(fixProof(problem("repeated_call", { duplicates: 3 }))?.kind, "first_answer");
+});
+
+test("a fix named from a cause stands on the contrast's control; ended-without-an-answer keeps its Panel", () => {
+  const metrics = {
+    driverKind: "tool_calls",
+    driverTool: "search_logs",
+    driverCalls: 5,
+    driverHit: 96,
+    driverRuns: 120,
+    otherHit: 24,
+    otherRuns: 780,
+  };
+  const stopped = { kind: "run_no_answer" as const, toolIds: [], calls: 400, metrics };
+  assert.equal(causeProof(stopped)?.kind, "without_cause");
+  // The Panel of an existing kind reads `fixProof`, which says what it said: nothing.
+  assert.equal(fixProof(stopped), null);
+  // The new kinds read the same proof on the Panel and in Fixes.
+  const cut = {
+    kind: "answer_truncated" as const,
+    toolIds: [],
+    calls: 40,
+    metrics: {
+      causeKind: "model",
+      causeValue: "small-model",
+      causeHit: 30,
+      causeRuns: 60,
+      causeOtherHit: 2,
+      causeOtherRuns: 400,
+    },
+  };
+  assert.deepEqual(fixProof(cut), causeProof(cut));
+  assert.equal(fixProof(cut)?.kind, "without_cause");
+  // A control of under 20 units, or one where the issue is over a third as common, proves nothing.
+  assert.equal(causeProof({ ...cut, metrics: { ...cut.metrics, causeOtherRuns: 19 } }), null);
+  assert.equal(causeProof({ ...cut, metrics: { ...cut.metrics, causeOtherHit: 70 } }), null);
 });
