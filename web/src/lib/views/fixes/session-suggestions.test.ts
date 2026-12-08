@@ -142,7 +142,12 @@ test("every issue that maps to a fix gets the four parts, in plain words, with i
   // An outage and a run that ended without an answer have no fix, so they have nothing to say here; a change point has one only when the tool became slower.
   for (const kind of PROBLEM_KINDS)
     assert.ok(
-      kinds.has(kind) || kind === "error_burst" || kind === "run_no_answer",
+      kinds.has(kind) ||
+        kind === "error_burst" ||
+        kind === "run_no_answer" ||
+        // Their fix comes from the cause, read in a later step.
+        kind === "answer_truncated" ||
+        kind === "context_growth",
       `${kind} is covered`,
     );
   assert.equal(

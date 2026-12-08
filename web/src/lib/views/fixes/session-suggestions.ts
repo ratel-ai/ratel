@@ -743,6 +743,35 @@ export function sessionSuggestion(
           basis: "kind",
         };
       }
+      case "answer_truncated":
+        // Never a fix (`sessionIssueFixKind` gives none): what to look at, should it be asked for.
+        return {
+          what:
+            typeof m.outputLimit === "number"
+              ? `Find where answers stop at ${count(m.outputLimit)} output tokens.`
+              : "Find where answers stop at the output limit.",
+          steps: [
+            "Look at the output limit the agent sets on these model calls.",
+            "Raise it where answers are cut, or ask for a shorter answer there.",
+          ],
+          rule: "An answer cut at the limit reaches the user or the next step half done. The limit should fit the answer asked for.",
+          watch: `Model calls cut at the output limit: ${count(num(m.truncatedCalls))} ${over(issue)}.`,
+          basis: "kind",
+        };
+      case "context_growth":
+        return {
+          what:
+            typeof m.growthTool === "string"
+              ? `Keep less of ${m.growthTool}'s results in the context.`
+              : "Keep less in the context as runs go on.",
+          steps: [
+            "Read a few of the runs that grow: see which tool results stay in the context.",
+            "Cap or page large tool results, or summarize earlier steps.",
+          ],
+          rule: "Each step re-reads the whole context: what stays in it is paid again at every step.",
+          watch: `Runs whose context keeps growing: ${count(issue.occurrences)} ${over(issue)}.`,
+          basis: "kind",
+        };
       case "ended_on_failure": {
         const bare = num(m.noDetail);
         return {

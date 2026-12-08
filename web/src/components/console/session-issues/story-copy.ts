@@ -131,5 +131,11 @@ export function whatHappened(kind: ProblemKind, steps: readonly StoryStep[]): st
       return calls.length > 0
         ? `The agent made ${calls.length} tool calls in this run, and the run ended without an answer and without an error.`
         : "The run ended without an answer and without an error.";
+    case "answer_truncated":
+      return "The model stopped at its output limit, so its answer was cut.";
+    case "context_growth":
+      return calls.length > 0
+        ? `The agent made ${calls.length} tool calls while each step sent more input than the one before.`
+        : "Each step of this run sent more input than the one before.";
   }
 }

@@ -90,6 +90,10 @@ export interface SearchStep {
 
 export interface ModelCall {
   at: number;
+  /** The model call's own event, for a link. Absent on timelines built before it was kept. */
+  eventId?: string;
+  /** The model's name, as the span wrote it. Absent on timelines built before it was kept. */
+  model?: string | null;
   /** Stored cost, else priced on read; null when the model has no price. */
   costUsd: number | null;
   tokens: number;
@@ -236,6 +240,8 @@ export const PROBLEM_KINDS = [
   "segment_outlier",
   "change_point",
   "run_no_answer",
+  "answer_truncated",
+  "context_growth",
 ] as const;
 
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -246,6 +252,8 @@ export const WINDOW_PROBLEM_KINDS: readonly ProblemKind[] = [
   "segment_outlier",
   "change_point",
   "run_no_answer",
+  "answer_truncated",
+  "context_growth",
 ];
 
 /**

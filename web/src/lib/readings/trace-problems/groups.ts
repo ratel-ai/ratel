@@ -94,6 +94,12 @@ export function problemGroup({ kind, error, subjectKey }: Grouped): ProblemGroup
     case "run_no_answer":
       // A run that ends with nothing is a failure, even with no error to show.
       return "errors";
+    case "answer_truncated":
+      // A cut answer is a failure the user sees, with no error to show.
+      return "errors";
+    case "context_growth":
+      // Every step re-reads what came before: tokens paid again.
+      return "cost";
   }
 }
 
@@ -109,6 +115,8 @@ export function problemAlso({ kind }: Grouped): readonly ProblemGroup[] {
     case "recovery_path":
       return ["latency", "cost"];
     case "run_no_answer":
+      return ["latency"];
+    case "context_growth":
       return ["latency"];
     default:
       return [];

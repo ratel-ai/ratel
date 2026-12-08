@@ -530,6 +530,95 @@ function noAnswerWindow(
   return parts;
 }
 
+/** The output limit planted: cut answers stop at this many tokens. */
+export const OUTPUT_LIMIT = 4_096;
+
+/**
+ * Model calls cut at their output limit, among calls that end as usual.
+ * `alike`: the same answers end for other reasons (a pause, a stop sequence),
+ * and a project that reports no finish reasons sends answers of the limit's size.
+ */
+function truncationWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  // Each domain's provider writes the limit its own way.
+  const limitReason = d.id === "coding" ? "max_tokens" : "length";
+  for (let k = 0; k < 120; k += 1) {
+    const s = benchSession(
+      `${d.id}-truncation${alike ? "-alike" : ""}-${k}`,
+      start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
+    );
+    s.model({ finishReason: "tool_calls" }).call(d.tools.list).call(d.tools.read);
+    if (k < 25) {
+      if (!alike) {
+        s.model({ output: OUTPUT_LIMIT, finishReason: limitReason });
+        parts.steps.push(s.lastId);
+      } else {
+        s.model({ output: OUTPUT_LIMIT, finishReason: k % 2 ? "pause_turn" : "stop_sequence" });
+      }
+    } else {
+      s.model({ output: between(random, 200, 1_500), finishReason: "stop" });
+    }
+    parts.rows.push(...s.rows);
+  }
+  if (alike) {
+    // No finish reasons at all, answers of the limit's size: nothing says they were cut.
+    for (let k = 0; k < 20; k += 1) {
+      const s = benchSession(`${d.id}-truncation-silent-${k}`, start + k * 3_600_000);
+      s.model().call(d.tools.read).model({ output: OUTPUT_LIMIT });
+      parts.rows.push(...s.rows);
+    }
+  }
+  return parts;
+}
+
+/**
+ * Runs whose input grows at every step while one tool's results pile up, among
+ * runs that stay flat. `alike`: runs that start large and stay flat, and short
+ * runs that grow over too few steps to tell.
+ */
+function growthWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let k = 0; k < 60; k += 1) {
+    const traceId = `${d.id}-growth${alike ? "-alike" : ""}-run-${k}`;
+    const s = benchSession(
+      `${d.id}-growth${alike ? "-alike" : ""}-${k}`,
+      start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    if (k < 20 && !alike) {
+      // A step or two as usual, then every step adds one tool's result to the context.
+      s.model({ input: 3_000, finishReason: "tool_calls" }).call(d.tools.list);
+      s.model({ input: 3_100, finishReason: "tool_calls" }).call(d.tools.read);
+      s.model({ input: 2_900, finishReason: "tool_calls" });
+      parts.steps.push(s.lastId);
+      for (let step = 1; step <= 5; step += 1) {
+        s.call(d.tools.heavy, { ms: 500 });
+        s.model({ input: 2_900 + 3_000 * step, finishReason: step === 5 ? "stop" : "tool_calls" });
+      }
+    } else if (k < 10 && alike) {
+      // Large from the first step, and flat.
+      for (let step = 0; step < 8; step += 1)
+        s.model({ input: 30_000 + between(random, -300, 300), finishReason: "tool_calls" }).call(
+          d.tools.read,
+        );
+    } else if (k < 20 && alike) {
+      // Grows, but over too few steps to tell.
+      for (let step = 0; step < 4; step += 1)
+        s.model({ input: 3_000 + 6_000 * step, finishReason: "tool_calls" }).call(d.tools.heavy);
+    } else {
+      for (let step = 0; step < 8; step += 1)
+        s.model({ input: 3_000 + between(random, -400, 400), finishReason: "tool_calls" }).call(
+          step % 2 ? d.tools.read : d.tools.list,
+        );
+    }
+    parts.rows.push(...s.rows);
+  }
+  return parts;
+}
+
 function scenario(
   d: BenchDomain,
   id: string,
@@ -614,6 +703,23 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         cause: null,
       }),
       control(d, "no-answer-clean", noAnswerWindow(d, anchor, seed + 10, "clean"), "run_no_answer"),
+      scenario(d, "truncation", truncationWindow(d, anchor, seed + 11, false), {
+        kind: "answer_truncated",
+        subjectTool: null,
+        cause: String(OUTPUT_LIMIT),
+      }),
+      control(
+        d,
+        "truncation-alike",
+        truncationWindow(d, anchor, seed + 12, true),
+        "answer_truncated",
+      ),
+      scenario(d, "growth", growthWindow(d, anchor, seed + 13, false), {
+        kind: "context_growth",
+        subjectTool: null,
+        cause: d.tools.heavy,
+      }),
+      control(d, "growth-alike", growthWindow(d, anchor, seed + 14, true), "context_growth"),
     ];
   });
 }

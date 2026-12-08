@@ -44,6 +44,8 @@ const PINS: Readonly<
   segment_outlier: { precision: 1, recall: 1, step: 1, cause: 1 },
   change_point: { precision: 1, recall: 1, step: 1, cause: 1 },
   run_no_answer: { precision: 1, recall: 1, step: 1, cause: 1 },
+  answer_truncated: { precision: 1, recall: 1, step: 1, cause: 1 },
+  context_growth: { precision: 1, recall: 1, step: 1, cause: 1 },
 };
 
 test("the bench is the same on every build, and moving the anchor moves every event with it", () => {

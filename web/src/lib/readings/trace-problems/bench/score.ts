@@ -1,5 +1,6 @@
 import { analyzeProblems, detectInstances } from "../analyze";
 import { toolBaselines } from "../baselines";
+import { detectContextGrowth, detectTruncatedAnswers } from "../detect-model";
 import { detectNoAnswerRuns } from "../detect-run";
 import { detectInWindow } from "../detect-window";
 import { groupErrors } from "../errors";
@@ -234,6 +235,10 @@ function namedCause(problem: Problem): string | null {
       return typeof m.segment === "string" ? m.segment : null;
     case "change_point":
       return typeof m.since === "number" ? String(m.since) : null;
+    case "answer_truncated":
+      return typeof m.outputLimit === "number" ? String(m.outputLimit) : null;
+    case "context_growth":
+      return typeof m.growthTool === "string" ? m.growthTool : null;
     case "run_no_answer":
       return typeof m.driverTool === "string"
         ? m.driverTool
@@ -247,7 +252,11 @@ function namedCause(problem: Problem): string | null {
 
 function windowOccurrences(window: BenchWindow, t: ProblemThresholds): ProblemInstance[] {
   const timelines = buildTimelines(window.rows);
-  const found = detectInWindow(timelines, toolBaselines(timelines), t).instances;
+  const found = [
+    ...detectInWindow(timelines, toolBaselines(timelines), t).instances,
+    ...detectTruncatedAnswers(timelines).instances,
+    ...detectContextGrowth(timelines).instances,
+  ];
   return window.runs ? [...found, ...detectNoAnswerRuns(window.runs, timelines).instances] : found;
 }
 

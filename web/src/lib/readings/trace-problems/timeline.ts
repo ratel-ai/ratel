@@ -50,6 +50,8 @@ function modelCallOf(row: ProblemEventRow): ModelCall {
   const cachedTokens = Math.min(inputTokens, Math.max(0, row.cachedTokens ?? 0));
   return {
     at: row.at,
+    eventId: row.id,
+    model: row.model,
     costUsd,
     tokens: inputTokens + outputTokens,
     inputTokens,

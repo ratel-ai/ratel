@@ -219,6 +219,19 @@ function causeOf(problem: Problem, c: TelemetryCapabilities, t: ProblemThreshold
         cause:
           "The last model call of these runs was cut off before the model answered, and no span of them ended on an error.",
       };
+    case "answer_truncated":
+      // The finish reason itself says it: the model reached its output limit.
+      return {
+        ok: true,
+        cause: "The model stopped because it reached its output limit, so the answer is cut.",
+      };
+    case "context_growth":
+      // The input tokens of every step are measured, one model call a step.
+      return {
+        ok: true,
+        cause:
+          "Each step of these runs sends more input than the step before: the context keeps growing.",
+      };
     case "slow_call":
       return { ok: false, reason: "no_baseline_change", needs: null };
     case "call_circle":
@@ -232,6 +245,8 @@ function ownerOf(problem: Pick<Problem, "kind" | "error">): ChangeOwner {
   switch (problem.kind) {
     case "segment_outlier":
     case "run_no_answer":
+    case "answer_truncated":
+    case "context_growth":
       return "agent_setup";
     case "error_burst":
       return "service";
@@ -495,6 +510,45 @@ export function issueEvidence(problem: Problem, ctx: VerdictContext = {}): Issue
           measure: "Share of runs that end without an answer",
           now: num(m.noAnswerRate),
           goal: what ? num(m.otherRate) : 0,
+          unit: "share",
+        },
+      });
+    }
+    case "answer_truncated": {
+      const limit = has(m.outputLimit)
+        ? ` Most stop at ${count(m.outputLimit)} output tokens.`
+        : "";
+      const model =
+        typeof m.topModel === "string"
+          ? ` ${pct(num(m.topModelShare))} are calls of ${m.topModel}.`
+          : "";
+      return build({
+        scope: `${plural(num(m.truncatedCalls), "model call")} in ${sessions}.`,
+        effect: `${plural(num(m.truncatedCalls), "answer")} cut short; the agent went on after ${count(num(m.continuedAfter))} of them.`,
+        cause: `Their finish reason says the model reached its output limit.${limit}${model}`,
+        control: `Of ${plural(num(m.modelCalls), "model call")} that report a finish reason, ${pct(num(m.truncatedRate))} stopped at the limit.`,
+        target: {
+          measure: "Share of model calls cut at the output limit",
+          now: num(m.truncatedRate),
+          goal: 0,
+          unit: "share",
+        },
+      });
+    }
+    case "context_growth": {
+      const tool =
+        typeof m.growthTool === "string"
+          ? ` ${m.growthTool} makes ${pct(num(m.growthToolShare))} of the tool calls while it grows.`
+          : "";
+      return build({
+        scope: `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} with enough model calls to tell, in ${sessions}.`,
+        effect: `Their input grows from ${count(num(m.medianFirstInput))} to ${count(num(m.medianLastInput))} tokens at the median; ${pct(num(m.cachedShare))} of it came from the provider's cache.`,
+        cause: `Almost every step sends more input than the step before.${tool}`,
+        control: `Of ${plural(num(m.runs), "run")} with enough model calls, ${pct(num(m.growingRate))} grow this way.`,
+        target: {
+          measure: "Share of runs whose context keeps growing",
+          now: num(m.growingRate),
+          goal: 0,
           unit: "share",
         },
       });

@@ -302,6 +302,17 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
       runs: 27_488,
     },
   }),
+  // An answer cut at the output limit and a context that keeps growing: a fix comes from their cause, not yet read.
+  issue("answer_truncated", "", {
+    subjectKey: "answers",
+    toolIds: [],
+    metrics: { truncatedCalls: 40, outputLimit: 4_096 },
+  }),
+  issue("context_growth", "", {
+    subjectKey: "runs",
+    toolIds: [],
+    metrics: { growingRuns: 30, growthTool: "fetch_page" },
+  }),
 ];
 
 const ALL = [...WITH_A_CHANGE.map(([one]) => one), ...NO_CHANGE];

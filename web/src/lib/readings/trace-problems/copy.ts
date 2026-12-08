@@ -29,6 +29,8 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<ProblemKind, string>> = {
   segment_outlier: "Fails more on one agent",
   change_point: "Got worse",
   run_no_answer: "Ended without an answer",
+  answer_truncated: "Answer cut at the output limit",
+  context_growth: "Context keeps growing",
 };
 
 /** Errors that are named for what they are, in place of "Error". */
@@ -72,6 +74,10 @@ export const PROBLEM_KIND_MEANING: Readonly<Record<ProblemKind, string>> = {
     "From one day on, a tool fails far more often, or the session waits on it far longer, than before.",
   run_no_answer:
     "Runs whose last model call was cut off before the model answered, with no error to say so.",
+  answer_truncated:
+    "Model calls that stopped because they reached their output limit: the answer is cut.",
+  context_growth:
+    "Runs whose model calls send more input at almost every step, until the last sends several times what the first did.",
 };
 
 export const ERROR_CLASS_LABELS: Readonly<Record<ErrorClass, string>> = {
@@ -317,6 +323,18 @@ export function problemSummary(problem: Problem): string {
         typeof m.limitMs === "number" ? `, ${count(num(m.atLimit))} at ${duration(m.limitMs)}` : "";
       return `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} ended without an answer${limit}${driver}.`;
     }
+    case "answer_truncated": {
+      const limit =
+        typeof m.outputLimit === "number"
+          ? `; most stop at ${count(m.outputLimit)} output tokens`
+          : "";
+      return `${plural(num(m.truncatedCalls), "model call")} of ${count(num(m.modelCalls))} stopped at the output limit, in ${plural(problem.sessions, "session")}${limit}.`;
+    }
+    case "context_growth": {
+      const tool =
+        typeof m.growthTool === "string" ? `; ${m.growthTool} is called most while it grows` : "";
+      return `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} grow from ${count(num(m.medianFirstInput))} to ${count(num(m.medianLastInput))} input tokens at the median${tool}.`;
+    }
   }
 }
 
@@ -394,5 +412,13 @@ export function problemAdvice(problem: Problem): string {
       const driver = what ? `, and why runs ${what} run into it` : "";
       return `Find what stops these runs before the model answers${where}${driver}. Return an error when it happens, so the run is not silent.`;
     }
+    case "answer_truncated":
+      return typeof m.outputLimit === "number"
+        ? `Raise the output limit above ${count(m.outputLimit)} tokens where answers are cut, or ask for a shorter answer there.`
+        : "Raise the output limit where answers are cut, or ask for a shorter answer there.";
+    case "context_growth":
+      return typeof m.growthTool === "string"
+        ? `Keep less of ${m.growthTool}'s results in the context: cap or page them, or summarize earlier steps.`
+        : "Keep less in the context as the run goes on: cap or page large tool results, or summarize earlier steps.";
   }
 }

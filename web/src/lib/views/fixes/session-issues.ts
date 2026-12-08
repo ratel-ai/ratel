@@ -108,6 +108,10 @@ export function sessionIssueFixKind(
     case "run_no_answer":
       // What stops the run is in the customer's setup, and nothing in the traces says which change lets it answer.
       return null;
+    case "answer_truncated":
+    case "context_growth":
+      // A fix is named from the cause (`lever-fixes`), not from the kind alone.
+      return null;
     case "segment_outlier":
       // One harness calls the tool wrong: the tool's schema and description are what every harness reads.
       return "schema";

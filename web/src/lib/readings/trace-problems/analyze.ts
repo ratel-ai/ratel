@@ -1,5 +1,6 @@
 import { failureRate, rejectedWithinMs, type ToolBaselines, toolBaselines } from "./baselines";
 import { telemetryCapabilities, telemetryGaps } from "./capabilities";
+import { detectContextGrowth, detectTruncatedAnswers } from "./detect-model";
 import { detectNoAnswerRuns } from "./detect-run";
 import { detectInSession, toolMedians } from "./detect-session";
 import { detectInWindow } from "./detect-window";
@@ -170,6 +171,10 @@ export function severityOf(
       return num(m.rate) - num(m.otherRate) >= SEVERITY.segmentHighGap ? "high" : "medium";
     case "run_no_answer":
       return num(m.noAnswerRate) >= 0.01 || problem.occurrences >= 100 ? "high" : "medium";
+    case "answer_truncated":
+      return num(m.truncatedRate) >= 0.01 || num(m.truncatedCalls) >= 100 ? "high" : "medium";
+    case "context_growth":
+      return num(m.growingRate) >= 0.1 ? "high" : "medium";
     case "change_point":
       return m.measure === "latency"
         ? num(m.after) >= SEVERITY.changeHighRatio * num(m.before)
@@ -422,12 +427,18 @@ export function analyzeProblems(
     : { instances: [], facts: new Map<string, Record<string, ProblemMetric>>() };
   const noAnswer =
     options.requireEvidence && options.runs ? detectNoAnswerRuns(options.runs, timelines) : null;
-  const windowFindings = noAnswer
-    ? {
-        instances: [...inWindow.instances, ...noAnswer.instances],
-        facts: new Map([...inWindow.facts, ...noAnswer.facts]),
-      }
-    : inWindow;
+  // The model-call issues, read with the evidence check only, as the other window issues are.
+  const fromModels = options.requireEvidence
+    ? [detectTruncatedAnswers(timelines), detectContextGrowth(timelines)]
+    : [];
+  const parts = [inWindow, ...(noAnswer ? [noAnswer] : []), ...fromModels];
+  const windowFindings =
+    parts.length === 1
+      ? inWindow
+      : {
+          instances: parts.flatMap((part) => part.instances),
+          facts: new Map(parts.flatMap((part) => [...part.facts])),
+        };
   const instances = [...detectInstances(timelines, t), ...windowFindings.instances];
   // Only issues seen in enough sessions are shown: a one-off is not something to fix. Everything that
   // follows (the error list, each session's issues, the Pareto's causes) reads the shown ones only.
