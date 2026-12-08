@@ -40,7 +40,9 @@ type Layout = (props: {
 
 for (const name of PAGES) {
   test(`with the flag off ${name} answers 404: nothing streams before the flag is read`, async () => {
-    delete process.env.FF_EVALS;
+    // Forced off: unset is the open-source "turn this on" page, not a 404.
+    process.env.FF_EVALS = "0";
+    resetConfigForTests();
     const error = await streamPage(name).then(
       () => null,
       (reason: { digest?: string }) => reason,
@@ -51,7 +53,9 @@ for (const name of PAGES) {
   });
 
   test(`with the flag off ${name} itself loads nothing: Next renders it next to its layout`, async () => {
-    delete process.env.FF_EVALS;
+    // Forced off: unset is the open-source "turn this on" page, not a 404.
+    process.env.FF_EVALS = "0";
+    resetConfigForTests();
     const { default: Page } = (await import(pathToFileURL(findPage(name)).href)) as {
       default: (props: { params: Promise<{ projectId: string }> }) => Promise<ReactNode>;
     };

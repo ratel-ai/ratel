@@ -2,9 +2,11 @@ import { Page, PageHeader } from "@ratel/design-system/page-header";
 import { notFound } from "next/navigation";
 import { BuildProgress } from "@/components/console/sandboxes/create/BuildProgress";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { isDbConfigured } from "@/lib/platform/db/client";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   buildStages,
@@ -24,7 +26,10 @@ export default async function SandboxBuildPage({
   params: Promise<{ projectId: string; buildId: string }>;
 }) {
   const { projectId, buildId } = await params;
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
+  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) {
+    if (!showsTurnOnState("githubRepositories")) notFound();
+    return <FeatureOff flag="githubRepositories" title="Sandboxes" />;
+  }
   if (!isDbConfigured()) {
     return (
       <DatabaseUnavailable title="Sandboxes">

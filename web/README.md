@@ -72,6 +72,11 @@ scripts build one with `resolveConfig({ env, configPath })`. Only `NODE_ENV`, th
 Next reads, `next.config.ts`'s build-time variables and the variables a third-party SDK reads itself
 stay outside it (listed at the top of `config.ts`).
 
+[`docs/settings.md`](../docs/settings.md) lists every setting: its variable, its config key, its
+default and the comment above it in `config.ts`. It is generated: after a change to `config.ts`, run
+`pnpm settings:generate`; `src/config-reference.test.ts` fails until you do. A new
+setting needs a comment there, unless it is a tuning threshold.
+
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `runSteps`, `agentConfig`): in the file
@@ -87,7 +92,10 @@ everything reads as before. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
-takes `true`, `1`, `false` or `0`; unset, it is not forced (the edition decides, else off).
+takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port
+decides, and without one the open-source default of the table in the root README ("Features and
+flags") applies, else off. `showsTurnOnState` lets the page of an opt-in feature left unset say what
+to set (`FeatureOff`) in place of a 404.
 
 One process does everything by default. `APP_ROLE=api` makes it only queue jobs and
 `APP_ROLE=worker` makes it run them, which is how `docker-compose.yml` runs `web` and `worker`

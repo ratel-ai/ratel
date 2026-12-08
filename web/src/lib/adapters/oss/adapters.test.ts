@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import pino from "pino";
-import { resolveConfig } from "@/config";
+import { ConfigError, resolveConfig } from "@/config";
 import { memberEmailContract } from "@/lib/contracts/session-member-email-contract";
 import {
   createOpenAiEmbeddingProvider,
@@ -273,7 +273,11 @@ describe("oss embedding provider", () => {
     }) as typeof fetch;
     const provider = embeddingProviderFromConfig(
       resolveConfig({
-        env: { EMBEDDING_BASE_URL: "http://embed.internal/v1", EMBEDDING_API_KEY: "sk-embed" },
+        env: {
+          EMBEDDING_BASE_URL: "http://embed.internal/v1",
+          EMBEDDING_API_KEY: "sk-embed",
+          EMBEDDING_MODEL: "nomic-embed-text",
+        },
       }),
       fakeFetch,
     );
@@ -284,6 +288,7 @@ describe("oss embedding provider", () => {
   it("the OpenAI key is never sent to another embeddings server", async () => {
     const { call } = await embedOnce({
       EMBEDDING_BASE_URL: "http://embed.internal/v1",
+      EMBEDDING_MODEL: "nomic-embed-text",
       OPENAI_API_KEY: "sk-openai",
       OPENAI_BASE_URL: "https://gw.example/v1",
       OPENAI_EMBEDDING_MODEL: "m",
@@ -291,25 +296,46 @@ describe("oss embedding provider", () => {
     assert.deepEqual(call, {
       url: "http://embed.internal/v1/embeddings",
       // Nothing of OpenAI's goes to another server: not the key, the base URL or the model.
-      model: "text-embedding-3-small",
+      model: "nomic-embed-text",
       auth: null,
     });
   });
 
-  it("an EMBEDDING_BASE_URL that is not an http or https address is the local hash, and nothing is called", async () => {
-    for (const address of ["embed.internal/v1", "ftp://embed.internal/v1", "file:///etc"]) {
-      let called = false;
-      const provider = embeddingProviderFromConfig(
-        resolveConfig({ env: { EMBEDDING_BASE_URL: address, OPENAI_API_KEY: "sk-openai" } }),
-        (async () => {
-          called = true;
-          return new Response("{}");
-        }) as typeof fetch,
+  it("EMBEDDING_BASE_URL without EMBEDDING_MODEL stops the config: OpenAI's model is never sent to another server", () => {
+    for (const env of [
+      { EMBEDDING_BASE_URL: "http://ollama:11434/v1" },
+      { EMBEDDING_BASE_URL: "http://embed.internal/v1", OPENAI_EMBEDDING_MODEL: "m" },
+    ])
+      assert.throws(
+        () => resolveConfig({ env }),
+        (error: unknown) =>
+          error instanceof ConfigError &&
+          error.path === "embeddings.model" &&
+          /EMBEDDING_BASE_URL is set without EMBEDDING_MODEL/.test(error.message),
       );
-      assert.equal(provider.local, true, address);
-      await provider.embed(["a"]);
-      assert.equal(called, false, address);
-    }
+  });
+
+  it("EMBEDDING_BASE_URL on api.openai.com keeps OpenAI's default model", async () => {
+    const { call } = await embedOnce({
+      EMBEDDING_BASE_URL: "https://api.openai.com/v1",
+      EMBEDDING_API_KEY: "sk-embed",
+    });
+    assert.equal(call.model, "text-embedding-3-small");
+  });
+
+  it("an EMBEDDING_BASE_URL that is not an http or https address stops the config, naming the setting", () => {
+    for (const address of ["embed.internal/v1", "ftp://embed.internal/v1", "file:///etc"])
+      assert.throws(
+        () =>
+          resolveConfig({
+            env: { EMBEDDING_BASE_URL: address, EMBEDDING_MODEL: "m", OPENAI_API_KEY: "sk" },
+          }),
+        (error: unknown) =>
+          error instanceof ConfigError &&
+          error.path === "embeddings.baseUrl" &&
+          /EMBEDDING_BASE_URL/.test(error.message),
+        address,
+      );
   });
 
   it("EMBEDDING_API_KEY alone is OpenAI's endpoint with that key, ahead of the OpenAI one", async () => {

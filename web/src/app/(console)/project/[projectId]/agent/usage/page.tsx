@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { AgentUsageView } from "@/components/console/agent/AgentUsage";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { readAgentUsage } from "@/lib/agents/usage/actions";
@@ -9,6 +10,7 @@ import { composition } from "@/lib/composition";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent usage" };
@@ -35,7 +37,10 @@ export default async function AgentUsagePage({
     organizationId: scope.organization.id,
     actor: scope.user.externalId,
   };
-  if (!(await agentsEnabled(subject))) notFound();
+  if (!(await agentsEnabled(subject))) {
+    if (showsTurnOnState("agents")) return <FeatureOff flag="agents" />;
+    notFound();
+  }
 
   const [read, ui] = await Promise.all([
     readAgentUsage(

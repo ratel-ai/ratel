@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { AgentRoutinesView } from "@/components/console/agent/AgentRoutines";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { routineDto, routineRunDto } from "@/lib/agents/routines/dto";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
@@ -8,6 +9,7 @@ import { agentSectionLinks } from "@/lib/agents/sections";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent routines" };
@@ -35,7 +37,10 @@ export default async function AgentRoutinesPage({
     organizationId: scope.organization.id,
     actor: scope.user.externalId,
   };
-  if (!(await agentsEnabled(subject))) notFound();
+  if (!(await agentsEnabled(subject))) {
+    if (showsTurnOnState("agents")) return <FeatureOff flag="agents" />;
+    notFound();
+  }
 
   const store = createDrizzleRoutineStore(getDb());
   const routines = await store.list(scope.project.id, scope.user.externalId);

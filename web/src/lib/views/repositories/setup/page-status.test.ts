@@ -32,7 +32,8 @@ type Layout = (props: {
 
 test("with the flag off the setup wizard answers 404: nothing streams before the flag is read", async () => {
   assert.ok(existsSync(PAGE), PAGE);
-  delete process.env.FF_GITHUB_REPOSITORIES;
+  // Forced off: unset is the open-source "turn this on" page, not a 404.
+  process.env.FF_GITHUB_REPOSITORIES = "0";
   resetConfigForTests();
   let tree: ReactNode = "the setup wizard";
   for (const folder of foldersAbove(dirname(PAGE))) {

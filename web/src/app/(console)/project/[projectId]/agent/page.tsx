@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { AgentTab } from "@/components/console/agent/AgentTab";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
@@ -11,6 +12,7 @@ import { messageDto, threadDto } from "@/lib/agents/threads/dto";
 import { createDrizzleThreadStore } from "@/lib/agents/threads/store";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent" };
@@ -40,7 +42,10 @@ export default async function AgentPage({
     organizationId: scope.organization.id,
     actor: scope.user.externalId,
   };
-  if (!(await agentsEnabled(subject))) notFound();
+  if (!(await agentsEnabled(subject))) {
+    if (showsTurnOnState("agents")) return <FeatureOff flag="agents" />;
+    notFound();
+  }
 
   const deps = {
     getSession: async () => ({ user: scope.user }),

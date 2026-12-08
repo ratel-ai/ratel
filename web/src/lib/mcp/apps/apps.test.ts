@@ -80,9 +80,9 @@ const person: McpAuthContext = {
   memberships: [],
 };
 
-test("the flag is the mcpApps switch, off by default", async () => {
+test("the flag is the mcpApps switch, on by default in the open-source edition (D4)", async () => {
   assert.equal(MCP_APPS_FLAG, "mcpApps");
-  assert.equal(await mcpAppsEnabled(apiKey, resolveConfig()), false);
+  assert.equal(await mcpAppsEnabled(apiKey, resolveConfig()), true);
   assert.equal(
     await mcpAppsEnabled(apiKey, resolveConfig({ override: { flags: { mcpApps: false } } })),
     false,
