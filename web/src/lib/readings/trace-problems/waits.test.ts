@@ -51,8 +51,8 @@ function run(id: string, startAt: number, withRun = true) {
       });
       return api;
     },
-    /** A model call that starts `at` ms into the run. */
-    model(at: number, traceId?: string) {
+    /** A model call that starts `at` ms into the run and takes `ms`. */
+    model(at: number, traceId?: string, ms = 800) {
       n += 1;
       rows.push({
         ...base,
@@ -60,7 +60,7 @@ function run(id: string, startAt: number, withRun = true) {
         id: `${id}-${n}`,
         type: "otlp_model_call",
         at: startAt + at,
-        tookMs: 800,
+        tookMs: ms,
         model: "m",
         inputTokens: 100,
         outputTokens: 10,
@@ -107,6 +107,30 @@ test("a tool a sub-agent uses is not read as delegating: the model call belongs 
       .model(21_500),
   );
   assert.deepEqual([...delegatingTools(timelinesOf(runs))], ["research"]);
+});
+
+test("a model call that outlasts the tool call is another branch at work, not the tool's sub-agent", () => {
+  // `guide` runs for 6 s while a model call of another branch starts inside it and ends 30 s later.
+  const beside = Array.from({ length: 6 }, (_, i) =>
+    run(`b${i}`, TEST_T0 + i * HOUR)
+      .model(0)
+      .call("guide", 1_000, 6_000)
+      .model(3_000, undefined, 30_000)
+      .model(40_000),
+  );
+  assert.deepEqual([...delegatingTools(timelinesOf(beside))], []);
+  assert.deepEqual(Object.fromEntries(delegationCounts(timelinesOf(beside))), {
+    guide: { timed: 6, delegated: 0 },
+  });
+  // The same model call ending inside the tool call is the tool's own.
+  const inside = Array.from({ length: 6 }, (_, i) =>
+    run(`i${i}`, TEST_T0 + i * HOUR)
+      .model(0)
+      .call("guide", 1_000, 6_000)
+      .model(3_000, undefined, 2_000)
+      .model(40_000),
+  );
+  assert.deepEqual([...delegatingTools(timelinesOf(inside))], ["guide"]);
 });
 
 test("nothing is read without a run on the rows, from another run's model call, or from too few calls", () => {

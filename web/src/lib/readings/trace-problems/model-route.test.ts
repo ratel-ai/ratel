@@ -218,6 +218,36 @@ test("nothing is said where the two sets of runs are not shown to be the same wo
   assert.deepEqual(keys(split(240, (_k, cheap) => ({ task: cheap ? "task-b" : "task-a" }))), []);
 });
 
+test("where runs send one model span a run, a run's steps and its start cannot be read: nothing is said", () => {
+  const build = (perStep: boolean) => {
+    const rows: ProblemEventRow[] = [];
+    const runs: RunSummary[] = [];
+    for (let k = 0; k < 240; k += 1) {
+      const model = k % 2 ? LIGHT : LARGE;
+      const traceId = `run-${k}`;
+      const s = benchSession(`session-${k}`, TEST_T0 + Math.floor((k / 240) * 10 * DAY), null).run(
+        traceId,
+      );
+      const usd = CALL_USD[model]!;
+      if (perStep) s.model({ model, input: 2_000, finishReason: "tool_calls", costUsd: usd });
+      s.call("list").call("read");
+      // One span for the whole run: its tokens and cost are the run's.
+      s.model({
+        model,
+        input: perStep ? 2_000 : 4_000,
+        finishReason: "stop",
+        costUsd: perStep ? usd : 2 * usd,
+      });
+      rows.push(...s.rows);
+      runs.push(runSummary(traceId, s.rows, false, undefined, "task-a"));
+    }
+    return [...detectModelRoute(runs, buildTimelines(rows)).facts.keys()];
+  };
+  assert.deepEqual(build(false), []);
+  // The same runs with a model call before the tool calls and one after are read.
+  assert.deepEqual(build(true), [SUBJECT]);
+});
+
 test("few runs prove nothing: the range of each difference must be within its margin", () => {
   // Twelve runs on the cheaper model, then twenty and forty a side with no failure at all: too few to say "no worse".
   assert.deepEqual(keys(project(240, (k) => ({ model: k % 20 === 0 ? LIGHT : LARGE }))), []);

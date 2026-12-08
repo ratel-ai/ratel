@@ -57,6 +57,8 @@ export const ROUTE_ERRORS_MARGIN = 0.1;
 export const ROUTE_STEPS_MARGIN_SHARE = 0.1;
 /** ...and at least this many. */
 const ROUTE_STEPS_MARGIN_MIN = 0.2;
+/** The share of the runs with a tool call that send two model calls or more: under it, the runs send one span a run. */
+export const ROUTE_STEPPED_SHARE = 0.8;
 /** The margin on model calls a run, from the costlier model's mean. */
 export const stepsMargin = (costlierSteps: number): number =>
   Math.max(ROUTE_STEPS_MARGIN_MIN, ROUTE_STEPS_MARGIN_SHARE * costlierSteps);
@@ -275,6 +277,11 @@ export function detectModelRoute(
     const entry = byRun.get(run.traceId);
     return entry && entry.models.length > 0 ? [{ run, entry }] : [];
   });
+  // A run that calls a tool has a model call that asks for the call and one that reads its result. Where
+  // the runs send one model span a run, the steps of a run and what it starts from cannot be read.
+  const withCalls = withModels.filter(({ entry }) => entry.calls.length > 0);
+  const stepped = withCalls.filter(({ entry }) => entry.models.length >= 2).length;
+  if (stepped < ROUTE_STEPPED_SHARE * withCalls.length) return none;
   // How a run ended is one of the four outcomes: where the traces do not say it, nothing can be shown to be no worse.
   const cutOff = cutOffReader(withModels.map(({ entry }) => entry.models));
   if (!cutOff) return none;

@@ -6,8 +6,10 @@ import type { SessionTimeline, ToolCall } from "./types";
  * A tool that **delegates** hands the work to a sub-agent: its time is the
  * sub-agent's model calls and tool calls. It is read from the run's structure,
  * never from a name: a model call of the same run starts while the call is
- * running, in half or more of the tool's timed calls. Only calls that carry
- * their run (the OTel lane, whose time is the span's start) are read, so a row
+ * running and ends before the call does, in half or more of the tool's timed
+ * calls. A model call that outlasts the tool call is another branch of the run
+ * at work beside it, not the tool's own sub-agent. Only calls that carry their
+ * run (the OTel lane, whose time is the span's start) are read, so a row
  * stamped at the end of a call is never taken for one.
  *
  * A tool that **waits** (for a person, an approval, a timer) is named by the
@@ -29,18 +31,20 @@ export type WaitCheck = (toolId: string, durationsMs: readonly number[]) => bool
 
 const endOf = (call: ToolCall): number => call.at + (call.tookMs ?? 0);
 
-/** Each tool's timed calls in runs that sent model calls, and how many had a model call start inside. */
+/** Each tool's timed calls in runs that sent model calls, and how many had a model call start and end inside. */
 export function delegationCounts(
   timelines: readonly SessionTimeline[],
 ): Map<string, { timed: number; delegated: number }> {
   const counts = new Map<string, { timed: number; delegated: number }>();
   for (const timeline of timelines) {
-    const modelStarts = new Map<string, number[]>();
+    const modelStarts = new Map<string, { at: number; end: number }[]>();
     for (const model of timeline.modelCalls) {
       if (!model.traceId) continue;
+      // Where the model call carries no time, only its start is read, as before.
+      const span = { at: model.at, end: model.at + (model.tookMs ?? 0) };
       const list = modelStarts.get(model.traceId);
-      if (list) list.push(model.at);
-      else modelStarts.set(model.traceId, [model.at]);
+      if (list) list.push(span);
+      else modelStarts.set(model.traceId, [span]);
     }
     if (modelStarts.size === 0) continue;
     const timedByRun = new Map<string, ToolCall[]>();
@@ -55,10 +59,10 @@ export function delegationCounts(
       // A model call that starts while several calls run belongs to the one that ends last: the
       // call around the others. A tool a sub-agent uses is then not read as delegating itself.
       const delegated = new Set<ToolCall>();
-      for (const at of modelStarts.get(traceId)!) {
+      for (const { at, end } of modelStarts.get(traceId)!) {
         let outer: ToolCall | null = null;
         for (const call of calls) {
-          if (at <= call.at || at >= endOf(call)) continue;
+          if (at <= call.at || at >= endOf(call) || end > endOf(call)) continue;
           if (!outer || endOf(call) > endOf(outer)) outer = call;
         }
         if (outer) delegated.add(outer);
