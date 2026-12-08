@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { resolveProblemThresholds } from "../thresholds";
+import { type ProblemKind, WINDOW_PROBLEM_KINDS } from "../types";
+import { BENCH_ANCHOR, buildBench } from "./cases";
+import { BENCH_DOMAINS } from "./domains";
+import {
+  causeOf,
+  type KindScore,
+  nearOf,
+  precisionOf,
+  recallOf,
+  scoreBench,
+  scoreTable,
+  stepOf,
+} from "./score";
+
+/**
+ * The rules scored on the bench: planted faults, clean sessions and
+ * look-alikes in three domains, one held out. Each score is pinned: a change
+ * that lowers one fails here, and the table it prints says which.
+ */
+
+const DAY = 86_400_000;
+const T = resolveProblemThresholds({});
+const windows = buildBench();
+const score = scoreBench(windows, T);
+
+/** Today's scores. Raise a pin when a rule gets better; never lower one to let a change through. */
+const PINS: Readonly<
+  Record<ProblemKind, { precision: number; recall: number; step: number; cause: number | null }>
+> = {
+  error_group: { precision: 1, recall: 1, step: 1, cause: 1 },
+  error_burst: { precision: 1, recall: 1, step: 1, cause: 1 },
+  retry_while_failing: { precision: 1, recall: 1, step: 1, cause: 1 },
+  repeated_call: { precision: 1, recall: 1, step: 1, cause: 1 },
+  call_circle: { precision: 1, recall: 1, step: 1, cause: 1 },
+  slow_call: { precision: 1, recall: 1, step: 1, cause: 1 },
+  large_arguments: { precision: 1, recall: 1, step: 1, cause: 1 },
+  search_run: { precision: 1, recall: 1, step: 1, cause: null },
+  guessed_tool: { precision: 1, recall: 1, step: 1, cause: 1 },
+  ended_on_failure: { precision: 1, recall: 1, step: 1, cause: 1 },
+  recovery_path: { precision: 1, recall: 1, step: 1, cause: 1 },
+  segment_outlier: { precision: 1, recall: 1, step: 1, cause: 1 },
+  change_point: { precision: 1, recall: 1, step: 1, cause: 1 },
+  run_no_answer: { precision: 1, recall: 1, step: 1, cause: 1 },
+};
+
+test("the bench is the same on every build, and moving the anchor moves every event with it", () => {
+  assert.deepEqual(buildBench(), windows);
+  const later = buildBench(BENCH_ANCHOR + 3 * DAY);
+  assert.deepEqual(
+    later.map((window) => window.rows.map((row) => row.at - 3 * DAY)),
+    windows.map((window) => window.rows.map((row) => row.at)),
+  );
+  assert.equal(
+    new Set(windows.flatMap((w) => w.rows.map((row) => row.id))).size,
+    windows.flatMap((w) => w.rows).length,
+  );
+});
+
+test("three domains, one held out, with their own tool names", () => {
+  assert.equal(BENCH_DOMAINS.length, 3);
+  assert.deepEqual(
+    BENCH_DOMAINS.filter((domain) => domain.heldOut).map((domain) => domain.id),
+    ["logs"],
+  );
+  const names = BENCH_DOMAINS.map((domain) => new Set(Object.values(domain.tools)));
+  for (const [i, a] of names.entries())
+    for (const b of names.slice(i + 1))
+      assert.deepEqual(
+        [...a].filter((name) => b.has(name)),
+        [],
+      );
+  // Every tool a row names is one of the domains' own.
+  const known = new Set(BENCH_DOMAINS.flatMap((domain) => Object.values(domain.tools)));
+  const used = new Set(
+    windows.flatMap((w) => w.rows.flatMap((row) => (row.toolId ? [row.toolId] : []))),
+  );
+  assert.deepEqual(
+    [...used].filter((name) => !known.has(name)),
+    [],
+  );
+});
+
+test("every session window has faults of each kind, look-alikes, and three clean sessions for each other one", () => {
+  for (const window of windows.filter((w) => w.role === "sessions")) {
+    const clean = window.sessions.filter((s) => s.kind === null && s.lookAlikeOf === null);
+    assert.ok(clean.length >= 3 * (window.sessions.length - clean.length), window.id);
+    const planted = new Set(window.sessions.flatMap((s) => (s.kind ? [s.kind] : [])));
+    const resembled = new Set(
+      window.sessions.flatMap((s) => (s.lookAlikeOf ? [s.lookAlikeOf] : [])),
+    );
+    for (const kind of score.all.map((row) => row.kind)) {
+      if (WINDOW_PROBLEM_KINDS.includes(kind)) continue;
+      assert.ok(planted.has(kind), `${window.id} plants ${kind}`);
+      if (kind !== "error_group") assert.ok(resembled.has(kind), `${window.id} resembles ${kind}`);
+    }
+    // Every planted fault knows its step.
+    assert.deepEqual(
+      window.sessions.filter((s) => s.kind !== null && s.step === null).map((s) => s.sessionId),
+      [],
+    );
+  }
+  // Every window kind has a scenario in every domain, and a window that resembles it.
+  for (const domain of BENCH_DOMAINS) {
+    const own = windows.filter((w) => w.domain === domain.id);
+    for (const kind of WINDOW_PROBLEM_KINDS) {
+      assert.ok(
+        own.some((w) => w.planted?.kind === kind),
+        `${domain.id} plants ${kind}`,
+      );
+      assert.ok(
+        own.some((w) => w.resembles === kind),
+        `${domain.id} resembles ${kind}`,
+      );
+    }
+  }
+});
+
+const at = (value: number | null) => value ?? 1;
+
+function check(rows: readonly KindScore[], label: string) {
+  for (const row of rows) {
+    const pin = PINS[row.kind];
+    assert.ok(at(precisionOf(row)) >= pin.precision, `${label} ${row.kind} precision`);
+    assert.ok(at(recallOf(row)) >= pin.recall, `${label} ${row.kind} recall`);
+    assert.ok(at(stepOf(row)) >= pin.step, `${label} ${row.kind} step`);
+    if (pin.cause !== null) assert.ok(at(causeOf(row)) >= pin.cause, `${label} ${row.kind} cause`);
+  }
+}
+
+test("each rule scores at least its pin, on every domain and on the held-out one", (t) => {
+  t.diagnostic(`\n${scoreTable(score)}`);
+  if (score.misses.length > 0) t.diagnostic(score.misses.join("\n"));
+  check(score.all, "all");
+  check(score.heldOut, "held-out");
+  // Every kind was planted, so a score of no faults cannot pass for a perfect one.
+  assert.deepEqual(
+    score.all.filter((row) => row.faults === 0).map((row) => row.kind),
+    [],
+  );
+  for (const row of score.all)
+    assert.ok(nearOf(row) === null || at(nearOf(row)) >= at(stepOf(row)));
+});
+
+test("the score can fail: loose thresholds report look-alikes, strict ones miss faults", () => {
+  const loose = scoreBench(windows, {
+    ...T,
+    repeatMinCalls: 3,
+    searchRunMinSearches: 2,
+    largeArgsBytes: 50_000,
+    slowMedianMultiple: 5,
+  });
+  const fell = (rows: readonly KindScore[], measure: (row: KindScore) => number | null) =>
+    rows
+      .filter((row) => at(measure(row)) < 1)
+      .map((row) => row.kind)
+      .sort();
+  assert.deepEqual(fell(loose.all, precisionOf), [
+    "large_arguments",
+    "repeated_call",
+    "search_run",
+    "slow_call",
+  ]);
+  const strict = scoreBench(windows, { ...T, retryMinFailures: 4, largeArgsBytes: 1_000_000 });
+  assert.deepEqual(fell(strict.all, recallOf), ["large_arguments", "retry_while_failing"]);
+});
+
+test("runs that end without an answer at random name no cause; a clean window lists no issue", () => {
+  const random = windows.filter((w) => w.id.endsWith("/no-answer-random"));
+  assert.equal(random.length, 3);
+  assert.ok(random.every((w) => w.planted?.cause === null));
+  // Scored as a cause that is right only when none is named.
+  const row = score.all.find((one) => one.kind === "run_no_answer")!;
+  assert.equal(row.causeScored, 6);
+  assert.equal(row.causeRight, 6);
+});

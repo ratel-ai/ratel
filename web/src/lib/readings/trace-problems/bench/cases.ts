@@ -1,0 +1,619 @@
+import type { ProblemEventRow, ProblemKind, RunSummary } from "../types";
+import { type BenchSession, benchSession, between, runSummary, seeded } from "./builder";
+import { BENCH_DOMAINS, type BenchDomain } from "./domains";
+
+/**
+ * The bench's windows: generated sessions where every fault, the step it is
+ * planted at and its cause are known because they were put there.
+ *
+ * - One session window per domain: clean sessions, sessions with one fault of
+ *   a per-session kind each, and look-alikes (close to a fault, but not one).
+ *   At least three clean sessions for each other session.
+ * - Window scenarios per domain, one fault each, read against a control: a
+ *   recovery path, a harness that fails more, a tool that got worse from one
+ *   day on, runs that end without an answer (with a planted cause, and spread
+ *   at random). Each has a look-alike or clean window beside it.
+ *
+ * Pure and deterministic: the same build every time, moved whole by its anchor.
+ */
+
+export const BENCH_DAYS = 7;
+export const BENCH_ANCHOR = Date.UTC(2026, 10, 20, 12);
+const DAY = 86_400_000;
+const MINUTE = 60_000;
+
+/** What was planted in one session. */
+export interface BenchTruth {
+  sessionId: string;
+  /** The fault planted, scored for its step and cause; null in a clean session or a look-alike. */
+  kind: ProblemKind | null;
+  /** Every kind the session should report: the fault and what it brings with it (a retry is also an error). */
+  expects: readonly ProblemKind[];
+  /** The kind a look-alike resembles and must not report. */
+  lookAlikeOf: ProblemKind | null;
+  /** The event the fault shows at. */
+  step: string | null;
+  /** The tools the fault is about. */
+  subject: readonly string[];
+}
+
+/** What a window scenario planted, read over the whole window. */
+export interface WindowTruth {
+  kind: ProblemKind;
+  /** The tool the issue is about; null for run-level kinds. */
+  subjectTool: string | null;
+  /** The events the fault shows at. */
+  steps: readonly string[];
+  /** The cause planted (a tool, a harness, a day); null when it was spread at random and none should be named. */
+  cause: string | null;
+}
+
+export interface BenchWindow {
+  id: string;
+  domain: string;
+  heldOut: boolean;
+  /** `sessions`: per-session kinds; `scenario`: one window kind; `control`: a look-alike or clean window. */
+  role: "sessions" | "scenario" | "control";
+  rows: ProblemEventRow[];
+  runs?: RunSummary[];
+  windowMs: number;
+  sessions: BenchTruth[];
+  /** Set on a scenario window. */
+  planted?: WindowTruth;
+  /** Set on a control window: the window kind it resembles. */
+  resembles?: ProblemKind;
+}
+
+/** The change scenario's window, and the day of it the tool gets worse. */
+export const CHANGE_WINDOW_DAYS = 14;
+export const CHANGE_DAY = 8;
+
+const windowStart = (anchor: number) => Math.floor(anchor / DAY) * DAY - BENCH_DAYS * DAY;
+
+// ----- sessions -----
+
+/** An ordinary session: what the agent does when nothing goes wrong. */
+function cleanFlow(s: BenchSession, d: BenchDomain, random: () => number): void {
+  const { tools } = d;
+  s.model({ finishReason: "tool_calls" }).call(tools.list, { ms: between(random, 150, 400) });
+  s.model({ finishReason: "tool_calls" });
+  const reads = between(random, 1, 2);
+  for (let i = 0; i < reads; i += 1) s.call(tools.read, { ms: between(random, 100, 500) });
+  if (random() < 0.6) s.call(tools.slow, { ms: between(random, 1_500, 2_500) });
+  if (random() < 0.5) s.model({ finishReason: "tool_calls" }).call(tools.write);
+  if (random() < 0.2) s.call(tools.upload, { bytes: between(random, 1_000, 20_000) });
+  s.model({ finishReason: "stop" });
+}
+
+/** The start most faults share: what there is, then one record. */
+const opening = (s: BenchSession, d: BenchDomain) =>
+  s.model({ finishReason: "tool_calls" }).call(d.tools.list).call(d.tools.read);
+
+interface Planted {
+  step: string;
+  subject: string[];
+}
+
+type Fault = (s: BenchSession, d: BenchDomain) => Planted;
+
+const FAULTS: readonly {
+  kind: ProblemKind;
+  expects: ProblemKind[];
+  plant: Fault;
+}[] = [
+  {
+    kind: "error_group",
+    expects: ["error_group"],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.write, { error: d.errors.validation, ms: 40 });
+      const step = s.lastId;
+      s.model().call(d.tools.write).model({ finishReason: "stop" });
+      return { step, subject: [d.tools.write] };
+    },
+  },
+  {
+    kind: "retry_while_failing",
+    expects: ["retry_while_failing", "error_group"],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.write, { error: d.errors.bareCode, ms: 30 });
+      const step = s.lastId;
+      s.call(d.tools.write, { error: d.errors.bareCode, ms: 30 })
+        .call(d.tools.write, { error: d.errors.bareCode, ms: 30 })
+        .call(d.tools.write)
+        .model({ finishReason: "stop" });
+      return { step, subject: [d.tools.write] };
+    },
+  },
+  {
+    kind: "repeated_call",
+    expects: ["repeated_call"],
+    plant: (s, d) => {
+      opening(s, d).model().call(d.tools.slow, { ms: 1_800 });
+      s.call(d.tools.read, { hash: "same-record", gapMs: 2_000 });
+      const step = s.lastId;
+      for (let i = 0; i < 4; i += 1) s.call(d.tools.read, { hash: "same-record", gapMs: 2_000 });
+      s.model({ finishReason: "stop" });
+      return { step, subject: [d.tools.read] };
+    },
+  },
+  {
+    kind: "call_circle",
+    expects: ["call_circle"],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.slow, { ms: 2_000 });
+      s.call(d.tools.read);
+      const step = s.lastId;
+      s.call(d.tools.list).call(d.tools.read).call(d.tools.list).call(d.tools.read);
+      s.call(d.tools.list).model({ finishReason: "stop" });
+      return { step, subject: [d.tools.list, d.tools.read] };
+    },
+  },
+  {
+    kind: "slow_call",
+    expects: ["slow_call"],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.slow, { ms: 45_000 });
+      const step = s.lastId;
+      s.model({ finishReason: "stop" });
+      return { step, subject: [d.tools.slow] };
+    },
+  },
+  {
+    kind: "large_arguments",
+    expects: ["large_arguments"],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.upload, { bytes: 250_000 });
+      const step = s.lastId;
+      s.model({ finishReason: "stop" });
+      return { step, subject: [d.tools.upload] };
+    },
+  },
+  {
+    kind: "search_run",
+    expects: ["search_run"],
+    plant: (s, d) => {
+      s.model({ finishReason: "tool_calls" }).search();
+      const step = s.lastId;
+      s.search().search().search().call(d.tools.read).model({ finishReason: "stop" });
+      return { step, subject: [] };
+    },
+  },
+  {
+    kind: "guessed_tool",
+    expects: ["guessed_tool"],
+    plant: (s, d) => {
+      s.model({ finishReason: "tool_calls" }).call(d.tools.list);
+      s.call(d.tools.read, { requested: d.missingTool });
+      const step = s.lastId;
+      s.model({ finishReason: "stop" });
+      return { step, subject: [d.tools.read] };
+    },
+  },
+  {
+    kind: "ended_on_failure",
+    expects: ["ended_on_failure", "error_group"],
+    plant: (s, d) => {
+      opening(s, d).model().call(d.tools.write, { error: d.errors.denied, ms: 60 });
+      return { step: s.lastId, subject: [d.tools.write] };
+    },
+  },
+];
+
+/** Close to a fault, but not one: none may report the kind it resembles. */
+const LOOK_ALIKES: readonly {
+  lookAlikeOf: ProblemKind;
+  expects: ProblemKind[];
+  plant: (s: BenchSession, d: BenchDomain) => void;
+}[] = [
+  {
+    // Two failures and then it works: an error, not a retry loop.
+    lookAlikeOf: "retry_while_failing",
+    expects: ["error_group"],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.write, { error: d.errors.bareCode, ms: 30 });
+      s.call(d.tools.write, { error: d.errors.bareCode, ms: 30 }).call(d.tools.write).model();
+    },
+  },
+  {
+    // Three pages of the same list.
+    lookAlikeOf: "repeated_call",
+    expects: [],
+    plant: (s, d) => {
+      opening(s, d).model().call(d.tools.slow, { ms: 1_700 });
+      s.call(d.tools.read).call(d.tools.read).call(d.tools.read).model();
+    },
+  },
+  {
+    // Back and forth twice.
+    lookAlikeOf: "call_circle",
+    expects: [],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.slow, { ms: 2_100 });
+      s.call(d.tools.read).call(d.tools.list).call(d.tools.read).call(d.tools.list);
+      s.call(d.tools.write).model();
+    },
+  },
+  {
+    // Slower than usual, but far from slow.
+    lookAlikeOf: "slow_call",
+    expects: [],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.slow, { ms: 12_000 }).model();
+    },
+  },
+  {
+    // A large body, under the limit.
+    lookAlikeOf: "large_arguments",
+    expects: [],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.upload, { bytes: 60_000 }).model();
+    },
+  },
+  {
+    // Two searches, then the call.
+    lookAlikeOf: "search_run",
+    expects: [],
+    plant: (s, d) => {
+      s.model().search().search().call(d.tools.read).model();
+    },
+  },
+  {
+    // The name asked for is the tool that ran.
+    lookAlikeOf: "guessed_tool",
+    expects: [],
+    plant: (s, d) => {
+      s.model().call(d.tools.list).call(d.tools.read, { requested: d.tools.read }).model();
+    },
+  },
+  {
+    // A failure, and the session goes on to a call that works.
+    lookAlikeOf: "ended_on_failure",
+    expects: ["error_group"],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.write, { error: d.errors.denied, ms: 60 });
+      s.call(d.tools.read).model({ finishReason: "stop" });
+    },
+  },
+];
+
+const COPIES = 3;
+const LOOK_ALIKE_COPIES = 2;
+const CLEAN_PER_OTHER = 3;
+
+function sessionWindow(d: BenchDomain, anchor: number, seed: number): BenchWindow {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const rows: ProblemEventRow[] = [];
+  const truths: BenchTruth[] = [];
+  // Session start times: spread over the window, at least two hours before its end.
+  const span = BENCH_DAYS * DAY - 2 * 60 * MINUTE;
+  let count = 0;
+  const at = () => start + Math.floor(random() * span);
+  const open = (prefix: string, startAt: number) => {
+    count += 1;
+    return benchSession(`${d.id}-${prefix}-${String(count).padStart(3, "0")}`, startAt);
+  };
+
+  for (const fault of FAULTS) {
+    for (let copy = 0; copy < COPIES; copy += 1) {
+      const s = open(fault.kind, at());
+      const planted = fault.plant(s, d);
+      rows.push(...s.rows);
+      truths.push({
+        sessionId: s.sessionId,
+        kind: fault.kind,
+        expects: fault.expects,
+        lookAlikeOf: null,
+        step: planted.step,
+        subject: planted.subject,
+      });
+    }
+  }
+  // Two outages: several sessions hit by the same service error within minutes.
+  for (const outageAt of [start + 2 * DAY + 3 * 60 * MINUTE, start + 5 * DAY + 9 * 60 * MINUTE]) {
+    for (let k = 0; k < 3; k += 1) {
+      const s = open("error_burst", outageAt + k * 90_000);
+      opening(s, d).call(d.tools.slow, { error: d.errors.outage, ms: 3_000 });
+      const step = s.lastId;
+      s.call(d.tools.slow, { error: d.errors.outage, ms: 3_000 });
+      s.call(d.tools.slow, { ms: 1_900, gapMs: 20_000 }).model({ finishReason: "stop" });
+      rows.push(...s.rows);
+      truths.push({
+        sessionId: s.sessionId,
+        kind: "error_burst",
+        expects: ["error_burst", "error_group"],
+        lookAlikeOf: null,
+        step,
+        subject: [d.tools.slow],
+      });
+    }
+  }
+  for (const alike of LOOK_ALIKES) {
+    for (let copy = 0; copy < LOOK_ALIKE_COPIES; copy += 1) {
+      const s = open(`alike-${alike.lookAlikeOf}`, at());
+      alike.plant(s, d);
+      rows.push(...s.rows);
+      truths.push({
+        sessionId: s.sessionId,
+        kind: null,
+        expects: alike.expects,
+        lookAlikeOf: alike.lookAlikeOf,
+        step: null,
+        subject: [],
+      });
+    }
+  }
+  // The same service error now and then, a day or more apart: an error, never a burst.
+  for (let k = 0; k < 4; k += 1) {
+    const s = open("alike-error_burst", start + (k * 3 + 1) * (DAY / 2));
+    opening(s, d).call(d.tools.slow, { error: d.errors.outage, ms: 3_000 });
+    s.call(d.tools.slow, { ms: 2_000 }).model({ finishReason: "stop" });
+    rows.push(...s.rows);
+    truths.push({
+      sessionId: s.sessionId,
+      kind: null,
+      expects: ["error_group"],
+      lookAlikeOf: "error_burst",
+      step: null,
+      subject: [],
+    });
+  }
+  const others = truths.length;
+  for (let k = 0; k < CLEAN_PER_OTHER * others; k += 1) {
+    const s = open("clean", at());
+    cleanFlow(s, d, random);
+    rows.push(...s.rows);
+    truths.push({
+      sessionId: s.sessionId,
+      kind: null,
+      expects: [],
+      lookAlikeOf: null,
+      step: null,
+      subject: [],
+    });
+  }
+  return {
+    id: `${d.id}/sessions`,
+    domain: d.id,
+    heldOut: d.heldOut,
+    role: "sessions",
+    rows,
+    windowMs: BENCH_DAYS * DAY,
+    sessions: truths,
+  };
+}
+
+// ----- window scenarios -----
+
+interface ScenarioParts {
+  rows: ProblemEventRow[];
+  runs?: RunSummary[];
+  steps: string[];
+}
+
+/** A tool fails and needs a step first; the agent runs the step and the call works. `alike`: the step also runs between calls that work, as ordinary work. */
+function recoveryWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let k = 0; k < 60; k += 1) {
+    const s = benchSession(
+      `${d.id}-recovery${alike ? "-alike" : ""}-${k}`,
+      start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
+    );
+    opening(s, d);
+    if (k < 15) {
+      s.call(d.tools.write, { error: d.errors.needsPrep, ms: 40 });
+      parts.steps.push(s.lastId);
+      s.call(d.tools.prep).call(d.tools.write);
+    } else if (alike) {
+      s.call(d.tools.write).call(d.tools.prep).call(d.tools.write);
+    } else {
+      s.call(d.tools.write);
+    }
+    s.model({ finishReason: "stop" });
+    parts.rows.push(...s.rows);
+  }
+  return parts;
+}
+
+/** One harness fails a tool far more often than the other. `alike`: both fail it as often. */
+function segmentWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let k = 0; k < 80; k += 1) {
+    const segment = k % 2 === 0 ? "agent-a" : "agent-b";
+    const failRate = alike ? 0.15 : segment === "agent-b" ? 0.35 : 0.02;
+    const s = benchSession(
+      `${d.id}-segment${alike ? "-alike" : ""}-${k}`,
+      start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
+      segment,
+    );
+    opening(s, d);
+    for (let c = 0; c < 2; c += 1) {
+      if (random() < failRate) {
+        s.call(d.tools.write, { error: d.errors.validation, ms: 40 });
+        if (segment === "agent-b" && !alike) parts.steps.push(s.lastId);
+      }
+      s.call(d.tools.write);
+    }
+    s.model({ finishReason: "stop" });
+    parts.rows.push(...s.rows);
+  }
+  return parts;
+}
+
+/**
+ * From one day on, a tool fails far more often. `alike`: one bad day, then
+ * back to normal. Over two weeks: a change must hold day by day, and a week
+ * has too few days on each side for that.
+ */
+function changeWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+  const random = seeded(seed);
+  const start = Math.floor(anchor / DAY) * DAY - CHANGE_WINDOW_DAYS * DAY;
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let day = 0; day < CHANGE_WINDOW_DAYS; day += 1) {
+    const worse = alike ? day === CHANGE_DAY - 1 : day >= CHANGE_DAY;
+    for (let k = 0; k < 20; k += 1) {
+      const s = benchSession(
+        `${d.id}-change${alike ? "-alike" : ""}-${day}-${k}`,
+        start + day * DAY + 60 * MINUTE + Math.floor(random() * (20 * 60 * MINUTE)),
+      );
+      s.model({ finishReason: "tool_calls" }).call(d.tools.list);
+      const reads = between(random, 1, 2);
+      for (let c = 0; c < reads; c += 1) {
+        if (random() < (worse ? 0.3 : 0.02)) {
+          s.call(d.tools.read, { error: d.errors.outage, ms: 2_000 });
+          if (worse && !alike) parts.steps.push(s.lastId);
+        } else {
+          s.call(d.tools.read);
+        }
+      }
+      s.model({ finishReason: "stop" });
+      parts.rows.push(...s.rows);
+    }
+  }
+  return parts;
+}
+
+/**
+ * Runs, one a session, some ending without an answer: the last model call was
+ * stopped (finish reason `aborted`) at a time limit. `mode`: `driven`, mostly
+ * runs that call one tool many times; `random`, any run alike; `clean`, none.
+ * Other runs call other tools as many times, so the number of calls alone is
+ * not the cause.
+ */
+function noAnswerWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  mode: "driven" | "random" | "clean",
+) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], runs: [], steps: [] };
+  const limitMs = 45_000;
+  for (let k = 0; k < 240; k += 1) {
+    const traceId = `${d.id}-run-${mode}-${k}`;
+    const s = benchSession(
+      `${d.id}-noanswer-${mode}-${k}`,
+      start + Math.floor((k / 240) * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    const shape = random();
+    const heavy = shape < 0.3;
+    const busy = !heavy && shape < 0.6;
+    const hit =
+      mode === "driven"
+        ? random() < (heavy ? 0.7 : 0.01)
+        : mode === "random"
+          ? random() < 0.2
+          : false;
+    s.model({ finishReason: "tool_calls" }).call(d.tools.list);
+    const many = between(random, 5, 7);
+    if (heavy) for (let c = 0; c < many; c += 1) s.call(d.tools.heavy, { ms: 600 });
+    else if (busy) for (let c = 0; c < many; c += 1) s.call(c % 2 ? d.tools.read : d.tools.list);
+    else s.call(d.tools.read);
+    const lastCall = s.lastId;
+    if (hit) {
+      // Stopped at the limit: the run lasts until it, and the model never answers.
+      const runStart = s.rows[0]!.at;
+      s.wait(Math.max(0, runStart + limitMs - 300 - s.now));
+      s.model({ output: 0, finishReason: "aborted", gapMs: 300 });
+      parts.steps.push(lastCall);
+    } else {
+      s.wait(between(random, 2_000, 20_000)).model({ finishReason: "stop" });
+    }
+    parts.rows.push(...s.rows);
+    parts.runs!.push(runSummary(traceId, s.rows));
+  }
+  return parts;
+}
+
+function scenario(
+  d: BenchDomain,
+  id: string,
+  parts: ScenarioParts,
+  planted: Omit<WindowTruth, "steps">,
+  days: number = BENCH_DAYS,
+): BenchWindow {
+  return {
+    id: `${d.id}/${id}`,
+    domain: d.id,
+    heldOut: d.heldOut,
+    role: "scenario",
+    rows: parts.rows,
+    ...(parts.runs ? { runs: parts.runs } : {}),
+    windowMs: days * DAY,
+    sessions: [],
+    planted: { ...planted, steps: parts.steps },
+  };
+}
+
+function control(
+  d: BenchDomain,
+  id: string,
+  parts: ScenarioParts,
+  resembles: ProblemKind,
+  days: number = BENCH_DAYS,
+): BenchWindow {
+  return {
+    id: `${d.id}/${id}`,
+    domain: d.id,
+    heldOut: d.heldOut,
+    role: "control",
+    rows: parts.rows,
+    ...(parts.runs ? { runs: parts.runs } : {}),
+    windowMs: days * DAY,
+    sessions: [],
+    resembles,
+  };
+}
+
+/** Every window of the bench, for every domain. */
+export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
+  const changeAt = Math.floor(anchor / DAY) * DAY - (CHANGE_WINDOW_DAYS - CHANGE_DAY) * DAY;
+  return BENCH_DOMAINS.flatMap((d, index) => {
+    const seed = 1_000 * (index + 1);
+    return [
+      sessionWindow(d, anchor, seed + 1),
+      scenario(d, "recovery", recoveryWindow(d, anchor, seed + 2, false), {
+        kind: "recovery_path",
+        subjectTool: d.tools.write,
+        cause: d.tools.prep,
+      }),
+      control(d, "recovery-alike", recoveryWindow(d, anchor, seed + 3, true), "recovery_path"),
+      scenario(d, "segment", segmentWindow(d, anchor, seed + 4, false), {
+        kind: "segment_outlier",
+        subjectTool: d.tools.write,
+        cause: "agent-b",
+      }),
+      control(d, "segment-alike", segmentWindow(d, anchor, seed + 5, true), "segment_outlier"),
+      scenario(
+        d,
+        "change",
+        changeWindow(d, anchor, seed + 6, false),
+        { kind: "change_point", subjectTool: d.tools.read, cause: String(changeAt) },
+        CHANGE_WINDOW_DAYS,
+      ),
+      control(
+        d,
+        "change-alike",
+        changeWindow(d, anchor, seed + 7, true),
+        "change_point",
+        CHANGE_WINDOW_DAYS,
+      ),
+      scenario(d, "no-answer-driven", noAnswerWindow(d, anchor, seed + 8, "driven"), {
+        kind: "run_no_answer",
+        subjectTool: null,
+        cause: d.tools.heavy,
+      }),
+      scenario(d, "no-answer-random", noAnswerWindow(d, anchor, seed + 9, "random"), {
+        kind: "run_no_answer",
+        subjectTool: null,
+        cause: null,
+      }),
+      control(d, "no-answer-clean", noAnswerWindow(d, anchor, seed + 10, "clean"), "run_no_answer"),
+    ];
+  });
+}

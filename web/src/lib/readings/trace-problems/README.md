@@ -21,3 +21,4 @@ The rules behind Agent health's Session issues page: what goes wrong inside sess
 | `analyze.ts` | `analyzeProblems(rows, options)`: the whole reading of a window |
 | `thresholds.ts` | every threshold, as constants; `resolveProblemThresholds(env)` takes overrides from a caller |
 | `testing.ts` | builders for the tests |
+| `bench/` | the test set every rule is scored on: planted faults, clean sessions and look-alikes in three domains, one held out (see its README) |
