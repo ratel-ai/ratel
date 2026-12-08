@@ -230,6 +230,14 @@ A self-hoster who has Kafka gets it as the ingest queue with this code alone, wi
   for a gateway (202). The gateway stays the reference for accept: where this core has a choice, it
   follows the gateway. `EXPERIMENTAL_INGEST_QUEUE` does not change this: with the writer on, the routes
   queue nothing in `ingest_batches` (the lane still drains what it holds).
+- **One difference from the gateway: a shared key's count.** For a shared key, this core counts spans and
+  records with its OTLP decoder, not with a walk of the outer structure. So a body that the walk counts
+  and the decoder refuses gets today's 400 or 413 here, where the gateway answers 202 and the worker
+  dead-letters it. A secret key's body is not read: it is published as received, and a bad one (gzip that
+  does not inflate, a body the decoder refuses) is answered 202 and becomes a dead letter, as for the
+  gateway.
+- **The organization** is the organization row's id, else the project's `organization_id`: it never
+  refuses a request.
 - **The topic** is the edition's answer (`ingestTopicFor(organizationId)` in the composition), else
   `INGEST_KAFKA_WRITE_TOPIC`. The open-source edition has no such hook, so every organization goes to the
   one configured topic (`lib/ingest/queue/write-topic.ts`). The record's key is the project id, as for
