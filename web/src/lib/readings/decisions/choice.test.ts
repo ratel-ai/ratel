@@ -265,7 +265,7 @@ test("google: its address, its header, its field names", async () => {
 
 test("google: an input it blocks is a question not answered, not a failure", async () => {
   const blocked = server(json({ error: { code: "safety", message: "blocked" } }, 400));
-  const ask = (fetchImpl: typeof fetch, vendor: "google" | "levanto") =>
+  const ask = (fetchImpl: typeof fetch, vendor: "google" | "custom") =>
     choiceClient({
       vendor,
       baseUrl: "https://x",
@@ -278,15 +278,13 @@ test("google: an input it blocks is a question not answered, not a failure", asy
   await assert.rejects(ask(broken.fetchImpl, "google"), DecisionCallError);
   // A vendor that never refuses has no such answer to give.
   const other = server(json({ error: { code: "safety" } }, 400));
-  await assert.rejects(ask(other.fetchImpl, "levanto"), DecisionCallError);
+  await assert.rejects(ask(other.fetchImpl, "custom"), DecisionCallError);
 });
 
 /* - Which vendor the environment selects ------------------------------------ */
 
 test("a vendor needs only its own key, and has its address and its model", () => {
   for (const [name, variable, baseUrl, model] of [
-    ["typesafe", "TYPESAFE_API_KEY", "https://api.typesafe.ai", "jev-1.14.0"],
-    ["levanto", "SAGE_API_KEY", "https://sage.levanto.ai", "levanto-sage-2"],
     ["google", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com", "gemini-decision-1"],
   ] as const) {
     assert.deepEqual(resolveDecisionEngine(cfg({ DECISION_PROVIDER: name, [variable]: "k" })), {
@@ -321,11 +319,11 @@ test("a vendor needs only its own key, and has its address and its model", () =>
 });
 
 test("a vendor is never inferred from a key, and an unknown name selects nothing", () => {
-  assert.equal(resolveDecisionEngine(cfg({ SAGE_API_KEY: "k", TYPESAFE_API_KEY: "k" })), null);
-  for (const name of ["jev", "sage", "system-one", "gemini"])
+  assert.equal(resolveDecisionEngine(cfg({ GEMINI_API_KEY: "k" })), null);
+  for (const name of ["system-one", "gemini", "acme"])
     assert.equal(
       resolveDecisionEngine(
-        cfg({ DECISION_PROVIDER: name, OPENAI_API_KEY: "sk", SAGE_API_KEY: "k" }),
+        cfg({ DECISION_PROVIDER: name, OPENAI_API_KEY: "sk", GEMINI_API_KEY: "k" }),
       ),
       null,
       name,
@@ -335,7 +333,7 @@ test("a vendor is never inferred from a key, and an unknown name selects nothing
 test("a vendor's key is not sent to another address", () => {
   for (const [name, variable] of [
     ["openai", "OPENAI_API_KEY"],
-    ["typesafe", "TYPESAFE_API_KEY"],
+    ["google", "GEMINI_API_KEY"],
   ]) {
     const env = { DECISION_PROVIDER: name, [variable]: "vendor", DECISION_BASE_URL: "https://gw" };
     assert.equal(resolveDecisionEngine(cfg(env)), null, name);
@@ -380,22 +378,26 @@ test("unset, and openai by name, are OpenAI's Decisions API as before", () => {
 
 test("a decision model's price: MODEL_PRICES, the vendor's list price, else the fallback rate", () => {
   assert.equal(usdPerInputToken("openai", cfg({})), OPENAI_USD_PER_INPUT_TOKEN);
-  assert.equal(usdPerInputToken("typesafe", cfg({})), 0.042 / 1_000_000);
   assert.equal(usdPerInputToken("google", cfg({})), 0.1 / 1_000_000);
   assert.equal(
     usdPerInputToken(
-      "levanto",
+      "google",
       cfg({
-        MODEL_PRICES: JSON.stringify({ "levanto-sage-2": { input: 0.03, output: 10 } }),
+        MODEL_PRICES: JSON.stringify({ "gemini-decision-1": { input: 0.03, output: 10 } }),
       }),
     ),
     0.03 / 1_000_000,
   );
-  assert.equal(usdPerInputToken("typesafe", cfg({ DECISION_MODEL: "jev-next" })), 5 / 1_000_000);
+  assert.equal(usdPerInputToken("google", cfg({ DECISION_MODEL: "gemini-next" })), 5 / 1_000_000);
   assert.equal(usdPerInputToken("custom", cfg({ DECISION_MODEL: "x" })), 5 / 1_000_000);
 });
 
-const LEVANTO = { DECISION_PROVIDER: "levanto", SAGE_API_KEY: "sage-key" };
+const SYSTEM_ONE = {
+  DECISION_PROVIDER: "custom",
+  DECISION_BASE_URL: "https://decide.test",
+  DECISION_MODEL: "decider-1",
+  DECISION_API_KEY: "decide-key",
+};
 
 /* - The judge over it ------------------------------------------------------ */
 
@@ -422,13 +424,13 @@ test("the judge runs on a named vendor, and is strict until the engine is measur
     answer({ t0: 0.95, t1: 0.05 }),
     answer({ t0: 0.85, t1: 0.15 }),
   );
-  const judge = judgeFromConfig(cfg(LEVANTO), {
+  const judge = judgeFromConfig(cfg(SYSTEM_ONE), {
     feature: "match_quality_judge",
     fetchImpl,
     sleep: noSleep,
   });
   assert.ok(judge);
-  assert.equal(judge.model, "levanto-sage-2");
+  assert.equal(judge.model, "decider-1");
   const verdicts = await judge.judge([CASE("1"), CASE("2")], CORPUS);
   assert.equal(seen.length, 2);
   const byId = new Map(verdicts.map((verdict) => [verdict.id, verdict]));
@@ -461,13 +463,15 @@ test("the judge's log lines name the vendor that answered, and OpenAI's keep the
     await engine.judge([CASE("1")], CORPUS);
     return lines.map((line) => [line.message, line.fields.vendor]);
   };
-  assert.deepEqual(await run("Levanto (Sage)"), [["decision judging finished", "Levanto (Sage)"]]);
+  assert.deepEqual(await run("The decision server"), [
+    ["decision judging finished", "The decision server"],
+  ]);
   assert.deepEqual(await run(undefined), [["openai judging finished", "OpenAI"]]);
 });
 
 test("DECISION_MIN_CONFIDENCE sets the threshold once the engine is measured", async () => {
   const { fetchImpl } = server(answer({ t0: 0.85, t1: 0.15 }));
-  const judge = judgeFromConfig(cfg({ ...LEVANTO, DECISION_MIN_CONFIDENCE: "0.8" }), {
+  const judge = judgeFromConfig(cfg({ ...SYSTEM_ONE, DECISION_MIN_CONFIDENCE: "0.8" }), {
     feature: "match_quality_judge",
     fetchImpl,
     sleep: noSleep,
@@ -479,7 +483,7 @@ test("DECISION_MIN_CONFIDENCE sets the threshold once the engine is measured", a
 test("without a usable engine there is no judge", () => {
   assert.equal(judgeFromConfig(cfg({}), { feature: "match_quality_judge" }), null);
   assert.equal(
-    judgeFromConfig(cfg({ DECISION_PROVIDER: "levanto" }), { feature: "match_quality_judge" }),
+    judgeFromConfig(cfg({ DECISION_PROVIDER: "custom" }), { feature: "match_quality_judge" }),
     null,
   );
 });

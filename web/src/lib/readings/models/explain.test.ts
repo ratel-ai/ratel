@@ -180,13 +180,11 @@ test("a MODEL_BASE_URL that is no address is named, not repeated", () => {
 const DECISION_CASES: Array<[Record<string, string>, RegExp | null]> = [
   [{}, /no decision model.*DECISION_PROVIDER.*OPENAI_API_KEY/i],
   [{ OPENAI_API_KEY: KEY }, null],
-  [{ DECISION_PROVIDER: "sage" }, /DECISION_PROVIDER=sage is not a vendor.*levanto/],
-  [{ DECISION_PROVIDER: "levanto" }, /SAGE_API_KEY/],
-  [{ DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY }, null],
-  [{ DECISION_PROVIDER: "typesafe" }, /TYPESAFE_API_KEY/],
+  [{ DECISION_PROVIDER: "gemini" }, /DECISION_PROVIDER=gemini is not a vendor.*google/],
   [{ DECISION_PROVIDER: "google" }, /GEMINI_API_KEY/],
+  [{ DECISION_PROVIDER: "google", GEMINI_API_KEY: KEY }, null],
   [
-    { DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY, DECISION_BASE_URL: "https://x.test" },
+    { DECISION_PROVIDER: "google", GEMINI_API_KEY: KEY, DECISION_BASE_URL: "https://x.test" },
     /DECISION_API_KEY/,
   ],
   [{ DECISION_PROVIDER: "custom" }, /DECISION_BASE_URL/],
@@ -203,9 +201,9 @@ test("the decision setup says why there is none, exactly when there is none", ()
     if (why) assert.match(setup.reason ?? "", why, label);
     else assert.equal(setup.reason, undefined, label);
   }
-  const sage = explainDecisionSetup(cfg({ DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY }));
-  assert.equal(sage.vendor, "Levanto (Sage)");
-  assert.equal(sage.model, "levanto-sage-2");
+  const google = explainDecisionSetup(cfg({ DECISION_PROVIDER: "google", GEMINI_API_KEY: KEY }));
+  assert.equal(google.vendor, "Google (Gemini Decision)");
+  assert.equal(google.model, "gemini-decision-1");
 });
 
 test("embeddings are always on: a server, OpenAI, or the local hash", () => {
@@ -221,15 +219,18 @@ test("embeddings are always on: a server, OpenAI, or the local hash", () => {
 test("the startup lines are one per kind, with no key in them", () => {
   const config = cfg({
     MODEL_PROVIDER: "bedrok",
-    DECISION_PROVIDER: "levanto",
-    SAGE_API_KEY: KEY,
+    DECISION_PROVIDER: "google",
+    GEMINI_API_KEY: KEY,
     OPENAI_API_KEY: KEY,
   });
   const lines = setupLines(config, "production");
   assert.equal(lines.length, 3);
   assert.equal(lines[0].level, "warn");
   assert.match(lines[0].message, /^text models: off: MODEL_PROVIDER=bedrok/);
-  assert.match(lines[1].message, /^decision model: Levanto \(Sage\), levanto-sage-2 at https/);
+  assert.match(
+    lines[1].message,
+    /^decision model: Google \(Gemini Decision\), gemini-decision-1 at https/,
+  );
   assert.match(lines[2].message, /^embeddings: OpenAI/);
   for (const line of lines) assert.ok(!line.message.includes(KEY));
 });
@@ -370,50 +371,50 @@ test("an expired cloud login says how to sign in again", () => {
 });
 
 test("a decision error names the decision vendor's settings", () => {
-  const sage = { DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY };
+  const google = { DECISION_PROVIDER: "google", GEMINI_API_KEY: KEY };
   assert.match(
     explainModelError(
       call(
         "match_quality_judge",
-        "levanto-sage-2",
+        "gemini-decision-1",
         new DecisionCallError("credentials", "x (401)", { status: 401 }),
       ),
-      at(sage),
+      at(google),
     ),
-    /Levanto \(Sage\) refused the key in SAGE_API_KEY \(401\)/,
+    /Google \(Gemini Decision\) refused the key in GEMINI_API_KEY \(401\)/,
   );
   assert.match(
     explainModelError(
       call(
         "topics_place",
-        "levanto-sage-2",
+        "gemini-decision-1",
         new DecisionCallError("unavailable", "x", { status: 404 }),
       ),
-      at(sage),
+      at(google),
     ),
-    /no model levanto-sage-2.*DECISION_MODEL/,
+    /no model gemini-decision-1.*DECISION_MODEL/,
   );
   assert.match(
     explainModelError(
       call(
         "topics_place",
-        "levanto-sage-2",
+        "gemini-decision-1",
         new DecisionCallError("unavailable", "failed", { cause: new TypeError("fetch failed") }),
       ),
-      at(sage),
+      at(google),
     ),
-    /couldn't reach Levanto \(Sage\) at https:\/\/sage\.levanto\.ai/,
+    /couldn't reach Google \(Gemini Decision\) at https:\/\/generativelanguage\.googleapis\.com/,
   );
   assert.match(
     explainModelError(
       call(
         "topics_place",
-        "levanto-sage-99",
+        "gemini-decision-99",
         new DecisionCallError("unavailable", "x", { status: 422 }),
       ),
-      at(sage),
+      at(google),
     ),
-    /rejected the request for levanto-sage-99 \(422\)\. It may not serve that model: check DECISION_MODEL/,
+    /rejected the request for gemini-decision-99 \(422\)\. It may not serve that model: check DECISION_MODEL/,
   );
 });
 

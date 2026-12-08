@@ -11,9 +11,9 @@ import { DEFAULT_DECISION_FEATURE, DecisionCallError, optionDescription } from "
 import { CHOICE_WIRE, DECISION_VENDORS, type DecisionVendorName } from "./vendors";
 
 /**
- * One closed-set decision answered by a vendor of the System One family (ADR-0018 §9): TypeSafe's
- * Jev and Levanto's Sage (`POST {base}/v1/systemone`), Google's Gemini Decision
- * (`POST {base}/v1beta/decisions`), or any server that speaks the format:
+ * One closed-set decision answered by a vendor of the System One family (ADR-0018 §9): Google's
+ * Gemini Decision (`POST {base}/v1beta/decisions`), or any server that speaks the format
+ * (`POST {base}/v1/systemone`):
  *
  *   request  { model, state, questions: { tool: { type: "choice", instructions, criteria: { t0: "…" } } } }
  *   response { answers: { tool: { type: "choice", choice, confidence, probabilities: { t0: 0.9 } } }, usage }

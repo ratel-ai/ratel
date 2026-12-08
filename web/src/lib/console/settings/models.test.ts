@@ -108,12 +108,12 @@ test("a decision failure is shown while that decision vendor and model are the s
   const row = failureOf({
     feature: "match_quality_judge",
     kind: "decision",
-    provider: "levanto",
-    model: "levanto-sage-2",
+    provider: "gcp.gemini",
+    model: "gemini-decision-1",
   });
-  const SAGE = { DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY };
-  assert.deepEqual(await shown(SAGE, [row]), ["match_quality_judge"]);
-  assert.deepEqual(await shown({ ...SAGE, DECISION_MODEL: "levanto-sage-3" }, [row]), []);
+  const GOOGLE = { DECISION_PROVIDER: "google", GEMINI_API_KEY: KEY };
+  assert.deepEqual(await shown(GOOGLE, [row]), ["match_quality_judge"]);
+  assert.deepEqual(await shown({ ...GOOGLE, DECISION_MODEL: "gemini-decision-2" }, [row]), []);
   assert.deepEqual(await shown({ OPENAI_API_KEY: KEY }, [row]), []);
 });
 
@@ -146,8 +146,8 @@ test("the check asks each kind once and says what happened in the same words", a
       config: cfg({
         MODEL_PROVIDER: "openai",
         OPENAI_API_KEY: KEY,
-        DECISION_PROVIDER: "levanto",
-        SAGE_API_KEY: KEY,
+        DECISION_PROVIDER: "google",
+        GEMINI_API_KEY: KEY,
       }),
       environment: "production",
       fetch: answering(401),
@@ -156,7 +156,10 @@ test("the check asks each kind once and says what happened in the same words", a
     assert.equal(by.text.ok, false);
     assert.match(by.text.message, /OpenAI refused the key in OPENAI_API_KEY \(401\)/);
     assert.equal(by.decision.ok, false);
-    assert.match(by.decision.message, /Levanto \(Sage\) refused the key in SAGE_API_KEY \(401\)/);
+    assert.match(
+      by.decision.message,
+      /Google \(Gemini Decision\) refused the key in GEMINI_API_KEY \(401\)/,
+    );
     assert.equal(by.embedding.ok, false);
     assert.match(by.embedding.message, /OpenAI refused the key in OPENAI_API_KEY \(401\)/);
     assert.ok(!JSON.stringify(results).includes(KEY));
@@ -248,7 +251,7 @@ test("the decision check is counted as the check too", async () => {
   });
   try {
     await checkModels({
-      config: cfg({ DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY }),
+      config: cfg({ DECISION_PROVIDER: "google", GEMINI_API_KEY: KEY }),
       environment: "production",
       fetch: answering(500),
     });

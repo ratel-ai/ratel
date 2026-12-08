@@ -66,8 +66,6 @@ const TEXT_HINTS: Readonly<Record<string, string>> = {
   vllm: "custom",
 };
 const DECISION_HINTS: Readonly<Record<string, string>> = {
-  sage: "levanto",
-  jev: "typesafe",
   gemini: "google",
   system1: "custom",
   "system-one": "custom",
@@ -257,8 +255,6 @@ export function explainTextSetup(
 
 const DECISION_KEYS: Readonly<Record<DecisionEngineName, string>> = {
   openai: "OPENAI_API_KEY",
-  typesafe: "TYPESAFE_API_KEY",
-  levanto: "SAGE_API_KEY",
   google: "GEMINI_API_KEY",
   custom: "DECISION_API_KEY",
 };

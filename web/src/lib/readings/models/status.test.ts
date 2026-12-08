@@ -154,11 +154,11 @@ test("a different failure is written at once, and a call that works drops what w
 });
 
 test("a decision feature's failure is a decision failure, and outcomes that are not calls are ignored", async () => {
-  const h = harness({ DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY });
+  const h = harness({ DECISION_PROVIDER: "google", GEMINI_API_KEY: KEY });
   try {
     recordModelCall({
-      provider: "levanto",
-      model: "levanto-sage-2",
+      provider: "gcp.gemini",
+      model: "gemini-decision-1",
       feature: "match_quality_judge",
       payer: "ratel",
       outcome: "error",
@@ -176,7 +176,7 @@ test("a decision feature's failure is a decision failure, and outcomes that are 
     await settle();
     assert.equal(h.failed.length, 1);
     assert.equal(h.failed[0].kind, "decision");
-    assert.match(h.failed[0].message, /SAGE_API_KEY/);
+    assert.match(h.failed[0].message, /GEMINI_API_KEY/);
   } finally {
     h.stop();
   }

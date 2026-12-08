@@ -7,7 +7,7 @@ import type { DecisionCapabilities } from "@/lib/contracts/models";
  * format, so they share one client (`choice.ts`) and differ by a row here.
  */
 
-export type DecisionVendorName = "openai" | "typesafe" | "levanto" | "google" | "custom";
+export type DecisionVendorName = "openai" | "google" | "custom";
 
 export interface DecisionVendor {
   name: DecisionVendorName;
@@ -43,8 +43,6 @@ const SYSTEM_ONE: ChoiceWire = {
 };
 
 export const CHOICE_WIRE: Readonly<Record<Exclude<DecisionVendorName, "openai">, ChoiceWire>> = {
-  typesafe: SYSTEM_ONE,
-  levanto: SYSTEM_ONE,
   custom: SYSTEM_ONE,
   google: {
     path: "/v1beta/decisions",
@@ -63,27 +61,6 @@ export const DECISION_VENDORS: Readonly<Record<DecisionVendorName, DecisionVendo
     label: "OpenAI",
     provider: "openai",
     key: (config) => config.openai.apiKey,
-  },
-  // https://docs.typesafe.ai/models (checked 2026-11-23).
-  typesafe: {
-    name: "typesafe",
-    label: "TypeSafe (Jev)",
-    provider: "typesafe",
-    key: (config) => config.vendors.typesafeApiKey,
-    baseUrl: "https://api.typesafe.ai",
-    model: "jev-1.14.0",
-    usdPerInputToken: 0.042 / 1_000_000,
-  },
-  // https://docs.levanto.ai/systemone (checked 2026-11-23). Sage 2 is the one model it accepts.
-  // Its docs give no price per token; this is the highest one published elsewhere.
-  levanto: {
-    name: "levanto",
-    label: "Levanto (Sage)",
-    provider: "levanto",
-    key: (config) => config.vendors.sageApiKey,
-    baseUrl: "https://sage.levanto.ai",
-    model: "levanto-sage-2",
-    usdPerInputToken: 0.07 / 1_000_000,
   },
   // https://aistudio.google.com/docs/decisions-api (checked 2026-11-23): the Gemini Developer
   // API only, so it takes a Gemini key and not the Google Cloud login.

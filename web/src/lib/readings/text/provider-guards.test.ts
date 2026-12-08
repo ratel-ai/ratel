@@ -117,7 +117,7 @@ test("every request a model kit adapter sends over fetch is well-formed", () => 
 });
 
 const VENDOR_HOST =
-  /(api\.openai\.com|api\.anthropic\.com|api\.mistral\.ai|api\.x\.ai|aiplatform|generativelanguage\.googleapis|bedrock-runtime|api\.typesafe\.ai|sage\.levanto\.ai)/;
+  /(api\.openai\.com|api\.anthropic\.com|api\.mistral\.ai|api\.x\.ai|aiplatform|generativelanguage\.googleapis|bedrock-runtime)/;
 
 const VENDOR_HOST_ALLOWED = [
   "adapters/oss/embedding-provider.ts",

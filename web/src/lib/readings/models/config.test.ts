@@ -47,7 +47,7 @@ test("a hosted vendor needs only its own key", () => {
 
 test("a vendor is never inferred from a key", () => {
   assert.equal(resolve({ OPENAI_API_KEY: KEY }), null);
-  assert.equal(resolve({ SAGE_API_KEY: KEY, GEMINI_API_KEY: KEY }), null);
+  assert.equal(resolve({ DECISION_API_KEY: KEY, GEMINI_API_KEY: KEY }), null);
 });
 
 test("a vendor's key goes only to that vendor: another address needs MODEL_API_KEY", () => {

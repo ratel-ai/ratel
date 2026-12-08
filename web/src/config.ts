@@ -415,8 +415,6 @@ const CONFIG_SCHEMA = schema({
   },
   /** What each vendor of `modelVendor` or `decisions` is reached with, beside `anthropic` and `openai`. */
   vendors: {
-    typesafeApiKey: optional("TYPESAFE_API_KEY", configured, { sensitive: true }),
-    sageApiKey: optional("SAGE_API_KEY", configured, { sensitive: true }),
     geminiApiKey: optional("GEMINI_API_KEY", configured, { sensitive: true }),
     openrouterApiKey: optional("OPENROUTER_API_KEY", configured, { sensitive: true }),
     aiGatewayApiKey: optional("AI_GATEWAY_API_KEY", configured, { sensitive: true }),

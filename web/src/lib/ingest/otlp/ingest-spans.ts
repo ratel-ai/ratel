@@ -174,7 +174,7 @@ interface MeteredBatch {
 
 /**
  * Store a decoded batch. Spans that a meter admitted and that storage did not write (a failure, or
- * a resend of what is stored) are given back, so that each span counts once.
+ * a repeat of what is stored) are given back, so that each span counts once.
  */
 export async function persistDecodedSpans(
   spans: DecodedSpan[],
@@ -284,7 +284,7 @@ async function storeDecodedSpans(
       for (const [traceId, outcome] of outcomes)
         if (outcome !== "analyzed") skipAnalysis.add(traceId);
       const over = spans.filter((span) => outcomes.get(span.traceId) === "refused");
-      // A resend of the export that filled the bound: what is stored is not refused, it is done.
+      // A repeat of the export that filled the bound: what is stored is not refused, it is done.
       refused = over.length - (await countStored(over, projectId, deps));
       dropped = spans.filter((span) => outcomes.get(span.traceId) === "dropped").length;
       spans = spans.filter(

@@ -11,8 +11,7 @@ import { DECISION_VENDORS, type DecisionVendorName, decisionVendorNamed } from "
  * every feature that would ask one reports itself as not measured.
  *
  * `decisions.vendor` (DECISION_PROVIDER) names the vendor (ADR-0018 §9, `vendors.ts`): `openai`,
- * `typesafe`, `levanto`, `google`, or `custom` for another server that speaks the System One
- * format. Each has its own key; `decisions.apiKey` is ahead of it, `decisions.model` names another
+ * `google`, or `custom` for any other server that speaks the System One format. Each has its own key; `decisions.apiKey` is ahead of it, `decisions.model` names another
  * model, and `decisions.baseUrl` another address. A named vendor is used or nothing is, a name the
  * table does not have selects nothing, and a vendor's key is sent to that vendor only.
  *

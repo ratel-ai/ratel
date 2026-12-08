@@ -31,7 +31,7 @@ import {
 /**
  * RTL-314 end to end on PGlite: the traces route queues, a drain persists through the inline
  * write path, and the stored rows are the ones the inline route stores. A batch persisted twice
- * (its worker died after the write, before marking it done) and an exporter's resend add nothing.
+ * (its worker died after the write, before marking it done) and an exporter's retry add nothing.
  */
 
 const KEY: ApiKey = {
@@ -187,7 +187,7 @@ test("a queued export is stored by the drain exactly as the inline route stores 
   assert.deepEqual(usage, [3], "the monthly cap counted the stored events once");
 });
 
-test("a batch persisted twice, and an exporter's resend, add no row and no usage", async () => {
+test("a batch persisted twice, and an exporter's retry, add no row and no usage", async () => {
   const { db, client } = await setupDb();
   const usage: number[] = [];
   const deps = persistDeps(db, usage);

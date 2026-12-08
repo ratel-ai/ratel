@@ -301,7 +301,7 @@ function metered(limit: number) {
   return { send: setup(deps).send, counts };
 }
 
-test("a resend of a stored export counts once, also when it filled the bound", async () => {
+test("a repeated stored export counts once, also when it filled the bound", async () => {
   const { send, counts } = metered(3);
   for (const _attempt of [1, 2, 3, 4]) assert.equal((await send([ANALYZED])).status, 202);
   assert.equal(counts.get(ANALYZED), 3);

@@ -34,7 +34,7 @@ account with. Vendors share an adapter where they share a format; the vendor tab
 | Kind | Setting | Values |
 |---|---|---|
 | Text and chat | `MODEL_PROVIDER` | unset (Claude, as `ANTHROPIC_BACKEND` and `ANTHROPIC_API_KEY` say), `claude`, `openai`, `gcp`, `bedrock`, `openrouter`, `vercel`, `ollama`, `llama.cpp`, `litellm`, `custom`, `fake` |
-| Decision | `DECISION_PROVIDER` | unset (OpenAI), `openai`, `typesafe`, `levanto`, `google`, `custom` |
+| Decision | `DECISION_PROVIDER` | unset (OpenAI), `openai`, `google`, `custom` |
 | Embedding | `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL` | unset: OpenAI when keyed, else the local hash |
 
 Every one is a setting of `web/src/config.ts`, chosen in the environment. There is no settings page.
@@ -70,9 +70,9 @@ its thinking comes out of the same cap. A stop is returned, never thrown.
 run past a budget. `MODEL_PRICES` is read first, and `0` is a price. A gateway's `vendor/model` is
 priced as the model behind it, by `MODEL_PRICES` too when that names the model and not the id.
 
-**9. Decision vendors are named.** `typesafe` (Jev), `levanto` (Sage) and `google` (Gemini
-Decision) share one client; `custom` is any other System One server. Models are pinned. The hosted
-embedding endpoint's vendor stays private.
+**9. Decision vendors are named.** `google` (Gemini Decision) and `custom`, any System One
+server, share one client. Models are pinned. A hosted decision engine that is not named here is
+reached as `custom`, by its address and key. The hosted embedding endpoint's vendor stays private.
 
 **10. Thresholds belong to the vendor.** OpenAI's keeps its measured 0.8. Any other is held to 0.9
 until `DECISION_MIN_CONFIDENCE` says it was measured.
