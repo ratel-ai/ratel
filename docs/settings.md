@@ -198,9 +198,9 @@ The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `EMBEDDING_BASE_URL` | `embeddings.baseUrl` | unset | Any server that speaks `/embeddings`. The OpenAI key is never sent there. |
+| `EMBEDDING_BASE_URL` | `embeddings.baseUrl` | unset | Any server that speaks `/embeddings`: an http or https address. The OpenAI key is never sent there. It needs `model`, except on `api.openai.com`. |
 | `EMBEDDING_API_KEY` | `embeddings.apiKey` | unset | **Secret.** The key of `baseUrl`, if it asks for one. |
-| `EMBEDDING_MODEL` | `embeddings.model` | unset | The model at `baseUrl`. |
+| `EMBEDDING_MODEL` | `embeddings.model` | unset | The model: the one `baseUrl` serves (for Ollama, `nomic-embed-text`), required with it. On OpenAI, unset is `text-embedding-3-small`. |
 
 ## Models: overrides
 

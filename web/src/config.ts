@@ -540,11 +540,24 @@ export const CONFIG_SCHEMA = schema({
   },
   /** The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash. */
   embeddings: {
-    /** Any server that speaks `/embeddings`. The OpenAI key is never sent there. */
-    baseUrl: optional("EMBEDDING_BASE_URL", configured),
+    /**
+     * Any server that speaks `/embeddings`: an http or https address. The OpenAI key is never sent
+     * there. It needs `model`, except on `api.openai.com`.
+     */
+    baseUrl: optional(
+      "EMBEDDING_BASE_URL",
+      configured.pipe(
+        z
+          .url({ protocol: /^https?$/, error: "write it as an http:// or https:// address" })
+          .optional(),
+      ),
+    ),
     /** The key of `baseUrl`, if it asks for one. */
     apiKey: optional("EMBEDDING_API_KEY", headerKey, { sensitive: true }),
-    /** The model at `baseUrl`. */
+    /**
+     * The model: the one `baseUrl` serves (for Ollama, `nomic-embed-text`), required with it. On
+     * OpenAI, unset is `text-embedding-3-small`.
+     */
     model: optional("EMBEDDING_MODEL", configured),
   },
   /** Model overrides; unset, each job uses its own default. */
@@ -944,11 +957,13 @@ let memoized: Config | undefined;
  */
 export function resolveConfig(options: ResolveConfigOptions = {}): Config {
   try {
-    return resolve(CONFIG_SCHEMA, {
-      env: { ...options.env },
-      ...(options.configPath ? { configPath: options.configPath } : {}),
-      ...(options.override ? { override: options.override } : {}),
-    });
+    return checked(
+      resolve(CONFIG_SCHEMA, {
+        env: { ...options.env },
+        ...(options.configPath ? { configPath: options.configPath } : {}),
+        ...(options.override ? { override: options.override } : {}),
+      }),
+    );
   } catch (error) {
     throw error instanceof ConfigError ? withEnvName(error) : error;
   }
@@ -963,6 +978,19 @@ export function getConfig(): Config {
 /** Tests only: the next `getConfig()` reads the environment again. */
 export function resetConfigForTests(): void {
   memoized = undefined;
+}
+
+/** The rules that join two settings, which a field alone cannot check. */
+function checked(config: Config): Config {
+  const { baseUrl, model } = config.embeddings;
+  // Another server has none of OpenAI's models: the OpenAI default would fail there, call by call.
+  if (baseUrl && !model && new URL(baseUrl).hostname !== "api.openai.com")
+    throw new ConfigError(
+      "EMBEDDING_BASE_URL is set without EMBEDDING_MODEL: name the embedding model that server serves (for Ollama, nomic-embed-text), or unset EMBEDDING_BASE_URL",
+      "embeddings.model",
+      false,
+    );
+  return config;
 }
 
 /** A setting with a default: a blank value reads as the default. */
