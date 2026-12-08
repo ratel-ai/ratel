@@ -1,0 +1,71 @@
+# Puts a single-broker Kafka between the ingest routes and the store (ADR-0010). Guide:
+# docs/self-hosting/kafka.md.
+#   docker compose -f docker-compose.yml -f docker-compose.kafka.yml up -d --wait
+# `web` publishes each accepted request to the topic (INGEST_KAFKA_WRITE=1) and `worker` stores it
+# (INGEST_QUEUE=kafka). `kafka-topics` creates the topics once, before both start. One broker keeps
+# one copy of each record: for data you cannot lose, use a cluster of three.
+services:
+  kafka:
+    image: apache/kafka:${KAFKA_VERSION:-3.9.1}
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # A record holds a request of up to 4,000,000 bytes and its envelope.
+      KAFKA_MESSAGE_MAX_BYTES: 4300000
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes: ["kafkadata:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # Creates the ingest topic and its dead-letter topic, then exits. Safe to run again.
+  kafka-topics:
+    image: apache/kafka:${KAFKA_VERSION:-3.9.1}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        for topic in ratel-ingest ratel-ingest-dead-letters; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$topic" --partitions 6 --replication-factor 1 \
+            --config max.message.bytes=4300000
+        done
+    restart: "no"
+
+  web:
+    depends_on:
+      kafka-topics:
+        condition: service_completed_successfully
+    environment: &kafka-env
+      INGEST_KAFKA_WRITE: "1"
+      INGEST_KAFKA_WRITE_TOPIC: ratel-ingest
+      INGEST_QUEUE: kafka
+      INGEST_KAFKA_BROKERS: kafka:9092
+      INGEST_KAFKA_SECURITY: plaintext
+      INGEST_KAFKA_TOPICS: ratel-ingest
+      INGEST_KAFKA_GROUP_ID: ratel-ingest
+      INGEST_KAFKA_DEAD_LETTER_TOPIC: ratel-ingest-dead-letters
+
+  worker:
+    depends_on:
+      kafka-topics:
+        condition: service_completed_successfully
+    environment: *kafka-env
+
+volumes:
+  kafkadata:

@@ -7,7 +7,7 @@ import {
   type Producer,
 } from "kafkajs";
 import type { ConsumeOptions, IngestResult } from "@/lib/contracts/ingest-queue";
-import { encodeEnvelope } from "@/lib/ingest/queue/envelope";
+import { type Envelope, encodeEnvelope } from "@/lib/ingest/queue/envelope";
 import type {
   EnvelopeConsumer,
   EnvelopeHandler,
@@ -74,6 +74,25 @@ export function createKafkaQueue(kafka: Kafka, options: KafkaQueueOptions): Kafk
     consume(handler, consumeOptions = {}) {
       return new KafkaConsumer(kafka, producer, settings, handler, consumeOptions);
     },
+    close: () => producer.close(),
+  };
+}
+
+/** Publishes envelopes to any topic, keyed by project: the writer of `INGEST_KAFKA_WRITE`. */
+export interface KafkaWriter {
+  /** Resolves after every in-sync replica has the record. */
+  publish(topic: string, envelope: Envelope): Promise<void>;
+  close(): Promise<void>;
+}
+
+export function createKafkaWriter(kafka: Kafka): KafkaWriter {
+  const producer = lazyProducer(kafka);
+  return {
+    publish: (topic, envelope) =>
+      producer.send(topic, {
+        key: envelope.projectId,
+        value: Buffer.from(encodeEnvelope(envelope)),
+      }),
     close: () => producer.close(),
   };
 }
