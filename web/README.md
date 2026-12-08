@@ -23,9 +23,28 @@ src/              the app's code (Next.js src folder)
 public/           static files
 scripts/          dev, seed, migration and build scripts
 Dockerfile        targets `oss` and `cloud`; build context is the repository root
-next.config.ts    the #ee-composition alias, the browser's `@/config`, /v1 and /v2 rewrites, standalone output
+next.config.ts    Cache Components and Partial Prefetching, the #ee-composition alias, the browser's `@/config`, /v1 and /v2 rewrites, standalone output
 config.example.json  a sample config file (see Configuration)
 ```
+
+## Pages under Cache Components
+
+`next.config.ts` turns on Cache Components and Partial Prefetching. A link prefetches one App Shell
+per route: what a page renders before its first read of request data. For a new page, layout or
+route handler:
+
+- Export no `dynamic`, `runtime`, `revalidate` or `fetchCache`: the build rejects them, and
+  `src/app/cache-components.test.ts` fails on them (in `ee/src` too). Node is the runtime.
+- Read request data (cookies, headers, the session, `dbConfigured()`, runtime config) inside a
+  `<Suspense>` whose fallback renders without reads. Agent health and the Overview render their
+  skeleton that way, so a click shows it at once.
+- A page or layout that still exports `instant = false` is not converted yet: Next skips its
+  instant-navigation check. Remove the export once the page reads request data inside `<Suspense>`.
+- `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with
+  `noindex`, or a redirect in the browser. Only a proxy can answer a 404 or a 307 status.
+- A GET route handler that reads nothing from the request is prerendered at build: await
+  `requestRead()` (`src/lib/contracts/request-read.ts`) first when it must answer per request, as
+  `/api/health` does.
 
 ## Commands
 
