@@ -370,9 +370,15 @@ test("write_env fills every server secret with a fresh random value and prints n
   const dir = checkout();
   const { stdout } = await sh(`write_env "${dir}"`);
   const text = envFile(dir);
-  const secrets = ["POSTGRES_PASSWORD", "TRACE_SIGNALS_HASH_SALT", "RATEL_SECRET_KEY", "CRON_SECRET"].map((name) => {
+  const secrets = ["POSTGRES_PASSWORD", "TRACE_SIGNALS_HASH_SALT", "RATEL_SECRET_KEY", "CRON_SECRET", "SANDBOX_SECRETS_KEY"].map((name) => {
     const secret = value(text, name);
-    assert.match(secret ?? "", /^[0-9a-f]{64}$/, name);
+    if (name === "SANDBOX_SECRETS_KEY") {
+      // lib/platform/sealed-secrets.ts: 32 bytes in base64, read back exactly.
+      assert.equal(Buffer.from(secret ?? "", "base64").length, 32, name);
+      assert.equal(Buffer.from(secret, "base64").toString("base64"), secret, name);
+    } else {
+      assert.match(secret ?? "", /^[0-9a-f]{64}$/, name);
+    }
     assert.ok(!stdout.includes(secret), `${name} is not printed`);
     return secret;
   });
@@ -388,10 +394,11 @@ test("write_env fills every server secret with a fresh random value and prints n
 
 test("write_env never overwrites an existing .env", async () => {
   const dir = checkout();
-  writeFileSync(join(dir, ".env"), "POSTGRES_PASSWORD=mine\n");
+  const mine = "POSTGRES_PASSWORD=mine\nSANDBOX_SECRETS_KEY=also-mine\n";
+  writeFileSync(join(dir, ".env"), mine);
   const { code } = await sh(`write_env "${dir}"`);
   assert.equal(code, 0);
-  assert.equal(envFile(dir), "POSTGRES_PASSWORD=mine\n");
+  assert.equal(envFile(dir), mine);
 });
 
 test(".env.example sets no API key: each one stays commented until the operator sets it", () => {
@@ -403,7 +410,7 @@ test(".env.example sets no API key: each one stays commented until the operator 
 
 test("write_env removes a placeholder key an older .env.example left, and keeps real keys", async () => {
   const dir = checkout();
-  const kept = "POSTGRES_PASSWORD=mine\nOPENAI_API_KEY=sk-proj-real123\n";
+  const kept = "POSTGRES_PASSWORD=mine\nOPENAI_API_KEY=sk-proj-real123\nSANDBOX_SECRETS_KEY=mine\n";
   writeFileSync(join(dir, ".env"), `ANTHROPIC_API_KEY=sk-ant-…\n${kept}RATEL_API_KEY=rtl_…\n`, { mode: 0o600 });
   const { code, stdout } = await sh(`write_env "${dir}"`);
   assert.equal(code, 0);
@@ -416,6 +423,23 @@ test("write_env removes a placeholder key an older .env.example left, and keeps 
   assert.doesNotMatch(again, /Removed/);
 });
 
+test("write_env gives an existing .env a SANDBOX_SECRETS_KEY once, and keeps one that is set", async () => {
+  const dir = checkout();
+  writeFileSync(join(dir, ".env"), "POSTGRES_PASSWORD=mine\nSANDBOX_SECRETS_KEY=\n", { mode: 0o600 });
+  const { stdout } = await sh(`write_env "${dir}"`);
+  const key = value(envFile(dir), "SANDBOX_SECRETS_KEY");
+  assert.equal(Buffer.from(key ?? "", "base64").length, 32);
+  assert.equal(envFile(dir), `POSTGRES_PASSWORD=mine\nSANDBOX_SECRETS_KEY=${key}\n`);
+  assert.ok(!stdout.includes(key), "the key is not printed");
+  await sh(`write_env "${dir}"`);
+  assert.equal(value(envFile(dir), "SANDBOX_SECRETS_KEY"), key, "a rerun keeps it");
+
+  const without = checkout();
+  writeFileSync(join(without, ".env"), "POSTGRES_PASSWORD=mine\n");
+  await sh(`write_env "${without}"`);
+  assert.equal(Buffer.from(value(envFile(without), "SANDBOX_SECRETS_KEY") ?? "", "base64").length, 32);
+});
+
 test("default_dir is ~/ratel for a user", async () => {
   const home = mkdtempSync(join(tmpdir(), "ratel-home-"));
   const { stdout } = await sh("default_dir", { env: { HOME: home } });
@@ -424,7 +448,32 @@ test("default_dir is ~/ratel for a user", async () => {
 
 const HASH = "$2a$14$kM8gAcZngmeTKUfqyUYLq.3Q5QhNjZzwZYLJy0KOFd.dKMODiAy7e";
 const caddyfile = (domain, hash, tls) => sh(`write_caddyfile '${domain}' '${hash}' '${tls}'`);
-const OPEN_ROUTES = ["/v1", "/v2", "/api/v1", "/api/v2", "/api/mcp", "/api/health"];
+const OPEN_ROUTES = [
+  "/v1",
+  "/v2",
+  "/api/v1",
+  "/api/v2",
+  "/api/mcp",
+  "/api/integrations/slack/events",
+  "/api/integrations/slack/interactions",
+  "/api/health",
+];
+
+test("write_caddyfile opens Slack's two signed callbacks, never the Slack install routes", async () => {
+  const { stdout } = await caddyfile("ratel.example.com", HASH, "acme");
+  const matcher = stdout.match(/^\t@open path (.+)$/m)?.[1].split(" ") ?? [];
+  for (const route of ["/api/integrations/slack/events", "/api/integrations/slack/interactions"]) {
+    assert.ok(matcher.includes(route) && matcher.includes(`${route}/*`), route);
+  }
+  for (const route of ["/api/integrations/slack", "/api/integrations/slack/*", "/api/integrations/*"]) {
+    assert.ok(!matcher.includes(route), `${route} stays behind the login`);
+  }
+});
+
+test("the Dockerfile's build stages send no Next telemetry", () => {
+  const dockerfile = readFileSync(fileURLToPath(new URL("../web/Dockerfile", import.meta.url)), "utf8");
+  assert.match(dockerfile, /FROM node:\S+ AS base\n(?:(?!FROM ).*\n)*ENV NEXT_TELEMETRY_DISABLED=1\n/);
+});
 
 test("write_caddyfile lets the API-key routes and /api/health pass without the login", async () => {
   const { stdout } = await caddyfile("ratel.example.com", HASH, "acme");

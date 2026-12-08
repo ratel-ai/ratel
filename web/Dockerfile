@@ -8,6 +8,8 @@
 FROM node:24-trixie-slim AS base
 RUN corepack enable && corepack prepare pnpm@10.28.2 --activate
 WORKDIR /app
+# `next build` sends no usage data to Vercel from this image, nor the demo built from it.
+ENV NEXT_TELEMETRY_DISABLED=1
 
 # --- deps: workspace manifests only, then filtered install -----------------
 FROM base AS deps

@@ -36,16 +36,19 @@ README_SERVER_URL="https://github.com/ratel-ai/ratel#on-a-server"
 MIN_COMPOSE=2.24
 MIN_RAM_MB=4096
 MIN_DISK_MB=5120
-# The three secrets README.md "On a server" asks for, and the external scheduler's bearer.
-ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET"
+# The three secrets README.md "On a server" asks for, the external scheduler's bearer, and the key
+# that seals sandbox secrets (base64, the others hex: see new_secret).
+ENV_SECRETS="POSTGRES_PASSWORD TRACE_SIGNALS_HASH_SALT RATEL_SECRET_KEY CRON_SECRET SANDBOX_SECRETS_KEY"
 SUDO=""
 # The published image, and the public access mode: docker-compose.caddy.yml runs this image in front of web.
 IMAGE=ratelai/ratel
 CADDY_IMAGE=caddy:2.11-alpine
 AUTH_USER=ratel
-# README.md "On a server": the SDKs and MCP clients use project API keys on these routes, and a
-# monitor reads /api/health. Each prefix also opens its subpaths, but never /v1foo.
-OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp"
+# README.md "On a server": the SDKs and MCP clients use project API keys on these routes, Slack's
+# servers call its two signed callbacks (each checks Slack's signature), and a monitor reads
+# /api/health. Each prefix also opens its subpaths, but never /v1foo. The other Slack routes (the
+# install and its OAuth callback) stay behind the login.
+OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp /api/integrations/slack/events /api/integrations/slack/interactions"
 HEALTH_ROUTE=/api/health
 NEW_PASSWORD=""
 
@@ -505,6 +508,7 @@ write_env() {
   if [ -f "$1/.env" ]; then
     ok ".env exists. Keeping it."
     drop_placeholder_keys "$1/.env"
+    add_sandbox_secrets_key "$1/.env"
     return 0
   fi
   tmp="$1/.env.tmp.$$"
@@ -513,9 +517,10 @@ write_env() {
     umask 077
     cat "$1/.env.example" >"$tmp"
     for name in $ENV_SECRETS; do
-      secret=$(random_hex)
+      secret=$(new_secret "$name")
       if grep -q "^$name=" "$tmp"; then
-        sed "s/^$name=.*/$name=$secret/" "$tmp" >"$tmp.next" && mv "$tmp.next" "$tmp"
+        # | as the delimiter: a base64 secret has / and +, never |.
+        sed "s|^$name=.*|$name=$secret|" "$tmp" >"$tmp.next" && mv "$tmp.next" "$tmp"
       else
         printf '\n%s=%s\n' "$name" "$secret" >>"$tmp"
       fi
@@ -551,6 +556,34 @@ configure_compose() {
   set_env_line "$1/.env" RATEL_VERSION "$VERSION"
   set_env_line "$1/.env" COMPOSE_FILE "$files"
   if [ -n "$VERSION" ]; then ok "RATEL_VERSION=$VERSION in .env"; fi
+}
+
+# A new value for the secret `$1`: 32 random bytes, in base64 for SANDBOX_SECRETS_KEY (what
+# lib/platform/sealed-secrets.ts reads), in hex for the others.
+new_secret() {
+  if [ "$1" = SANDBOX_SECRETS_KEY ]; then random_base64; else random_hex; fi
+}
+
+# An .env from before the installer generated SANDBOX_SECRETS_KEY gets one. Nothing can have been
+# sealed without it, so a new key loses nothing. A set key is kept.
+add_sandbox_secrets_key() {
+  grep -q '^SANDBOX_SECRETS_KEY=..*' "$1" && return 0
+  secret=$(random_base64)
+  if grep -q '^SANDBOX_SECRETS_KEY=' "$1"; then
+    sed "s|^SANDBOX_SECRETS_KEY=.*|SANDBOX_SECRETS_KEY=$secret|" "$1" >"$1.next" && cat "$1.next" >"$1" && rm -f "$1.next"
+  else
+    printf '\nSANDBOX_SECRETS_KEY=%s\n' "$secret" >>"$1"
+  fi
+  ok "Added a new SANDBOX_SECRETS_KEY to .env."
+}
+
+random_base64() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -base64 32
+  else
+    head -c 32 /dev/urandom | base64 | tr -d '\n'
+    echo
+  fi
 }
 
 random_hex() {
