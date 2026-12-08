@@ -14,8 +14,10 @@ import {
   deploymentOver,
   dumpTables,
   envelopeHandler,
+  eventsBody,
   FAST_POLICY,
   type IngestBody,
+  ingestEvents,
   ingestLogs,
   ingestThroughWriter,
   ingestTraces,
@@ -30,7 +32,7 @@ import { createKafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
- * The OTLP routes with the writer on (`INGEST_KAFKA_WRITE=1`, ADR-0010) against a real broker, wired as
+ * The three ingest routes with the writer on (`INGEST_KAFKA_WRITE=1`, ADR-0010) against a real broker, wired as
  * the app wires them: what they publish is on the topic, keyed by project, and the existing consumer stores
  * what a direct send stores, in order, once. Needs `TEST_KAFKA_BROKERS`; without it nothing runs here.
  */
@@ -49,22 +51,27 @@ const gzipped = (body: IngestBody): IngestBody => ({
 interface SentOtlp {
   traces: IngestBody[];
   logs: IngestBody[];
+  events: IngestBody[];
 }
+const AT = Date.now() - 60_000;
 
 const EVERYTHING: SentOtlp = {
   traces: [...FIXTURES.flatMap((name) => loadFixture(name)), gzipped(modelCallBody())],
   logs: [logsBody(), gzipped(logsBody(SHARED_KEY))],
+  events: [eventsBody(AT), eventsBody(AT, SHARED_KEY)],
 };
 
 const SOME: SentOtlp = {
   traces: ["vercel-ai", "mcp-python-fastmcp", "pydantic-ai"].flatMap((name) => loadFixture(name)),
   logs: [logsBody()],
+  events: [eventsBody(AT)],
 };
 
 async function direct(sent: SentOtlp) {
   const deployment = await setupDeployment();
   await ingestTraces(deployment, sent.traces);
   await ingestLogs(deployment, sent.logs);
+  await ingestEvents(deployment, sent.events);
   const tables = await tablesOf(deployment);
   await deployment.client.close();
   return tables;
@@ -191,7 +198,10 @@ if (!brokers) {
       assert.equal(await batchesQueued(target), 0, "nothing goes into ingest_batches");
 
       const records = await t.records();
-      assert.equal(records.length, EVERYTHING.traces.length + EVERYTHING.logs.length);
+      assert.equal(
+        records.length,
+        EVERYTHING.traces.length + EVERYTHING.logs.length + EVERYTHING.events.length,
+      );
       for (const { key, envelope } of records) {
         assert.equal(key, PROJECT_ID);
         assert.equal(envelope.projectId, PROJECT_ID);
@@ -199,7 +209,8 @@ if (!brokers) {
 
       await readToEnd(t, envelopeHandler(target));
       assert.deepEqual(await tablesOf(target), expected);
-      assert.ok(expected.otel_spans.length > 50);
+      assert.ok(expected.otel_spans.length > 50 && expected.trace_events.length > 5);
+      assert.ok(expected.trace_event_rejects.length > 0);
       assert.equal(await t.offsets(`${t.topic}.dead`), 0, "nothing is dead-lettered");
       await target.client.close();
       await t.close();
@@ -211,7 +222,12 @@ if (!brokers) {
       const sent = Array.from({ length: 200 }, (_, i) =>
         modelCallBody(`${1763632800 + i}000000000`),
       );
-      await ingestThroughWriter(target, { traces: sent, logs: [] }, ingestWriterRouteDeps(), lane);
+      await ingestThroughWriter(
+        target,
+        { traces: sent, logs: [], events: [] },
+        ingestWriterRouteDeps(),
+        lane,
+      );
       const records = await t.records();
       assert.equal(
         new Set(records.map(({ partition }) => partition)).size,

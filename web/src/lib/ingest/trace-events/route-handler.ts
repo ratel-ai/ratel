@@ -5,6 +5,11 @@ import {
 } from "@/lib/ingest/ingest-limits";
 import { enqueueBatch, type IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import {
+  type IngestWriterDeps,
+  publishAccepted,
+  unavailableResponse,
+} from "@/lib/ingest/queue/writer";
+import {
   FOLD_TRIGGER_TYPES,
   type IntentGraphFoldScheduleDeps,
   scheduleIntentGraphFold,
@@ -51,6 +56,8 @@ export interface RuntimeEventsHandlerDeps extends IntentGraphFoldScheduleDeps {
   trackServerEvent?: typeof trackServerEventFn;
   /** The ingest queue (RTL-314); absent or off, every batch is stored in the request. */
   ingestQueue?: IngestQueueAcceptDeps;
+  /** The Kafka writer (ADR-0010, `INGEST_KAFKA_WRITE`); absent or off, the route stores as before. */
+  ingestWriter?: IngestWriterDeps;
 }
 
 type RuntimeEventsBody = { events: unknown[] };
@@ -131,6 +138,35 @@ export async function handleRuntimeEventsRequest(
     if (!items.allowed) return ingestRateLimitedResponse(items);
   }
 
+  const captureFailure = (error: unknown) =>
+    (deps.reportServerException ?? reportServerException)(error, `project:${resolved.projectId}`, {
+      endpoint: "/api/v1/events",
+    });
+
+  // The Kafka writer (ADR-0010, INGEST_KAFKA_WRITE): publish the body as received and answer as the
+  // gateway does; the worker validates and stores the events, and records the rejects. It comes
+  // before ADR-0009's lane, which then gets nothing from this route.
+  if (deps.ingestWriter?.enabled()) {
+    const published = await publishAccepted(
+      {
+        projectId: resolved.projectId,
+        organizationId: organization?.id,
+        keyId: resolved.apiKeyId,
+        keyPolicy: resolved.policy,
+        signal: "events",
+        contentType: "application/json",
+        // The header is ignored on events: the body is JSON as sent.
+        contentEncoding: null,
+        body: read.bytes,
+      },
+      deps.ingestWriter,
+      { logError: deps.logError ?? defaultLogError, captureFailure },
+    );
+    if (!published) return unavailableResponse();
+    // The gateway's answer (decision events-answer): every event counts as accepted.
+    return acceptedResponse(body.events.length, 0, []);
+  }
+
   // The ingest queue (RTL-314): keep the body and answer; a worker stores the events. An
   // ingest-only key stays inline, as for the OTLP routes.
   if (deps.ingestQueue?.enabled() && !resolved.policy.sharedKeyLimits) {
@@ -144,15 +180,7 @@ export async function handleRuntimeEventsRequest(
         context: { appendOnly: resolved.policy.appendOnlyIngest },
       },
       deps.ingestQueue,
-      {
-        logError: deps.logError ?? defaultLogError,
-        captureFailure: (error) =>
-          (deps.reportServerException ?? reportServerException)(
-            error,
-            `project:${resolved.projectId}`,
-            { endpoint: "/api/v1/events" },
-          ),
-      },
+      { logError: deps.logError ?? defaultLogError, captureFailure },
     );
     if (!queued.ok) return json({ error: "Failed to store runtime events." }, 500);
     // The body's shape is kept, so a client reading it still parses: nothing is stored yet.

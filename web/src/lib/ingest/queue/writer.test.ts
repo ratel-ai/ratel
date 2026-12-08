@@ -4,13 +4,17 @@ import { gzipSync } from "node:zlib";
 import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
 import { handleLogsRequest } from "../otlp/logs-route-handler";
 import { handleTracesRequest } from "../otlp/route-handler";
+import { handleRuntimeEventsRequest } from "../trace-events/route-handler";
 import { decodeEnvelope, type Envelope, encodeEnvelope } from "./envelope";
 import {
   type Deployment,
   drain,
   dumpTables,
   envelopeHandler,
+  eventsBody,
+  eventsRouteDeps,
   type IngestBody,
+  ingestEvents,
   ingestLogs,
   ingestRequest,
   ingestThroughWriter,
@@ -31,7 +35,7 @@ import {
 import { type IngestWriterDeps, publishAccepted, UNAVAILABLE_MESSAGE } from "./writer";
 
 /**
- * The Kafka writer of the OTLP routes (ADR-0010, `INGEST_KAFKA_WRITE`) over an in-memory topic: what the
+ * The Kafka writer of the three ingest routes (ADR-0010, `INGEST_KAFKA_WRITE`) over an in-memory topic: what the
  * routes publish, what they answer, and that the worker stores what a direct send stores. The real broker
  * is in `kafka/writer.integration.test.ts`.
  */
@@ -315,4 +319,90 @@ test("publishAccepted: a publish that does not confirm in time is a failure, log
   );
   assert.equal(ok, false);
   assert.deepEqual(errors, ["ingest publish failed", "captured"]);
+});
+
+const AT = Date.now() - 60_000;
+const EVENTS = { traces: [], logs: [], events: [eventsBody(AT), eventsBody(AT + 1, SHARED_KEY)] };
+
+for (const lane of [false, true]) {
+  const flag = `EXPERIMENTAL_INGEST_QUEUE ${lane ? "on" : "off"}`;
+
+  test(`events, writer on: one envelope per batch, the gateway's answer, stored with its rejects by the worker, with ${flag}`, async () => {
+    const direct = await deployment();
+    await ingestEvents(direct, EVENTS.events);
+    const expected = await tablesOf(direct);
+    assert.ok(expected.trace_event_rejects.length > 0, "the sample holds rejects");
+
+    const target = await deployment();
+    const { queue, published, writer } = memoryWriter();
+    const answers = await ingestThroughWriter(target, EVENTS, writer, lane);
+    EVENTS.events.forEach((body, i) => {
+      const { events } = JSON.parse(new TextDecoder().decode(body.bytes)) as { events: unknown[] };
+      assert.equal(answers[i].status, 202);
+      assert.equal(answers[i].headers.get("content-type"), "application/json");
+      assert.deepEqual(JSON.parse(answers[i].body), {
+        accepted: events.length,
+        duplicates: 0,
+        rejected: [],
+      });
+      assert.equal(published[i].signal, "events");
+      assert.equal(published[i].contentType, "application/json");
+      assert.equal(published[i].contentEncoding, "identity");
+      assert.equal(published[i].projectId, PROJECT_ID);
+      assert.deepEqual(Buffer.from(published[i].body), Buffer.from(body.bytes));
+    });
+    assert.equal(await rowsStored(target), 0, "the route stores nothing");
+    assert.equal(await batchesQueued(target), 0, "ADR-0009's lane gets nothing");
+
+    await drain(queue, envelopeHandler(target), published.length);
+    assert.deepEqual(await tablesOf(target), expected);
+  });
+
+  test(`events, writer on, Kafka unreachable: 503 with Retry-After: 5, nothing stored, with ${flag}`, async () => {
+    const target = await deployment();
+    const { writer } = memoryWriter(() => new Error("broker down"));
+    for (const answer of await ingestThroughWriter(target, EVENTS, writer, lane)) {
+      assert.equal(answer.status, 503);
+      assert.equal(answer.headers.get("retry-after"), "5");
+      assert.deepEqual(JSON.parse(answer.body), { error: UNAVAILABLE_MESSAGE });
+    }
+    assert.equal(await rowsStored(target), 0);
+    assert.equal(await batchesQueued(target), 0);
+  });
+}
+
+test("events, writer on: accept still refuses a bad shape, too many events, and an exhausted secret key", async () => {
+  const target = await deployment();
+  const { published, writer } = memoryWriter();
+  const send = (bytes: string, over = {}) =>
+    handleRuntimeEventsRequest(
+      ingestRequest("events", {
+        contentType: "application/json",
+        bytes: new TextEncoder().encode(bytes),
+      }),
+      eventsRouteDeps(target, { ingestWriter: writer, ...over }),
+    );
+  assert.equal((await send("{")).status, 400);
+  assert.equal((await send('{"events": 1}')).status, 400);
+  const many = JSON.stringify({ events: Array.from({ length: 5_001 }, () => ({})) });
+  assert.equal((await send(many)).status, 413);
+  const spent = {
+    rateLimiter: { consume: () => ({ allowed: false, retryAfterSeconds: 3 }) } as never,
+  };
+  assert.equal((await send('{"events": []}', spent)).status, 429);
+  assert.equal(published.length, 0);
+});
+
+test("events, writer off: the route stores in the request and publishes nothing", async () => {
+  const target = await deployment();
+  const { published, writer } = memoryWriter();
+  writer.enabled = () => false;
+  const response = await handleRuntimeEventsRequest(
+    ingestRequest("events", eventsBody(AT)),
+    eventsRouteDeps(target, { ingestWriter: writer }),
+  );
+  assert.equal(response.status, 202);
+  const answer = (await response.json()) as { accepted: number; rejected: unknown[] };
+  assert.ok(answer.accepted > 0 && answer.rejected.length > 0, "today's answer");
+  assert.equal(published.length, 0);
 });

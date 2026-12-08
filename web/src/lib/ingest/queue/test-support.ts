@@ -473,19 +473,19 @@ export async function ingestThroughLane(deployment: Deployment, sent: Sent): Pro
 
 /** The answers of the routes with the Kafka writer on (`INGEST_KAFKA_WRITE`), in the order sent. */
 export interface WriterAnswer {
-  signal: "traces" | "logs";
+  signal: Signal;
   status: number;
   body: string;
   headers: Headers;
 }
 
 /**
- * Sends the OTLP exports to the routes with the Kafka writer on, which publish them through
- * `ingestWriter`. With `lane`, ADR-0009's queue is on too, so it would take what the writer did not.
+ * Sends the bodies to the routes with the Kafka writer on, which publish them through
+ * `ingestWriter`; absent `events` send none. With `lane`, ADR-0009's queue is on too, so it would take what the writer did not.
  */
 export async function ingestThroughWriter(
   deployment: Deployment,
-  sent: Pick<Sent, "traces" | "logs">,
+  sent: Pick<Sent, "traces" | "logs"> & Partial<Pick<Sent, "events">>,
   ingestWriter: IngestWriterDeps,
   lane = false,
 ): Promise<WriterAnswer[]> {
@@ -518,6 +518,16 @@ export async function ingestThroughWriter(
     await answer(
       "logs",
       await handleLogsRequest(request, logsRouteDeps(deployment, { ingestQueue, ingestWriter })),
+    );
+  }
+  for (const body of sent.events ?? []) {
+    const request = ingestRequest("events", body);
+    await answer(
+      "events",
+      await handleRuntimeEventsRequest(
+        request,
+        eventsRouteDeps(deployment, { ingestQueue, ingestWriter }),
+      ),
     );
   }
   return answers;

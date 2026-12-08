@@ -6,10 +6,13 @@ import { composition } from "@/lib/composition/ports";
 import type { CompositionPorts } from "@/lib/contracts/composition";
 import { handleLogsRequest } from "../otlp/logs-route-handler";
 import { handleTracesRequest } from "../otlp/route-handler";
+import { handleRuntimeEventsRequest } from "../trace-events/route-handler";
 import { ingestWriterRouteDeps, resetIngestWriterForTests } from "./ingest-writer";
 import {
   type Deployment,
   dumpTables,
+  eventsBody,
+  eventsRouteDeps,
   ingestRequest,
   logsBody,
   logsRouteDeps,
@@ -59,12 +62,16 @@ async function send(target: Deployment) {
     ingestRequest("logs", logsBody()),
     logsRouteDeps(target, { ingestWriter }),
   );
-  return [traces, logs];
+  const events = await handleRuntimeEventsRequest(
+    ingestRequest("events", eventsBody(Date.now() - 60_000)),
+    eventsRouteDeps(target, { ingestWriter }),
+  );
+  return [traces, logs, events];
 }
 
 const stored = async (target: Deployment) => {
-  const { otel_spans, otel_logs } = await dumpTables(target);
-  return otel_spans.length + otel_logs.length;
+  const { otel_spans, otel_logs, trace_events } = await dumpTables(target);
+  return otel_spans.length + otel_logs.length + trace_events.length;
 };
 
 // Order matters: what a process has loaded stays loaded.
