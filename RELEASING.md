@@ -32,6 +32,8 @@ Every deploy path runs them at a pinned version (see [README.md](README.md)):
   release notes. A `Release-As: X.Y.Z` footer on a commit to `main` forces a version.
 - Merge the release PR to release. release-please then tags `vX.Y.Z` on the merge commit and
   creates the GitHub Release.
+- Only the newest minor release is supported (SECURITY.md, "Supported versions"): a fix ships as a
+  patch of it, never of an older minor. Do not backport.
 - The config is `release-please-config.json`. The first release is `v0.3.0`, above the old SDK tags.
   It has no app image (its build failed), so the first published version is 0.3.1.
 

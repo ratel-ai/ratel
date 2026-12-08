@@ -243,6 +243,10 @@ Model keys are optional, and so is the vendor of each kind of model (`MODEL_PROV
 
 **Upgrades.** Rerun the installer. By hand: check out the release's tag, set `RATEL_VERSION` in `.env` to the same version and run `docker compose up -d --wait`. The volume stays, also when the running version was built from source: its old `ratel-web` and `ratel-worker` images can then be deleted. Migrations run on boot and only add to the schema, so a rollback means restoring the dump you took before the upgrade and running the earlier version.
 
+**Supported versions.** Fixes, security fixes included, ship as a patch of the newest minor release (`X.Y`). An older minor gets no patch: upgrade to the newest release to get the fix. Each release is installed and used by a smoke test before its image is tagged ([RELEASING.md](RELEASING.md#smoke-test)). [SECURITY.md](SECURITY.md) tells how to report a vulnerability.
+
+**What the install sends.** Nothing to Ratel: no usage ping, no install count and no error reports. It calls an outside service only when you set one up: your model providers with their keys, Slack, the [Ratel Cloud services](docs/self-hosting/integrations.md#ratel-cloud-services) with `RATEL_CLOUD_API_KEY`, and `RATEL_SELF_TELEMETRY_*` when you set both its key and its endpoint.
+
 ### Everyday commands
 
 ```sh
