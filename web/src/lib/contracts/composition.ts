@@ -361,6 +361,13 @@ export type CompositionPorts = {
    */
   ingestTopics?: () => Promise<readonly string[]>;
   /**
+   * The Kafka topic an organization's telemetry goes to when this core writes to Kafka
+   * (`INGEST_KAFKA_WRITE`, ADR-0010). `undefined`: the configured one (`INGEST_KAFKA_WRITE_TOPIC`).
+   * A rejection refuses the request with 503. Absent in the open-source edition, where every
+   * organization goes to the configured topic.
+   */
+  ingestTopicFor?: (organizationId: string) => Promise<string | undefined>;
+  /**
    * What keeps analysis off a trace that was stored but not analyzed. Absent, the composition uses
    * the open-source default: no filter.
    */
