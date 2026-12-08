@@ -39,11 +39,14 @@ test("nodes, counts and flows, with a title for each edge and a text list", () =
   const html = map(GRAPH, true);
   const text = visibleText(html);
   for (const words of [
-    "20 runs, 30% errors",
+    // An agent's rate is its runs with an error span, not failed runs: it says so.
+    "20 runs, 30% with an error",
+    "Agent Main agent: 20 runs, 30% with an error",
     "Main agent hands work to Sub agent: 4 handoffs",
     "Sub agent calls board: 9 calls, 2 errors",
   ])
     assert.ok(text.includes(words), words);
+  assert.doesNotMatch(text, /30% errors/);
   assert.equal((html.match(/<title>/g) ?? []).length, GRAPH.nodes.length + GRAPH.edges.length);
   assert.match(html, /<ul class="sr-only" aria-label="Agents, MCP servers and their flows">/);
   const violations = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => findDsViolations(m[1]));
