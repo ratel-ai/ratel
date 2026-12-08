@@ -81,8 +81,8 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
   },
   {
-    key: "flows",
-    note: "Flows, the fix for projects that are not chats: each signal run reads every turn as the steps its spans show (fail rate, retries, latency, transitions; the console's Flows page), Agent health and Traces ask for content only on the step types the traces hold, and the run-level issues are raised. Off, as before #571.",
+    key: "runSteps",
+    note: 'Run steps: every project read by the steps its traces show, not as a chat. Tasks › By steps (each step\'s fail rate, retries, time, transitions), content asked for only on the step types the traces hold, "Not measured" for word readings without words, run timelines for traces without a model call, and the run-level issues. Off, as before #571.',
   },
   {
     key: "agentConfig",

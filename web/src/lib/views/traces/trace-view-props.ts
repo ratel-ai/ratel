@@ -109,7 +109,7 @@ function subAgentRows(agents: AgentSubtree[]): AgentSubtree[] {
 }
 
 /**
- * The tab the address asks for, or Timeline. `run` is `flows`' (ADR-0020): without a profile it
+ * The tab the address asks for, or Timeline. `run` is `runSteps`' (ADR-0020): without a profile it
  * is no tab, as before #571, and reads as Timeline.
  */
 export function initialTabOf(tab: string | undefined, hasProfile: boolean): TraceTab {

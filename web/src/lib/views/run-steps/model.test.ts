@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { StoredFlows } from "@/lib/readings/trace-signals/flows/types";
-import { buildFlowsPage } from "@/lib/views/flows/model";
+import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
+import { buildRunSteps } from "@/lib/views/run-steps/model";
 
 const AT = new Date("2026-12-04T09:00:00Z");
 
@@ -15,7 +15,7 @@ const step = (key: string, kind: "tool" | "model" | "step", calls: number, faile
   medianMs: 100,
 });
 
-const FLOWS: StoredFlows = {
+const FLOWS: StoredRunSteps = {
   version: 1,
   runs: 10,
   spansRead: 40,
@@ -41,19 +41,19 @@ const FLOWS: StoredFlows = {
   ],
 };
 
-test("before a reading stored flows the page says it is not read yet", () => {
-  assert.equal(buildFlowsPage("p", null, null).state, "not_read");
+test("before a reading stored step sequences the page says it is not read yet", () => {
+  assert.equal(buildRunSteps("p", null, null).state, "not_read");
 });
 
 test("a reading with no runs is empty, not a page of zeros", () => {
   assert.equal(
-    buildFlowsPage("p", { ...FLOWS, runs: 0, steps: [], shapes: [], transitions: [] }, AT).state,
+    buildRunSteps("p", { ...FLOWS, runs: 0, steps: [], shapes: [], transitions: [] }, AT).state,
     "empty",
   );
 });
 
-test("shapes, steps and hops read from the stored flows", () => {
-  const page = buildFlowsPage("p", FLOWS, AT);
+test("shapes, steps and hops read from the stored step sequences", () => {
+  const page = buildRunSteps("p", FLOWS, AT);
   assert.equal(page.state, "ready");
   if (page.state !== "ready") return;
   assert.equal(page.shapes[0]?.title, "fetch > gpt-5");
@@ -72,7 +72,7 @@ test("shapes, steps and hops read from the stored flows", () => {
 });
 
 test("the kinds of step are the ones the spans hold, busiest first", () => {
-  const page = buildFlowsPage("p", FLOWS, AT);
+  const page = buildRunSteps("p", FLOWS, AT);
   assert.ok(page.state === "ready");
   assert.deepEqual(
     page.kinds.map((k) => k.label),
@@ -81,7 +81,7 @@ test("the kinds of step are the ones the spans hold, busiest first", () => {
 });
 
 test("own time shows only where steps inside a step take a real share of it", () => {
-  const page = buildFlowsPage(
+  const page = buildRunSteps(
     "p",
     {
       ...FLOWS,

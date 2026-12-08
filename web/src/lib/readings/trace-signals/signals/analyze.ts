@@ -1,5 +1,5 @@
-import type { StoredFlows } from "@/lib/readings/trace-signals/flows/types";
 import { RUN_BOUND_KINDS } from "@/lib/readings/trace-signals/run-bound";
+import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { StoredSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
 import type { OtelFacts } from "@/lib/readings/trace-signals/signals/otel-facts";
@@ -113,8 +113,8 @@ export interface RunSummary {
   windowShrunk?: boolean;
   /** What the project sends, data point by data point (`setup-facts.ts`). Set by the compute job; absent on older runs. */
   setup?: StoredSetup;
-  /** The window's steps as flows (`flows/`, RAT-1787), behind `flows`. Set by the compute job; absent otherwise. */
-  flows?: StoredFlows;
+  /** The window's steps as step sequences (`run-steps/`, ADR-0020), behind `runSteps`. Set by the compute job; absent otherwise. */
+  runSteps?: StoredRunSteps;
   /** The workflows mined from the window's turns. Absent on runs stored before
    * workflows existed, and on runs without a single tool call or agent run. */
   workflows?: StoredWorkflows;
@@ -188,7 +188,7 @@ export interface AnalysisOptions {
    */
   fixedWindow?: boolean;
   /**
-   * Raise the run-level issues (`detect-host.ts`, RTL-410): `flows` on (ADR-0020). Off (the
+   * Raise the run-level issues (`detect-host.ts`, RTL-410): `runSteps` on (ADR-0020). Off (the
    * default), they raise nothing, but their kinds still count as measured, so an issue opened
    * while the flag was on closes by the usual missed-run rule.
    */
@@ -225,7 +225,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   const exactOnly = context.runBasis?.basis === "exact";
   const read = (turn: SignalTurn): boolean => !exactOnly || isExactRun(turn.turnSource);
   // OTel signals read OTLP-lane turns with the facts ingest recorded beside them; none without facts.
-  // The root-span facts serve `flows`' run-level issues (ADR-0020) and the shared failed-run rule
+  // The root-span facts serve `runSteps`' run-level issues (ADR-0020) and the shared failed-run rule
   // (`unifiedRunStatus`, RP-1797): with both off, Completed and every OTel reading read the runs as
   // before #571, whatever the loader passed.
   const otelFacts = context.otel
@@ -236,7 +236,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     : null;
   const otel = otelFacts ? createOtelStats() : null;
   // The run-level signals (RTL-410) read the same OTLP-lane runs.
-  // Behind `flows`: off, the run-level counts are not kept at all.
+  // Behind `runSteps`: off, the run-level counts are not kept at all.
   const host = otelFacts && options.hostSignals ? createHostStats() : null;
   const extrasOf = (turn: SignalTurn) => {
     const extras = otelTurnExtras(turn, otelFacts);
@@ -363,9 +363,9 @@ export function analyzeTurns(
   return run.finish();
 }
 
-/** The run-level reading as `flows` allows it: off, measured with nothing raised. */
+/** The run-level reading as `runSteps` allows it: off, measured with nothing raised. */
 /**
- * The run-level reading with `flows` off: every kind measured, none found. #571 shipped
+ * The run-level reading with `runSteps` off: every kind measured, none found. #571 shipped
  * on for every project, so open run-level issues exist; measured and missing, they close by the
  * usual missed-run rule instead of staying open on Agent health.
  */

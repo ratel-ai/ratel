@@ -6,15 +6,15 @@ import {
   stepTitle,
 } from "@/lib/ingest/otlp/step-kind";
 import type {
-  StoredFlowShape,
-  StoredFlowStep,
-  StoredFlows,
-  StoredFlowTransition,
-} from "@/lib/readings/trace-signals/flows/types";
-import { FLOWS_VERSION, OTHER_STEP } from "@/lib/readings/trace-signals/flows/types";
+  StoredRunStep,
+  StoredRunSteps,
+  StoredStepHop,
+  StoredStepSequence,
+} from "@/lib/readings/trace-signals/run-steps/types";
+import { OTHER_STEP, RUN_STEPS_VERSION } from "@/lib/readings/trace-signals/run-steps/types";
 
 /**
- * Flows (RAT-1787), pure: a project's spans folded into runs of steps, with no project kind.
+ * Run steps (ADR-0020), pure: a project's spans folded into runs of steps, with no project kind.
  *
  * - A run is one turn: one trace's spans. Its conversation (`session_id`) only links the turns:
  *   a conversation that lasts hours would otherwise be one run unlike any other (RAT-1919).
@@ -30,7 +30,7 @@ import { FLOWS_VERSION, OTHER_STEP } from "@/lib/readings/trace-signals/flows/ty
  */
 
 /** The span columns the fold reads; an `otel_spans` row has them all. */
-export interface FlowSpan extends NamedSpan {
+export interface StepSpan extends NamedSpan {
   traceId: string;
   spanId: string;
   parentSpanId: string | null;
@@ -51,7 +51,7 @@ export interface FoldOptions {
   maxTransitions?: number;
   /** Timings kept per step for its median. */
   maxSamples?: number;
-  /** Conversations counted per flow at most. */
+  /** Conversations counted per sequence at most. */
   maxConversations?: number;
 }
 
@@ -98,14 +98,17 @@ interface StepTally {
   ownSamples: number[];
 }
 
-export function foldFlows(spans: readonly FlowSpan[], options: FoldOptions = {}): StoredFlows {
+export function foldRunSteps(
+  spans: readonly StepSpan[],
+  options: FoldOptions = {},
+): StoredRunSteps {
   const o = { ...DEFAULTS, ...options };
   const named = nameSteps(spans);
   const keep = commonestKeys(named, o.maxStepKeys);
   const runs = groupRuns(named, keep);
 
   const steps = new Map<string, StepTally>();
-  const hops = new Map<string, StoredFlowTransition>();
+  const hops = new Map<string, StoredStepHop>();
   const shapes = new Map<string, ShapeTally>();
   for (const run of runs.values()) {
     tallySteps(run, steps, named.labels, o.maxSamples);
@@ -122,7 +125,7 @@ export function foldFlows(spans: readonly FlowSpan[], options: FoldOptions = {})
 
   const conversations = new Set([...runs.values()].map(conversationOf));
   return {
-    version: FLOWS_VERSION,
+    version: RUN_STEPS_VERSION,
     runs: runs.size,
     conversations: conversations.size,
     spansRead: spans.length,
@@ -143,11 +146,11 @@ export function foldFlows(spans: readonly FlowSpan[], options: FoldOptions = {})
 
 interface NamedSteps {
   /** Each span that is a step, with its key and own time, in time order. */
-  steps: { span: FlowSpan; key: string; ownMs: number }[];
+  steps: { span: StepSpan; key: string; ownMs: number }[];
   labels: Map<string, { kind: StepKind | "other"; label: string }>;
 }
 
-function nameSteps(spans: readonly FlowSpan[]): NamedSteps {
+function nameSteps(spans: readonly StepSpan[]): NamedSteps {
   const ordered = [...spans].sort(
     (a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.spanId.localeCompare(b.spanId),
   );
@@ -180,7 +183,7 @@ function nameSteps(spans: readonly FlowSpan[]): NamedSteps {
 
 /** Whether an ancestor in the same trace is a model, tool or search call. */
 function insideLeaf(
-  span: FlowSpan,
+  span: StepSpan,
   kindOf: ReadonlyMap<string, StepKind>,
   parentOf: ReadonlyMap<string, string | null>,
 ): boolean {
@@ -357,7 +360,7 @@ function tallyShape(
 
 /* -------------------------------- stored --------------------------------- */
 
-function storedStep(key: string, t: StepTally): StoredFlowStep {
+function storedStep(key: string, t: StepTally): StoredRunStep {
   return {
     key,
     kind: t.kind,
@@ -370,7 +373,7 @@ function storedStep(key: string, t: StepTally): StoredFlowStep {
   };
 }
 
-function storedShape(s: ShapeTally): StoredFlowShape {
+function storedShape(s: ShapeTally): StoredStepSequence {
   return {
     runs: s.runs,
     conversations: s.conversations.size,

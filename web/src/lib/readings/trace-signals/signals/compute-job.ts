@@ -17,8 +17,6 @@ import { getOrganizationByProjectId as getOrganizationByProjectIdFn } from "@/li
 import { reportServerException } from "@/lib/platform/telemetry";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
 import { models } from "@/lib/readings/models";
-import { flowsEnabled, readFlows } from "@/lib/readings/trace-signals/flows/read";
-import type { StoredFlows } from "@/lib/readings/trace-signals/flows/types";
 import type {
   HallucinationRunInput,
   HallucinationRunResult,
@@ -41,6 +39,8 @@ import {
   recordOutcomesForRun,
 } from "@/lib/readings/trace-signals/outcomes/run-job";
 import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
+import { readRunSteps, runStepsEnabled } from "@/lib/readings/trace-signals/run-steps/read";
+import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { foldFailureCards } from "@/lib/readings/trace-signals/self-corrections/fold";
 import type {
@@ -223,12 +223,12 @@ export interface ComputeJobDeps {
   /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
   fixedWindow?: (projectId: string) => Promise<boolean>;
   /**
-   * `flows` for the project (RAT-1787, ADR-0020): on, the run stores `summary.flows` and raises the
+   * `runSteps` for the project (ADR-0020): on, the run stores `summary.runSteps` and raises the
    * run-level issues. Absent, off: the run is the one before #571.
    */
-  flowsEnabled?: (projectId: string, organization: unknown) => Promise<boolean>;
-  /** The window's spans folded into flows. */
-  readFlows?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredFlows>;
+  runStepsEnabled?: (projectId: string, organization: unknown) => Promise<boolean>;
+  /** The window's spans folded into step sequences. */
+  readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -288,9 +288,9 @@ function defaultDeps(config: Config): ComputeJobDeps {
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
     unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
-    flowsEnabled: (projectId, organization) =>
-      flowsEnabled(projectId, organizationIdOf(organization).organizationId, config),
-    readFlows: (projectId, window) => readFlows(projectId, window),
+    runStepsEnabled: (projectId, organization) =>
+      runStepsEnabled(projectId, organizationIdOf(organization).organizationId, config),
+    readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -438,9 +438,9 @@ export async function computeProjectTraceSignals(
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
     const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
-    // One switch for the whole fix (ADR-0020): flows, and the run-level issues read from the steps.
-    const flowsOn = (await deps.flowsEnabled?.(projectId, organization)) ?? false;
-    const hostSignals = flowsOn;
+    // One switch for the whole fix (ADR-0020): step sequences, and the run-level issues read from the steps.
+    const stepsOn = (await deps.runStepsEnabled?.(projectId, organization)) ?? false;
+    const hostSignals = stepsOn;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
@@ -474,7 +474,7 @@ export async function computeProjectTraceSignals(
     );
     const outcomes = await outcomesFor(projectId, window, startedAt, deps);
     const hallucinations = await hallucinationsFor(projectId, window, startedAt, deps);
-    const flows = flowsOn ? await flowsFor(projectId, window, deps) : null;
+    const runSteps = stepsOn ? await runStepsFor(projectId, window, deps) : null;
     const finishedAt = deps.now();
     const partial = missedBacklog(unbuiltAtStart, result.turnsScanned);
     const earlyReading =
@@ -499,7 +499,7 @@ export async function computeProjectTraceSignals(
         ...result.summary,
         ...(windowShrunk ? { windowShrunk } : {}),
         ...(setup ? { setup } : {}),
-        ...(flows ? { flows } : {}),
+        ...(runSteps ? { runSteps } : {}),
         ...(partial ? { unbuiltAtStart } : {}),
         ...(earlyReading ? { earlyReading } : {}),
         ...(corrections ? { selfCorrections: corrections.stored } : {}),
@@ -762,17 +762,17 @@ async function writePlacementFor(
 }
 
 /**
- * Best-effort, behind `flows` (RAT-1787): the window's steps as flows. Off, or on a failed read,
+ * Best-effort, behind `runSteps` (ADR-0020): the window's steps as step sequences. Off, or on a failed read,
  * none: the run stores what it stored before.
  */
-async function flowsFor(
+async function runStepsFor(
   projectId: string,
   window: { start: Date; end: Date },
-  deps: Pick<ComputeJobDeps, "readFlows">,
-): Promise<StoredFlows | null> {
-  if (!deps.readFlows) return null;
+  deps: Pick<ComputeJobDeps, "readRunSteps">,
+): Promise<StoredRunSteps | null> {
+  if (!deps.readRunSteps) return null;
   try {
-    return await deps.readFlows(projectId, { start: window.start, end: window.end });
+    return await deps.readRunSteps(projectId, { start: window.start, end: window.end });
   } catch (err) {
     logger.error({ err, project_id: projectId }, "flows unreadable for trace signals");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_flows" });

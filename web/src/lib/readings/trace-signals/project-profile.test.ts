@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contentSeen } from "@/lib/readings/trace-signals/flows/content";
 import { contentWasTurnedOff, wordsMeasurable } from "@/lib/readings/trace-signals/project-profile";
+import { contentSeen } from "@/lib/readings/trace-signals/run-steps/content";
 import {
   buildSetupFacts,
   type SetupCounts,
@@ -117,7 +117,7 @@ const SEARCH_GATEWAY: SetupCounts = {
   sdk: NO_SDK,
 };
 
-/** What content the traces hold, as `flows` reads it (ADR-0020): from the stored setup facts. */
+/** What content the traces hold, as `runSteps` reads it (ADR-0020): from the stored setup facts. */
 const seen = (counts: SetupCounts) => contentSeen(buildSetupFacts(counts));
 
 test("Beluga MCP and ratel-cloud-mcp hold no model call: no message to capture", () => {

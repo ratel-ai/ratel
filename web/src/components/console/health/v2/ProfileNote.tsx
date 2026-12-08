@@ -5,7 +5,7 @@ import { askCopy } from "@/lib/views/project-profile/copy";
 /**
  * What the traces hold, where it changes what Agent health can read (ADR-0020): "No message in
  * these traces" for steps without a model call, or that content capture looks off. Nothing when
- * the words are there or `flows` is off. No project kind, and nothing to set. Server-safe.
+ * the words are there or `runSteps` is off. No project kind, and nothing to set. Server-safe.
  */
 export function ProfileNote({
   profile,

@@ -1,6 +1,6 @@
 import { cn } from "@ratel/design-system/cn";
 import { KIND_DOT } from "@/components/console/traces/kind";
-import type { FlowStepView } from "@/lib/views/flows/model";
+import type { RunStepView } from "@/lib/views/run-steps/model";
 
 /** Rare steps folded together read in the quietest dot. */
 const OTHER_DOT = "bg-fg-faint";
@@ -13,7 +13,7 @@ export function StepPin({
   step,
   className,
 }: {
-  step: Pick<FlowStepView, "kind" | "kindLabel" | "label">;
+  step: Pick<RunStepView, "kind" | "kindLabel" | "label">;
   className?: string;
 }) {
   const dot = step.kind === "other" ? OTHER_DOT : KIND_DOT[step.kind];

@@ -1,15 +1,15 @@
 import { DotMeter } from "@ratel/design-system/dot-matrix";
 import { Timer } from "lucide-react";
-import { StepPin } from "@/components/console/flows/StepPin";
+import { StepPin } from "@/components/console/run-steps/StepPin";
 import { CORRECTION_ICONS, KindIcon } from "@/components/console/tasks/kind-icons";
-import type { FlowStepView } from "@/lib/views/flows/model";
+import type { RunStepView } from "@/lib/views/run-steps/model";
 import { formatCount, formatMs, formatShare } from "@/lib/views/tasks/format";
 
 /**
- * One flow's steps in order, as the Tasks page draws a task's: pins joined by a line, and under
+ * One sequence's steps in order, as the Tasks page draws a task's: pins joined by a line, and under
  * each its fail meter, its retries and its typical time. No boxes: the line carries the order.
  */
-export function FlowSteps({ steps }: { steps: readonly FlowStepView[] }) {
+export function RunStepsStrip({ steps }: { steps: readonly RunStepView[] }) {
   return (
     <div className="overflow-x-auto pb-1">
       <ol aria-label="Steps, in order" className="flex min-w-max">
@@ -27,7 +27,7 @@ export function FlowSteps({ steps }: { steps: readonly FlowStepView[] }) {
   );
 }
 
-function StepFacts({ step }: { step: FlowStepView }) {
+function StepFacts({ step }: { step: RunStepView }) {
   const share = step.failureShare ?? 0;
   return (
     <dl className="flex flex-col gap-1 pr-4 text-xs text-fg-muted">
@@ -66,7 +66,7 @@ function StepFacts({ step }: { step: FlowStepView }) {
   );
 }
 
-/** A flow may hold the same step twice (claude, then task_get, then claude): its place makes it one. */
+/** A sequence may hold the same step twice (claude, then task_get, then claude): its place makes it one. */
 export function positioned<T extends { key: string }>(
   steps: readonly T[],
 ): { step: T; id: string; first: boolean; last: boolean }[] {

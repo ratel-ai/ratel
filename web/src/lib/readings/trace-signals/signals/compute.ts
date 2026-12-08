@@ -123,7 +123,7 @@ export interface ComputeDeps {
    */
   fixedWindow?: boolean;
   /**
-   * `flows` (ADR-0020): read the runs' root spans and raise the run-level issues. Absent, off: the
+   * `runSteps` (ADR-0020): read the runs' root spans and raise the run-level issues. Absent, off: the
    * reading is the one before #571.
    */
   hostSignals?: boolean;

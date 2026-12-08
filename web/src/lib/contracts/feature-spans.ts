@@ -25,7 +25,7 @@ export type FeatureName =
   | "sandboxes"
   | "evals"
   | "repositories"
-  | "flows"
+  | "run_steps"
   | "agent_config";
 
 export type FeatureSpanOptions = {

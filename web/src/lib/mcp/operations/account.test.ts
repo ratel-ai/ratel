@@ -294,7 +294,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["hallucinationDetection", false],
       ["unifiedRunStatus", false],
       ["healthFixedWindow", false],
-      ["flows", false],
+      ["runSteps", false],
       ["agentConfig", false],
     ],
   );
@@ -309,7 +309,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["hallucinationDetection", subject],
     ["unifiedRunStatus", subject],
     ["healthFixedWindow", subject],
-    ["flows", subject],
+    ["runSteps", subject],
     ["agentConfig", subject],
   ]);
 });

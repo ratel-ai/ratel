@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type FlowSpan, foldFlows } from "@/lib/readings/trace-signals/flows/fold";
+import { foldRunSteps, type StepSpan } from "@/lib/readings/trace-signals/run-steps/fold";
 
 /**
- * Flows (RAT-1787): a run's steps, grouped by conversation id or else by trace, read from spans
+ * Run steps (ADR-0020): a run's steps, grouped by conversation id or else by trace, read from spans
  * with no project kind. Every number comes from the steps the spans show.
  */
 
 const T0 = Date.parse("2026-12-01T10:00:00Z");
 let spanCounter = 0;
 
-function span(over: Partial<FlowSpan> & Pick<FlowSpan, "traceId" | "name">): FlowSpan {
+function span(over: Partial<StepSpan> & Pick<StepSpan, "traceId" | "name">): StepSpan {
   spanCounter += 1;
   return {
     spanId: `s${spanCounter}`,
@@ -29,13 +29,13 @@ function span(over: Partial<FlowSpan> & Pick<FlowSpan, "traceId" | "name">): Flo
   };
 }
 
-const tool = (traceId: string, name: string, over: Partial<FlowSpan> = {}) =>
+const tool = (traceId: string, name: string, over: Partial<StepSpan> = {}) =>
   span({ traceId, name: `execute_tool ${name}`, spanClass: "tool", ...over });
-const model = (traceId: string, over: Partial<FlowSpan> = {}) =>
+const model = (traceId: string, over: Partial<StepSpan> = {}) =>
   span({ traceId, name: "chat gpt-5", spanClass: "llm_call", model: "gpt-5", ...over });
 
 test("a trace without a conversation is one run; its steps keep their order and names", () => {
-  const flows = foldFlows([
+  const flows = foldRunSteps([
     span({ traceId: "t1", name: "invoke_agent planner", operationName: "invoke_agent" }),
     span({ traceId: "t1", name: "Memory read" }),
     model("t1"),
@@ -54,7 +54,7 @@ test("a trace without a conversation is one run; its steps keep their order and 
 });
 
 test("each turn (trace) is a run; its conversation only links the turns", () => {
-  const flows = foldFlows([
+  const flows = foldRunSteps([
     tool("t1", "search_docs", { sessionId: "conv-1" }),
     model("t1", { sessionId: "conv-1" }),
     tool("t2", "search_docs", { sessionId: "conv-1" }),
@@ -73,12 +73,12 @@ test("each turn (trace) is a run; its conversation only links the turns", () => 
   );
 });
 
-test("a long conversation's turns group into common flows instead of one unique flow", () => {
+test("a long conversation's turns group into common step sequences instead of one unique sequence", () => {
   const turns = Array.from({ length: 12 }, (_, i) => [
     tool(`turn-${i}`, "task_get", { sessionId: "conv-long" }),
     tool(`turn-${i}`, "plan_update", { sessionId: "conv-long" }),
   ]).flat();
-  const flows = foldFlows(turns);
+  const flows = foldRunSteps(turns);
   assert.equal(flows.shapes[0]?.runs, 12);
 });
 
@@ -90,7 +90,7 @@ test("an enclosing step's own time leaves out the steps inside it", () => {
     startedAt: new Date(T0),
     durationMs: 10_000,
   });
-  const flows = foldFlows([
+  const flows = foldRunSteps([
     root,
     model("t1", { parentSpanId: root.spanId, startedAt: new Date(T0 + 100), durationMs: 6_000 }),
     tool("t1", "fetch", {
@@ -108,7 +108,7 @@ test("an enclosing step's own time leaves out the steps inside it", () => {
 
 test("a span inside a model or tool call is part of that step, not a step of its own", () => {
   const call = model("t1");
-  const flows = foldFlows([
+  const flows = foldRunSteps([
     call,
     span({ traceId: "t1", name: "POST /v1/chat", parentSpanId: call.spanId }),
     tool("t1", "lookup_order"),
@@ -120,7 +120,7 @@ test("a span inside a model or tool call is part of that step, not a step of its
 });
 
 test("fail rate, retries and latency per step; a retry is the same step right after it failed", () => {
-  const flows = foldFlows([
+  const flows = foldRunSteps([
     tool("t1", "fetch", { statusCode: 2, durationMs: 300 }),
     tool("t1", "fetch", { durationMs: 100 }),
     model("t1", { durationMs: 1000 }),
@@ -147,7 +147,7 @@ test("fail rate, retries and latency per step; a retry is the same step right af
 });
 
 test("transitions count how runs move from one step to the next, repeats collapsed", () => {
-  const flows = foldFlows([
+  const flows = foldRunSteps([
     tool("t1", "a"),
     tool("t1", "a"),
     tool("t1", "b"),
@@ -169,7 +169,7 @@ test("transitions count how runs move from one step to the next, repeats collaps
 });
 
 test("run time spans from the first step's start to the last step's end", () => {
-  const flows = foldFlows([
+  const flows = foldRunSteps([
     tool("t1", "a", { startedAt: new Date(T0), durationMs: 500 }),
     tool("t1", "b", { startedAt: new Date(T0 + 4000), durationMs: 1000 }),
   ]);
@@ -177,7 +177,7 @@ test("run time spans from the first step's start to the last step's end", () => 
 });
 
 test("no spans, no runs: nothing is expected, so nothing is missing", () => {
-  const flows = foldFlows([]);
+  const flows = foldRunSteps([]);
   assert.equal(flows.runs, 0);
   assert.deepEqual(flows.steps, []);
   assert.deepEqual(flows.shapes, []);
@@ -185,7 +185,7 @@ test("no spans, no runs: nothing is expected, so nothing is missing", () => {
 
 test("bounded: past the step cap, rare steps fold into one Other step", () => {
   const spans = Array.from({ length: 30 }, (_, i) => tool(`t${i}`, `tool_${i}`));
-  const flows = foldFlows(spans, { maxStepKeys: 10 });
+  const flows = foldRunSteps(spans, { maxStepKeys: 10 });
   assert.ok(flows.steps.length <= 11);
   assert.ok(flows.steps.some((s) => s.key === "other"));
   assert.equal(flows.runs, 30);
@@ -200,7 +200,7 @@ test("a run whose enclosing step failed did not finish, though its last call wor
     durationMs: 60_000,
     statusCode: 2,
   });
-  const flows = foldFlows([
+  const flows = foldRunSteps([
     root,
     tool("t1", "task_get", { parentSpanId: root.spanId, startedAt: new Date(T0 + 1000) }),
   ]);

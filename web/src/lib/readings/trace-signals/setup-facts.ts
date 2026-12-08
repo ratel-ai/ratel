@@ -278,7 +278,7 @@ const CHAT_ONLY_KEYS: ReadonlySet<SetupKey> = new Set<SetupKey>([
 ]);
 
 /**
- * The facts this project is asked for: before #571's set without a profile; behind `flows`, only
+ * The facts this project is asked for: before #571's set without a profile; behind `runSteps`, only
  * the step types the traces hold (ADR-0020), so a project without a model call is never asked for
  * model calls, content or tool definitions.
  */
@@ -287,7 +287,7 @@ export function setupFactsFor(
   profile: { content: string } | null,
 ): StoredSetup | null {
   if (!setup) return null;
-  // Behind `flows` (ADR-0020): only the step types seen. Without a model call there is no model
+  // Behind `runSteps` (ADR-0020): only the step types seen. Without a model call there is no model
   // call, content or tool definition to ask for. Without a profile, the facts as before #571.
   const noModelCall = profile?.content === "none_by_design";
   const keep = (key: SetupKey): boolean =>

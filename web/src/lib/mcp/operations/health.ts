@@ -536,7 +536,7 @@ function stateView(
   return { ...state, title: copy.title, body: copy.body };
 }
 
-/** What MCP returns of the profile behind `flows` (ADR-0020): the content the traces hold, no kind. */
+/** What MCP returns of the profile behind `runSteps` (ADR-0020): the content the traces hold, no kind. */
 export function profileView(profile: ReadProfile) {
   return { content: profile.content };
 }

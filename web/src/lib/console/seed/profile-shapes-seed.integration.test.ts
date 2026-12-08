@@ -5,12 +5,12 @@ import { LOCAL_ORGANIZATION_ID } from "@/lib/adapters/oss/session";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { contentSeen } from "@/lib/readings/trace-signals/flows/content";
+import { contentSeen } from "@/lib/readings/trace-signals/run-steps/content";
 import { buildSetupFacts } from "@/lib/readings/trace-signals/setup-facts";
 import { loadSetupCounts } from "@/lib/readings/trace-signals/setup-facts-query";
 import { seedProfileShapes } from "./profile-shapes-seed";
 
-/** The two seeds through the real traces route: what content each holds, as `flows` reads it (ADR-0020). */
+/** The two seeds through the real traces route: what content each holds, as `runSteps` reads it (ADR-0020). */
 
 test("the agent host seed holds no model call, the content-off seed model calls with their words off", async () => {
   const client = await createMigratedPGlite();
