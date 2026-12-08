@@ -504,6 +504,7 @@ check_downgrade() {
 write_env() {
   if [ -f "$1/.env" ]; then
     ok ".env exists. Keeping it."
+    drop_placeholder_keys "$1/.env"
     return 0
   fi
   tmp="$1/.env.tmp.$$"
@@ -523,6 +524,16 @@ write_env() {
   mv "$tmp" "$1/.env"
   ok "Created .env with new random secrets ($(echo "$ENV_SECRETS" | sed 's/ /, /g'))."
   info "Keep a copy of .env: a lost TRACE_SIGNALS_HASH_SALT splits old hashes from new, and a lost RATEL_SECRET_KEY opens no stored Slack secret."
+}
+
+# Releases 0.6.0 to 0.12.0 put ANTHROPIC_API_KEY=sk-ant-… in .env.example, so an .env made from
+# them holds a key no request can carry (the … is not ASCII) and every model call fails. Removes
+# each *_API_KEY line whose value has the … character; a real key never has it.
+drop_placeholder_keys() {
+  if grep -q '^[A-Z0-9_]*_API_KEY=.*…' "$1"; then
+    sed '/^[A-Z0-9_]*_API_KEY=.*…/d' "$1" >"$1.next" && cat "$1.next" >"$1" && rm -f "$1.next"
+    ok "Removed a placeholder model key from .env (it came from .env.example and cannot work)."
+  fi
 }
 
 # Pins the release in .env, or adds the build override for a source build, and names the compose

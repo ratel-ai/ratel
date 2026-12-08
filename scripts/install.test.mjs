@@ -393,6 +393,28 @@ test("write_env never overwrites an existing .env", async () => {
   assert.equal(envFile(dir), "POSTGRES_PASSWORD=mine\n");
 });
 
+test(".env.example sets no API key: each one stays commented until the operator sets it", () => {
+  const set = readFileSync(EXAMPLE, "utf8")
+    .split("\n")
+    .filter((line) => /^\s*[A-Z0-9_]*_API_KEY\s*=\s*\S/.test(line));
+  assert.deepEqual(set, []);
+});
+
+test("write_env removes a placeholder key an older .env.example left, and keeps real keys", async () => {
+  const dir = checkout();
+  const kept = "POSTGRES_PASSWORD=mine\nOPENAI_API_KEY=sk-proj-real123\n";
+  writeFileSync(join(dir, ".env"), `ANTHROPIC_API_KEY=sk-ant-…\n${kept}RATEL_API_KEY=rtl_…\n`, { mode: 0o600 });
+  const { code, stdout } = await sh(`write_env "${dir}"`);
+  assert.equal(code, 0);
+  assert.equal(envFile(dir), kept);
+  assert.match(stdout, /Removed a placeholder model key/);
+  assert.equal(statSync(join(dir, ".env")).mode & 0o777, 0o600, "only the owner reads .env");
+
+  const { stdout: again } = await sh(`write_env "${dir}"`, { env: { LC_ALL: "C" } });
+  assert.equal(envFile(dir), kept);
+  assert.doesNotMatch(again, /Removed/);
+});
+
 test("default_dir is ~/ratel for a user", async () => {
   const home = mkdtempSync(join(tmpdir(), "ratel-home-"));
   const { stdout } = await sh("default_dir", { env: { HOME: home } });
