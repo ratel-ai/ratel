@@ -437,6 +437,8 @@ export interface ProblemAnalysis {
   withheld?: readonly WithheldCount[];
   /** Issues with evidence that are too small for a row (`importance.ts`), by kind; set only when evidence is required. */
   minor?: readonly MinorCount[];
+  /** Tools left out of the rules that judge a tool's speed, with why (`waits.ts`); set only when the caller asks for it. */
+  untimedTools?: readonly { toolId: string; reason: "delegates" | "waits" }[];
 }
 
 export const MAX_EXAMPLES = 5;

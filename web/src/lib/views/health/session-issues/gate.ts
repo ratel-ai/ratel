@@ -12,6 +12,29 @@ import type { Organization } from "@/lib/platform/organizations";
  */
 export const SESSION_ISSUES_FLAG = "healthSessionIssues" as const;
 
+/**
+ * Whether Session issues leaves waiting and delegating tools out of the rules that judge a
+ * tool's speed (`sessionIssueWaits`, `FF_SESSION_ISSUE_WAITS`), for the PROJECT's organization.
+ * Off by default, and off when the switch cannot be read: every tool is then judged, as before.
+ */
+export const SESSION_ISSUE_WAITS_FLAG = "sessionIssueWaits" as const;
+
+export async function sessionIssueWaitsEnabled(
+  organization: Pick<Organization, "id"> | null | undefined,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  if (!organization?.id) return false;
+  try {
+    return await featureEnabled(
+      SESSION_ISSUE_WAITS_FLAG,
+      { organizationId: organization.id },
+      deps,
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function sessionIssuesEnabled(
   organization: Pick<Organization, "id">,
   deps: Partial<FeatureFlagDeps> = {},

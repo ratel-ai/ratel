@@ -23,6 +23,8 @@ export interface BenchCallOptions {
   requested?: string;
   /** The call's result was captured: `ok`, or the class of failure its text opens with. */
   result?: string;
+  /** Model calls a sub-agent makes while the call runs, spread over its time. */
+  inside?: number;
 }
 
 export interface BenchModelOptions {
@@ -111,6 +113,18 @@ export function benchSession(
               resultError: options.result === "ok" ? null : options.result,
             }),
       });
+      for (let i = 0; i < (options.inside ?? 0); i += 1) {
+        rows.push({
+          ...blank(),
+          id: `${id}-m${i}`,
+          type: "otlp_model_call",
+          at: clock + Math.round((ms * (i + 1)) / ((options.inside ?? 0) + 1)),
+          model: PRICED_MODEL,
+          inputTokens: 1_500,
+          outputTokens: 200,
+          finishReason: "tool_calls",
+        });
+      }
       clock += ms;
       return api;
     },

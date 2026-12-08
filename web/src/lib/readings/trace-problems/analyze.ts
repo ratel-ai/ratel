@@ -36,6 +36,7 @@ import {
   type SessionProblems,
   type SessionTimeline,
 } from "./types";
+import { type WaitCheck, waitingTools } from "./waits";
 import { wasteOf } from "./waste";
 
 /**
@@ -369,6 +370,13 @@ export interface AnalyzeOptions {
    * not read.
    */
   runs?: readonly RunSummary[];
+  /**
+   * Leave tools that wait or delegate out of the rules that judge a tool's
+   * speed (`waits.ts`). A tool that delegates is read from the runs; `check`
+   * is the caller's rule for one that waits. Left out, every tool is judged,
+   * as before.
+   */
+  waits?: { check?: WaitCheck };
 }
 
 /**
@@ -426,8 +434,9 @@ export function analyzeProblems(
   const errors = groupErrors(timelines, options.windowMs ?? timelineSpanMs(timelines), t);
   const baselines = toolBaselines(timelines);
   // The window detectors report against a control, so they run with the evidence check; without it the reading is as before.
+  const untimed = options.waits ? waitingTools(timelines, options.waits.check) : null;
   const inWindow = options.requireEvidence
-    ? detectInWindow(timelines, baselines, t)
+    ? detectInWindow(timelines, baselines, t, untimed ? new Set(untimed.keys()) : undefined)
     : { instances: [], facts: new Map<string, Record<string, ProblemMetric>>() };
   const noAnswer =
     options.requireEvidence && options.runs ? detectNoAnswerRuns(options.runs, timelines) : null;
@@ -649,5 +658,8 @@ export function analyzeProblems(
     telemetry,
     gaps: telemetryGaps(telemetry),
     ...(options.requireEvidence ? { withheld, minor } : {}),
+    ...(untimed
+      ? { untimedTools: [...untimed].map(([toolId, reason]) => ({ toolId, reason })) }
+      : {}),
   };
 }

@@ -448,6 +448,8 @@ export function detectChangePoints(
   timelines: readonly SessionTimeline[],
   t: ProblemThresholds = DEFAULT_PROBLEM_THRESHOLDS,
   baselines?: ToolBaselines,
+  /** Tools whose time is a wait or a sub-agent's work (`waits.ts`): never read as slower. Their failures are read as before. */
+  untimed?: ReadonlySet<string>,
 ): WindowFindings {
   const instances: ProblemInstance[] = [];
   const facts = new Map<string, Record<string, ProblemMetric>>();
@@ -540,6 +542,7 @@ export function detectChangePoints(
         };
       }
 
+      if (untimed?.has(toolId)) continue;
       const waitedBefore = before.flatMap(({ call }) =>
         call.waitedMs === null ? [] : [call.waitedMs],
       );
@@ -633,11 +636,12 @@ export function detectInWindow(
   timelines: readonly SessionTimeline[],
   baselines: ToolBaselines,
   t: ProblemThresholds = DEFAULT_PROBLEM_THRESHOLDS,
+  untimed?: ReadonlySet<string>,
 ): WindowFindings {
   const parts = [
     detectRecoveryPaths(timelines, baselines, t),
     detectSegmentOutliers(timelines, baselines, t),
-    detectChangePoints(timelines, t, baselines),
+    detectChangePoints(timelines, t, baselines, untimed),
   ];
   return {
     instances: parts.flatMap((part) => part.instances),

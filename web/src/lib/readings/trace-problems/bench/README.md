@@ -9,7 +9,7 @@ model, no environment, and the same build every time.
 |---|---|
 | `domains.ts` | three made-up domains (support, coding, log analysis) that give the same roles to different tool names and error messages; log analysis is held out |
 | `builder.ts` | the row writer (one row a call, with its run, harness and a model call's finish reason), a seeded generator, and a run's summary from its rows |
-| `cases.ts` | `buildBench(anchor)`: per domain, a session window (faults of every per-session kind, look-alikes, three clean sessions or more for each other one) and window scenarios (a recovery path, a harness that fails more, a tool that got worse from one day on, runs that end without an answer with a planted cause and spread at random), each beside a look-alike or clean window |
+| `cases.ts` | `buildBench(anchor)`: per domain, a session window (faults of every per-session kind, look-alikes, three clean sessions or more for each other one) and window scenarios (a recovery path, a harness that fails more, a tool that got worse from one day on, runs that end without an answer with a planted cause and spread at random), each beside a look-alike or clean window; and, read with waiting and delegating tools left out (`BenchWindow.waits`), an ordinary tool that got slower beside a sub-agent's work that got longer and a person who answers later, which are not a slower tool |
 | `score.ts` | `scoreBench(windows, thresholds)`: per kind, precision and recall, the step (exact and within one step) and the cause, for all domains and for the held-out one; `scoreTable` prints it |
 | `bench.test.ts` | the scores pinned, the build checks, and proof that the score can fail |
 

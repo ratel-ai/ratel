@@ -65,6 +65,8 @@ export interface SessionIssuesSummaryRequest {
   now?: Date;
   /** The most rows the read takes; the page's own limit when left out. */
   rowLimit?: number;
+  /** As the page reads it (`sessionIssueWaits`). */
+  skipWaits?: boolean;
 }
 
 /** The block's read under the supplementary timeout; throws on failure (the Summary hides the block). */
@@ -80,6 +82,7 @@ export function loadSessionIssuesSummary(
         query: { ...DEFAULT_PROBLEMS_QUERY, days: request.windowDays },
         now,
         ...(request.rowLimit === undefined ? {} : { rowLimit: request.rowLimit }),
+        ...(request.skipWaits ? { skipWaits: true } : {}),
       });
       return sessionIssuesSummary(page, now.getTime());
     },

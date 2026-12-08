@@ -33,6 +33,10 @@ export const CORE_FLAGS = [
   // signal run stores the session issues (`trace_session_issues`) so a fix keeps its status and is
   // measured once applied. Owner: bercaakbayir. Remove once it is on for every organization.
   "provenFixes",
+  // Session issues leaves tools that wait for a person or hand the work to a sub-agent out of the
+  // rules that judge a tool's speed (`readings/trace-problems/waits.ts`). Owner: bercaakbayir.
+  // Remove once it is on for every organization.
+  "sessionIssueWaits",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

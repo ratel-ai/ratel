@@ -9,7 +9,10 @@ import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import { type IssueFixLink, issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
-import { sessionIssuesEnabled } from "@/lib/views/health/session-issues/gate";
+import {
+  sessionIssuesEnabled,
+  sessionIssueWaitsEnabled,
+} from "@/lib/views/health/session-issues/gate";
 import {
   loadProblemsPage,
   unavailableProblemsPage,
@@ -54,12 +57,14 @@ export default async function SessionIssuesPage({
   const search = await searchParams;
   const query = parseProblemsQuery(search, limits.agentHealthWindowDays);
   const distinctId = `project:${project.id}`;
+  // Fail closed: a switch that cannot be read judges every tool's speed, as before.
+  const skipWaits = await sessionIssueWaitsEnabled(organization);
   const loadModel = () =>
     loadOrFallback({
       operation: "session_issues_page",
       distinctId,
       fallback: unavailableProblemsPage(project.id, query),
-      load: () => loadProblemsPage({ projectId: project.id, query }),
+      load: () => loadProblemsPage({ projectId: project.id, query, skipWaits }),
     });
 
   // Fail closed: a switch that cannot be read leaves the page as it is without the session fixes.

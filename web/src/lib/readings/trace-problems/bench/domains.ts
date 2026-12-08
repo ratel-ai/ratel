@@ -25,6 +25,10 @@ export interface BenchDomain {
     upload: string;
     /** Called many times in some runs: what a run-level driver is planted on. */
     heavy: string;
+    /** Hands the work to a sub-agent: its time is the sub-agent's model calls. */
+    delegate: string;
+    /** Waits for a person: its time is theirs. */
+    wait: string;
   };
   /** A name the agent asks for that the project does not have. */
   missingTool: string;
@@ -54,6 +58,8 @@ export const BENCH_DOMAINS: readonly BenchDomain[] = [
       slow: "lookup_billing",
       upload: "attach_file",
       heavy: "search_kb",
+      delegate: "draft_reply",
+      wait: "request_signoff",
     },
     missingTool: "fetch_ticket_details",
     errors: {
@@ -75,6 +81,8 @@ export const BENCH_DOMAINS: readonly BenchDomain[] = [
       slow: "run_tests",
       upload: "write_blob",
       heavy: "grep_repo",
+      delegate: "review_change",
+      wait: "prompt_developer",
     },
     missingTool: "open_file_contents",
     errors: {
@@ -96,6 +104,8 @@ export const BENCH_DOMAINS: readonly BenchDomain[] = [
       slow: "run_aggregation",
       upload: "import_dashboard",
       heavy: "query_logs",
+      delegate: "triage_incident",
+      wait: "page_oncall",
     },
     missingTool: "get_log_lines",
     errors: {

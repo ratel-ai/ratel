@@ -31,7 +31,9 @@ import {
   parseFixBaseline,
   type StoredWaste,
 } from "@/lib/views/fixes/session-effect";
+import { sessionIssueWaitsEnabled } from "./gate";
 import { readRunSummaries } from "./run-summaries";
+import { WAITS } from "./waits";
 
 /**
  * Session issues, stored: a step of the signal run that reads the run's window with the Session
@@ -75,6 +77,8 @@ export interface StoreSessionIssuesInput {
   thresholds?: ProblemThresholds;
   /** Store only issues whose cause the traces hold (`evidence.ts`). On unless a caller turns it off. */
   requireEvidence?: boolean;
+  /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssueWaits`), as the page does. */
+  skipWaits?: boolean;
 }
 
 export interface StoreSessionIssuesResult {
@@ -276,6 +280,7 @@ export async function storeSessionIssues(
     ...(ownedTools === undefined ? {} : { ownedTools }),
     ...(runs === undefined ? {} : { runs }),
     ...(input.thresholds ? { thresholds: input.thresholds } : {}),
+    ...(input.skipWaits ? { waits: WAITS } : {}),
   });
   const result = await writeSessionIssues(
     input,
@@ -379,14 +384,22 @@ export async function measureAppliedFixes(
 export interface StoreWhenEnabledDeps {
   enabled: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
   store: (input: StoreSessionIssuesInput) => Promise<StoreSessionIssuesResult>;
+  /** Whether the reading leaves waiting and delegating tools out (`sessionIssueWaits`); not asked when left out. */
+  skipWaits?: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
 }
 
 /** The step behind its switch: off, nothing is read or written and null comes back. */
 export async function storeSessionIssuesWhenEnabled(
   organization: Pick<Organization, "id"> | null | undefined,
   input: StoreSessionIssuesInput,
-  deps: StoreWhenEnabledDeps = { enabled: sessionIssuesStoreEnabled, store: storeSessionIssues },
+  deps: StoreWhenEnabledDeps = {
+    enabled: sessionIssuesStoreEnabled,
+    store: storeSessionIssues,
+    skipWaits: sessionIssueWaitsEnabled,
+  },
 ): Promise<StoreSessionIssuesResult | null> {
   if (!(await deps.enabled(organization))) return null;
-  return deps.store(input);
+  // The stored issues are the page's: the same tools are left out of both.
+  const skipWaits = (await deps.skipWaits?.(organization)) ?? false;
+  return deps.store(skipWaits ? { ...input, skipWaits } : input);
 }

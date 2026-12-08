@@ -9,6 +9,7 @@ import type { ProblemThresholds } from "@/lib/readings/trace-problems/thresholds
 import { buildProblemsPage, EMPTY_PROBLEM_ANALYSIS, type ProblemsPageModel } from "./page-model";
 import type { ProblemsQuery } from "./paths";
 import { readRunSummaries } from "./run-summaries";
+import { WAITS } from "./waits";
 
 /**
  * The Session issues page's one read, bounded by a statement timeout: the
@@ -28,6 +29,8 @@ export interface ProblemsPageRequest {
   thresholds?: ProblemThresholds;
   /** List only issues whose cause the traces hold (`evidence.ts`). On unless a caller turns it off. */
   requireEvidence?: boolean;
+  /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssueWaits`). Off unless a caller turns it on. */
+  skipWaits?: boolean;
 }
 
 /** The window's events read and analyzed, against any database a bounded read runs on. */
@@ -54,6 +57,7 @@ export async function readProblemsPage(
     ...(ownedTools === undefined ? {} : { ownedTools }),
     ...(runs === undefined ? {} : { runs }),
     ...(request.thresholds ? { thresholds: request.thresholds } : {}),
+    ...(request.skipWaits ? { waits: WAITS } : {}),
   });
   return buildProblemsPage({
     projectId,

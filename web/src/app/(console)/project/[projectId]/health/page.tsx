@@ -54,7 +54,10 @@ import {
   loadTaskCompletionCard,
   type TaskCompletionCard,
 } from "@/lib/views/health/root-causes/completion-card";
-import { sessionIssuesEnabled } from "@/lib/views/health/session-issues/gate";
+import {
+  sessionIssuesEnabled,
+  sessionIssueWaitsEnabled,
+} from "@/lib/views/health/session-issues/gate";
 import {
   loadSessionIssuesSummary,
   type SessionIssuesSummaryModel,
@@ -175,7 +178,11 @@ export default async function AgentHealthPage({
       fallback: null,
       load: async () =>
         (await sessionIssuesEnabled(organization))
-          ? loadSessionIssuesSummary({ projectId: project.id, windowDays })
+          ? loadSessionIssuesSummary({
+              projectId: project.id,
+              windowDays,
+              skipWaits: await sessionIssueWaitsEnabled(organization),
+            })
           : null,
     }),
     // Root cause analysis, opened over this page from task completion: read only then.

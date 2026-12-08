@@ -1,4 +1,4 @@
-import { analyzeProblems, detectInstances } from "../analyze";
+import { type AnalyzeOptions, analyzeProblems, detectInstances } from "../analyze";
 import { toolBaselines } from "../baselines";
 import type { Cause } from "../contrast";
 import { detectContextGrowth, detectTruncatedAnswers } from "../detect-model";
@@ -15,6 +15,7 @@ import {
   type SessionTimeline,
   WINDOW_PROBLEM_KINDS,
 } from "../types";
+import { type WaitCheck, waitingTools } from "../waits";
 import type { BenchWindow } from "./cases";
 
 /**
@@ -262,14 +263,28 @@ function scoreSessions(
   }
 }
 
-/** The window issues the page lists for a window. */
-function shownWindowIssues(window: BenchWindow, t: ProblemThresholds): Problem[] {
-  const analysis = analyzeProblems(window.rows, {
+/** The typical call of a tool that waits for a person, in the bench: the caller's rule for a wait, with no name in it. */
+const BENCH_WAIT_TYPICAL_MS = 30_000;
+/** The bench's stand-in for the caller's rule: a tool whose typical finished call takes this long waits. */
+export const benchWaits: WaitCheck = (_toolId, durationsMs) => {
+  const sorted = [...durationsMs].sort((a, b) => a - b);
+  return sorted.length > 0 && sorted[Math.floor(sorted.length / 2)]! >= BENCH_WAIT_TYPICAL_MS;
+};
+
+/** How a window is read: its runs when it has them, and waiting and delegating tools left out when it asks. */
+export function benchOptions(window: BenchWindow, t: ProblemThresholds): AnalyzeOptions {
+  return {
     thresholds: t,
     windowMs: window.windowMs,
     requireEvidence: true,
     ...(window.runs ? { runs: window.runs } : {}),
-  });
+    ...(window.waits ? { waits: { check: benchWaits } } : {}),
+  };
+}
+
+/** The window issues the page lists for a window. */
+function shownWindowIssues(window: BenchWindow, t: ProblemThresholds): Problem[] {
+  const analysis = analyzeProblems(window.rows, benchOptions(window, t));
   return analysis.problems.filter((problem) => WINDOW_PROBLEM_KINDS.includes(problem.kind));
 }
 
@@ -302,8 +317,9 @@ function namedCause(problem: Problem): string | null {
 
 function windowOccurrences(window: BenchWindow, t: ProblemThresholds): ProblemInstance[] {
   const timelines = buildTimelines(window.rows);
+  const untimed = window.waits ? new Set(waitingTools(timelines, benchWaits).keys()) : undefined;
   const found = [
-    ...detectInWindow(timelines, toolBaselines(timelines), t).instances,
+    ...detectInWindow(timelines, toolBaselines(timelines), t, untimed).instances,
     ...detectTruncatedAnswers(timelines).instances,
     ...detectContextGrowth(timelines).instances,
     ...detectHiddenErrors(timelines).instances,
@@ -377,12 +393,7 @@ function scoreCauses(
   scores: Map<ProblemKind, KindScore>,
   misses: string[],
 ): void {
-  const problems = analyzeProblems(window.rows, {
-    thresholds: t,
-    windowMs: window.windowMs,
-    requireEvidence: true,
-    ...(window.runs ? { runs: window.runs } : {}),
-  }).problems;
+  const problems = analyzeProblems(window.rows, benchOptions(window, t)).problems;
   const planted = window.planted;
   if (planted) {
     const problem = problems.find(

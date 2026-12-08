@@ -72,10 +72,10 @@ Next reads, `next.config.ts`'s build-time variables and the variables a third-pa
 stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`, `provenFixes`): in the file `flags.<key>`, in the
+`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`, `provenFixes`, `sessionIssueWaits`): in the file `flags.<key>`, in the
 environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`, `FF_AGENTS_PAGES`,
 `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
-`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_HEALTH_SESSION_ISSUES` and `FF_PROVEN_FIXES`. `evals` gates Ratel
+`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_HEALTH_SESSION_ISSUES`, `FF_PROVEN_FIXES` and `FF_SESSION_ISSUE_WAITS`. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
@@ -116,8 +116,10 @@ the console and `list_fixes` / `get_fix` alike; with `healthSessionIssues` on as
 signal run stores the session issues (`trace_session_issues`), the ones that name a change are
 fixes a person can dismiss, mark applied and reopen, an applied one is measured by the next
 readings, the Session issues page links each issue to its fix, and the Overview leads with an
-error burst of the last day; rules only, no model called. Cloud ignores it and reads each flag (`evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`, `provenFixes`)
+error burst of the last day; rules only, no model called. `sessionIssueWaits` makes Session
+issues leave a tool that waits for a person or hands the work to a sub-agent out of "got worse
+(slower)". Cloud ignores it and reads each flag (`evalGate`,
+`rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`, `healthSessionIssues`, `provenFixes`, `sessionIssueWaits`)
 on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout answers a real 404 with the feature off, above
 the project's loading boundary. Everything else is on for everyone, as upstream retired its flags:

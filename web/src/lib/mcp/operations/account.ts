@@ -80,6 +80,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "provenFixes",
     note: "Fixes lists only changes that can be stated without the customer's code, and, with healthSessionIssues, the fixes of session issues: the signal run stores the issues, and a fix marked applied is measured before and since. list_fixes and get_fix read them.",
   },
+  {
+    key: "sessionIssueWaits",
+    note: "Session issues does not read a tool as slower when its time is a wait for a person or a sub-agent's work. get_session_issues reads it.",
+  },
 ];
 
 export interface AccountOperationDeps {

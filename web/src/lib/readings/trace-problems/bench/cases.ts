@@ -68,6 +68,8 @@ export interface BenchWindow {
   planted?: WindowTruth;
   /** Set on a control window: the window kind it resembles. */
   resembles?: ProblemKind;
+  /** Read with waiting and delegating tools left out of the rules that judge a tool's speed (`waits.ts`). */
+  waits?: boolean;
 }
 
 /** The change scenario's window, and the day of it the tool gets worse. */
@@ -506,6 +508,55 @@ function changeWindow(
 }
 
 /**
+ * A tool that takes far longer from one day on, every run a session with its
+ * run on the rows. `subject`: `plain`, an ordinary tool, which is a change;
+ * `delegate`, a tool that hands the work to a sub-agent, whose model calls
+ * start while it runs; `wait`, a tool that waits for a person. The last two
+ * are not a tool that got slower. Every run also calls the delegating tool, so
+ * a real change is read beside one.
+ */
+function slowerWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  subject: "plain" | "delegate" | "wait",
+) {
+  const random = seeded(seed);
+  const start = Math.floor(anchor / DAY) * DAY - CHANGE_WINDOW_DAYS * DAY;
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let day = 0; day < CHANGE_WINDOW_DAYS; day += 1) {
+    const worse = day >= CHANGE_DAY;
+    for (let k = 0; k < 20; k += 1) {
+      const s = benchSession(
+        `${d.id}-slower-${subject}-${day}-${k}`,
+        start + day * DAY + 60 * MINUTE + Math.floor(random() * (20 * 60 * MINUTE)),
+      );
+      s.run(`${d.id}-slower-${subject}-run-${day}-${k}`);
+      s.model({ finishReason: "tool_calls" }).call(d.tools.list);
+      s.model({ finishReason: "tool_calls" }).call(d.tools.read, {
+        ms:
+          subject === "plain" && worse ? between(random, 5_000, 7_000) : between(random, 250, 450),
+      });
+      if (subject === "plain" && worse) parts.steps.push(s.lastId);
+      s.model({ finishReason: "tool_calls" }).call(d.tools.delegate, {
+        ms:
+          subject === "delegate" && worse
+            ? between(random, 36_000, 44_000)
+            : between(random, 7_000, 9_000),
+        inside: 2,
+      });
+      if (subject === "wait")
+        s.model({ finishReason: "tool_calls" }).call(d.tools.wait, {
+          ms: worse ? between(random, 140_000, 170_000) : between(random, 35_000, 45_000),
+        });
+      s.model({ finishReason: "stop" });
+      parts.rows.push(...s.rows);
+    }
+  }
+  return parts;
+}
+
+/**
  * Runs, one a session, some ending without an answer: the last model call was
  * stopped (finish reason `aborted`) at a time limit. `mode`: `driven`, mostly
  * runs that call one tool many times; `random`, any run alike; `clean`, none.
@@ -880,6 +931,38 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         "change_point",
         CHANGE_WINDOW_DAYS,
       ),
+      // Read with waiting and delegating tools left out: an ordinary tool that got slower is still a change.
+      {
+        ...scenario(
+          d,
+          "slower",
+          slowerWindow(d, anchor, seed + 30, "plain"),
+          { kind: "change_point", subjectTool: d.tools.read, cause: String(changeAt) },
+          CHANGE_WINDOW_DAYS,
+        ),
+        waits: true,
+      },
+      // A sub-agent's work that got longer, and a person who answers later, are not a tool that got slower.
+      {
+        ...control(
+          d,
+          "slower-delegate",
+          slowerWindow(d, anchor, seed + 31, "delegate"),
+          "change_point",
+          CHANGE_WINDOW_DAYS,
+        ),
+        waits: true,
+      },
+      {
+        ...control(
+          d,
+          "slower-wait",
+          slowerWindow(d, anchor, seed + 32, "wait"),
+          "change_point",
+          CHANGE_WINDOW_DAYS,
+        ),
+        waits: true,
+      },
       scenario(d, "no-answer-driven", noAnswerWindow(d, anchor, seed + 8, "driven"), {
         kind: "run_no_answer",
         subjectTool: null,

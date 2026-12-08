@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { analyzeProblems } from "../analyze";
 import { resolveProblemThresholds } from "../thresholds";
 import { type ProblemKind, WINDOW_PROBLEM_KINDS } from "../types";
-import { BENCH_ANCHOR, buildBench } from "./cases";
+import { BENCH_ANCHOR, type BenchWindow, buildBench } from "./cases";
 import { BENCH_DOMAINS } from "./domains";
 import {
+  benchOptions,
   causeOf,
   type KindScore,
   nearOf,
@@ -193,4 +195,32 @@ test("runs that end without an answer at random name no cause; a clean window li
   const row = score.all.find((one) => one.kind === "run_no_answer")!;
   assert.equal(row.causeScored, 6);
   assert.equal(row.causeRight, 6);
+});
+
+test("a sub-agent's work that got longer, and a person who answers later, read as a slower tool only when waits are not left out", () => {
+  const slowerIds = (window: BenchWindow, waits: boolean) =>
+    analyzeProblems(window.rows, benchOptions({ ...window, waits }, T))
+      .problems.filter((problem) => problem.kind === "change_point")
+      .map((problem) => problem.subjectKey);
+  for (const domain of BENCH_DOMAINS) {
+    const own = (id: string) => windows.find((w) => w.id === `${domain.id}/${id}`)!;
+    const { read, delegate, wait } = domain.tools;
+    // Every tool judged, as before: both look-alikes are listed as a tool that got slower.
+    assert.deepEqual(slowerIds(own("slower-delegate"), false), [`${delegate}|latency`]);
+    assert.deepEqual(slowerIds(own("slower-wait"), false), [`${wait}|latency`]);
+    // Left out: neither is listed, and the ordinary tool that got slower still is.
+    assert.deepEqual(slowerIds(own("slower-delegate"), true), []);
+    assert.deepEqual(slowerIds(own("slower-wait"), true), []);
+    assert.deepEqual(slowerIds(own("slower"), true), [`${read}|latency`]);
+    // Why each was left out: one read from the runs, one by the caller's rule.
+    const untimed = (id: string) =>
+      Object.fromEntries(
+        (analyzeProblems(own(id).rows, benchOptions(own(id), T)).untimedTools ?? []).map((tool) => [
+          tool.toolId,
+          tool.reason,
+        ]),
+      );
+    assert.deepEqual(untimed("slower-wait"), { [delegate]: "delegates", [wait]: "waits" });
+    assert.deepEqual(untimed("slower"), { [delegate]: "delegates" });
+  }
 });
