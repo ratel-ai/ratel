@@ -12,6 +12,7 @@ settings.md                       Every setting of the platform (generated from 
 self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 self-hosting/integrations.md      Self-hosting: Slack, sandboxes and the Ratel Cloud services
 self-hosting/local-models.md      Self-hosting with no model key, or with Ollama or llama.cpp
+self-hosting/kafka.md             Self-hosting: Kafka as the ingest queue (INGEST_KAFKA_WRITE)
 geography.md                      Where traces come from: the map widget and its data
 baseline-capture-distributed.md   Collecting seeding evidence from a multi-instance host
 internal-api.md                   The service-to-service routes, off by default
@@ -23,6 +24,8 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 [Settings reference](settings.md) — every setting of the platform, by section: its environment variable, its config-file key, its default and what it does. Generated from `web/src/config.ts` with `pnpm --filter @ratel/platform settings:generate`; a test fails when they differ.
 
 [Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, and which attributes unlock which pages.
+
+[Kafka as the ingest queue](self-hosting/kafka.md) — the writer (`INGEST_KAFKA_WRITE`) and the reader (`INGEST_QUEUE=kafka`), the topics to create, a compose example with a single-broker Kafka (`docker-compose.kafka.yml`), and the answers senders get.
 
 [Integrations on a self-hosted install](self-hosting/integrations.md) — Slack alerts, the Slack app, sandboxes (`SANDBOX_CALLBACK_URL`) and the optional Ratel Cloud services, with what works on a `localhost` install.
 

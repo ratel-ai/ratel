@@ -309,6 +309,8 @@ Model overrides; unset, each job uses its own default.
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `INGEST_QUEUE` | `ingest.queue` | `direct` | What the worker stores besides this deployment's own ingest (ADR-0010). `direct`: nothing. `kafka`: the topics that a gateway writes. The routes and their queue (`experimentalQueue`) do not depend on it. Values: `direct`, `kafka`. |
+| `INGEST_KAFKA_WRITE` | `ingest.kafka.write` | off | The writer (ADR-0010): the three ingest routes publish each accepted request to Kafka instead of storing it. Its own switch, never implied by `queue` = `kafka`. Needs `brokers` and `writeTopic`; `true`, `1`, `false` or `0`, anything else is refused. Values: `true`, `1`, `false` or `0`. |
+| `INGEST_KAFKA_WRITE_TOPIC` | `ingest.kafka.writeTopic` | unset | The writer's topic, for each organization that the edition does not route (`ingestTopicFor`). |
 | `INGEST_KAFKA_BROKERS` | `ingest.kafka.brokers` | unset | Comma-separated `host:port`. |
 | `INGEST_KAFKA_SECURITY` | `ingest.kafka.security` | `plaintext` | `iam`: Amazon MSK's IAM login over TLS, with the AWS credential chain. Values: `plaintext`, `tls`, `iam`. |
 | `INGEST_KAFKA_REGION` | `ingest.kafka.region` | unset | The AWS region of Amazon MSK, for `security` = `iam`. |

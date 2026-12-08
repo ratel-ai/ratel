@@ -200,7 +200,7 @@ function Node({ node, href }: { node: PlacedNode; href: string | null }) {
         className={`text-xs tabular-nums ${node.failing ? "fill-danger" : "fill-fg-subtle"}`}
       >
         {countText(node)}
-        {node.failing ? `, ${formatPercent(node.errorRate)} errors` : null}
+        {node.failing ? `, ${errorText(node)}` : null}
       </text>
     </g>
   );
@@ -235,7 +235,13 @@ function nodeHref(projectId: string, node: TopologyNode, range: string): string 
 
 function nodeText(node: TopologyNode): string {
   const kind = { agent: "Agent ", mcp: "MCP server ", project: "" }[node.kind];
-  return `${kind}${node.name}: ${countText(node)}, ${formatPercent(node.errorRate)} errors`;
+  return `${kind}${node.name}: ${countText(node)}, ${errorText(node)}`;
+}
+
+/** An agent's rate is its runs with an error span (a failed tool call is enough), not its failed runs. */
+function errorText(node: TopologyNode): string {
+  const rate = formatPercent(node.errorRate);
+  return node.kind === "agent" ? `${rate} with an error` : `${rate} errors`;
 }
 
 function edgeText(edge: PlacedEdge): string {

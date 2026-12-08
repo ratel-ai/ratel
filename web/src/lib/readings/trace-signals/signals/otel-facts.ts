@@ -35,7 +35,14 @@ export interface OtelStepFact {
 /** Model round trips of one trace. */
 export interface OtelTraceFact {
   modelCalls: number;
+  /** Input tokens summed over its model calls; 0 when {@link OtelTraceFact.tokensUnread}. */
   inputTokens: number;
+  /**
+   * A model call reported more input than {@link MAX_CALL_INPUT_TOKENS}: a run's usage
+   * summed on one span (Beluga 3.3–3.6), so the trace's input tokens are not known and
+   * the token signals do not read it.
+   */
+  tokensUnread?: true;
   outputTokens: number;
   /** Union of the tool names offered across the trace's model calls. */
   menus: Set<string>;
@@ -128,6 +135,12 @@ export interface OtelFactRow {
 }
 
 export const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
+
+/**
+ * More input than one model call can read: above the largest context window
+ * (10 million tokens), a reading is a sum over calls, not one call's input.
+ */
+export const MAX_CALL_INPUT_TOKENS = 10_000_000;
 export const OTEL_FACT_TYPES = [
   "invoke_end",
   "invoke_error",
@@ -265,7 +278,9 @@ function addModelCall(facts: OtelFacts, row: OtelFactRow, intern: (name: string)
   trace.reportsEndings ||=
     !ending.failed && (ending.finishReason?.trim() ?? "") !== "" && (ending.outputTokens ?? 0) > 0;
   trace.modelCalls += 1;
-  trace.inputTokens += row.inputTokens ?? 0;
+  if ((row.inputTokens ?? 0) > MAX_CALL_INPUT_TOKENS) trace.tokensUnread = true;
+  // Unread, the trace has no input tokens: a part of them would read as all of them.
+  trace.inputTokens = trace.tokensUnread ? 0 : trace.inputTokens + (row.inputTokens ?? 0);
   trace.outputTokens += row.outputTokens ?? 0;
   const menu = (row.menu ?? []).filter((name) => typeof name === "string" && name.length > 0);
   if (menu.length > 0) {

@@ -46,6 +46,7 @@ export const CONFIG_DEFAULTS = {
   ingest: {
     queue: "direct",
     kafka: {
+      write: false,
       security: "plaintext",
       groupId: "ratel-ingest",
       deadLetterTopic: "ratel-ingest-dead-letters",

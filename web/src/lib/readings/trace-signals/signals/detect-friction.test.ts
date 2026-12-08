@@ -154,6 +154,21 @@ test("token_heavy stays silent when tokens are spread evenly", () => {
   assert.equal(only(analyze(world).signals, "token_heavy").length, 0);
 });
 
+test("token_heavy reads no turn whose one model call reports more input than any context window", () => {
+  // Beluga 3.3–3.6 sent one chat span per run carrying the usage of every call in it
+  // (up to 1.78 billion input tokens): not one model call, so not the turn's input.
+  const world = otelWorld([
+    ...times(57, () => trace([call("a")], { modelCalls: 2, inputTokens: 20_000 })),
+    ...times(3, () => trace([call("a")], { modelCalls: 40, inputTokens: 2_000_000 })),
+    ...times(2, () => trace([call("a")], { modelCalls: 1, inputTokens: 1_782_702_938 })),
+  ]);
+  const [signal] = only(analyze(world).signals, "token_heavy");
+  assert.ok(signal);
+  assert.equal(signal.metrics.n, 60, "the two aggregated turns are not read");
+  assert.equal(signal.metrics.maxTokens, 2_000_000);
+  assert.equal(signal.metrics.heavyTokens, 2_000_000);
+});
+
 /* - system_turn_failing -------------------------------------------------- */
 
 test("system_turn_failing fires when turns a background task started fail far more than people's", () => {

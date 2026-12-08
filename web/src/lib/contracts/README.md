@@ -249,4 +249,6 @@ run wanted vectors with no key, so the edition can record the call it skipped.
 It lives here so that nothing above it, and nothing in an edition, has to name a vendor's types.
 `ingest-queue.ts` is the queue that a worker reads telemetry from (ADR-0010): `publish` and `consume`,
 with what a handler answers. It is not part of a composition: the core's driver is in
-`lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on.
+`lib/ingest/queue/kafka`, and `INGEST_QUEUE=kafka` turns it on. With the writer on
+(`INGEST_KAFKA_WRITE=1`), the composition's optional `ingestTopicFor(organizationId)` names an
+organization's topic; absent in the open-source edition, where the configured one is used.
