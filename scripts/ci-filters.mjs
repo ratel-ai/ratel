@@ -46,6 +46,7 @@ export const SCRIPT_OWNERS = {
   "scripts/deploy.test.mjs": "platform",
   "scripts/deploy-buttons.mjs": "platform",
   "scripts/deploy-buttons.test.mjs": "platform",
+  "scripts/release-smoke.sh": "platform",
 
   "scripts/workflow-contracts.test.mjs": "changes",
   "scripts/ci-filters.mjs": "changes",

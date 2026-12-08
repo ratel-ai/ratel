@@ -369,6 +369,20 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
       } catch (error) {
         console.error("Login: the first-admin check failed; the console stays closed.", error);
       }
+      // A headless install's first API key (RATEL_BOOTSTRAP_API_KEY): stored once, never logged.
+      if (login.bootstrapApiKey) {
+        try {
+          const { getDb } = await import("@/lib/platform/db/client");
+          const { bootstrapApiKey } = await import("@/lib/platform/api-keys/bootstrap");
+          const { LOCAL_ORGANIZATION_ID } = await import("@/lib/adapters/oss/session");
+          await bootstrapApiKey(getDb(), LOCAL_ORGANIZATION_ID, login.bootstrapApiKey, console);
+        } catch (error) {
+          console.error(
+            "API key: RATEL_BOOTSTRAP_API_KEY could not be stored:",
+            error instanceof Error ? error.message : "unknown error",
+          );
+        }
+      }
     }
   }
   const { assertCronConfig, startInProcessScheduler } = await import("@/lib/jobs/scheduler");

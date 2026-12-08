@@ -4,8 +4,10 @@
 #   a pushed tag vX.Y.Z or vX.Y.Z-rc.N                      X.Y.Z, X.Y, latest (a pre-release: only its version)
 #   a push to main                                          edge
 #   manual dispatch with `tag`                              that tag only (a test, for example 0.0.0-test)
-# Each image carries OCI labels, a provenance attestation and an SBOM. After the push, the smoke
-# job runs each platform of the app image on Postgres and waits for /api/health.
+# Each image carries OCI labels, a provenance attestation and an SBOM. Before any tag, the
+# release-smoke job installs each platform of the app image with compose and uses it (scripts/release-smoke.sh):
+# when it fails, merge does not run and no tag moves. After the tags, the smoke job runs each
+# platform of the app image on Postgres and waits for /api/health.
 name: image
 
 on:
@@ -118,9 +120,50 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # Joins the two platforms of an image, with their attestations, under its tags.
-  merge:
+  # The release smoke test (RELEASING.md, "Smoke test") on each platform of the app image, pulled
+  # by digest on a runner of that platform before any tag points at it: a fresh compose install from this checkout's docker-compose.yml
+  # and .env.example, the admin and an API key made with no browser, a trace (202) read back over
+  # MCP, MCP tools/list, and no level-50 log line in the first 2 minutes. merge needs it, so a
+  # failure publishes no version, latest, edge or test tag.
+  release-smoke:
+    name: release smoke (${{ matrix.arch.platform }})
     needs: build
+    runs-on: ${{ matrix.arch.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - { platform: amd64, runner: ubuntu-24.04 }
+          - { platform: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: digests-oss-${{ matrix.arch.platform }}
+          path: digests
+      - name: Install and use the image
+        env:
+          SMOKE_OUT: ${{ runner.temp }}/release-smoke
+        run: |
+          digest=$(ls digests)
+          scripts/release-smoke.sh "docker.io/ratelai/ratel@sha256:$digest"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-smoke-logs-${{ matrix.arch.platform }}
+          path: ${{ runner.temp }}/release-smoke
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Joins the two platforms of an image, with their attestations, under its tags. Only after the
+  # release smoke test passed.
+  merge:
+    needs: [build, release-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:

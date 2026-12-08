@@ -152,9 +152,18 @@ The sign-in page then shows **Sign in with …**. Set at least one allowed list;
 
 ### First steps
 
-1. In the console, open **Settings > API keys** and create a key. It is shown once.
-2. Send a first trace. The same page shows a TypeScript and a curl snippet with your endpoint; the curl one posts a single span to the traces endpoint and answers `202`. Set `RATEL_API_KEY` to the key.
+1. In the console, open **Settings > API keys** and create a key. It is shown once. With no browser (a CI job, a script), choose the key yourself instead: put `RATEL_BOOTSTRAP_API_KEY=rtl_<32 or more letters, digits, - or _>` in `.env` (for example `printf 'rtl_%s\n' "$(openssl rand -hex 24)"`) and start or restart. The start stores its hash in your oldest project, or in a new **Default** project when there is none, and logs the project, never the key. Later starts find it and change nothing, and a key you revoke stays revoked.
+2. Send a first trace. The same page shows a TypeScript and a curl snippet with your endpoint; the curl one posts a single span to the traces endpoint and answers `202`. Set `RATEL_API_KEY` to the key. [Sending data](docs/self-hosting/sending-data.md) has every endpoint (traces, logs, SDK events, catalogs), gRPC, and the attributes each reading needs.
 3. To let an agent query Ratel, connect it over MCP: `POST <BASE_URL>/api/mcp` with `Authorization: Bearer <project key>`. The console's **Integrations** page has copy-paste setup for Claude Code, Claude Desktop, Cursor and VS Code, for example `claude mcp add --transport http ratel <BASE_URL>/api/mcp --header "Authorization: Bearer $RATEL_API_KEY"`. Details are in [web/src/lib/mcp/README.md](web/src/lib/mcp/README.md).
+
+### Integrations
+
+[Integrations on a self-hosted install](docs/self-hosting/integrations.md) tells what each integration needs and what works on `localhost`:
+
+- **MCP clients** (Claude Code, Claude Desktop, Cursor, VS Code): the organization's **Integrations** page has their setup. They use a project API key, as in [First steps](#first-steps).
+- **Slack alerts** with an incoming webhook: `RATEL_SECRET_KEY`. The **Slack app**, with channels and buttons, also needs an https `APP_PUBLIC_URL`.
+- **GitHub repositories**: [their own guide](docs/github-repositories.md).
+- **Sandboxes** and the optional **Ratel Cloud services**: a VM service or a `RATEL_CLOUD_API_KEY`. The install calls Ratel Cloud, never the other way.
 
 ### Data retention
 
@@ -233,6 +242,10 @@ Model keys are optional, and so is the vendor of each kind of model (`MODEL_PROV
 **Backups.** All state is in the Postgres volume (`ratel_pgdata`). Dump it with `docker compose exec -T db pg_dump -U ratel ratel > ratel.sql`, and restore into an empty database with `docker compose exec -T db psql -U ratel ratel < ratel.sql`. Keep `.env` too: a lost `TRACE_SIGNALS_HASH_SALT` splits old hashes from new, and a lost `RATEL_SECRET_KEY` cannot open the stored Slack secrets.
 
 **Upgrades.** Rerun the installer. By hand: check out the release's tag, set `RATEL_VERSION` in `.env` to the same version and run `docker compose up -d --wait`. The volume stays, also when the running version was built from source: its old `ratel-web` and `ratel-worker` images can then be deleted. Migrations run on boot and only add to the schema, so a rollback means restoring the dump you took before the upgrade and running the earlier version.
+
+**Supported versions.** Fixes, security fixes included, ship as a patch of the newest minor release (`X.Y`). An older minor gets no patch: upgrade to the newest release to get the fix. Each release is installed and used by a smoke test before its image is tagged ([RELEASING.md](RELEASING.md#smoke-test)). [SECURITY.md](SECURITY.md) tells how to report a vulnerability.
+
+**What the install sends.** Nothing to Ratel: no usage ping, no install count and no error reports. It calls an outside service only when you set one up: your model providers with their keys, Slack, the [Ratel Cloud services](docs/self-hosting/integrations.md#ratel-cloud-services) with `RATEL_CLOUD_API_KEY`, and `RATEL_SELF_TELEMETRY_*` when you set both its key and its endpoint.
 
 ### Everyday commands
 

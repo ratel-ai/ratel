@@ -292,6 +292,13 @@ export const CONFIG_SCHEMA = schema({
      * only while the install has no account. The installer generates it and prints it once.
      */
     adminPassword: optional("RATEL_ADMIN_PASSWORD", configured, { sensitive: true }),
+    /**
+     * An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with
+     * no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest
+     * project, or in a new "Default" project; later boots find it and do nothing. Ignored by the
+     * Cloud edition.
+     */
+    bootstrapApiKey: optional("RATEL_BOOTSTRAP_API_KEY", configured, { sensitive: true }),
     oidc: {
       /**
        * An OpenID Connect provider for the open-source console's sign-in (ADR-0021), for example

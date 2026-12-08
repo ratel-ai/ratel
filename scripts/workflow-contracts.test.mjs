@@ -108,9 +108,21 @@ test("image.yml builds each platform of each image on a native runner", () => {
 // A tag must never name one platform only: the builds push by digest, and only `merge` tags.
 test("image.yml tags an image only after both platforms are pushed", () => {
   assert.match(jobBody(imageWorkflow, "build"), /outputs: .*push-by-digest=true/);
-  assert.match(jobBody(imageWorkflow, "merge"), /needs: build\n/);
+  assert.match(jobBody(imageWorkflow, "merge"), /needs: \[build, release-smoke\]\n/);
   assert.match(jobBody(imageWorkflow, "merge"), /imagetools create/);
   assert.match(jobBody(imageWorkflow, "smoke"), /needs: merge\n/);
+});
+
+// A release whose image fails the smoke test gets no tag: merge, the only job that tags, needs it.
+test("image.yml runs the release smoke test on the pushed digest before any tag", () => {
+  const smoke = jobBody(imageWorkflow, "release-smoke");
+  assert.match(smoke, /needs: build\n/);
+  assert.match(smoke, /name: digests-oss-\$\{\{ matrix\.arch\.platform \}\}\n/);
+  assert.match(smoke, /platform: amd64, runner: ubuntu-24\.04 \}/);
+  assert.match(smoke, /platform: arm64, runner: ubuntu-24\.04-arm \}/);
+  assert.match(smoke, /scripts\/release-smoke\.sh "docker\.io\/ratelai\/ratel@sha256:\$digest"/);
+  assert.doesNotMatch(smoke, /continue-on-error|imagetools create/);
+  assert.match(jobBody(imageWorkflow, "merge"), /needs: \[build, release-smoke\]\n/);
 });
 
 test("image.yml keeps labels, annotations, provenance and SBOM on each platform", () => {
