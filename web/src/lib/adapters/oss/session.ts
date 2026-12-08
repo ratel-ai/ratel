@@ -88,10 +88,8 @@ export function createOssSession(deps: OssSessionDeps): SessionPort {
     async memberEmail(organizationId, externalId) {
       return (await member(organizationId, externalId))?.email ?? null;
     },
-    // A full-access project key still acts as an admin over MCP until RTL-1075 narrows it.
-    async keysActAsAdmin(organizationId) {
-      return organizationId === LOCAL_ORGANIZATION_ID;
-    },
+    // No `keysActAsAdmin`: a project key is no person, and the install has members now, so no key
+    // acts as an organization admin over MCP (ADR-0021). An admin does those actions in the console.
     async userMemberships(userId) {
       const account = await member(LOCAL_ORGANIZATION_ID, userId);
       return account ? [{ organization: deps.organization(), role: account.role }] : [];

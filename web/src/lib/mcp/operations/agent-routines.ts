@@ -57,8 +57,10 @@ const routineIdParam = z
 export function agentRoutineOperations(
   deps: AgentRoutineOperationDeps = defaultAgentRoutineDeps,
 ): McpOperation[] {
+  // An organization admin, or the Project Agent applying a card that an admin accepted. A project
+  // key is no person and never an admin (ADR-0021): any member can make one.
   const isAdmin = (ctx: OperationContext) =>
-    ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin";
+    ctx.auth.kind === "project-agent" || callerRole(ctx) === "admin";
   const actionDeps = (ctx: OperationContext) =>
     deps.routineDeps(mcpAgentAccess(ctx, deps.enabled), async () => isAdmin(ctx));
   /** Only an admin changes or disables a system routine: also checked for a card's approver. */

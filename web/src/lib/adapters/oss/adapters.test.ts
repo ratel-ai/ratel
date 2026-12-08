@@ -28,9 +28,8 @@ describe("oss session", () => {
     assert.equal(await ossSession.actingAs(), null);
   });
 
-  it("lets a full-access key act as the admin of its own organization only", async () => {
-    assert.equal(await ossSession.keysActAsAdmin?.(LOCAL_ORGANIZATION_ID), true);
-    assert.equal(await ossSession.keysActAsAdmin?.("00000000-0000-4000-8000-000000000999"), false);
+  it("lets no project key act as an organization admin: a member can make one (ADR-0021)", () => {
+    assert.equal(ossSession.keysActAsAdmin, undefined);
   });
 });
 

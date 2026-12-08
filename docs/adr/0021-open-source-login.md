@@ -89,8 +89,13 @@ change) stay theirs.
 - SDKs, MCP clients, webhooks and the cron route work as before, with their own credentials.
 - The installer's Caddy basic auth (public mode) still works. It is now a second login in front
   of the console. Removing it is a follow-up.
-- A full-access project key still acts as an organization admin in MCP operations
-  (`keysActAsAdmin`) until RTL-1075 narrows it.
+- A project key is no person, so it is never an organization admin over MCP, even with full
+  access: the open-source session has no `keysActAsAdmin`. The operations that need an admin
+  (repository link, unlink and setup, the Ratel Cloud switch, the agent's Slack card channel, a
+  system routine) refuse a key. A key keeps every project-level operation its scopes allow. An
+  admin does the refused actions in the console; the same operations work for an admin who signs
+  in over MCP, where the edition offers that (Cloud). The Project Agent still applies a card that
+  an admin accepted.
 - The rate limit of sign-in is per process. Several web processes allow that many more tries.
 - The login keeps its own small database pool (3 connections), because the adapters are the lowest
   layer and may not import the platform's client (ADR-0004).
