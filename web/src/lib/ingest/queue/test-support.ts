@@ -38,6 +38,7 @@ import {
   markIngestBatchDone,
   retryIngestBatch,
 } from "@/lib/ingest/queue/queries";
+import type { IngestWriterDeps } from "@/lib/ingest/queue/writer";
 import { type ProcessEventsDeps, processEvents } from "@/lib/ingest/trace-events/process-events";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import {
@@ -468,6 +469,68 @@ export async function ingestThroughLane(deployment: Deployment, sent: Sent): Pro
   await ingest("events", events, (request) =>
     handleRuntimeEventsRequest(request, eventsRouteDeps(deployment, { ingestQueue })),
   );
+}
+
+/** The answers of the routes with the Kafka writer on (`INGEST_KAFKA_WRITE`), in the order sent. */
+export interface WriterAnswer {
+  signal: Signal;
+  status: number;
+  body: string;
+  headers: Headers;
+}
+
+/**
+ * Sends the bodies to the routes with the Kafka writer on, which publish them through
+ * `ingestWriter`; absent `events` send none. With `lane`, ADR-0009's queue is on too, so it would take what the writer did not.
+ */
+export async function ingestThroughWriter(
+  deployment: Deployment,
+  sent: Pick<Sent, "traces" | "logs"> & Partial<Pick<Sent, "events">>,
+  ingestWriter: IngestWriterDeps,
+  lane = false,
+): Promise<WriterAnswer[]> {
+  const ingestQueue: IngestQueueAcceptDeps = {
+    enabled: () => lane,
+    enqueue: (batch) => enqueueIngestBatch(batch, deployment.db),
+    scheduleDrain: () => undefined,
+  };
+  const answers: WriterAnswer[] = [];
+  const answer = async (signal: WriterAnswer["signal"], response: Response) => {
+    answers.push({
+      signal,
+      status: response.status,
+      body: await response.text(),
+      headers: response.headers,
+    });
+  };
+  for (const body of sent.traces) {
+    const request = ingestRequest("traces", body);
+    await answer(
+      "traces",
+      await handleTracesRequest(
+        request,
+        tracesRouteDeps(deployment, { ingestQueue, ingestWriter }),
+      ),
+    );
+  }
+  for (const body of sent.logs) {
+    const request = ingestRequest("logs", body);
+    await answer(
+      "logs",
+      await handleLogsRequest(request, logsRouteDeps(deployment, { ingestQueue, ingestWriter })),
+    );
+  }
+  for (const body of sent.events ?? []) {
+    const request = ingestRequest("events", body);
+    await answer(
+      "events",
+      await handleRuntimeEventsRequest(
+        request,
+        eventsRouteDeps(deployment, { ingestQueue, ingestWriter }),
+      ),
+    );
+  }
+  return answers;
 }
 
 /** One worker's lane until the queue is empty. */

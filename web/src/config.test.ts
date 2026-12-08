@@ -68,6 +68,51 @@ test("INGEST_QUEUE names a known queue, from the environment or the file", () =>
   }
 });
 
+test("the Kafka writer is off by default, and INGEST_QUEUE=kafka leaves it off", () => {
+  assert.equal(resolveConfig().ingest.kafka.write, false);
+  const reading = resolveConfig({
+    env: {
+      INGEST_QUEUE: "kafka",
+      INGEST_KAFKA_BROKERS: "localhost:9092",
+      INGEST_KAFKA_TOPICS: "ratel-ingest",
+    },
+  });
+  assert.equal(reading.ingest.queue, "kafka");
+  assert.equal(reading.ingest.kafka.write, false);
+  assert.equal(reading.ingest.kafka.writeTopic, undefined);
+});
+
+test("INGEST_KAFKA_WRITE turns the writer on only with brokers and a topic", () => {
+  const writer = (env: Record<string, string>) =>
+    resolveConfig({ env: { INGEST_KAFKA_WRITE: "1", ...env } });
+  const on = writer({
+    INGEST_KAFKA_BROKERS: "localhost:9092",
+    INGEST_KAFKA_WRITE_TOPIC: " ratel-ingest ",
+  });
+  assert.equal(on.ingest.kafka.write, true);
+  assert.equal(on.ingest.kafka.writeTopic, "ratel-ingest");
+  assert.equal(on.ingest.queue, "direct", "the writer does not imply the reader");
+  assert.match(
+    configErrorOf(() => writer({ INGEST_KAFKA_WRITE_TOPIC: "ratel-ingest" })).message,
+    /INGEST_KAFKA_WRITE=1 needs INGEST_KAFKA_BROKERS/,
+  );
+  assert.match(
+    configErrorOf(() => writer({ INGEST_KAFKA_BROKERS: "localhost:9092" })).message,
+    /INGEST_KAFKA_WRITE=1 needs INGEST_KAFKA_WRITE_TOPIC/,
+  );
+  assert.equal(resolveConfig({ env: { INGEST_KAFKA_WRITE: "0" } }).ingest.kafka.write, false);
+  for (const value of ["yes", "on", "kafka"]) {
+    assert.match(
+      configErrorOf(() => resolveConfig({ env: { INGEST_KAFKA_WRITE: value } })).message,
+      /INGEST_KAFKA_WRITE/,
+    );
+  }
+  const configPath = configFile("ingest-writer.json", {
+    ingest: { kafka: { write: true, brokers: "localhost:9092", writeTopic: "ratel-ingest" } },
+  });
+  assert.equal(resolveConfig({ configPath }).ingest.kafka.write, true);
+});
+
 test("file only", () => {
   const configPath = configFile("file-only.json", {
     database: { url: "postgres://file@localhost/ratel", poolMax: 4 },

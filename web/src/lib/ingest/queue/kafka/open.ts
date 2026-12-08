@@ -1,6 +1,11 @@
 import type { Config } from "@/config";
 import { createKafkaClient } from "./client";
-import { createKafkaQueue, type KafkaQueue } from "./kafka-queue";
+import {
+  createKafkaQueue,
+  createKafkaWriter,
+  type KafkaQueue,
+  type KafkaWriter,
+} from "./kafka-queue";
 import { createPerTopicKafkaQueue, TOPIC_PLACEHOLDER } from "./per-topic";
 
 /**
@@ -30,6 +35,18 @@ export async function openKafkaQueue(
     groupId: kafka.groupId,
     deadLetterTopic: kafka.deadLetterTopic,
   });
+}
+
+/** The writer of `INGEST_KAFKA_WRITE` (ADR-0010) over the shared broker settings. */
+export async function openKafkaWriter({ kafka }: Config["ingest"]): Promise<KafkaWriter> {
+  const brokers = listOf(kafka.brokers);
+  if (brokers.length === 0) throw new Error("INGEST_KAFKA_WRITE=1 needs INGEST_KAFKA_BROKERS");
+  const client = await createKafkaClient({
+    brokers,
+    security: kafka.security,
+    region: kafka.region,
+  });
+  return createKafkaWriter(client);
 }
 
 function listOf(value: string | undefined): string[] {

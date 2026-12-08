@@ -62,7 +62,9 @@ Limits:
 
 You do not need Kafka. By default Ratel stores each request while it answers. A busy install can
 turn on the Postgres ingest queue, which keeps the body and lets the worker store it:
-see [ADR 0009](../adr/0009-queued-ingest.md).
+see [ADR 0009](../adr/0009-queued-ingest.md). If you run Kafka, Ratel can use it as the ingest
+queue instead: see [Kafka as the ingest queue](kafka.md). With it on, the answers differ
+(an accepted request is `202` with no counts, and `503` when Kafka is unreachable).
 
 ## 3. Traces
 
