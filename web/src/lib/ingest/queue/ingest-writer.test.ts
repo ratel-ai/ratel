@@ -7,7 +7,10 @@ import type { CompositionPorts } from "@/lib/contracts/composition";
 import { handleLogsRequest } from "../otlp/logs-route-handler";
 import { handleTracesRequest } from "../otlp/route-handler";
 import { handleRuntimeEventsRequest } from "../trace-events/route-handler";
+import type { IngestQueueAcceptDeps } from "./accept";
 import { ingestWriterRouteDeps, resetIngestWriterForTests } from "./ingest-writer";
+import { enqueueIngestBatch } from "./queries";
+import { ingestQueueEnabled } from "./settings";
 import {
   type Deployment,
   dumpTables,
@@ -52,21 +55,41 @@ after(async () => {
   for (const { client } of deployments) await client.close();
 });
 
+/**
+ * ADR-0009's lane as the routes wire it (`ingestQueueAcceptDeps`): `EXPERIMENTAL_INGEST_QUEUE`, read per
+ * request, over this test's database instead of the app's.
+ */
+function laneOf(target: Deployment): IngestQueueAcceptDeps {
+  return {
+    enabled: () => ingestQueueEnabled(),
+    enqueue: (batch) => enqueueIngestBatch(batch, target.db),
+    scheduleDrain: () => undefined,
+  };
+}
+
 async function send(target: Deployment) {
   const ingestWriter = ingestWriterRouteDeps();
+  const ingestQueue = laneOf(target);
   const traces = await handleTracesRequest(
     ingestRequest("traces", modelCallBody()),
-    tracesRouteDeps(target, { ingestWriter }),
+    tracesRouteDeps(target, { ingestWriter, ingestQueue }),
   );
   const logs = await handleLogsRequest(
     ingestRequest("logs", logsBody()),
-    logsRouteDeps(target, { ingestWriter }),
+    logsRouteDeps(target, { ingestWriter, ingestQueue }),
   );
   const events = await handleRuntimeEventsRequest(
     ingestRequest("events", eventsBody(Date.now() - 60_000)),
-    eventsRouteDeps(target, { ingestWriter }),
+    eventsRouteDeps(target, { ingestWriter, ingestQueue }),
   );
   return [traces, logs, events];
+}
+
+async function batchesQueued({ client }: Deployment): Promise<number> {
+  const { rows } = await client.query<{ n: number }>(
+    "select count(*)::int as n from ingest_batches",
+  );
+  return rows[0].n;
 }
 
 const stored = async (target: Deployment) => {
@@ -89,25 +112,54 @@ for (const env of WRITER_OFF) {
         assert.equal(answer.status, 202);
         assert.notDeepEqual(await answer.json(), {}, "today's answer, not the gateway's");
       }
-      // Without the lane wired here, every export is stored in the request.
-      assert.ok((await stored(target)) > 0);
+      if (lane === "1") {
+        // ADR-0009's lane keeps each body; a worker stores it.
+        assert.equal(await batchesQueued(target), 3);
+        assert.equal(await stored(target), 0);
+      } else {
+        assert.equal(await batchesQueued(target), 0);
+        assert.ok((await stored(target)) > 0);
+      }
       assert.equal(loaded("kafkajs"), false);
     });
   }
 }
 
-test("writer on, the edition's ingestTopicFor rejects: 503, nothing stored", async () => {
-  await configure({
-    INGEST_KAFKA_WRITE: "1",
-    INGEST_KAFKA_BROKERS: "127.0.0.1:1",
-    INGEST_KAFKA_WRITE_TOPIC: "ingest",
+for (const lane of ["0", "1"]) {
+  test(`writer on, the edition's ingestTopicFor rejects: 503, nothing stored, with EXPERIMENTAL_INGEST_QUEUE=${lane}`, async () => {
+    await configure({
+      INGEST_KAFKA_WRITE: "1",
+      INGEST_KAFKA_BROKERS: "127.0.0.1:1",
+      INGEST_KAFKA_WRITE_TOPIC: "ingest",
+      EXPERIMENTAL_INGEST_QUEUE: lane,
+    });
+    const ports = composition as { ingestTopicFor?: CompositionPorts["ingestTopicFor"] };
+    const saved = ports.ingestTopicFor;
+    ports.ingestTopicFor = async () => {
+      throw new Error("edition down");
+    };
+    try {
+      const target = await deployment();
+      for (const answer of await send(target)) {
+        assert.equal(answer.status, 503);
+        assert.equal(answer.headers.get("retry-after"), "5");
+        assert.deepEqual(await answer.json(), { error: UNAVAILABLE_MESSAGE });
+      }
+      assert.equal(await stored(target), 0);
+      assert.equal(await batchesQueued(target), 0, "no fallback to ADR-0009's lane");
+    } finally {
+      ports.ingestTopicFor = saved;
+    }
   });
-  const ports = composition as { ingestTopicFor?: CompositionPorts["ingestTopicFor"] };
-  const saved = ports.ingestTopicFor;
-  ports.ingestTopicFor = async () => {
-    throw new Error("edition down");
-  };
-  try {
+
+  test(`writer on, Kafka unreachable: 503 with Retry-After: 5, nothing stored, with EXPERIMENTAL_INGEST_QUEUE=${lane}`, async () => {
+    await configure({
+      INGEST_KAFKA_WRITE: "1",
+      INGEST_KAFKA_BROKERS: "127.0.0.1:1",
+      INGEST_KAFKA_WRITE_TOPIC: "ingest",
+      INGEST_QUEUE: "kafka",
+      EXPERIMENTAL_INGEST_QUEUE: lane,
+    });
     const target = await deployment();
     for (const answer of await send(target)) {
       assert.equal(answer.status, 503);
@@ -115,24 +167,7 @@ test("writer on, the edition's ingestTopicFor rejects: 503, nothing stored", asy
       assert.deepEqual(await answer.json(), { error: UNAVAILABLE_MESSAGE });
     }
     assert.equal(await stored(target), 0);
-  } finally {
-    ports.ingestTopicFor = saved;
-  }
-});
-
-test("writer on, Kafka unreachable: 503 with Retry-After: 5, nothing stored", async () => {
-  await configure({
-    INGEST_KAFKA_WRITE: "1",
-    INGEST_KAFKA_BROKERS: "127.0.0.1:1",
-    INGEST_KAFKA_WRITE_TOPIC: "ingest",
-    INGEST_QUEUE: "kafka",
+    assert.equal(await batchesQueued(target), 0, "no fallback to ADR-0009's lane");
+    assert.equal(loaded("kafkajs"), true, "the switch loads the driver");
   });
-  const target = await deployment();
-  for (const answer of await send(target)) {
-    assert.equal(answer.status, 503);
-    assert.equal(answer.headers.get("retry-after"), "5");
-    assert.deepEqual(await answer.json(), { error: UNAVAILABLE_MESSAGE });
-  }
-  assert.equal(await stored(target), 0);
-  assert.equal(loaded("kafkajs"), true, "the switch loads the driver");
-});
+}

@@ -5,7 +5,9 @@ import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
 import { handleLogsRequest } from "../otlp/logs-route-handler";
 import { handleTracesRequest } from "../otlp/route-handler";
 import { handleRuntimeEventsRequest } from "../trace-events/route-handler";
+import type { IngestQueueAcceptDeps } from "./accept";
 import { decodeEnvelope, type Envelope, encodeEnvelope } from "./envelope";
+import { enqueueIngestBatch } from "./queries";
 import {
   type Deployment,
   drain,
@@ -175,127 +177,169 @@ for (const lane of [false, true]) {
   });
 }
 
-test("a secret key's bad gzip is published as received and answered 202: the worker dead-letters it", async () => {
-  const target = await deployment();
-  const { store, queue, published, writer } = memoryWriter();
-  const bad: IngestBody = {
-    ...modelCallBody(),
-    bytes: new Uint8Array([1, 2, 3]),
-    contentEncoding: "gzip",
+/** ADR-0009's lane as `EXPERIMENTAL_INGEST_QUEUE` wires it into the routes: on or off. */
+function laneOf(target: Deployment, lane: boolean): IngestQueueAcceptDeps {
+  return {
+    enabled: () => lane,
+    enqueue: (batch) => enqueueIngestBatch(batch, target.db),
+    scheduleDrain: () => undefined,
   };
-  const answers = await ingestThroughWriter(target, { traces: [bad], logs: [] }, writer);
-  assert.equal(answers[0].status, 202);
-  assert.deepEqual(Buffer.from(published[0].body), Buffer.from([1, 2, 3]));
-  await drain(queue, envelopeHandler(target), 1);
-  assert.equal(store.deadLetters.length, 1);
-  assert.equal(await rowsStored(target), 0);
-});
+}
 
-test("a shared key's bad gzip is refused at accept, as today, and nothing is published", async () => {
-  const target = await deployment();
-  const { published, writer } = memoryWriter();
-  const bad: IngestBody = {
-    ...modelCallBody(),
-    key: SHARED_KEY,
-    bytes: new Uint8Array([1, 2, 3]),
-    contentEncoding: "gzip",
-  };
-  const [answer] = await ingestThroughWriter(target, { traces: [bad], logs: [] }, writer);
-  assert.equal(answer.status, 400);
-  assert.equal(published.length, 0);
-});
+for (const lane of [false, true]) {
+  const flag = `EXPERIMENTAL_INGEST_QUEUE ${lane ? "on" : "off"}`;
 
-test("an unknown Content-Encoding is 415 for every key, and nothing is published", async () => {
-  const target = await deployment();
-  const { published, writer } = memoryWriter();
-  const odd: IngestBody = { ...modelCallBody(), contentEncoding: "br" };
-  const answers = await ingestThroughWriter(
-    target,
-    { traces: [odd, { ...odd, key: SHARED_KEY }], logs: [] },
-    writer,
-  );
-  assert.deepEqual(
-    answers.map(({ status }) => status),
-    [415, 415],
-  );
-  assert.equal(published.length, 0);
-});
+  test(`a secret key's bad gzip is published as received and answered 202: the worker dead-letters it, with ${flag}`, async () => {
+    const target = await deployment();
+    const { store, queue, published, writer } = memoryWriter();
+    const bad: IngestBody = {
+      ...modelCallBody(),
+      bytes: new Uint8Array([1, 2, 3]),
+      contentEncoding: "gzip",
+    };
+    const answers = await ingestThroughWriter(target, { traces: [bad], logs: [] }, writer, lane);
+    assert.equal(answers[0].status, 202);
+    assert.deepEqual(Buffer.from(published[0].body), Buffer.from([1, 2, 3]));
+    assert.equal(await batchesQueued(target), 0);
+    await drain(queue, envelopeHandler(target), 1);
+    assert.equal(store.deadLetters.length, 1);
+    assert.equal(await rowsStored(target), 0);
+  });
 
-test("a shared key's item budget is charged before the publish; over it, nothing is published", async () => {
-  const target = await deployment();
-  const events: string[] = [];
-  const { writer } = memoryWriter();
-  const publish = writer.publish;
-  writer.publish = async (envelope) => {
-    events.push("publish");
-    await publish(envelope);
-  };
-  let allowed = true;
-  const publishableLimits = {
-    check: () => ({ allowed: true }) as never,
-    chargeItems: (_req: Request, _key: unknown, items: number) => {
-      events.push(`charge ${items}`);
-      return (allowed ? { allowed: true } : { allowed: false, retryAfterSeconds: 7 }) as never;
-    },
-  };
-  const send = (body: IngestBody) =>
-    handleLogsRequest(
-      ingestRequest("logs", body),
-      logsRouteDeps(target, { ingestWriter: writer, publishableLimits }),
+  test(`a shared key's bad gzip is refused at accept, as today, and nothing is published, with ${flag}`, async () => {
+    const target = await deployment();
+    const { published, writer } = memoryWriter();
+    const bad: IngestBody = {
+      ...modelCallBody(),
+      key: SHARED_KEY,
+      bytes: new Uint8Array([1, 2, 3]),
+      contentEncoding: "gzip",
+    };
+    const [answer] = await ingestThroughWriter(target, { traces: [bad], logs: [] }, writer, lane);
+    assert.equal(answer.status, 400);
+    assert.equal(published.length, 0);
+    assert.equal(await batchesQueued(target), 0);
+  });
+
+  test(`an unknown Content-Encoding is 415 for every key, and nothing is published, with ${flag}`, async () => {
+    const target = await deployment();
+    const { published, writer } = memoryWriter();
+    const odd: IngestBody = { ...modelCallBody(), contentEncoding: "br" };
+    const answers = await ingestThroughWriter(
+      target,
+      { traces: [odd, { ...odd, key: SHARED_KEY }], logs: [] },
+      writer,
+      lane,
     );
-  assert.equal((await send(logsBody(SHARED_KEY))).status, 202);
-  assert.equal((await send(logsBody())).status, 202, "a secret key is not charged");
-  assert.deepEqual(events, ["charge 4", "publish", "publish"]);
+    assert.deepEqual(
+      answers.map(({ status }) => status),
+      [415, 415],
+    );
+    assert.equal(published.length, 0);
+    assert.equal(await batchesQueued(target), 0);
+  });
 
-  allowed = false;
-  events.length = 0;
-  assert.equal((await send(logsBody(SHARED_KEY))).status, 429);
-  assert.deepEqual(events, ["charge 4"]);
-});
+  test(`a shared key's item budget is charged before the publish; over it, nothing is published, with ${flag}`, async () => {
+    const target = await deployment();
+    const events: string[] = [];
+    const { writer } = memoryWriter();
+    const publish = writer.publish;
+    writer.publish = async (envelope) => {
+      events.push("publish");
+      await publish(envelope);
+    };
+    let allowed = true;
+    const publishableLimits = {
+      check: () => ({ allowed: true }) as never,
+      chargeItems: (_req: Request, _key: unknown, items: number) => {
+        events.push(`charge ${items}`);
+        return (allowed ? { allowed: true } : { allowed: false, retryAfterSeconds: 7 }) as never;
+      },
+    };
+    const send = (body: IngestBody) =>
+      handleLogsRequest(
+        ingestRequest("logs", body),
+        logsRouteDeps(target, {
+          ingestWriter: writer,
+          ingestQueue: laneOf(target, lane),
+          publishableLimits,
+        }),
+      );
+    assert.equal((await send(logsBody(SHARED_KEY))).status, 202);
+    assert.equal((await send(logsBody())).status, 202, "a secret key is not charged");
+    assert.deepEqual(events, ["charge 4", "publish", "publish"]);
+    assert.equal(await rowsStored(target), 0, "nothing is stored inline");
+    assert.equal(await batchesQueued(target), 0);
 
-test("the trace quota refuses before the publish", async () => {
-  const target = await deployment();
-  const { published, writer } = memoryWriter();
-  const response = await handleTracesRequest(
-    ingestRequest("traces", modelCallBody()),
-    tracesRouteDeps(target, {
-      ingestWriter: writer,
-      checkEventQuota: async () => ({ ok: false, message: "over" }) as never,
-    }),
-  );
-  assert.equal(response.status, 429);
-  assert.equal(published.length, 0);
-});
+    allowed = false;
+    events.length = 0;
+    assert.equal((await send(logsBody(SHARED_KEY))).status, 429);
+    assert.deepEqual(events, ["charge 4"]);
+    assert.equal(await rowsStored(target), 0);
+    assert.equal(await batchesQueued(target), 0);
+  });
 
-test("without an organization row the project's organization is published, never refused", async () => {
-  const target = await deployment();
-  const { published, writer } = memoryWriter();
-  writer.organizationIdOf = async (projectId) => {
-    assert.equal(projectId, PROJECT_ID);
-    return ORGANIZATION_ID;
-  };
-  const response = await handleTracesRequest(
-    ingestRequest("traces", modelCallBody()),
-    tracesRouteDeps(target, { ingestWriter: writer, getOrganizationByProjectId: async () => null }),
-  );
-  assert.equal(response.status, 202);
-  assert.equal(published[0].organizationId, ORGANIZATION_ID);
-});
+  test(`the trace quota refuses before the publish, with ${flag}`, async () => {
+    const target = await deployment();
+    const { published, writer } = memoryWriter();
+    const response = await handleTracesRequest(
+      ingestRequest("traces", modelCallBody()),
+      tracesRouteDeps(target, {
+        ingestWriter: writer,
+        ingestQueue: laneOf(target, lane),
+        checkEventQuota: async () => ({ ok: false, message: "over" }) as never,
+      }),
+    );
+    assert.equal(response.status, 429);
+    assert.equal(published.length, 0);
+    assert.equal(await batchesQueued(target), 0);
+  });
 
-test("writer off: the routes store directly and publish nothing", async () => {
-  const target = await deployment();
-  const { published, writer } = memoryWriter();
-  writer.enabled = () => false;
-  const response = await handleTracesRequest(
-    ingestRequest("traces", modelCallBody()),
-    tracesRouteDeps(target, { ingestWriter: writer }),
-  );
-  assert.equal(response.status, 202);
-  assert.ok(JSON.parse(await response.text()).spans >= 1);
-  assert.equal(published.length, 0);
-  assert.ok((await rowsStored(target)) > 0);
-});
+  test(`without an organization row the project's organization is published, never refused, with ${flag}`, async () => {
+    const target = await deployment();
+    const { published, writer } = memoryWriter();
+    writer.organizationIdOf = async (projectId) => {
+      assert.equal(projectId, PROJECT_ID);
+      return ORGANIZATION_ID;
+    };
+    const response = await handleTracesRequest(
+      ingestRequest("traces", modelCallBody()),
+      tracesRouteDeps(target, {
+        ingestWriter: writer,
+        ingestQueue: laneOf(target, lane),
+        getOrganizationByProjectId: async () => null,
+      }),
+    );
+    assert.equal(response.status, 202);
+    assert.equal(published[0].organizationId, ORGANIZATION_ID);
+    assert.equal(await batchesQueued(target), 0);
+  });
 
+  test(`writer off: the routes answer as before and publish nothing, with ${flag}`, async () => {
+    const target = await deployment();
+    const { published, writer } = memoryWriter();
+    writer.enabled = () => false;
+    const response = await handleTracesRequest(
+      ingestRequest("traces", modelCallBody()),
+      tracesRouteDeps(target, { ingestWriter: writer, ingestQueue: laneOf(target, lane) }),
+    );
+    assert.equal(response.status, 202);
+    const answer = JSON.parse(await response.text());
+    assert.equal(published.length, 0);
+    if (lane) {
+      // ADR-0009's answer: the lane keeps the body, a worker stores it.
+      assert.deepEqual(answer, { queued: 1 });
+      assert.equal(await batchesQueued(target), 1);
+      assert.equal(await rowsStored(target), 0);
+    } else {
+      assert.ok(answer.spans >= 1);
+      assert.ok((await rowsStored(target)) > 0);
+      assert.equal(await batchesQueued(target), 0);
+    }
+  });
+}
+
+// A pure function test: no route runs, so ADR-0009's lane has no meaning here and there is no lane loop.
 test("publishAccepted: a publish that does not confirm in time is a failure, logged once", async () => {
   const errors: string[] = [];
   const ok = await publishAccepted(
@@ -371,38 +415,61 @@ for (const lane of [false, true]) {
   });
 }
 
-test("events, writer on: accept still refuses a bad shape, too many events, and an exhausted secret key", async () => {
-  const target = await deployment();
-  const { published, writer } = memoryWriter();
-  const send = (bytes: string, over = {}) =>
-    handleRuntimeEventsRequest(
-      ingestRequest("events", {
-        contentType: "application/json",
-        bytes: new TextEncoder().encode(bytes),
-      }),
-      eventsRouteDeps(target, { ingestWriter: writer, ...over }),
-    );
-  assert.equal((await send("{")).status, 400);
-  assert.equal((await send('{"events": 1}')).status, 400);
-  const many = JSON.stringify({ events: Array.from({ length: 5_001 }, () => ({})) });
-  assert.equal((await send(many)).status, 413);
-  const spent = {
-    rateLimiter: { consume: () => ({ allowed: false, retryAfterSeconds: 3 }) } as never,
-  };
-  assert.equal((await send('{"events": []}', spent)).status, 429);
-  assert.equal(published.length, 0);
-});
+for (const lane of [false, true]) {
+  const flag = `EXPERIMENTAL_INGEST_QUEUE ${lane ? "on" : "off"}`;
 
-test("events, writer off: the route stores in the request and publishes nothing", async () => {
-  const target = await deployment();
-  const { published, writer } = memoryWriter();
-  writer.enabled = () => false;
-  const response = await handleRuntimeEventsRequest(
-    ingestRequest("events", eventsBody(AT)),
-    eventsRouteDeps(target, { ingestWriter: writer }),
-  );
-  assert.equal(response.status, 202);
-  const answer = (await response.json()) as { accepted: number; rejected: unknown[] };
-  assert.ok(answer.accepted > 0 && answer.rejected.length > 0, "today's answer");
-  assert.equal(published.length, 0);
-});
+  test(`events, writer on: accept still refuses a bad shape, too many events, and an exhausted secret key, with ${flag}`, async () => {
+    const target = await deployment();
+    const { published, writer } = memoryWriter();
+    const send = (bytes: string, over = {}) =>
+      handleRuntimeEventsRequest(
+        ingestRequest("events", {
+          contentType: "application/json",
+          bytes: new TextEncoder().encode(bytes),
+        }),
+        eventsRouteDeps(target, {
+          ingestWriter: writer,
+          ingestQueue: laneOf(target, lane),
+          ...over,
+        }),
+      );
+    assert.equal((await send("{")).status, 400);
+    assert.equal((await send('{"events": 1}')).status, 400);
+    const many = JSON.stringify({ events: Array.from({ length: 5_001 }, () => ({})) });
+    assert.equal((await send(many)).status, 413);
+    const spent = {
+      rateLimiter: { consume: () => ({ allowed: false, retryAfterSeconds: 3 }) } as never,
+    };
+    assert.equal((await send('{"events": []}', spent)).status, 429);
+    assert.equal(published.length, 0);
+    assert.equal(await batchesQueued(target), 0);
+  });
+
+  test(`events, writer off: the route answers as before and publishes nothing, with ${flag}`, async () => {
+    const target = await deployment();
+    const { published, writer } = memoryWriter();
+    writer.enabled = () => false;
+    const body = eventsBody(AT);
+    const response = await handleRuntimeEventsRequest(
+      ingestRequest("events", body),
+      eventsRouteDeps(target, { ingestWriter: writer, ingestQueue: laneOf(target, lane) }),
+    );
+    assert.equal(response.status, 202);
+    const answer = (await response.json()) as {
+      accepted: number;
+      rejected: unknown[];
+      queued?: number;
+    };
+    assert.equal(published.length, 0);
+    if (lane) {
+      const { events } = JSON.parse(new TextDecoder().decode(body.bytes)) as { events: unknown[] };
+      // ADR-0009's answer: nothing is stored yet.
+      assert.deepEqual(answer, { accepted: 0, duplicates: 0, rejected: [], queued: events.length });
+      assert.equal(await batchesQueued(target), 1);
+      assert.equal(await rowsStored(target), 0);
+    } else {
+      assert.ok(answer.accepted > 0 && answer.rejected.length > 0, "today's answer");
+      assert.equal(await batchesQueued(target), 0);
+    }
+  });
+}
