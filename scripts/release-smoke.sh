@@ -108,7 +108,9 @@ grep --quiet --line-regexp --fixed-strings "ratelai/ratel:$LOCAL_TAG" <<<"$image
 
 say "Start"
 started=$(date +%s)
-dc up --detach --wait --wait-timeout 240 --pull never || fail "docker compose up did not get healthy"
+# --pull missing: Postgres comes from Docker Hub on a clean runner, and the image under test is
+# already here under its local tag, so compose never fetches another one.
+dc up --detach --wait --wait-timeout 240 --pull missing || fail "docker compose up did not get healthy"
 curl --fail --silent --show-error "$BASE/api/health" >/dev/null || fail "/api/health did not answer 200"
 
 say "1. The admin and the key, with no browser"
