@@ -59,6 +59,23 @@ test("platform-test runs every shard of one total", () => {
   assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/6\n/);
 });
 
+// The console needs a session (ADR-0021): the quick start proves the redirect, the headless
+// admin and the seed on a signed-in visit, with a password that is new, masked and never echoed.
+test("platform-compose's quick start signs in as the headless admin", () => {
+  const body = jobBody(ciWorkflow, "platform-compose");
+  const step = body.slice(body.indexOf("name: Quick start from .env.example"), body.indexOf("name: Demo data"));
+  assert.match(step, /admin_password=\$\(openssl rand -hex \d+\)/);
+  assert.match(step, /echo "::add-mask::\$admin_password"/);
+  assert.match(step, /s\/\^RATEL_ADMIN_PASSWORD=\.\*\/RATEL_ADMIN_PASSWORD=\$admin_password\//);
+  assert.match(step, /== http:\/\/127\.0\.0\.1:3000\/login\*/);
+  assert.doesNotMatch(step, /echo[^\n]*\$\{?admin_password\}?(?!")/);
+  assert.doesNotMatch(step, /set -x/);
+  const signIn = step.indexOf("ratel_session");
+  assert.notEqual(signIn, -1, "the step signs in");
+  assert.ok(signIn < step.indexOf("CI &amp; Co"), "it signs in before it reads the console");
+  assert.ok(step.indexOf("--cookie \"$jar\" http://127.0.0.1:3000/") > signIn);
+});
+
 test("platform-compose builds from source through the override", () => {
   assert.match(jobBody(ciWorkflow, "platform-compose"), /COMPOSE_FILE: docker-compose\.yml:docker-compose\.build\.yml/);
 });
