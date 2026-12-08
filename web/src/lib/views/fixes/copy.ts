@@ -143,6 +143,8 @@ export function fixTitle(kind: FixKind, ctx: TitleContext): string {
       return ctx.tools.length > 0
         ? `Cap what ${a} returns`
         : "Change the limit that stops the agent";
+    case "direct":
+      return `Call ${a} without the model call before it`;
   }
 }
 
@@ -200,6 +202,8 @@ export function fixShortTitle(kind: FixKind, ctx: Omit<TitleContext, "sentence">
       return "Connect the account it needs";
     case "limit":
       return "Change a limit";
+    case "direct":
+      return "Call it without the model";
   }
 }
 

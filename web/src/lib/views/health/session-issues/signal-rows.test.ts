@@ -139,6 +139,29 @@ test("an issue of Agent health and a session issue are the same when they tell o
   );
 });
 
+test("a tool chain of Agent health is told by two chained calls of the same pair, in either order", () => {
+  const chain = issue({
+    id: "chain",
+    kind: "sequence_chain",
+    toolIds: ["find_task", "assign_task"],
+  });
+  const chained = (toolIds: string[]) =>
+    session(`chained_calls:${toolIds.join(">")}`, "chained_calls", toolIds);
+  assert.equal(sameIssue(chain, chained(["find_task", "assign_task"])), true);
+  assert.equal(sameIssue(chain, chained(["assign_task", "find_task"])), true);
+  assert.equal(sameIssue(chain, chained(["find_task", "close_task"])), false);
+  // Another kind about one of the tools is not the chain.
+  assert.equal(sameIssue(chain, session("slow_call:find_task", "slow_call", ["find_task"])), false);
+  const { rows, matched } = healthIssueRows("p", [chain], [chained(["find_task", "assign_task"])]);
+  assert.deepEqual(rows, []);
+  assert.deepEqual(
+    matched["chained_calls:find_task>assign_task"]?.map((one) => one.signalId),
+    ["chain"],
+  );
+  // Without the session issue the chain is a row of its own, as before.
+  assert.equal(healthIssueRows("p", [chain], []).rows.length, 1);
+});
+
 test("the rows: what no session issue tells, in its group, opening on Agent health; a match is named on its session issue", () => {
   const issues = [
     issue({

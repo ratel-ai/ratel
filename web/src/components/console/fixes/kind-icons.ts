@@ -18,6 +18,7 @@ import {
   PenLine,
   Plug,
   ShieldAlert,
+  SkipForward,
   SlidersHorizontal,
   Split,
   Tag,
@@ -53,6 +54,7 @@ export const FIX_KIND_ICONS: Readonly<Record<FixKind, LucideIcon>> = {
   rename: Tag,
   connect: Plug,
   limit: Gauge,
+  direct: SkipForward,
 };
 
 export const FIX_GROUP_ICONS: Readonly<Record<FixGroup, LucideIcon>> = {

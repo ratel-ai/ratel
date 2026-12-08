@@ -254,6 +254,8 @@ export const PROBLEM_KINDS = [
   "answer_truncated",
   "context_growth",
   "hidden_error",
+  "fixed_call",
+  "chained_calls",
 ] as const;
 
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -267,6 +269,8 @@ export const WINDOW_PROBLEM_KINDS: readonly ProblemKind[] = [
   "answer_truncated",
   "context_growth",
   "hidden_error",
+  "fixed_call",
+  "chained_calls",
 ];
 
 /**

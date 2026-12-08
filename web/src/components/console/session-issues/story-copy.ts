@@ -141,5 +141,13 @@ export function whatHappened(kind: ProblemKind, steps: readonly StoryStep[]): st
       return first
         ? `The agent called ${first.toolId}, which reported success while its result opened with an error, and the agent went on.`
         : null;
+    case "fixed_call":
+      return first
+        ? `The run's only tool call was ${first.toolId}, with a model call before it and one after.`
+        : null;
+    case "chained_calls":
+      return calls.length >= 2
+        ? `The agent called ${calls[0]!.toolId} and then ${calls[1]!.toolId}, with one model call between them.`
+        : null;
   }
 }

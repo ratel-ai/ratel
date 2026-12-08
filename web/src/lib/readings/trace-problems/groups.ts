@@ -103,6 +103,10 @@ export function problemGroup({ kind, error, subjectKey }: Grouped): ProblemGroup
     case "hidden_error":
       // A failure counted as a success.
       return "errors";
+    case "fixed_call":
+    case "chained_calls":
+      // A model call that decides nothing: tokens and time paid for no choice.
+      return "cost";
   }
 }
 

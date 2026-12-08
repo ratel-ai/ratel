@@ -47,3 +47,22 @@ test("rewrite regression: the fact is added to the draft with proven fixes only"
     ["5 fixed, 0 broken, of 30 replayed"],
   );
 });
+
+test("a merge, a fold or a combined chain is offered only for a pair a session issue shows chained", () => {
+  const merge = CRAFTS.find((draft) => draft.kind === "merge_tools")!;
+  const pair = [...merge.toolIds];
+  assert.equal(craftOffered(merge, []), false);
+  assert.equal(craftOffered(merge, [], [pair]), true);
+  assert.equal(craftOffered(merge, [], [[...pair].reverse()]), true);
+  assert.equal(craftOffered(merge, [], [[pair[0]!, "another_tool"]]), false);
+  for (const kind of ["fold_prerequisite", "compose_chain"] as const)
+    assert.equal(craftOffered({ ...merge, kind }, [], [pair]), true, kind);
+  // A change of more tools than the pair is not what the issue shows.
+  assert.equal(craftOffered({ ...merge, toolIds: [...pair, "third_tool"] }, [], [pair]), false);
+  // The other drafted changes stay as they were.
+  for (const kind of ["deprecate_tool", "parallel_pair", "tighten_schema", "split_by_use"] as const)
+    assert.equal(craftOffered({ ...merge, kind }, [], [pair]), false, kind);
+  // A rewrite keeps its own rule, whatever is chained.
+  assert.equal(craftOffered(better, [missed], [pair]), true);
+  assert.equal(craftOffered(base, [missed], [[base.toolIds[0]!, "x"]]), false);
+});

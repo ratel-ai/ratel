@@ -314,6 +314,13 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
     metrics: { growingRuns: 30, growthTool: "fetch_page" },
   }),
   issue("hidden_error", "save_item", { metrics: { hiddenCalls: 20, hiddenRate: 0.1 } }),
+  // A model step that decides nothing: a fix comes from its proof, with proven fixes only (`cause-fixes.ts`).
+  issue("fixed_call", "lookup_order", { metrics: { fixedRuns: 120, runs: 400 } }),
+  issue("chained_calls", "find_task", {
+    subjectKey: "find_task>assign_task",
+    toolIds: ["find_task", "assign_task"],
+    metrics: { firstCalls: 200, chainedCalls: 196 },
+  }),
 ];
 
 const ALL = [...WITH_A_CHANGE.map(([one]) => one), ...NO_CHANGE];

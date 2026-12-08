@@ -54,6 +54,8 @@ export function isImportant(
     case "run_no_answer":
     case "context_growth":
     case "hidden_error":
+    case "fixed_call":
+    case "chained_calls":
       return problem.occurrences >= t.importantMinCalls;
     case "answer_truncated":
       return num(m.truncatedCalls) >= t.importantMinCalls;

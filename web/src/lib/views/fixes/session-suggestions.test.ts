@@ -148,7 +148,9 @@ test("every issue that maps to a fix gets the four parts, in plain words, with i
         // Their fix comes from the cause, read in a later step.
         kind === "answer_truncated" ||
         kind === "context_growth" ||
-        kind === "hidden_error",
+        kind === "hidden_error" ||
+        kind === "fixed_call" ||
+        kind === "chained_calls",
       `${kind} is covered`,
     );
   assert.equal(

@@ -9,8 +9,10 @@ import type { SessionIssueInput } from "./session-issues";
  * for the changes a cause states in full without the customer's code: a
  * limit to raise or set where answers are cut, a page size for the tool whose
  * results keep the context growing, a cap on calls or a longer time limit
- * where runs stop at the limit without an answer, and an error status for a
- * tool that returns its failures as ok results.
+ * where runs stop at the limit without an answer, an error status for a
+ * tool that returns its failures as ok results, a call the agent's code makes
+ * itself where the model call before it decides nothing, and one tool for two
+ * calls that always follow each other through one model call.
  *
  * Only at the tiers that show a cause (Supported, Verified): a stored row
  * without a tier (written before it was kept) or at Hypothesis has no fix.
@@ -86,6 +88,12 @@ function growthTool(issue: Issue): string | null {
     m.causeKind === "before"
     ? text(m.causeTool)
     : null;
+}
+
+/** What a model step costs at the median: "1,800 tokens and 2 s at the median". */
+function stepWords(m: Issue["metrics"]): string {
+  const time = num(m.stepMs) > 0 ? ` and ${duration(num(m.stepMs))}` : "";
+  return `${count(num(m.stepTokens))} tokens${time} at the median`;
 }
 
 const share = (value: number): string => `${Math.round(value * 100)}%`;
@@ -246,6 +254,67 @@ function named(issue: Issue, name: (id: string) => string = (id) => id): CodeFre
             `Raising the time limit: no run passes ${duration(limitMs)}, so the traces do not show whether a longer run would answer.`,
             "Answering first and finishing the slow steps in the background: no run here does it.",
             "What the agent answers when it stops early: the traces show that such runs answer, not what they say.",
+          ],
+        },
+      };
+    }
+    case "fixed_call": {
+      // Only where the model chooses neither the runs nor the arguments (`fixed-steps.ts`).
+      const toolId = issue.toolIds[0];
+      if (!toolId || !shown(issue) || m.fixedDecision !== true) return null;
+      const tool = name(toolId);
+      const segment = text(m.scopeSegment);
+      const others = num(m.scopeRuns) - num(m.scopeFixedRuns);
+      return {
+        kind: "direct",
+        suggestion: {
+          what: `${segment ? `In ${segment}, call` : "Call"} ${tool} from your code when a run starts, without the model call before it.`,
+          steps: [
+            `Call ${tool} with the arguments it gets today: ${count(num(m.sameArgsRuns))} of ${count(num(m.hashedRuns))} of these runs send the same ones.`,
+            "Give its result to the model with the run's input, so the model call after it answers as it does now.",
+          ],
+          rule: "A model call that always makes the same call with the same arguments decides nothing. Make that call in code, and keep the model for the answer.",
+          watch: `Runs that pay a model call to make one call of ${tool}: ${count(num(m.fixedRuns))} of ${count(num(m.runs))} ${overDays(issue)}; that model call takes ${stepWords(m)}.`,
+          basis: "cause",
+          undo: `Let the model make the call of ${tool} again.`,
+          unproven: [
+            ...(others > 0
+              ? [
+                  `How to tell the other ${plural(others, "run")}${segment ? ` of ${segment}` : ""} apart before a run starts: they do something else, and the traces do not show why.`,
+                ]
+              : []),
+            "Whether the model call before it also writes text someone reads: the traces show the call it makes, not its text.",
+          ],
+        },
+      };
+    }
+    case "chained_calls": {
+      const [firstId, secondId] = issue.toolIds;
+      if (!firstId || !secondId || !shown(issue)) return null;
+      const first = name(firstId);
+      const second = name(secondId);
+      const fixedArgs = m.secondFixedArgs === true;
+      return {
+        kind: "combine",
+        suggestion: {
+          what: `Add one tool that runs ${first} and then ${second}, so the model call between them is not needed.`,
+          steps: [
+            fixedArgs
+              ? `Build one tool that calls ${first}, then ${second}. ${second} gets the same arguments every time, so the new tool takes ${first}'s input alone.`
+              : `Build one tool that calls ${first}, then ${second}. It takes ${first}'s input, and what ${second} needs that ${first}'s result does not hold.`,
+            `Say in its description that it does both, and keep ${first} and ${second} for a call that needs one alone.`,
+          ],
+          rule: "Two calls that always follow each other are one job. The model call between them reads the whole context again to decide nothing.",
+          watch: `Model calls between ${first} and ${second}: ${count(num(m.chainedCalls))} in ${plural(issue.sessions, "session")} ${overDays(issue)}; each takes ${stepWords(m)}.`,
+          basis: "cause",
+          undo: `Remove the new tool; ${first} and ${second} work as before.`,
+          unproven: [
+            ...(fixedArgs
+              ? []
+              : [
+                  `That ${second}'s input comes from ${first}'s result: the traces show the order of the calls, not what the model passes between them.`,
+                ]),
+            "Whether the model call between them also writes text someone reads: the traces show the call it makes, not its text.",
           ],
         },
       };

@@ -239,6 +239,20 @@ function causeOf(problem: Problem, c: TelemetryCapabilities, t: ProblemThreshold
         cause:
           "The tool puts its error in a successful result, so the call counts as a success and the agent goes on.",
       };
+    case "fixed_call":
+      // The run's own steps say it: one tool call, a model call before it and one after.
+      return {
+        ok: true,
+        cause:
+          "These runs make one tool call, always the same tool, with a model call before it and one after.",
+      };
+    case "chained_calls":
+      // Read call by call: the tool after the first one, and the model calls between them.
+      return {
+        ok: true,
+        cause:
+          "After the first tool works, the next call is the second tool, with one model call between them and nothing else.",
+      };
     case "slow_call":
       return { ok: false, reason: "no_baseline_change", needs: null };
     case "call_circle":
@@ -254,8 +268,10 @@ function ownerOf(problem: Pick<Problem, "kind" | "error">): ChangeOwner {
     case "run_no_answer":
     case "answer_truncated":
     case "context_growth":
+    case "fixed_call":
       return "agent_setup";
     case "hidden_error":
+    case "chained_calls":
       return "tool";
     case "error_burst":
       return "service";
@@ -575,11 +591,55 @@ export function issueEvidence(problem: Problem, ctx: VerdictContext = {}): Issue
           unit: "share",
         },
       });
+    case "fixed_call": {
+      const toolRuns = num(m.toolRuns);
+      return build({
+        scope: `${plural(num(m.fixedRuns), "run")} of ${count(num(m.runs))}, in ${sessions}.`,
+        effect: `Each pays a model call before its one tool call: ${stepEffect(m)}.`,
+        cause:
+          m.fixedDecision === true
+            ? `${typeof m.scopeSegment === "string" ? `In ${m.scopeSegment}` : "In this project"}, ${count(num(m.scopeFixedRuns))} of ${plural(num(m.scopeRuns), "run")} make this one call, and ${count(num(m.sameArgsRuns))} of ${count(num(m.hashedRuns))} send ${tool} the same arguments: the model call before it decides nothing.`
+            : m.sameArgs === true
+              ? `${count(num(m.sameArgsRuns))} of ${count(num(m.hashedRuns))} of these runs send ${tool} the same arguments, but the model call before it still decides which runs make the call.`
+              : `These runs call ${tool} and nothing else. The traces do not show whether the model call before it changes the arguments.`,
+        control: `Of ${plural(num(m.oneCallRuns), "run")} with one tool call, ${pct(num(m.oneCallShare))} call ${tool}; of ${plural(toolRuns, "run")} that call ${tool}, ${pct(toolRuns > 0 ? num(m.fixedRuns) / toolRuns : 0)} make no other call.`,
+        target: {
+          measure: `Share of runs that pay a model call to make one call of ${tool}`,
+          now: num(m.fixedRunShare),
+          goal: 0,
+          unit: "share",
+          spec: { read: "fixed_call_share", toolId: tool },
+        },
+      });
+    }
+    case "chained_calls": {
+      const second = problem.toolIds[1] ?? "the second tool";
+      return build({
+        scope: `${tool} then ${second}, in ${sessions}.`,
+        effect: `${plural(num(m.chainedCalls), "model call")} between the two tools: ${stepEffect(m)}.`,
+        cause: `After ${tool} works, the next call is ${second}, with one model call between them and nothing else.`,
+        control: `Of ${plural(num(m.firstCalls), "call")} of ${tool} that worked, ${pct(num(m.chainedShare))} are followed this way: ${pct(num(m.firstHalfShare))} in the first half of the window, ${pct(num(m.secondHalfShare))} in the second.`,
+        target: {
+          measure: `Share of runs with a model call between ${tool} and ${second}`,
+          now: num(m.chainedRunShare),
+          goal: 0,
+          unit: "share",
+          spec: { read: "chained_share", toolId: tool, next: second },
+        },
+      });
+    }
     case "slow_call":
     case "call_circle":
     case "search_run":
       return null;
   }
+}
+
+/** What the model step of a fixed-step issue costs: at the median, and in all. */
+function stepEffect(m: Readonly<Record<string, ProblemMetric>>): string {
+  const time = has(m.stepMs) && m.stepMs > 0 ? ` and ${duration(m.stepMs)}` : "";
+  const usd = has(m.stepCostUsd) && m.stepCostUsd > 0 ? `, $${m.stepCostUsd.toFixed(2)}` : "";
+  return `${count(num(m.stepTokens))} tokens${time} at the median, ${count(num(m.stepTokensTotal))} tokens${usd} in all`;
 }
 
 /** The verdict on one issue, given what the project sends and what it owns. */
@@ -607,8 +667,13 @@ const CAUSE_NEEDED: ReadonlySet<ProblemKind> = new Set(["answer_truncated", "con
  * whose cause is searched for by contrast alone, it is `supported` only when
  * the search found one, else `hypothesis`.
  */
-export function issueTier(problem: Pick<Problem, "kind" | "cause">): IssueTier {
+export function issueTier(
+  problem: Pick<Problem, "kind" | "cause"> & Partial<Pick<Problem, "metrics">>,
+): IssueTier {
   if (CAUSE_NEEDED.has(problem.kind)) return problem.cause?.cause ? "supported" : "hypothesis";
+  // A model call before one fixed call decides nothing only where it chooses neither the runs nor the arguments.
+  if (problem.kind === "fixed_call")
+    return problem.metrics?.fixedDecision === true ? "supported" : "hypothesis";
   return "supported";
 }
 

@@ -160,3 +160,41 @@ test("a fix named from a cause stands on the contrast's control; ended-without-a
   assert.equal(causeProof({ ...cut, metrics: { ...cut.metrics, causeOtherRuns: 19 } }), null);
   assert.equal(causeProof({ ...cut, metrics: { ...cut.metrics, causeOtherHit: 70 } }), null);
 });
+
+test("a model call whose decision is the same every time: the scope and the arguments, or the order in both halves", () => {
+  const fixed = {
+    fixedDecision: true,
+    scopeRuns: 64,
+    scopeFixedRuns: 60,
+    hashedRuns: 60,
+    sameArgsRuns: 58,
+  };
+  assert.deepEqual(fixProof(problem("fixed_call", fixed)), {
+    kind: "fixed_decision",
+    text: "In this project, 60 of 64 runs make this one call of t, and 58 of 60 send it the same arguments.",
+  });
+  assert.match(
+    causeProof(problem("fixed_call", { ...fixed, scopeSegment: "router" }))!.text,
+    /^In router, 60 of 64 runs/,
+  );
+  assert.equal(fixProof(problem("fixed_call", { ...fixed, fixedDecision: false })), null);
+  assert.equal(fixProof(problem("fixed_call", { ...fixed, scopeFixedRuns: 19 })), null);
+  const chained = {
+    firstCalls: 40,
+    chainedCalls: 39,
+    chainedShare: 0.975,
+    firstHalfShare: 1,
+    secondHalfShare: 0.95,
+  };
+  const pair = { toolIds: ["a", "b"] };
+  assert.deepEqual(fixProof(problem("chained_calls", chained, pair)), {
+    kind: "fixed_decision",
+    text: "After a worked, the next call was b in 39 of 40 calls, with one model call between them: 100% in the first half of the window, 95% in the second.",
+  });
+  assert.equal(
+    fixProof(problem("chained_calls", { ...chained, secondHalfShare: 0.9 }, pair)),
+    null,
+  );
+  assert.equal(fixProof(problem("chained_calls", { ...chained, firstCalls: 19 }, pair)), null);
+  assert.equal(fixProof(problem("chained_calls", chained)), null, "no second tool");
+});

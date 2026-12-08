@@ -112,6 +112,8 @@ export function sessionIssueFixKind(
     case "answer_truncated":
     case "context_growth":
     case "hidden_error":
+    case "fixed_call":
+    case "chained_calls":
       // A fix is named from the cause, with proven fixes only (`cause-fixes.ts`), not from the kind alone.
       return null;
     case "segment_outlier":

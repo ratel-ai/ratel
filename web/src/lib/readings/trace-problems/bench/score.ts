@@ -6,6 +6,7 @@ import { detectHiddenErrors } from "../detect-result";
 import { detectNoAnswerRuns } from "../detect-run";
 import { detectInWindow } from "../detect-window";
 import { groupErrors } from "../errors";
+import { detectFixedSteps } from "../fixed-steps";
 import { type ProblemThresholds, resolveProblemThresholds } from "../thresholds";
 import { buildTimelines } from "../timeline";
 import {
@@ -307,6 +308,11 @@ function namedCause(problem: Problem): string | null {
       return typeof m.growthTool === "string" ? m.growthTool : null;
     case "hidden_error":
       return problem.toolIds[0] ?? null;
+    case "fixed_call":
+      // The cause is said only where the model chooses neither the runs nor the arguments.
+      return m.fixedDecision === true ? "fixed_decision" : null;
+    case "chained_calls":
+      return problem.toolIds[1] ?? null;
     case "run_no_answer":
       return typeof m.driverTool === "string"
         ? m.driverTool
@@ -326,6 +332,7 @@ function windowOccurrences(window: BenchWindow, t: ProblemThresholds): ProblemIn
     ...detectTruncatedAnswers(timelines).instances,
     ...detectContextGrowth(timelines).instances,
     ...detectHiddenErrors(timelines).instances,
+    ...detectFixedSteps(timelines, untimed).instances,
   ];
   return window.runs ? [...found, ...detectNoAnswerRuns(window.runs, timelines).instances] : found;
 }

@@ -33,6 +33,7 @@ export const FIX_KINDS = [
   "rename",
   "connect",
   "limit",
+  "direct",
 ] as const;
 
 export type FixKind = (typeof FIX_KINDS)[number];
@@ -59,6 +60,7 @@ export const FIX_KIND_LABELS: Record<FixKind, string> = {
   rename: "Rename a tool",
   connect: "Connect an account",
   limit: "Change a limit",
+  direct: "Call a tool without the model",
 };
 
 export function isFixKind(value: unknown): value is FixKind {

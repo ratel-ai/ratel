@@ -3980,7 +3980,8 @@
             "faster",
             "rename",
             "connect",
-            "limit"
+            "limit",
+            "direct"
           ]
         },
         "tool": {

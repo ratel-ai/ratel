@@ -129,6 +129,7 @@ const SAME_AS: Readonly<Partial<Record<string, readonly ProblemKind[]>>> = {
   wait_heavy: ["slow_call"],
   unknown_tool: ["guessed_tool"],
   abandoned_search: ["search_run"],
+  sequence_chain: ["chained_calls"],
 };
 
 /** Whether a session issue tells what this issue of Agent health tells: a kind that matches, about the same tool. */
@@ -144,6 +145,13 @@ export function sameIssue(
     return (
       session.metrics.requested === health.subjectKey ||
       health.toolIds.some((id) => session.toolIds.includes(id))
+    );
+  // A chain of two tools: the same two, whichever order Agent health names them in.
+  if (health.kind === "sequence_chain")
+    return (
+      health.toolIds.length === 2 &&
+      session.toolIds.length === 2 &&
+      health.toolIds.every((id) => session.toolIds.includes(id))
     );
   // A task's own issue is about the task, not one tool of it.
   if (health.taskId !== null || health.toolIds.length !== 1) return false;

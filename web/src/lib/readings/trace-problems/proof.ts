@@ -1,5 +1,6 @@
 import { causeFromMetrics, withoutCauseSentence } from "./cause-copy";
 import type { Cause } from "./contrast";
+import { CHAIN_MIN_CALLS, CHAIN_MIN_SHARE, SAME_ARGS_MIN_RUNS } from "./fixed-steps";
 import type { Problem, ProblemMetric } from "./types";
 
 /**
@@ -11,7 +12,8 @@ import type { Problem, ProblemMetric } from "./types";
  *   day it changed, its calls in sessions where the agent did the step first,
  *   its calls that kept to the limit its error names, or the next call after
  *   the error, with the arguments corrected, the units without the cause a
- *   contrast found (`contrast.ts`), or a failure the tool does mark as one;
+ *   contrast found (`contrast.ts`), a failure the tool does mark as one, or a
+ *   model call whose decision is the same every time (`fixed-steps.ts`);
  * - after: a number the fix moves, read again once it ships (the issue's target).
  *
  * A fix without both is not shown as a fix: its issue is listed to investigate.
@@ -28,6 +30,7 @@ export const PROOF_KINDS = [
   "first_answer",
   "without_cause",
   "marked_failure",
+  "fixed_decision",
 ] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];
 
@@ -131,6 +134,34 @@ export function causeProof(
         text: `When ${own ? tool : "a tool of this project"} reports a failure as an error, the agent calls it again at once ${count(retried)} of ${count(failures)} times; after an error hidden in an ok result, ${count(num(m.retried))} of ${count(hidden)}.`,
       };
     }
+    case "fixed_call": {
+      // The model chooses neither the runs nor the arguments: the call it makes is already fixed.
+      if (m.fixedDecision !== true || num(m.scopeFixedRuns) < SAME_ARGS_MIN_RUNS) return null;
+      const scope = typeof m.scopeSegment === "string" ? `In ${m.scopeSegment}` : "In this project";
+      return {
+        kind: "fixed_decision",
+        text: `${scope}, ${count(num(m.scopeFixedRuns))} of ${count(num(m.scopeRuns))} runs make this one call of ${tool}, and ${count(num(m.sameArgsRuns))} of ${count(num(m.hashedRuns))} send it the same arguments.`,
+      };
+    }
+    case "chained_calls": {
+      // The call after the first tool is the same nearly every time, in both halves of the window.
+      const second = problem.toolIds[1];
+      if (!second || num(m.firstCalls) < CHAIN_MIN_CALLS) return null;
+      if (
+        [m.chainedShare, m.firstHalfShare, m.secondHalfShare].some(
+          (share) => num(share) < CHAIN_MIN_SHARE,
+        )
+      )
+        return null;
+      const args =
+        m.secondFixedArgs === true
+          ? ` ${second} was sent the same arguments ${count(num(m.secondSameArgs))} of ${count(num(m.secondHashed))} times.`
+          : "";
+      return {
+        kind: "fixed_decision",
+        text: `After ${tool} worked, the next call was ${second} in ${count(num(m.chainedCalls))} of ${count(num(m.firstCalls))} calls, with one model call between them: ${pct(num(m.firstHalfShare))} in the first half of the window, ${pct(num(m.secondHalfShare))} in the second.${args}`,
+      };
+    }
     default:
       return null;
   }
@@ -222,6 +253,8 @@ export function fixProof(
     case "answer_truncated":
     case "context_growth":
     case "hidden_error":
+    case "fixed_call":
+    case "chained_calls":
       return causeProof(problem);
     case "repeated_call":
       return num(m.duplicates) > 0

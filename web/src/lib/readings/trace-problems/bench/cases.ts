@@ -532,13 +532,14 @@ function slowerWindow(
         start + day * DAY + 60 * MINUTE + Math.floor(random() * (20 * 60 * MINUTE)),
       );
       s.run(`${d.id}-slower-${subject}-run-${day}-${k}`);
+      // One model call asks for all the calls: the steps between two calls are not what is read here.
       s.model({ finishReason: "tool_calls" }).call(d.tools.list);
-      s.model({ finishReason: "tool_calls" }).call(d.tools.read, {
+      s.call(d.tools.read, {
         ms:
           subject === "plain" && worse ? between(random, 5_000, 7_000) : between(random, 250, 450),
       });
       if (subject === "plain" && worse) parts.steps.push(s.lastId);
-      s.model({ finishReason: "tool_calls" }).call(d.tools.delegate, {
+      s.call(d.tools.delegate, {
         ms:
           subject === "delegate" && worse
             ? between(random, 36_000, 44_000)
@@ -546,7 +547,7 @@ function slowerWindow(
         inside: 2,
       });
       if (subject === "wait")
-        s.model({ finishReason: "tool_calls" }).call(d.tools.wait, {
+        s.call(d.tools.wait, {
           ms: worse ? between(random, 140_000, 170_000) : between(random, 35_000, 45_000),
         });
       s.model({ finishReason: "stop" });
@@ -649,6 +650,94 @@ function timedNoAnswerWindow(
     }
     parts.rows.push(...s.rows);
     parts.runs!.push(runSummary(traceId, s.rows));
+  }
+  return parts;
+}
+
+/**
+ * Runs with a model call a step. Three in ten make one tool call, of one tool,
+ * between two model calls; the rest make two or three calls in no fixed order.
+ * `mode`: `scoped`, the one-call runs are one agent's, nearly all it does, and
+ * the call is sent the same arguments every time, so its model call decides
+ * nothing; `same`, the same arguments, but the runs are one agent's among its
+ * other work, so the model still chooses them; `varied`, new arguments each
+ * run; `many-tools`, the one-call runs are spread over three tools, so the
+ * model chooses; `general`, the tool is one most other runs call too, among
+ * other calls, so it is a general tool that is sometimes enough alone.
+ */
+function fixedCallWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  mode: "scoped" | "same" | "varied" | "many-tools" | "general",
+) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let k = 0; k < 300; k += 1) {
+    const fixed = random() < 0.3;
+    // Scoped: the fixed call is one agent's work, with a few other runs of its own.
+    const segment = mode === "scoped" && (fixed || random() < 0.03) ? "agent-b" : "agent-a";
+    const s = benchSession(
+      `${d.id}-fixed-${mode}-${k}`,
+      start + Math.floor((k / 300) * (BENCH_DAYS * DAY - DAY)),
+      segment,
+    ).run(`${d.id}-fixed-${mode}-run-${k}`);
+    if (fixed) {
+      const tool =
+        mode === "many-tools"
+          ? [d.tools.upload, d.tools.read, d.tools.list][k % 3]!
+          : mode === "general"
+            ? d.tools.read
+            : d.tools.upload;
+      s.model({ finishReason: "tool_calls" }).call(
+        tool,
+        mode === "same" || mode === "scoped" ? { hash: "one-set-of-arguments" } : {},
+      );
+      if (mode === "scoped" || mode === "same" || mode === "varied") parts.steps.push(s.lastId);
+      s.model({ finishReason: "stop" });
+    } else {
+      const order = [d.tools.list, d.tools.read, d.tools.write];
+      for (let i = order.length - 1; i > 0; i -= 1) {
+        const j = between(random, 0, i);
+        [order[i], order[j]] = [order[j]!, order[i]!];
+      }
+      for (const tool of order.slice(0, between(random, 2, 3)))
+        s.model({ finishReason: "tool_calls" }).call(tool);
+      s.model({ finishReason: "stop" });
+    }
+    parts.rows.push(...s.rows);
+  }
+  return parts;
+}
+
+/**
+ * Runs with a model call a step, where the write needs its step first. `alike`
+ * false: after the step works the next call is always the write, through one
+ * model call. `alike` true: often another call comes between, or the model
+ * takes two calls to get there, so the model does decide.
+ */
+function chainedWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let k = 0; k < 160; k += 1) {
+    const s = benchSession(
+      `${d.id}-chained${alike ? "-alike" : ""}-${k}`,
+      start + Math.floor((k / 160) * (BENCH_DAYS * DAY - DAY)),
+    ).run(`${d.id}-chained${alike ? "-alike" : ""}-run-${k}`);
+    s.model({ finishReason: "tool_calls" }).call(d.tools.list);
+    // None, one or two reads: what follows the list, and what follows a read, is not always the same.
+    const reads = between(random, 0, 2);
+    for (let c = 0; c < reads; c += 1) s.model({ finishReason: "tool_calls" }).call(d.tools.read);
+    s.model({ finishReason: "tool_calls" }).call(d.tools.prep);
+    const shape = alike ? random() : 1;
+    if (shape < 0.2) s.model({ finishReason: "tool_calls" }).call(d.tools.read);
+    else if (shape < 0.4) s.model({ finishReason: "tool_calls" });
+    s.model({ finishReason: "tool_calls" }).call(d.tools.write);
+    if (!alike) parts.steps.push(s.lastId);
+    s.model({ finishReason: "stop" });
+    parts.rows.push(...s.rows);
   }
   return parts;
 }
@@ -760,9 +849,10 @@ function growthWindow(
       for (let step = 0; step < 4; step += 1)
         s.model({ input: 3_000 + 6_000 * step, finishReason: "tool_calls" }).call(d.tools.heavy);
     } else {
+      // Half of the runs read after each list, half list twice and read twice: what follows a call is not fixed.
       for (let step = 0; step < 8; step += 1)
         s.model({ input: 3_000 + between(random, -400, 400), finishReason: "tool_calls" }).call(
-          step % 2 ? d.tools.read : d.tools.list,
+          (k % 2 ? step % 2 : (step >> 1) % 2) ? d.tools.read : d.tools.list,
         );
     }
     parts.rows.push(...s.rows);
@@ -1018,6 +1108,37 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         cause: null,
       }),
       control(d, "no-answer-clean", noAnswerWindow(d, anchor, seed + 10, "clean"), "run_no_answer"),
+      // A model call before one fixed call. The cause is said only where the call is one agent's whole work and its
+      // arguments are the same; not where the model still chooses the runs, or sends new arguments.
+      scenario(d, "fixed-scoped", fixedCallWindow(d, anchor, seed + 41, "scoped"), {
+        kind: "fixed_call",
+        subjectTool: d.tools.upload,
+        cause: "fixed_decision",
+      }),
+      scenario(d, "fixed-same", fixedCallWindow(d, anchor, seed + 35, "same"), {
+        kind: "fixed_call",
+        subjectTool: d.tools.upload,
+        cause: null,
+      }),
+      scenario(d, "fixed-varied", fixedCallWindow(d, anchor, seed + 36, "varied"), {
+        kind: "fixed_call",
+        subjectTool: d.tools.upload,
+        cause: null,
+      }),
+      control(
+        d,
+        "fixed-many-tools",
+        fixedCallWindow(d, anchor, seed + 37, "many-tools"),
+        "fixed_call",
+      ),
+      control(d, "fixed-general", fixedCallWindow(d, anchor, seed + 38, "general"), "fixed_call"),
+      // Two calls that always run one after the other, through one model call.
+      scenario(d, "chained", chainedWindow(d, anchor, seed + 39, false), {
+        kind: "chained_calls",
+        subjectTool: d.tools.prep,
+        cause: d.tools.write,
+      }),
+      control(d, "chained-alike", chainedWindow(d, anchor, seed + 40, true), "chained_calls"),
       // Cut because one tool takes the time: the cause is time, and no number of calls or tool sets the runs apart.
       causeWindow(
         d,

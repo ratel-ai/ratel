@@ -6,7 +6,7 @@ import { buildFixes } from "./build";
 import { causeFix } from "./cause-fixes";
 import { codeFreeFix } from "./code-free";
 import type { SessionIssueInput } from "./session-issues";
-import { fixesInput } from "./test-fixtures";
+import { CRAFTS, fixesInput } from "./test-fixtures";
 
 const DAY = 86_400_000;
 const AT = Date.UTC(2026, 11, 1, 12);
@@ -293,4 +293,153 @@ test('stored cause: "Ended without an answer" keeps a cause only where time is t
     {},
   );
   assert.deepEqual(storedCause({ kind: "run_no_answer", tier: "supported" }), {});
+});
+
+const FIXED = issue("fixed_call", ["lookup_order"], {
+  tier: "supported",
+  runs: 400,
+  fixedRuns: 120,
+  fixedRunShare: 0.3,
+  oneCallRuns: 122,
+  oneCallShare: 0.98,
+  toolRuns: 125,
+  hashedRuns: 118,
+  sameArgsRuns: 116,
+  sameArgs: true,
+  scopeSegment: "router",
+  scopeRuns: 124,
+  scopeFixedRuns: 118,
+  fixedDecision: true,
+  stepTokens: 1_800,
+  stepTokensTotal: 216_000,
+  stepMs: 2_100,
+});
+const CHAINED = issue("chained_calls", ["find_task", "assign_task"], {
+  tier: "supported",
+  firstCalls: 200,
+  chainedCalls: 196,
+  chainedShare: 0.98,
+  firstHalfShare: 0.97,
+  secondHalfShare: 0.99,
+  runs: 900,
+  chainedRuns: 190,
+  chainedRunShare: 0.2111,
+  secondHashed: 196,
+  secondSameArgs: 3,
+  secondFixedArgs: false,
+  stepTokens: 2_400,
+  stepTokensTotal: 470_400,
+});
+
+test("cause fixes: a model call that decides nothing is a call the code makes, with the scope and the arguments as proof", () => {
+  const fix = causeFix(FIXED)!;
+  assert.equal(fix.kind, "direct");
+  assert.equal(
+    fix.suggestion.what,
+    "In router, call lookup_order from your code when a run starts, without the model call before it.",
+  );
+  assert.equal(
+    fix.suggestion.proof,
+    "In router, 118 of 124 runs make this one call of lookup_order, and 116 of 118 send it the same arguments.",
+  );
+  assert.match(fix.suggestion.watch, /120 of 400 over the last 14 days; .* 1,800 tokens and 2 s/);
+  assert.ok(fix.suggestion.undo);
+  // What the traces do not show is said apart: the agent's other runs, and the model call's own text.
+  assert.equal(fix.suggestion.unproven?.length, 2);
+  assert.match(fix.suggestion.unproven![0]!, /the other 6 runs of router/);
+  // The whole project, with no other run: one line left.
+  const { scopeSegment: _, ...whole } = FIXED.metrics;
+  const all = causeFix({ ...FIXED, metrics: { ...whole, scopeRuns: 118 } })!;
+  assert.match(all.suggestion.what, /^Call lookup_order from your code/);
+  assert.match(all.suggestion.proof!, /^In this project, 118 of 118 runs/);
+  assert.equal(all.suggestion.unproven?.length, 1);
+});
+
+test("cause fixes: no direct call where the model still chooses the runs or the arguments, or at Hypothesis", () => {
+  const without = (metrics: Record<string, ProblemMetric>) =>
+    causeFix({ ...FIXED, metrics: { ...FIXED.metrics, ...metrics } });
+  assert.equal(without({ fixedDecision: false }), null);
+  assert.equal(without({ tier: "hypothesis" }), null);
+  // Too few runs in the scope to stand on.
+  assert.equal(without({ scopeFixedRuns: 12 }), null);
+  const { tier: _, ...stored } = FIXED.metrics;
+  assert.equal(causeFix({ ...FIXED, metrics: stored }), null);
+});
+
+test("cause fixes: two chained calls are one tool, with the order as proof and the data flow said as not shown", () => {
+  const fix = causeFix(CHAINED)!;
+  assert.equal(fix.kind, "combine");
+  assert.equal(
+    fix.suggestion.what,
+    "Add one tool that runs find_task and then assign_task, so the model call between them is not needed.",
+  );
+  assert.equal(
+    fix.suggestion.proof,
+    "After find_task worked, the next call was assign_task in 196 of 200 calls, with one model call between them: 97% in the first half of the window, 99% in the second.",
+  );
+  assert.match(
+    fix.suggestion.watch,
+    /196 in 30 sessions over the last 14 days; each takes 2,400 tokens/,
+  );
+  assert.match(fix.suggestion.unproven![0]!, /assign_task's input comes from find_task's result/);
+  assert.ok(fix.suggestion.steps.length <= 3);
+  // The second call's arguments never change: nothing the model writes is needed, and the proof says so.
+  const fixedArgs = causeFix({
+    ...CHAINED,
+    metrics: { ...CHAINED.metrics, secondSameArgs: 190, secondFixedArgs: true },
+  })!;
+  assert.match(
+    fixedArgs.suggestion.proof!,
+    /assign_task was sent the same arguments 190 of 196 times\.$/,
+  );
+  assert.equal(fixedArgs.suggestion.unproven?.length, 1);
+  assert.match(fixedArgs.suggestion.steps[0]!, /takes find_task's input alone/);
+  // The habit must hold: overall, and in each half.
+  const without = (metrics: Record<string, ProblemMetric>) =>
+    causeFix({ ...CHAINED, metrics: { ...CHAINED.metrics, ...metrics } });
+  assert.equal(without({ chainedShare: 0.9 }), null);
+  assert.equal(without({ secondHalfShare: 0.8 }), null);
+  assert.equal(without({ firstCalls: 12 }), null);
+  assert.equal(without({ tier: "hypothesis" }), null);
+});
+
+test("cause fixes: a drafted merge of two tools is offered only with a chained issue of the same pair, and is that issue's fix", () => {
+  const merge = CRAFTS.find((draft) => draft.kind === "merge_tools")!;
+  assert.deepEqual(merge.toolIds, ["find_task", "assign_task"]);
+  const open = (sessionIssues: SessionIssueInput[], provenOnly = true) =>
+    buildFixes(fixesInput({ drafts: [merge], rewrites: [], issues: [], sessionIssues, provenOnly }))
+      .open;
+  // No issue, or one that does not hold: the merge is not offered.
+  assert.deepEqual(open([]), []);
+  assert.deepEqual(open([{ ...CHAINED, metrics: { ...CHAINED.metrics, chainedShare: 0.8 } }]), []);
+  // Another pair: its own fix, and the merge still not offered.
+  const other = {
+    ...CHAINED,
+    toolIds: ["find_task", "close_task"],
+    subjectKey: "find_task>close_task",
+  };
+  assert.deepEqual(
+    open([other]).map((fix) => [fix.source, fix.kind]),
+    [["session", "combine"]],
+  );
+  // The same pair, in either order: one fix, the draft, with the issue on it.
+  for (const toolIds of [CHAINED.toolIds, [...CHAINED.toolIds].reverse()]) {
+    const fixes = open([{ ...CHAINED, toolIds }]);
+    assert.equal(fixes.length, 1);
+    assert.equal(fixes[0]!.kind, "merge");
+    assert.ok(fixes[0]!.aliases.includes(`session:${CHAINED.id}`));
+  }
+  // Without proven fixes, nothing changes: the draft is listed, and the issue names no fix.
+  assert.deepEqual(
+    open([CHAINED], false).map((fix) => fix.kind),
+    ["merge"],
+  );
+  assert.deepEqual(open([CHAINED], false)[0]!.aliases.includes(`session:${CHAINED.id}`), false);
+});
+
+test("stored cause: a fixed call and two chained calls keep their tier", () => {
+  assert.deepEqual(storedCause({ kind: "fixed_call", tier: "hypothesis" }), { tier: "hypothesis" });
+  assert.deepEqual(storedCause({ kind: "chained_calls", tier: "supported" }), {
+    tier: "supported",
+  });
 });

@@ -1,5 +1,6 @@
 import { median } from "./baselines";
 import { fingerprintError } from "./fingerprint";
+import { chainedShare, fixedCallShare } from "./fixed-steps";
 import type { SessionTimeline, ToolCall } from "./types";
 
 /**
@@ -19,7 +20,11 @@ export type TargetSpec =
   /** The median time the session waits on a tool, in ms. */
   | { read: "waited_median"; toolId: string }
   /** The share of a tool's calls that fail when none of `steps` worked earlier in the session; its retries after a failure are left out. */
-  | { read: "without_step_failure_share"; toolId: string; steps: readonly string[] };
+  | { read: "without_step_failure_share"; toolId: string; steps: readonly string[] }
+  /** The share of runs that make one tool call, of this tool, with a model call before it and one after (`fixed-steps.ts`). */
+  | { read: "fixed_call_share"; toolId: string }
+  /** The share of runs where the tool is followed by `next` through exactly one model call (`fixed-steps.ts`). */
+  | { read: "chained_share"; toolId: string; next: string };
 
 export interface TargetReading {
   /** The number, in the target's unit. */
@@ -70,6 +75,8 @@ export function measureTarget(
       ? { value: rates.withoutFailures / rates.withoutCalls, base: rates.withoutCalls }
       : null;
   }
+  if (spec.read === "fixed_call_share") return fixedCallShare(timelines, spec.toolId);
+  if (spec.read === "chained_share") return chainedShare(timelines, spec.toolId, spec.next);
   const calls = timelines.flatMap((timeline) =>
     timeline.calls.filter(
       (call) =>
@@ -112,6 +119,12 @@ export function parseTargetSpec(value: unknown): TargetSpec | null {
       return { read: "failure_share", toolId: raw.toolId };
     case "waited_median":
       return { read: "waited_median", toolId: raw.toolId };
+    case "fixed_call_share":
+      return { read: "fixed_call_share", toolId: raw.toolId };
+    case "chained_share":
+      return isString(raw.next)
+        ? { read: "chained_share", toolId: raw.toolId, next: raw.next }
+        : null;
     case "without_step_failure_share":
       return Array.isArray(raw.steps) && raw.steps.length > 0 && raw.steps.every(isString)
         ? { read: "without_step_failure_share", toolId: raw.toolId, steps: raw.steps }

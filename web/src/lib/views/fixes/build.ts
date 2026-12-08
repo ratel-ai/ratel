@@ -22,7 +22,7 @@ import {
   strengthOf,
   type TitleContext,
 } from "./copy";
-import { craftOffered, searchesFact } from "./craft-proof";
+import { CHAIN_DRAFT_FIXES, craftOffered, searchesFact } from "./craft-proof";
 import type { EffectChip, SuggestionRow } from "./crafter-types";
 import { expectedEffect, expectedEffectNote } from "./expected-effect";
 import { fixGroup } from "./groups";
@@ -354,6 +354,13 @@ export function buildFixes(raw: FixesInput): FixesModel {
   const dismissedSince = (toolId: string, at: number) =>
     (dismissedAt.get(toolId) ?? -Infinity) >= at;
 
+  // The pairs of tools a session issue shows chained, with its proof: what a drafted merge of the pair stands on.
+  const chainedPairs = input.provenOnly
+    ? (input.sessionIssues ?? [])
+        .filter((issue) => issue.kind === "chained_calls" && causeFix(issue) !== null)
+        .map((issue) => issue.toolIds)
+    : [];
+
   // 1. Drafted fixes.
   const seeds: Seed[] = (input.rewrites ?? []).map((rewrite) =>
     rewriteSeed(rewrite, input.overridesAdopted),
@@ -364,7 +371,7 @@ export function buildFixes(raw: FixesInput): FixesModel {
   const draftByKey = new Map<string, Seed>();
   for (const listed of input.drafts) {
     // Only a description rewrite that replays better, for an open issue that says the tool is not found (`craft-proof.ts`).
-    if (input.provenOnly && !craftOffered(listed, input.issues)) continue;
+    if (input.provenOnly && !craftOffered(listed, input.issues, chainedPairs)) continue;
     // With proven fixes, what the replay did to the stored searches is one of its facts.
     const draft =
       input.provenOnly && listed.searches
@@ -530,7 +537,11 @@ export function buildFixes(raw: FixesInput): FixesModel {
       sessionFixes.get(key) ??
       seeds.find(
         (seed) =>
-          seed.kind === kind && issue.toolIds.length > 0 && sameSet(seed.toolIds, issue.toolIds),
+          // A drafted merge, fold or combined chain of the same pair is the change two chained calls ask for.
+          (seed.kind === kind ||
+            (issue.kind === "chained_calls" && CHAIN_DRAFT_FIXES.has(seed.kind))) &&
+          issue.toolIds.length > 0 &&
+          sameSet(seed.toolIds, issue.toolIds),
       );
     if (same) {
       same.aliases.push(`session:${issue.id}`);

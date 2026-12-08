@@ -9,6 +9,7 @@ import { detectInWindow } from "./detect-window";
 import { errorGroupId, groupErrors } from "./errors";
 import { issueTier, issueVerdict, type WithheldCount, type WithheldReason } from "./evidence";
 import { fingerprintError } from "./fingerprint";
+import { detectFixedSteps } from "./fixed-steps";
 import { problemGroup } from "./groups";
 import { isImportant, type MinorCount } from "./importance";
 import { DEFAULT_PROBLEM_THRESHOLDS, type ProblemThresholds } from "./thresholds";
@@ -180,6 +181,11 @@ export function severityOf(
       return num(m.growingRate) >= 0.1 ? "high" : "medium";
     case "hidden_error":
       return num(m.hiddenRate) >= 0.05 ? "high" : "medium";
+    case "fixed_call":
+      // A quarter of the runs or more pay a model call to make one call.
+      return num(m.fixedRunShare) >= 0.25 ? "high" : "medium";
+    case "chained_calls":
+      return problem.occurrences >= 500 ? "high" : "medium";
     case "change_point":
       return m.measure === "latency"
         ? num(m.after) >= SEVERITY.changeHighRatio * num(m.before)
@@ -448,6 +454,7 @@ export function analyzeProblems(
         detectTruncatedAnswers(timelines),
         detectContextGrowth(timelines),
         detectHiddenErrors(timelines),
+        detectFixedSteps(timelines, untimed ? new Set(untimed.keys()) : undefined),
       ]
     : [];
   const parts = [inWindow, ...(noAnswer ? [noAnswer] : []), ...fromModels];

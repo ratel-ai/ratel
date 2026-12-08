@@ -50,6 +50,8 @@ const PINS: Readonly<
   answer_truncated: { precision: 1, recall: 1, step: 1, cause: 1 },
   context_growth: { precision: 1, recall: 1, step: 1, cause: 1 },
   hidden_error: { precision: 1, recall: 1, step: 1, cause: 1 },
+  fixed_call: { precision: 1, recall: 1, step: 1, cause: 1 },
+  chained_calls: { precision: 1, recall: 1, step: 1, cause: 1 },
 };
 
 /** The root cause the contrast search names, on the kinds it is searched for: planted ones named, random ones not. */

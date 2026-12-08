@@ -32,6 +32,8 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<ProblemKind, string>> = {
   answer_truncated: "Answer cut at the output limit",
   context_growth: "Context keeps growing",
   hidden_error: "Error hidden in an OK result",
+  fixed_call: "Model used for one fixed call",
+  chained_calls: "Two calls with a fixed step between",
 };
 
 /** Errors that are named for what they are, in place of "Error". */
@@ -81,6 +83,10 @@ export const PROBLEM_KIND_MEANING: Readonly<Record<ProblemKind, string>> = {
     "Runs whose model calls send more input at almost every step, until the last sends several times what the first did.",
   hidden_error:
     "Calls that reported success while their result opens with an error, and that the agent did not try again.",
+  fixed_call:
+    "Runs that make exactly one tool call, always the same tool, with a model call before it and one after.",
+  chained_calls:
+    "After one tool works, the next call is almost always the same second tool, with one model call between them and nothing else.",
 };
 
 export const ERROR_CLASS_LABELS: Readonly<Record<ErrorClass, string>> = {
@@ -257,6 +263,12 @@ function size(bytes: number): string {
     : `${count(Math.round(bytes / 1_000))} KB`;
 }
 
+/** What a model step costs at the median: "1,800 tokens and 2 seconds". */
+function stepCost(m: Readonly<Record<string, ProblemMetric>>): string {
+  const time = typeof m.stepMs === "number" && m.stepMs > 0 ? ` and ${duration(m.stepMs)}` : "";
+  return `${count(num(m.stepTokens))} tokens${time} at the median`;
+}
+
 /** One issue in a sentence: what happened, in numbers. */
 export function problemSummary(problem: Problem): string {
   const m = problem.metrics;
@@ -340,6 +352,10 @@ export function problemSummary(problem: Problem): string {
     }
     case "hidden_error":
       return `${plural(num(m.hiddenCalls), "call")} of ${problem.toolIds[0] ?? "a tool"} reported success while the result opened with an error, of ${count(num(m.capturedCalls))} whose result was captured; the agent went on after ${count(problem.occurrences)} of them.`;
+    case "fixed_call":
+      return `${plural(num(m.fixedRuns), "run")} of ${count(num(m.runs))} make one tool call, of ${problem.toolIds[0] ?? "a tool"}, with a model call before it and one after; the call before it takes ${stepCost(m)}.`;
+    case "chained_calls":
+      return `After ${problem.toolIds[0] ?? "a tool"}, the next call is ${problem.toolIds[1] ?? "another tool"} in ${count(num(m.chainedCalls))} of ${count(num(m.firstCalls))} calls, with one model call between them; that call takes ${stepCost(m)}.`;
   }
 }
 
@@ -427,5 +443,11 @@ export function problemAdvice(problem: Problem): string {
         : "Keep less in the context as the run goes on: cap or page large tool results, or summarize earlier steps.";
     case "hidden_error":
       return `Make ${problem.toolIds[0] ?? "the tool"} report a failure as an error: an error status on the call, not an error message in a successful result.`;
+    case "fixed_call":
+      return m.fixedDecision === true
+        ? `Call ${problem.toolIds[0] ?? "the tool"} directly${typeof m.scopeSegment === "string" ? ` in ${m.scopeSegment}` : ""}, without the model call before it: these runs always make this call, with the same arguments.`
+        : `Find out what the model call before ${problem.toolIds[0] ?? "the tool"} decides: the traces show that these runs make this one call, not whether the model chooses the runs or changes the arguments.`;
+    case "chained_calls":
+      return `Add one tool that runs ${problem.toolIds[0] ?? "the first tool"} and then ${problem.toolIds[1] ?? "the second"}, so the model call between them is not needed.`;
   }
 }

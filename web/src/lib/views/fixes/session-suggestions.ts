@@ -773,6 +773,28 @@ export function sessionSuggestion(
           watch: `Calls of ${tool} that hide an error in a successful result: ${count(issue.occurrences)} ${over(issue)}.`,
           basis: "kind",
         };
+      case "fixed_call":
+        return {
+          what: `Find out whether the model call before ${tool} decides anything.`,
+          steps: [
+            `Look at the runs that call ${tool} and nothing else.`,
+            "Where the call and its arguments do not depend on the model, make the call without it.",
+          ],
+          rule: "A model call that always makes the same call decides nothing, and is paid for in tokens and time.",
+          watch: `Runs that pay a model call to make one call of ${tool}: ${count(issue.occurrences)} ${over(issue)}.`,
+          basis: "kind",
+        };
+      case "chained_calls":
+        return {
+          what: `Find out whether ${tool} and ${tools[1] ?? "the tool after it"} can run as one tool.`,
+          steps: [
+            `Look at the model call between ${tool} and ${tools[1] ?? "the tool after it"}.`,
+            "Where it only passes the first result on, one tool can run both.",
+          ],
+          rule: "A model call between two tools that always run one after the other decides nothing.",
+          watch: `Model calls between ${tool} and ${tools[1] ?? "the tool after it"}: ${count(issue.occurrences)} ${over(issue)}.`,
+          basis: "kind",
+        };
       case "context_growth":
         return {
           what:
