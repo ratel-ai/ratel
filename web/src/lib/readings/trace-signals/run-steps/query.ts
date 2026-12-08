@@ -1,30 +1,30 @@
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { getDb } from "@/lib/platform/db/client";
-import type { FlowSpan } from "@/lib/readings/trace-signals/flows/fold";
+import type { StepSpan } from "@/lib/readings/trace-signals/run-steps/fold";
 
 /**
- * The spans the flows reading folds (RAT-1787): one window of a project's `otel_spans`, newest
- * first up to {@link MAX_FLOW_SPANS}, on the (project, started_at, trace) index. Only the columns
+ * The spans the run-steps reading folds (ADR-0020): one window of a project's `otel_spans`, newest
+ * first up to {@link MAX_STEP_SPANS}, on the (project, started_at, trace) index. Only the columns
  * a step's name needs are read, and of `attributes` only the three keys `step-kind.ts` reads.
  */
 
 /** Spans one reading reads at most; a busier window reads its newest. */
-export const MAX_FLOW_SPANS = 50_000;
+export const MAX_STEP_SPANS = 50_000;
 
-export type FlowsDb = Pick<ReturnType<typeof getDb>, "select">;
+export type StepsDb = Pick<ReturnType<typeof getDb>, "select">;
 
 export interface FlowSpansPage {
-  spans: FlowSpan[];
+  spans: StepSpan[];
   /** The window had more spans than were read. */
   truncated: boolean;
 }
 
-export async function loadFlowSpans(
+export async function loadStepSpans(
   projectId: string,
   window: { start: Date; end: Date },
-  db: FlowsDb = getDb(),
-  limit: number = MAX_FLOW_SPANS,
+  db: StepsDb = getDb(),
+  limit: number = MAX_STEP_SPANS,
 ): Promise<FlowSpansPage> {
   const rows = await db
     .select({
@@ -58,7 +58,7 @@ export async function loadFlowSpans(
 
   const truncated = rows.length > limit;
   const spans = rows.slice(0, limit).map(
-    ({ toolName, agentName, operation, ...row }): FlowSpan => ({
+    ({ toolName, agentName, operation, ...row }): StepSpan => ({
       ...row,
       attributes: {
         ...(toolName ? { "gen_ai.tool.name": toolName } : {}),

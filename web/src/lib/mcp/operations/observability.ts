@@ -153,7 +153,7 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
 
 /** The profile's one line for a tool's hint, or null without one. */
 function profileHint(profile: ReadProfile | null): string | null {
-  // Behind `flows` (ADR-0020): only what the step types say.
+  // Behind `runSteps` (ADR-0020): only what the step types say.
   return profile ? (askCopy(profile)?.detail ?? null) : null;
 }
 

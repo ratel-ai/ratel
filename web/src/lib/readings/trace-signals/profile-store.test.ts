@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 
-/** `flows` gates the one read every page and MCP operation uses (ADR-0020). */
+/** `runSteps` gates the one read every page and MCP operation uses (ADR-0020). */
 
 const TOOLS_ONLY = {
   version: 1 as const,
@@ -13,11 +13,11 @@ const TOOLS_ONLY = {
   ],
 };
 
-test("flows off: null, as before #571, and no setup is read", async () => {
+test("runSteps off: null, as before #571, and no setup is read", async () => {
   let read = false;
   const asked: unknown[] = [];
   const profile = await projectProfileFor("p", "o", {
-    flowsEnabled: async (projectId, organizationId) => {
+    runStepsEnabled: async (projectId, organizationId) => {
       asked.push([projectId, organizationId]);
       return false;
     },
@@ -31,17 +31,17 @@ test("flows off: null, as before #571, and no setup is read", async () => {
   assert.deepEqual(asked, [["p", "o"]]);
 });
 
-test("flows on: only the content the steps show, no kind", async () => {
+test("runSteps on: only the content the steps show, no kind", async () => {
   const profile = await projectProfileFor("p", null, {
-    flowsEnabled: async () => true,
+    runStepsEnabled: async () => true,
     setup: async () => TOOLS_ONLY,
   });
   assert.deepEqual(profile, { content: "none_by_design" });
 });
 
-test("flows on, nothing read yet: null, the pages read as before", async () => {
+test("runSteps on, nothing read yet: null, the pages read as before", async () => {
   const profile = await projectProfileFor("p", null, {
-    flowsEnabled: async () => true,
+    runStepsEnabled: async () => true,
     setup: async () => null,
   });
   assert.equal(profile, null);
@@ -49,7 +49,7 @@ test("flows on, nothing read yet: null, the pages read as before", async () => {
 
 test("a failed flag decision reads as before, never throws", async () => {
   const profile = await projectProfileFor("p", null, {
-    flowsEnabled: async () => {
+    runStepsEnabled: async () => {
       throw new Error("flags down");
     },
     setup: async () => TOOLS_ONLY,

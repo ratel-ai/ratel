@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { turn } from "@/lib/ledger/test-support";
-import { loadFlowSpans } from "@/lib/readings/trace-signals/flows/query";
-import { readFlows } from "@/lib/readings/trace-signals/flows/read";
-import { parseStoredFlows } from "@/lib/readings/trace-signals/flows/types";
+import { loadStepSpans } from "@/lib/readings/trace-signals/run-steps/query";
+import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
+import { parseStoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
   jobDeps,
@@ -14,9 +14,9 @@ import {
 } from "@/lib/readings/trace-signals/signals/integration-support";
 
 /**
- * Flows against a real schema (RAT-1787): spans of a pipeline (no model, no tool: plain steps),
+ * Run steps against a real schema (ADR-0020): spans of a pipeline (no model, no tool: plain steps),
  * a chat (model calls in one conversation) and an MCP server (one tool call per trace) read as
- * one model, and the signal run stores them only with `flows` on.
+ * one model, and the signal run stores them only with `runSteps` on.
  */
 
 const NOW = new Date("2026-09-02T00:00:00Z");
@@ -120,7 +120,7 @@ async function seedSpans(client: PGlite): Promise<void> {
 test("pipelines, chats and tool servers read as one model of steps", async () => {
   const { client, db } = await setupDb();
   await seedSpans(client);
-  const flows = await readFlows(PROJECT_ID, WINDOW, db);
+  const flows = await readRunSteps(PROJECT_ID, WINDOW, db);
 
   assert.equal(flows.runs, 20, "a run is a turn: 5 pipeline traces, 10 chat turns, 5 tool calls");
   assert.equal(flows.conversations, 15, "the 10 chat turns came from 5 conversations");
@@ -139,12 +139,12 @@ test("pipelines, chats and tool servers read as one model of steps", async () =>
 test("a busy window reads its newest spans and says so", async () => {
   const { client, db } = await setupDb();
   await seedSpans(client);
-  const page = await loadFlowSpans(PROJECT_ID, WINDOW, db, 4);
+  const page = await loadStepSpans(PROJECT_ID, WINDOW, db, 4);
   assert.equal(page.spans.length, 4);
   assert.equal(page.truncated, true);
 });
 
-test("the signal run stores flows only with the flows flag on", async () => {
+test("the signal run stores step sequences only with the runSteps flag on", async () => {
   for (const on of [false, true]) {
     const { client, db } = await setupDb();
     await seedLedger(client, db, [turn({ lane: "otlp", traceId: "mcp-0" }).end("task_get")]);
@@ -154,22 +154,22 @@ test("the signal run stores flows only with the flows flag on", async () => {
       { trigger: "manual" },
       {
         ...jobDeps(db, NOW),
-        flowsEnabled: async () => on,
-        readFlows: (projectId, window) => readFlows(projectId, window, db),
+        runStepsEnabled: async () => on,
+        readRunSteps: (projectId, window) => readRunSteps(projectId, window, db),
       },
     );
     const [run] = (
-      await client.query<{ summary: { flows?: unknown } }>(
+      await client.query<{ summary: { runSteps?: unknown } }>(
         "select summary from trace_signal_runs where status = 'completed'",
       )
     ).rows;
     assert.ok(run, "the run completed");
-    if (on) assert.equal(parseStoredFlows(run.summary.flows)?.runs, 20);
-    else assert.equal(run.summary.flows, undefined, "off: nothing stored, as before");
+    if (on) assert.equal(parseStoredRunSteps(run.summary.runSteps)?.runs, 20);
+    else assert.equal(run.summary.runSteps, undefined, "off: nothing stored, as before");
   }
 });
 
-test("a failed flows read never fails the signal run", async () => {
+test("a failed step sequences read never fails the signal run", async () => {
   const { client, db } = await setupDb();
   await seedLedger(client, db, [turn({ lane: "otlp", traceId: "mcp-0" }).end("task_get")]);
   await computeProjectTraceSignals(
@@ -177,17 +177,17 @@ test("a failed flows read never fails the signal run", async () => {
     { trigger: "manual" },
     {
       ...jobDeps(db, NOW),
-      flowsEnabled: async () => true,
-      readFlows: async () => {
+      runStepsEnabled: async () => true,
+      readRunSteps: async () => {
         throw new Error("spans unreadable");
       },
     },
   );
   const [run] = (
-    await client.query<{ summary: { flows?: unknown } }>(
+    await client.query<{ summary: { runSteps?: unknown } }>(
       "select summary from trace_signal_runs where status = 'completed'",
     )
   ).rows;
   assert.ok(run);
-  assert.equal(run.summary.flows, undefined);
+  assert.equal(run.summary.runSteps, undefined);
 });

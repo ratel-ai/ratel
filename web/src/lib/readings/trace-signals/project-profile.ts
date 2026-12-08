@@ -10,14 +10,14 @@
  * - `none_by_design`: no model call at all (a tool server, a pipeline of plain steps): there is no
  *   message to capture, so nothing is asked for.
  *
- * Pure. `flows/content.ts` reads it from the setup facts every signal run stores, and
- * `profile-store.ts` hands it to the pages behind `flows`.
+ * Pure. `run-steps/content.ts` reads it from the setup facts every signal run stores, and
+ * `profile-store.ts` hands it to the pages behind `runSteps`.
  */
 
 export const CONTENT_KINDS = ["text", "structure_only", "none_by_design", "partial"] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 
-/** What the pages read a project by, behind `flows`: the content its traces hold, no kind. */
+/** What the pages read a project by, behind `runSteps`: the content its traces hold, no kind. */
 export interface ReadProfile {
   content: ContentKind;
 }

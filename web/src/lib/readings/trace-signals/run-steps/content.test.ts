@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contentSeen } from "@/lib/readings/trace-signals/flows/content";
+import { contentSeen } from "@/lib/readings/trace-signals/run-steps/content";
 import type { SetupFact, StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
 
 const fact = (key: SetupFact["key"], share: number): SetupFact => ({

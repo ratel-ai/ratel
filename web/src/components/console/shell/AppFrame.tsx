@@ -101,7 +101,6 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   const hallucinations = Boolean(
     organization && data.hallucinationOrganizations?.includes(organization.id),
   );
-  const flows = Boolean(organization && data.flowsOrganizations?.includes(organization.id));
   const sandboxPage = Boolean(organization && data.sandboxOrganizations?.includes(organization.id));
   const evalsPage = Boolean(organization && data.evalsOrganizations?.includes(organization.id));
   const agentPage = Boolean(organization && data.agentOrganizations?.includes(organization.id));
@@ -119,7 +118,6 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         entityPages,
         sentiment,
         hallucinations,
-        flows,
         sandboxPage,
         evalsPage,
         agentPage,
@@ -134,7 +132,6 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
       entityPages,
       sentiment,
       hallucinations,
-      flows,
       sandboxPage,
       evalsPage,
       agentPage,

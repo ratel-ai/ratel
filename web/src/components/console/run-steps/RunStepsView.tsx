@@ -1,50 +1,44 @@
 import { Disclosure } from "@ratel/design-system/disclosure";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
-import { FlowSteps } from "@/components/console/flows/FlowSteps";
-import { FlowsTable, StepsTable } from "@/components/console/flows/FlowsTables";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
+import { RunStepsStrip } from "@/components/console/run-steps/RunStepsStrip";
+import { SequencesTable, StepsTable } from "@/components/console/run-steps/RunStepsTables";
 import { plural } from "@/components/console/sentiment/copy";
 import { TaskFlowDiagram } from "@/components/console/tasks/TaskFlowDiagram";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
-import type { FlowsPageModel } from "@/lib/views/flows/model";
+import type { RunStepsModel } from "@/lib/views/run-steps/model";
 import { formatCount, formatMs, formatShare } from "@/lib/views/tasks/format";
 
 /**
- * Flows (RAT-1787): every run of the project as steps, whatever its spans show. The common flows
- * as a table; the open one's steps as a line of pins with each step's fail rate, retries and
- * typical time; how runs move between steps as the Tasks page draws it; and every step. No
+ * Tasks › By steps (ADR-0020), behind `runSteps`: today's tasks group runs by the tools they call;
+ * this view groups every turn by all the steps its trace shows (model calls, tool calls, searches,
+ * agent steps, any other span), so a pipeline, a chat and an MCP server read the same way. The
+ * open sequence's steps as a line of pins with each step's fail rate, retries and time; how turns
+ * move between steps as a task's diagram draws it; the common sequences; and every step. No
  * project kind, and nothing asked for that the spans do not show. Names and numbers only.
  */
 
-export const FLOWS_DESCRIPTION =
-  "Every turn as the steps its trace shows: model calls, tool calls, searches, agent steps and any other step. A conversation links its turns.";
+export const RUN_STEPS_DESCRIPTION =
+  "Every turn grouped by the steps its trace shows: model calls, tool calls, searches, agent steps and any other step.";
 
-export function FlowsView({
+export function RunStepsView({
   model,
   now,
   selected,
 }: {
-  model: FlowsPageModel;
+  model: RunStepsModel;
   now: string;
   selected: number;
 }) {
-  return (
-    <Page>
-      <PageHeader title="Flows" description={FLOWS_DESCRIPTION} />
-      <PageBody>
-        <Body model={model} now={now} selected={selected} />
-      </PageBody>
-    </Page>
-  );
+  return <Body model={model} now={now} selected={selected} />;
 }
 
-function Body({ model, now, selected }: { model: FlowsPageModel; now: string; selected: number }) {
+function Body({ model, now, selected }: { model: RunStepsModel; now: string; selected: number }) {
   if (model.state === "unavailable") {
     return (
-      <Callout tone="danger" title="Couldn't load flows">
+      <Callout tone="danger" title="Couldn't load the steps">
         Try again in a moment. Traces still show every run.
       </Callout>
     );
@@ -54,7 +48,7 @@ function Body({ model, now, selected }: { model: FlowsPageModel; now: string; se
       <EmptyState
         emblem
         title="Not read yet"
-        description="Flows show up after the next reading of your project's traces."
+        description="Steps show up after the next reading of your project's traces."
       />
     );
   }
@@ -63,7 +57,7 @@ function Body({ model, now, selected }: { model: FlowsPageModel; now: string; se
       <EmptyState
         emblem
         title="No runs in the last reading"
-        description="Flows show up once your project sends traces."
+        description="Steps show up once your project sends traces."
       />
     );
   }
@@ -100,7 +94,7 @@ function Body({ model, now, selected }: { model: FlowsPageModel; now: string; se
       ) : null}
       {open ? (
         <Section
-          title={<NounTitle noun="flow">Steps</NounTitle>}
+          title={<NounTitle noun="task">Steps</NounTitle>}
           actions={
             <span className="text-xs text-fg-muted">
               {plural(open.runs, "turn", "turns")}
@@ -111,10 +105,10 @@ function Body({ model, now, selected }: { model: FlowsPageModel; now: string; se
             </span>
           }
         >
-          <FlowSteps steps={open.steps} />
+          <RunStepsStrip steps={open.steps} />
           {model.diagram.arrows.length > 0 ? (
             <Disclosure
-              title="How runs move between steps"
+              title="How turns move between steps"
               hint={plural(model.diagram.arrows.length, "hop", "hops")}
             >
               <TaskFlowDiagram runs={model.runs} layout={model.diagram} />
@@ -123,10 +117,10 @@ function Body({ model, now, selected }: { model: FlowsPageModel; now: string; se
         </Section>
       ) : null}
       <Section
-        title="Common flows"
+        title="Common sequences"
         description="Turns with the same steps in the same order. Open one to see its steps."
       >
-        <FlowsTable projectId={model.projectId} shapes={model.shapes} selected={selected} />
+        <SequencesTable projectId={model.projectId} shapes={model.shapes} selected={selected} />
       </Section>
       <Section
         title="Every step"

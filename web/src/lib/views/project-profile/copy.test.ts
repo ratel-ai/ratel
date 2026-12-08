@@ -11,7 +11,7 @@ import {
 
 /** What a page says where a message would be, from the content the traces hold (ADR-0020). */
 
-test("flows off (no profile): every page keeps the words it had before #571", () => {
+test("runSteps off (no profile): every page keeps the words it had before #571", () => {
   assert.equal(askCopy(null), null);
   assert.equal(mayCallNotCaptured(null), true);
   assert.equal(firstMessageFallback(null), "Not captured");

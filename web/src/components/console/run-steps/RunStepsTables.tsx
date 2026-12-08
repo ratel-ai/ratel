@@ -2,16 +2,16 @@
 
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { useRouter } from "next/navigation";
-import { positioned } from "@/components/console/flows/FlowSteps";
-import { StepPin } from "@/components/console/flows/StepPin";
-import type { FlowShapeView, FlowStepView } from "@/lib/views/flows/model";
-import { flowHref } from "@/lib/views/flows/paths";
+import { positioned } from "@/components/console/run-steps/RunStepsStrip";
+import { StepPin } from "@/components/console/run-steps/StepPin";
+import type { RunStepView, SequenceView } from "@/lib/views/run-steps/model";
+import { sequenceHref } from "@/lib/views/run-steps/paths";
 import { formatCount, formatMs, formatShare } from "@/lib/views/tasks/format";
 
-/** Pins a flow row shows before "+N". */
+/** Pins a sequence row shows before "+N". */
 const ROW_PINS = 4;
 
-type FlowRow = FlowShapeView & { index: number };
+type FlowRow = SequenceView & { index: number };
 
 const FLOW_COLUMNS: readonly Column<FlowRow>[] = [
   {
@@ -77,32 +77,32 @@ const FLOW_COLUMNS: readonly Column<FlowRow>[] = [
   },
 ];
 
-/** The common flows, one row each; a row opens its steps above (`?flow=<n>`). */
-export function FlowsTable({
+/** The common sequences, one row each; a row opens its steps above (`&seq=<n>`). */
+export function SequencesTable({
   projectId,
   shapes,
   selected,
 }: {
   projectId: string;
-  shapes: readonly FlowShapeView[];
+  shapes: readonly SequenceView[];
   selected: number;
 }) {
   const router = useRouter();
   const rows = shapes.map((shape, index) => ({ ...shape, index }));
   return (
     <DataTable
-      caption="Common flows"
+      caption="Common sequences"
       columns={FLOW_COLUMNS}
       rows={rows}
       rowKey={(row) => String(row.index)}
       selectedKey={String(selected)}
-      onRowOpen={(row) => router.push(flowHref(projectId, row.index), { scroll: false })}
+      onRowOpen={(row) => router.push(sequenceHref(projectId, row.index), { scroll: false })}
       density="compact"
     />
   );
 }
 
-const STEP_COLUMNS: readonly Column<FlowStepView>[] = [
+const STEP_COLUMNS: readonly Column<RunStepView>[] = [
   { id: "step", header: "Step", cell: (step) => <StepPin step={step} /> },
   {
     id: "kind",
@@ -156,7 +156,7 @@ const STEP_COLUMNS: readonly Column<FlowStepView>[] = [
 ];
 
 /** Every step of every run, busiest first. */
-export function StepsTable({ steps }: { steps: readonly FlowStepView[] }) {
+export function StepsTable({ steps }: { steps: readonly RunStepView[] }) {
   return (
     <DataTable
       caption="Every step"

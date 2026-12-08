@@ -33,8 +33,6 @@ export type ShellData = {
   sentimentOrganizations?: readonly string[];
   /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Agent health. */
   hallucinationOrganizations?: readonly string[];
-  /** `flows`: the organizations whose projects show Flows under Insights. */
-  flowsOrganizations?: readonly string[];
   /** The organizations with `sandboxes` on: their rail shows Sandboxes. */
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */

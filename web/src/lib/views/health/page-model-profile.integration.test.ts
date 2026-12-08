@@ -3,8 +3,8 @@ import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { type TurnFixture, turn } from "@/lib/ledger/test-support";
 import type { AgentHealthLimits } from "@/lib/platform/entitlements";
-import { readFlows } from "@/lib/readings/trace-signals/flows/read";
 import { loadLatestSetup, projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
   type Db,
@@ -82,21 +82,21 @@ async function agentHost(client: PGlite, db: Db): Promise<void> {
   for (const [i, run] of runs.entries()) await rootSpan(client, fixtures[i]!, `host-${i}`, run);
 }
 
-/** The signal run's deps with `flows` decided, its spans read from the test database. */
+/** The signal run's deps with `runSteps` decided, its spans read from the test database. */
 const withFlows = (db: Db, on: boolean) => ({
   ...jobDeps(db, NOW),
-  flowsEnabled: async () => on,
-  readFlows: (projectId: string, window: { start: Date; end: Date }) =>
-    readFlows(projectId, window, db),
+  runStepsEnabled: async () => on,
+  readRunSteps: (projectId: string, window: { start: Date; end: Date }) =>
+    readRunSteps(projectId, window, db),
 });
 
-test("flows on: content read from the steps, Completed counts a run's own failure, the failing release found", async () => {
+test("runSteps on: content read from the steps, Completed counts a run's own failure, the failing release found", async () => {
   const { client, db } = await setupDb();
   await agentHost(client, db);
   await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, withFlows(db, true));
 
   const profile = await projectProfileFor(PROJECT_ID, null, {
-    flowsEnabled: async () => true,
+    runStepsEnabled: async () => true,
     setup: (id) => loadLatestSetup(id, db),
   });
   assert.deepEqual(profile, { content: "none_by_design" }, "no model call, and no kind");
@@ -119,18 +119,18 @@ test("flows on: content read from the steps, Completed counts a run's own failur
   assert.match(release.claim, /1\.0\.0/);
 });
 
-test("flows off: as before #571, no flows, no run-level issue, Completed by the calls", async () => {
+test("runSteps off: as before #571, no step sequences, no run-level issue, Completed by the calls", async () => {
   const { client, db } = await setupDb();
   await agentHost(client, db);
   await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, withFlows(db, false));
 
   const [run] = (
-    await client.query<{ summary: { flows?: unknown; profile?: unknown; setup?: unknown } }>(
+    await client.query<{ summary: { runSteps?: unknown; profile?: unknown; setup?: unknown } }>(
       "select summary from trace_signal_runs where status = 'completed'",
     )
   ).rows;
   assert.ok(run?.summary.setup, "the setup facts are read as before");
-  assert.equal(run?.summary.flows, undefined);
+  assert.equal(run?.summary.runSteps, undefined);
   assert.equal(run?.summary.profile, undefined, "no project kind is ever stored");
 
   const model = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {

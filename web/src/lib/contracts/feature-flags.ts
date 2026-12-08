@@ -33,10 +33,10 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
-  // Flows (RAT-1787, ADR-0020): the fix for projects that are not chats, in one switch. Every turn
-  // read as the steps its spans show (the Flows page), content asked for only on the step types the
-  // traces hold, and the run-level issues. Off, everything reads as before #571. Owner: kayraucklnc.
-  "flows",
+  // Run steps (ADR-0020): every project read by the steps its traces show, not as a chat (Tasks ›
+  // By steps, content asked only on step types seen, run timelines, the run-level issues). One
+  // switch; off, as before #571. Owner: kayraucklnc.
+  "runSteps",
   // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
   // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
   "agentConfig",

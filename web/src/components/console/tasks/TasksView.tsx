@@ -3,6 +3,7 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { readingSinceText } from "@/components/console/health/section-preview-model";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
@@ -40,6 +41,8 @@ export function TasksView({
   now,
   topLevel = false,
   progress = null,
+  viewSwitch,
+  stepsView,
 }: {
   projectId: string;
   model: TaskListModel;
@@ -47,16 +50,27 @@ export function TasksView({
   topLevel?: boolean;
   /** Where the jobs behind tasks stand (RC-210); null reads as idle. */
   progress?: SectionProgress | null;
+  /** `runSteps` (ADR-0020): By tools / By steps, beside the analysis status. Absent, as before. */
+  viewSwitch?: ReactNode;
+  /** `runSteps`, By steps: shown in place of the tasks. Absent, the tasks as before. */
+  stepsView?: ReactNode;
 }) {
   return (
     <Page>
       <PageHeader
         title={TASKS_TITLE}
         crumbs={topLevel ? undefined : tasksCrumbs(projectId)}
-        actions={<AnalysisStatus projectId={projectId} section="tasks" initial={progress} />}
+        actions={
+          <>
+            {viewSwitch}
+            <AnalysisStatus projectId={projectId} section="tasks" initial={progress} />
+          </>
+        }
       />
-      <PageBody wide className={model.state === "ready" ? undefined : "flex-1"}>
-        {model.state === "ready" ? (
+      <PageBody wide className={model.state === "ready" || stepsView ? undefined : "flex-1"}>
+        {stepsView ? (
+          stepsView
+        ) : model.state === "ready" ? (
           <>
             <TasksStats projectId={projectId} model={model} now={now} />
             {model.readingSince ? (

@@ -5,7 +5,7 @@ import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integr
 import { loadOtelFacts } from "@/lib/readings/trace-signals/signals/otel-facts-query";
 
 /**
- * The run facts `flows` reads, against a real schema (ADR-0020): an agent host's spans as Beluga
+ * The run facts `runSteps` reads, against a real schema (ADR-0020): an agent host's spans as Beluga
  * MCP sends them (an `invoke_agent` root, its tool calls, no model spans), the root facts the
  * run-level issues read, and an emitter's own argument hash.
  */
