@@ -7,6 +7,12 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import {
+  causeSentence,
+  ruledOutSentence,
+  TIER_LABELS,
+  tierMeaning,
+} from "@/lib/readings/trace-problems/cause-copy";
+import {
   type AfterError,
   afterErrorParts,
   ERROR_CLASS_LABELS,
@@ -295,6 +301,44 @@ function Tokens({ tokens, measured }: { tokens: number; measured: boolean }) {
 }
 
 /** What the issue is shown on, each read from the traces. */
+/**
+ * How sure the cause is, the cause where one holds, and what was ruled out.
+ * Absent on an analysis that read no tier (evidence not required).
+ */
+function CauseBlock({ issue, working }: { issue: IssueRow; working: boolean }) {
+  if (!issue.tier) return null;
+  const tier = working ? "verified" : issue.tier;
+  const cause = tier === "hypothesis" ? null : (issue.cause?.cause ?? null);
+  const out = issue.cause?.ruledOut ?? [];
+  return (
+    <Block title="Cause">
+      <p className="text-sm text-fg" data-issue-tier={tier}>
+        <span className="font-medium">{TIER_LABELS[tier]}.</span>{" "}
+        {tierMeaning(tier, cause !== null)}
+      </p>
+      {cause ? (
+        <p className="text-sm text-fg" data-issue-cause={cause.kind}>
+          {causeSentence(issue, cause)}
+        </p>
+      ) : null}
+      {out.length > 0 ? (
+        <Disclosure title="Ruled out">
+          <ul className="flex flex-col pt-2" data-issue-ruled-out={out.length}>
+            {out.map((entry) => (
+              <li
+                key={`${entry.kind}|${entry.toolId ?? ""}|${entry.value ?? ""}|${entry.calls ?? ""}`}
+                className="border-b border-line py-1.5 text-ui text-fg first:pt-0 last:border-b-0"
+              >
+                {ruledOutSentence(issue, entry)}
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      ) : null}
+    </Block>
+  );
+}
+
 function Evidence({ evidence, proof }: { evidence: IssueEvidence; proof: string | null }) {
   const { target } = evidence;
   const rows: { label: string; value: ReactNode }[] = [
@@ -401,6 +445,7 @@ export function IssuePanelBody({
       <Block title="What happened">
         <p className="text-sm text-fg">{problemSummary(issue)}</p>
       </Block>
+      <CauseBlock issue={issue} working={fix?.working === true} />
       {issue.evidence ? <Evidence evidence={issue.evidence} proof={proof} /> : null}
       <NextStepBlock issue={issue} fix={fix} proof={proof} />
       {also.length > 0 ? (

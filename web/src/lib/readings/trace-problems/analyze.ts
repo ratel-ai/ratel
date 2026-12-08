@@ -1,12 +1,13 @@
 import { failureRate, rejectedWithinMs, type ToolBaselines, toolBaselines } from "./baselines";
 import { telemetryCapabilities, telemetryGaps } from "./capabilities";
+import { causeReading, searchCause } from "./causes";
 import { detectContextGrowth, detectTruncatedAnswers } from "./detect-model";
 import { detectHiddenErrors } from "./detect-result";
 import { detectNoAnswerRuns } from "./detect-run";
 import { detectInSession, toolMedians } from "./detect-session";
 import { detectInWindow } from "./detect-window";
 import { errorGroupId, groupErrors } from "./errors";
-import { issueVerdict, type WithheldCount, type WithheldReason } from "./evidence";
+import { issueTier, issueVerdict, type WithheldCount, type WithheldReason } from "./evidence";
 import { fingerprintError } from "./fingerprint";
 import { problemGroup } from "./groups";
 import { isImportant, type MinorCount } from "./importance";
@@ -439,12 +440,14 @@ export function analyzeProblems(
       ]
     : [];
   const parts = [inWindow, ...(noAnswer ? [noAnswer] : []), ...fromModels];
+  const releases = new Map((options.runs ?? []).map((run) => [run.traceId, run.release ?? null]));
   const windowFindings =
     parts.length === 1
       ? inWindow
       : {
           instances: parts.flatMap((part) => part.instances),
           facts: new Map(parts.flatMap((part) => [...part.facts])),
+          causes: new Map(parts.flatMap((part) => [...(part.causes ?? [])])),
         };
   const instances = [...detectInstances(timelines, t), ...windowFindings.instances];
   // Only issues seen in enough sessions are shown: a one-off is not something to fix. Everything that
@@ -536,7 +539,12 @@ export function analyzeProblems(
         .map((problem) => {
           const burst =
             problem.kind === "error_group" ? burstOf.get(problem.subjectKey) : undefined;
-          return burst?.incidents ? { ...problem, incidents: burst.incidents } : problem;
+          const told = burst?.incidents ? { ...problem, incidents: burst.incidents } : problem;
+          // The cause, beside the issue: its metrics, words and evidence are as before.
+          const search =
+            windowFindings.causes?.get(problem.id) ?? searchCause(problem, timelines, releases);
+          const withCause = search ? { ...told, cause: causeReading(search) } : told;
+          return { ...withCause, tier: issueTier(withCause) };
         });
   const minor: MinorCount[] = PROBLEM_KINDS.flatMap((kind) =>
     minorBy.has(kind) ? [{ kind, ...minorBy.get(kind)! }] : [],

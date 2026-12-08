@@ -30,6 +30,7 @@ import {
   lastTopicReadingActivity,
   TOPIC_READING_COOLDOWN_MS,
 } from "@/lib/readings/topics/queries";
+import { causeSentence, ruledOutSentence } from "@/lib/readings/trace-problems/cause-copy";
 import { problemLabel, problemSummary } from "@/lib/readings/trace-problems/copy";
 import { PROBLEM_GROUP_LABELS, PROBLEM_GROUPS } from "@/lib/readings/trace-problems/groups";
 import { signalsTitle } from "@/lib/readings/trace-signals/claims";
@@ -307,9 +308,18 @@ function sessionIssueView(issue: SessionIssueRow, content: boolean) {
     wasteShare: issue.waste ? round(issue.waste.share) : null,
     wastedCalls: issue.waste?.wastedCalls ?? null,
     lastSeenAt: new Date(issue.lastSeenAt).toISOString(),
+    // How sure the cause is: verified (its fix measured as working), supported, or hypothesis.
+    ...(issue.tier ? { tier: issue.tier } : {}),
     ...(content
       ? {
           summary: problemSummary(issue),
+          // The cause a contrast of the issue's runs with the others found, and what it ruled out.
+          ...(issue.cause && issue.tier !== "hypothesis"
+            ? {
+                ...(issue.cause.cause ? { cause: causeSentence(issue, issue.cause.cause) } : {}),
+                ruledOut: issue.cause.ruledOut.map((entry) => ruledOutSentence(issue, entry)),
+              }
+            : {}),
           ...(issue.evidence
             ? {
                 evidence: {
@@ -1208,7 +1218,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       domain: "observability",
       title: "Get session issues",
       description:
-        "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls, runs that ended without an answer and without an error), by group, each with the sessions it hit, its share of the wasted calls and the evidence it is shown on. Nothing is stored and no model is called. Filter by group.",
+        "The Session issues page under Agent health: what goes wrong inside sessions, found by rules over the window's calls (errors, repeated work, slow or oversized calls, runs with no answer), by group, each with the sessions it hit, its share of the wasted calls, its evidence, its tier (verified, supported, hypothesis), its cause and what was ruled out. No model is called. Filter by group.",
       keywords: [
         "session issues",
         "errors in sessions",

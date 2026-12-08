@@ -19,6 +19,7 @@ interface StoredRun extends Record<string, unknown> {
   at_ms: string | number;
   duration_ms: number;
   has_error: boolean;
+  release: string | null;
 }
 
 /** Newest first and capped. */
@@ -31,7 +32,12 @@ export async function readRunSummaries(
   const from = window.from.toISOString();
   const to = window.to.toISOString();
   const result = await db.execute<StoredRun>(sql`
-    select s.trace_id, (extract(epoch from s.started_at) * 1000)::bigint as at_ms, s.duration_ms, s.has_error
+    select s.trace_id, (extract(epoch from s.started_at) * 1000)::bigint as at_ms, s.duration_ms, s.has_error,
+           -- The release is the root span's: one lookup a run on (project_id, trace_id, root first).
+           (select r.attributes ->> 'service.version' from otel_spans r
+             where r.project_id = s.project_id and r.trace_id = s.trace_id
+             order by (r.parent_span_id is null) desc, r.started_at
+             limit 1) as release
       from otel_trace_summaries s
      where s.project_id = ${projectId}
        and s.started_at >= ${from}::timestamptz
@@ -43,5 +49,6 @@ export async function readRunSummaries(
     at: Number(row.at_ms),
     durationMs: Number(row.duration_ms),
     failed: row.has_error === true,
+    release: row.release,
   }));
 }

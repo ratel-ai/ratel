@@ -285,6 +285,8 @@ test("the payload column is not selected: its fields are picked in the database"
       "model",
       "output_tokens",
       "requested_tool_id",
+      "result_captured",
+      "result_error",
       "segment",
       "session_id",
       "took_ms",

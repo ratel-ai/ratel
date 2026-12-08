@@ -143,17 +143,17 @@ export const GROWTH_RISING_SHARE = 0.8;
 /** Model calls per run at or above this across the window: one model call per step. */
 const PER_STEP_RUN_CALLS = 3;
 
-interface Unit {
+export interface RunUnit {
   timeline: SessionTimeline;
   models: ModelCall[];
   calls: ToolCall[];
 }
 
 /** Each run's model and tool calls in time order: by trace id where calls carry one, else the session. */
-function unitsOf(timelines: readonly SessionTimeline[]): Unit[] {
-  const out: Unit[] = [];
+export function unitsOf(timelines: readonly SessionTimeline[]): RunUnit[] {
+  const out: RunUnit[] = [];
   for (const timeline of timelines) {
-    const byRun = new Map<string, Unit>();
+    const byRun = new Map<string, RunUnit>();
     const unitOf = (traceId: string | null | undefined) => {
       const key = traceId ?? "";
       const unit = byRun.get(key) ?? { timeline, models: [], calls: [] };

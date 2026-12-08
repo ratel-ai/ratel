@@ -13,6 +13,7 @@
  */
 
 import type { TelemetryCapabilities, TelemetryGap } from "./capabilities";
+import type { Cause, TestedCause } from "./contrast";
 import type { IssueEvidence, WithheldCount } from "./evidence";
 import type { ErrorHint } from "./hints";
 import type { MinorCount } from "./importance";
@@ -278,6 +279,8 @@ export interface RunSummary {
   durationMs: number;
   /** A span of the run ended with an error status: the run failed, it did not end silently. */
   failed: boolean;
+  /** The run's release: its root span's `service.version`; null or absent when not sent. */
+  release?: string | null;
 }
 
 /** A number, name or flag a problem carries for its sentence and its detail panel. */
@@ -351,7 +354,27 @@ export interface Problem {
   incidents?: readonly ErrorIncident[];
   /** What it is shown on (`evidence.ts`): set when the analysis required evidence and the issue had it. */
   evidence?: IssueEvidence;
+  /** What the units with the issue have in common (`causes.ts`): set when the analysis required evidence, on the kinds a cause is searched for. */
+  cause?: IssueCauseReading;
+  /** How sure the cause is (`evidence.ts` `issueTier`): set when the analysis required evidence. */
+  tier?: IssueTier;
 }
+
+/** A cause search as the page reads it: the accepted cause, if any, and the candidates that came closest without holding. */
+export interface IssueCauseReading {
+  cause: Cause | null;
+  /** At most five. */
+  ruledOut: readonly TestedCause[];
+}
+
+/**
+ * How sure an issue's cause is. `verified`: its fix was shipped and measured
+ * as working. `supported`: the traces show it (the evidence check, and, on the
+ * kinds a cause is searched for, the units with the issue and without it
+ * differ on the cause in both halves of the window). `hypothesis`: read from
+ * the rule alone; never shown as the cause, never given a fix.
+ */
+export type IssueTier = "verified" | "supported" | "hypothesis";
 
 /** One session and what was found in it. */
 export interface SessionProblems {

@@ -10,6 +10,7 @@ import {
   nearOf,
   precisionOf,
   recallOf,
+  rootOf,
   scoreBench,
   scoreTable,
   stepOf,
@@ -47,6 +48,15 @@ const PINS: Readonly<
   answer_truncated: { precision: 1, recall: 1, step: 1, cause: 1 },
   context_growth: { precision: 1, recall: 1, step: 1, cause: 1 },
   hidden_error: { precision: 1, recall: 1, step: 1, cause: 1 },
+};
+
+/** The root cause the contrast search names, on the kinds it is searched for: planted ones named, random ones not. */
+const ROOT_PINS: Readonly<Partial<Record<ProblemKind, number>>> = {
+  error_group: 1,
+  ended_on_failure: 1,
+  change_point: 1,
+  answer_truncated: 1,
+  context_growth: 1,
 };
 
 test("the bench is the same on every build, and moving the anchor moves every event with it", () => {
@@ -130,6 +140,11 @@ function check(rows: readonly KindScore[], label: string) {
     assert.ok(at(recallOf(row)) >= pin.recall, `${label} ${row.kind} recall`);
     assert.ok(at(stepOf(row)) >= pin.step, `${label} ${row.kind} step`);
     if (pin.cause !== null) assert.ok(at(causeOf(row)) >= pin.cause, `${label} ${row.kind} cause`);
+    const root = ROOT_PINS[row.kind];
+    if (root !== undefined) {
+      assert.ok(row.rootScored > 0, `${label} ${row.kind} root cause scored`);
+      assert.ok(at(rootOf(row)) >= root, `${label} ${row.kind} root cause`);
+    }
   }
 }
 

@@ -46,14 +46,20 @@ export interface WindowTruth {
   steps: readonly string[];
   /** The cause planted (a tool, a harness, a day); null when it was spread at random and none should be named. */
   cause: string | null;
+  /**
+   * The cause the contrast search should name (`causes.ts`), as `<kind>:<value>`
+   * (`release:v2`, `segment:agent-b`, `model:…`, `tool:…`); null when the issue
+   * was spread at random and none should be named; absent when not scored.
+   */
+  rootCause?: string | null;
 }
 
 export interface BenchWindow {
   id: string;
   domain: string;
   heldOut: boolean;
-  /** `sessions`: per-session kinds; `scenario`: one window kind; `control`: a look-alike or clean window. */
-  role: "sessions" | "scenario" | "control";
+  /** `sessions`: per-session kinds; `scenario`: one window kind; `control`: a look-alike or clean window; `cause`: an issue whose root cause alone is scored. */
+  role: "sessions" | "scenario" | "control" | "cause";
   rows: ProblemEventRow[];
   runs?: RunSummary[];
   windowMs: number;
@@ -449,17 +455,35 @@ function segmentWindow(d: BenchDomain, anchor: number, seed: number, alike: bool
  * back to normal. Over two weeks: a change must hold day by day, and a week
  * has too few days on each side for that.
  */
-function changeWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+/**
+ * A tool that fails far more from one day on. `releaseDay`: each session is a
+ * run that sends its release, and release `v2` reaches most runs from that day
+ * on; the change is tied to it only when it is the change's day.
+ */
+function changeWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  alike: boolean,
+  releaseDay?: number,
+) {
   const random = seeded(seed);
   const start = Math.floor(anchor / DAY) * DAY - CHANGE_WINDOW_DAYS * DAY;
-  const parts: ScenarioParts = { rows: [], steps: [] };
+  const parts: ScenarioParts = {
+    rows: [],
+    steps: [],
+    ...(releaseDay === undefined ? {} : { runs: [] }),
+  };
+  const tag = alike ? "-alike" : releaseDay === undefined ? "" : `-release${releaseDay}`;
   for (let day = 0; day < CHANGE_WINDOW_DAYS; day += 1) {
     const worse = alike ? day === CHANGE_DAY - 1 : day >= CHANGE_DAY;
     for (let k = 0; k < 20; k += 1) {
+      const traceId = `${d.id}-change${tag}-run-${day}-${k}`;
       const s = benchSession(
-        `${d.id}-change${alike ? "-alike" : ""}-${day}-${k}`,
+        `${d.id}-change${tag}-${day}-${k}`,
         start + day * DAY + 60 * MINUTE + Math.floor(random() * (20 * 60 * MINUTE)),
       );
+      if (releaseDay !== undefined) s.run(traceId);
       s.model({ finishReason: "tool_calls" }).call(d.tools.list);
       const reads = between(random, 1, 2);
       for (let c = 0; c < reads; c += 1) {
@@ -472,6 +496,10 @@ function changeWindow(d: BenchDomain, anchor: number, seed: number, alike: boole
       }
       s.model({ finishReason: "stop" });
       parts.rows.push(...s.rows);
+      if (releaseDay !== undefined)
+        parts.runs!.push(
+          runSummary(traceId, s.rows, false, day >= releaseDay && k % 10 !== 0 ? "v2" : "v1"),
+        );
     }
   }
   return parts;
@@ -538,7 +566,16 @@ export const OUTPUT_LIMIT = 4_096;
  * `alike`: the same answers end for other reasons (a pause, a stop sequence),
  * and a project that reports no finish reasons sends answers of the limit's size.
  */
-function truncationWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+/** The small model the truncation scenario's cut answers come from. */
+export const SMALL_MODEL = "bench-small";
+
+function truncationWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  alike: boolean,
+  atRandom = false,
+) {
   const random = seeded(seed);
   const start = windowStart(anchor);
   const parts: ScenarioParts = { rows: [], steps: [] };
@@ -546,19 +583,30 @@ function truncationWindow(d: BenchDomain, anchor: number, seed: number, alike: b
   const limitReason = d.id === "coding" ? "max_tokens" : "length";
   for (let k = 0; k < 120; k += 1) {
     const s = benchSession(
-      `${d.id}-truncation${alike ? "-alike" : ""}-${k}`,
+      `${d.id}-truncation${alike ? "-alike" : atRandom ? "-random" : ""}-${k}`,
       start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
     );
-    s.model({ finishReason: "tool_calls" }).call(d.tools.list).call(d.tools.read);
-    if (k < 25) {
+    // Planted: the answers of one model, used for half the sessions or so, are cut. At random: any answer, of any step.
+    const model = !atRandom && k < 50 ? SMALL_MODEL : undefined;
+    const cutFirst = atRandom && k < 25 && k % 2 === 0;
+    if (cutFirst) {
+      s.model({ output: OUTPUT_LIMIT, finishReason: limitReason });
+      parts.steps.push(s.lastId);
+    } else s.model({ finishReason: "tool_calls" });
+    s.call(d.tools.list).call(d.tools.read);
+    if (k < 25 && !cutFirst) {
       if (!alike) {
-        s.model({ output: OUTPUT_LIMIT, finishReason: limitReason });
+        s.model({ model, output: OUTPUT_LIMIT, finishReason: limitReason });
         parts.steps.push(s.lastId);
       } else {
-        s.model({ output: OUTPUT_LIMIT, finishReason: k % 2 ? "pause_turn" : "stop_sequence" });
+        s.model({
+          model,
+          output: OUTPUT_LIMIT,
+          finishReason: k % 2 ? "pause_turn" : "stop_sequence",
+        });
       }
     } else {
-      s.model({ output: between(random, 200, 1_500), finishReason: "stop" });
+      s.model({ model, output: between(random, 200, 1_500), finishReason: "stop" });
     }
     parts.rows.push(...s.rows);
   }
@@ -578,14 +626,21 @@ function truncationWindow(d: BenchDomain, anchor: number, seed: number, alike: b
  * runs that stay flat. `alike`: runs that start large and stay flat, and short
  * runs that grow over too few steps to tell.
  */
-function growthWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+function growthWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  alike: boolean,
+  atRandom = false,
+) {
   const random = seeded(seed);
   const start = windowStart(anchor);
   const parts: ScenarioParts = { rows: [], steps: [] };
   for (let k = 0; k < 60; k += 1) {
-    const traceId = `${d.id}-growth${alike ? "-alike" : ""}-run-${k}`;
+    const tag = alike ? "-alike" : atRandom ? "-random" : "";
+    const traceId = `${d.id}-growth${tag}-run-${k}`;
     const s = benchSession(
-      `${d.id}-growth${alike ? "-alike" : ""}-${k}`,
+      `${d.id}-growth${tag}-${k}`,
       start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
     ).run(traceId);
     if (k < 20 && !alike) {
@@ -595,7 +650,8 @@ function growthWindow(d: BenchDomain, anchor: number, seed: number, alike: boole
       s.model({ input: 2_900, finishReason: "tool_calls" });
       parts.steps.push(s.lastId);
       for (let step = 1; step <= 5; step += 1) {
-        s.call(d.tools.heavy, { ms: 500 });
+        // At random: the runs that grow call the same tools as the runs that do not.
+        s.call(atRandom ? (step % 2 ? d.tools.read : d.tools.list) : d.tools.heavy, { ms: 500 });
         s.model({ input: 2_900 + 3_000 * step, finishReason: step === 5 ? "stop" : "tool_calls" });
       }
     } else if (k < 10 && alike) {
@@ -650,6 +706,80 @@ function hiddenErrorWindow(d: BenchDomain, anchor: number, seed: number, alike: 
     parts.rows.push(...s.rows);
   }
   return parts;
+}
+
+/**
+ * One tool's error, planted on one release (a canary on part of the runs) or
+ * spread at random over every run. The error is the issue; the release is its
+ * root cause.
+ */
+function errorReleaseWindow(d: BenchDomain, anchor: number, seed: number, atRandom: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [], runs: [] };
+  for (let k = 0; k < 160; k += 1) {
+    const tag = atRandom ? "random" : "release";
+    const traceId = `${d.id}-error-${tag}-run-${k}`;
+    const s = benchSession(
+      `${d.id}-error-${tag}-${k}`,
+      start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    const release = random() < 0.4 ? "v2" : "v1";
+    const fails = atRandom ? random() < 0.15 : random() < (release === "v2" ? 0.4 : 0.01);
+    s.call(d.tools.list);
+    s.call(d.tools.write, fails ? { error: d.errors.validation } : {});
+    if (fails) parts.steps.push(s.lastId);
+    s.call(d.tools.read);
+    parts.rows.push(...s.rows);
+    parts.runs!.push(runSummary(traceId, s.rows, false, release));
+  }
+  return parts;
+}
+
+/** Sessions that end on one tool's failure, planted on one agent or spread at random. */
+function endedSegmentWindow(d: BenchDomain, anchor: number, seed: number, atRandom: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let k = 0; k < 160; k += 1) {
+    const segment = k % 2 ? "agent-b" : "agent-a";
+    const s = benchSession(
+      `${d.id}-ended-${atRandom ? "random" : "segment"}-${k}`,
+      start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
+      segment,
+    );
+    const ends = atRandom ? random() < 0.15 : random() < (segment === "agent-b" ? 0.35 : 0.02);
+    s.call(d.tools.list).call(d.tools.read);
+    if (ends) {
+      s.call(d.tools.write, { error: d.errors.validation });
+      parts.steps.push(s.lastId);
+    } else s.call(d.tools.write).call(d.tools.read);
+    parts.rows.push(...s.rows);
+  }
+  return parts;
+}
+
+/** A window whose issue is scored for its root cause alone. */
+function causeWindow(
+  d: BenchDomain,
+  id: string,
+  parts: ScenarioParts,
+  kind: ProblemKind,
+  rootCause: string | null,
+  subjectTool: string = d.tools.write,
+  days: number = BENCH_DAYS,
+): BenchWindow {
+  return {
+    id: `${d.id}/${id}`,
+    domain: d.id,
+    heldOut: d.heldOut,
+    role: "cause",
+    rows: parts.rows,
+    ...(parts.runs ? { runs: parts.runs } : {}),
+    windowMs: days * DAY,
+    sessions: [],
+    planted: { kind, subjectTool, steps: parts.steps, cause: null, rootCause },
+  };
 }
 
 function scenario(
@@ -715,7 +845,32 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         d,
         "change",
         changeWindow(d, anchor, seed + 6, false),
-        { kind: "change_point", subjectTool: d.tools.read, cause: String(changeAt) },
+        {
+          kind: "change_point",
+          subjectTool: d.tools.read,
+          cause: String(changeAt),
+          rootCause: null,
+        },
+        CHANGE_WINDOW_DAYS,
+      ),
+      // The change's release, scored for the root cause alone: the change itself is scored above.
+      causeWindow(
+        d,
+        "change-release",
+        changeWindow(d, anchor, seed + 23, false, CHANGE_DAY),
+        "change_point",
+        "release:v2",
+        d.tools.read,
+        CHANGE_WINDOW_DAYS,
+      ),
+      // A release days before the change is not what changed.
+      causeWindow(
+        d,
+        "change-early-release",
+        changeWindow(d, anchor, seed + 24, false, CHANGE_DAY - 4),
+        "change_point",
+        null,
+        d.tools.read,
         CHANGE_WINDOW_DAYS,
       ),
       control(
@@ -740,6 +895,13 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         kind: "answer_truncated",
         subjectTool: null,
         cause: String(OUTPUT_LIMIT),
+        rootCause: `model:${SMALL_MODEL}`,
+      }),
+      scenario(d, "truncation-random", truncationWindow(d, anchor, seed + 17, false, true), {
+        kind: "answer_truncated",
+        subjectTool: null,
+        cause: String(OUTPUT_LIMIT),
+        rootCause: null,
       }),
       control(
         d,
@@ -751,6 +913,14 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         kind: "context_growth",
         subjectTool: null,
         cause: d.tools.heavy,
+        rootCause: `tool:${d.tools.heavy}`,
+      }),
+      scenario(d, "growth-random", growthWindow(d, anchor, seed + 18, false, true), {
+        kind: "context_growth",
+        subjectTool: null,
+        // The tool called most while the runs grow is still told; it is not named as the cause.
+        cause: d.tools.read,
+        rootCause: null,
       }),
       control(d, "growth-alike", growthWindow(d, anchor, seed + 14, true), "context_growth"),
       scenario(d, "hidden-error", hiddenErrorWindow(d, anchor, seed + 15, false), {
@@ -763,6 +933,34 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         "hidden-error-alike",
         hiddenErrorWindow(d, anchor, seed + 16, true),
         "hidden_error",
+      ),
+      causeWindow(
+        d,
+        "error-release",
+        errorReleaseWindow(d, anchor, seed + 19, false),
+        "error_group",
+        "release:v2",
+      ),
+      causeWindow(
+        d,
+        "error-random",
+        errorReleaseWindow(d, anchor, seed + 20, true),
+        "error_group",
+        null,
+      ),
+      causeWindow(
+        d,
+        "ended-segment",
+        endedSegmentWindow(d, anchor, seed + 21, false),
+        "ended_on_failure",
+        "segment:agent-b",
+      ),
+      causeWindow(
+        d,
+        "ended-random",
+        endedSegmentWindow(d, anchor, seed + 22, true),
+        "ended_on_failure",
+        null,
       ),
     ];
   });

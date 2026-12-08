@@ -26,6 +26,8 @@ export interface BenchCallOptions {
 }
 
 export interface BenchModelOptions {
+  /** The model's name; the priced test model when left out. */
+  model?: string;
   input?: number;
   output?: number;
   finishReason?: string | null;
@@ -125,7 +127,7 @@ export function benchSession(
         id: next("m"),
         type: "otlp_model_call",
         at: clock,
-        model: PRICED_MODEL,
+        model: options.model ?? PRICED_MODEL,
         inputTokens: input,
         outputTokens: output,
         finishReason,
@@ -165,9 +167,10 @@ export function runSummary(
   traceId: string,
   rows: readonly ProblemEventRow[],
   failed = false,
+  release?: string,
 ): RunSummary {
   const own = rows.filter((row) => row.traceId === traceId);
   const start = Math.min(...own.map((row) => row.at));
   const end = Math.max(...own.map((row) => row.at + (row.tookMs ?? 0)));
-  return { traceId, at: start, durationMs: end - start, failed };
+  return { traceId, at: start, durationMs: end - start, failed, ...(release ? { release } : {}) };
 }

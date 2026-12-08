@@ -19,6 +19,8 @@ export interface IssueFixLink {
   group: FixGroup;
   /** What the link says: the fix's one action. */
   action: string;
+  /** The fix was shipped and measured as working: the issue is verified. Absent otherwise. */
+  working?: boolean;
 }
 
 /** What a row's link says, by what a person does with the fix. */
@@ -49,6 +51,9 @@ export function issueFixLinks(
         title: fix.title,
         group: fix.group,
         action: ISSUE_FIX_ACTION[fix.group],
+        ...(fix.detail.source === "session" && fix.detail.measured?.verdict === "working"
+          ? { working: true }
+          : {}),
       };
     }
   }

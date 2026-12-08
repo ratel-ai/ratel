@@ -7,6 +7,7 @@ import {
   rejectedWithinMs,
   type ToolBaselines,
 } from "./baselines";
+import type { ContrastResult } from "./contrast";
 import {
   failureChangeDiagnosis,
   latencyChangeDiagnosis,
@@ -42,6 +43,8 @@ export interface WindowFindings {
   instances: ProblemInstance[];
   /** `<kind>:<subject>` to the facts of the whole window. */
   facts: Map<string, Record<string, ProblemMetric>>;
+  /** `<kind>:<subject>` to the search for its cause, where the detector made one (`contrast.ts`). */
+  causes?: Map<string, ContrastResult>;
 }
 
 const DAY_MS = 86_400_000;

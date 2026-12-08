@@ -1,4 +1,5 @@
 import { modelCallCutOff } from "@/lib/readings/trace-signals/signals/cut-off";
+import { type ContrastResult, contrast, RUN_DRIVER_KINDS, type Tally } from "./contrast";
 import type { WindowFindings } from "./detect-window";
 import type {
   ModelCall,
@@ -42,10 +43,6 @@ const MIN_AT_LIMIT_SHARE = 0.3;
 const MIN_LIMIT_MS = 5_000;
 /** Runs that answered and took as long as the limit: at most this share of them. */
 const MAX_ANSWERED_OVER_SHARE = 0.005;
-const DRIVER_CALLS = [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20] as const;
-const DRIVER_MIN_LIFT = 3;
-const DRIVER_HALF_LIFT = 2;
-const DRIVER_MIN_COVERAGE = 0.2;
 const DRIVER_MIN_RUNS = 20;
 const DRIVER_MIN_HITS = 10;
 /** Without finish reasons, no output tokens says the model did not answer only where at least this share of runs reports them. */
@@ -54,10 +51,6 @@ const MIN_TOKEN_SHARE = 0.8;
 const round = (value: number, places = 4): number =>
   Math.round(value * 10 ** places) / 10 ** places;
 
-interface Tally {
-  hit: number;
-  runs: number;
-}
 const rate = (tally: Tally): number => (tally.runs > 0 ? tally.hit / tally.runs : 0);
 
 interface RunCalls {
@@ -157,84 +150,36 @@ export interface RunDriver {
   without: Tally;
 }
 
-type Scored = RunDriver & { score: number };
-
 /**
  * What the runs without an answer have in common, several times as often as
  * the other runs and in both halves of the window: the number of tool calls,
  * one tool, or one tool in a run of that many calls. A tool is named only
  * when it explains more than the number of calls alone. Null when none holds.
+ * The search is `contrast.ts`'s, with these three kinds and these minimums.
  */
 export function runDriver(runs: readonly ScopeRun[]): RunDriver | null {
-  const hits = runs.filter((run) => run.hit).length;
-  if (hits === 0) return null;
-  const middle = [...runs].sort((a, b) => a.at - b.at)[Math.floor(runs.length / 2)]?.at ?? 0;
-  const halves = [runs.filter((run) => run.at < middle), runs.filter((run) => run.at >= middle)];
-  const split = (list: readonly ScopeRun[], has: (run: ScopeRun) => boolean) => {
-    const yes: Tally = { hit: 0, runs: 0 };
-    const no: Tally = { hit: 0, runs: 0 };
-    for (const run of list) {
-      const side = has(run) ? yes : no;
-      side.runs += 1;
-      if (run.hit) side.hit += 1;
-    }
-    return { yes, no };
-  };
-  const score = (
-    has: (run: ScopeRun) => boolean,
-    driver: Pick<RunDriver, "kind" | "toolId" | "calls">,
-  ): Scored | null => {
-    const { yes, no } = split(runs, has);
-    if (yes.runs < DRIVER_MIN_RUNS || yes.hit < DRIVER_MIN_HITS || no.runs === 0) return null;
-    const lift = rate(no) > 0 ? rate(yes) / rate(no) : Number.POSITIVE_INFINITY;
-    const coverage = yes.hit / hits;
-    if (lift < DRIVER_MIN_LIFT || coverage < DRIVER_MIN_COVERAGE) return null;
-    // Each half of the window says the same, so one busy day is not the driver.
-    for (const half of halves) {
-      const part = split(half, has);
-      if (part.yes.hit < 3 || rate(part.yes) < DRIVER_HALF_LIFT * rate(part.no)) return null;
-    }
-    // The one that covers the most of these runs by the widest gap between the two rates.
-    return { ...driver, with: yes, without: no, score: coverage * (rate(yes) - rate(no)) };
-  };
-  const better = (a: Scored | null, b: Scored | null): Scored | null =>
-    !b || (a && a.score >= b.score) ? a : b;
+  return driverOf(driverSearch(runs));
+}
 
-  let byCalls: Scored | null = null;
-  for (const k of DRIVER_CALLS) {
-    byCalls = better(
-      byCalls,
-      score((run) => run.calls >= k, { kind: "calls", toolId: null, calls: k }),
-    );
-  }
-  // Only tools the runs without an answer called can drive them.
-  const tools = new Map<string, number>();
-  for (const run of runs) {
-    if (!run.hit) continue;
-    for (const toolId of run.tools.keys()) tools.set(toolId, (tools.get(toolId) ?? 0) + 1);
-  }
-  let byTool: Scored | null = null;
-  for (const [toolId, count] of tools) {
-    if (count < DRIVER_MIN_HITS) continue;
-    byTool = better(
-      byTool,
-      score((run) => run.tools.has(toolId), { kind: "tool", toolId, calls: null }),
-    );
-    for (const k of DRIVER_CALLS) {
-      byTool = better(
-        byTool,
-        score((run) => run.tools.has(toolId) && run.calls >= k, {
-          kind: "tool_calls",
-          toolId,
-          calls: k,
-        }),
-      );
-    }
-  }
-  const best = byTool && (!byCalls || byTool.score > byCalls.score) ? byTool : byCalls;
-  if (!best) return null;
-  const { score: _score, ...driver } = best;
-  return driver;
+function driverSearch(runs: readonly ScopeRun[]): ContrastResult {
+  return contrast(runs, {
+    kinds: RUN_DRIVER_KINDS,
+    minRuns: DRIVER_MIN_RUNS,
+    minHits: DRIVER_MIN_HITS,
+    minOther: 1,
+    minZ: 0,
+  });
+}
+
+function driverOf({ cause }: ContrastResult): RunDriver | null {
+  if (!cause) return null;
+  return {
+    kind: cause.kind as RunDriverKind,
+    toolId: cause.toolId,
+    calls: cause.calls,
+    with: cause.with,
+    without: cause.without,
+  };
 }
 
 /** The single subject of the kind: one issue a project. */
@@ -274,13 +219,14 @@ export function detectNoAnswerRuns(
       ? cluster.at
       : null;
 
-  const driver = runDriver(
+  const search = driverSearch(
     read.map(({ run, entry, noAnswer: hit }) => {
       const tools = new Map<string, number>();
       for (const call of entry.calls) tools.set(call.toolId, (tools.get(call.toolId) ?? 0) + 1);
       return { at: run.at, calls: entry.calls.length, tools, hit };
     }),
   );
+  const driver = driverOf(search);
 
   const instances: ProblemInstance[] = counted.map(({ run, entry }) => {
     const calls = [...entry.calls].sort((a, b) => a.at - b.at);
@@ -330,5 +276,6 @@ export function detectNoAnswerRuns(
         }
       : {}),
   };
-  return { instances, facts: new Map([[`run_no_answer:${NO_ANSWER_SUBJECT}`, facts]]) };
+  const key = `run_no_answer:${NO_ANSWER_SUBJECT}`;
+  return { instances, facts: new Map([[key, facts]]), causes: new Map([[key, search]]) };
 }

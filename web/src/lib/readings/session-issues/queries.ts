@@ -78,7 +78,7 @@ export function problemEventsQuery(
            trace_id,
            payload->>'finish_reason' as finish_reason,
            payload->>'result_error' as result_error,
-           payload ? 'result_empty' as result_captured,
+           (payload->'result_empty') is not null as result_captured,
            input_tokens, output_tokens, cost_usd,
            -- A model call's cached input lives on its span; only model calls look it up, on (project_id, trace_id).
            case when type = ${MODEL_CALL_TYPE} and trace_id is not null and span_id is not null then (
@@ -181,8 +181,9 @@ async function readEvents(
     cachedTokens: row.cached_tokens,
     traceId: row.trace_id,
     finishReason: row.finish_reason,
-    resultError: row.result_error,
-    resultCaptured: row.result_captured === true,
+    // Set only where the result was read, so rows of events without one are as before.
+    ...(row.result_error ? { resultError: row.result_error } : {}),
+    ...(row.result_captured === true ? { resultCaptured: true } : {}),
   }));
   return { rows, truncated };
 }

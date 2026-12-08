@@ -24,6 +24,13 @@ How a kind is scored:
   step is found when the issue's occurrences hold nine in ten of the planted steps; the cause is the
   detour tool, the harness, the day, or the run driver's tool (none, where the fault was spread at
   random).
+- The root cause (`causes.ts`, the `root` column) is scored where one was planted or spread at random:
+  an error carried by one release, sessions that end on a failure on one agent, cut answers of one
+  model, runs that grow with one tool's results, a tool that got worse with a release on the day of
+  the change; and each of them spread at random, or with a release days before the change, where
+  none should be named. The errors and endings of the session window are spread at random too, so
+  any cause named on them is wrong. The windows of a release with a change are scored for the root
+  cause alone: the change itself is scored on its own scenario.
 
 The faults are written at each rule's own definition, so today's rules score full marks here. That
 makes the bench a guard against regressions and the yardstick for new rules. It is not a measure of

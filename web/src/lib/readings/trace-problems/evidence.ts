@@ -7,7 +7,7 @@ import {
 import { noAnswerDriver, noAnswerReading, problemAdvice } from "./copy";
 import type { TargetSpec } from "./target";
 import { DEFAULT_PROBLEM_THRESHOLDS, type ProblemThresholds } from "./thresholds";
-import type { ErrorClass, Problem, ProblemMetric } from "./types";
+import type { ErrorClass, IssueTier, Problem, ProblemKind, ProblemMetric } from "./types";
 
 /**
  * Whether an issue has the evidence to be shown. A pattern in the traces is
@@ -597,6 +597,21 @@ export function issueVerdict(
 }
 
 /** Issues withheld, counted by reason, for the page to say what it did not show and why. */
+/** The kinds whose fix needs a cause the contrast found: without one, what to change is not known. */
+const CAUSE_NEEDED: ReadonlySet<ProblemKind> = new Set(["answer_truncated", "context_growth"]);
+
+/**
+ * An issue's tier before any fix is measured (a measured fix makes it
+ * `verified`, read where fixes are). Every issue listed has passed the
+ * evidence check, so its cause is in the traces: `supported`. On the kinds
+ * whose cause is searched for by contrast alone, it is `supported` only when
+ * the search found one, else `hypothesis`.
+ */
+export function issueTier(problem: Pick<Problem, "kind" | "cause">): IssueTier {
+  if (CAUSE_NEEDED.has(problem.kind)) return problem.cause?.cause ? "supported" : "hypothesis";
+  return "supported";
+}
+
 export interface WithheldCount {
   reason: WithheldReason;
   issues: number;

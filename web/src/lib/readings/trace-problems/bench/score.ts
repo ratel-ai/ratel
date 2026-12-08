@@ -1,5 +1,6 @@
 import { analyzeProblems, detectInstances } from "../analyze";
 import { toolBaselines } from "../baselines";
+import type { Cause } from "../contrast";
 import { detectContextGrowth, detectTruncatedAnswers } from "../detect-model";
 import { detectHiddenErrors } from "../detect-result";
 import { detectNoAnswerRuns } from "../detect-run";
@@ -49,6 +50,13 @@ export interface KindScore {
   causeRight: number;
   /** Faults the cause is scored on. */
   causeScored: number;
+  /**
+   * The root cause the contrast search names (`Problem.cause`): of the issues
+   * with a planted one, those it names; of the issues spread at random, those
+   * where it names none.
+   */
+  rootRight: number;
+  rootScored: number;
 }
 
 export interface BenchScore {
@@ -66,6 +74,43 @@ export const recallOf = (s: KindScore) =>
 export const stepOf = (s: KindScore) => ratio(s.stepExact, s.faultsFound);
 export const nearOf = (s: KindScore) => ratio(s.stepNear, s.faultsFound);
 export const causeOf = (s: KindScore) => ratio(s.causeRight, s.causeScored);
+export const rootOf = (s: KindScore) => ratio(s.rootRight, s.rootScored);
+
+/** A found cause as a planted one is written: `<kind>:<value>`. */
+export function causeLabel(cause: Cause | null | undefined): string | null {
+  if (!cause) return null;
+  switch (cause.kind) {
+    case "segment":
+    case "model":
+    case "release":
+      return `${cause.kind}:${cause.value}`;
+    case "tool":
+    case "before":
+      return `${cause.kind}:${cause.toolId}`;
+    case "tool_calls":
+    case "tool_count":
+      return `${cause.kind}:${cause.toolId}>=${cause.calls}`;
+    case "calls":
+    case "input":
+      return `${cause.kind}>=${cause.calls}`;
+  }
+}
+
+function scoreRoot(
+  window: BenchWindow,
+  problem: Problem | undefined,
+  planted: string | null,
+  score: KindScore,
+  misses: string[],
+): void {
+  score.rootScored += 1;
+  const named = causeLabel(problem?.cause?.cause);
+  if (problem && named === planted) score.rootRight += 1;
+  else
+    misses.push(
+      `${window.id}: ${problem?.kind ?? "issue"} ${problem ? `root cause ${named ?? "none"}` : "not listed"}, planted ${planted ?? "none"}`,
+    );
+}
 
 const SESSION_KINDS: readonly ProblemKind[] = [
   "error_group",
@@ -92,6 +137,8 @@ function blank(kind: ProblemKind): KindScore {
     stepNear: 0,
     causeRight: 0,
     causeScored: 0,
+    rootRight: 0,
+    rootScored: 0,
   };
 }
 
@@ -320,6 +367,36 @@ function scoreWindow(
     misses.push(
       `${window.id}: ${planted.kind} names ${named ?? "no cause"}, planted ${planted.cause ?? "none"}`,
     );
+  if (planted.rootCause !== undefined) scoreRoot(window, hit, planted.rootCause, score, misses);
+}
+
+/** An issue whose root cause alone is scored; or, in the window of sessions, every error issue, none of which has a planted cause. */
+function scoreCauses(
+  window: BenchWindow,
+  t: ProblemThresholds,
+  scores: Map<ProblemKind, KindScore>,
+  misses: string[],
+): void {
+  const problems = analyzeProblems(window.rows, {
+    thresholds: t,
+    windowMs: window.windowMs,
+    requireEvidence: true,
+    ...(window.runs ? { runs: window.runs } : {}),
+  }).problems;
+  const planted = window.planted;
+  if (planted) {
+    const problem = problems.find(
+      (one) =>
+        one.kind === planted.kind &&
+        (planted.subjectTool === null || one.toolIds[0] === planted.subjectTool),
+    );
+    scoreRoot(window, problem, planted.rootCause ?? null, scores.get(planted.kind)!, misses);
+    return;
+  }
+  // The faults of the window of sessions are spread at random: no cause should be named.
+  for (const problem of problems)
+    if (problem.kind === "error_group" || problem.kind === "ended_on_failure")
+      scoreRoot(window, problem, null, scores.get(problem.kind)!, misses);
 }
 
 /** The score of every kind over the given windows, and over the held-out domain alone. */
@@ -333,8 +410,12 @@ export function scoreBench(
     );
     const misses: string[] = [];
     for (const window of list) {
-      if (window.role === "sessions") scoreSessions(window, t, scores, misses);
-      scoreWindow(window, t, scores, misses);
+      if (window.role === "sessions") {
+        scoreSessions(window, t, scores, misses);
+        scoreCauses(window, t, scores, misses);
+      }
+      if (window.role === "cause") scoreCauses(window, t, scores, misses);
+      else scoreWindow(window, t, scores, misses);
     }
     return { scores: [...scores.values()], misses };
   };
@@ -350,7 +431,7 @@ const pct = (value: number | null) =>
 export function scoreTable(score: BenchScore): string {
   const held = new Map(score.heldOut.map((row) => [row.kind, row]));
   const header =
-    "kind                 faults  prec   recall step   ±1     cause  | held-out: prec   recall cause";
+    "kind                 faults  prec   recall step   ±1     cause  root   | held-out: prec   recall cause  root";
   const lines = score.all.map((row) => {
     const h = held.get(row.kind)!;
     return [
@@ -361,10 +442,12 @@ export function scoreTable(score: BenchScore): string {
       pct(stepOf(row)),
       pct(nearOf(row)),
       pct(causeOf(row)),
+      pct(rootOf(row)),
       " |          ",
       pct(precisionOf(h)),
       pct(recallOf(h)),
       pct(causeOf(h)),
+      pct(rootOf(h)),
     ].join("  ");
   });
   return [header, ...lines].join("\n");
