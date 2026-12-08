@@ -96,6 +96,15 @@ set_env RATEL_VERSION "$LOCAL_TAG"
 set_env RATEL_PORT "$PORT"
 set_env RATEL_DB_PORT "$DB_PORT"
 set_env BASE_URL "$BASE"
+# Compose takes a variable from the calling shell over the same one in .env: a shell that exports
+# RATEL_VERSION would start another image. Only the .env written here may decide.
+while IFS='=' read -r name _; do
+  if [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then unset "$name"; fi
+done <"$WORK/.env"
+unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR
+images=$(dc config --images)
+grep --quiet --line-regexp --fixed-strings "ratelai/ratel:$LOCAL_TAG" <<<"$images" ||
+  fail "compose would not run the image under test: $images"
 
 say "Start"
 started=$(date +%s)

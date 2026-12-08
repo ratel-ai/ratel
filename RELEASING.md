@@ -79,7 +79,8 @@ waits for `/api/health`.
 #### Smoke test
 
 Before any tag moves, the `release-smoke` job runs [`scripts/release-smoke.sh`](scripts/release-smoke.sh)
-on the amd64 app image, pulled by its digest. It does what a new self-hoster does, with no browser:
+on each platform of the app image (amd64 and arm64, each on a runner of its own platform), pulled
+by its digest. It does what a new self-hoster does, with no browser:
 
 1. It makes an `.env` from `.env.example` as the installer does (new secrets, `RATEL_ADMIN_EMAIL`
    and `RATEL_ADMIN_PASSWORD`), adds `RATEL_BOOTSTRAP_API_KEY`, and starts `docker-compose.yml`.
@@ -90,12 +91,13 @@ on the amd64 app image, pulled by its digest. It does what a new self-hoster doe
 5. It fails on any `"level":50` line in the `web` or `worker` log in the first 2 minutes.
 
 `merge` needs it, so an image that fails gets no version, minor, `latest`, `edge` or test tag. The
-digest stays in the repository with no tag, and the job's `release-smoke-logs` artifact holds both
-logs. For a `release-please.yml` release, the GitHub release and its git tag exist already: fix the
+digest stays in the repository with no tag, and each job's `release-smoke-logs-<platform>` artifact holds the
+`web` and `worker` logs. For a `release-please.yml` release, the GitHub release and its git tag exist already: fix the
 problem and ship the next patch. To try the gate, run `gh workflow run image.yml --ref <branch> -f
 tag=0.0.0-test` on a branch with a broken image: the run fails at `release-smoke`, and `0.0.0-test`
 does not appear on Docker Hub. Locally, run `scripts/release-smoke.sh <image>` with Docker
-(`SMOKE_PORT` and `SMOKE_DB_PORT` move its ports).
+(`SMOKE_PORT` and `SMOKE_DB_PORT` move its ports). It unsets the compose variables your shell
+exports, such as `RATEL_VERSION`, so it always runs the image you give it.
 
 The `build` and `merge` jobs log in with the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets: a Docker Hub
 access token with Read & Write on the `ratelai` namespace. The repositories `ratelai/ratel` and
