@@ -8,6 +8,7 @@ Project documentation that doesn't belong in a code folder.
 adr/                              Architecture decision records
 assets/                           Images and other static assets
 schemas/                          JSON Schemas of the platform's documents
+settings.md                       Every setting of the platform (generated from web/src/config.ts)
 self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 self-hosting/integrations.md      Self-hosting: Slack, sandboxes and the Ratel Cloud services
 geography.md                      Where traces come from: the map widget and its data
@@ -17,6 +18,8 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 ```
 
 ## Guides
+
+[Settings reference](settings.md) — every setting of the platform, by section: its environment variable, its config-file key, its default and what it does. Generated from `web/src/config.ts` with `pnpm --filter @ratel/platform settings:generate`; a test fails when they differ.
 
 [Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, and which attributes unlock which pages.
 

@@ -72,6 +72,11 @@ scripts build one with `resolveConfig({ env, configPath })`. Only `NODE_ENV`, th
 Next reads, `next.config.ts`'s build-time variables and the variables a third-party SDK reads itself
 stay outside it (listed at the top of `config.ts`).
 
+[`docs/settings.md`](../docs/settings.md) lists every setting: its variable, its config key, its
+default and the comment above it in `config.ts`. It is generated: after a change to `config.ts`, run
+`pnpm settings:generate`; `src/config-reference.test.ts` fails until you do. A new
+setting needs a comment there, unless it is a tuning threshold.
+
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `healthFixedWindow`, `runSteps`, `agentConfig`): in the file

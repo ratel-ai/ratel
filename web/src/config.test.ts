@@ -305,3 +305,9 @@ test("getConfig reads the process environment once, until a test resets it", () 
     resetConfigForTests();
   }
 });
+
+test("a RATEL_CLOUD_URL that is not a URL fails with a ConfigError, not a TypeError", () => {
+  const error = configErrorOf(() => resolveConfig({ env: { RATEL_CLOUD_URL: "app.ratel.sh" } }));
+  assert.equal(error.path, "ratelCloud.url");
+  assert.match(error.message, /RATEL_CLOUD_URL/);
+});
