@@ -81,7 +81,11 @@ describe("createComposition", () => {
   it("assembles the OSS edition with the five ports", async () => {
     const composition = createComposition("oss");
     assert.equal(composition.edition, "Ratel OSS");
-    assert.deepEqual(composition.organizationNav, []);
+    assert.deepEqual(
+      composition.organizationNav.map((item) => item.path),
+      ["team"],
+      "the open-source login's Members",
+    );
     assert.deepEqual(composition.projectNav, []);
     // The open-source login (ADR-0021): Cloud never gets it, as the next test shows.
     assert.equal(composition.session, ossSession);

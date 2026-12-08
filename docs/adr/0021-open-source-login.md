@@ -33,8 +33,16 @@ open-source session adapter's tables (`web/src/lib/adapters/oss/accounts/schema.
 `local_accounts`, `local_sessions` and `local_setup_tokens`. The `local_` prefix keeps them apart
 from the Cloud edition's own users. The core reads none of them.
 
-**D3: no mail server.** An admin invites a person with a single-use link that they copy
-(RTL-1999). Email invites can come later.
+**D3: no mail server.** An admin invites a person with a single-use link that they copy, from
+Organization › Members. The link is `/join?token=…`, works once, within 7 days, and gives the role
+the admin chose. Only its hash is kept (`local_invites`). Email invites can come later.
+
+**Members.** An admin lists the people, makes a person an admin or a member, removes a person
+(their sessions end at once) and revokes an open link. The last admin can be neither removed nor
+made a member. A member cannot open Members. The same actions are MCP operations (`list_members`,
+`change_member_role`, `remove_member`, `revoke_member_invite`), open to an admin who signed in and
+never to a project key. Making an invite link is console-only: the link is a secret, and an
+operation never returns one.
 
 **The first admin** is made in one of two ways, and only while the install has no account:
 
@@ -72,6 +80,7 @@ proxy when it is present. Never both. Without a live session:
 | `/api/cron/**` | `CRON_SECRET` |
 | `/api/internal/**` | `RATEL_INTERNAL_SECRET` |
 | `/share/**` | the token in the shared link |
+| `/login`, `/setup`, `/join` | none: the login's own pages |
 
 The first seven are the contract with the integrations epic (RAT-1046). A new route that a third
 party calls without a browser session must be added to `OPEN_ROUTES`

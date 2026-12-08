@@ -1,3 +1,5 @@
+import { OSS_EDITION } from "@/lib/composition";
+import { composition } from "@/lib/composition/ports";
 import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentApprovalOperations } from "@/lib/mcp/operations/agent-approvals";
@@ -29,6 +31,7 @@ import {
 } from "@/lib/mcp/operations/loop/eval-sets";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
+import { memberOperations } from "@/lib/mcp/operations/members";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
@@ -129,6 +132,8 @@ export function assembleOperations(
     ...toolExplorerOperations(),
     ...toolCrafterOperations(),
     ...accountOperations(),
+    // The open-source edition's Members (ADR-0021); the Cloud edition has its own.
+    ...(composition.edition === OSS_EDITION ? memberOperations() : []),
     ...ratelCloudOperations(),
     ...(options.repositories ? ratelCloudSimulatedOperations() : []),
     ...developerOperations(),

@@ -136,6 +136,8 @@ The console asks for an email and a password ([ADR 0021](docs/adr/0021-open-sour
 
 Both are used only while the install has no account. The SDKs, MCP clients and webhooks never sign in: `/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`, `/api/health`, `/api/integrations/slack/**`, `/api/cron/**`, `/api/internal/**` and `/share/**` check their own credential (a project API key, a signature or a secret). Every other page, route and console action needs a signed-in account, and **Sign out** is in the account menu. An upgrade keeps all data and API keys.
 
+To add people, an admin opens **Organization › Members** and makes an invite link, for a member or an admin. No email is sent: copy the link and send it yourself. It works once, within 7 days; the new person chooses their name, email and password. On the same page an admin changes a person's role or removes them. The last admin always stays. A project API key is never an admin over MCP.
+
 ### First steps
 
 1. In the console, open **Settings > API keys** and create a key. It is shown once.

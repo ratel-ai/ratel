@@ -35,6 +35,8 @@ export const ACTION_FILES = {
     "lib/agents/user-agent/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
+  // The open-source edition's Members (ADR-0021).
+  members: ["lib/views/members/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
   evals: ["lib/views/evals/console-api.ts", "lib/views/evals/baseline-api.ts"],
   // The Prompts and Models pages call session routes; these are their handlers.
@@ -50,8 +52,10 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
     "app/(repositories)/project/[projectId]/settings/repositories/actions.ts",
-    // The open-source login (ADR-0021).
+    // The open-source login and its Members (ADR-0021).
     "app/login/actions.ts",
+    "app/join/actions.ts",
+    "app/(console)/org/[orgSlug]/team/actions.ts",
   ],
 } as const;
 
@@ -67,6 +71,22 @@ const CONSENT: Covered = {
 };
 
 export const PARITY: Readonly<Record<string, Covered>> = {
+  "lib/views/members/actions.ts#listMembers": "list_members",
+  "lib/views/members/actions.ts#createMemberInvite": {
+    none: "the invite link is a secret, shown once to the admin who made it, and an operation never returns a secret; an admin makes it on the Members page",
+  },
+  "lib/views/members/actions.ts#revokeMemberInvite": "revoke_member_invite",
+  "lib/views/members/actions.ts#changeMemberRole": "change_member_role",
+  "lib/views/members/actions.ts#removeMember": "remove_member",
+  "app/(console)/org/[orgSlug]/team/actions.ts#createMemberInviteAction": {
+    none: "the invite link is a secret, shown once to the admin who made it, and an operation never returns a secret; an admin makes it on the Members page",
+  },
+  "app/(console)/org/[orgSlug]/team/actions.ts#revokeMemberInviteAction": "revoke_member_invite",
+  "app/(console)/org/[orgSlug]/team/actions.ts#changeMemberRoleAction": "change_member_role",
+  "app/(console)/org/[orgSlug]/team/actions.ts#removeMemberAction": "remove_member",
+  "app/join/actions.ts#joinAction": {
+    none: "a new person opens their invite link in a browser and chooses a password; they have no credential before it",
+  },
   "app/login/actions.ts#signInAction": {
     none: "a person signs in to the console in a browser; an MCP client sends a project API key instead",
   },

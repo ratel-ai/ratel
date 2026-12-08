@@ -29,7 +29,7 @@ export const OPEN_ROUTES = [
 ] as const;
 
 /** The pages of the login itself, and Next's own files. */
-const LOGIN_ROUTES = ["/login", "/setup", "/logout", "/maintenance", "/_next"] as const;
+const LOGIN_ROUTES = ["/login", "/setup", "/join", "/logout", "/maintenance", "/_next"] as const;
 
 const under = (pathname: string, prefix: string) =>
   pathname === prefix || pathname.startsWith(`${prefix}/`);

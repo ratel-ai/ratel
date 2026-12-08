@@ -54,3 +54,23 @@ export const localSetupTokens = pgTable("local_setup_tokens", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
+
+/**
+ * A single-use link an admin copies to let one more person in (RTL-1999): no mail server is
+ * needed. Only the token's SHA-256 is kept; the first use deletes the row.
+ */
+export const localInvites = pgTable(
+  "local_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tokenHash: text("token_hash").notNull(),
+    role: text("role").notNull().default("member"),
+    createdBy: uuid("created_by").references(() => localAccounts.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("local_invites_token_hash_idx").on(t.tokenHash),
+    check("local_invites_role", sql`${t.role} in ('admin', 'member')`),
+  ],
+);

@@ -5,7 +5,8 @@ I/O beyond logging and environment reads. The Cloud implementations live in the 
 at `ee/src`, never here.
 
 `oss/session.ts` and `oss/accounts/` are the open-source login (ADR-0021): named accounts of the
-one organization, their sessions and the one-time setup token, in the `local_*` tables
+one organization, their sessions, the one-time setup token and the invite links (`accounts/members.ts`:
+invites, roles and removal, the last admin always kept), in the `local_*` tables
 (`accounts/schema.ts`), with their own small pool (`accounts/db.ts`: the platform's client is a
 higher layer). `accounts/routes.ts` names the routes that need no session. `oss/proxy.ts` guards
 every other request; `scripts/link-ee.mjs` copies `oss/proxy-entry.ts` to `web/src/proxy.ts` when
