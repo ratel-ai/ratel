@@ -6,6 +6,7 @@ import { BuildStep } from "@/components/console/sandboxes/create/BuildStep";
 import { RepositoryStep } from "@/components/console/sandboxes/create/RepositoryStep";
 import { SandboxStep } from "@/components/console/sandboxes/create/SandboxStep";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { FeatureOff } from "@/components/console/shell/FeatureOff";
 import {
   parseChoices,
   parseStep,
@@ -18,6 +19,7 @@ import {
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
+import { showsTurnOnState } from "@/lib/platform/experimental-features";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   installLink,
@@ -53,7 +55,11 @@ export default async function CreateSimulatedAgentPage({
 }) {
   const [{ projectId, step: segment }, search] = await Promise.all([params, searchParams]);
   const step = parseStep(segment);
-  if (!step || !(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
+  if (!step) notFound();
+  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) {
+    if (!showsTurnOnState("githubRepositories")) notFound();
+    return <FeatureOff flag="githubRepositories" title="Sandboxes" />;
+  }
   if (!isDbConfigured()) {
     return (
       <DatabaseUnavailable title="Sandboxes">

@@ -92,7 +92,10 @@ everything reads as before. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
-takes `true`, `1`, `false` or `0`; unset, it is not forced (the edition decides, else off).
+takes `true`, `1`, `false` or `0`; unset, it is not forced: an edition's `featureFlags` port
+decides, and without one the open-source default of the table in the root README ("Features and
+flags") applies, else off. `showsTurnOnState` lets the page of an opt-in feature left unset say what
+to set (`FeatureOff`) in place of a 404.
 
 One process does everything by default. `APP_ROLE=api` makes it only queue jobs and
 `APP_ROLE=worker` makes it run them, which is how `docker-compose.yml` runs `web` and `worker`

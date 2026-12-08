@@ -31,7 +31,9 @@ type Layout = (props: {
 }) => ReactNode | Promise<ReactNode>;
 
 test("with the flag off each Sandboxes page answers 404: nothing streams before the flag is read", async () => {
-  delete process.env.FF_EVALS;
+  // Forced off: unset is the open-source "turn this on" page, not a 404.
+  process.env.FF_EVALS = "0";
+  resetConfigForTests();
   for (const page of PAGES) {
     const error = await streamPage(page).then(
       () => null,
@@ -44,7 +46,9 @@ test("with the flag off each Sandboxes page answers 404: nothing streams before 
 });
 
 test("with the flag off each Sandboxes page itself loads nothing: Next renders it next to its layout", async () => {
-  delete process.env.FF_EVALS;
+  // Forced off: unset is the open-source "turn this on" page, not a 404.
+  process.env.FF_EVALS = "0";
+  resetConfigForTests();
   for (const page of PAGES) {
     const { default: Page } = (await import(pathToFileURL(findPage(page)).href)) as {
       default: (props: {
@@ -74,7 +78,8 @@ test("the old address of the sandbox page answers 307 to the Sandboxes list, and
     GET(new Request(`https://ratel.example/project/${PROJECT_ID}/sandbox`), {
       params: Promise.resolve({ projectId: PROJECT_ID }),
     });
-  delete process.env.FF_EVALS;
+  // Forced off: unset is the open-source "turn this on" page, not a 404.
+  process.env.FF_EVALS = "0";
   resetConfigForTests();
   assert.equal((await call()).status, 404);
   process.env.FF_EVALS = "1";
@@ -89,6 +94,26 @@ test("the old address of the sandbox page answers 307 to the Sandboxes list, and
   } finally {
     delete process.env.FF_EVALS;
     resetConfigForTests();
+  }
+});
+
+test("left unset on an open-source install, each Sandboxes page says what to set, and loads nothing", async () => {
+  const { FeatureOff } = await import("@/components/console/shell/FeatureOff");
+  delete process.env.FF_EVALS;
+  resetConfigForTests();
+  for (const page of PAGES) {
+    const { default: Page } = (await import(pathToFileURL(findPage(page)).href)) as {
+      default: (props: {
+        params: Promise<{ projectId: string; name: string }>;
+        searchParams: Promise<Record<string, string>>;
+      }) => Promise<ReactNode>;
+    };
+    const shown = (await Page({
+      params: Promise.resolve({ projectId: PROJECT_ID, name: "support-demo" }),
+      searchParams: Promise.resolve({}),
+    })) as { type?: unknown; props?: { flag?: string } };
+    assert.equal(shown?.type, FeatureOff, page);
+    assert.equal(shown?.props?.flag, "evals", page);
   }
 });
 

@@ -197,9 +197,15 @@ export const CONFIG_SCHEMA = schema({
       D.app.role,
     ),
   },
-  /** Open-source edition only: every experimental flag on. */
+  /**
+   * Open-source edition only: every flag the README's table marks experimental on. Never the
+   * opt-in ones (`githubRepositories`, `agents`, `evals`); a flag's own value comes first.
+   */
   experimentalFeatures: setting("RATEL_EXPERIMENTAL_FEATURES", flagValue, D.experimentalFeatures),
-  /** Each core flag: unset is not forced (the edition decides, else off). */
+  /**
+   * Each core flag: `true` or `false` forces it. Unset, the edition decides (its `featureFlags`
+   * port); without one, the open-source default (README, "Features and flags"), else off.
+   */
   flags: Object.fromEntries(
     Object.entries(FLAG_ENV).map(([key, env]) => [key, optional(env, flagValue)]),
   ) as { [K in CoreFlag]: ReturnType<typeof optional<typeof flagValue>> },

@@ -97,11 +97,11 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `RATEL_EXPERIMENTAL_FEATURES` | `experimentalFeatures` | off | Open-source edition only: every experimental flag on. Values: `true`, `1`, `false` or `0`. |
+| `RATEL_EXPERIMENTAL_FEATURES` | `experimentalFeatures` | off | Open-source edition only: every flag the README's table marks experimental on. Never the opt-in ones (`githubRepositories`, `agents`, `evals`); a flag's own value comes first. Values: `true`, `1`, `false` or `0`. |
 
 ## Feature flags, one by one
 
-Each core flag: unset is not forced (the edition decides, else off).
+Each core flag: `true` or `false` forces it. Unset, the edition decides (its `featureFlags` port); without one, the open-source default (README, "Features and flags"), else off.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
