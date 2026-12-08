@@ -64,7 +64,10 @@ waits for a person in any language, approval tools, sub-agent calls and a wait's
 and prefers the customer's (`ratel.run.outcome`, `agent.turn.outcome`); and a tool's
 self-corrections that only repeat its `error_loop` fold into it (`self-corrections/fold.ts`);
 a task's `self_correcting` fix names only one of the tools the task lists
-(`metrics.fixTool`, `self-corrections/issues.ts`), never a tool outside them.
+(`metrics.fixTool`, `self-corrections/issues.ts`), never a tool outside them; and a turn's input
+tokens are its model calls' `gen_ai.usage.input_tokens` (cache reads already in them), so a
+turn with one call above `MAX_CALL_INPUT_TOKENS` (a run's usage summed on one span, as Beluga
+3.3–3.6 sent) has no input tokens and is left out of `token_heavy` (`signals/otel-facts.ts`).
 
 Stored signals carry
 `metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
