@@ -174,6 +174,67 @@ export function resultFailureOf(value: unknown): string | null {
     .join(":");
 }
 
+/**
+ * Plain-text openings that say a call failed, by class. Read only at the start
+ * of the text: "0 errors found" or a page that mentions an error is a tool's
+ * own answer. Looking something up and not finding it is an empty result, not
+ * an error.
+ */
+const ERROR_OPENINGS: readonly (readonly [string, RegExp])[] = [
+  [
+    "exception",
+    /^(?:[Tt]raceback \(most recent call last\)|[Uu]nhandled exception\b|[A-Za-z_][\w.]*(?:Exception|Error):\s)/,
+  ],
+  [
+    "denied",
+    /^(?:(?:permission|access) denied|forbidden\b|unauthori[sz]ed\b|not authori[sz]ed\b)/i,
+  ],
+  ["timeout", /^(?:timed? ?out\b|timeout\b|request timed out\b|deadline exceeded\b)/i],
+  [
+    "http",
+    /^(?:HTTP\/?[\d.]*\s+)?[45]\d\d\s+(?:bad request|unauthorized|forbidden|not found|conflict|too many requests|internal server error|bad gateway|service unavailable|gateway time-?out)\b/i,
+  ],
+  ["error", /^(?:\[?error\]?|err|fatal)(?:\s*[:!\]-]|\s+\d{3}\b)/i],
+  [
+    "failed",
+    /^(?:failed\b|failure\b|(?:unable to|could not|couldn't|cannot|can't)\s+(?!find\b|locate\b))/i,
+  ],
+];
+const MAX_OPENING = 200;
+
+/** The text a captured result opens with: the string itself, or an MCP result's first text part. */
+function resultOpening(value: unknown): string | null {
+  const parsed = typeof value === "string" ? parsedValue(value) : value;
+  if (typeof parsed === "string") return parsed.trim().slice(0, MAX_OPENING);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const content = (parsed as Record<string, unknown>).content;
+  const first = Array.isArray(content) ? content[0] : undefined;
+  const text = first && typeof first === "object" ? (first as Record<string, unknown>).text : null;
+  return typeof text === "string" ? text.trim().slice(0, MAX_OPENING) : null;
+}
+
+/**
+ * The class of failure a call's plain-text result opens with, when the call
+ * itself reported none: `exception`, `denied`, `timeout`, `http`, `error` or
+ * `failed`. Null when the result does not open with one, was not captured, or
+ * says the tool does not exist (read on its own). A result whose structure
+ * says it failed is a failed call already (`resultFailure`). Recorded beside
+ * the call's outcome and never changing it; the text is not kept.
+ */
+export function resultErrorOf(value: unknown): string | null {
+  const opening = resultOpening(value);
+  if (!opening || EMPTY_TEXT.test(opening) || NO_SUCH_TOOL.test(opening)) return null;
+  for (const [kind, opens] of ERROR_OPENINGS) if (opens.test(opening)) return kind;
+  return null;
+}
+
+function resultError(span: DecodedSpan): string | null {
+  for (const key of RESULT_KEYS) {
+    if (key in span.attributes) return resultErrorOf(span.attributes[key]);
+  }
+  return null;
+}
+
 /** Opens a framework's plain-text answer to a tool name it does not know. Anchored: "User not found" is a tool's own answer. */
 const NO_SUCH_TOOL =
   /^\s*(?:error:?\s*)?(?:(?:tool|function)\s+['"`]?[\w.:/-]+['"`]?\s+(?:not found|does not exist|is not available)|unknown (?:tool|function)\b|no such (?:tool|function)\b|['"`]?[\w.:/-]+['"`]?\s+is not a valid tool\b)/i;
@@ -357,6 +418,7 @@ function toolRow(
   const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
   const empty = errorType ? null : resultEmpty(span);
+  const hiddenError = errorType ? null : resultError(span);
   const argHash = argumentHash(span);
   const ask = importedAsk(span, byId);
   return {
@@ -402,6 +464,7 @@ function toolRow(
       ...(errorType ? { error_type: errorType } : {}),
       ...(empty !== null ? { result_empty: empty } : {}),
       ...(!errorType && resultSaysNoSuchTool(span) ? { result_no_such_tool: true } : {}),
+      ...(hiddenError ? { result_error: hiddenError } : {}),
       ...(argHash ? { arg_hash: argHash } : {}),
       ...(tookMs !== null ? { took_ms: tookMs } : {}),
       ...(ask ? { prompt: ask } : {}),

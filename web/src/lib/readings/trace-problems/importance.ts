@@ -53,6 +53,7 @@ export function isImportant(
       return num(m.maxSessions) >= t.importantBurstSessions;
     case "run_no_answer":
     case "context_growth":
+    case "hidden_error":
       return problem.occurrences >= t.importantMinCalls;
     case "answer_truncated":
       return num(m.truncatedCalls) >= t.importantMinCalls;

@@ -49,6 +49,10 @@ export interface ProblemEventRow {
   traceId?: string | null;
   /** A model call's finish reason, as its span wrote it; null when it reported none. */
   finishReason?: string | null;
+  /** Payload `result_error`: the class of failure an ok call's result text opens with (ingest's `resultErrorOf`). */
+  resultError?: string | null;
+  /** The call's result was captured (payload `result_empty` present): what a result is read on. */
+  resultCaptured?: boolean;
 }
 
 /** `unfinished` is a start whose end or error never came (or fell outside the window). */
@@ -81,6 +85,10 @@ export interface ToolCall {
   waitedMs: number | null;
   /** The run (OTel trace) the call belongs to; null when the event did not say. */
   traceId?: string | null;
+  /** An ok call whose result text opens with a failure: its class. Absent when none, or not captured. */
+  resultError?: string | null;
+  /** Whether the call's result was captured at all. */
+  resultCaptured?: boolean;
 }
 
 export interface SearchStep {
@@ -242,6 +250,7 @@ export const PROBLEM_KINDS = [
   "run_no_answer",
   "answer_truncated",
   "context_growth",
+  "hidden_error",
 ] as const;
 
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -254,6 +263,7 @@ export const WINDOW_PROBLEM_KINDS: readonly ProblemKind[] = [
   "run_no_answer",
   "answer_truncated",
   "context_growth",
+  "hidden_error",
 ];
 
 /**

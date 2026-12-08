@@ -232,6 +232,13 @@ function causeOf(problem: Problem, c: TelemetryCapabilities, t: ProblemThreshold
         cause:
           "Each step of these runs sends more input than the step before: the context keeps growing.",
       };
+    case "hidden_error":
+      // The result itself opens with the error, and the call says it worked.
+      return {
+        ok: true,
+        cause:
+          "The tool puts its error in a successful result, so the call counts as a success and the agent goes on.",
+      };
     case "slow_call":
       return { ok: false, reason: "no_baseline_change", needs: null };
     case "call_circle":
@@ -248,6 +255,8 @@ function ownerOf(problem: Pick<Problem, "kind" | "error">): ChangeOwner {
     case "answer_truncated":
     case "context_growth":
       return "agent_setup";
+    case "hidden_error":
+      return "tool";
     case "error_burst":
       return "service";
     case "change_point":
@@ -553,6 +562,19 @@ export function issueEvidence(problem: Problem, ctx: VerdictContext = {}): Issue
         },
       });
     }
+    case "hidden_error":
+      return build({
+        scope: `${tool}, in ${sessions}.`,
+        effect: `${plural(problem.occurrences, "call")} counted as a success, and the agent went on without trying again.`,
+        cause: `The result opens with an error while the call reports none${typeof m.errorClass === "string" ? `; ${pct(num(m.errorClassShare))} open as ${m.errorClass}` : ""}.`,
+        control: `Of ${plural(num(m.capturedCalls), "call")} of ${tool} whose result was captured, ${pct(num(m.hiddenRate))} hide an error; ${count(num(m.retried))} were tried again at once.`,
+        target: {
+          measure: `Share of ${tool}'s calls that hide an error in a successful result`,
+          now: num(m.hiddenRate),
+          goal: 0,
+          unit: "share",
+        },
+      });
     case "slow_call":
     case "call_circle":
     case "search_run":

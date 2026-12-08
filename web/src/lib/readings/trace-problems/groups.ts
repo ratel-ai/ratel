@@ -100,6 +100,9 @@ export function problemGroup({ kind, error, subjectKey }: Grouped): ProblemGroup
     case "context_growth":
       // Every step re-reads what came before: tokens paid again.
       return "cost";
+    case "hidden_error":
+      // A failure counted as a success.
+      return "errors";
   }
 }
 

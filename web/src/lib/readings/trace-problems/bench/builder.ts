@@ -21,6 +21,8 @@ export interface BenchCallOptions {
   gapMs?: number;
   /** The name the agent asked for, when another tool ran. */
   requested?: string;
+  /** The call's result was captured: `ok`, or the class of failure its text opens with. */
+  result?: string;
 }
 
 export interface BenchModelOptions {
@@ -100,6 +102,12 @@ export function benchSession(
         argsBytes: bytes,
         argHash: options.hash ?? `${id}-args`,
         requestedToolId: requested ?? null,
+        ...(options.result === undefined
+          ? {}
+          : {
+              resultCaptured: true,
+              resultError: options.result === "ok" ? null : options.result,
+            }),
       });
       clock += ms;
       return api;

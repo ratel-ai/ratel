@@ -4,6 +4,7 @@ import { indexSpans } from "./attr-resolve";
 import {
   deriveToolInvocations,
   isEmptyResult,
+  resultErrorOf,
   resultFailureOf,
   toolErrorType,
 } from "./derive-tools";
@@ -450,6 +451,62 @@ test("a plain-text result that says the tool does not exist is recorded beside t
   ]) {
     assert.equal(rowFor(fine).payload.result_no_such_tool, undefined, fine);
   }
+});
+
+test("a result whose text opens with a failure is recorded by its class beside the ok outcome, without its text", () => {
+  const rowFor = (result: string) =>
+    deriveToolInvocations([
+      span({
+        attributes: {
+          "gen_ai.operation.name": "execute_tool",
+          "gen_ai.tool.name": "run_query",
+          "gen_ai.tool.call.result": result,
+        },
+      }),
+    ])[0]!;
+  const hidden: [string, string][] = [
+    ["Error: column 'amount' does not exist", "error"],
+    ["[ERROR] upstream refused the request", "error"],
+    ["fatal: not a git repository", "error"],
+    ["Traceback (most recent call last):\n  File x", "exception"],
+    ["ValueError: invalid literal for int()", "exception"],
+    ["Permission denied (publickey)", "denied"],
+    ["403 Forbidden", "http"],
+    ["HTTP/1.1 503 Service Unavailable", "http"],
+    ["Request timed out after 30s", "timeout"],
+    ["Failed to open the file", "failed"],
+    ["Unable to connect to the database", "failed"],
+    ['"Error: rate limit"', "error"],
+    [
+      '{"content":[{"type":"text","text":"Error: no access to this board"}],"isError":false}',
+      "error",
+    ],
+  ];
+  for (const [said, kind] of hidden) {
+    assert.equal(resultErrorOf(said), kind, said);
+    const row = rowFor(said);
+    assert.equal(row.type, "invoke_end", said);
+    assert.equal(row.payload.result_error, kind, said);
+    assert.ok(!JSON.stringify(row.payload).includes(said.slice(7, 20)), "the text is not kept");
+  }
+  for (const fine of [
+    "0 errors found",
+    "No results",
+    "Could not find a matching customer",
+    "The error rate fell to 2%",
+    "Tool search_v2 not found",
+    "Errors: none",
+    '{"rows":[{"error_count":0}]}',
+    "Done.",
+    "",
+  ]) {
+    assert.equal(resultErrorOf(fine), null, fine);
+    assert.equal(rowFor(fine).payload.result_error, undefined, fine);
+  }
+  // A result whose structure says it failed is a failed call already.
+  const failed = rowFor('{"ok":false,"error":"boom"}');
+  assert.equal(failed.type, "invoke_error");
+  assert.equal(failed.payload.result_error, undefined);
 });
 
 test("an MCP tool row names its server in `server`; a tool row with no MCP server keeps it null (RC-808)", () => {

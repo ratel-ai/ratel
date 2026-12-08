@@ -31,6 +31,7 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<ProblemKind, string>> = {
   run_no_answer: "Ended without an answer",
   answer_truncated: "Answer cut at the output limit",
   context_growth: "Context keeps growing",
+  hidden_error: "Error hidden in an OK result",
 };
 
 /** Errors that are named for what they are, in place of "Error". */
@@ -78,6 +79,8 @@ export const PROBLEM_KIND_MEANING: Readonly<Record<ProblemKind, string>> = {
     "Model calls that stopped because they reached their output limit: the answer is cut.",
   context_growth:
     "Runs whose model calls send more input at almost every step, until the last sends several times what the first did.",
+  hidden_error:
+    "Calls that reported success while their result opens with an error, and that the agent did not try again.",
 };
 
 export const ERROR_CLASS_LABELS: Readonly<Record<ErrorClass, string>> = {
@@ -335,6 +338,8 @@ export function problemSummary(problem: Problem): string {
         typeof m.growthTool === "string" ? `; ${m.growthTool} is called most while it grows` : "";
       return `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} grow from ${count(num(m.medianFirstInput))} to ${count(num(m.medianLastInput))} input tokens at the median${tool}.`;
     }
+    case "hidden_error":
+      return `${plural(num(m.hiddenCalls), "call")} of ${problem.toolIds[0] ?? "a tool"} reported success while the result opened with an error, of ${count(num(m.capturedCalls))} whose result was captured; the agent went on after ${count(problem.occurrences)} of them.`;
   }
 }
 
@@ -420,5 +425,7 @@ export function problemAdvice(problem: Problem): string {
       return typeof m.growthTool === "string"
         ? `Keep less of ${m.growthTool}'s results in the context: cap or page them, or summarize earlier steps.`
         : "Keep less in the context as the run goes on: cap or page large tool results, or summarize earlier steps.";
+    case "hidden_error":
+      return `Make ${problem.toolIds[0] ?? "the tool"} report a failure as an error: an error status on the call, not an error message in a successful result.`;
   }
 }

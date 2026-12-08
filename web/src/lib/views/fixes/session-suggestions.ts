@@ -758,6 +758,17 @@ export function sessionSuggestion(
           watch: `Model calls cut at the output limit: ${count(num(m.truncatedCalls))} ${over(issue)}.`,
           basis: "kind",
         };
+      case "hidden_error":
+        return {
+          what: `Make ${tool} report its failures as errors.`,
+          steps: [
+            `Find where ${tool} returns an error message in a successful result.`,
+            "Return an error status there instead, with the error's class.",
+          ],
+          rule: "A failure sent as a success is counted as one: the agent goes on, and no error count sees it.",
+          watch: `Calls of ${tool} that hide an error in a successful result: ${count(issue.occurrences)} ${over(issue)}.`,
+          basis: "kind",
+        };
       case "context_growth":
         return {
           what:

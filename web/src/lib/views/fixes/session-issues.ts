@@ -110,6 +110,7 @@ export function sessionIssueFixKind(
       return null;
     case "answer_truncated":
     case "context_growth":
+    case "hidden_error":
       // A fix is named from the cause (`lever-fixes`), not from the kind alone.
       return null;
     case "segment_outlier":

@@ -302,7 +302,7 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
       runs: 27_488,
     },
   }),
-  // An answer cut at the output limit and a context that keeps growing: a fix comes from their cause, not yet read.
+  // An answer cut at the output limit, a context that keeps growing, an error hidden in an ok result: a fix comes from their cause, not yet read.
   issue("answer_truncated", "", {
     subjectKey: "answers",
     toolIds: [],
@@ -313,6 +313,7 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
     toolIds: [],
     metrics: { growingRuns: 30, growthTool: "fetch_page" },
   }),
+  issue("hidden_error", "save_item", { metrics: { hiddenCalls: 20, hiddenRate: 0.1 } }),
 ];
 
 const ALL = [...WITH_A_CHANGE.map(([one]) => one), ...NO_CHANGE];

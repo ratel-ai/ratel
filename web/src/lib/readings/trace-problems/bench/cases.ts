@@ -619,6 +619,39 @@ function growthWindow(d: BenchDomain, anchor: number, seed: number, alike: boole
   return parts;
 }
 
+/**
+ * Calls of one tool that report success while their result opens with an
+ * error, and the agent goes on. `alike`: the same results, but the agent calls
+ * the tool again at once (it saw the error), and failed calls whose result was
+ * not captured.
+ */
+function hiddenErrorWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let k = 0; k < 120; k += 1) {
+    const s = benchSession(
+      `${d.id}-hidden${alike ? "-alike" : ""}-${k}`,
+      start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
+    ).call(d.tools.list, { result: "ok" });
+    if (k < 25 && !alike) {
+      s.call(d.tools.write, { result: k % 3 ? "error" : "denied" });
+      parts.steps.push(s.lastId);
+      s.call(d.tools.read, { result: "ok" });
+    } else if (k < 25 && alike) {
+      // Tried again at once: the agent saw the error.
+      s.call(d.tools.write, { result: "error" }).call(d.tools.write, { result: "ok" });
+    } else if (k < 35 && alike) {
+      // A failed call says so itself.
+      s.call(d.tools.write, { error: d.errors.validation });
+    } else {
+      s.call(d.tools.write, { result: "ok" }).call(d.tools.read, { result: "ok" });
+    }
+    parts.rows.push(...s.rows);
+  }
+  return parts;
+}
+
 function scenario(
   d: BenchDomain,
   id: string,
@@ -720,6 +753,17 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         cause: d.tools.heavy,
       }),
       control(d, "growth-alike", growthWindow(d, anchor, seed + 14, true), "context_growth"),
+      scenario(d, "hidden-error", hiddenErrorWindow(d, anchor, seed + 15, false), {
+        kind: "hidden_error",
+        subjectTool: d.tools.write,
+        cause: d.tools.write,
+      }),
+      control(
+        d,
+        "hidden-error-alike",
+        hiddenErrorWindow(d, anchor, seed + 16, true),
+        "hidden_error",
+      ),
     ];
   });
 }

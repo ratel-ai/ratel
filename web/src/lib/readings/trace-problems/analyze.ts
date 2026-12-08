@@ -1,6 +1,7 @@
 import { failureRate, rejectedWithinMs, type ToolBaselines, toolBaselines } from "./baselines";
 import { telemetryCapabilities, telemetryGaps } from "./capabilities";
 import { detectContextGrowth, detectTruncatedAnswers } from "./detect-model";
+import { detectHiddenErrors } from "./detect-result";
 import { detectNoAnswerRuns } from "./detect-run";
 import { detectInSession, toolMedians } from "./detect-session";
 import { detectInWindow } from "./detect-window";
@@ -175,6 +176,8 @@ export function severityOf(
       return num(m.truncatedRate) >= 0.01 || num(m.truncatedCalls) >= 100 ? "high" : "medium";
     case "context_growth":
       return num(m.growingRate) >= 0.1 ? "high" : "medium";
+    case "hidden_error":
+      return num(m.hiddenRate) >= 0.05 ? "high" : "medium";
     case "change_point":
       return m.measure === "latency"
         ? num(m.after) >= SEVERITY.changeHighRatio * num(m.before)
@@ -429,7 +432,11 @@ export function analyzeProblems(
     options.requireEvidence && options.runs ? detectNoAnswerRuns(options.runs, timelines) : null;
   // The model-call issues, read with the evidence check only, as the other window issues are.
   const fromModels = options.requireEvidence
-    ? [detectTruncatedAnswers(timelines), detectContextGrowth(timelines)]
+    ? [
+        detectTruncatedAnswers(timelines),
+        detectContextGrowth(timelines),
+        detectHiddenErrors(timelines),
+      ]
     : [];
   const parts = [inWindow, ...(noAnswer ? [noAnswer] : []), ...fromModels];
   const windowFindings =

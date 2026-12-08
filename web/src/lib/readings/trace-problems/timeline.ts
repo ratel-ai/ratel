@@ -63,6 +63,18 @@ function modelCallOf(row: ProblemEventRow): ModelCall {
   };
 }
 
+/** What the call's captured result says, set only where it was captured, so other timelines are as before. */
+function resultOf(
+  row: ProblemEventRow,
+  failed: boolean,
+): Pick<ToolCall, "resultError" | "resultCaptured"> {
+  if (!row.resultCaptured && !row.resultError) return {};
+  return {
+    resultCaptured: true,
+    ...(!failed && row.resultError ? { resultError: row.resultError } : {}),
+  };
+}
+
 /** By time; a start before the end that shares its timestamp; then by id, so the order never depends on how the rows came. */
 function inOrder(a: ProblemEventRow, b: ProblemEventRow): number {
   return (
@@ -102,6 +114,7 @@ function buildSession(sessionId: string, rows: readonly ProblemEventRow[]): Sess
       opened.segment ??= row.segment ?? null;
       opened.traceId ??= row.traceId ?? null;
       if (opened.argsKey === null) Object.assign(opened, argsOf(row));
+      Object.assign(opened, resultOf(row, failed));
       continue;
     }
     const call: ToolCall = {
@@ -116,6 +129,7 @@ function buildSession(sessionId: string, rows: readonly ProblemEventRow[]): Sess
       waitedMs: null,
       traceId: row.traceId ?? null,
       ...argsOf(row),
+      ...resultOf(row, failed),
     };
     if (started && row.invocationId) open.set(row.invocationId, call);
     calls.push(call);

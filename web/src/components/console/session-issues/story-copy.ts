@@ -137,5 +137,9 @@ export function whatHappened(kind: ProblemKind, steps: readonly StoryStep[]): st
       return calls.length > 0
         ? `The agent made ${calls.length} tool calls while each step sent more input than the one before.`
         : "Each step of this run sent more input than the one before.";
+    case "hidden_error":
+      return first
+        ? `The agent called ${first.toolId}, which reported success while its result opened with an error, and the agent went on.`
+        : null;
   }
 }
