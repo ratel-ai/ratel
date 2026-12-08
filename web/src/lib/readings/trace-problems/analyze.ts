@@ -12,6 +12,7 @@ import { fingerprintError } from "./fingerprint";
 import { detectFixedSteps } from "./fixed-steps";
 import { problemGroup } from "./groups";
 import { isImportant, type MinorCount } from "./importance";
+import { detectModelRoute } from "./model-route";
 import { DEFAULT_PROBLEM_THRESHOLDS, type ProblemThresholds } from "./thresholds";
 import {
   BYTES_PER_TOKEN,
@@ -186,6 +187,9 @@ export function severityOf(
       return num(m.fixedRunShare) >= 0.25 ? "high" : "medium";
     case "chained_calls":
       return problem.occurrences >= 500 ? "high" : "medium";
+    case "costlier_model":
+      // Half the cost or less on the cheaper model, over a hundred runs or more.
+      return num(m.savingShare) >= 0.5 && problem.occurrences >= 100 ? "high" : "medium";
     case "change_point":
       return m.measure === "latency"
         ? num(m.after) >= SEVERITY.changeHighRatio * num(m.before)
@@ -457,7 +461,15 @@ export function analyzeProblems(
         detectFixedSteps(timelines, untimed ? new Set(untimed.keys()) : undefined),
       ]
     : [];
-  const parts = [inWindow, ...(noAnswer ? [noAnswer] : []), ...fromModels];
+  // A task that runs on two models: read from the runs whose task is known.
+  const routes =
+    options.requireEvidence && options.runs ? detectModelRoute(options.runs, timelines) : null;
+  const parts = [
+    inWindow,
+    ...(noAnswer ? [noAnswer] : []),
+    ...fromModels,
+    ...(routes ? [routes] : []),
+  ];
   const releases = new Map((options.runs ?? []).map((run) => [run.traceId, run.release ?? null]));
   const windowFindings =
     parts.length === 1

@@ -34,6 +34,8 @@ export interface BenchModelOptions {
   output?: number;
   finishReason?: string | null;
   gapMs?: number;
+  /** The call's stored cost; priced on read from the model's name when left out. */
+  costUsd?: number;
 }
 
 export interface BenchSession {
@@ -145,6 +147,7 @@ export function benchSession(
         inputTokens: input,
         outputTokens: output,
         finishReason,
+        ...(options.costUsd === undefined ? {} : { costUsd: options.costUsd }),
       });
       return api;
     },
@@ -182,9 +185,17 @@ export function runSummary(
   rows: readonly ProblemEventRow[],
   failed = false,
   release?: string,
+  task?: string,
 ): RunSummary {
   const own = rows.filter((row) => row.traceId === traceId);
   const start = Math.min(...own.map((row) => row.at));
   const end = Math.max(...own.map((row) => row.at + (row.tookMs ?? 0)));
-  return { traceId, at: start, durationMs: end - start, failed, ...(release ? { release } : {}) };
+  return {
+    traceId,
+    at: start,
+    durationMs: end - start,
+    failed,
+    ...(release ? { release } : {}),
+    ...(task ? { task } : {}),
+  };
 }

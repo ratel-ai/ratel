@@ -256,6 +256,7 @@ export const PROBLEM_KINDS = [
   "hidden_error",
   "fixed_call",
   "chained_calls",
+  "costlier_model",
 ] as const;
 
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -271,6 +272,7 @@ export const WINDOW_PROBLEM_KINDS: readonly ProblemKind[] = [
   "hidden_error",
   "fixed_call",
   "chained_calls",
+  "costlier_model",
 ];
 
 /**
@@ -287,6 +289,8 @@ export interface RunSummary {
   failed: boolean;
   /** The run's release: its root span's `service.version`; null or absent when not sent. */
   release?: string | null;
+  /** The task the run is one of (`trace_turns.workflow_id`); null or absent when it has none. */
+  task?: string | null;
 }
 
 /** A number, name or flag a problem carries for its sentence and its detail panel. */

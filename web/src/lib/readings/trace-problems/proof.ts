@@ -1,6 +1,14 @@
 import { causeFromMetrics, withoutCauseSentence } from "./cause-copy";
 import type { Cause } from "./contrast";
+import { routeModels, runCost } from "./copy";
 import { CHAIN_MIN_CALLS, CHAIN_MIN_SHARE, SAME_ARGS_MIN_RUNS } from "./fixed-steps";
+import {
+  ROUTE_ERRORS_MARGIN,
+  ROUTE_MIN_RUNS,
+  ROUTE_MIN_SAVING_SHARE,
+  ROUTE_RATE_MARGIN,
+  stepsMargin,
+} from "./model-route";
 import type { Problem, ProblemMetric } from "./types";
 
 /**
@@ -13,7 +21,8 @@ import type { Problem, ProblemMetric } from "./types";
  *   its calls that kept to the limit its error names, or the next call after
  *   the error, with the arguments corrected, the units without the cause a
  *   contrast found (`contrast.ts`), a failure the tool does mark as one, or a
- *   model call whose decision is the same every time (`fixed-steps.ts`);
+ *   model call whose decision is the same every time (`fixed-steps.ts`), or
+ *   the same task already running on the other model (`model-route.ts`);
  * - after: a number the fix moves, read again once it ships (the issue's target).
  *
  * A fix without both is not shown as a fix: its issue is listed to investigate.
@@ -31,6 +40,7 @@ export const PROOF_KINDS = [
   "without_cause",
   "marked_failure",
   "fixed_decision",
+  "same_task_other_model",
 ] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];
 
@@ -132,6 +142,22 @@ export function causeProof(
       return {
         kind: "marked_failure",
         text: `When ${own ? tool : "a tool of this project"} reports a failure as an error, the agent calls it again at once ${count(retried)} of ${count(failures)} times; after an error hidden in an ok result, ${count(num(m.retried))} of ${count(hidden)}.`,
+      };
+    }
+    case "costlier_model": {
+      // The fixed state is the task on the cheaper model: enough runs, cheaper, and no worse at the upper end of each range.
+      const { model, cheaper } = routeModels(m);
+      if (num(m.cheaperRuns) < ROUTE_MIN_RUNS || num(m.modelRuns) < ROUTE_MIN_RUNS) return null;
+      if (!(num(m.savingShare) >= ROUTE_MIN_SAVING_SHARE)) return null;
+      if (![m.failedUpper, m.noAnswerUpper, m.toolErrorsUpper, m.stepsUpper].every(has))
+        return null;
+      if (num(m.failedUpper) > ROUTE_RATE_MARGIN || num(m.noAnswerUpper) > ROUTE_RATE_MARGIN)
+        return null;
+      if (num(m.toolErrorsUpper) > ROUTE_ERRORS_MARGIN) return null;
+      if (num(m.stepsUpper) > stepsMargin(num(m.stepsPerRun))) return null;
+      return {
+        kind: "same_task_other_model",
+        text: `The same task ran ${count(num(m.cheaperRuns))} times on ${cheaper} at ${runCost(num(m.cheaperCostPerRun))} a run, against ${runCost(num(m.costPerRun))}: ${count(num(m.cheaperFailedRuns))} failed and ${count(num(m.cheaperNoAnswerRuns))} ended without an answer (${model}: ${count(num(m.failedRuns))} and ${count(num(m.noAnswerRuns))} of ${count(num(m.modelRuns))}), with ${num(m.cheaperToolErrorsPerRun)} tool errors and ${num(m.cheaperStepsPerRun)} model calls a run (${num(m.toolErrorsPerRun)} and ${num(m.stepsPerRun)}).`,
       };
     }
     case "fixed_call": {
@@ -255,6 +281,7 @@ export function fixProof(
     case "hidden_error":
     case "fixed_call":
     case "chained_calls":
+    case "costlier_model":
       return causeProof(problem);
     case "repeated_call":
       return num(m.duplicates) > 0

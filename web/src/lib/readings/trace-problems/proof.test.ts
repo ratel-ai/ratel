@@ -198,3 +198,45 @@ test("a model call whose decision is the same every time: the scope and the argu
   assert.equal(fixProof(problem("chained_calls", { ...chained, firstCalls: 19 }, pair)), null);
   assert.equal(fixProof(problem("chained_calls", chained)), null, "no second tool");
 });
+
+test("the same task on the other model: enough runs, a fifth cheaper, and every range within its margin", () => {
+  const routed = {
+    model: "large",
+    cheaperModel: "light",
+    modelRuns: 240,
+    cheaperRuns: 310,
+    costPerRun: 0.042,
+    cheaperCostPerRun: 0.011,
+    savingShare: 0.74,
+    failedRuns: 3,
+    cheaperFailedRuns: 2,
+    noAnswerRuns: 2,
+    cheaperNoAnswerRuns: 1,
+    toolErrorsPerRun: 0.1,
+    cheaperToolErrorsPerRun: 0.1,
+    stepsPerRun: 3.3,
+    cheaperStepsPerRun: 3.2,
+    failedUpper: 0.012,
+    noAnswerUpper: 0.009,
+    toolErrorsUpper: 0.04,
+    stepsUpper: 0.05,
+  };
+  const none = { toolIds: [] };
+  assert.equal(fixProof(problem("costlier_model", routed, none))?.kind, "same_task_other_model");
+  assert.match(
+    fixProof(problem("costlier_model", routed, none))!.text,
+    /^The same task ran 310 times on light at \$0\.011 a run, against \$0\.042: 2 failed and 1 ended without an answer \(large: 3 and 2 of 240\)/,
+  );
+  for (const over of [
+    { cheaperRuns: 19 },
+    { modelRuns: 19 },
+    { savingShare: 0.19 },
+    { failedUpper: 0.051 },
+    { noAnswerUpper: 0.051 },
+    { toolErrorsUpper: 0.11 },
+    // A tenth of 3.3 model calls a run, at most.
+    { stepsUpper: 0.34 },
+  ])
+    assert.equal(fixProof(problem("costlier_model", { ...routed, ...over }, none)), null);
+  assert.ok(fixProof(problem("costlier_model", { ...routed, stepsUpper: 0.32 }, none)));
+});

@@ -742,6 +742,68 @@ function chainedWindow(d: BenchDomain, anchor: number, seed: number, alike: bool
   return parts;
 }
 
+/** The two models one task runs on, and what a model call costs on each. */
+export const ROUTE_MODELS = { costly: "bench-large", cheap: "bench-light" } as const;
+const ROUTE_CALL_USD = { [ROUTE_MODELS.costly]: 0.012, [ROUTE_MODELS.cheap]: 0.003 } as const;
+
+/**
+ * One task on two models, half of its runs on each, among runs of another
+ * task on one model. `mode`: `same`, the runs on the cheaper model end as the
+ * others do; `worse`, they fail far more often; `harder`, the costlier model
+ * gets the runs that start from far more input, so it is other work; `few`,
+ * the cheaper model has too few runs to show anything; `switch`, the cheaper
+ * model is what the task moved to half way, so nothing ran side by side;
+ * `smaller`, a token costs the same on both and the second model's runs are
+ * only smaller, so it is no cheaper model.
+ */
+function modelRouteWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  mode: "same" | "worse" | "harder" | "few" | "switch" | "smaller",
+) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], runs: [], steps: [] };
+  for (let k = 0; k < 400; k += 1) {
+    const traceId = `${d.id}-route-${mode}-run-${k}`;
+    const s = benchSession(
+      `${d.id}-route-${mode}-${k}`,
+      start + Math.floor((k / 400) * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    // Three runs in four are the task read here; the rest are another task, on the costlier model.
+    const routed = k % 4 !== 3;
+    const cheap =
+      routed && (mode === "few" ? k % 40 === 0 : mode === "switch" ? k >= 200 : random() < 0.5);
+    const model = cheap ? ROUTE_MODELS.cheap : ROUTE_MODELS.costly;
+    const input =
+      routed && mode === "harder" && !cheap
+        ? between(random, 7_000, 9_000)
+        : mode === "smaller" && cheap
+          ? between(random, 1_350, 1_450)
+          : between(random, 1_800, 2_200);
+    // Smaller: the same price a token on both models, so a smaller run is all that costs less.
+    const costUsd =
+      mode === "smaller"
+        ? ((input + 300) * ROUTE_CALL_USD[ROUTE_MODELS.costly]) / 2_300
+        : ROUTE_CALL_USD[model];
+    const call = (finishReason: string) => s.model({ model, costUsd, input, finishReason });
+    const failed = routed && cheap && mode === "worse" && random() < 0.2;
+    call("tool_calls");
+    if (routed && !cheap) parts.steps.push(s.lastId);
+    // The first model call asks for both calls: no step between two tools is fixed here.
+    s.call(routed ? d.tools.list : d.tools.heavy).call(routed ? d.tools.read : d.tools.slow);
+    if (random() < 0.3) call("tool_calls").call(routed ? d.tools.read : d.tools.slow);
+    if (failed) s.call(d.tools.write, { error: d.errors.outage });
+    else call("stop");
+    parts.rows.push(...s.rows);
+    parts.runs!.push(
+      runSummary(traceId, s.rows, failed, undefined, routed ? "task-routed" : "task-other"),
+    );
+  }
+  return parts;
+}
+
 /** The output limit planted: cut answers stop at this many tokens. */
 export const OUTPUT_LIMIT = 4_096;
 
@@ -1108,6 +1170,32 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         cause: null,
       }),
       control(d, "no-answer-clean", noAnswerWindow(d, anchor, seed + 10, "clean"), "run_no_answer"),
+      // One task on two models: the cheaper one is named only where its runs are the same work and end no worse.
+      scenario(d, "route", modelRouteWindow(d, anchor, seed + 42, "same"), {
+        kind: "costlier_model",
+        subjectTool: null,
+        cause: ROUTE_MODELS.cheap,
+      }),
+      control(d, "route-worse", modelRouteWindow(d, anchor, seed + 43, "worse"), "costlier_model"),
+      control(
+        d,
+        "route-harder",
+        modelRouteWindow(d, anchor, seed + 44, "harder"),
+        "costlier_model",
+      ),
+      control(d, "route-few", modelRouteWindow(d, anchor, seed + 45, "few"), "costlier_model"),
+      control(
+        d,
+        "route-switch",
+        modelRouteWindow(d, anchor, seed + 46, "switch"),
+        "costlier_model",
+      ),
+      control(
+        d,
+        "route-smaller",
+        modelRouteWindow(d, anchor, seed + 47, "smaller"),
+        "costlier_model",
+      ),
       // A model call before one fixed call. The cause is said only where the call is one agent's whole work and its
       // arguments are the same; not where the model still chooses the runs, or sends new arguments.
       scenario(d, "fixed-scoped", fixedCallWindow(d, anchor, seed + 41, "scoped"), {

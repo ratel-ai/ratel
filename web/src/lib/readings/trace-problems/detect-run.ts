@@ -79,7 +79,7 @@ interface RunCalls {
 }
 
 /** The tool calls and model calls of each run, by trace id, with the session they ran in. */
-function callsByRun(timelines: readonly SessionTimeline[]): Map<string, RunCalls> {
+export function callsByRun(timelines: readonly SessionTimeline[]): Map<string, RunCalls> {
   const out = new Map<string, RunCalls>();
   const entryOf = (traceId: string, sessionId: string): RunCalls => {
     const entry = out.get(traceId) ?? { sessionId, calls: [], models: [] };
@@ -123,6 +123,18 @@ function cutOffByFinishReason(models: readonly ModelCall[]): boolean {
 function cutOffByTokens(models: readonly ModelCall[]): boolean {
   const last = inOrder(models).at(-1);
   return last !== undefined && last.failed !== true && last.outputTokens === 0;
+}
+
+/** How a run of this window is read as ended without an answer; null where neither finish reasons nor output tokens say it. */
+export function cutOffReader(
+  models: readonly (readonly ModelCall[])[],
+): ((models: readonly ModelCall[]) => boolean) | null {
+  const endings = endingsReadOf(models);
+  return endings === null
+    ? null
+    : endings === "finish_reason"
+      ? cutOffByFinishReason
+      : cutOffByTokens;
 }
 
 /** How the project's runs are read: by finish reason, by output tokens, or not at all (null). */

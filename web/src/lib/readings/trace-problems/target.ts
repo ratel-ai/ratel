@@ -1,6 +1,7 @@
 import { median } from "./baselines";
 import { fingerprintError } from "./fingerprint";
 import { chainedShare, fixedCallShare } from "./fixed-steps";
+import { modelRunShare } from "./model-route";
 import type { SessionTimeline, ToolCall } from "./types";
 
 /**
@@ -24,7 +25,9 @@ export type TargetSpec =
   /** The share of runs that make one tool call, of this tool, with a model call before it and one after (`fixed-steps.ts`). */
   | { read: "fixed_call_share"; toolId: string }
   /** The share of runs where the tool is followed by `next` through exactly one model call (`fixed-steps.ts`). */
-  | { read: "chained_share"; toolId: string; next: string };
+  | { read: "chained_share"; toolId: string; next: string }
+  /** The share of runs whose model tokens are nearly all on one model (`model-route.ts`). */
+  | { read: "model_run_share"; model: string };
 
 export interface TargetReading {
   /** The number, in the target's unit. */
@@ -75,6 +78,7 @@ export function measureTarget(
       ? { value: rates.withoutFailures / rates.withoutCalls, base: rates.withoutCalls }
       : null;
   }
+  if (spec.read === "model_run_share") return modelRunShare(timelines, spec.model);
   if (spec.read === "fixed_call_share") return fixedCallShare(timelines, spec.toolId);
   if (spec.read === "chained_share") return chainedShare(timelines, spec.toolId, spec.next);
   const calls = timelines.flatMap((timeline) =>
@@ -105,6 +109,8 @@ const isString = (value: unknown): value is string => typeof value === "string" 
 export function parseTargetSpec(value: unknown): TargetSpec | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
+  if (raw.read === "model_run_share")
+    return isString(raw.model) ? { read: "model_run_share", model: raw.model } : null;
   if (!isString(raw.toolId)) return null;
   switch (raw.read) {
     case "message_share":

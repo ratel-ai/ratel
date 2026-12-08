@@ -529,6 +529,8 @@ export function buildFixes(raw: FixesInput): FixesModel {
       kind,
       [...issue.toolIds].sort().join("|"),
       ...(kind === "limit" ? [issue.kind] : []),
+      // A model change is for one task: two tasks are two fixes.
+      ...(kind === "model" ? [issue.subjectKey] : []),
     ].join("~");
     const link = sessionIssueLink(issue, input.sessionIssueWindow);
     const ref = sessionIssueRef(input.projectId, issue, link);

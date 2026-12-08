@@ -773,6 +773,17 @@ export function sessionSuggestion(
           watch: `Calls of ${tool} that hide an error in a successful result: ${count(issue.occurrences)} ${over(issue)}.`,
           basis: "kind",
         };
+      case "costlier_model":
+        return {
+          what: "Find out whether the cheaper model answers this task as well as the costlier one.",
+          steps: [
+            "Read a few runs of the task on each of the two models.",
+            "Where the answers are as good, set the cheaper model for this task.",
+          ],
+          rule: "A model is chosen for a task, not for an agent. A task a cheaper model does as well should run on it.",
+          watch: `Runs of the task on the costlier model: ${count(issue.occurrences)} ${over(issue)}.`,
+          basis: "kind",
+        };
       case "fixed_call":
         return {
           what: `Find out whether the model call before ${tool} decides anything.`,

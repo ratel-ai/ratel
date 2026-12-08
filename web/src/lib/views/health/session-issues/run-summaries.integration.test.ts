@@ -26,6 +26,7 @@ const LIMIT_MS = 45_000;
 /** Every fourth run ends without an answer; of those, every fourth also ended on an error. */
 const cut = (i: number) => i % 4 === 0;
 const failed = (i: number) => i % 16 === 0;
+const taskOf = (i: number) => (i % 2 === 0 ? `task-${i % 3}` : null);
 const startOf = (i: number) => NOW.getTime() - (RUNS - i) * HOUR;
 const durationOf = (i: number) => (cut(i) ? LIMIT_MS + (i % 3) * 40 : 6_000 + (i % 7) * 900);
 
@@ -43,6 +44,13 @@ function seeded(): Promise<{ client: PGlite; db: Db }> {
          values ($1, $2, $3, $4, $6, 900, 40, 0, $5, $3)`,
         [PROJECT_ID, traceId, at, durationOf(i), sessionId, failed(i)],
       );
+      // Every other run is one of a task: its own turn says which.
+      if (taskOf(i))
+        await client.query(
+          `insert into trace_turns (project_id, session_id, turn_key, turn_source, lane, started_at, ended_at, last_received_at, workflow_id)
+           values ($1, $2, $3, 'otlp', 'otlp', $4, $4, $4, $5)`,
+          [PROJECT_ID, sessionId, `otlp:${traceId}`, at, taskOf(i)],
+        );
       const event = (
         type: string,
         offsetMs: number,
@@ -85,7 +93,7 @@ function seeded(): Promise<{ client: PGlite; db: Db }> {
 
 const window = { from: new Date(NOW.getTime() - 30 * 24 * HOUR), to: NOW };
 
-test("each run of the window comes back with how long it took and whether it ended on an error", async () => {
+test("each run of the window comes back with how long it took, whether it ended on an error, and its task", async () => {
   const { db } = await seeded();
   const runs = await readRunSummaries(db as unknown as BoundReadDb, PROJECT_ID, window);
   assert.equal(runs.length, RUNS);
@@ -95,6 +103,7 @@ test("each run of the window comes back with how long it took and whether it end
     assert.equal(run.at, startOf(i));
     assert.equal(run.durationMs, durationOf(i));
     assert.equal(run.failed, failed(i), run.traceId);
+    assert.equal(run.task, taskOf(i), run.traceId);
   }
   const week = { from: new Date(NOW.getTime() - 10 * HOUR), to: NOW };
   assert.equal((await readRunSummaries(db as unknown as BoundReadDb, PROJECT_ID, week)).length, 10);

@@ -443,3 +443,97 @@ test("stored cause: a fixed call and two chained calls keep their tier", () => {
     tier: "supported",
   });
 });
+
+const ROUTED = issue("costlier_model", [], {
+  tier: "supported",
+  task: "0123456789abcdef",
+  taskTools: "find_task, assign_task",
+  taskRuns: 560,
+  mixedRuns: 4,
+  model: "large-model",
+  cheaperModel: "light-model",
+  modelRuns: 240,
+  cheaperRuns: 310,
+  costPerRun: 0.042,
+  cheaperCostPerRun: 0.011,
+  savingShare: 0.7381,
+  savingUsd: 7.44,
+  failedRuns: 3,
+  cheaperFailedRuns: 2,
+  noAnswerRuns: 2,
+  cheaperNoAnswerRuns: 1,
+  toolErrorsPerRun: 0.1,
+  cheaperToolErrorsPerRun: 0.1,
+  stepsPerRun: 3.3,
+  cheaperStepsPerRun: 3.2,
+  firstInputTokens: 2_100,
+  cheaperFirstInputTokens: 2_050,
+  failedUpper: 0.012,
+  noAnswerUpper: 0.009,
+  toolErrorsUpper: 0.04,
+  stepsUpper: 0.05,
+  modelShare: 0.4,
+  modelShareWithout: 0.1,
+});
+
+test("cause fixes: a task whose runs end no worse on a cheaper model gets that model, with the other model's runs as proof", () => {
+  const fix = causeFix(ROUTED)!;
+  assert.equal(fix.kind, "model");
+  assert.equal(
+    fix.suggestion.what,
+    "Run the task that calls find_task, assign_task on light-model instead of large-model.",
+  );
+  assert.equal(
+    fix.suggestion.proof,
+    "The same task ran 310 times on light-model at $0.011 a run, against $0.042: 2 failed and 1 ended without an answer (large-model: 3 and 2 of 240), with 0.1 tool errors and 3.2 model calls a run (0.1 and 3.3).",
+  );
+  assert.match(
+    fix.suggestion.watch,
+    /240 over the last 14 days, at \$0\.042 a run; on light-model, \$0\.011\.$/,
+  );
+  assert.deepEqual(
+    [fix.suggestion.size, fix.suggestion.undo],
+    ["parameter", "Set large-model for the task again."],
+  );
+  // What no trace shows is said apart: how good the answers are, and what was asked.
+  assert.equal(fix.suggestion.unproven?.length, 2);
+  assert.match(fix.suggestion.unproven![0]!, /^How good the answers are/);
+  // A task with no tools of its own is "one task".
+  const { taskTools: _, ...bare } = ROUTED.metrics;
+  assert.match(
+    causeFix({ ...ROUTED, metrics: bare })!.suggestion.what,
+    /^Run one task on light-model/,
+  );
+});
+
+test("cause fixes: no model change without the proof: too few runs, too small a saving, or a range over its margin", () => {
+  const without = (metrics: Record<string, ProblemMetric>) =>
+    causeFix({ ...ROUTED, metrics: { ...ROUTED.metrics, ...metrics } });
+  assert.equal(without({ cheaperRuns: 12 }), null);
+  assert.equal(without({ savingShare: 0.1 }), null);
+  assert.equal(without({ failedUpper: 0.08 }), null);
+  assert.equal(without({ noAnswerUpper: 0.06 }), null);
+  assert.equal(without({ toolErrorsUpper: 0.2 }), null);
+  assert.equal(without({ stepsUpper: 0.5 }), null);
+  assert.equal(without({ tier: "hypothesis" }), null);
+  // A row that does not carry the ranges proves nothing.
+  const { stepsUpper: _, ...stored } = ROUTED.metrics;
+  assert.equal(causeFix({ ...ROUTED, metrics: stored }), null);
+});
+
+test("cause fixes: two tasks on a costlier model are two fixes, listed with proven fixes only", () => {
+  const one = { ...ROUTED, subjectKey: "task-one|large-model" };
+  const two = {
+    ...issue("costlier_model", [], ROUTED.metrics),
+    subjectKey: "task-two|large-model",
+  };
+  const kinds = (provenOnly: boolean) =>
+    buildFixes(
+      fixesInput({ drafts: [], rewrites: [], issues: [], sessionIssues: [one, two], provenOnly }),
+    ).open.map((fix) => fix.kind);
+  assert.deepEqual(kinds(true), ["model", "model"]);
+  assert.deepEqual(kinds(false), []);
+  assert.deepEqual(storedCause({ kind: "costlier_model", tier: "supported" }), {
+    tier: "supported",
+  });
+});

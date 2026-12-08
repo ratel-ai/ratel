@@ -3,6 +3,7 @@ import {
   Archive,
   BookPlus,
   Braces,
+  Coins,
   Columns2,
   Diff,
   FoldHorizontal,
@@ -55,6 +56,7 @@ export const FIX_KIND_ICONS: Readonly<Record<FixKind, LucideIcon>> = {
   connect: Plug,
   limit: Gauge,
   direct: SkipForward,
+  model: Coins,
 };
 
 export const FIX_GROUP_ICONS: Readonly<Record<FixGroup, LucideIcon>> = {

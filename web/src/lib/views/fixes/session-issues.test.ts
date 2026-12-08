@@ -321,6 +321,12 @@ const NO_CHANGE: readonly SessionIssueInput[] = [
     toolIds: ["find_task", "assign_task"],
     metrics: { firstCalls: 200, chainedCalls: 196 },
   }),
+  // A task on a costlier model: a fix comes from the other model's runs, with proven fixes only.
+  issue("costlier_model", "", {
+    subjectKey: "task|large-model",
+    toolIds: [],
+    metrics: { model: "large-model", cheaperModel: "light-model", modelRuns: 240 },
+  }),
 ];
 
 const ALL = [...WITH_A_CHANGE.map(([one]) => one), ...NO_CHANGE];

@@ -304,6 +304,7 @@ export const STORED_CAUSE_KINDS: ReadonlySet<Problem["kind"]> = new Set([
   "hidden_error",
   "fixed_call",
   "chained_calls",
+  "costlier_model",
 ]);
 
 /**

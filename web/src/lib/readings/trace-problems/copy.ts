@@ -34,6 +34,7 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<ProblemKind, string>> = {
   hidden_error: "Error hidden in an OK result",
   fixed_call: "Model used for one fixed call",
   chained_calls: "Two calls with a fixed step between",
+  costlier_model: "A cheaper model does the same task",
 };
 
 /** Errors that are named for what they are, in place of "Error". */
@@ -87,6 +88,8 @@ export const PROBLEM_KIND_MEANING: Readonly<Record<ProblemKind, string>> = {
     "Runs that make exactly one tool call, always the same tool, with a model call before it and one after.",
   chained_calls:
     "After one tool works, the next call is almost always the same second tool, with one model call between them and nothing else.",
+  costlier_model:
+    "A task that runs on two models, where the runs on the cheaper one cost a fifth less or more and end no worse: as few fail or end without an answer, with no more tool errors and no more model calls.",
 };
 
 export const ERROR_CLASS_LABELS: Readonly<Record<ErrorClass, string>> = {
@@ -263,6 +266,31 @@ function size(bytes: number): string {
     : `${count(Math.round(bytes / 1_000))} KB`;
 }
 
+/** A task in words: by the tools most of its runs call, where it has any. */
+export function taskWords(m: Readonly<Record<string, ProblemMetric>>): string {
+  return typeof m.taskTools === "string" && m.taskTools.length > 0
+    ? `the task that calls ${m.taskTools}`
+    : "one task";
+}
+
+/** The two models of a "cheaper model" issue, by name where the issue carries them. */
+export function routeModels(m: Readonly<Record<string, ProblemMetric>>): {
+  model: string;
+  cheaper: string;
+} {
+  const name = (value: ProblemMetric | undefined, fallback: string) =>
+    typeof value === "string" && value.length > 0 ? value : fallback;
+  return {
+    model: name(m.model, "the costlier model"),
+    cheaper: name(m.cheaperModel, "the cheaper model"),
+  };
+}
+
+/** What one run costs: "$0.042", "$1.20". */
+export function runCost(usd: number): string {
+  return `$${usd >= 0.1 ? usd.toFixed(2) : usd >= 0.001 ? usd.toFixed(3) : usd.toFixed(4)}`;
+}
+
 /** What a model step costs at the median: "1,800 tokens and 2 seconds". */
 function stepCost(m: Readonly<Record<string, ProblemMetric>>): string {
   const time = typeof m.stepMs === "number" && m.stepMs > 0 ? ` and ${duration(m.stepMs)}` : "";
@@ -352,6 +380,8 @@ export function problemSummary(problem: Problem): string {
     }
     case "hidden_error":
       return `${plural(num(m.hiddenCalls), "call")} of ${problem.toolIds[0] ?? "a tool"} reported success while the result opened with an error, of ${count(num(m.capturedCalls))} whose result was captured; the agent went on after ${count(problem.occurrences)} of them.`;
+    case "costlier_model":
+      return `${plural(num(m.modelRuns), "run")} of ${taskWords(m)} ran on ${routeModels(m).model} at ${runCost(num(m.costPerRun))} a run; ${count(num(m.cheaperRuns))} ran on ${routeModels(m).cheaper} at ${runCost(num(m.cheaperCostPerRun))} a run, and ended no worse.`;
     case "fixed_call":
       return `${plural(num(m.fixedRuns), "run")} of ${count(num(m.runs))} make one tool call, of ${problem.toolIds[0] ?? "a tool"}, with a model call before it and one after; the call before it takes ${stepCost(m)}.`;
     case "chained_calls":
@@ -443,6 +473,8 @@ export function problemAdvice(problem: Problem): string {
         : "Keep less in the context as the run goes on: cap or page large tool results, or summarize earlier steps.";
     case "hidden_error":
       return `Make ${problem.toolIds[0] ?? "the tool"} report a failure as an error: an error status on the call, not an error message in a successful result.`;
+    case "costlier_model":
+      return `Run ${taskWords(m)} on ${routeModels(m).cheaper}: its runs cost ${percent(num(m.savingShare))} less and end no worse. The traces show how a run ends, not how good its answer is.`;
     case "fixed_call":
       return m.fixedDecision === true
         ? `Call ${problem.toolIds[0] ?? "the tool"} directly${typeof m.scopeSegment === "string" ? ` in ${m.scopeSegment}` : ""}, without the model call before it: these runs always make this call, with the same arguments.`

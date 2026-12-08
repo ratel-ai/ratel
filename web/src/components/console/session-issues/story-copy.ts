@@ -145,6 +145,8 @@ export function whatHappened(kind: ProblemKind, steps: readonly StoryStep[]): st
       return first
         ? `The run's only tool call was ${first.toolId}, with a model call before it and one after.`
         : null;
+    case "costlier_model":
+      return "This run of the task used the costlier of the two models the task runs on.";
     case "chained_calls":
       return calls.length >= 2
         ? `The agent called ${calls[0]!.toolId} and then ${calls[1]!.toolId}, with one model call between them.`

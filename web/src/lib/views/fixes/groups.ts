@@ -37,6 +37,8 @@ export const FIX_KIND_GROUP: Readonly<Record<FixKind, FixGroup>> = {
   limit: "tools",
   // A call the agent's code makes itself, where its model call decides nothing: set where the agent runs.
   direct: "tools",
+  // The model a task runs on: set where the agent is configured.
+  model: "tools",
   skill: "skills",
   "fewer-results": "ranking",
 };

@@ -107,6 +107,9 @@ export function problemGroup({ kind, error, subjectKey }: Grouped): ProblemGroup
     case "chained_calls":
       // A model call that decides nothing: tokens and time paid for no choice.
       return "cost";
+    case "costlier_model":
+      // The same task, done no worse for less.
+      return "cost";
   }
 }
 

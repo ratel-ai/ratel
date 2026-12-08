@@ -1,4 +1,5 @@
 import { driverFromMetrics, timeToolsOf } from "@/lib/readings/trace-problems/cause-copy";
+import { runCost, taskWords } from "@/lib/readings/trace-problems/copy";
 import { causeProof, controlHolds } from "@/lib/readings/trace-problems/proof";
 import type { ProblemMetric } from "@/lib/readings/trace-problems/types";
 import type { CodeFreeFix } from "./code-free";
@@ -11,8 +12,9 @@ import type { SessionIssueInput } from "./session-issues";
  * results keep the context growing, a cap on calls or a longer time limit
  * where runs stop at the limit without an answer, an error status for a
  * tool that returns its failures as ok results, a call the agent's code makes
- * itself where the model call before it decides nothing, and one tool for two
- * calls that always follow each other through one model call.
+ * itself where the model call before it decides nothing, one tool for two
+ * calls that always follow each other through one model call, and the cheaper
+ * model for a task whose runs on it end no worse.
  *
  * Only at the tiers that show a cause (Supported, Verified): a stored row
  * without a tier (written before it was kept) or at Hypothesis has no fix.
@@ -254,6 +256,32 @@ function named(issue: Issue, name: (id: string) => string = (id) => id): CodeFre
             `Raising the time limit: no run passes ${duration(limitMs)}, so the traces do not show whether a longer run would answer.`,
             "Answering first and finishing the slow steps in the background: no run here does it.",
             "What the agent answers when it stops early: the traces show that such runs answer, not what they say.",
+          ],
+        },
+      };
+    }
+    case "costlier_model": {
+      const model = text(m.model);
+      const cheaper = text(m.cheaperModel);
+      if (!model || !cheaper || !shown(issue)) return null;
+      const task = taskWords(m);
+      const segment = text(m.segment);
+      return {
+        kind: "model",
+        suggestion: {
+          what: `Run ${task} on ${cheaper} instead of ${model}.`,
+          steps: [
+            `Set ${cheaper} as the model for this task${segment ? ` in ${segment}` : ""}.`,
+            "Switch a part of its runs first, and read a few of their answers.",
+          ],
+          rule: "A model is chosen for a task. Where a cheaper one ends the task's runs no worse, the costlier one is paid for nothing the traces show.",
+          watch: `Runs of this task on ${model}: ${count(num(m.modelRuns))} ${overDays(issue)}, at ${runCost(num(m.costPerRun))} a run; on ${cheaper}, ${runCost(num(m.cheaperCostPerRun))}.`,
+          basis: "cause",
+          size: "parameter",
+          undo: `Set ${model} for the task again.`,
+          unproven: [
+            "How good the answers are: the traces show whether a run failed, ended without an answer, hit tool errors and how many model calls it took, not what it said.",
+            "Whether the two models get the same kind of work: the first model call reads about as much on both, and the traces do not show what was asked.",
           ],
         },
       };

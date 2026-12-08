@@ -4,7 +4,14 @@ import {
   type TelemetryCapabilities,
   type TelemetryGapKey,
 } from "./capabilities";
-import { noAnswerDriver, noAnswerReading, problemAdvice } from "./copy";
+import {
+  noAnswerDriver,
+  noAnswerReading,
+  problemAdvice,
+  routeModels,
+  runCost,
+  taskWords,
+} from "./copy";
 import type { TargetSpec } from "./target";
 import { DEFAULT_PROBLEM_THRESHOLDS, type ProblemThresholds } from "./thresholds";
 import type { ErrorClass, IssueTier, Problem, ProblemKind, ProblemMetric } from "./types";
@@ -212,6 +219,13 @@ function causeOf(problem: Problem, c: TelemetryCapabilities, t: ProblemThreshold
             ? "The tool became slower from one day on, and stayed slower."
             : "The tool started failing more from one day on, and kept failing.",
       };
+    case "costlier_model":
+      // Read against a control of its own: the same task's runs on the other model.
+      return {
+        ok: true,
+        cause:
+          "The same task runs on two models in the same weeks, and its runs on the cheaper one end no worse.",
+      };
     case "run_no_answer":
       // The detector keeps a run only when its last model call was cut off and no span of it failed.
       return {
@@ -269,6 +283,7 @@ function ownerOf(problem: Pick<Problem, "kind" | "error">): ChangeOwner {
     case "answer_truncated":
     case "context_growth":
     case "fixed_call":
+    case "costlier_model":
       return "agent_setup";
     case "hidden_error":
     case "chained_calls":
@@ -609,6 +624,22 @@ export function issueEvidence(problem: Problem, ctx: VerdictContext = {}): Issue
           goal: 0,
           unit: "share",
           spec: { read: "fixed_call_share", toolId: tool },
+        },
+      });
+    }
+    case "costlier_model": {
+      const { model, cheaper } = routeModels(m);
+      return build({
+        scope: `${plural(num(m.modelRuns), "run")} of ${taskWords(m)} on ${model}, in ${sessions}.`,
+        effect: `Each costs ${runCost(num(m.costPerRun))}, against ${runCost(num(m.cheaperCostPerRun))} on ${cheaper}: $${num(m.savingUsd).toFixed(2)} more over these runs.`,
+        cause: `The same task on ${cheaper} costs ${pct(num(m.savingShare))} less, a run and a token ($${num(m.cheaperPricePerMTok).toFixed(2)} a million tokens against $${num(m.pricePerMTok).toFixed(2)}), and its runs end no worse.`,
+        control: `${plural(num(m.cheaperRuns), "run")} on ${cheaper}: ${count(num(m.cheaperFailedRuns))} failed (${count(num(m.failedRuns))} of ${count(num(m.modelRuns))} on ${model}), ${count(num(m.cheaperNoAnswerRuns))} ended without an answer (${count(num(m.noAnswerRuns))}), ${num(m.cheaperToolErrorsPerRun)} tool errors a run (${num(m.toolErrorsPerRun)}), ${num(m.cheaperStepsPerRun)} model calls a run (${num(m.stepsPerRun)}). The first model call reads ${count(num(m.cheaperFirstInputTokens))} tokens at the median, against ${count(num(m.firstInputTokens))}. The traces show how a run ends, not how good its answer is.`,
+        target: {
+          measure: `Share of runs on ${model}`,
+          now: num(m.modelShare),
+          goal: num(m.modelShareWithout),
+          unit: "share",
+          spec: { read: "model_run_share", model },
         },
       });
     }

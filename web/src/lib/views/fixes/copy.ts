@@ -145,6 +145,8 @@ export function fixTitle(kind: FixKind, ctx: TitleContext): string {
         : "Change the limit that stops the agent";
     case "direct":
       return `Call ${a} without the model call before it`;
+    case "model":
+      return "Run a task on a cheaper model";
   }
 }
 
@@ -204,6 +206,8 @@ export function fixShortTitle(kind: FixKind, ctx: Omit<TitleContext, "sentence">
       return "Change a limit";
     case "direct":
       return "Call it without the model";
+    case "model":
+      return "Use a cheaper model";
   }
 }
 
