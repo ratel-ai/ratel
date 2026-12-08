@@ -71,8 +71,29 @@ never cancels a release build, a tag build, a manual run or a `release-please.ym
 Each image has OCI labels and annotations (source, revision, version, created, licenses), a
 provenance attestation (`mode=max`) and an SBOM. Read them with
 `docker buildx imagetools inspect ratelai/ratel:<tag> --format '{{ json .Provenance }}'` (or
-`.SBOM`). After the push, the `smoke` job pulls the app image on each platform, runs it on Postgres and
+`.SBOM`). After the tags, the `smoke` job pulls the app image on each platform, runs it on Postgres and
 waits for `/api/health`.
+
+#### Smoke test
+
+Before any tag moves, the `release-smoke` job runs [`scripts/release-smoke.sh`](scripts/release-smoke.sh)
+on the amd64 app image, pulled by its digest. It does what a new self-hoster does, with no browser:
+
+1. It makes an `.env` from `.env.example` as the installer does (new secrets, `RATEL_ADMIN_EMAIL`
+   and `RATEL_ADMIN_PASSWORD`), adds `RATEL_BOOTSTRAP_API_KEY`, and starts `docker-compose.yml`.
+2. It checks that the boot made the first admin and stored the key.
+3. It sends one trace to `POST /v1/traces` and expects `202`, then reads it back with the MCP tool
+   `get_trace`.
+4. It calls MCP `tools/list`.
+5. It fails on any `"level":50` line in the `web` or `worker` log in the first 2 minutes.
+
+`merge` needs it, so an image that fails gets no version, minor, `latest`, `edge` or test tag. The
+digest stays in the repository with no tag, and the job's `release-smoke-logs` artifact holds both
+logs. For a `release-please.yml` release, the GitHub release and its git tag exist already: fix the
+problem and ship the next patch. To try the gate, run `gh workflow run image.yml --ref <branch> -f
+tag=0.0.0-test` on a branch with a broken image: the run fails at `release-smoke`, and `0.0.0-test`
+does not appear on Docker Hub. Locally, run `scripts/release-smoke.sh <image>` with Docker
+(`SMOKE_PORT` and `SMOKE_DB_PORT` move its ports).
 
 The `build` and `merge` jobs log in with the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets: a Docker Hub
 access token with Read & Write on the `ratelai` namespace. The repositories `ratelai/ratel` and
