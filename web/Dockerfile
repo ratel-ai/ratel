@@ -70,8 +70,9 @@ COPY ee ee
 # BROWSER_SOURCEMAPS=1 emits browser source maps (next.config.ts); the last step below hands them
 # to the edition and deletes them before anything reaches the runtime image.
 # The server action key: as in build-oss.
+# 6 GB heap: the type check of the Cloud tree (core + ee) ran out of 4 GB (as the CI test jobs).
 RUN --mount=type=secret,id=server_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_KEY \
-  BROWSER_SOURCEMAPS=1 NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @ratel/platform build
+  BROWSER_SOURCEMAPS=1 NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @ratel/platform build
 # As in build-oss: the MCP Apps views and the RQL parser must be in the standalone output.
 RUN ls web/.next/standalone/web/.next/server/assets/views.*.json
 RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
