@@ -311,3 +311,40 @@ test("a RATEL_CLOUD_URL that is not a URL fails with a ConfigError, not a TypeEr
   assert.equal(error.path, "ratelCloud.url");
   assert.match(error.message, /RATEL_CLOUD_URL/);
 });
+
+test("the OIDC sign-in reads its lists lower case, and is off when unset", () => {
+  assert.equal(resolveConfig().login.oidc.issuer, undefined);
+  const config = resolveConfig({
+    env: {
+      RATEL_OIDC_ISSUER: "https://accounts.google.com",
+      RATEL_OIDC_CLIENT_ID: "id",
+      RATEL_OIDC_CLIENT_SECRET: "value",
+      RATEL_OIDC_ALLOWED_DOMAINS: " Acme.com, @example.org ,",
+      RATEL_OIDC_ALLOWED_EMAILS: "Guest@Other.test",
+    },
+  });
+  assert.deepEqual(config.login.oidc.allowedDomains, ["acme.com", "example.org"]);
+  assert.deepEqual(config.login.oidc.allowedEmails, ["guest@other.test"]);
+});
+
+test("an OIDC issuer without its client or without allowed users fails at boot", () => {
+  const base = { RATEL_OIDC_ISSUER: "https://accounts.google.com" };
+  assert.match(
+    configErrorOf(() => resolveConfig({ env: { ...base, RATEL_OIDC_ALLOWED_DOMAINS: "acme.com" } }))
+      .message,
+    /RATEL_OIDC_CLIENT_ID and RATEL_OIDC_CLIENT_SECRET/,
+  );
+  assert.match(
+    configErrorOf(() =>
+      resolveConfig({
+        env: { ...base, RATEL_OIDC_CLIENT_ID: "id", RATEL_OIDC_CLIENT_SECRET: "value" },
+      }),
+    ).message,
+    /RATEL_OIDC_ALLOWED_DOMAINS or RATEL_OIDC_ALLOWED_EMAILS/,
+  );
+  assert.equal(
+    configErrorOf(() => resolveConfig({ env: { RATEL_OIDC_ISSUER: "http://idp.example.com" } }))
+      .path,
+    "login.oidc.issuer",
+  );
+});

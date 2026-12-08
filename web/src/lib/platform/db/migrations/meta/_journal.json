@@ -890,6 +890,20 @@
       "when": 1796730577748,
       "tag": "0126_install_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1796736620797,
+      "tag": "0127_local_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1796738120547,
+      "tag": "0128_local_invites",
+      "breakpoints": true
     }
   ]
 }

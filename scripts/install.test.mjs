@@ -542,3 +542,30 @@ test("the Caddy overlay mounts the generated Caddyfile and publishes only 80 and
   const image = overlay.match(/image: (caddy:\S+)/)?.[1];
   assert.ok(readFileSync(SCRIPT, "utf8").includes(`CADDY_IMAGE=${image}`), "install.sh hashes with the same image");
 });
+
+test("write_env gives a new .env the console's first admin, and prints no password", async () => {
+  const dir = checkout();
+  const { stdout } = await sh(`write_env "${dir}"`);
+  const text = envFile(dir);
+  assert.equal(value(text, "RATEL_ADMIN_EMAIL"), "admin@localhost");
+  const password = value(text, "RATEL_ADMIN_PASSWORD") ?? "";
+  // config.ts and accounts/store.ts: 12 characters or more.
+  assert.match(password, /^[0-9a-f]{24}$/);
+  assert.ok(!stdout.includes(password), "write_env does not print it; the summary does, once");
+  const other = checkout();
+  await sh(`write_env "${other}"`, { env: { RATEL_ADMIN_EMAIL: "ops@example.com" } });
+  assert.equal(value(envFile(other), "RATEL_ADMIN_EMAIL"), "ops@example.com");
+  assert.notEqual(value(envFile(other), "RATEL_ADMIN_PASSWORD"), password);
+});
+
+test("print_console_login prints a new admin password once, else where to sign in", async () => {
+  const dir = checkout();
+  await sh(`write_env "${dir}"`);
+  const password = value(envFile(dir), "RATEL_ADMIN_PASSWORD");
+  const fresh = await sh(`cd "${dir}" && INSTALL_DIR="${dir}" NEW_ADMIN_PASSWORD=${password} print_console_login http://x`);
+  assert.match(fresh.stdout, new RegExp(`sign in as admin@localhost with the password ${password}`));
+  const rerun = await sh(`cd "${dir}" && INSTALL_DIR="${dir}" print_console_login http://x`);
+  assert.ok(!rerun.stdout.includes(password ?? "-"), "a rerun never prints it again");
+  const upgraded = await sh(`cd "$(mktemp -d)" && print_console_login http://x`);
+  assert.match(upgraded.stdout, /setup page/);
+});

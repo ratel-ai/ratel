@@ -330,26 +330,72 @@ jobs:
         run: |
           docker compose down --volumes
           cp .env.example .env
+          # The first admin is made at boot from the headless settings (ADR-0021). The password
+          # is new for this run, masked, and never printed.
+          admin_email=ci@example.com
+          admin_password=$(openssl rand -hex 24)
+          echo "::add-mask::$admin_password"
           sed -i \
             -e 's/^RATEL_ORG_NAME=.*/RATEL_ORG_NAME=CI \& Co/' \
             -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" \
             -e "s/^TRACE_SIGNALS_HASH_SALT=.*/TRACE_SIGNALS_HASH_SALT=$(openssl rand -hex 32)/" \
+            -e "s/^RATEL_ADMIN_EMAIL=.*/RATEL_ADMIN_EMAIL=$admin_email/" \
+            -e "s/^RATEL_ADMIN_PASSWORD=.*/RATEL_ADMIN_PASSWORD=$admin_password/" \
             .env
           docker compose up --detach --wait --wait-timeout 120
+          # Without a session, a console page goes to the sign-in, and the visit seeds nothing.
+          location=$(curl --silent --show-error --output /dev/null --write-out '%{redirect_url}' http://127.0.0.1:3000/)
+          echo "/ without a session: $location"
+          [[ "$location" == http://127.0.0.1:3000/login* ]]
+          # Sign in as a browser without JavaScript does: the sign-in form's own hidden fields
+          # (its server action) with the email and password, posted to /login. The session
+          # cookie lands in a jar that curl reads from then on.
+          jar=$(mktemp)
+          ADMIN_EMAIL="$admin_email" ADMIN_PASSWORD="$admin_password" python3 - "$jar" <<'PY'
+          import http.cookiejar, os, sys, urllib.request, uuid
+          from html.parser import HTMLParser
+
+          base = "http://127.0.0.1:3000"
+          jar = http.cookiejar.MozillaCookieJar(sys.argv[1])
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+          class Hidden(HTMLParser):
+              fields = {}
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "input" and a.get("type") == "hidden" and a.get("name"):
+                      self.fields[a["name"]] = a.get("value") or ""
+
+          form = Hidden()
+          form.feed(opener.open(f"{base}/login").read().decode())
+          fields = {**form.fields, "email": os.environ["ADMIN_EMAIL"], "password": os.environ["ADMIN_PASSWORD"]}
+          boundary = uuid.uuid4().hex
+          body = "".join(
+              f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+              for k, v in fields.items()
+          ) + f"--{boundary}--\r\n"
+          opener.open(urllib.request.Request(
+              f"{base}/login", body.encode(), {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+          ))
+          if not any(c.name == "ratel_session" and c.value for c in jar):
+              sys.exit("the sign-in set no session cookie")
+          jar.save(ignore_discard=True)
+          print("signed in")
+          PY
           # Read the whole page before matching: the console streams, and grep --quiet stops
           # reading at the first match, which fails curl's next write under pipefail.
-          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location http://127.0.0.1:3000/)"
-          # The operator and the organization are constants: a visit writes no identity row, and
-          # the open-source schema has no identity table. The first visit seeds the sample
-          # project (one project, one seed mark), and only once: a restart and a second visit
-          # add nothing.
+          grep --quiet 'CI &amp; Co' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" http://127.0.0.1:3000/)"
+          # The organization is a constant and the accounts are the login's own `local_*`
+          # tables: the open-source schema has none of Cloud's identity tables. The first signed-in
+          # visit seeds the sample project (one project, one seed mark), and only once: a restart
+          # and a second visit add nothing.
           counts() {
             docker compose exec -T db psql -U ratel -d ratel -Atc \
               "select (select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('organizations', 'users', 'memberships')), (select count(*) from projects), (select count(*) from sample_project_seeds)"
           }
           test "$(counts)" = "0|1|1"
           docker compose up --detach --wait --wait-timeout 120
-          curl --fail --silent --show-error --location --output /dev/null http://127.0.0.1:3000/
+          curl --fail --silent --show-error --location --output /dev/null --cookie "$jar" http://127.0.0.1:3000/
           test "$(counts)" = "0|1|1"
       - name: Demo data
         run: |

@@ -52,7 +52,7 @@ Options, after `sh -s --`: `--version <X.Y.Z>` (default: the latest release; `ed
 curl -fsSL https://raw.githubusercontent.com/ratel-ai/ratel/main/install.sh | sh -s -- --yes --demo
 ```
 
-On a server with a public IP, `--access public` puts [Caddy](https://caddyserver.com) in front of the console, on ports 80 and 443, with a Let's Encrypt certificate and a login (basic auth, user `ratel`). The password is new and printed once. `--domain <name>` sets the site name (default `<public-ip>.sslip.io`), `--tls internal` uses Caddy's own CA in place of Let's Encrypt, and `--auth-hash <bcrypt>` sets the password's hash. The routes that SDKs and MCP clients call with project API keys (`/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`), Slack's two signed callbacks (`/api/integrations/slack/events` and `/api/integrations/slack/interactions`) and `/api/health` pass without the login. A rerun keeps the mode, and `--access private` turns Caddy off. The installer writes `Caddyfile` and adds `docker-compose.caddy.yml` to `COMPOSE_FILE` in `.env`, so every `docker compose` command in the directory includes Caddy. The containers restart after a reboot.
+On a server with a public IP, `--access public` puts [Caddy](https://caddyserver.com) in front of the console, on ports 80 and 443, with a Let's Encrypt certificate and a login of its own (basic auth, user `ratel`), in front of the console's [sign-in](#sign-in). The password is new and printed once. `--domain <name>` sets the site name (default `<public-ip>.sslip.io`), `--tls internal` uses Caddy's own CA in place of Let's Encrypt, and `--auth-hash <bcrypt>` sets the password's hash. The routes that SDKs and MCP clients call with project API keys (`/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`), Slack's two signed callbacks (`/api/integrations/slack/events` and `/api/integrations/slack/interactions`) and `/api/health` pass without the login. A rerun keeps the mode, and `--access private` turns Caddy off. The installer writes `Caddyfile` and adds `docker-compose.caddy.yml` to `COMPOSE_FILE` in `.env`, so every `docker compose` command in the directory includes Caddy. The containers restart after a reboot.
 
 ### Deploy to your cloud
 
@@ -127,6 +127,29 @@ docker run -d -p 127.0.0.1:3000:3000 \
 
 Without `APP_ROLE`, the one container serves the console and runs the jobs. `GET /api/health` answers `200` when it is ready. [RELEASING.md](RELEASING.md) tells how releases and images are made.
 
+### Sign in
+
+The console asks for an email and a password ([ADR 0021](docs/adr/0021-open-source-login.md)). The first admin is made in one of two ways:
+
+- **The installer** puts `RATEL_ADMIN_EMAIL` (default `admin@localhost`) and a new `RATEL_ADMIN_PASSWORD` in `.env`, and prints the password once at the end. The first start makes the admin from them. Set `RATEL_ADMIN_EMAIL` in your shell before you run it to choose the email.
+- **The setup page**, when those two settings are empty (`docker compose up` without a `.env`, the image alone, an upgrade from a release without a login): the first start prints a one-time link to the log. Find it with `docker compose logs web | grep setup`, open it, and choose the admin's name, email and password. The token works once, for 24 hours; a restart prints a new one.
+
+Both are used only while the install has no account. The SDKs, MCP clients and webhooks never sign in: `/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`, `/api/health`, `/api/integrations/slack/**`, `/api/cron/**`, `/api/internal/**` and `/share/**` check their own credential (a project API key, a signature or a secret). Every other page, route and console action needs a signed-in account, and **Sign out** is in the account menu. An upgrade keeps all data and API keys.
+
+To add people, an admin opens **Organization › Members** and makes an invite link, for a member or an admin. No email is sent: copy the link and send it yourself. It works once, within 7 days; the new person chooses their name, email and password. On the same page an admin changes a person's role or removes them. The last admin always stays. A project API key is never an admin over MCP.
+
+To sign in with your identity provider (Google, Okta, Microsoft Entra ID, Keycloak, Authentik, or any OpenID Connect issuer), register the console as a web app client at the provider, with the redirect URL `<APP_PUBLIC_URL or BASE_URL>/login/oidc/callback`. Then set these in `.env` and restart:
+
+| Setting | What it is |
+| --- | --- |
+| `RATEL_OIDC_ISSUER` | The provider's issuer URL, for example `https://accounts.google.com`. |
+| `RATEL_OIDC_CLIENT_ID`, `RATEL_OIDC_CLIENT_SECRET` | The client you registered. |
+| `RATEL_OIDC_ALLOWED_DOMAINS` | Email domains that may sign in, comma-separated (`acme.com`). |
+| `RATEL_OIDC_ALLOWED_EMAILS` | Single addresses that may sign in, comma-separated. |
+| `RATEL_OIDC_NAME` | The name on the button (optional). |
+
+The sign-in page then shows **Sign in with …**. Set at least one allowed list; without one, the console does not start. A person with an allowed, provider-verified email signs in to the account with that email, or joins as a member when there is none. Make the first admin as above; an admin then promotes others on **Organization › Members**. Email and password sign-in stays on. A removed person whose domain is allowed can sign in again as a new member: take them out of the provider, or use `RATEL_OIDC_ALLOWED_EMAILS`. GitHub is not an OpenID Connect provider: use it through a broker such as Dex.
+
 ### First steps
 
 1. In the console, open **Settings > API keys** and create a key. It is shown once.
@@ -172,7 +195,7 @@ A fresh install seeds this sample project, Site Copilot, by itself the first tim
 
 ### On a server
 
-> **The console has no login.** Anyone who reaches it is an admin. Ratel binds to `127.0.0.1` only: keep it behind your own proxy with authentication and TLS.
+> **Keep the console behind TLS.** It has its own login ([Sign in](#sign-in)), and it binds to `127.0.0.1` only: put your own proxy with TLS in front of it.
 
 The [one-command installer](#one-command) does the steps below for you, with random secrets. With `--access public` it also sets up the proxy (Caddy). Then set `RATEL_ORG_NAME` and `BASE_URL` in `.env` and run it again. By hand:
 
@@ -187,6 +210,8 @@ Set these in `.env` **before the first start**. Generate each secret with `opens
 ```sh
 RATEL_ORG_NAME=Acme
 BASE_URL=https://ratel.example.com
+RATEL_ADMIN_EMAIL=you@example.com
+RATEL_ADMIN_PASSWORD=<generated, 12 characters or more>
 POSTGRES_PASSWORD=<generated>
 TRACE_SIGNALS_HASH_SALT=<generated>
 RATEL_SECRET_KEY=<generated>
@@ -196,10 +221,9 @@ SANDBOX_SECRETS_KEY=<generated with openssl rand -base64 32>
 
 With a `.env`, the app refuses to start while `POSTGRES_PASSWORD` or `TRACE_SIGNALS_HASH_SALT` is a public default, and the log names each one. `RATEL_INSECURE_DEFAULTS=1` starts anyway, with a banner in the log: use it only on your own machine. Without a `.env`, `docker compose up` sets it for you.
 
-Then start it with `docker compose up -d --wait`. Point your proxy at `127.0.0.1:3000`, and configure it so that:
+Then start it with `docker compose up -d --wait`, and sign in as `RATEL_ADMIN_EMAIL`. Point your proxy at `127.0.0.1:3000`, and configure it so that:
 
-- `/v1`, `/v2`, `/api/v1`, `/api/v2` and `/api/mcp` pass through without your login, because the SDKs and MCP clients authenticate with API keys (bearer project keys). With Slack connected, `/api/integrations/slack/events` and `/api/integrations/slack/interactions` pass too: Slack's servers call them, and each checks Slack's signature. The other Slack routes stay behind your login. `/api/health` can pass too, for your monitor.
-- Everything else requires your login. That includes `/api/cron/drain`, which only matters if you set `RATEL_CRON=external`; it takes `CRON_SECRET` as a bearer, so give your scheduler that route and nothing else.
+- It passes every route: the console's login guards the console, and the SDK, MCP and webhook routes check their own credential ([Sign in](#sign-in)). If your proxy adds a login of its own, as the installer's `--access public` does, let `/v1`, `/v2`, `/api/v1`, `/api/v2`, `/api/mcp`, `/api/health` and Slack's two signed callbacks (`/api/integrations/slack/events` and `/api/integrations/slack/interactions`) pass without it.
 - It preserves `Host` or sets `X-Forwarded-Host`, otherwise console actions fail.
 
 Model keys are optional, and so is the vendor of each kind of model (`MODEL_PROVIDER`, `DECISION_PROVIDER`, `EMBEDDING_BASE_URL`). Every field is explained in `.env.example`.

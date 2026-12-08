@@ -75,7 +75,9 @@ export function agentSlackOperations(
           { projectId: ctx.projectId, channelId: params.channelId },
           deps.channelDeps(
             mcpAgentAccess(ctx, deps.enabled),
-            async () => ctx.auth.kind !== "oauth" || callerRole(ctx) === "admin",
+            // An organization admin, or the Project Agent applying an accepted card; never a
+            // project key (ADR-0021): any member can make one.
+            async () => ctx.auth.kind === "project-agent" || callerRole(ctx) === "admin",
           ),
         );
         if (!set.ok) throw agentRefusal(set.error);

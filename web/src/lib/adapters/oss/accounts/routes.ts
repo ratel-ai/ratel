@@ -1,0 +1,99 @@
+/**
+ * Which requests the open-source login lets through without a session (ADR-0021). The SDK, MCP
+ * and webhook routes authenticate themselves (a project API key, a signature, a shared secret),
+ * so the login never stands in their way; every other page, route and server action needs a
+ * signed-in account.
+ */
+
+/** The cookie that holds the session token. */
+export const SESSION_COOKIE = "ratel_session";
+
+/**
+ * Open without a session: a prefix matches itself and everything under it. The first seven are
+ * the contract with the integrations epic (RAT-1046); the rest carry their own credential.
+ */
+export const OPEN_ROUTES = [
+  "/v1",
+  "/v2",
+  "/api/v1",
+  "/api/v2",
+  "/api/mcp",
+  "/api/health",
+  "/api/integrations/slack",
+  // CRON_SECRET as a bearer.
+  "/api/cron",
+  // RATEL_INTERNAL_SECRET as a bearer.
+  "/api/internal",
+  // Shared Agent health pages: the link's token is the credential.
+  "/share",
+] as const;
+
+/** The pages of the login itself, and Next's own files. */
+const LOGIN_ROUTES = ["/login", "/setup", "/join", "/logout", "/maintenance", "/_next"] as const;
+
+const under = (pathname: string, prefix: string) =>
+  pathname === prefix || pathname.startsWith(`${prefix}/`);
+
+export function isOpenRoute(pathname: string): boolean {
+  return OPEN_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
+export function isLoginRoute(pathname: string): boolean {
+  return LOGIN_ROUTES.some((prefix) => under(pathname, prefix));
+}
+
+/**
+ * The files of web/public, named one by one: a guess from the path (a dot in the last segment)
+ * would also open a console page whose id has a dot. A new public file is behind the login
+ * until it is added here.
+ */
+const PUBLIC_FILES = ["/icon.png", "/og.png", "/favicon.ico", "/robots.txt", "/agent", "/badgers"];
+
+function isStaticFile(pathname: string): boolean {
+  return PUBLIC_FILES.some((prefix) => under(pathname, prefix));
+}
+
+export type GuardRequest = {
+  pathname: string;
+  search: string;
+  method: string;
+  /** Whether the request calls a server action (Next sends a `Next-Action` header). */
+  serverAction: boolean;
+};
+
+export type GuardDecision =
+  | { kind: "pass" }
+  | { kind: "redirect"; to: string }
+  | { kind: "unauthorized" };
+
+/** Whether the request needs a session at all: false for the open, login and static routes. */
+export function needsSession(request: Pick<GuardRequest, "pathname">): boolean {
+  const { pathname } = request;
+  return !(isOpenRoute(pathname) || isLoginRoute(pathname) || isStaticFile(pathname));
+}
+
+/**
+ * What to do with a request that needs a session and has none: a page load goes to the login
+ * (or to the setup page while the install has no account); an API call, a form post or a server
+ * action gets 401, since a redirect would hand it a page it cannot read.
+ */
+export function refuse(request: GuardRequest, setupPending: boolean): GuardDecision {
+  const page =
+    (request.method === "GET" || request.method === "HEAD") &&
+    !request.serverAction &&
+    !request.pathname.startsWith("/api/");
+  if (!page) return { kind: "unauthorized" };
+  if (setupPending) return { kind: "redirect", to: "/setup" };
+  const back = `${request.pathname}${request.search}`;
+  return {
+    kind: "redirect",
+    to: back === "/" ? "/login" : `/login?next=${encodeURIComponent(back)}`,
+  };
+}
+
+/** Where to go after the login: a path on this site only, never another origin. */
+export function safeNext(next: string | null | undefined): string {
+  if (!next?.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/";
+  if (isLoginRoute(next)) return "/";
+  return next;
+}

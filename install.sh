@@ -51,6 +51,10 @@ AUTH_USER=ratel
 OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp /api/integrations/slack/events /api/integrations/slack/interactions"
 HEALTH_ROUTE=/api/health
 NEW_PASSWORD=""
+# The console's first admin (docs/adr/0021-open-source-login.md): a new .env gets this email and a
+# new password, printed once at the end.
+ADMIN_EMAIL="${RATEL_ADMIN_EMAIL:-admin@localhost}"
+NEW_ADMIN_PASSWORD=""
 
 main() {
   parse_args "$@"
@@ -527,7 +531,10 @@ write_env() {
     done
   )
   mv "$tmp" "$1/.env"
-  ok "Created .env with new random secrets ($(echo "$ENV_SECRETS" | sed 's/ /, /g'))."
+  NEW_ADMIN_PASSWORD=$(random_hex | cut -c1-24)
+  set_env_line "$1/.env" RATEL_ADMIN_EMAIL "$ADMIN_EMAIL"
+  set_env_line "$1/.env" RATEL_ADMIN_PASSWORD "$NEW_ADMIN_PASSWORD"
+  ok "Created .env with new random secrets ($(echo "$ENV_SECRETS" | sed 's/ /, /g'), and the console admin's password)."
   info "Keep a copy of .env: a lost TRACE_SIGNALS_HASH_SALT splits old hashes from new, and a lost RATEL_SECRET_KEY opens no stored Slack secret."
 }
 
@@ -696,11 +703,29 @@ print_summary() {
   else
     print_private_access "$cloud" "$port" "$url"
   fi
+  print_console_login "$url"
   info ""
   info "Upgrade:  rerun the installer with the same --dir"
   info "Backup:   cd $INSTALL_DIR && ${SUDO}docker compose exec -T db pg_dump -U ratel ratel > ratel.sql"
   info "Logs:     cd $INSTALL_DIR && ${SUDO}docker compose logs -f web worker"
   info "Stop:     cd $INSTALL_DIR && ${SUDO}docker compose down"
+}
+
+# The console's own login (ADR-0021), in front of which public mode also puts Caddy's.
+print_console_login() {
+  info ""
+  admin=$(env_value RATEL_ADMIN_EMAIL "")
+  if [ -n "$NEW_ADMIN_PASSWORD" ]; then
+    info "Console:  sign in as $admin with the password $NEW_ADMIN_PASSWORD"
+    info "          Shown once. It is also RATEL_ADMIN_PASSWORD in $INSTALL_DIR/.env, read only until"
+    info "          the first admin exists: you may delete that line after you sign in."
+  elif [ -n "$admin" ]; then
+    info "Console:  sign in as $admin (its first password is RATEL_ADMIN_PASSWORD in $INSTALL_DIR/.env)"
+  else
+    info "Console:  sign in at $1. With no admin yet (an upgrade from a release without a login), it"
+    info "          opens the setup page; the one-time token is in the log:"
+    info "          cd $INSTALL_DIR && ${SUDO}docker compose logs web | grep setup"
+  fi
 }
 
 print_public_access() {
@@ -725,7 +750,7 @@ print_private_access() {
   if [ "$cloud" != local ]; then
     ip=$(public_ip "$cloud")
     info ""
-    info "The console has no login, so it listens on 127.0.0.1 only. From your laptop, tunnel to it:"
+    info "The console listens on 127.0.0.1 only. From your laptop, tunnel to it:"
     info "  ssh -L $port:127.0.0.1:$port ${SUDO_USER:-$(id -un)}@${ip:-<public-ip>}"
     info "then open http://localhost:$port"
   fi

@@ -25,6 +25,7 @@ history holds the earlier records and how they changed.
 | [0018](0018-model-vendors.md) | Model calls go through one kit, and a deployment names its vendors (Proposed) |
 | [0019](0019-prompts-and-models-in-the-catalog.md) | Prompts and models are catalog items the SDK fetches from `GET /v1/agent-config` (Proposed) |
 | [0020](0020-run-steps.md) | Run steps: every project read by the steps its traces show, in place of a project kind (behind `runSteps`) |
+| [0021](0021-open-source-login.md) | The open-source console has a built-in login with named accounts, an admin and members |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives.

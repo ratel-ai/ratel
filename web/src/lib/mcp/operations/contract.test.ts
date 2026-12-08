@@ -327,6 +327,11 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["save_agent_memory", true],
   ["change_agent_memory", true],
   ["delete_agent_memory", true],
+  // The open-source edition's Members (ADR-0021): list reads; the rest change a person or a link.
+  ["list_members", false],
+  ["change_member_role", true],
+  ["remove_member", true],
+  ["revoke_member_invite", true],
 ];
 
 test("the operation contract matches the reviewed snapshot", () => {
