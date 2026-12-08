@@ -152,6 +152,31 @@ test("a task fires on its runs, names its tool with the most of that pattern, an
   );
 });
 
+test("a task's fix names only one of the task's own tools, the one with the most of that pattern", () => {
+  const order = ["task_get", "task_update", "Read"];
+  // Bash fails most, but it is not one of the task's tools: the fix lists task_get,
+  // task_update and Read, so its headline must name one of them.
+  const all = turns(30, 9, { workflowId: "wf-3", tools: [...order, "Bash"] }, () => [
+    failedAfter("Bash"),
+    failedAfter("Bash"),
+    failedAfter("Bash"),
+    failedAfter("task_update"),
+  ]);
+  const task = run(all, new Map([["wf-3", order]])).signals.find(
+    (s) => s.subjectKind === "workflow",
+  );
+  assert.equal(task?.metrics.pattern, "failed");
+  assert.equal(task?.metrics.fixTool, "task_update");
+
+  const outside = turns(30, 9, { workflowId: "wf-4", tools: [...order, "Bash"] }, () => [
+    failedAfter("Bash"),
+  ]);
+  const none = run(outside, new Map([["wf-4", order]])).signals.find(
+    (s) => s.subjectKind === "workflow",
+  );
+  assert.equal(none?.metrics.fixTool, null, "no tool outside the task's list is named");
+});
+
 test("nothing could answer: a task's fix names the topic its unanswered turns were about", () => {
   const unanswered = (): IssueEvent[] => [
     { plain: "apologized", tool: null, pattern: "unanswered", traceEventId: null },

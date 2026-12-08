@@ -62,7 +62,9 @@ waits for a person in any language, approval tools, sub-agent calls and a wait's
 `sequence_chain` states its stronger side (`metrics.strongSide`); turns from a history import
 (`SignalTurn.imported`) open no failure card; the Completed tile reads the run's own outcome
 and prefers the customer's (`ratel.run.outcome`, `agent.turn.outcome`); and a tool's
-self-corrections that only repeat its `error_loop` fold into it (`self-corrections/fold.ts`).
+self-corrections that only repeat its `error_loop` fold into it (`self-corrections/fold.ts`);
+a task's `self_correcting` fix names only one of the tools the task lists
+(`metrics.fixTool`, `self-corrections/issues.ts`), never a tool outside them.
 
 Stored signals carry
 `metrics.guardsVersion` (`GUARDS_VERSION`, `signals/queries.ts`), and one stored by an older
