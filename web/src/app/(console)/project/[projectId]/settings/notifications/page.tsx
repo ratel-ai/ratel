@@ -14,7 +14,11 @@ import { installNotice } from "@/lib/views/slack/notice";
 import { getSlackConnection } from "@/lib/views/slack/store";
 import { resolveAlertsPage } from "../../alerts/context";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Notifications" };
 
 /** Where the project's alerts are sent. */

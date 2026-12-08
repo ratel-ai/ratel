@@ -14,8 +14,6 @@ import {
 } from "@/lib/views/repositories";
 import { grantInstallation } from "@/lib/views/repositories/store";
 
-export const runtime = "nodejs";
-
 const logger = getLogger("repositories/setup");
 
 /** What the person reads when the setup is refused. Never the reason's details. */

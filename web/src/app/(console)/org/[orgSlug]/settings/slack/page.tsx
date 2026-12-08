@@ -10,7 +10,11 @@ import { slackAppAdmin } from "@/lib/views/slack/app-actions";
 import { savedClientId } from "@/lib/views/slack/store";
 import { slackAppAccess } from "./access";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Slack" };
 
 /** The organization's Slack app, for its admins; a 404 for everyone else. */

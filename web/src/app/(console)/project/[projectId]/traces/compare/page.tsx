@@ -16,6 +16,11 @@ import {
 import { buildTraceListHref } from "@/lib/synthesis/traces/record-table";
 import { resolveTraceCompareIds, type TraceCompareSearchParams } from "@/lib/synthesis/traces/view";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Compare traces" };
 
 /** Two runs side by side: upstream's compare content, for a project the layout already guarded. */

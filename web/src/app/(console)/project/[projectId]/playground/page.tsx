@@ -22,6 +22,11 @@ import { embeddingsConfigured } from "@/lib/synthesis/playground/embed";
 import { loadSuggestedPrompts, type SuggestedPrompt } from "@/lib/synthesis/playground/prompts";
 import { getSelectionDetail } from "@/lib/synthesis/traces/experiment-calibration-queries";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Test a search" };
 
 type SearchParams = {

@@ -4,8 +4,12 @@ import { composition } from "@/lib/composition";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
 import { canCheckModels, loadModelSettings, OSS_EDITION } from "@/lib/console/settings/models";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Models" };
-export const dynamic = "force-dynamic";
 
 /** The deployment's models (ADR-0018 §13): read-only, the open-source edition's. */
 export default async function OrganizationModelsPage({

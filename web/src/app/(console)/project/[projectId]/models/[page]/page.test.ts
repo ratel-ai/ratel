@@ -7,6 +7,11 @@ import CompactionPage from "../compaction/page";
 import EditionProjectPageLoading from "./loading";
 import EditionProjectRoute, { generateMetadata } from "./page";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 const params = (page: string) => Promise.resolve({ projectId: "p1", page });
 const is404 = (err: { digest?: string }) => String(err.digest).includes("404");
 

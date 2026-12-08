@@ -3,8 +3,6 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { handleHoldsGet, handleHoldsPost, storedHolds } from "@/lib/platform/org-hold/holds-route";
 import { withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 const deps = {
   ...storedHolds,
   isDbConfigured,

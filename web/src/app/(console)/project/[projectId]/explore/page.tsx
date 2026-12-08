@@ -17,7 +17,11 @@ import { panelsOfAddress } from "@/lib/views/explore/state";
 import { loadWidgetForm } from "../dashboards/form-data";
 import { resolveExplorePage } from "./context";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Explore" };
 
 /** One to four panels over the filters and the time window in the URL. Nothing is stored. */

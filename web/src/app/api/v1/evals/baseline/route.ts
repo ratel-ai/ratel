@@ -7,8 +7,6 @@ import {
 } from "@/lib/views/evals/baseline-api";
 import { keyBaselineDeps } from "@/lib/views/evals/key-deps";
 
-export const runtime = "nodejs";
-
 /** GET /api/v1/evals/baseline[?eval=<id>]: the pinned baseline of the eval (or of the suite runs), or null. */
 export const GET = withRequestLog(async (req: Request) =>
   handleGetBaselineByKey(

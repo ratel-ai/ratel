@@ -3,7 +3,10 @@ import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavaila
 import { dashboardsHref } from "@/lib/views/dashboards/links";
 import { resolveScorersPage } from "./context";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 /** No page lists scorers: each is picked where it is used. An old link to the list opens Dashboards. */
 export default async function ScorersPage({ params }: { params: Promise<{ projectId: string }> }) {

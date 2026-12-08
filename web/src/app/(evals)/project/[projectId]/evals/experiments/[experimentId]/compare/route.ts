@@ -1,9 +1,6 @@
 import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 import { redirectOld } from "../../../../old-address";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 /**
  * The old comparison page. It leads to the run page; `?against=<run>` stays, so the run page
  * compares the two runs (the link of a pull request comment), with `githubRepositories` on.

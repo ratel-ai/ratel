@@ -13,9 +13,6 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { findActiveApiKeyByHash, touchApiKey } from "@/lib/platform/projects/queries";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-// node:crypto for the ETag SHA-256 + key hashing — keep off the edge runtime.
-export const runtime = "nodejs";
-
 /**
  * GET /api/v1/catalog[?scope=<end-user>] — the `protocol/v1` catalog-source
  * pull-sync (ADR-0007). Bearer-authenticated; returns the project's published

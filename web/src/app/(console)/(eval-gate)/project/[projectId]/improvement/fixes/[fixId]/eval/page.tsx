@@ -7,7 +7,11 @@ import { loadEvalGatePage } from "@/lib/views/eval-gate/page-model";
 import { loadFixContext } from "@/lib/views/eval-gate/service";
 import { fixIdFromSegment } from "@/lib/views/eval-gate/view";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Eval gate" };
 
 /**

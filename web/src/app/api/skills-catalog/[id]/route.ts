@@ -4,8 +4,6 @@ import { updateSkill } from "@/lib/catalog/queries";
 import { toSkillMarkdown } from "@/lib/catalog/skills/markdown";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 /**
  * A single catalog skill (account-authed CRUD).
  *

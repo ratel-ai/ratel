@@ -23,7 +23,11 @@ import { loadShipments, type ShipmentRow } from "@/lib/views/lineage/shipments";
 import { shipmentTrail } from "@/lib/views/lineage/trail";
 import type { LineageRef } from "@/lib/views/lineage/types";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Ship" };
 
 /**

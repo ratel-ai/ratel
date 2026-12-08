@@ -8,9 +8,6 @@ import { createDrizzleAgentOverrideStore } from "@/lib/views/agents/adapters/dri
 import { handleAgentOverrideChange } from "@/lib/views/agents/overrides-api";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 /** Rename, hide or merge one detected agent (RC-776). Admin-only; the logic is in `lib/agents/overrides-api.ts`. */
 export const PUT = withRequestLog(
   async (request: Request, context: { params: Promise<{ projectId: string }> }) => {

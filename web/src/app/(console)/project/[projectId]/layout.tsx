@@ -7,6 +7,11 @@ import { closedOrNotFound, findProjectScope } from "@/lib/console/scope/project-
 import { lastProjectDiffers, openProject } from "@/lib/console/scope/remember-project";
 import { dbConfigured } from "@/lib/platform/db/request";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 /**
  * Fails closed: a project of an organization the reader does not belong to is a 404, never a
  * page (the maintenance page while the workspace is on hold). Any organization they belong to opens, active or not, as upstream. Without a database

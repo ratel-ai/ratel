@@ -11,6 +11,11 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { loadTaskSteps, type TaskSteps } from "@/lib/views/intents/map/queries";
 import { topicMapModel } from "@/lib/views/intents/topics-map-model";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Map · Intents" };
 
 /**

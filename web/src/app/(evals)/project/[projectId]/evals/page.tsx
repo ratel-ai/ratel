@@ -1,6 +1,10 @@
 import { evalsPage } from "../evals-pages";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Evals" };
 
 /** How each eval scores over its runs: the chart, then the evals. `?new=1` opens "New eval". */
