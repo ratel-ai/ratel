@@ -40,8 +40,9 @@ route handler:
   skeleton that way, so a click shows it at once.
 - A page or layout that still exports `instant = false` is not converted yet: Next skips its
   instant-navigation check. Remove the export once the page reads request data inside `<Suspense>`.
-- `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with
-  `noindex`, or a redirect in the browser. Only a proxy can answer a 404 or a 307 status.
+- `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with a
+  `noindex` robots tag, or a redirect in the browser. An unknown report or share link and a
+  signed-in `/` answer this way. `src/app/streamed-status.test.ts` checks the tags Next writes.
 - A GET route handler that reads nothing from the request is prerendered at build: await
   `requestRead()` (`src/lib/contracts/request-read.ts`) first when it must answer per request, as
   `/api/health` does.
