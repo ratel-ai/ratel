@@ -4,6 +4,11 @@ import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { insightsRedirectTarget } from "@/lib/readings/trace-signals/view";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 /**
  * Agent health is what the Insights teaser promised, so an old link lands
  * there, and on Overview otherwise (no teasers, DESIGN.md). Owned (ADR-0004):

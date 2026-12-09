@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { FocusedHealthView } from "@/components/console/health/focused/FocusedHealthView";
+import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import {
   type SummaryImports,
   SummaryNoDatabase,
@@ -62,7 +64,6 @@ import { loadRootCauses } from "@/lib/views/traces/sentiment/page-load";
 import { unavailableSentimentPage } from "@/lib/views/traces/sentiment/page-model";
 import { parseRootCauseQuery } from "@/lib/views/traces/sentiment/page-paths";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent health" };
 
 /**
@@ -75,13 +76,21 @@ export const metadata = { title: "Agent health" };
  * organization, a 404 otherwise); the limits and plans from the entitlements port.
  * The importer and the share dialog are the edition's.
  */
-export default async function AgentHealthPage({
-  params,
-  searchParams,
-}: {
+export default function AgentHealthPage(props: AgentHealthPageProps) {
+  // The page owns its skeleton: the prefetched App Shell shows it on click, before any read.
+  return (
+    <Suspense fallback={<SummarySkeleton />}>
+      <AgentHealthContent {...props} />
+    </Suspense>
+  );
+}
+
+type AgentHealthPageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+};
+
+async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps) {
   const { projectId } = await params;
   if (!(await dbConfigured())) return <SummaryNoDatabase />;
 

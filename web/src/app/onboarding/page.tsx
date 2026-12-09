@@ -12,12 +12,14 @@ import { getSessionContext } from "@/lib/platform/session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { CreateProjectForm } from "./CreateProjectForm";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = {
   title: "New project",
 };
-
-/** Session and database reads on every request; nothing here to prerender. */
-export const dynamic = "force-dynamic";
 
 /**
  * The first-run screen: outside the console shell on purpose (no rail, a full-bleed backdrop),

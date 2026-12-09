@@ -2,8 +2,6 @@ import { withRequestLog } from "@/lib/platform/request-log";
 import { startLink } from "@/lib/views/slack/link";
 import { guarded, linkDeps, respond } from "../../deps";
 
-export const runtime = "nodejs";
-
 /** The connect prompt's link, `?organizationId=`: on to Sign in with Slack. */
 export const GET = withRequestLog((request: Request) =>
   guarded(async () => {

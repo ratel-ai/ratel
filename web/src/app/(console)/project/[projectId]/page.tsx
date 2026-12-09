@@ -1,5 +1,7 @@
 import { cookies } from "next/headers";
+import { Suspense } from "react";
 import { FocusedOverviewPage } from "@/components/console/home/focused/FocusedOverviewPage";
+import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { composition } from "@/lib/composition/ports";
 import { TOUR_STATUS_COOKIE } from "@/lib/console/onboarding/tour-cookie";
@@ -19,13 +21,21 @@ export const metadata = { title: "Project home" };
  * edition's to keep (`SessionPort.tourStatus`; upstream reads the user row), or
  * a cookie without one.
  */
-export default async function ProjectHomePage({
-  params,
-  searchParams,
-}: {
+export default function ProjectHomePage(props: ProjectHomePageProps) {
+  // The page owns its skeleton: the prefetched App Shell shows it on click, before any read.
+  return (
+    <Suspense fallback={<OverviewSkeleton />}>
+      <ProjectHomeContent {...props} />
+    </Suspense>
+  );
+}
+
+type ProjectHomePageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+};
+
+async function ProjectHomeContent({ params, searchParams }: ProjectHomePageProps) {
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Overview">

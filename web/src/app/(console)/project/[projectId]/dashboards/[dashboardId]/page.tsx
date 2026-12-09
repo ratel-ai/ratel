@@ -19,6 +19,11 @@ import { scorerWidget } from "@/lib/views/dashboards/widget";
 import { dashboardsScope } from "../context";
 import { loadWidgetForm } from "../form-data";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Dashboard" };
 
 /** One dashboard over the time window in the URL. */

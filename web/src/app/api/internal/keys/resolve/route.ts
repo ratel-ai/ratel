@@ -7,8 +7,6 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { findActiveApiKeyByHash } from "@/lib/platform/projects/queries";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 /**
  * POST /api/internal/keys/resolve: an ingest gateway's key lookup (docs/internal-api.md). Not a
  * bearer route: no API key reaches it, only `RATEL_INTERNAL_SECRET`, and without that setting it

@@ -15,8 +15,6 @@ import {
   releaseDelivery,
 } from "@/lib/views/repositories/store";
 
-export const runtime = "nodejs";
-
 const logger = getLogger("repositories/webhook");
 
 /**

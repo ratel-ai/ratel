@@ -2,9 +2,6 @@ import { withRequestLog } from "@/lib/platform/request-log";
 import { handlePinByMember, handleUnpinByMember } from "@/lib/views/evals/baseline-api";
 import { consoleBaselineDeps } from "@/lib/views/evals/baseline-deps";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 type Context = { params: Promise<{ projectId: string }> };
 
 /** PUT /api/projects/[projectId]/evals/baseline: a member pins a completed experiment. */

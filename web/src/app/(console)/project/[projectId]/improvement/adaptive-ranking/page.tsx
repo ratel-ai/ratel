@@ -6,6 +6,11 @@ import { improvementsCrumbs } from "@/lib/console/crumbs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { loadRanking } from "./data";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Adaptive ranking" };
 
 type Props = {

@@ -9,9 +9,6 @@ import { loadPayloadContent } from "@/lib/synthesis/traces/payload-content";
 import { getTraceSpansWithTruncation } from "@/lib/synthesis/traces/queries";
 import { runSummaryResponse } from "@/lib/synthesis/traces/v2/run-summary-route";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 const logger = getLogger("traces/run-summary-route");
 
 /** The v2 run Panel: one run as a conversation, for a member of its project. A read; no product event. */

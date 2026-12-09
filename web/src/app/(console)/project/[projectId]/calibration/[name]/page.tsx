@@ -16,6 +16,11 @@ import { singleSearchParam } from "@/lib/synthesis/traces/calibration-view";
 import { experimentNameFromPathSegment } from "@/lib/synthesis/traces/experiment-view";
 import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesis/traces/view";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Calibration comparison" };
 
 /**

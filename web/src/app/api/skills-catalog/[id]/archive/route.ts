@@ -3,8 +3,6 @@ import { statusTransitionInput } from "@/lib/catalog/manage";
 import { setSkillStatus } from "@/lib/catalog/queries";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 /**
  * POST /api/skills-catalog/[id]/archive { expectedVersion? } — archive a skill
  * (account-authed). Removes it from the published set (freeing its name for reuse)

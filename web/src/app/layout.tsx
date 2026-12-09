@@ -10,6 +10,11 @@ import { APP_NAME, appConfigScript, BASE_URL } from "@/lib/platform/app-config";
 import { defaultLinkPreview, siteMetadata } from "@/lib/platform/site-metadata";
 import "./globals.css";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 /**
  * Read per request: the edition's link preview (its canonical origin and card words), else this
  * deployment's name and origin. The origin is runtime config, so this waits for a request.
@@ -50,10 +55,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
  * `window.__RATEL_APP_CONFIG__`. Without an edition (the open-source one) the script is still
  * written, around no provider.
  *
- * Not in a `<Suspense>` yet: with Cache Components off, one here would flush the shell before the
- * page renders, so a page's `notFound()` would answer HTTP 200 instead of 404. Turning Cache
- * Components on wraps this in `<Suspense fallback={null}>`, so a static shell stops at `<body>`,
- * and has to keep those 404s.
+ * Not in a `<Suspense>`: the root opts out of instant validation (`instant = false`) and blocks
+ * here, so the static shell stops at `<body>`. Under Cache Components that shell is sent before any
+ * request-time read, so a page's `notFound()` answers HTTP 200 with the not-found page and a
+ * `noindex` robots tag, and its `redirect()` answers 200 and redirects in the browser. That is the
+ * accepted behaviour (decision soft-404-ok; Next's docs, 03-file-conventions/loading.md, "Status
+ * codes"), pinned by streamed-status.test.ts. Only a proxy could answer 404 or 307, and there is none.
  */
 async function RequestRoot({ children }: { children: ReactNode }) {
   await connection();

@@ -3,6 +3,11 @@ import { afterEach, beforeEach, test } from "node:test";
 import { composition } from "@/lib/composition";
 import LegacyBillingPage from "./page";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 /** A stub component for an edition slot: it renders nothing. */
 const Nothing = () => null;
 const editionUi = composition.ui;

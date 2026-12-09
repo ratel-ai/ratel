@@ -7,9 +7,6 @@ import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log
 import { getSessionContext } from "@/lib/platform/session";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 /**
  * One run's raw spans for the span pane, or `?format=otlp` as a file (RC-412). A read; no product
  * event. Owned (ADR-0004): one organization per session, so the project must be one of its

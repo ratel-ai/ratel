@@ -6,8 +6,6 @@ import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { v1MutationErrorResponse } from "@/lib/platform/v1-errors";
 
-export const runtime = "nodejs";
-
 /**
  * POST /api/v1/skills/[id]/archive — Bearer-authed archive (S2), the project-key
  * counterpart to `/api/skills-catalog/[id]/archive`. Optional `expectedVersion`

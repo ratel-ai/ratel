@@ -5,8 +5,6 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 const logger = getLogger("agents/slack");
 /** Slack's own limit of an interaction's body. */
 const MAX_BODY_BYTES = 1_000_000;

@@ -31,7 +31,11 @@ import {
 } from "@/lib/views/repositories";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 /** The title follows the project's builder: without one no page offers a simulated agent. */
 export async function generateMetadata({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;

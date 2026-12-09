@@ -6,6 +6,11 @@ import { loadIntentsPage } from "@/app/(console)/project/[projectId]/intents/dat
 import { FlowsView } from "@/components/console/intents/FlowsView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Flows · Intents" };
 
 /** Intents › Flows: what people ask next, turn by turn. */

@@ -3,6 +3,11 @@ import { Suspense } from "react";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
 import { composition } from "@/lib/composition";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 export const metadata = { title: "Members" };
 
 /** Who is in the organization: the edition's page, where it has members; a 404 otherwise. */
