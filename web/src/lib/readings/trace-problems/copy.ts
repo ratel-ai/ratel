@@ -35,6 +35,8 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<ProblemKind, string>> = {
   fixed_call: "Model used for one fixed call",
   chained_calls: "Two calls with a fixed step between",
   costlier_model: "A cheaper model does the same task",
+  never_works: "Tool never works",
+  time_limit_cut: "Runs cut at a time limit",
 };
 
 /** Errors that are named for what they are, in place of "Error". */
@@ -90,6 +92,10 @@ export const PROBLEM_KIND_MEANING: Readonly<Record<ProblemKind, string>> = {
     "After one tool works, the next call is almost always the same second tool, with one model call between them and nothing else.",
   costlier_model:
     "A task that runs on two models, where the runs on the cheaper one cost a fifth less or more and end no worse: as few fail or end without an answer, with no more tool errors and no more model calls.",
+  never_works:
+    "A tool whose every finished call failed, in several sessions: nothing it was called for got done.",
+  time_limit_cut:
+    "Runs that stop at the same length, far over the usual run, while still working: a time limit ends them, not the work.",
 };
 
 export const ERROR_CLASS_LABELS: Readonly<Record<ErrorClass, string>> = {
@@ -386,6 +392,10 @@ export function problemSummary(problem: Problem): string {
       return `${plural(num(m.fixedRuns), "run")} of ${count(num(m.runs))} make one tool call, of ${problem.toolIds[0] ?? "a tool"}, with a model call before it and one after; the call before it takes ${stepCost(m)}.`;
     case "chained_calls":
       return `After ${problem.toolIds[0] ?? "a tool"}, the next call is ${problem.toolIds[1] ?? "another tool"} in ${count(num(m.chainedCalls))} of ${count(num(m.firstCalls))} calls, with one model call between them; that call takes ${stepCost(m)}.`;
+    case "never_works":
+      return `${problem.toolIds[0] ?? "A tool"} failed all ${plural(num(m.failures) || problem.calls, "call")} in ${plural(problem.sessions, "session")}; ${plural(num(m.endedSessions), "session")} ended on it.`;
+    case "time_limit_cut":
+      return `${plural(num(m.cutRuns), "run")} of ${count(num(m.runs))} stopped at ${duration(num(m.limitMs))} while still working, where the median run takes ${duration(num(m.medianRunMs))}.`;
   }
 }
 
@@ -481,5 +491,9 @@ export function problemAdvice(problem: Problem): string {
         : `Find out what the model call before ${problem.toolIds[0] ?? "the tool"} decides: the traces show that these runs make this one call, not whether the model chooses the runs or changes the arguments.`;
     case "chained_calls":
       return `Add one tool that runs ${problem.toolIds[0] ?? "the first tool"} and then ${problem.toolIds[1] ?? "the second"}, so the model call between them is not needed.`;
+    case "never_works":
+      return `Remove ${problem.toolIds[0] ?? "the tool"} from the agent, or make its call work first: no call of it worked in the window.`;
+    case "time_limit_cut":
+      return `Find the limit that stops runs at ${duration(num(m.limitMs))} (a gateway, a function timeout or the agent's own budget), and what keeps these runs working that long.`;
   }
 }

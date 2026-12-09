@@ -462,3 +462,59 @@ test("where many calls drive the cut and take the time alike, the driver stays t
   assert.equal(found.causes!.get(KEY)!.cause?.kind, "calls");
   assert.equal(found.causeFacts, undefined);
 });
+
+test("with coverage, read by tokens alone, a last call that sent no output count is unclear, not a run without an answer", () => {
+  const specs = withDriver();
+  const { runs, rows } = project(specs);
+  const timelines = buildTimelines(withoutFinishReasons(rows));
+  // The cut calls of `project` send no token counts: as before, they count without coverage.
+  assert.equal(
+    detectNoAnswerRuns(runs, timelines).instances.length,
+    specs.filter((spec) => spec.cut).length,
+  );
+  const covered = detectNoAnswerRuns(runs, timelines, undefined, true);
+  assert.equal(covered.instances.length, 0);
+  assert.equal(covered.facts.size, 0);
+  // Where the cut calls say 0 output tokens, they are read: the count is known.
+  const zero = withoutFinishReasons(rows).map((one) =>
+    one.type === MODEL_CALL_TYPE && one.outputTokens === null ? { ...one, outputTokens: 0 } : one,
+  );
+  const known = detectNoAnswerRuns(runs, buildTimelines(zero), undefined, true);
+  assert.equal(known.instances.length, specs.filter((spec) => spec.cut).length);
+  assert.equal(known.facts.get(KEY)!.unclearRuns, 0);
+});
+
+test("with coverage, a run idle through its second half was closed, not cut: counted apart", () => {
+  const specs = withDriver();
+  const { runs, rows } = project(specs);
+  // A tenth of the runs without an answer did their work in seconds, then sat for two hours.
+  const idle = new Set(
+    runs.filter((_, i) => specs[i]!.cut && i % 10 === 0).map((run) => run.traceId),
+  );
+  assert.ok(idle.size > 0);
+  const closed = runs.map((run) =>
+    idle.has(run.traceId) ? { ...run, durationMs: 2 * 60 * MIN } : run,
+  );
+  const moved = rows.map((one) =>
+    idle.has(one.traceId ?? "") && one.id.endsWith("-m1")
+      ? { ...one, at: closed.find((run) => run.traceId === one.traceId)!.at + 8_000 }
+      : one,
+  );
+  const before = detectNoAnswerRuns(closed, buildTimelines(moved));
+  const after = detectNoAnswerRuns(closed, buildTimelines(moved), undefined, true);
+  assert.equal(after.facts.get(KEY)!.idleRuns, idle.size);
+  assert.equal(after.instances.length, before.instances.length - idle.size);
+  assert.equal(after.facts.get(KEY)!.unclearRuns, 0);
+});
+
+test("with coverage, the runs the first cause leaves out are searched again, and the first cause's reach is kept", () => {
+  const { runs, rows } = project(withDriver());
+  const found = detectNoAnswerRuns(runs, buildTimelines(rows), undefined, true);
+  const cause = found.causes!.get(KEY)!.cause!;
+  const facts = found.causeFacts!.get(KEY)!;
+  assert.equal(facts.causeCovers, cause.with.hit);
+  // The few runs cut at random among the others share nothing: no second cause is named.
+  assert.equal(facts.secondCauseKind, undefined);
+  // Without coverage, nothing new is kept.
+  assert.equal(detectNoAnswerRuns(runs, buildTimelines(rows)).causeFacts, undefined);
+});

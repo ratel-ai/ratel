@@ -10,6 +10,7 @@ import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import { type IssueFixLink, issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import {
+  sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
 } from "@/lib/views/health/session-issues/gate";
@@ -59,12 +60,13 @@ export default async function SessionIssuesPage({
   const distinctId = `project:${project.id}`;
   // Fail closed: a switch that cannot be read judges every tool's speed, as before.
   const skipWaits = await sessionIssueWaitsEnabled(organization);
+  const coverage = await sessionIssueCoverageEnabled(organization);
   const loadModel = () =>
     loadOrFallback({
       operation: "session_issues_page",
       distinctId,
       fallback: unavailableProblemsPage(project.id, query),
-      load: () => loadProblemsPage({ projectId: project.id, query, skipWaits }),
+      load: () => loadProblemsPage({ projectId: project.id, query, skipWaits, coverage }),
     });
 
   // Fail closed: a switch that cannot be read leaves the page as it is without the session fixes.

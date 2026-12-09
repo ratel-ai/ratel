@@ -118,6 +118,8 @@ export interface ModelCall {
   failed?: boolean;
   /** How long the call took, in ms; absent where its row carries no time. */
   tookMs?: number;
+  /** False when the row sent no output tokens, so its 0 means unknown; absent when it sent them. */
+  outputReported?: false;
 }
 
 /** A call or a search, in the order they happened. */
@@ -257,6 +259,8 @@ export const PROBLEM_KINDS = [
   "fixed_call",
   "chained_calls",
   "costlier_model",
+  "never_works",
+  "time_limit_cut",
 ] as const;
 
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
@@ -273,6 +277,8 @@ export const WINDOW_PROBLEM_KINDS: readonly ProblemKind[] = [
   "fixed_call",
   "chained_calls",
   "costlier_model",
+  "never_works",
+  "time_limit_cut",
 ];
 
 /**

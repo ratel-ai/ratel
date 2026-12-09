@@ -82,6 +82,7 @@ import {
 import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-corrections/page-model";
 import { selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
 import {
+  sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
 } from "@/lib/views/health/session-issues/gate";
@@ -165,6 +166,8 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   sessionIssuesEnabled: (organization: Organization) => Promise<boolean>;
   /** Whether Session issues leaves waiting and delegating tools out, as its page decides; not asked when left out. */
   sessionIssueWaitsEnabled?: (organization: Organization) => Promise<boolean>;
+  /** Whether get_session_issues shows more, as the page does (`sessionIssueCoverage`). */
+  sessionIssueCoverageEnabled?: (organization: Organization) => Promise<boolean>;
   /** The Session issues page's own read; it throws when the window could not be read. */
   loadSessionIssues: (request: ProblemsPageRequest) => Promise<ProblemsPageModel>;
   trackServerEvent: typeof trackServerEvent;
@@ -224,6 +227,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
     }),
   sessionIssuesEnabled: (organization) => sessionIssuesEnabled(organization),
   sessionIssueWaitsEnabled: (organization) => sessionIssueWaitsEnabled(organization),
+  sessionIssueCoverageEnabled: (organization) => sessionIssueCoverageEnabled(organization),
   loadSessionIssues: (request) => loadProblemsPage(request),
   trackServerEvent,
   now: () => new Date(),
@@ -1250,12 +1254,14 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
         const query = { ...DEFAULT_PROBLEMS_QUERY, days: windowDays, group: params.group ?? null };
         const skipWaits = (await deps.sessionIssueWaitsEnabled?.(organization)) ?? false;
+        const coverage = (await deps.sessionIssueCoverageEnabled?.(organization)) ?? false;
         const [page, content] = await Promise.all([
           deps.loadSessionIssues({
             projectId: ctx.projectId,
             query,
             now: deps.now(),
             ...(skipWaits ? { skipWaits } : {}),
+            ...(coverage ? { coverage } : {}),
           }),
           mayReadContent(ctx, deps),
         ]);

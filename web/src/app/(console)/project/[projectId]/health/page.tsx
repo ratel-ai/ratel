@@ -55,6 +55,7 @@ import {
   type TaskCompletionCard,
 } from "@/lib/views/health/root-causes/completion-card";
 import {
+  sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
 } from "@/lib/views/health/session-issues/gate";
@@ -182,6 +183,7 @@ export default async function AgentHealthPage({
               projectId: project.id,
               windowDays,
               skipWaits: await sessionIssueWaitsEnabled(organization),
+              coverage: await sessionIssueCoverageEnabled(organization),
             })
           : null,
     }),

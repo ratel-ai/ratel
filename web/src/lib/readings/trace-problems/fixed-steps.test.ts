@@ -336,3 +336,26 @@ test("the numbers a fix moves are read again from the timelines alone", () => {
     chained,
   );
 });
+
+test("with coverage, one-call runs of a tool that are a tenth of all runs are listed though other tools make one-call runs too: no cause while the arguments differ", () => {
+  const two = [
+    ...runs("one", 60, oneCall("lookup")),
+    ...runs("else", 40, oneCall("search")),
+    ...runs("work", 140, work),
+  ];
+  const timelines = buildTimelines(two);
+  assert.deepEqual([...detectFixedSteps(timelines).facts.keys()], []);
+  assert.deepEqual(
+    [...detectFixedSteps(timelines, undefined, true).facts.keys()],
+    ["fixed_call:lookup"],
+  );
+  const listed = analyzeProblems(two, { ...WINDOW, coverage: true }).problems.find(
+    (problem) => problem.id === "fixed_call:lookup",
+  );
+  assert.equal(listed?.tier, "hypothesis");
+  assert.equal(listed?.metrics.fixedDecision, false);
+  assert.equal(
+    analyzeProblems(two, WINDOW).problems.some((problem) => problem.kind === "fixed_call"),
+    false,
+  );
+});

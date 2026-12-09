@@ -76,6 +76,8 @@ export function candidateWords(
         : `arguments of ${count(candidate.calls ?? 0)} bytes or more`;
     case "tool_time":
       return `${seconds(candidate.calls ?? 0)} or more of tool time`;
+    case "model_time":
+      return `${seconds(candidate.calls ?? 0)} or more outside tool calls`;
   }
 }
 
@@ -167,6 +169,38 @@ export function timeToolsSentence(
   const list =
     words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
   return `In these runs the tool time goes to ${list}.`;
+}
+
+/**
+ * Read with coverage: the second cause, of the runs the first leaves out, and
+ * how many of the runs with the issue the two cover. Null without a second cause.
+ */
+export function secondCauseSentence(
+  problem: Pick<Problem, "kind" | "toolIds" | "metrics">,
+  facts: Readonly<Record<string, ProblemMetric>> | undefined,
+): string | null {
+  const kind = textOf(facts?.secondCauseKind);
+  const hit = numberOf(facts?.secondCauseHit);
+  const runs = numberOf(facts?.secondCauseRuns);
+  const otherHit = numberOf(facts?.secondCauseOtherHit);
+  const otherRuns = numberOf(facts?.secondCauseOtherRuns);
+  if (!kind || !(CAUSE_KINDS as readonly string[]).includes(kind)) return null;
+  if (hit === null || runs === null || otherHit === null || otherRuns === null) return null;
+  const second: Cause = {
+    kind: kind as Cause["kind"],
+    toolId: textOf(facts?.secondCauseTool),
+    calls: numberOf(facts?.secondCauseCalls),
+    value: null,
+    with: { hit, runs },
+    without: { hit: otherHit, runs: otherRuns },
+  };
+  const first = numberOf(facts?.causeCovers);
+  const all = numberOf(problem.metrics.noAnswerRuns) ?? numberOf(problem.metrics.occurrences);
+  const covers =
+    first !== null && all !== null && all > 0
+      ? ` With the first cause, they cover ${count(Math.min(all, first + hit))} of ${count(all)}.`
+      : "";
+  return `Of the runs the first cause leaves out: ${causeSentence(problem, second)}${covers}`;
 }
 
 export const DROP_REASON_TEXT: Readonly<Record<DropReason, string>> = {

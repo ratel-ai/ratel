@@ -295,6 +295,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["healthSessionIssues", false],
       ["provenFixes", false],
       ["sessionIssueWaits", false],
+      ["sessionIssueCoverage", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -309,6 +310,7 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["healthSessionIssues", subject],
     ["provenFixes", subject],
     ["sessionIssueWaits", subject],
+    ["sessionIssueCoverage", subject],
   ]);
 });
 

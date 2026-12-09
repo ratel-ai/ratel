@@ -182,10 +182,16 @@ export function detectFixedSteps(
   timelines: readonly SessionTimeline[],
   /** Tools that wait (`waits.ts`), named by the caller; tools that delegate are read here. */
   untimed?: ReadonlySet<string>,
+  /**
+   * With coverage (`sessionIssueCoverage`), a tool whose one-call runs are a
+   * tenth of the project's runs is read even where other tools also make
+   * one-call runs: listed at the tier its arguments hold.
+   */
+  coverage = false,
 ): WindowFindings {
   const runs = readableRuns(timelines);
   const skip = new Set<string>([...delegatingTools(timelines), ...(untimed ?? [])]);
-  const fixed = fixedCalls(runs, everyRun(timelines), skip);
+  const fixed = fixedCalls(runs, everyRun(timelines), skip, coverage);
   const chained = chainedCalls(runs, skip);
   return {
     instances: [...fixed.instances, ...chained.instances],
@@ -208,6 +214,7 @@ function fixedCalls(
   runs: readonly Run[],
   every: readonly { segment: string | null }[],
   skip: ReadonlySet<string>,
+  coverage = false,
 ): WindowFindings {
   const instances: ProblemInstance[] = [];
   const facts = new Map<string, Record<string, ProblemMetric>>();
@@ -229,7 +236,7 @@ function fixedCalls(
     if (skip.has(toolId)) continue;
     if (found.length < FIXED_CALL_MIN_RUNS) continue;
     if (found.length < FIXED_CALL_MIN_RUN_SHARE * runs.length) continue;
-    if (found.length < FIXED_CALL_ONE_CALL_SHARE * oneCallRuns) continue;
+    if (!coverage && found.length < FIXED_CALL_ONE_CALL_SHARE * oneCallRuns) continue;
     if (found.length < FIXED_CALL_TOOL_SHARE * (toolRuns.get(toolId) ?? 0)) continue;
     // Which runs make the call: the model does not choose them where nearly every run of the project is such a
     // run, or nearly every run of one agent. A run with no tool call names no agent: it counts against each one.

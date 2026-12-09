@@ -3,11 +3,12 @@ import { toolBaselines } from "../baselines";
 import type { Cause } from "../contrast";
 import { detectContextGrowth, detectTruncatedAnswers } from "../detect-model";
 import { detectHiddenErrors } from "../detect-result";
-import { detectNoAnswerRuns } from "../detect-run";
+import { detectNoAnswerRuns, detectTimeLimitCut } from "../detect-run";
 import { detectInWindow } from "../detect-window";
 import { groupErrors } from "../errors";
 import { detectFixedSteps } from "../fixed-steps";
 import { detectModelRoute } from "../model-route";
+import { detectNeverWorks } from "../never-works";
 import { type ProblemThresholds, resolveProblemThresholds } from "../thresholds";
 import { buildTimelines } from "../timeline";
 import {
@@ -98,6 +99,7 @@ export function causeLabel(cause: Cause | null | undefined): string | null {
       return `${cause.kind}>=${cause.calls}`;
     // The threshold is searched, not planted: the kind alone is scored.
     case "tool_time":
+    case "model_time":
       return cause.kind;
   }
 }
@@ -283,7 +285,8 @@ export function benchOptions(window: BenchWindow, t: ProblemThresholds): Analyze
     windowMs: window.windowMs,
     requireEvidence: true,
     ...(window.runs ? { runs: window.runs } : {}),
-    ...(window.waits ? { waits: { check: benchWaits } } : {}),
+    ...(window.waits || window.coverage ? { waits: { check: benchWaits } } : {}),
+    ...(window.coverage ? { coverage: true } : {}),
   };
 }
 
@@ -337,13 +340,20 @@ function windowOccurrences(window: BenchWindow, t: ProblemThresholds): ProblemIn
     ...detectHiddenErrors(timelines).instances,
     ...detectFixedSteps(timelines, untimed).instances,
   ];
+  const covered = window.coverage
+    ? [
+        ...detectNeverWorks(timelines, toolBaselines(timelines)).instances,
+        ...(window.runs ? detectTimeLimitCut(window.runs, timelines).instances : []),
+      ]
+    : [];
   return window.runs
     ? [
         ...found,
-        ...detectNoAnswerRuns(window.runs, timelines).instances,
+        ...covered,
+        ...detectNoAnswerRuns(window.runs, timelines, untimed, window.coverage).instances,
         ...detectModelRoute(window.runs, timelines).instances,
       ]
-    : found;
+    : [...found, ...covered];
 }
 
 function scoreWindow(

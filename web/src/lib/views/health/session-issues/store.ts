@@ -31,7 +31,7 @@ import {
   parseFixBaseline,
   type StoredWaste,
 } from "@/lib/views/fixes/session-effect";
-import { sessionIssueWaitsEnabled } from "./gate";
+import { sessionIssueCoverageEnabled, sessionIssueWaitsEnabled } from "./gate";
 import { readRunSummaries } from "./run-summaries";
 import { WAITS } from "./waits";
 
@@ -79,6 +79,8 @@ export interface StoreSessionIssuesInput {
   requireEvidence?: boolean;
   /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssueWaits`), as the page does. */
   skipWaits?: boolean;
+  /** Show more, each at the tier its traces hold (`sessionIssueCoverage`), as the page does. */
+  coverage?: boolean;
 }
 
 export interface StoreSessionIssuesResult {
@@ -280,7 +282,8 @@ export async function storeSessionIssues(
     ...(ownedTools === undefined ? {} : { ownedTools }),
     ...(runs === undefined ? {} : { runs }),
     ...(input.thresholds ? { thresholds: input.thresholds } : {}),
-    ...(input.skipWaits ? { waits: WAITS } : {}),
+    ...(input.skipWaits || input.coverage ? { waits: WAITS } : {}),
+    ...(input.coverage ? { coverage: true } : {}),
   });
   const result = await writeSessionIssues(
     input,
@@ -386,6 +389,8 @@ export interface StoreWhenEnabledDeps {
   store: (input: StoreSessionIssuesInput) => Promise<StoreSessionIssuesResult>;
   /** Whether the reading leaves waiting and delegating tools out (`sessionIssueWaits`); not asked when left out. */
   skipWaits?: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
+  /** Whether the reading shows more (`sessionIssueCoverage`); not asked when left out. */
+  coverage?: (organization: Pick<Organization, "id"> | null | undefined) => Promise<boolean>;
 }
 
 /** The step behind its switch: off, nothing is read or written and null comes back. */
@@ -396,10 +401,16 @@ export async function storeSessionIssuesWhenEnabled(
     enabled: sessionIssuesStoreEnabled,
     store: storeSessionIssues,
     skipWaits: sessionIssueWaitsEnabled,
+    coverage: sessionIssueCoverageEnabled,
   },
 ): Promise<StoreSessionIssuesResult | null> {
   if (!(await deps.enabled(organization))) return null;
   // The stored issues are the page's: the same tools are left out of both.
   const skipWaits = (await deps.skipWaits?.(organization)) ?? false;
-  return deps.store(skipWaits ? { ...input, skipWaits } : input);
+  const coverage = (await deps.coverage?.(organization)) ?? false;
+  return deps.store({
+    ...input,
+    ...(skipWaits ? { skipWaits } : {}),
+    ...(coverage ? { coverage } : {}),
+  });
 }

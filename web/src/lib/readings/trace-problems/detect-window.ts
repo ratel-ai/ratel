@@ -446,19 +446,29 @@ function dayStarts(calls: readonly { call: ToolCall }[]): number[] {
   return out;
 }
 
+/** A slowdown read on its medians alone, with coverage: calls on each side, the rank test's z, and days with calls before it. */
+const MEDIAN_TEST = { minCalls: 10, minZ: 3, minDaysBefore: 2 } as const;
+
 export function detectChangePoints(
   timelines: readonly SessionTimeline[],
   t: ProblemThresholds = DEFAULT_PROBLEM_THRESHOLDS,
   baselines?: ToolBaselines,
   /** Tools whose time is a wait or a sub-agent's work (`waits.ts`): never read as slower. Their failures are read as before. */
   untimed?: ReadonlySet<string>,
+  /**
+   * With coverage (`sessionIssueCoverage`), a tool that became slower is also
+   * read on fewer calls: the medians before and after differ by a rank test,
+   * with no floor of calls a day. Failures are read as before.
+   */
+  coverage = false,
 ): WindowFindings {
   const instances: ProblemInstance[] = [];
   const facts = new Map<string, Record<string, ProblemMetric>>();
   const timelineOf = new Map(timelines.map((timeline) => [timeline.sessionId, timeline]));
   for (const [toolId, all] of callsByTool(timelines)) {
     const finished = all.filter(({ call }) => call.outcome !== "unfinished");
-    if (finished.length < 2 * t.changeMinCalls) continue;
+    const minCalls = coverage ? MEDIAN_TEST.minCalls : t.changeMinCalls;
+    if (finished.length < 2 * minCalls) continue;
     const starts = dayStarts(finished);
     if (starts.length < 1 + t.changeMinDaysAfter) continue;
     const days: Day[] = starts.map((start, index) => {
@@ -477,12 +487,10 @@ export function detectChangePoints(
     for (let s = 1; s < starts.length; s += 1) {
       const cut = starts[s]!;
       const daysAfter = starts.length - s;
-      if (
-        cut < t.changeMinCalls ||
-        finished.length - cut < t.changeMinCalls ||
-        daysAfter < t.changeMinDaysAfter
-      )
+      if (cut < minCalls || finished.length - cut < minCalls || daysAfter < t.changeMinDaysAfter)
         continue;
+      // The split the rules have always read; with coverage, a slowdown is also read on fewer calls.
+      const strict = cut >= t.changeMinCalls && finished.length - cut >= t.changeMinCalls;
       const before = finished.slice(0, cut);
       const after = finished.slice(cut);
       const at = Math.floor(after[0]!.call.at / DAY_MS) * DAY_MS;
@@ -509,6 +517,7 @@ export function detectChangePoints(
       const rateLate = late.filter(({ call }) => call.outcome === "error").length / late.length;
       const z = proportionZ(failedAfter, after.length, failedBefore, before.length);
       if (
+        strict &&
         z >= t.changeMinZ &&
         rateAfter - rateBefore >= t.segmentMinGap &&
         rateAfter >= t.changeMinRatio * rateBefore &&
@@ -551,22 +560,27 @@ export function detectChangePoints(
       const waitedAfter = after.flatMap(({ call }) =>
         call.waitedMs === null ? [] : [call.waitedMs],
       );
-      if (waitedBefore.length < t.changeMinCalls || waitedAfter.length < t.changeMinCalls) continue;
+      if (waitedBefore.length < minCalls || waitedAfter.length < minCalls) continue;
       const medianBefore = median(waitedBefore)!;
       const medianAfter = median(waitedAfter)!;
       const medianLate =
         median(late.flatMap(({ call }) => (call.waitedMs === null ? [] : [call.waitedMs]))) ?? 0;
       const ratio = medianBefore > 0 ? medianAfter / medianBefore : Number.POSITIVE_INFINITY;
       const zMs = rankSumZ(waitedAfter, waitedBefore);
-      if (
-        zMs >= t.changeMinZ &&
+      const shared =
         ratio >= t.changeMinRatio &&
         medianAfter >= t.changeLatencyFloorMs &&
-        medianLate >= Math.max(medianBefore, 1) * Math.sqrt(t.changeMinRatio) &&
+        medianLate >= Math.max(medianBefore, 1) * Math.sqrt(t.changeMinRatio);
+      const byDays =
+        strict &&
+        waitedBefore.length >= t.changeMinCalls &&
+        waitedAfter.length >= t.changeMinCalls &&
+        zMs >= t.changeMinZ &&
         dayRule &&
-        dayMsZ >= t.changeMinDayZ &&
-        (!latency || zMs > latency.score)
-      ) {
+        dayMsZ >= t.changeMinDayZ;
+      // At least two days before the change: one day is no level to compare with.
+      const byMedians = coverage && s >= MEDIAN_TEST.minDaysBefore && zMs >= MEDIAN_TEST.minZ;
+      if (shared && (byDays || byMedians) && (!latency || zMs > latency.score)) {
         // What is over the tool's mean before the change: the time the change added.
         const meanBefore = waitedBefore.reduce((total, ms) => total + ms, 0) / waitedBefore.length;
         const marked = after
@@ -596,6 +610,7 @@ export function detectChangePoints(
             daysBefore: fullBefore.length,
             daysAfter: fullAfter.length,
             excessMs: Math.max(0, Math.round(sumOf(waitedAfter) - waitedAfter.length * meanBefore)),
+            ...(byDays ? {} : { readBy: "medians" }),
           },
           marked,
         };
@@ -639,11 +654,12 @@ export function detectInWindow(
   baselines: ToolBaselines,
   t: ProblemThresholds = DEFAULT_PROBLEM_THRESHOLDS,
   untimed?: ReadonlySet<string>,
+  coverage = false,
 ): WindowFindings {
   const parts = [
     detectRecoveryPaths(timelines, baselines, t),
     detectSegmentOutliers(timelines, baselines, t),
-    detectChangePoints(timelines, t, baselines, untimed),
+    detectChangePoints(timelines, t, baselines, untimed, coverage),
   ];
   return {
     instances: parts.flatMap((part) => part.instances),

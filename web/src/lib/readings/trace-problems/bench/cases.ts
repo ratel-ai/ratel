@@ -70,6 +70,8 @@ export interface BenchWindow {
   resembles?: ProblemKind;
   /** Read with waiting and delegating tools left out of the rules that judge a tool's speed (`waits.ts`). */
   waits?: boolean;
+  /** Read with more shown, each at the tier its traces hold (`sessionIssueCoverage`). */
+  coverage?: boolean;
 }
 
 /** The change scenario's window, and the day of it the tool gets worse. */
@@ -956,6 +958,72 @@ function hiddenErrorWindow(d: BenchDomain, anchor: number, seed: number, alike: 
 }
 
 /**
+ * A tool that never works: every call of the step tool fails, in every
+ * session that calls it. `alike`: it fails as often, but one call in four
+ * works, so the tool does work.
+ */
+function neverWorksWindow(d: BenchDomain, anchor: number, seed: number, alike: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], steps: [] };
+  for (let k = 0; k < 40; k += 1) {
+    const s = benchSession(
+      `${d.id}-never${alike ? "-alike" : ""}-${k}`,
+      start + Math.floor(random() * (BENCH_DAYS * DAY - DAY)),
+    )
+      .call(d.tools.list)
+      .call(d.tools.read);
+    if (k < 24) {
+      const works = alike && k % 4 === 0;
+      s.call(d.tools.prep, works ? {} : { error: d.errors.validation });
+      if (!works) parts.steps.push(s.lastId);
+      s.call(d.tools.read);
+    }
+    parts.rows.push(...s.rows);
+  }
+  return parts;
+}
+
+/**
+ * Runs cut at a time limit: most runs take seconds; twenty run until two
+ * minutes while still working, then fail. `idle`: twenty runs end at two
+ * minutes too, but their work was done in seconds and they sat idle until
+ * closed, so no limit cut them.
+ */
+function timeLimitWindow(d: BenchDomain, anchor: number, seed: number, idle: boolean) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], runs: [], steps: [] };
+  const limitMs = 120_000;
+  for (let k = 0; k < 300; k += 1) {
+    const traceId = `${d.id}-run-limit${idle ? "-idle" : ""}-${k}`;
+    const s = benchSession(
+      `${d.id}-limit${idle ? "-idle" : ""}-${k}`,
+      start + Math.floor((k / 300) * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    const long = k % 15 === 7;
+    s.model({ finishReason: "tool_calls" }).call(d.tools.list);
+    if (long && !idle) {
+      const runStart = s.rows[0]!.at;
+      while (s.now < runStart + limitMs - 12_000)
+        s.model({ finishReason: "tool_calls" }).call(d.tools.heavy, { ms: 9_000 });
+      parts.steps.push(s.lastId);
+      s.wait(Math.max(0, runStart + limitMs - 300 - s.now));
+      s.model({ output: 0, finishReason: "aborted", gapMs: 300 });
+      parts.rows.push(...s.rows);
+      parts.runs!.push(runSummary(traceId, s.rows, true));
+      continue;
+    }
+    s.model({ finishReason: "tool_calls" }).call(random() < 0.5 ? d.tools.read : d.tools.write);
+    s.wait(between(random, 1_000, 15_000)).model({ finishReason: "stop" });
+    parts.rows.push(...s.rows);
+    const summary = runSummary(traceId, s.rows, long);
+    parts.runs!.push(long ? { ...summary, durationMs: limitMs } : summary);
+  }
+  return parts;
+}
+
+/**
  * One tool's error, planted on one release (a canary on part of the runs) or
  * spread at random over every run. The error is the issue; the release is its
  * root cause.
@@ -1316,6 +1384,41 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         "ended_on_failure",
         null,
       ),
+      // Read with more shown (`sessionIssueCoverage`): a tool that never works, and runs cut at a time limit.
+      {
+        ...scenario(d, "never-works", neverWorksWindow(d, anchor, seed + 50, false), {
+          kind: "never_works",
+          subjectTool: d.tools.prep,
+          cause: null,
+        }),
+        coverage: true,
+      },
+      {
+        ...control(
+          d,
+          "never-works-alike",
+          neverWorksWindow(d, anchor, seed + 51, true),
+          "never_works",
+        ),
+        coverage: true,
+      },
+      {
+        ...scenario(d, "time-limit", timeLimitWindow(d, anchor, seed + 52, false), {
+          kind: "time_limit_cut",
+          subjectTool: null,
+          cause: null,
+        }),
+        coverage: true,
+      },
+      {
+        ...control(
+          d,
+          "time-limit-idle",
+          timeLimitWindow(d, anchor, seed + 53, true),
+          "time_limit_cut",
+        ),
+        coverage: true,
+      },
     ];
   });
 }

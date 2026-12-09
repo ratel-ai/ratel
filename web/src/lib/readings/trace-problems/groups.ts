@@ -107,6 +107,12 @@ export function problemGroup({ kind, error, subjectKey }: Grouped): ProblemGroup
     case "chained_calls":
       // A model call that decides nothing: tokens and time paid for no choice.
       return "cost";
+    case "never_works":
+      // The tool itself is broken for this agent.
+      return "tools";
+    case "time_limit_cut":
+      // Time runs out before the work does.
+      return "latency";
     case "costlier_model":
       // The same task, done no worse for less.
       return "cost";

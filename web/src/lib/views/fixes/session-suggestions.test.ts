@@ -151,7 +151,9 @@ test("every issue that maps to a fix gets the four parts, in plain words, with i
         kind === "hidden_error" ||
         kind === "fixed_call" ||
         kind === "chained_calls" ||
-        kind === "costlier_model",
+        kind === "costlier_model" ||
+        kind === "never_works" ||
+        kind === "time_limit_cut",
       `${kind} is covered`,
     );
   assert.equal(

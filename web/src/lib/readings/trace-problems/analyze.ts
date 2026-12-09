@@ -3,16 +3,24 @@ import { telemetryCapabilities, telemetryGaps } from "./capabilities";
 import { causeReading, searchCause } from "./causes";
 import { detectContextGrowth, detectTruncatedAnswers } from "./detect-model";
 import { detectHiddenErrors } from "./detect-result";
-import { detectNoAnswerRuns } from "./detect-run";
+import { detectNoAnswerRuns, detectTimeLimitCut } from "./detect-run";
 import { detectInSession, toolMedians } from "./detect-session";
 import { detectInWindow } from "./detect-window";
 import { errorGroupId, groupErrors } from "./errors";
-import { issueTier, issueVerdict, type WithheldCount, type WithheldReason } from "./evidence";
+import {
+  issueEvidence,
+  issueTier,
+  issueVerdict,
+  type WithheldCount,
+  type WithheldReason,
+} from "./evidence";
 import { fingerprintError } from "./fingerprint";
 import { detectFixedSteps } from "./fixed-steps";
 import { problemGroup } from "./groups";
 import { isImportant, type MinorCount } from "./importance";
 import { detectModelRoute } from "./model-route";
+import { detectNeverWorks, FOLDED_INTO_NEVER_WORKS } from "./never-works";
+import { detectCostlyRepeats, withRepeatFacts } from "./repeats";
 import { DEFAULT_PROBLEM_THRESHOLDS, type ProblemThresholds } from "./thresholds";
 import {
   BYTES_PER_TOKEN,
@@ -187,6 +195,11 @@ export function severityOf(
       return num(m.fixedRunShare) >= 0.25 ? "high" : "medium";
     case "chained_calls":
       return problem.occurrences >= 500 ? "high" : "medium";
+    case "never_works":
+      // Every call of the tool failed: nothing it was called for got done.
+      return "high";
+    case "time_limit_cut":
+      return num(m.cutRate) >= 0.01 || problem.occurrences >= 100 ? "high" : "medium";
     case "costlier_model":
       // Half the cost or less on the cheaper model, over a hundred runs or more.
       return num(m.savingShare) >= 0.5 && problem.occurrences >= 100 ? "high" : "medium";
@@ -387,6 +400,44 @@ export interface AnalyzeOptions {
    * as before.
    */
   waits?: { check?: WaitCheck };
+  /**
+   * Show more, each at the tier its traces hold (`sessionIssueCoverage`): a
+   * tool that never works, runs cut at a time limit, failures with no reason a
+   * rule can read at the Hypothesis tier ("to look at", no cause and no fix),
+   * and no tool that waits or delegates counted as repeated or slow. Needs the
+   * evidence check. Left out, the reading is as before.
+   */
+  coverage?: boolean;
+}
+
+/** Withheld reasons an error is still worth a look for: it failed, but nothing names why. */
+const LOOK_AT_REASONS: ReadonlySet<WithheldReason> = new Set(["no_error_text", "unknown_cause"]);
+/** The error kinds listed to look at when their reason is not known. */
+const LOOK_AT_KINDS: ReadonlySet<ProblemKind> = new Set([
+  "error_group",
+  "ended_on_failure",
+  "retry_while_failing",
+]);
+/** An error to look at is worth a row also when it is this share of its tool's finished calls. */
+export const LOOK_AT_TOOL_SHARE = 0.05;
+/** What an error to look at says in place of its cause. */
+export const LOOK_AT_CAUSE = "Not known: the failures carry no reason a rule can read.";
+/** Failures turned down at once, at least this share of them, point at the input. */
+const LOOK_AT_REJECTED_SHARE = 0.3;
+
+/** What an error to look at says in place of its cause, with the facts that point somewhere. */
+function lookAtCause(problem: Problem): string {
+  const pointers: string[] = [];
+  const rejected = problem.metrics.rejectedAtOnceShare;
+  if (typeof rejected === "number" && rejected >= LOOK_AT_REJECTED_SHARE)
+    pointers.push(
+      `${Math.round(rejected * 100)}% of them came back at once, far faster than its calls that work: the tool turned the input down before any work`,
+    );
+  if (/\b404\b/.test(problem.error?.template ?? ""))
+    pointers.push("they return 404: what the call asked for does not exist");
+  return pointers.length > 0
+    ? `${LOOK_AT_CAUSE} What points somewhere: ${pointers.join("; ")}.`
+    : LOOK_AT_CAUSE;
 }
 
 /**
@@ -434,6 +485,31 @@ function withToolFigures(
   };
 }
 
+/**
+ * With coverage: each repeated call with what its repeats were (after an
+ * answer, from another run), and the short runs of a costly call sent again
+ * after it answered (`repeats.ts`).
+ */
+function withCostlyRepeats(
+  found: readonly ProblemInstance[],
+  timelines: readonly SessionTimeline[],
+  t: ProblemThresholds,
+): ProblemInstance[] {
+  const byId = new Map(timelines.map((timeline) => [timeline.sessionId, timeline]));
+  const taken = new Set(
+    found
+      .filter((instance) => instance.kind === "repeated_call")
+      .flatMap((instance) => [...(instance.eventIds ?? [instance.eventId])]),
+  );
+  return [
+    ...found.map((instance) => {
+      const timeline = byId.get(instance.sessionId);
+      return timeline ? withRepeatFacts(instance, timeline) : instance;
+    }),
+    ...timelines.flatMap((timeline) => detectCostlyRepeats(timeline, t, taken)),
+  ];
+}
+
 /** The reading of a window of rows. */
 export function analyzeProblems(
   rows: readonly ProblemEventRow[],
@@ -445,12 +521,24 @@ export function analyzeProblems(
   const baselines = toolBaselines(timelines);
   // The window detectors report against a control, so they run with the evidence check; without it the reading is as before.
   const untimed = options.waits ? waitingTools(timelines, options.waits.check) : null;
+  const coverage = options.requireEvidence === true && options.coverage === true;
   const inWindow = options.requireEvidence
-    ? detectInWindow(timelines, baselines, t, untimed ? new Set(untimed.keys()) : undefined)
+    ? detectInWindow(
+        timelines,
+        baselines,
+        t,
+        untimed ? new Set(untimed.keys()) : undefined,
+        coverage,
+      )
     : { instances: [], facts: new Map<string, Record<string, ProblemMetric>>() };
   const noAnswer =
     options.requireEvidence && options.runs
-      ? detectNoAnswerRuns(options.runs, timelines, untimed ? new Set(untimed.keys()) : undefined)
+      ? detectNoAnswerRuns(
+          options.runs,
+          timelines,
+          untimed ? new Set(untimed.keys()) : undefined,
+          coverage,
+        )
       : null;
   // The model-call issues, read with the evidence check only, as the other window issues are.
   const fromModels = options.requireEvidence
@@ -458,17 +546,25 @@ export function analyzeProblems(
         detectTruncatedAnswers(timelines),
         detectContextGrowth(timelines),
         detectHiddenErrors(timelines),
-        detectFixedSteps(timelines, untimed ? new Set(untimed.keys()) : undefined),
+        detectFixedSteps(timelines, untimed ? new Set(untimed.keys()) : undefined, coverage),
       ]
     : [];
   // A task that runs on two models: read from the runs whose task is known.
   const routes =
     options.requireEvidence && options.runs ? detectModelRoute(options.runs, timelines) : null;
+  // Shown more widely: a tool that never works, runs cut at a time limit.
+  const fromCoverage = coverage
+    ? [
+        detectNeverWorks(timelines, baselines),
+        ...(options.runs ? [detectTimeLimitCut(options.runs, timelines)] : []),
+      ]
+    : [];
   const parts = [
     inWindow,
     ...(noAnswer ? [noAnswer] : []),
     ...fromModels,
     ...(routes ? [routes] : []),
+    ...fromCoverage,
   ];
   const releases = new Map((options.runs ?? []).map((run) => [run.traceId, run.release ?? null]));
   const windowFindings =
@@ -480,7 +576,19 @@ export function analyzeProblems(
           causes: new Map(parts.flatMap((part) => [...(part.causes ?? [])])),
           causeFacts: new Map(parts.flatMap((part) => [...(part.causeFacts ?? [])])),
         };
-  const instances = [...detectInstances(timelines, t), ...windowFindings.instances];
+  // A tool that waits or delegates is slow and called again by its nature: with coverage, not counted for it.
+  const timedOnly = (instance: ProblemInstance): boolean =>
+    !(
+      coverage &&
+      untimed &&
+      (instance.kind === "repeated_call" || instance.kind === "slow_call") &&
+      untimed.has(instance.toolIds[0] ?? "")
+    );
+  const fromSessions = detectInstances(timelines, t).filter(timedOnly);
+  const instances = [
+    ...(coverage ? withCostlyRepeats(fromSessions, timelines, t).filter(timedOnly) : fromSessions),
+    ...windowFindings.instances,
+  ];
   // Only issues seen in enough sessions are shown: a one-off is not something to fix. Everything that
   // follows (the error list, each session's issues, the Pareto's causes) reads the shown ones only.
   // Retries of an error are told with what that error's message says to change.
@@ -531,6 +639,26 @@ export function analyzeProblems(
         owned: options.ownedTools ?? null,
         thresholds: t,
       });
+      // An error with no reason a rule can read: with coverage, listed to look at, with no cause and no fix.
+      const lookAt =
+        coverage &&
+        !verdict.shown &&
+        LOOK_AT_KINDS.has(figured.kind) &&
+        LOOK_AT_REASONS.has(verdict.reason)
+          ? issueEvidence(figured, { owned: options.ownedTools ?? null })
+          : null;
+      if (lookAt && lookAt.change.owned !== false) {
+        const toolShare =
+          num(figured.metrics.toolCalls) > 0 ? figured.calls / num(figured.metrics.toolCalls) : 0;
+        if (isImportant(figured, t) || toolShare >= LOOK_AT_TOOL_SHARE)
+          return [
+            {
+              ...figured,
+              metrics: { ...figured.metrics, lookAt: true },
+              evidence: { ...lookAt, cause: lookAtCause(figured) },
+            },
+          ];
+      }
       if (verdict.shown) {
         if (isImportant(figured, t)) return [{ ...figured, evidence: verdict.evidence }];
         // Real, with its cause in the traces, but too small for a row: counted, not listed.
@@ -561,19 +689,33 @@ export function analyzeProblems(
       .filter((problem) => problem.kind === "error_burst")
       .map((problem) => [problem.subjectKey, problem]),
   );
+  // A tool that never works is one thing to look at: its errors, the runs that stopped on it and its retries are told with it.
+  const neverWorks = new Set(
+    judged.filter((problem) => problem.kind === "never_works").map((problem) => problem.subjectKey),
+  );
   const problems = !options.requireEvidence
     ? judged
     : judged
         .filter(
           (problem) => !(problem.kind === "error_burst" && shownErrorIds.has(problem.subjectKey)),
         )
+        .filter(
+          (problem) =>
+            !(
+              FOLDED_INTO_NEVER_WORKS.has(problem.kind) && neverWorks.has(problem.toolIds[0] ?? "")
+            ),
+        )
         .map((problem) => {
           const burst =
             problem.kind === "error_group" ? burstOf.get(problem.subjectKey) : undefined;
           const told = burst?.incidents ? { ...problem, incidents: burst.incidents } : problem;
           // The cause, beside the issue: its metrics, words and evidence are as before.
+          // An error to look at has no cause to search: nothing in its failures says why.
           const search =
-            windowFindings.causes?.get(problem.id) ?? searchCause(problem, timelines, releases);
+            problem.metrics.lookAt === true
+              ? null
+              : (windowFindings.causes?.get(problem.id) ??
+                searchCause(problem, timelines, releases));
           const causeFacts = windowFindings.causeFacts?.get(problem.id);
           const withCause = search
             ? {
@@ -581,7 +723,11 @@ export function analyzeProblems(
                 cause: { ...causeReading(search), ...(causeFacts ? { facts: causeFacts } : {}) },
               }
             : told;
-          return { ...withCause, tier: issueTier(withCause) };
+          return {
+            ...withCause,
+            tier:
+              withCause.metrics.lookAt === true ? ("hypothesis" as const) : issueTier(withCause),
+          };
         });
   const minor: MinorCount[] = PROBLEM_KINDS.flatMap((kind) =>
     minorBy.has(kind) ? [{ kind, ...minorBy.get(kind)! }] : [],

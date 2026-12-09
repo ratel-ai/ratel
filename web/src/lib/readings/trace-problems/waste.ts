@@ -254,7 +254,12 @@ export function wasteOf(
   const claimed = new Map<string, Pick<CauseWaste, "problemId" | "kind" | "toolIds">>();
   const claimedOf = new Map<string, number>();
   for (const instance of instances) {
-    if (instance.kind !== "segment_outlier" && instance.kind !== "change_point") continue;
+    if (
+      instance.kind !== "segment_outlier" &&
+      instance.kind !== "change_point" &&
+      instance.kind !== "never_works"
+    )
+      continue;
     const problemId = `${instance.kind}:${instance.subjectKey}`;
     const excess = options.excess?.get(problemId) ?? 0;
     for (const eventId of instance.eventIds ?? [instance.eventId]) {

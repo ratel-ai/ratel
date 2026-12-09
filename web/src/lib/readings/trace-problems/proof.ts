@@ -41,6 +41,7 @@ export const PROOF_KINDS = [
   "marked_failure",
   "fixed_decision",
   "same_task_other_model",
+  "never_worked",
 ] as const;
 export type ProofKind = (typeof PROOF_KINDS)[number];
 
@@ -188,9 +189,42 @@ export function causeProof(
         text: `After ${tool} worked, the next call was ${second} in ${count(num(m.chainedCalls))} of ${count(num(m.firstCalls))} calls, with one model call between them: ${pct(num(m.firstHalfShare))} in the first half of the window, ${pct(num(m.secondHalfShare))} in the second.${args}`,
       };
     }
+    case "repeated_call":
+      // Read with coverage: a call sent again after the same call had returned. The agent already had the result.
+      return num(m.sameArgsAfterAnswer) > 0 && has(m.laterRunRepeats)
+        ? { kind: "first_answer", text: firstAnswerText(m) }
+        : null;
+    case "never_works": {
+      // The waste is proven by itself: no call of the tool did what it was called for.
+      const failures = num(m.failures);
+      if (failures <= 0 || num(m.toolCalls) !== failures) return null;
+      return {
+        kind: "never_worked",
+        text: `No call of ${tool} worked: 0 of ${count(failures)} calls, over ${count(num(m.failedDays))} ${num(m.failedDays) === 1 ? "day" : "days"}. Removing it loses nothing the agent got from it.`,
+      };
+    }
     default:
       return null;
   }
+}
+
+/**
+ * Where the first call had answered. Read with coverage, the repeats say
+ * whether they came in the same run or a later run of the session; without
+ * it, as before.
+ */
+function firstAnswerText(m: Readonly<Record<string, ProblemMetric>>): string {
+  if (typeof m.laterRunRepeats !== "number" || typeof m.sameArgsAfterAnswer !== "number")
+    return "The first call with the same arguments had already returned, in the same run.";
+  const after = m.sameArgsAfterAnswer;
+  const later = m.laterRunRepeats;
+  const where =
+    later === 0
+      ? "in the same run"
+      : later >= after
+        ? "in an earlier run of the same session"
+        : `in the same run, or in an earlier run of the session for ${count(later)} of them`;
+  return `${count(after)} ${after === 1 ? "call was" : "calls were"} sent with the same arguments after the first call had returned, ${where}.`;
 }
 
 /** The proof of a fix's result in the traces, or null: then it is not shown as a fix. */
@@ -284,12 +318,9 @@ export function fixProof(
     case "costlier_model":
       return causeProof(problem);
     case "repeated_call":
-      return num(m.duplicates) > 0
-        ? {
-            kind: "first_answer",
-            text: `The first call with the same arguments had already returned, in the same run.`,
-          }
-        : null;
+      // Read with coverage, only the repeats sent after the first call returned prove it.
+      if (typeof m.sameArgsAfterAnswer === "number" && m.sameArgsAfterAnswer === 0) return null;
+      return num(m.duplicates) > 0 ? { kind: "first_answer", text: firstAnswerText(m) } : null;
     default:
       return null;
   }

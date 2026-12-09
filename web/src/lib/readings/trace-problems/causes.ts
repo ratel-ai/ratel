@@ -305,6 +305,8 @@ export const STORED_CAUSE_KINDS: ReadonlySet<Problem["kind"]> = new Set([
   "fixed_call",
   "chained_calls",
   "costlier_model",
+  "never_works",
+  "time_limit_cut",
 ]);
 
 /**
@@ -313,12 +315,17 @@ export const STORED_CAUSE_KINDS: ReadonlySet<Problem["kind"]> = new Set([
  * evidence (no tier).
  */
 export function storedCause(
-  problem: Pick<Problem, "kind" | "cause" | "tier">,
+  problem: Pick<Problem, "kind" | "cause" | "tier"> & Partial<Pick<Problem, "metrics">>,
 ): Record<string, ProblemMetric> {
   // "Ended without an answer" is an existing kind: its row gains a cause only where time is the cause.
   const kept =
     STORED_CAUSE_KINDS.has(problem.kind) ||
-    (problem.kind === "run_no_answer" && problem.cause?.cause?.kind === "tool_time");
+    (problem.kind === "run_no_answer" && problem.cause?.cause?.kind === "tool_time") ||
+    // Read with coverage: a call sent again after it returned keeps its tier, for its fix.
+    (problem.kind === "repeated_call" && typeof problem.metrics?.sameArgsAfterAnswer === "number");
+  // An error listed to look at keeps its tier, so no fix is named for it.
+  if (problem.tier === "hypothesis" && problem.metrics?.lookAt === true)
+    return { tier: problem.tier };
   if (!kept || !problem.tier) return {};
   const cause = problem.cause?.cause;
   return {

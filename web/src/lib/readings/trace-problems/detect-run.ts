@@ -3,6 +3,7 @@ import {
   type Cause,
   type CauseKind,
   type ContrastResult,
+  causeHolds,
   contrast,
   RUN_DRIVER_KINDS,
   type Tally,
@@ -66,6 +67,14 @@ export const TIMED_MIN_SHARE = 0.8;
 const TIME_KINDS: readonly CauseKind[] = [...RUN_DRIVER_KINDS, "tool_time"];
 /** The tools a cause of time names, at most. */
 const TIME_TOOLS = 3;
+/** With coverage, the second search also asks whether time outside tool calls is the cause. */
+const SECOND_KINDS: readonly CauseKind[] = [...TIME_KINDS, "model_time"];
+/**
+ * A run counts as idle at its end when nothing happened in its last half and
+ * for at least this long: it waited for its next message and was closed, it
+ * did not stop mid-work.
+ */
+const IDLE_MIN_MS = 60_000;
 
 const round = (value: number, places = 4): number =>
   Math.round(value * 10 ** places) / 10 ** places;
@@ -244,6 +253,13 @@ export function detectNoAnswerRuns(
   timelines: readonly SessionTimeline[],
   /** Tools whose time is a wait or a sub-agent's work (`waits.ts`): said so where a cause of time names one. */
   untimed?: ReadonlySet<string>,
+  /**
+   * Read more carefully (`sessionIssueCoverage`): a run whose last model call
+   * sent no output count is not known to have no answer, and a run idle in its
+   * second half was closed, not cut; both are counted apart. A second search
+   * looks for the cause of the runs the first cause does not cover.
+   */
+  coverage = false,
 ): WindowFindings {
   const none: WindowFindings = { instances: [], facts: new Map() };
   const byRun = callsByRun(timelines);
@@ -257,9 +273,18 @@ export function detectNoAnswerRuns(
   if (endings === null) return none;
   const cutOff = endings === "finish_reason" ? cutOffByFinishReason : cutOffByTokens;
   // A run with an error ended on a failure, which the error issues read: it neither answered nor ended silently.
-  const read = withModels
+  const judged = withModels
     .filter(({ run }) => !run.failed)
-    .map(({ run, entry }) => ({ run, entry, noAnswer: cutOff(entry.models) }));
+    .map(({ run, entry }) => {
+      const noAnswer = cutOff(entry.models);
+      // With coverage, what a cut-off reading can't tell: an unknown output count, or a run left idle and closed.
+      // Read by tokens alone, a last call that sent no output count may have answered: unclear. Read by finish
+      // reasons, a call with neither after calls that reported both is the abort signal itself.
+      const unclear = coverage && noAnswer && endings === "tokens" && endedUnreported(entry.models);
+      const idle = coverage && noAnswer && !unclear && idleAtEnd(run, entry);
+      return { run, entry, noAnswer, unclear, idle };
+    });
+  const read = judged.filter((one) => !one.unclear && !one.idle);
   const answered = read.filter((one) => !one.noAnswer);
   const counted = read.filter((one) => one.noAnswer);
   if (counted.length === 0) return none;
@@ -277,12 +302,16 @@ export function detectNoAnswerRuns(
   const units = read.map(({ run, entry, noAnswer: hit }): ScopeRun => {
     const tools = new Map<string, number>();
     for (const call of entry.calls) tools.set(call.toolId, (tools.get(call.toolId) ?? 0) + 1);
+    const toolMs = toolMsOf(run, entry.calls);
     return {
       at: run.at,
       calls: entry.calls.length,
       tools,
       hit,
-      toolMs: toolMsOf(run, entry.calls),
+      toolMs,
+      ...(coverage
+        ? { modelMs: toolMs === null ? null : Math.max(0, run.durationMs - toolMs) }
+        : {}),
     };
   });
   const search = driverSearch(units);
@@ -308,6 +337,35 @@ export function detectNoAnswerRuns(
         untimed,
       )
     : null;
+
+  // With coverage: the runs the first cause leaves out, searched again, so the cause covers more of them.
+  const first = timeCause ?? search.cause;
+  const second =
+    coverage && first
+      ? contrast(
+          units.filter((unit) => !causeHolds(unit, first)),
+          { kinds: SECOND_KINDS },
+        ).cause
+      : null;
+  const coverageFacts: Record<string, ProblemMetric> | null =
+    coverage && first
+      ? {
+          causeCovers: first.with.hit,
+          ...(second
+            ? {
+                secondCauseKind: second.kind,
+                ...(second.toolId === null ? {} : { secondCauseTool: second.toolId }),
+                ...(second.calls === null ? {} : { secondCauseCalls: second.calls }),
+                secondCauseHit: second.with.hit,
+                secondCauseRuns: second.with.runs,
+                secondCauseOtherHit: second.without.hit,
+                secondCauseOtherRuns: second.without.runs,
+              }
+            : {}),
+        }
+      : null;
+  const causeFacts =
+    timeFacts || coverageFacts ? { ...(timeFacts ?? {}), ...(coverageFacts ?? {}) } : null;
 
   const instances: ProblemInstance[] = counted.map(({ run, entry }) => {
     const calls = [...entry.calls].sort((a, b) => a.at - b.at);
@@ -336,6 +394,12 @@ export function detectNoAnswerRuns(
     lostMs: counted.reduce((total, one) => total + one.run.durationMs, 0),
     noAnswerRate: round(counted.length / read.length),
     scopeSessions: new Set(read.map((one) => one.entry.sessionId)).size,
+    ...(coverage
+      ? {
+          unclearRuns: judged.filter((one) => one.unclear).length,
+          idleRuns: judged.filter((one) => one.idle).length,
+        }
+      : {}),
     ...(limitMs === null
       ? {}
       : {
@@ -362,8 +426,123 @@ export function detectNoAnswerRuns(
     instances,
     facts: new Map([[key, facts]]),
     causes: new Map([[key, timeCause ? timeSearch! : search]]),
-    ...(timeFacts ? { causeFacts: new Map([[key, timeFacts]]) } : {}),
+    ...(causeFacts ? { causeFacts: new Map([[key, causeFacts]]) } : {}),
   };
+}
+
+/** Whether the run's last model call sent no output count and no finish reason: how it ended is not known. */
+function endedUnreported(models: readonly ModelCall[]): boolean {
+  const last = inOrder(models).at(-1);
+  return last !== undefined && last.outputReported === false && !hasFinishReason(last);
+}
+
+/** When the run last did something: the end of its last tool call or model call. */
+function lastActivityAt(run: RunSummary, entry: RunCalls): number {
+  const end = run.at + run.durationMs;
+  let last = run.at;
+  for (const call of entry.calls) {
+    const ms = call.tookMs ?? (call.outcome === "unfinished" ? end - call.at : 0);
+    last = Math.max(last, call.at + ms);
+  }
+  for (const model of entry.models) last = Math.max(last, model.at + (model.tookMs ?? 0));
+  return Math.min(end, last);
+}
+
+/** Whether the run sat idle through its second half: closed while it waited, not cut while it worked. */
+function idleAtEnd(run: RunSummary, entry: RunCalls): boolean {
+  const gap = run.at + run.durationMs - lastActivityAt(run, entry);
+  return gap >= IDLE_MIN_MS && gap >= run.durationMs / 2;
+}
+
+/** Runs whose lengths gather at one ceiling far over the usual run. */
+const CUT = {
+  /** Runs at the ceiling, at least. */
+  minRuns: 10,
+  /** The ceiling is this many times the median run, at least. */
+  minRatio: 10,
+  /** Of the runs at the ceiling, this share at most runs longer than it. */
+  maxLongerShare: 0.1,
+  /** A run still worked at its end when it did something this close to it: this long, or this share of its length. */
+  workingMs: 60_000,
+  workingShare: 0.05,
+} as const;
+
+/** The single subject of the kind: one issue a project. */
+export const TIME_LIMIT_SUBJECT = "runs";
+
+/**
+ * Runs cut at a time limit: run lengths gather at one ceiling, far over the
+ * usual run, few runs pass it, and the runs there still worked at their end and
+ * failed or ended without an answer the traces can read. Runs at the ceiling
+ * that sat idle were closed, not cut: counted apart. No fix: no run passes the
+ * limit, so the traces can't show what a longer one would do.
+ */
+export function detectTimeLimitCut(
+  runs: readonly RunSummary[],
+  timelines: readonly SessionTimeline[],
+): WindowFindings {
+  const none: WindowFindings = { instances: [], facts: new Map() };
+  if (runs.length < MIN_RUNS) return none;
+  const lengths = runs.map((run) => run.durationMs).sort((a, b) => a - b);
+  const median = lengths[Math.floor((lengths.length - 1) / 2)] ?? 0;
+  const p90 = lengths[Math.floor(0.9 * (lengths.length - 1))] ?? 0;
+  const cluster = densestEnd(lengths.filter((ms) => ms >= p90));
+  const ceiling = cluster.at;
+  if (cluster.count < CUT.minRuns || ceiling < MIN_LIMIT_MS || ceiling < CUT.minRatio * median)
+    return none;
+  const top = ceiling * LIMIT_SPREAD;
+  const longer = runs.filter((run) => run.durationMs > top).length;
+  if (longer > CUT.maxLongerShare * cluster.count) return none;
+  const byRun = callsByRun(timelines);
+  const atCeiling = runs.filter((run) => run.durationMs >= ceiling && run.durationMs <= top);
+  const read = atCeiling.map((run) => {
+    const entry = byRun.get(run.traceId) ?? null;
+    const end = run.at + run.durationMs;
+    const working =
+      entry !== null &&
+      end - lastActivityAt(run, entry) <=
+        Math.max(CUT.workingMs, CUT.workingShare * run.durationMs);
+    const last = entry ? inOrder(entry.models).at(-1) : undefined;
+    // No answer the traces can read: no model call, an unknown output count, or none sent.
+    const unanswered =
+      last === undefined || last.outputReported === false || last.outputTokens === 0;
+    return { run, entry, working, cut: working && (run.failed || unanswered) };
+  });
+  const cut = read.filter((one) => one.cut && one.entry !== null);
+  if (cut.length < CUT.minRuns) return none;
+  const instances: ProblemInstance[] = cut.map(({ run, entry }) => {
+    const calls = [...entry!.calls].sort((a, b) => a.at - b.at);
+    return {
+      kind: "time_limit_cut",
+      subjectKey: TIME_LIMIT_SUBJECT,
+      toolIds: [],
+      sessionId: entry!.sessionId,
+      startAt: run.at,
+      endAt: run.at + run.durationMs,
+      calls: calls.length,
+      toolMs: calls.reduce((total, call) => total + (call.tookMs ?? 0), 0),
+      argsBytes: calls.reduce((total, call) => total + (call.argsBytes ?? 0), 0),
+      eventId: calls.at(-1)?.eventId ?? run.traceId,
+      eventIds: calls.map((call) => call.eventId),
+      costUsd: null,
+      tokens: 0,
+      metrics: { runMs: run.durationMs },
+    };
+  });
+  const facts: Record<string, ProblemMetric> = {
+    runs: runs.length,
+    limitMs: ceiling,
+    medianRunMs: median,
+    atLimitRuns: atCeiling.length,
+    cutRuns: cut.length,
+    failedCutRuns: cut.filter((one) => one.run.failed).length,
+    idleRuns: read.filter((one) => !one.working).length,
+    longerRuns: longer,
+    cutRate: round(cut.length / runs.length),
+    lostMs: cut.reduce((total, one) => total + one.run.durationMs, 0),
+    scopeSessions: new Set([...byRun.values()].map((entry) => entry.sessionId)).size,
+  };
+  return { instances, facts: new Map([[`time_limit_cut:${TIME_LIMIT_SUBJECT}`, facts]]) };
 }
 
 /** Where the tool time of the runs a cause of time covers goes: the tools that take most of it, and tool time's share of the runs' time. */

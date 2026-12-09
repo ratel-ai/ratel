@@ -36,6 +36,8 @@ export interface ContrastUnit {
   input?: number | null;
   /** The time the unit spent in tool calls, in ms; null where its calls carry no time. */
   toolMs?: number | null;
+  /** The time the unit spent outside tool calls (the model's turns and the agent's own work), in ms; null where not known. */
+  modelMs?: number | null;
 }
 
 export const CAUSE_KINDS = [
@@ -49,6 +51,7 @@ export const CAUSE_KINDS = [
   "before",
   "input",
   "tool_time",
+  "model_time",
 ] as const;
 export type CauseKind = (typeof CAUSE_KINDS)[number];
 
@@ -64,7 +67,7 @@ export interface CauseCandidate {
   kind: CauseKind;
   /** Set on `tool`, `tool_calls`, `tool_count` and `before`. */
   toolId: string | null;
-  /** Set on `calls`, `tool_calls` and `tool_count`: this many or more. Set on `input`: this size or more. Set on `tool_time`: this many ms of tool time or more. */
+  /** Set on `calls`, `tool_calls` and `tool_count`: this many or more. Set on `input`: this size or more. Set on `tool_time`: this many ms of tool time or more; on `model_time`, of time outside tool calls. */
   calls: number | null;
   /** Set on `segment`, `model` and `release`. */
   value: string | null;
@@ -334,6 +337,22 @@ export function contrast(
       );
   }
 
+  if (kinds.has("model_time")) {
+    const times = units
+      .flatMap((unit) => (unit.hit && typeof unit.modelMs === "number" ? [unit.modelMs] : []))
+      .sort((a, b) => a - b);
+    const cuts = new Set(
+      TIME_QUANTILES.map(
+        (q) => Math.floor((times[Math.floor(q * (times.length - 1))] ?? 0) / 1_000) * 1_000,
+      ).filter((ms) => ms >= TOOL_TIME_MIN_MS),
+    );
+    for (const ms of cuts)
+      byOther = better(
+        byOther,
+        score((unit) => (unit.modelMs ?? -1) >= ms, of("model_time", { calls: ms })),
+      );
+  }
+
   const first = byTool && (!byCalls || byTool.score > byCalls.score) ? byTool : byCalls;
   const best = byOther && (!first || byOther.score > first.score) ? byOther : first;
   for (const entry of tested)
@@ -367,4 +386,34 @@ export function ruledOut(result: ContrastResult, max = 5): TestedCause[] {
       return true;
     })
     .slice(0, max);
+}
+
+/** Whether a unit has the candidate a cause names. */
+export function causeHolds(unit: ContrastUnit, cause: CauseCandidate): boolean {
+  switch (cause.kind) {
+    case "calls":
+      return unit.calls >= (cause.calls ?? 0);
+    case "tool":
+      return cause.toolId !== null && unit.tools.has(cause.toolId);
+    case "tool_calls":
+      return (
+        cause.toolId !== null && unit.tools.has(cause.toolId) && unit.calls >= (cause.calls ?? 0)
+      );
+    case "tool_count":
+      return cause.toolId !== null && (unit.tools.get(cause.toolId) ?? 0) >= (cause.calls ?? 0);
+    case "segment":
+      return (unit.segment ?? null) === cause.value;
+    case "model":
+      return (unit.model ?? null) === cause.value;
+    case "release":
+      return (unit.release ?? null) === cause.value;
+    case "before":
+      return (unit.before ?? null) === cause.toolId;
+    case "input":
+      return (unit.input ?? -1) >= (cause.calls ?? 0);
+    case "tool_time":
+      return (unit.toolMs ?? -1) >= (cause.calls ?? 0);
+    case "model_time":
+      return (unit.modelMs ?? -1) >= (cause.calls ?? 0);
+  }
 }

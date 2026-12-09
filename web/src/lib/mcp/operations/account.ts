@@ -84,6 +84,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "sessionIssueWaits",
     note: "Session issues does not read a tool as slower when its time is a wait for a person or a sub-agent's work. get_session_issues reads it.",
   },
+  {
+    key: "sessionIssueCoverage",
+    note: "Session issues shows more: a tool that never works, failures without a reason at the Hypothesis tier, runs cut at a time limit, a second cause of runs without an answer, and repeats of a costly call. get_session_issues reads it.",
+  },
 ];
 
 export interface AccountOperationDeps {

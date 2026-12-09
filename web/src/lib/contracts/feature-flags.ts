@@ -37,6 +37,11 @@ export const CORE_FLAGS = [
   // rules that judge a tool's speed (`readings/trace-problems/waits.ts`). Owner: bercaakbayir.
   // Remove once it is on for every organization.
   "sessionIssueWaits",
+  // Session issues shows more: a tool that never works, failures without a reason at the Hypothesis
+  // tier, runs cut at a time limit, a second cause of runs without an answer, and repeats of a costly
+  // call; tools that wait or delegate are left out of every rule. Owner: bercaakbayir. Remove once it
+  // is on for every organization.
+  "sessionIssueCoverage",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

@@ -773,6 +773,28 @@ export function sessionSuggestion(
           watch: `Calls of ${tool} that hide an error in a successful result: ${count(issue.occurrences)} ${over(issue)}.`,
           basis: "kind",
         };
+      case "never_works":
+        return {
+          what: `Remove ${tool} from the agent, or make its call work first.`,
+          steps: [
+            `Read why ${tool}'s calls fail: no call of it worked in the window.`,
+            `Until it works, take ${tool} out of the agent's tools, so the agent does not try it.`,
+          ],
+          rule: "A tool that never works costs a call, its wait and a model step each time, and gives nothing back.",
+          watch: `Failed calls of ${tool}: ${count(issue.calls)} ${inSessions(issue)} ${over(issue)}.`,
+          basis: "kind",
+        };
+      case "time_limit_cut":
+        return {
+          what: "Find the limit that stops these runs, and what keeps them working that long.",
+          steps: [
+            "Look for a timeout at the length these runs stop at: a gateway, a function or the agent's own budget.",
+            "Read a few of the runs to see where the time goes before the stop.",
+          ],
+          rule: "A run stopped at its limit returns nothing, however much it did.",
+          watch: `Runs that stop at the limit while still working: ${count(issue.occurrences)} ${over(issue)}.`,
+          basis: "kind",
+        };
       case "costlier_model":
         return {
           what: "Find out whether the cheaper model answers this task as well as the costlier one.",

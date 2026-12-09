@@ -31,6 +31,8 @@ export interface ProblemsPageRequest {
   requireEvidence?: boolean;
   /** Leave tools that wait or delegate out of "got worse (slower)" (`sessionIssueWaits`). Off unless a caller turns it on. */
   skipWaits?: boolean;
+  /** Show more, each at the tier its traces hold (`sessionIssueCoverage`). Off unless a caller turns it on. */
+  coverage?: boolean;
 }
 
 /** The window's events read and analyzed, against any database a bounded read runs on. */
@@ -57,7 +59,8 @@ export async function readProblemsPage(
     ...(ownedTools === undefined ? {} : { ownedTools }),
     ...(runs === undefined ? {} : { runs }),
     ...(request.thresholds ? { thresholds: request.thresholds } : {}),
-    ...(request.skipWaits ? { waits: WAITS } : {}),
+    ...(request.skipWaits || request.coverage ? { waits: WAITS } : {}),
+    ...(request.coverage ? { coverage: true } : {}),
   });
   return buildProblemsPage({
     projectId,

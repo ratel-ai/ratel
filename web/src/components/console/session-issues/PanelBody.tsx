@@ -9,6 +9,7 @@ import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import {
   causeSentence,
   ruledOutSentence,
+  secondCauseSentence,
   TIER_LABELS,
   tierMeaning,
   timeToolsSentence,
@@ -313,6 +314,8 @@ function CauseBlock({ issue, working }: { issue: IssueRow; working: boolean }) {
   const out = issue.cause?.ruledOut ?? [];
   // Where time is the cause: the tools that time goes to.
   const timeTools = cause?.kind === "tool_time" ? timeToolsSentence(issue.cause?.facts) : null;
+  // Read with coverage: the cause of the runs the first leaves out.
+  const second = cause ? secondCauseSentence(issue, issue.cause?.facts) : null;
   return (
     <Block title="Cause">
       <p className="text-sm text-fg" data-issue-tier={tier}>
@@ -327,6 +330,11 @@ function CauseBlock({ issue, working }: { issue: IssueRow; working: boolean }) {
       {cause && timeTools ? (
         <p className="text-sm text-fg" data-issue-cause-tools>
           {timeTools}
+        </p>
+      ) : null}
+      {second ? (
+        <p className="text-sm text-fg" data-issue-second-cause>
+          {second}
         </p>
       ) : null}
       {out.length > 0 ? (

@@ -137,7 +137,12 @@ function timeFix(
         ...(cap ? [cap] : []),
       ],
       rule: "A run stopped at its limit returns nothing. A run that stops its tool calls early can still answer with what it found.",
-      watch: `Runs that end without an answer: ${count(num(m.noAnswerRuns))} of ${count(num(m.runs))} ${overDays(issue)}; ${plural(atLimit, "run")} stopped at ${duration(limitMs)}.`,
+      watch: `Runs that end without an answer: ${count(num(m.noAnswerRuns))} of ${count(num(m.runs))} ${overDays(issue)}; ${plural(atLimit, "run")} stopped at ${duration(limitMs)}.${
+        // Read with coverage: how many of them this budget reaches.
+        typeof m.causeCovers === "number"
+          ? ` The budget covers ${count(m.causeCovers)} of the ${count(num(m.noAnswerRuns))} runs.`
+          : ""
+      }`,
       basis: "cause",
       size: "parameter",
       undo: "Remove the budget.",
@@ -343,6 +348,53 @@ function named(issue: Issue, name: (id: string) => string = (id) => id): CodeFre
                   `That ${second}'s input comes from ${first}'s result: the traces show the order of the calls, not what the model passes between them.`,
                 ]),
             "Whether the model call between them also writes text someone reads: the traces show the call it makes, not its text.",
+          ],
+        },
+      };
+    }
+    case "repeated_call": {
+      // Read with coverage (`repeats.ts`): sent again with the same arguments after the same call had returned.
+      const toolId = issue.toolIds[0];
+      const again = num(m.sameArgsAfterAnswer);
+      if (!toolId || !shown(issue) || !(again > 0)) return null;
+      const tool = name(toolId);
+      return {
+        kind: "enrich",
+        suggestion: {
+          what: `Return the earlier result of ${tool}, or say in its result that the agent already has it.`,
+          steps: [
+            `Cache ${tool}'s result by its arguments for the session, and return it when the same arguments come again.`,
+            `Or end ${tool}'s result with one line that says the agent can use it again without calling.`,
+          ],
+          rule: "A call sent again with the same arguments after it returned gets the same answer, and pays for the call again.",
+          watch: `Calls of ${tool} sent again with the same arguments after it returned: ${count(again)} in ${plural(issue.sessions, "session")} ${overDays(issue)}, ${duration(num(m.repeatedMs))} in all.`,
+          basis: "cause",
+          undo: `Remove the cache or the line from ${tool}.`,
+          unproven: [
+            `Whether ${tool}'s answer could change between the two calls: the traces show the same arguments, not the same answer.`,
+          ],
+        },
+      };
+    }
+    case "never_works": {
+      // No call of the tool worked (`never-works.ts`): the waste needs no comparison to be proven.
+      const toolId = issue.toolIds[0];
+      if (!toolId || !shown(issue)) return null;
+      const tool = name(toolId);
+      return {
+        kind: "retire",
+        suggestion: {
+          what: `Remove ${tool} from the agent, or make its call work first.`,
+          steps: [
+            `Take ${tool} out of the agent's tools until a call of it works.`,
+            `Or find why its calls fail and fix that first: ${plural(num(m.failures), "call")} failed, none worked.`,
+          ],
+          rule: "A tool that never works costs a call, its wait and a model step each time, and gives the agent nothing.",
+          watch: `Failed calls of ${tool}: ${count(num(m.failures))} in ${plural(issue.sessions, "session")} ${overDays(issue)}; ${count(num(m.endedSessions))} of them ended on it.`,
+          basis: "cause",
+          undo: `Add ${tool} back to the agent's tools.`,
+          unproven: [
+            `What the agent does without ${tool}: the traces show that its calls failed, not what the agent would do in their place.`,
           ],
         },
       };

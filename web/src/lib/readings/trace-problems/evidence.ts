@@ -267,6 +267,15 @@ function causeOf(problem: Problem, c: TelemetryCapabilities, t: ProblemThreshold
         cause:
           "After the first tool works, the next call is the second tool, with one model call between them and nothing else.",
       };
+    case "never_works":
+      // The traces prove it alone: no finished call of the tool worked.
+      return { ok: true, cause: "No call of this tool worked in the window." };
+    case "time_limit_cut":
+      return {
+        ok: true,
+        cause:
+          "These runs stop at the same length, far over the usual run, while still working, and few runs go past it.",
+      };
     case "slow_call":
       return { ok: false, reason: "no_baseline_change", needs: null };
     case "call_circle":
@@ -284,6 +293,7 @@ function ownerOf(problem: Pick<Problem, "kind" | "error">): ChangeOwner {
     case "context_growth":
     case "fixed_call":
     case "costlier_model":
+    case "time_limit_cut":
       return "agent_setup";
     case "hidden_error":
     case "chained_calls":
@@ -659,6 +669,33 @@ export function issueEvidence(problem: Problem, ctx: VerdictContext = {}): Issue
         },
       });
     }
+    case "never_works":
+      return build({
+        scope: `${tool}, in ${sessions}.`,
+        effect: `${plural(num(m.failures) || problem.calls, "failed call")}${waited}; ${plural(num(m.endedSessions), "session")} ended on it.`,
+        cause: `No call of ${tool} worked in the window${num(m.errorMessages) > 0 ? `; ${pct(num(m.topErrorShare))} failed with one message, of ${plural(num(m.errorMessages), "message")} in all` : ""}.`,
+        control: `${tool} did not work once in ${plural(num(m.toolCalls) || problem.calls, "call")}, over ${plural(num(m.failedDays), "day")}.`,
+        target: {
+          measure: `Share of ${tool}'s calls that fail`,
+          now: 1,
+          goal: 0,
+          unit: "share",
+          spec: { read: "failure_share", toolId: tool },
+        },
+      });
+    case "time_limit_cut":
+      return build({
+        scope: `${plural(num(m.cutRuns), "run")} of ${count(num(m.runs))}, in ${sessions}.`,
+        effect: `${plural(num(m.cutRuns), "run")} stopped at ${duration(num(m.limitMs))} while still working; ${count(num(m.failedCutRuns))} of them failed, the rest ended without an answer the traces can read. ${duration(num(m.lostMs))} in all.`,
+        cause: `Run lengths gather at ${duration(num(m.limitMs))}, ${count(num(m.limitMs) / Math.max(1, num(m.medianRunMs)))} times the median run of ${duration(num(m.medianRunMs))}.`,
+        control: `${count(num(m.longerRuns))} of ${plural(num(m.runs), "run")} went past ${duration(num(m.limitMs))}. Of ${plural(num(m.atLimitRuns), "run")} at that length, ${count(num(m.idleRuns))} sat idle at the end and are not counted.`,
+        target: {
+          measure: `Runs that stop at ${duration(num(m.limitMs))} while still working`,
+          now: num(m.cutRuns),
+          goal: 0,
+          unit: "count",
+        },
+      });
     case "slow_call":
     case "call_circle":
     case "search_run":

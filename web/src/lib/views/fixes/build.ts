@@ -515,6 +515,8 @@ export function buildFixes(raw: FixesInput): FixesModel {
   };
   const catalog = input.catalog && input.catalog.length > 0 ? catalogIndex(input.catalog) : null;
   for (const issue of input.sessionIssues ?? []) {
+    // An error listed to look at (`sessionIssueCoverage`): nothing names its cause, so nothing names a fix.
+    if (issue.metrics.lookAt === true) continue;
     // Only a change that can be stated without the customer's code, for an issue large enough for a row of its own
     // (a stored issue stays open for two runs after it stops being listed). The rest stay issues, with their evidence.
     const codeFree =

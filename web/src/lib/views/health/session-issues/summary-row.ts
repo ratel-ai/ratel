@@ -67,6 +67,8 @@ export interface SessionIssuesSummaryRequest {
   rowLimit?: number;
   /** As the page reads it (`sessionIssueWaits`). */
   skipWaits?: boolean;
+  /** As the page reads it (`sessionIssueCoverage`). */
+  coverage?: boolean;
 }
 
 /** The block's read under the supplementary timeout; throws on failure (the Summary hides the block). */
@@ -83,6 +85,7 @@ export function loadSessionIssuesSummary(
         now,
         ...(request.rowLimit === undefined ? {} : { rowLimit: request.rowLimit }),
         ...(request.skipWaits ? { skipWaits: true } : {}),
+        ...(request.coverage ? { coverage: true } : {}),
       });
       return sessionIssuesSummary(page, now.getTime());
     },

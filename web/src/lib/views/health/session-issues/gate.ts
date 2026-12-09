@@ -35,6 +35,30 @@ export async function sessionIssueWaitsEnabled(
   }
 }
 
+/**
+ * Whether Session issues shows more (`sessionIssueCoverage`, `FF_SESSION_ISSUE_COVERAGE`), for the
+ * PROJECT's organization: a tool that never works, failures without a reason at the Hypothesis tier,
+ * runs cut at a time limit, a second cause of runs without an answer, and repeats of a costly call.
+ * Off by default, and off when the switch cannot be read: the page then reads as before.
+ */
+export const SESSION_ISSUE_COVERAGE_FLAG = "sessionIssueCoverage" as const;
+
+export async function sessionIssueCoverageEnabled(
+  organization: Pick<Organization, "id"> | null | undefined,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  if (!organization?.id) return false;
+  try {
+    return await featureEnabled(
+      SESSION_ISSUE_COVERAGE_FLAG,
+      { organizationId: organization.id },
+      deps,
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function sessionIssuesEnabled(
   organization: Pick<Organization, "id">,
   deps: Partial<FeatureFlagDeps> = {},

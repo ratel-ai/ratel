@@ -60,7 +60,10 @@ function modelCallOf(row: ProblemEventRow): ModelCall {
     traceId: row.traceId ?? null,
     finishReason: row.finishReason ?? null,
     failed: row.error !== null && row.error !== undefined,
-    // Only where the row carries it, so a timeline built from rows without a time is as before.
+    // Said only where the row sent no output tokens: there, 0 is unknown, not "no answer".
+    ...(row.outputTokens === null || row.outputTokens === undefined
+      ? { outputReported: false }
+      : {}),
     ...(typeof row.tookMs === "number" ? { tookMs: row.tookMs } : {}),
   };
 }

@@ -147,6 +147,12 @@ export function whatHappened(kind: ProblemKind, steps: readonly StoryStep[]): st
         : null;
     case "costlier_model":
       return "This run of the task used the costlier of the two models the task runs on.";
+    case "never_works":
+      return first
+        ? `The agent called ${first.toolId}, and ${failed(first)}, as every call of it did in the window.`
+        : null;
+    case "time_limit_cut":
+      return "This run stopped at the time limit while it was still working.";
     case "chained_calls":
       return calls.length >= 2
         ? `The agent called ${calls[0]!.toolId} and then ${calls[1]!.toolId}, with one model call between them.`

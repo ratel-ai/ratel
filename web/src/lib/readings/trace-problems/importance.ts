@@ -10,6 +10,9 @@ import type { Problem, ProblemKind, ProblemMetric } from "./types";
  * lost: the analysis counts it as a smaller issue. Pure.
  */
 
+/** Repeats of calls that had already answered, taking this long in all, are worth a row however few they are. */
+export const COSTLY_REPEATS_MS = 10 * 60_000;
+
 const num = (value: ProblemMetric | undefined): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
 
@@ -46,7 +49,11 @@ export function isImportant(
     case "large_arguments":
       return num(m.resent) >= t.importantMinCalls;
     case "repeated_call":
-      return num(m.duplicates) >= t.importantMinCalls;
+      // With coverage, also a costly call sent again after it answered: the time is the cost, not the count.
+      return (
+        num(m.duplicates) >= t.importantMinCalls ||
+        (num(m.sameArgsAfterAnswer) > 0 && num(m.repeatedMs) >= COSTLY_REPEATS_MS)
+      );
     case "guessed_tool":
       return num(m.failed) >= t.importantMinCalls;
     case "error_burst":
@@ -57,7 +64,11 @@ export function isImportant(
     case "fixed_call":
     case "chained_calls":
     case "costlier_model":
+    case "time_limit_cut":
       return problem.occurrences >= t.importantMinCalls;
+    case "never_works":
+      // Every call failed: already held to its own floors (`never-works.ts`).
+      return true;
     case "answer_truncated":
       return num(m.truncatedCalls) >= t.importantMinCalls;
     // Never shown with evidence required; listed as before without it.
