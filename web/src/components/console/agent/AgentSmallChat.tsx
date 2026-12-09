@@ -3,11 +3,12 @@
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { ShieldQuestion, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { agentHref } from "@/lib/agents/paths";
 import type { ApprovalDto } from "@/lib/agents/threads/dto";
+import { currentApprovals } from "@/lib/views/agent-chat/turns";
 import { operationLabel } from "@/lib/views/home/card-buttons";
 import type { SessionThread } from "./AgentAsks";
 import { AgentComposer } from "./AgentComposer";
@@ -45,6 +46,7 @@ export function AgentSmallChat({
   const scroller = useRef<HTMLDivElement>(null);
   const messages = session?.messages ?? [];
   const pending = (session?.approvals ?? []).filter((approval) => approval.status === "pending");
+  const shown = currentApprovals(session?.approvals ?? [], messages);
   const viewerId = messages.find((message) => message.author === "human")?.authorId ?? "";
   // The newest step in view.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on each new message or approval.
@@ -83,7 +85,7 @@ export function AgentSmallChat({
         ) : (
           <p className="text-ui text-fg-muted">Starting…</p>
         )}
-        {pending.map((approval) => (
+        {shown.map((approval) => (
           <InlineApproval key={approval.id} approval={approval} onDecide={onDecide} />
         ))}
       </div>
@@ -101,7 +103,7 @@ export function AgentSmallChat({
 }
 
 /** A change that the agent waits on: what it runs, and Approve or Deny. */
-function InlineApproval({
+export function InlineApproval({
   approval,
   onDecide,
 }: {
@@ -115,17 +117,47 @@ function InlineApproval({
     setRefused(await onDecide(approval.id, decision));
     setBusy(false);
   };
+  const label = operationLabel(approval.operationId);
+  // Once decided, the request stays where it was asked, as one line that says how it ended.
+  if (approval.status !== "pending") {
+    const by = approval.decidedName ? ` by ${approval.decidedName}` : "";
+    const line: Record<Exclude<ApprovalDto["status"], "pending">, string> = {
+      applying: `Approved${by}, running`,
+      approved: `Approved${by}`,
+      failed: `Approved${by}, but it failed${approval.error ? `: ${approval.error}` : ""}`,
+      denied: `Denied${by}`,
+      expired: "Expired: nobody answered in time",
+    };
+    const bad = approval.status === "failed" || approval.status === "denied";
+    return (
+      <p
+        data-agent-approval={approval.id}
+        data-status={approval.status}
+        className="mt-3 flex min-w-0 items-center gap-2 text-xs text-fg-muted"
+      >
+        {approval.status === "approved" ? (
+          <Check aria-hidden className="size-3.5 shrink-0 text-fg-subtle" />
+        ) : bad ? (
+          <X aria-hidden className="size-3.5 shrink-0 text-danger" />
+        ) : null}
+        <span className="shrink-0 text-fg">{label}</span>
+        <span className={cn("min-w-0 truncate", approval.status === "applying" && "agent-shimmer")}>
+          {line[approval.status]}
+        </span>
+      </p>
+    );
+  }
   return (
     <div
       data-agent-approval={approval.id}
-      className="mt-3 flex flex-col gap-2 rounded-lg border border-line-strong bg-raised p-3"
+      data-status="pending"
+      className="mt-3 flex flex-col gap-3 rounded-xl border border-line-strong bg-raised p-3"
     >
-      <p className="flex items-center gap-2 text-ui font-medium text-fg">
-        <ShieldQuestion aria-hidden className="size-4 text-accent-mark" />
-        Approve: {operationLabel(approval.operationId)}?
+      <p className="text-ui text-fg">
+        The agent wants to <span className="font-medium">{label.toLowerCase()}</span>.
       </p>
       <dl
-        className="grid max-h-32 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 overflow-auto rounded bg-app p-2 text-xs"
+        className="grid max-h-32 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 overflow-auto rounded-md bg-app p-2 text-xs"
         title={approval.operationId}
       >
         {Object.entries(approval.params).map(([key, value]) => (
@@ -143,7 +175,7 @@ function InlineApproval({
         </p>
       ) : null}
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => decide("deny")}>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => decide("deny")}>
           Deny
         </Button>
         <Button size="sm" variant="primary" disabled={busy} onClick={() => decide("approve")}>

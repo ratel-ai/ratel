@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type FinishedCard, recentWork } from "@/lib/views/home/recent-work";
+
+const NOW = new Date("2026-12-09T16:00:00.000Z");
+const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
+
+function card(overrides: Partial<FinishedCard> = {}): FinishedCard {
+  return {
+    id: "c1",
+    projectId: "p1",
+    threadId: "t1",
+    kind: "proposal",
+    title: "Alert when track_material_delivery fails",
+    status: "resolved",
+    outcome: "accepted",
+    resolvedBy: "u2",
+    resolvedByName: "Roby",
+    resolvedAt: hoursAgo(2),
+    failure: null,
+    updatedAt: hoursAgo(2),
+    ...overrides,
+  };
+}
+
+test("what the agent's cards came to, newest first, each with who did it", () => {
+  const rows = recentWork(
+    [
+      card({ id: "a", resolvedAt: hoursAgo(5), updatedAt: hoursAgo(5) }),
+      card({
+        id: "b",
+        outcome: "rejected",
+        resolvedBy: "me",
+        resolvedAt: hoursAgo(1),
+        updatedAt: hoursAgo(1),
+      }),
+      card({
+        id: "c",
+        kind: "notification",
+        status: "acknowledged",
+        outcome: null,
+        resolvedByName: null,
+        resolvedBy: null,
+      }),
+      card({
+        id: "d",
+        status: "failed",
+        outcome: "accepted",
+        failure: "The alert name is taken.",
+        resolvedAt: hoursAgo(3),
+        updatedAt: hoursAgo(3),
+      }),
+    ],
+    { viewer: "me", now: NOW },
+  );
+  assert.deepEqual(
+    rows.map(({ id, came, done, tone }) => ({ id, came, done, tone })),
+    [
+      { id: "b", came: "dismissed", done: "Dismissed by you", tone: "neutral" },
+      { id: "c", came: "read", done: "Read", tone: "neutral" },
+      {
+        id: "d",
+        came: "failed",
+        done: "Accepted by Roby, but it failed: The alert name is taken.",
+        tone: "danger",
+      },
+      { id: "a", came: "applied", done: "Accepted and applied by Roby", tone: "success" },
+    ],
+  );
+  assert.equal(rows[0]?.href, "/project/p1/agent?thread=t1");
+  assert.equal(rows[0]?.at, hoursAgo(1).toISOString());
+});
+
+test("only finished cards of the last seven days, at most five", () => {
+  const rows = recentWork(
+    [
+      card({ id: "open", status: "open", outcome: null }),
+      card({ id: "applying", status: "applying" }),
+      card({ id: "old", resolvedAt: hoursAgo(24 * 8), updatedAt: hoursAgo(24 * 8) }),
+      ...Array.from({ length: 6 }, (_, i) => card({ id: `r${i}`, resolvedAt: hoursAgo(i + 1) })),
+    ],
+    { viewer: "me", now: NOW },
+  );
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ["r0", "r1", "r2", "r3", "r4"],
+  );
+});

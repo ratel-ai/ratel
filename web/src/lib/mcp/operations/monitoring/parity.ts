@@ -33,6 +33,7 @@ export const ACTION_FILES = {
     "lib/agents/memory/actions.ts",
     "lib/agents/slack/actions.ts",
     "lib/agents/user-agent/actions.ts",
+    "lib/agents/overview/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The Datasets and Evals pages call session routes; these are their handlers.
@@ -194,6 +195,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/agent/actions.ts#sendAgentMessageAction": "send_agent_message",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInBackgroundAction":
     "ask_agent_in_background",
+  "lib/agents/overview/actions.ts#askOverview": "ask_overview",
+  "app/(console)/project/[projectId]/agent/overview-actions.ts#askOverviewAction": "ask_overview",
   "app/(console)/project/[projectId]/agent/actions.ts#listAgentThreadsAction": "list_agent_threads",
   "app/(console)/project/[projectId]/agent/actions.ts#askAgentInteractivelyAction":
     "ask_agent_interactively",

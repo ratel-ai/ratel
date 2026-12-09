@@ -7,6 +7,7 @@ import {
 } from "@/app/(console)/project/[projectId]/overview-actions";
 import { LimitState } from "@/components/console/agent/AgentUsage";
 import { OverviewAgentPanel } from "@/components/console/agent/OverviewAgentPanel";
+import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
 import { FocusedOverviewView } from "@/components/console/home/focused/FocusedOverviewView";
@@ -17,6 +18,7 @@ import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
+import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
@@ -25,12 +27,14 @@ import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { overviewBriefing } from "@/lib/views/home/briefing";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { hasModelCall } from "@/lib/views/home/first-data";
 import { loadFocusedOverview, type TracesSeen } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { parseOverviewWindow } from "@/lib/views/home/overview-model";
+import { type RecentWorkRow, recentWork } from "@/lib/views/home/recent-work";
 import { pageLayout } from "@/lib/views/overview-layout/readers";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 
@@ -61,7 +65,7 @@ export async function FocusedOverviewPage({
   const [agent, ui] = await Promise.all([agentOnOverview(project.id, now), composition.ui?.()]);
   const Upsell = ui?.AgentLimitUpsell;
   const needsYou = agent?.load;
-  const [data, linked] = await Promise.all([
+  const [data, linked, recent] = await Promise.all([
     loadFocusedOverview({
       project,
       organization,
@@ -72,7 +76,22 @@ export async function FocusedOverviewPage({
       ...(needsYou ? { needsYou } : {}),
     }),
     projectEntitiesEnabled(organization),
+    agent
+      ? loadOrFallback({
+          operation: "overview_recent_work",
+          distinctId: `project:${project.id}`,
+          fallback: [] as RecentWorkRow[],
+          load: agent.recent,
+        })
+      : ([] as RecentWorkRow[]),
   ]);
+  // The agent's briefing above its cards: one sentence on the window's runs.
+  const metrics = data.metrics && data.metrics !== "failed" ? data.metrics : null;
+  const briefing = overviewBriefing({
+    window,
+    traces: metrics?.traces ?? null,
+    previous: metrics?.previous ?? null,
+  });
   // The setup guide shows until the first event, and points at the key onboarding made.
   const hasApiKey = !data.hasTelemetry && (await hasUsableApiKey(project.id));
   // Spans in, but no model call among them: say why cost, tokens and intents stay empty.
@@ -106,9 +125,18 @@ export async function FocusedOverviewPage({
         </span>
       }
       agentPanel={
-        agent ? (
+        agent?.setup ? (
+          <OverviewSetupPanel
+            initial={data.needs_you && data.needs_you !== "failed" ? data.needs_you.cards : []}
+            briefing={briefing}
+            recent={recent}
+            notice={agentLimitNotice(agent.limit, Upsell, organization.id)}
+          />
+        ) : agent ? (
           <OverviewAgentPanel
             initial={data.needs_you && data.needs_you !== "failed" ? data.needs_you.cards : []}
+            briefing={briefing}
+            recent={recent}
             notice={agentLimitNotice(agent.limit, Upsell, organization.id)}
           />
         ) : null
@@ -156,12 +184,21 @@ async function spansCarryNoModelCall(
 
 /**
  * The project agent on the Overview, with the `agents` flag on for the signed-in member: their
- * cards and their limit state (the Free budget). Undefined otherwise.
+ * cards and their limit state (the Free budget), and whether it works as a setup
+ * (`overviewSetup`). Undefined otherwise.
  */
 async function agentOnOverview(
   projectId: string,
   now: Date,
-): Promise<{ load: NeedsYouLoader; limit: AgentBudgetAnswer } | undefined> {
+): Promise<
+  | {
+      load: NeedsYouLoader;
+      limit: AgentBudgetAnswer;
+      recent: () => Promise<RecentWorkRow[]>;
+      setup: boolean;
+    }
+  | undefined
+> {
   const scope = await findProjectScope(projectId);
   if (!scope) return undefined;
   const actor = scope.user.externalId;
@@ -171,11 +208,27 @@ async function agentOnOverview(
     actor,
   }).catch(() => false);
   if (!on) return undefined;
-  const limit = await checkAgentBudget({ organizationId: scope.organization.id, userId: actor });
+  const subject = { projectId: scope.project.id, organizationId: scope.organization.id, actor };
+  const [limit, setup] = await Promise.all([
+    checkAgentBudget({ organizationId: scope.organization.id, userId: actor }),
+    overviewSetupEnabled(subject).catch(() => false),
+  ]);
+  const store = createDrizzleCardStore(getDb());
   return {
     limit,
+    setup,
+    // What the agent's cards came to lately: the finished ones the member can see.
+    recent: async () =>
+      recentWork(
+        await store.listCards(projectId, {
+          statuses: ["resolved", "acknowledged", "failed"],
+          limit: 20,
+          viewer: actor,
+        }),
+        { viewer: actor, now },
+      ),
     load: async () => {
-      const listed = await memberCards(createDrizzleCardStore(getDb()), projectId, actor, now);
+      const listed = await memberCards(store, projectId, actor, now);
       return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
     },
   };
@@ -190,11 +243,11 @@ function agentLimitNotice(
   if (limit.allowed && !limit.warning) return null;
   const cap = limit.allowed ? limit.warning?.cap : limit.cap;
   return (
-    <>
+    <div className="flex flex-col gap-1.5">
       <LimitState limit={limit} />
       {Upsell && cap ? (
         <Upsell cap={cap} refused={!limit.allowed} organizationId={organizationId} />
       ) : null}
-    </>
+    </div>
   );
 }

@@ -15,13 +15,16 @@ import {
 import {
   changeLayout,
   DEFAULT_LAYOUT,
-  OVERVIEW_WIDGETS,
   type OverviewLayout,
   type OverviewWidgetId,
+  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import { topologyModel } from "@/lib/views/project-entities/topology";
 
 /** The recap Overview's loader: which read each widget causes, and what a failed one costs. */
+
+/** The widgets with data of their own; the agent's block is drawn from the agent's cards. */
+const OVERVIEW_WIDGETS = WIDGET_CATALOG.map(({ id }) => id as Exclude<OverviewWidgetId, "agent">);
 
 const NOW = new Date("2026-11-24T12:00:00.000Z");
 const PROJECT = { id: "p1", name: "Support bot", slug: "support-bot", isDemo: false };

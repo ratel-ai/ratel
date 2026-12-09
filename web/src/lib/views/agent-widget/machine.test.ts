@@ -340,9 +340,9 @@ test("the pill hides on the Overview while the page's own composer is on the scr
   assert.equal(pillHidden(idle, { overviewComposer: false, workArea: false }), false);
   // The Overview at the top: its composer is the place to ask.
   assert.equal(pillHidden(idle, { overviewComposer: true, workArea: true }), true);
-  // An interactive session: its answer is in the small chat.
+  // An interactive session: the Overview shows it as its own conversation.
   const session = at("closed", { session: { threadId: "t2", question: "Q", working: false } });
-  assert.equal(pillHidden(session, { overviewComposer: true, workArea: true }), false);
+  assert.equal(pillHidden(session, { overviewComposer: true, workArea: true }), true);
 });
 
 test("background work shows in the panel's working area, and in the pill once that area is gone", () => {

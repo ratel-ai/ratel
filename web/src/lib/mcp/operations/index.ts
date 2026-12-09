@@ -51,6 +51,7 @@ import {
 } from "@/lib/mcp/operations/monitoring/scorers";
 import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
+import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
@@ -89,6 +90,11 @@ export interface AssembleOptions {
   agents?: boolean;
   /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
   agentConfig?: boolean;
+  /**
+   * List the Overview setup tools (`overviewSetup` of the caller, on top of `agents`). Off, they
+   * do not exist.
+   */
+  overviewSetup?: boolean;
   /**
    * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
@@ -148,6 +154,7 @@ export function assembleOperations(
           ...agentMemoryOperations(),
           ...agentSlackOperations(),
           ...userAgentOperations(),
+          ...(options.overviewSetup ? overviewSetupOperations() : []),
         ]
       : []),
     ...(options.agents || options.agentRoutines ? agentRoutineOperations() : []),

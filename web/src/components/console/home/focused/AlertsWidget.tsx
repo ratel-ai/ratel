@@ -1,49 +1,63 @@
 import { BellOff, BellPlus, BellRing, ChevronRight, CircleCheck } from "lucide-react";
 import Link from "next/link";
+import { JustCreated } from "@/components/console/agent/page-effects";
 import { EmptyAction, WidgetEmpty } from "@/components/console/home/focused/WidgetEmpty";
 import type { FocusedAlerts } from "@/lib/views/home/focused-load";
 
 /** The alert rules that alert now, newest change first. Each row opens its alert. */
 export function AlertsWidget({ alerts }: { alerts: FocusedAlerts }) {
-  const { items, href, newHref, rules } = alerts;
+  const { items } = alerts;
   if (items.length === 0)
-    return rules?.total === 0 ? (
-      <WidgetEmpty
-        name="alerts-none"
-        icon={BellPlus}
-        title="No alerts yet"
-        description="An alert tells you when a number crosses its threshold."
-        action={<EmptyAction href={newHref}>Create alert</EmptyAction>}
-      />
-    ) : (
-      <WidgetEmpty {...quiet(rules)} action={<EmptyAction href={href}>Open Alerts</EmptyAction>} />
+    return (
+      <JustCreated kind="alert" hasRows={false}>
+        {empty(alerts)}
+      </JustCreated>
     );
   return (
-    <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
-      {items.map(({ id, name, value, condition, since, href }) => (
-        <li key={id}>
-          <Link
-            href={href}
-            className="group flex min-h-11 items-center gap-3 px-4 py-2 outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
-          >
-            <BellRing aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-danger" />
-            <span className="sr-only">Alerting: </span>
-            <span className="min-w-0 flex-1 text-ui break-words text-fg">{name}</span>
-            <span className="flex shrink-0 flex-wrap items-baseline justify-end gap-x-2">
-              <span className="text-ui font-medium text-fg tabular-nums">{value}</span>
-              <span className="text-xs text-fg-subtle">
-                {condition}
-                {since ? ` · ${since}` : ""}
+    <JustCreated kind="alert" hasRows>
+      <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
+        {items.map(({ id, name, value, condition, since, href }) => (
+          <li key={id} data-entity={`alert:${id}`}>
+            <Link
+              href={href}
+              className="group flex min-h-11 items-center gap-3 px-4 py-2.5 outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+            >
+              <BellRing aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-danger" />
+              <span className="sr-only">Alerting: </span>
+              {/* The name above, the value and its threshold under it: a long name or a long number
+                  wraps in its own line instead of squeezing the other. */}
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-ui font-medium break-words text-fg">{name}</span>
+                <span className="text-xs text-fg-subtle">
+                  <span className="font-medium text-fg tabular-nums">{value}</span>
+                  {` ${condition}`}
+                  {since ? ` · ${since}` : ""}
+                </span>
               </span>
-            </span>
-            <ChevronRight
-              aria-hidden
-              className="size-4 shrink-0 text-fg-subtle group-hover:text-fg"
-            />
-          </Link>
-        </li>
-      ))}
-    </ul>
+              <ChevronRight
+                aria-hidden
+                className="size-4 shrink-0 text-fg-subtle group-hover:text-fg"
+              />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </JustCreated>
+  );
+}
+
+/** No rule alerts: none exists yet, or they are quiet, paused or without data. */
+function empty({ newHref, href, rules }: FocusedAlerts) {
+  return rules?.total === 0 ? (
+    <WidgetEmpty
+      name="alerts-none"
+      icon={BellPlus}
+      title="No alerts yet"
+      description="An alert tells you when a number crosses its threshold."
+      action={<EmptyAction href={newHref}>Create alert</EmptyAction>}
+    />
+  ) : (
+    <WidgetEmpty {...quiet(rules)} action={<EmptyAction href={href}>Open Alerts</EmptyAction>} />
   );
 }
 

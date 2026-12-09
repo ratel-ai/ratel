@@ -27,6 +27,7 @@ import {
   actOnAgentCardAction,
   listAgentCardsAction,
 } from "@/app/(console)/project/[projectId]/agent/card-actions";
+import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
 import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
 import {
   askStatus,
@@ -42,6 +43,7 @@ import { AgentCardMinimize, type CardMinimizePath, isCompact, workSpot } from ".
 import type { WorkItem } from "./AgentWorkingArea";
 import type { CardActInput, CardActResult, CardDismissAction } from "./NeedsYouCards";
 import { useAgentPageContext, usePageCommandRunner } from "./PageContext";
+import { lightUp } from "./page-effects";
 
 /** The rhythm of the shell's other reads (the analysis freshness): the waiting cards. */
 const CARDS_POLL_MS = 30_000;
@@ -70,6 +72,8 @@ export type SessionThread = {
 
 export type AgentAsks = {
   projectId: string;
+  /** The member who looks at the page; null when unknown. */
+  viewerId: string | null;
   state: WidgetState;
   dispatch: Dispatch<WidgetEvent>;
   /** The member's cards that wait for them, the card that just arrived first. */
@@ -128,6 +132,16 @@ export type AgentAsks = {
   /** The Overview's composer is on screen (the pill hides); null on any other page. */
   overviewComposer: boolean | null;
   setOverviewComposer(onScreen: boolean | null): void;
+  /**
+   * The Overview works as a setup (`overviewSetup`), set by its panel while it shows: a background
+   * ask then knows the cards in view and answers with cards (`askOverviewAction`), an accept sends
+   * the card as the member read it, and what it touched lights up in the side column.
+   */
+  setOverviewSetup(on: boolean): void;
+  /** The Overview shows the cards itself (`overviewSetup`): the floating agent opens on its box. */
+  overviewSetup: boolean;
+  /** Read the member's cards again now; the list read. */
+  refresh(): Promise<NeedsYouCard[]>;
 };
 
 const Context = createContext<AgentAsks | null>(null);
@@ -176,6 +190,7 @@ export function AgentAsksProvider({
   const [comeback, setComeback] = useState<CardMinimizePath | null>(null);
   const composerOnScreen = useRef(overviewComposer);
   composerOnScreen.current = overviewComposer;
+  const [overviewSetup, setOverviewSetup] = useState(false);
 
   const loadCards = useCallback(async () => {
     const listed = await listAgentCardsAction({ projectId });
@@ -385,14 +400,20 @@ export function AgentAsksProvider({
       // A follow-up from the small chat goes on in the session's thread.
       const followUp = how === "interactive" && state.view === "chat" ? sessionId : null;
       const sent =
-        how === "background"
-          ? await askAgentInBackgroundAction({ projectId, text })
-          : await askAgentInteractivelyAction({
+        how === "background" && overviewSetup
+          ? await askOverviewAction({
               projectId,
               text,
-              ...(followUp ? { threadId: followUp } : {}),
-              page: pageContext(),
-            });
+              cardIds: (cards ?? []).map((card) => card.id),
+            })
+          : how === "background"
+            ? await askAgentInBackgroundAction({ projectId, text })
+            : await askAgentInteractivelyAction({
+                projectId,
+                text,
+                ...(followUp ? { threadId: followUp } : {}),
+                page: pageContext(),
+              });
       setSending(false);
       if (!sent.ok) {
         setError(sent.error);
@@ -401,7 +422,7 @@ export function AgentAsksProvider({
       dispatch({ type: "sent", how, threadId: sent.threadId, question: text });
       return true;
     },
-    [projectId, pageContext, state.view, sessionId],
+    [projectId, pageContext, state.view, sessionId, overviewSetup, cards],
   );
 
   const decide = useCallback(
@@ -424,15 +445,24 @@ export function AgentAsksProvider({
     async (cardId: string, input: CardActInput) => {
       dismissals.clearError(cardId);
       try {
-        const result = await actOnAgentCardAction({ projectId, cardId, ...input });
+        // On the Overview's setup an accept carries the card as the member read it: a card
+        // rewritten since is refused, not applied.
+        const seen = overviewSetup ? cards?.find((card) => card.id === cardId)?.seen : undefined;
+        const result = await actOnAgentCardAction({
+          projectId,
+          cardId,
+          ...input,
+          ...(seen ? { seen } : {}),
+        });
         await loadCards();
+        if (overviewSetup && result.ok) lightUp(result.card.effects);
         return result;
       } catch {
         // The request itself failed (offline): the card stays, with why.
         return { ok: false as const, error: REQUEST_FAILED };
       }
     },
-    [projectId, loadCards, dismissals],
+    [projectId, loadCards, dismissals, overviewSetup, cards],
   );
 
   const dismiss = useCallback(
@@ -560,6 +590,7 @@ export function AgentAsksProvider({
   const value = useMemo<AgentAsks>(
     () => ({
       projectId,
+      viewerId: userId,
       state,
       dispatch,
       waiting,
@@ -583,9 +614,13 @@ export function AgentAsksProvider({
       setOverviewWorkArea,
       overviewComposer,
       setOverviewComposer,
+      setOverviewSetup,
+      overviewSetup,
+      refresh: loadCards,
     }),
     [
       projectId,
+      userId,
       state,
       waiting,
       cards,
@@ -607,6 +642,8 @@ export function AgentAsksProvider({
       work,
       overviewWorkArea,
       overviewComposer,
+      overviewSetup,
+      loadCards,
     ],
   );
   return (

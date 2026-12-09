@@ -90,6 +90,7 @@ const FLAG_ENV = {
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
   runSteps: "FF_RUN_STEPS",
   agentConfig: "FF_AGENT_CONFIG",
+  overviewSetup: "FF_OVERVIEW_SETUP",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

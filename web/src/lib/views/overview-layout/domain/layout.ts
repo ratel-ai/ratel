@@ -19,7 +19,15 @@ import {
  * every function gives a layout that can be drawn. What is stored is in `stored.ts`.
  */
 
-export const OVERVIEW_WIDGETS = ["metrics", "topology", "health", "attention", "alerts"] as const;
+export const OVERVIEW_WIDGETS = [
+  "metrics",
+  "topology",
+  "health",
+  "attention",
+  "alerts",
+  // The project agent's briefing and cards, offered only on the Overview's setup (`overviewSetup`).
+  "agent",
+] as const;
 export type OverviewWidgetId = (typeof OVERVIEW_WIDGETS)[number];
 
 const DASHBOARD = "dashboard:";
@@ -49,6 +57,11 @@ export interface OverviewWidget {
   min: GridMinimum;
   /** Where it is in the default layout. */
   place: GridPlace;
+  /**
+   * A layout saved before it was offered gets it in its own place, and the others make room. A
+   * widget without it comes in at the bottom.
+   */
+  arrivesInPlace?: boolean;
 }
 
 /** What every surface calls each widget, and a history entry too. */
@@ -58,6 +71,7 @@ export const WIDGET_TITLES: Readonly<Record<OverviewWidgetId, string>> = {
   health: "Health score",
   attention: "Needs attention",
   alerts: "Alerts",
+  agent: "The agent",
 };
 
 /** The widgets that are offered: the page, the dialog and the default layout know no other. */
@@ -95,6 +109,28 @@ export type OverviewLayoutChange =
 
 /** A place from a browser, which may draw a widget that is no longer offered. */
 export type OverviewPlace = GridItem;
+
+/** The agent's block: its briefing and its cards, on top and as wide as the grid. */
+const AGENT_WIDGET = {
+  id: "agent",
+  min: { w: 6, h: 6 },
+  place: { x: 0, y: 0, w: 12, h: 10 },
+  arrivesInPlace: true,
+} as const satisfies OverviewWidget;
+
+/** The Overview's setup (`overviewSetup`): the agent's block, then the widgets as they are. */
+export const SETUP_CATALOG: OfferedWidgets = [
+  AGENT_WIDGET,
+  ...WIDGET_CATALOG.map((widget) => ({
+    ...widget,
+    place: { ...widget.place, y: widget.place.y + AGENT_WIDGET.place.h },
+  })),
+];
+
+/** The widgets offered to a person: the setup's, when its switch is on for them. */
+export function offeredWidgets(setup: boolean): OfferedWidgets {
+  return setup ? SETUP_CATALOG : WIDGET_CATALOG;
+}
 
 /** What a person without a stored layout sees, with every widget offered. */
 export const DEFAULT_LAYOUT: OverviewLayout = defaultLayout(WIDGET_CATALOG);
@@ -175,7 +211,9 @@ export function widgetMinimum(
   offered: OfferedWidgets = WIDGET_CATALOG,
 ): GridMinimum {
   if (isDashboardItem(widget)) return DASHBOARD_ITEM_MINIMUM;
-  return offered.find(({ id }) => id === widget)?.min ?? { w: 1, h: 1 };
+  const known =
+    offered.find(({ id }) => id === widget) ?? SETUP_CATALOG.find(({ id }) => id === widget);
+  return known?.min ?? { w: 1, h: 1 };
 }
 
 export function sameLayout(a: OverviewLayout, b: OverviewLayout): boolean {

@@ -43,6 +43,14 @@ export type CardToolsContext = {
    * change's headline, and its dedupe key is the change's, so the change has one card at most.
    */
   change?: { headline: string; dedupeKey: string };
+  /**
+   * An Overview run (`overview/`): the cards the member has in view, by id, and who sees each
+   * (`null`: the whole project). A card may supersede only these, and the new card is seen by
+   * whoever saw the card it replaces; a card that replaces none is the member's.
+   */
+  replaceable?: ReadonlyMap<string, string | null>;
+  /** The most cards this run makes; past it a card is refused. No cap by default. */
+  maxCards?: number;
 };
 
 export type CardToolRefusal = {
@@ -54,7 +62,9 @@ export type CardToolRefusal = {
     | "missing_visual"
     | "below_min_severity"
     | "daily_cap"
-    | "rejected_before";
+    | "rejected_before"
+    | "not_in_view"
+    | "run_cap";
   message: string;
   issues?: string[];
   /** The memory item that holds the team's reject, for `rejected_before`. */
@@ -128,19 +138,24 @@ export function buildCardTools(
   toolset: Pick<AgentToolset, "registry">,
   context: CardToolsContext,
 ): ToolSet {
+  // The cards this run made, for its cap.
+  const made = { count: 0 };
   return {
     [PROPOSE_TOOL_ID]: tool({
       description:
         "Propose one change to the team as a card: one tool that changes state (an act tool) and its args. Nothing runs now; it runs when a member accepts the card. Use it for a change you recommend, or when a tool answered needs_proposal.",
       inputSchema: proposeInput,
-      execute: async (input) => propose(toolset, context, input),
+      execute: async (input) => propose(toolset, context, made, input),
     }),
     [NOTIFY_TOOL_ID]: tool({
       description:
         "Tell the team something that needs no change, as a card that members ack: a finding, a risk, a result. Use it only for what the team must see.",
       inputSchema: notifyInput,
       execute: async (input) =>
-        record(context, { ...findingFields(input, context.change), kind: "notification" }),
+        record(context, made, {
+          ...findingFields(input, context.change),
+          kind: "notification",
+        }),
     }),
   };
 }
@@ -148,6 +163,7 @@ export function buildCardTools(
 async function propose(
   toolset: Pick<AgentToolset, "registry">,
   context: CardToolsContext,
+  made: { count: number },
   input: z.infer<typeof proposeInput>,
 ): Promise<CardToolResult> {
   const operation = toolset.registry.get(input.operationId);
@@ -179,7 +195,7 @@ async function propose(
       ),
     };
   }
-  return record(context, {
+  return record(context, made, {
     ...findingFields(input, context.change),
     kind: "proposal",
     action: { operationId: operation.id, params },
@@ -188,6 +204,7 @@ async function propose(
 
 async function record(
   context: CardToolsContext,
+  made: { count: number },
   finding: Omit<
     FindingInput,
     "projectId" | "organizationId" | "threadId" | "runJobId" | "privateTo"
@@ -195,6 +212,11 @@ async function record(
 ): Promise<CardToolResult> {
   const now = context.now?.() ?? new Date();
   const { thread } = context;
+  const reader = readerOf(context, finding.supersedes ?? []);
+  if (!reader.ok) return refusal("not_in_view", reader.message);
+  if (context.maxCards !== undefined && made.count >= context.maxCards) {
+    return refusal("run_cap", `This run makes ${context.maxCards} cards at most. Stop here.`);
+  }
   const rejected = await context.memory?.rejectedFinding(
     thread.projectId,
     findingKeyOf({ dedupeKey: finding.dedupeKey ?? null, title: finding.title }),
@@ -216,12 +238,41 @@ async function record(
       organizationId: thread.organizationId,
       threadId: thread.id,
       runJobId: thread.runJobId,
-      // A card of a member's private thread is theirs alone (plan decision private-cards).
-      privateTo: thread.privateTo,
+      // A card of a member's private thread is theirs alone (plan decision private-cards); a
+      // replacement on the Overview is seen by whoever saw the card it replaces.
+      privateTo: reader.privateTo,
     },
     { ...context.limits, dayStart: utcDayStart(now) },
   );
+  if (result.outcome !== "refused") made.count += 1;
   return toolResult(result);
+}
+
+/** Who sees the new card: the thread's readers, or on the Overview those of the card it replaces. */
+function readerOf(
+  context: CardToolsContext,
+  supersedes: readonly string[],
+): { ok: true; privateTo: string | null } | { ok: false; message: string } {
+  const { replaceable, thread } = context;
+  if (!replaceable || supersedes.length === 0) return { ok: true, privateTo: thread.privateTo };
+  const readers = new Set<string | null>();
+  for (const id of supersedes) {
+    if (!replaceable.has(id)) {
+      return {
+        ok: false,
+        message: `Card ${id} is not one the member has in view. Replace only the cards listed in your instructions, or make a new card. No card was made.`,
+      };
+    }
+    readers.add(replaceable.get(id) ?? null);
+  }
+  if (readers.size > 1) {
+    return {
+      ok: false,
+      message:
+        "These cards are seen by different people: replace a shared card and a private one with separate cards. No card was made.",
+    };
+  }
+  return { ok: true, privateTo: [...readers][0] ?? null };
 }
 
 function toolResult(result: FindingResult): CardToolResult {

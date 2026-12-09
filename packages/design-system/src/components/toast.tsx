@@ -91,14 +91,22 @@ function ToastList() {
     >
       <div className="flex items-start gap-2.5">
         <ToneIcon tone={item.type as ToastTone | undefined} />
-        <div className="min-w-0 flex-1">
-          <Toast.Title className="text-ui font-medium text-fg" />
-          <Toast.Description className="mt-0.5 text-xs text-fg-muted" />
+        {/* Title, words and action in one column: a long text wraps under its title, and the
+            action sits under the words instead of squeezing them from the right. */}
+        <div className="flex min-w-0 flex-1 flex-col items-start">
+          <Toast.Title className="text-ui font-medium text-pretty text-fg" />
+          <Toast.Description className="mt-0.5 text-xs text-pretty text-fg-muted" />
+          <Toast.Action
+            className={buttonVariants({
+              variant: "ghost",
+              size: "sm",
+              className: "-ml-2 mt-1.5 empty:hidden",
+            })}
+          />
         </div>
-        <Toast.Action className={buttonVariants({ variant: "ghost", size: "sm" })} />
         <Toast.Close
           aria-label="Dismiss"
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-fg-subtle outline-none hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+          className="-mt-0.5 -mr-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-fg-subtle outline-none hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
         >
           <X className="size-3.5" aria-hidden />
         </Toast.Close>

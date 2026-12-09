@@ -76,6 +76,8 @@ export function widgetBodies(
       ) : (
         alerts && <AlertsWidget alerts={alerts} />
       ),
+    // The agent's block is its panel, which the page gives (`overviewSetup`).
+    agent: null,
   };
 }
 
@@ -151,6 +153,7 @@ function NeedsAttention({
       {moreIssues > 0 ? (
         <Link
           href={healthHref}
+          data-attention-more
           className="flex min-h-11 items-center gap-1 border-t border-line px-4 text-ui text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
         >
           {fmtCount(moreIssues)} more in Agent health

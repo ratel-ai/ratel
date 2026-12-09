@@ -181,6 +181,37 @@ test("list_agent_cards then resolve_agent_card accepts one, audited with the sur
   assert.equal(read.myState.status, "resolved_by_me");
 });
 
+test("resolve_agent_card with seen: a card rewritten since get_agent_card is a conflict", async () => {
+  const finding = {
+    projectId: PROJECT,
+    organizationId: ORG,
+    threadId: THREAD,
+    runJobId: null,
+    kind: "proposal" as const,
+    severity: "high" as const,
+    title: "Add a returns scorer",
+    summary: "Return answers are not scored.",
+    evidence: [],
+    action: { operationId: "change_scorer", params: { name: "returns" } },
+    dedupeKey: "returns",
+  };
+  const limits = { dailyCap: 10, minSeverity: "low" as const, dayStart: new Date(0) };
+  const made = await store.recordFinding(finding, limits);
+  assert.ok(made.outcome === "created");
+  const read = (await run("get_agent_card", { cardId: made.card.id })).data as { seen: string };
+  await store.recordFinding({ ...finding, summary: "Rewritten meanwhile." }, limits);
+  const ranBefore = ran.length;
+
+  await assert.rejects(
+    run("resolve_agent_card", { cardId: made.card.id, action: "accept", seen: read.seen }),
+    (error: unknown) =>
+      error instanceof McpOperationError &&
+      error.code === "conflict" &&
+      /changed since you read it/.test(error.message),
+  );
+  assert.equal(ran.length, ranBefore);
+});
+
 test("with the flag off for the caller, the card operations refuse", async () => {
   await assert.rejects(
     run("list_agent_cards", {}, false),

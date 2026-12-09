@@ -3,6 +3,7 @@ import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
+import { overviewSetupEnabled } from "@/lib/agents/overview/gate";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
@@ -57,6 +58,7 @@ import {
   type OverviewPlacement,
   type OverviewWidget,
   type OverviewWidgetId,
+  offeredWidgets,
   onlyWidget,
   parseDashboardItem,
   placementTitle,
@@ -109,6 +111,8 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   health: ({ health }) => health && healthView(health),
   attention: ({ attention, root }) => attention && attentionView(attention, root),
   alerts: ({ alerts }) => alerts && alertsView(alerts),
+  // The agent's block (`overviewSetup`) holds the caller's cards.
+  agent: ({ needs_you }) => needs_you && needsYouView(needs_you),
 };
 
 export const defaultOverviewDeps: OverviewOperationDeps = {
@@ -117,7 +121,7 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   loadOverview: loadFocusedOverview,
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
   widgets: WIDGET_CATALOG,
-  offeredWidgets: async () => WIDGET_CATALOG,
+  offeredWidgets: async (projectId, auth) => offeredWidgets(await setupForCaller(projectId, auth)),
   needsYou: async (project, auth) =>
     (await agentsForProjectCaller(project, auth)) ? mcpNeedsYou(project.id, auth) : undefined,
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
@@ -858,4 +862,15 @@ function attentionRow(item: AttentionItem, root: string) {
     figure: `${item.figure.value} ${item.figure.caption}`,
     href: item.target.kind === "link" ? item.target.href : `${root}?peek=${item.target.peek}`,
   };
+}
+
+/** A person with the Overview's setup on (`overviewSetup`) has the agent's block in their layout. */
+async function setupForCaller(projectId: string, auth: McpAuthContext): Promise<boolean> {
+  if (isProjectBound(auth)) return false;
+  const organization = await getOrganizationByProjectId(projectId).catch(() => null);
+  return overviewSetupEnabled({
+    projectId,
+    ...(organization ? { organizationId: organization.id } : {}),
+    actor: auth.externalUserId,
+  }).catch(() => false);
 }

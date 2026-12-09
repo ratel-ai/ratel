@@ -36,7 +36,8 @@ name ingest records is made of (letters, digits, `_`, `.`, `-`). `queryPropertie
 
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `evals`, `githubRepositories`, `agents`,
-`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`, `agentConfig`) and the
+`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`, `runSteps`, `agentConfig`,
+`overviewSetup`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port

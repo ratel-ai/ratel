@@ -63,7 +63,8 @@ export function FloatingAgent() {
     if (boxWasShown.current && !boxShown) unlinkReply?.();
     boxWasShown.current = boxShown;
   }, [boxShown, unlinkReply]);
-  const count = asks?.waiting.length ?? 0;
+  // On the Overview's setup the page shows the cards: the agent opens on its box, not a stack.
+  const count = asks?.overviewSetup ? 0 : (asks?.waiting.length ?? 0);
   // On the Overview the page's own composer takes the pill's place, and the panel's working area
   // shows the background work. The pill takes the work over once that area is scrolled away.
   const hidden = asks
@@ -157,6 +158,7 @@ export function FloatingAgent() {
   if (!asks) return null;
   const { state, projectId, waiting, sending, error } = asks;
   const phase = pillPhase(state, waiting.length);
+  const stackCards = asks.overviewSetup ? 0 : waiting.length;
   const modKey = mac ? "⌘" : "Ctrl+";
   const latest = state.asks.at(-1);
   const replyProps = {
@@ -215,16 +217,6 @@ export function FloatingAgent() {
             dismissErrors={asks.dismissErrors}
             size="compact"
           />
-          {replyBox ? null : (
-            <button
-              type="button"
-              onClick={() => asks.dispatch({ type: "toggle", cards: waiting.length })}
-              className="surface-glass flex items-center gap-2 self-center rounded-full px-3 py-1 text-xs text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <Sparkles aria-hidden className="size-3.5" /> Ask the agent
-              <Kbd>{modKey}E</Kbd>
-            </button>
-          )}
         </section>
       ) : null}
       {boxShown ? (
@@ -240,7 +232,8 @@ export function FloatingAgent() {
           />
         </section>
       ) : null}
-      {state.view === "chat" && state.session ? (
+      {/* On the Overview the session is the page's own conversation: the small chat waits. */}
+      {state.view === "chat" && state.session && asks.overviewComposer !== true ? (
         <AgentSmallChat
           projectId={projectId}
           session={asks.session}
@@ -277,9 +270,11 @@ export function FloatingAgent() {
       <button
         ref={pill}
         type="button"
-        onClick={() => asks.dispatch({ type: "click", cards: waiting.length })}
+        // The pill under the stack opens the box. On the Overview's setup the page shows the
+        // cards itself, so the pill goes to the box at once.
+        onClick={() => asks.dispatch({ type: "click", cards: stackCards })}
         aria-expanded={state.view !== "closed"}
-        aria-label={pillLabel(phase, waiting.length, state.asks.length)}
+        aria-label={pillLabel(phase, stackCards, state.asks.length)}
         // Where the background work shows: a reply's card lands here, from any surface.
         {...{ [WORK_TARGET]: "" }}
         className="surface-glass pointer-events-auto flex h-9 max-w-md items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
@@ -301,7 +296,9 @@ export function FloatingAgent() {
               className={cn("size-4", phase === "cards" ? "text-accent-mark" : "text-fg-subtle")}
             />
             <span>{state.session ? "Ask the agent · open the chat" : "Ask the agent"}</span>
-            {phase === "cards" ? <Badge tone="accent">{waiting.length}</Badge> : null}
+            {phase === "cards" && state.view !== "cards" && !asks.overviewSetup ? (
+              <Badge tone="accent">{waiting.length}</Badge>
+            ) : null}
             <Kbd>{modKey}E</Kbd>
           </>
         )}
@@ -322,7 +319,7 @@ function sessionStatus(session: SessionThread | null): string {
 function pillLabel(phase: string, cards: number, asks: number): string {
   if (phase === "working")
     return `The agent works on ${asks === 1 ? "your question" : `${asks} questions`}. Show the work.`;
-  if (phase === "cards")
+  if (phase === "cards" && cards > 0)
     return `Ask the agent. ${cards} ${cards === 1 ? "card waits" : "cards wait"}.`;
   return "Ask the agent";
 }

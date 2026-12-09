@@ -146,13 +146,13 @@ export function pillPhase(state: WidgetState, cards: number): PillPhase {
  * the screen (`overviewComposer` true; null on any other page): that composer is the place to
  * ask, and the panel's working area shows the background work. The pill takes that work over
  * once the working area has left the screen (`workArea` false) while work runs, also when the
- * composer is still on it. An interactive session always shows the pill.
+ * composer is still on it. The interactive session is the Overview's own conversation then.
  */
 export function pillHidden(
   state: Pick<WidgetState, "asks" | "session">,
   page: { overviewComposer: boolean | null; workArea: boolean | null },
 ): boolean {
-  if (page.overviewComposer !== true || state.session) return false;
+  if (page.overviewComposer !== true) return false;
   return !(state.asks.length > 0 && page.workArea === false);
 }
 

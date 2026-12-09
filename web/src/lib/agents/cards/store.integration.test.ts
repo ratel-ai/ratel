@@ -4,7 +4,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
-import { type CardStore, createDrizzleCardStore, type FindingInput } from "./store";
+import { contentKey } from "./domain";
+import { CARD_CHANGED, type CardStore, createDrizzleCardStore, type FindingInput } from "./store";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -81,6 +82,34 @@ test("a finding with the dedupe key of an open card updates that card", async ()
   assert.equal(second.card.severity, "high");
   assert.equal(second.card.findings, 2);
   assert.equal((await store.listCards(PROJECT, { limit: 10, viewer: "ana" })).length, 1);
+});
+
+test("accept with what the member read: a card changed since then is refused and stays open", async () => {
+  const first = await store.recordFinding(finding({ dedupeKey: "read" }), limits);
+  assert.ok(first.outcome === "created");
+  const read = contentKey(first.card);
+  await store.recordFinding(
+    finding({ dedupeKey: "read", summary: "Rewritten meanwhile." }),
+    limits,
+  );
+  const actor = { by: "ana", name: "Ana", via: "ui" as const, at: new Date() };
+  const stale = await store.resolve(PROJECT, first.card.id, {
+    type: "accept",
+    ...actor,
+    seen: read,
+  });
+  assert.deepEqual(stale, { ok: false, reason: "not_applicable", message: CARD_CHANGED });
+  assert.equal((await store.getCard(PROJECT, first.card.id))?.status, "open");
+
+  const now = (await store.getCard(PROJECT, first.card.id)) as NonNullable<
+    Awaited<ReturnType<CardStore["getCard"]>>
+  >;
+  const fresh = await store.resolve(PROJECT, first.card.id, {
+    type: "accept",
+    ...actor,
+    seen: contentKey(now),
+  });
+  assert.equal(fresh.ok, true);
 });
 
 test("a card that is applying is left as it is; a resolved one no longer dedupes", async () => {

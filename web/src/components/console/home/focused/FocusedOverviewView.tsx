@@ -18,6 +18,7 @@ import {
   type LayoutActions,
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
+import { OverviewSplit } from "@/components/console/home/focused/OverviewSplit";
 import { widgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
@@ -64,6 +65,15 @@ export function FocusedOverviewView({
   notice?: ReactNode;
 }) {
   const { project, root, hasTelemetry } = data;
+  // On the Overview's setup (`overviewSetup`) the agent's panel is a block of the grid, which the
+  // member and the agent arrange like any widget; the side column is gone.
+  const agentInGrid =
+    agentPanel !== undefined && hasTelemetry && data.layout.some(({ id }) => id === "agent");
+  const bodies = {
+    ...widgetBodies(data, linked),
+    ...itemBodies(data),
+    ...(agentInGrid ? { agent: <AgentBlock>{agentPanel}</AgentBlock> } : {}),
+  };
   return (
     <OverviewLayoutProvider
       initial={{ layout: data.layout, ...saved }}
@@ -92,25 +102,38 @@ export function FocusedOverviewView({
             }
           />
         </HeaderInEditMode>
-        <PageBody>
-          {agentPanel}
-          {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
-          {hasTelemetry ? notice : null}
-          {hasTelemetry ? (
-            <OverviewGrid
-              bodies={{ ...widgetBodies(data, linked), ...itemBodies(data) }}
-              items={itemFrames(data)}
-            />
-          ) : (
-            setup
-          )}
-        </PageBody>
+        {agentPanel && hasTelemetry && !agentInGrid ? (
+          <OverviewSplit
+            conversation={agentPanel}
+            side={
+              <>
+                {notice}
+                <OverviewGrid bodies={bodies} items={itemFrames(data)} />
+                {project.isDemo ? <DemoLine projectId={project.id} /> : null}
+              </>
+            }
+          />
+        ) : (
+          <PageBody>
+            {agentInGrid ? null : agentPanel}
+            {project.isDemo ? (
+              <DemoNotice projectId={project.id} projectName={project.name} />
+            ) : null}
+            {hasTelemetry ? notice : null}
+            {hasTelemetry ? <OverviewGrid bodies={bodies} items={itemFrames(data)} /> : setup}
+          </PageBody>
+        )}
         {contextPanel}
         <AddWidgetDialog />
         <HistoryDialog />
       </Page>
     </OverviewLayoutProvider>
   );
+}
+
+/** The agent's block in the grid: its cell has a height, and what is taller scrolls inside it. */
+function AgentBlock({ children }: { children: ReactNode }) {
+  return <div className="flex h-full min-h-0 flex-col overflow-y-auto">{children}</div>;
 }
 
 /* - Header ------------------------------------------------------------------- */
@@ -152,6 +175,25 @@ function WindowSwitch({ root, window }: { root: string; window: number }) {
         );
       })}
     </nav>
+  );
+}
+
+/** Sample data, said once and quietly at the foot of the side column: the header has its badge. */
+function DemoLine({ projectId }: { projectId: string }) {
+  const link =
+    "rounded-sm text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus";
+  return (
+    <p className="px-1 text-xs leading-relaxed text-fg-subtle" data-tour="demo-notice">
+      Every run, cost and fix in this project is made up.{" "}
+      <Link href="/onboarding" className={link}>
+        Create your own project
+      </Link>{" "}
+      or{" "}
+      <Link href={`/project/${encodeURIComponent(projectId)}/settings/danger`} className={link}>
+        delete it
+      </Link>
+      .
+    </p>
   );
 }
 

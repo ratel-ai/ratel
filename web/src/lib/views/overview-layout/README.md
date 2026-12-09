@@ -4,7 +4,7 @@ Where each person put the Overview's widgets, and which ones they removed, per p
 
 | File | Holds |
 |---|---|
-| `domain/layout.ts` | pure: the widgets with their minimum sizes and default places (`WIDGET_CATALOG`), the default layout of the widgets that are offered, and every change (`changeLayout`: move, resize, add, remove, arrange, reset). The grid arithmetic is `lib/console/grid` |
+| `domain/layout.ts` | pure: the widgets with their minimum sizes and default places (`WIDGET_CATALOG`; with the `overviewSetup` switch, `SETUP_CATALOG` adds the agent's block on top, which arrives in its own place in a layout saved without it), the default layout of the widgets that are offered, and every change (`changeLayout`: move, resize, add, remove, arrange, reset). The grid arithmetic is `lib/console/grid` |
 | `domain/stored.ts` | pure: the stored row (`readArrangement`, `changeArrangement`, `storeArrangement`) and the schema of a change from outside |
 | `domain/history.ts` | pure: the entry of a change and its words (`nextChange`, `describeChange`), what Undo takes back (`undoTarget`) and the name of a state (`revisionOf`) |
 | `ports/store.ts`, `adapters/drizzle-store.ts`, `schema.ts` | `overview_layouts`: one versioned `jsonb` layout per project and person. No row is the default layout. `overview_layout_changes`: its last 25 changes. Both are deleted with the project. An update runs under a per-person lock, and stores the layout, its entry and the drop of the oldest in one transaction |

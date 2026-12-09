@@ -4,18 +4,7 @@ import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
-import {
-  Activity,
-  ArrowUp,
-  CalendarClock,
-  Inbox,
-  type LucideIcon,
-  MessageCircleQuestion,
-  MousePointerClick,
-  Reply,
-  Wrench,
-  X,
-} from "lucide-react";
+import { Activity, ArrowUp, CalendarClock, Inbox, type LucideIcon, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageExample } from "@/lib/views/agent-chat/examples";
 import { sendTarget } from "@/lib/views/agent-chat/keys";
@@ -62,6 +51,10 @@ export function AgentComposer({
   replyTo,
   onReply,
   onClearReply,
+  replyLabel = "Replying to",
+  replyHint = "reply, the agent works in the background",
+  replyEscHint = "stop replying",
+  tint,
   size = "full",
   inset = false,
   autoFocus = false,
@@ -84,6 +77,14 @@ export function AgentComposer({
   onReply?: (text: string) => Promise<boolean>;
   /** Remove the link; the text stays. */
   onClearReply?: () => void;
+  /** The words before the linked card's title. */
+  replyLabel?: string;
+  /** What Enter does while a card is linked. */
+  replyHint?: string;
+  /** What Escape does while a card is linked. */
+  replyEscHint?: string;
+  /** A topic tint class (`TOPIC_TINT`): the box takes the linked card's color. */
+  tint?: string;
   size?: "full" | "compact";
   /** The field sits in a card: the page's color, a shade off the card's. */
   inset?: boolean;
@@ -101,6 +102,7 @@ export function AgentComposer({
   className?: string;
 }) {
   const [draft, setDraft] = useState("");
+  const [focused, setFocused] = useState(false);
   const mac = useIsMac();
 
   const send = async (text: string, modifier = false) => {
@@ -118,19 +120,24 @@ export function AgentComposer({
     <div className={cn("flex flex-col gap-2", className)}>
       <form
         className={cn(
-          "flex flex-col rounded-lg border border-line-strong focus-within:border-line-active",
-          inset ? "bg-app" : "bg-raised",
-          compact ? "gap-1 px-2.5 pt-2 pb-1.5" : "gap-2 px-3 pt-3 pb-2",
+          "agent-composer flex flex-col",
+          linked && tint,
+          compact ? "gap-1 px-3 pt-2 pb-1.5" : "gap-2 px-4 pt-3.5 pb-2.5",
         )}
+        data-compact={compact ? "" : undefined}
+        data-inset={inset ? "" : undefined}
         onSubmit={(event) => {
           event.preventDefault();
           void send(draft);
         }}
+        onFocus={() => setFocused(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+        }}
       >
         {linked ? (
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-reply-link>
-            <Reply aria-hidden className="size-3.5 shrink-0 text-accent-glyph" />
-            <span className="shrink-0">Replying to</span>
+            <span className="shrink-0">{replyLabel}</span>
             <TopicTag topic={linked.topic} />
             <span className="min-w-0 truncate font-medium text-fg" title={linked.title}>
               {linked.title}
@@ -177,13 +184,14 @@ export function AgentComposer({
           )}
         />
         <div className="flex items-center justify-end gap-3">
-          {linked ? (
+          {/* The keys are said while the member writes, not before. */}
+          {!focused && !draft ? null : linked ? (
             <p className="mr-auto flex items-center gap-3 text-xs text-fg-subtle">
               <span>
-                <Kbd>↵</Kbd> reply, the agent works in the background
+                <Kbd>↵</Kbd> {replyHint}
               </span>
               <span>
-                <Kbd>Esc</Kbd> stop replying
+                <Kbd>Esc</Kbd> {replyEscHint}
               </span>
             </p>
           ) : onSendHere && hint ? (
@@ -209,7 +217,7 @@ export function AgentComposer({
       </form>
       {empty && !linked ? (
         <ul className="flex flex-wrap gap-2" aria-label="Suggested prompts">
-          {AGENT_SUGGESTED_PROMPTS.map(({ title, prompt, icon: Icon }) => (
+          {AGENT_SUGGESTED_PROMPTS.map(({ title, prompt }) => (
             <li key={title}>
               <button
                 type="button"
@@ -218,7 +226,6 @@ export function AgentComposer({
                 onClick={() => void send(prompt)}
                 className="inline-flex items-center gap-1.5 rounded-full border border-line bg-app px-3 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
               >
-                <Icon className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
                 {title}
               </button>
             </li>
@@ -227,33 +234,23 @@ export function AgentComposer({
       ) : null}
       {examples && examples.length > 0 && !linked ? (
         <ul className="flex flex-wrap gap-1.5" aria-label="Examples for this page">
-          {examples.map((example) => {
-            const Icon = example.acts ? MousePointerClick : MessageCircleQuestion;
-            return (
-              <li key={example.label}>
-                <button
-                  type="button"
-                  disabled={sending}
-                  title={
-                    example.acts
-                      ? `${example.prompt} The agent does it on this page.`
-                      : example.prompt
-                  }
-                  onClick={() => void send(example.prompt)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-app px-2.5 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
-                >
-                  <Icon
-                    aria-hidden
-                    className={cn(
-                      "size-3.5 shrink-0",
-                      example.acts ? "text-accent-mark" : "text-fg-subtle",
-                    )}
-                  />
-                  {example.label}
-                </button>
-              </li>
-            );
-          })}
+          {examples.map((example) => (
+            <li key={example.label}>
+              <button
+                type="button"
+                disabled={sending}
+                title={
+                  example.acts
+                    ? `${example.prompt} The agent does it on this page.`
+                    : example.prompt
+                }
+                onClick={() => void send(example.prompt)}
+                className="inline-flex items-center rounded-full border border-line px-2.5 py-1 text-xs text-fg-muted outline-none transition-colors hover:border-line-active hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50 motion-reduce:transition-none"
+              >
+                {example.label}
+              </button>
+            </li>
+          ))}
         </ul>
       ) : null}
       {error ? (

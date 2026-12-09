@@ -16,6 +16,8 @@ import {
   type CardState,
   type CardStatus,
   type CardSurface,
+  canonicalJson,
+  contentKey,
   decideFinding,
   LIVE_STATUSES,
   transition,
@@ -70,7 +72,12 @@ export type FindingResult =
 /** A shared resolution: the event of a person, and what the card keeps with it. */
 export type ResolveEvent = Extract<CardEvent, { type: "accept" | "reject" | "ack" }> & {
   feedback?: string;
+  /** An accept's `contentKey` of the card the member read: a card changed since is refused. */
+  seen?: string;
 };
+
+/** Why an accept of a card that changed since the member read it is refused. */
+export const CARD_CHANGED = "This card changed since you read it. Read it again before you accept.";
 
 export type ResolveResult =
   | { ok: true; card: Card; before: CardStatus }
@@ -293,6 +300,9 @@ async function resolve(
     .where(and(eq(agentCards.id, cardId), eq(agentCards.projectId, projectId)))
     .for("update");
   if (!row) return { ok: false, reason: "not_found" };
+  if (event.type === "accept" && event.seen && event.seen !== contentKey(toCard(row))) {
+    return { ok: false, reason: "not_applicable", message: CARD_CHANGED };
+  }
   const next = transition(stateOf(row), event);
   if (!next.ok) return next;
   const resolution = next.state.resolution;
@@ -478,14 +488,7 @@ function sameCall(live: CardRow, input: FindingInput): boolean {
   );
 }
 
-/** JSON with sorted keys: jsonb does not keep the key order. */
-function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, inner) =>
-    inner && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1)))
-      : inner,
-  );
-}
+const canonical = canonicalJson;
 
 /** What a finding writes on a card, new or updated. */
 function content(input: FindingInput) {

@@ -4,8 +4,17 @@ import { Badge } from "@ratel/design-system/badge";
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { EmptyState } from "@ratel/design-system/states";
-import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Inbox } from "lucide-react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import {
@@ -13,9 +22,10 @@ import {
   type CardActInput,
   type CardActResult,
   type CardDismissAction,
+  type CardRevision,
   type StackSize,
 } from "./AgentCard";
-import { TOPIC_TINT } from "./AgentCardTopic";
+import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
 
 /**
  * The cards of Needs you as a pile: a heading with how many cards wait, the open card on top and
@@ -31,6 +41,7 @@ export type {
   CardActInput,
   CardActResult,
   CardDismissAction,
+  CardRevision,
   DeferChoice,
   StackSize,
 } from "./AgentCard";
@@ -45,6 +56,17 @@ const EDGE_SHADE = ["", "brightness-[0.94]", "brightness-[0.86]"] as const;
 const HEADING = "data-card-stack-heading";
 /** How many frames the focus waits for a card to leave the stack after an action. */
 const FOCUS_FRAMES = 12;
+/** A drag starts after this many px across, and sends the card away past the distance or the speed. */
+const DRAG_START = 6;
+const DRAG_AWAY = 96;
+const FLICK_SPEED = 0.5;
+/** What a drag never starts on: the card's own controls and its text fields. */
+const CONTROLS =
+  "button, a, input, textarea, select, summary, label, [role='button'], [contenteditable]";
+/** How the deck moves: out of a press, out of a flick, and back when let go too soon. */
+const DECK_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+const FLICK_EASE = "cubic-bezier(0.2, 0.7, 0.3, 1)";
+const SETTLE = { duration: 260, easing: "cubic-bezier(0.34, 1.3, 0.64, 1)" } as const;
 
 export function NeedsYouCards({
   projectId,
@@ -58,6 +80,9 @@ export function NeedsYouCards({
   leading,
   footer,
   size = "large",
+  condensed = false,
+  onFold,
+  revisionFor,
 }: {
   projectId: string;
   cards: readonly NeedsYouCard[];
@@ -77,11 +102,31 @@ export function NeedsYouCards({
   leading?: ReactNode;
   footer?: ReactNode;
   size?: StackSize;
+  /** One line for the open card, with the arrows: the stack folded over a conversation. */
+  condensed?: boolean;
+  /** Fold (true) or unfold (false) the stack: a button for it in the heading. */
+  onFold?: (fold: boolean) => void;
+  /** The Overview's setup: Edit makes the open card's next version in place. */
+  revisionFor?: (card: NeedsYouCard) => CardRevision;
 }) {
   // The open card by id, and its place: when it leaves the list, its place holds the next one.
   const [shown, setShown] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
   const headingId = useId();
   const stack = useRef<HTMLElement>(null);
+  // The open card, moved by a drag; whether a card is on its way out; whether the last press was a drag.
+  const top = useRef<HTMLDivElement>(null);
+  const deck = useRef<HTMLDivElement>(null);
+  const leaving = useRef(false);
+  const dragged = useRef(false);
+  const drag = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    dx: number;
+    t: number;
+    v: number;
+    on: boolean;
+  } | null>(null);
   if (cards.length === 0) {
     return (
       <div
@@ -114,12 +159,154 @@ export function NeedsYouCards({
     const index = ((position % count) + count) % count;
     setShown({ id: (cards[index] as NeedsYouCard).id, index });
   };
+  // On the page the stack moves as one deck. The open card goes off to a side and the cards under
+  // it come up a step with it; the one before comes back in from the left and pushes the deck down.
+  // A drag moves the card and lifts the deck as far as it goes. In the floating agent and with
+  // reduced motion the card just changes.
+  const swipeable = size === "large";
+  const still = () =>
+    !swipeable ||
+    !top.current ||
+    !deck.current ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** Where the deck is: 0 at rest, 1 when every card under the open one stands a step higher. */
+  const lift = (p: number, ms: number | null) => {
+    const node = deck.current;
+    if (!node) return;
+    if (ms === null) {
+      node.dataset.instant = "";
+      node.style.setProperty("--p", String(p));
+      void node.offsetWidth;
+      delete node.dataset.instant;
+      return;
+    }
+    node.style.setProperty("--deck-ms", `${ms}ms`);
+    node.style.setProperty("--p", String(p));
+  };
+  const away = (side: -1 | 1, fromX = 0, speed = 0) => {
+    if (leaving.current) return;
+    if (still()) {
+      go(at + 1);
+      return;
+    }
+    const node = top.current as HTMLDivElement;
+    leaving.current = true;
+    const to = side * (node.offsetWidth * 0.7 + 40);
+    // A flick keeps its own speed; a press of the arrows takes the usual time.
+    const ms = speed > 0 ? Math.min(240, Math.max(120, Math.abs(to - fromX) / speed)) : 220;
+    lift(1, ms);
+    const motion = node.animate(
+      [
+        { transform: tilt(fromX), opacity: 1 },
+        { opacity: 1, offset: 0.45 },
+        { transform: tilt(to), opacity: 0 },
+      ],
+      { duration: ms, easing: speed > 0 ? FLICK_EASE : DECK_EASE, fill: "forwards" },
+    );
+    motion.onfinish = () => {
+      flushSync(() => go(at + 1));
+      lift(0, null);
+      leaving.current = false;
+    };
+  };
+  const back = () => {
+    if (leaving.current) return;
+    if (still()) {
+      go(at - 1);
+      return;
+    }
+    leaving.current = true;
+    flushSync(() => go(at - 1));
+    // The card that was open is now the first under it: it starts where it was and steps down.
+    lift(1, null);
+    lift(0, 240);
+    const node = top.current;
+    const motion = node?.animate(
+      [
+        { transform: tilt(-(node.offsetWidth * 0.7 + 40)), opacity: 0 },
+        { opacity: 1, offset: 0.55 },
+        { transform: "none", opacity: 1 },
+      ],
+      { duration: 240, easing: DECK_EASE },
+    );
+    if (motion) motion.onfinish = () => (leaving.current = false);
+    else leaving.current = false;
+  };
+  const next = () => away(-1);
+  const previous = back;
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    dragged.current = false;
+    if (!swipeable || count < 2 || event.button !== 0 || leaving.current) return;
+    if ((event.target as Element).closest(CONTROLS)) return;
+    drag.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      dx: 0,
+      t: event.timeStamp,
+      v: 0,
+      on: false,
+    };
+  };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const press = drag.current;
+    if (!press || press.id !== event.pointerId) return;
+    const dx = event.clientX - press.x;
+    if (!press.on) {
+      if (Math.abs(dx) < DRAG_START) return;
+      // Up or down is a scroll, or a selection: not a drag.
+      if (Math.abs(event.clientY - press.y) > Math.abs(dx)) {
+        drag.current = null;
+        return;
+      }
+      press.on = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.currentTarget.dataset.dragging = "";
+      deck.current?.setAttribute("data-instant", "");
+      window.getSelection()?.removeAllRanges();
+    }
+    const elapsed = event.timeStamp - press.t;
+    if (elapsed > 0) press.v = 0.6 * ((dx - press.dx) / elapsed) + 0.4 * press.v;
+    press.dx = dx;
+    press.t = event.timeStamp;
+    event.currentTarget.style.transform = tilt(dx);
+    deck.current?.style.setProperty(
+      "--p",
+      String(Math.min(1, Math.abs(dx) / (event.currentTarget.offsetWidth * 0.6))),
+    );
+  };
+  const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    const press = drag.current;
+    drag.current = null;
+    if (!press?.on) return;
+    dragged.current = true;
+    const node = event.currentTarget;
+    delete node.dataset.dragging;
+    deck.current?.removeAttribute("data-instant");
+    const far = Math.abs(press.dx) > Math.min(DRAG_AWAY, node.offsetWidth * 0.25);
+    const flick = Math.abs(press.v) > FLICK_SPEED && Math.sign(press.v) === Math.sign(press.dx);
+    node.style.transform = "";
+    if (event.type === "pointerup" && (far || flick)) {
+      away(press.dx < 0 ? -1 : 1, press.dx, Math.abs(press.v));
+      return;
+    }
+    // Let go too soon: the card and the deck go back.
+    lift(0, 260);
+    node.animate([{ transform: tilt(press.dx) }, { transform: "none" }], SETTLE);
+  };
+  // A drag ends on a click: it must not press what it ended on.
+  const onClickCapture = (event: MouseEvent<HTMLDivElement>) => {
+    if (!dragged.current) return;
+    dragged.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // Only with the focus on the stack itself: inside a card the arrow keys scroll it, and move
     // in its text fields.
     if (event.target !== event.currentTarget) return;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") go(at + 1);
-    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") go(at - 1);
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next();
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") previous();
     else return;
     event.preventDefault();
   };
@@ -139,22 +326,43 @@ export function NeedsYouCards({
       <header
         className={cn(
           "flex items-center gap-2",
-          // Over the page, the heading needs the cards' glass to stay readable.
-          compact && "surface-glass self-center rounded-full py-1 pr-1.5 pl-3",
+          // Over the page, the heading needs the cards' glass to stay readable. The floating
+          // agent stands on the bottom of the window, so its heading goes under the cards: there
+          // it keeps its place when a card of another height comes forward.
+          compact && "surface-glass order-last self-center rounded-full py-1 pr-1.5 pl-3",
+          // Folded: the open card's topic and title in one line, over the conversation.
+          condensed && "surface-lifted rounded-xl py-1.5 pr-1.5 pl-3.5",
         )}
+        data-stack-bar={condensed ? "" : undefined}
       >
         {leading}
         <h2
           id={headingId}
           tabIndex={-1}
-          className="rounded-sm text-ui font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className={cn(
+            "rounded-sm text-ui font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus",
+            // On the page the conversation says how many wait: the heading is for a reader only.
+            !compact && "sr-only",
+          )}
           {...{ [HEADING]: "" }}
         >
-          {title}
+          {compact ? title : `${title}: ${count} waiting`}
         </h2>
-        <Badge tone="accent" className="tabular-nums">
-          {count} waiting
-        </Badge>
+        {condensed ? (
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            onClick={() => onFold?.(false)}
+          >
+            <TopicTag topic={cardTopic(open)} />
+            <span className="truncate text-ui text-fg">{open.title}</span>
+          </button>
+        ) : null}
+        {compact ? (
+          <Badge tone="accent" className="tabular-nums">
+            {count} waiting
+          </Badge>
+        ) : null}
         {count > 1 ? (
           <nav className="ml-auto flex items-center gap-0.5" aria-label="Cards">
             <IconButton
@@ -162,7 +370,7 @@ export function NeedsYouCards({
               size="icon-sm"
               className="rounded-full"
               icon={<ChevronLeft aria-hidden />}
-              onClick={() => go(at - 1)}
+              onClick={previous}
             />
             <span className="px-1 text-xs text-fg-subtle tabular-nums" aria-live="polite">
               {at + 1} of {count}
@@ -172,62 +380,109 @@ export function NeedsYouCards({
               size="icon-sm"
               className="rounded-full"
               icon={<ChevronRight aria-hidden />}
-              onClick={() => go(at + 1)}
+              onClick={next}
             />
           </nav>
         ) : null}
+        {onFold ? (
+          <IconButton
+            label={condensed ? "Show the card" : "Fold the cards"}
+            size="icon-sm"
+            className={cn("rounded-full", count > 1 ? "" : "ml-auto")}
+            icon={condensed ? <ChevronsUpDown aria-hidden /> : <ChevronsDownUp aria-hidden />}
+            onClick={() => onFold(!condensed)}
+          />
+        ) : null}
       </header>
-      <div className="relative isolate" style={{ marginBottom: behind.length * stepPx }}>
-        {behind.map(({ step, position, card }) => (
-          <button
-            key={card.id}
-            type="button"
-            onClick={() => go(position)}
-            aria-label={`Show the card ${card.title}`}
-            // A card of the pile: the surface of its own topic, lower, smaller and darker.
-            data-pile
-            className={cn(
-              "surface-lifted absolute inset-0 origin-bottom outline-none transition-[transform,filter] duration-200 ease-enter hover:brightness-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none",
-              TOPIC_TINT[cardTopic(card).tone],
-              EDGE_SHADE[step],
-            )}
-            style={{
-              zIndex: -step,
-              transform: `translateY(${step * stepPx}px) scale(${1 - step * 0.045})`,
-            }}
-          />
-        ))}
-        <div key={open.id} className="card-stack-enter relative">
-          <AgentCard
-            projectId={projectId}
-            card={open}
-            size={size}
-            onAct={
-              onAct
-                ? async (cardId, input) => {
-                    const result = await onAct(cardId, input);
-                    if (result.ok) focusAfterRemoval(stack.current, cardId);
-                    return result;
-                  }
-                : undefined
-            }
-            onDismiss={
-              onDismiss
-                ? (card, action) => {
-                    onDismiss(card, action);
-                    focusAfterRemoval(stack.current, card.id);
-                  }
-                : undefined
-            }
-            linked={linkedId === open.id}
-            onReply={onReply}
-            dismissError={dismissErrors?.[open.id]}
-          />
+      {condensed ? null : (
+        <div
+          ref={deck}
+          className="relative isolate"
+          style={{ marginBottom: behind.length * stepPx }}
+          data-deck={swipeable ? "" : undefined}
+        >
+          <div
+            key={open.id}
+            ref={top}
+            className={cn("relative", swipeable ? "touch-pan-y" : "card-stack-enter")}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerEnd}
+            onPointerCancel={onPointerEnd}
+            onClickCapture={onClickCapture}
+            data-swipe={swipeable && count > 1 ? "" : undefined}
+          >
+            <AgentCard
+              projectId={projectId}
+              card={open}
+              size={size}
+              onAct={
+                onAct
+                  ? async (cardId, input) => {
+                      const result = await onAct(cardId, input);
+                      if (result.ok) focusAfterRemoval(stack.current, cardId);
+                      return result;
+                    }
+                  : undefined
+              }
+              onDismiss={
+                onDismiss
+                  ? (card, action) => {
+                      onDismiss(card, action);
+                      focusAfterRemoval(stack.current, card.id);
+                    }
+                  : undefined
+              }
+              linked={linkedId === open.id}
+              onReply={onReply}
+              dismissError={dismissErrors?.[open.id]}
+              revision={revisionFor?.(open)}
+            />
+          </div>
+          {behind.map(({ step, position, card }) => (
+            <div
+              key={card.id}
+              // A card of the pile: the surface of its own topic, lower, smaller and darker. After
+              // the open card in the page, so the open one is the stack's first card.
+              data-pile={step}
+              className={cn(
+                "surface-lifted absolute inset-0 origin-bottom overflow-hidden transition-[transform,filter] duration-200 ease-enter hover:brightness-100 motion-reduce:transition-none",
+                TOPIC_TINT[cardTopic(card).tone],
+                EDGE_SHADE[step],
+              )}
+              style={{
+                zIndex: -step,
+                // On the page the deck's lift (`--p`) brings each card a step up.
+                transform: swipeable
+                  ? `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`
+                  : `translateY(${step * stepPx}px) scale(${1 - step * 0.045})`,
+              }}
+            >
+              {swipeable && step === 1 ? (
+                // The next card's words, there already as the open card goes off: they show as the
+                // deck lifts. Only a picture of it: the card itself takes the open place.
+                <div inert aria-hidden data-pile-face>
+                  <AgentCard projectId={projectId} card={card} size={size} />
+                </div>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => (position === (at + 1) % count ? next() : go(position))}
+                aria-label={`Show the card ${card.title}`}
+                className="absolute inset-0 rounded-[inherit] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              />
+            </div>
+          ))}
         </div>
-      </div>
+      )}
       {footer}
     </section>
   );
+}
+
+/** The open card moved across by a drag, turned a little the way it goes. */
+function tilt(x: number): string {
+  return `translateX(${x}px) rotate(${x * 0.012}deg)`;
 }
 
 /**
