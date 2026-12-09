@@ -53,8 +53,17 @@ describe("open routes", () => {
       "/_next/static/a.js",
       "/icon.png",
       "/badgers/a.svg",
+      "/badgers/tangled.png",
+      "/agent/portrait.png",
     ]) {
       assert.equal(needsSession({ pathname: path }), false, path);
+    }
+  });
+
+  // The two public folders hold images; a page put under those paths later stays behind the login.
+  it("only images are public under /agent and /badgers", () => {
+    for (const path of ["/agent", "/agent/settings", "/badgers", "/badgers/README.md"]) {
+      assert.equal(needsSession({ pathname: path }), true, path);
     }
   });
 });

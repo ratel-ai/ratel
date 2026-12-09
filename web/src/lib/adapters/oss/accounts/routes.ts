@@ -47,10 +47,16 @@ export function isLoginRoute(pathname: string): boolean {
  * would also open a console page whose id has a dot. A new public file is behind the login
  * until it is added here.
  */
-const PUBLIC_FILES = ["/icon.png", "/og.png", "/favicon.ico", "/robots.txt", "/agent", "/badgers"];
+const PUBLIC_FILES = ["/icon.png", "/og.png", "/favicon.ico", "/robots.txt"];
+
+/** The folders of web/public that hold images: only an image file in them is public. */
+const PUBLIC_IMAGE_FOLDERS = ["/agent/", "/badgers/"];
+const IMAGE_FILE = /^[\w.-]+\.(png|svg|jpe?g|webp|gif)$/;
 
 function isStaticFile(pathname: string): boolean {
-  return PUBLIC_FILES.some((prefix) => under(pathname, prefix));
+  if (PUBLIC_FILES.includes(pathname)) return true;
+  const folder = PUBLIC_IMAGE_FOLDERS.find((prefix) => pathname.startsWith(prefix));
+  return folder !== undefined && IMAGE_FILE.test(pathname.slice(folder.length));
 }
 
 export type GuardRequest = {
