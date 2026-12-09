@@ -116,6 +116,28 @@ describe("roles and removal", () => {
     assert.equal((await removeAccount(db, other.id)).ok, false, "Bob is the last admin now");
   });
 
+  it("removing a person ends the invites they made", async () => {
+    const { db, admin } = await fixture();
+    const bob = await createAccount(db, { ...joiner, role: "admin" });
+    const bobs = await createInvite(db, { role: "admin", createdBy: bob.id });
+    const adas = await createInvite(db, { role: "member", createdBy: admin.id });
+    assert.deepEqual(await removeAccount(db, bob.id), { ok: true });
+    assert.equal(await inviteValid(db, bobs.token), null, "Bob cannot come back with his link");
+    assert.equal(await inviteValid(db, adas.token), "member", "Ada's invite is not touched");
+  });
+
+  it("making an admin a member ends the admin invites they made, not the member ones", async () => {
+    const { db, admin } = await fixture();
+    const bob = await createAccount(db, { ...joiner, role: "admin" });
+    const asAdmin = await createInvite(db, { role: "admin", createdBy: bob.id });
+    const asMember = await createInvite(db, { role: "member", createdBy: bob.id });
+    const adas = await createInvite(db, { role: "admin", createdBy: admin.id });
+    assert.deepEqual(await setRole(db, bob.id, "member"), { ok: true });
+    assert.equal(await inviteValid(db, asAdmin.token), null);
+    assert.equal(await inviteValid(db, asMember.token), "member");
+    assert.equal(await inviteValid(db, adas.token), "admin");
+  });
+
   it("removing a person signs them out", async () => {
     const { db } = await fixture();
     const bob = await createAccount(db, { ...joiner, role: "member" });
