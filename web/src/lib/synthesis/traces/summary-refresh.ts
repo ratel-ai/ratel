@@ -2,6 +2,7 @@ import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { GEO_COUNTRY_KEY, GEO_REGION_KEY } from "@/lib/ingest/geo/locate";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
 import { getDb } from "@/lib/platform/db/client";
+import { lastModelCallFailedSql, rootFailedSql } from "@/lib/synthesis/traces/run-status-sql";
 import { traceSummaryCursor } from "@/lib/synthesis/traces/schema";
 
 /**
@@ -303,6 +304,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
       select distinct on (s.project_id, s.trace_id)
         s.project_id, s.trace_id, s.started_at, s.duration_ms,
         (s.status_code = 2) as root_error,
+        ${rootFailedSql(sql`s.status_code`, sql`s.attributes`)} as root_failed,
         nullif(btrim(s.service_name), '') as service_name,
         nullif(btrim(coalesce(
           s.attributes ->> 'deployment.environment.name',
@@ -323,6 +325,12 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
         s.project_id,
         s.trace_id,
         bool_or(s.status_code = 2) as has_error,
+        ${lastModelCallFailedSql({
+          statusCode: sql`s.status_code`,
+          spanClass: sql`s.span_class`,
+          startedAt: sql`s.started_at`,
+          spanId: sql`s.span_id`,
+        })} as last_model_call_failed,
         coalesce(sum(s.input_tokens), 0)::bigint as input_tokens,
         coalesce(sum(s.output_tokens), 0)::bigint as output_tokens,
         coalesce(sum(s.cost_usd), 0)::numeric(18, 6) as cost_usd,
@@ -371,7 +379,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
       models, tools, service_name, environment, agents, mcp_servers, root_error, geo_country, geo_region,
       session_id, end_user_id, properties,
       tool_calls, llm_calls, first_input_tokens, idle_ms, max_gap_ms, finish_reason,
-      ttft_ms
+      ttft_ms, run_failed
     )
     select
       r.project_id,
@@ -402,7 +410,8 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
       g.idle_ms,
       g.max_gap_ms,
       a.finish_reason,
-      a.ttft_ms
+      a.ttft_ms,
+      (r.root_failed or a.last_model_call_failed)
     from representatives r
     join aggregates a
       on a.project_id = r.project_id and a.trace_id = r.trace_id
@@ -437,7 +446,8 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
       idle_ms = excluded.idle_ms,
       max_gap_ms = excluded.max_gap_ms,
       finish_reason = excluded.finish_reason,
-      ttft_ms = excluded.ttft_ms
+      ttft_ms = excluded.ttft_ms,
+      run_failed = excluded.run_failed
   `);
 }
 

@@ -11,6 +11,11 @@ import {
   type SessionsDb,
 } from "@/lib/synthesis/traces-sessions/cursor";
 import type { SessionsFilter } from "@/lib/synthesis/traces-sessions/view";
+import {
+  failedSessionsByLastRunCte,
+  lastRunCte,
+  sessionFailedByLastRunSql,
+} from "./session-status-sql";
 
 /**
  * The Sessions tab (RC-502, decisions
@@ -30,8 +35,11 @@ import type { SessionsFilter } from "@/lib/synthesis/traces-sessions/view";
  * rows only.
  *
  * Status (derived): Active when the session has an open turn or its last
- * activity is less than 5 minutes old; else Failed when a turn failed (an
- * error step, or an error span in its trace); else Completed.
+ * activity is less than 5 minutes old; else Failed when it failed; else
+ * Completed. With the `unifiedRunStatus` switch (RAT-2125) a session failed
+ * when its last run failed by the shared failed-run rule
+ * (`session-status-sql.ts`); off it, when a turn failed (an error step, or an
+ * error span in its trace).
  *
  * PRIVACY: the text is read only through `listRunAsks`; every other read is ids, counts and times.
  */
@@ -69,6 +77,8 @@ export interface ListSessionListOptions {
   now?: Date;
   /** RC-505 property filters: a session matches when any of its turns does. */
   traces?: TraceFilter;
+  /** The `unifiedRunStatus` switch: a session's failure follows its last run (RAT-2125). */
+  unifiedRunStatus?: boolean;
 }
 
 export const SESSION_LIST_PAGE_SIZE = 50;
@@ -96,6 +106,7 @@ export async function listSessionList(
         decodeSessionsCursor(options.cursor),
         limit + 1,
         options.traces,
+        options.unifiedRunStatus === true,
       ),
     ),
   );
@@ -108,6 +119,7 @@ export async function listSessionList(
     page.map((head) => head.id),
     options.now ?? new Date(),
     db,
+    options.unifiedRunStatus === true,
   );
   logger.info(
     {
@@ -145,12 +157,15 @@ export function sessionListPageQuery(
   cursor: SessionsCursor | null,
   limit: number,
   traces?: TraceFilter,
+  unifiedRunStatus = false,
 ): SQL {
   const matches = traceFilterCondition(projectId, traces);
   // Failed sessions are found once per page: closed turns with an error step,
   // plus OTLP turns whose trace has an error span (by `otlp:<trace id>` on
   // `trace_turns_project_turn_key_idx`), not one lookup per walked turn.
-  const failedSessions = sql`with failed_sessions as (
+  const failedSessions = unifiedRunStatus
+    ? failedSessionsByLastRunCte(projectId, OTLP_KEY)
+    : sql`with failed_sessions as (
       select f.session_id from trace_turns f
       where f.project_id = ${projectId} and f.error_count > 0
       union
@@ -241,6 +256,7 @@ async function loadRows(
   sessionIds: readonly string[],
   now: Date,
   db: SessionsDb,
+  unifiedRunStatus = false,
 ): Promise<SessionListRow[]> {
   if (sessionIds.length === 0) return [];
   const aggregates = rowsOf<SessionAggregate>(
@@ -274,18 +290,20 @@ async function loadRows(
         join otel_trace_summaries s on s.project_id = ${projectId} and s.trace_id = r.trace_id
         group by r.session_id
       )
+      ${unifiedRunStatus ? sql`, ${lastRunCte("last_run", projectId, "session_traces")}` : sql``}
       select t.session_id as id,
         count(*)::int as turns,
         to_char(min(t.started_at) at time zone 'UTC', ${AT_FORMAT}) as started_at,
         to_char(max(t.ended_at) at time zone 'UTC', ${AT_FORMAT}) as ended_at,
         bool_or(t.status = 'open') as open,
-        bool_or(t.error_count > 0) or coalesce(max(x.has_error::int) = 1, false) as failed,
+        ${unifiedRunStatus ? sessionFailedByLastRunSql("t", "l") : sql`bool_or(t.error_count > 0) or coalesce(max(x.has_error::int) = 1, false)`} as failed,
         max(x.tokens) as tokens,
         max(x.cost) as cost,
         (array_agg(t.trace_id order by t.started_at, t.id))[1] as first_trace,
         (array_agg(t.trace_id order by t.started_at desc, t.id desc))[1] as last_trace
       from turns t
       left join traces x on x.session_id = t.session_id
+      ${unifiedRunStatus ? sql`left join last_run l on l.session_id = t.session_id` : sql``}
       group by t.session_id`),
   );
   const byId = new Map(aggregates.map((row) => [row.id, row]));

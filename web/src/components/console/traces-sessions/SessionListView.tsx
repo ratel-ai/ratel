@@ -95,6 +95,8 @@ export interface SessionListViewProps {
   askNote?: AskCopy | null;
   /** An agent host or a tool server (`readsAsRuns`): the side panel lists runs, not bubbles. */
   asRuns?: boolean;
+  /** `unifiedRunStatus` (RAT-2125): a session failed when its last run failed; absent, as before. */
+  unifiedRunStatus?: boolean;
 }
 
 /**
@@ -163,7 +165,11 @@ export function SessionListView(props: SessionListViewProps) {
           <div className="rounded-lg border border-line" data-sessions-empty="no-failed">
             <EmptyState
               title="No failed sessions"
-              description="No session had a turn that ended in an error."
+              description={
+                props.unifiedRunStatus
+                  ? "No session ended on a failed run."
+                  : "No session had a turn that ended in an error."
+              }
               action={
                 <Button
                   variant="secondary"

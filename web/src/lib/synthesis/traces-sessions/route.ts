@@ -17,7 +17,7 @@ export interface TracesSessionsRouteDeps {
 /** Resolves the caller's project, then answers with `read` of it as JSON. */
 export async function tracesSessionsResponse<T>(
   projectId: string,
-  read: (projectId: string) => Promise<T>,
+  read: (projectId: string, scope: { organizationId: string }) => Promise<T>,
   deps: TracesSessionsRouteDeps,
 ): Promise<Response> {
   if (!deps.dbConfigured())
@@ -28,5 +28,8 @@ export async function tracesSessionsResponse<T>(
   const scope = await deps.findProject(projectId, session.userId);
   if (!scope) return Response.json({ ok: false, message: "Not found." }, { status: 404 });
   deps.setLogContext({ project_id: scope.projectId, organization_id: scope.organizationId });
-  return Response.json({ ok: true, data: await read(scope.projectId) });
+  return Response.json({
+    ok: true,
+    data: await read(scope.projectId, { organizationId: scope.organizationId }),
+  });
 }

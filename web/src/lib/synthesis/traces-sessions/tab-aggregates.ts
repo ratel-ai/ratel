@@ -7,6 +7,10 @@ import {
   type TraceVolumeOptions,
   type TraceWindow,
 } from "@/lib/synthesis/traces/queries";
+import {
+  lastRunCte,
+  sessionFailedByLastRunSql,
+} from "@/lib/synthesis/traces/v2/session-status-sql";
 import type { VolumePoint } from "@/lib/synthesis/traces/v2/volume";
 import type { SessionsDb } from "./cursor";
 
@@ -21,10 +25,15 @@ import type { SessionsDb } from "./cursor";
  * key or by its steps' events, as an MCP `otlp-run:` turn holds one trace per
  * tool call) is part of that session and never a run of its own. A session is
  * failed when a turn has an error step or a span of its traces ended in an
- * error. PRIVACY: ids, counts, times and costs only.
+ * error; with the `unifiedRunStatus` switch (RAT-2125), when its last run
+ * failed (`session-status-sql.ts`), as the list reads it. PRIVACY: ids, counts, times and costs only.
  */
 
-export type TabAggregateOptions = TraceWindow & TraceVolumeOptions;
+export type TabAggregateOptions = TraceWindow &
+  TraceVolumeOptions & {
+    /** The `unifiedRunStatus` switch: a session's failure follows its last run (RAT-2125). */
+    unifiedRunStatus?: boolean;
+  };
 
 export interface SessionsAggregate {
   count: number;
@@ -67,6 +76,7 @@ export async function getSessionsAggregate(
   db: SessionsDb = getDb(),
 ): Promise<SessionsAggregate> {
   const { since, until } = options;
+  const unified = options.unifiedRunStatus === true;
   const hour =
     options.volumeBucket === "hour"
       ? sql`extract(hour from at at time zone 'UTC')::int`
@@ -99,14 +109,17 @@ export async function getSessionsAggregate(
       from session_traces p join otel_spans s on s.project_id = ${projectId} and s.trace_id = p.trace_id
       group by p.session_id
     ),
+    ${unified ? sql`${lastRunCte("last_run", projectId, "session_traces")},` : sql``}
     sessions as (
       select u.session_id, max(u.ended_at) as at,
         extract(epoch from max(u.ended_at) - min(u.started_at))::float8 * 1000 as duration_ms,
-        bool_or(u.error_count > 0) as failed
-      from turns u group by u.session_id
+        ${unified ? sessionFailedByLastRunSql("u", "l") : sql`bool_or(u.error_count > 0)`} as failed
+      from turns u
+      ${unified ? sql`left join last_run l on l.session_id = u.session_id` : sql``}
+      group by u.session_id
     ),
     items as (
-      select s.at, s.duration_ms, (s.failed or coalesce(p.failed, false)) as failed, coalesce(p.cost, 0)::float8 as cost
+      select s.at, s.duration_ms, ${unified ? sql`s.failed` : sql`(s.failed or coalesce(p.failed, false))`} as failed, coalesce(p.cost, 0)::float8 as cost
       from sessions s left join session_spans p on p.session_id = s.session_id
       where ${inWindow(sql`s.at`)}
     )

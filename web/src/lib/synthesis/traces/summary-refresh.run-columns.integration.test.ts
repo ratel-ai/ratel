@@ -118,6 +118,71 @@ test("a run with no model or tool span gets zero counts and no idle figures", as
   await client.close();
 });
 
+// RAT-2125: run_failed, the shared failed-run rule, so a session can read its last run.
+test("a failed tool step the run recovered from leaves run_failed false; has_error stays true", async () => {
+  const { client, db } = await setup();
+  await insertOtelSpans(
+    PROJECT_ID,
+    [
+      span(1, { spanId: ROOT, parentSpanId: null, name: "agent.run" }, 0, 5_000),
+      span(2, { spanClass: "tool", name: "execute_tool fetch", statusCode: 2 }, 0, 1_000),
+      span(3, { spanClass: "llm_call", model: "gpt-5" }, 2_000, 1_000),
+    ],
+    db,
+  );
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  assert.deepEqual(await failure(db), { hasError: true, runFailed: false });
+  await client.close();
+});
+
+test("a failed last model call sets run_failed", async () => {
+  const { client, db } = await setup();
+  await insertOtelSpans(
+    PROJECT_ID,
+    [
+      span(1, { spanId: ROOT, parentSpanId: null, name: "agent.run" }, 0, 5_000),
+      span(2, { spanClass: "llm_call", model: "gpt-5" }, 0, 1_000),
+      span(3, { spanClass: "llm_call", model: "gpt-5", statusCode: 2 }, 2_000, 1_000),
+    ],
+    db,
+  );
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  assert.deepEqual(await failure(db), { hasError: true, runFailed: true });
+  await client.close();
+});
+
+test("a root span that reports a failed outcome sets run_failed with no error span", async () => {
+  const { client, db } = await setup();
+  await insertOtelSpans(
+    PROJECT_ID,
+    [
+      span(
+        1,
+        {
+          spanId: ROOT,
+          parentSpanId: null,
+          name: "agent.run",
+          attributes: { "ratel.run.outcome": "failed" },
+        },
+        0,
+        5_000,
+      ),
+      span(2, { spanClass: "llm_call", model: "gpt-5" }, 0, 1_000),
+    ],
+    db,
+  );
+  await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+  assert.deepEqual(await failure(db), { hasError: false, runFailed: true });
+  await client.close();
+});
+
+async function failure(db: TestDb) {
+  const [row] = await db
+    .select({ hasError: otelTraceSummaries.hasError, runFailed: otelTraceSummaries.runFailed })
+    .from(otelTraceSummaries);
+  return row;
+}
+
 async function setup() {
   const client = await createMigratedPGlite();
   await client.exec(`

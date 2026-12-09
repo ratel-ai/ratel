@@ -4,7 +4,7 @@ import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimenta
 /**
  * Whether the shared failed-run rule (`runStatusOf`, RP-1797) decides failed runs: the core's
  * `unifiedRunStatus` switch, off by default. With it on, list_traces, get_run_stats, the Runs
- * page and Agent health count the same runs as failed. A failed decision is off.
+ * page and Agent health count the same runs as failed, and a session fails on its last run. A failed decision is off.
  */
 export const UNIFIED_RUN_STATUS_FLAG = "unifiedRunStatus" as const;
 

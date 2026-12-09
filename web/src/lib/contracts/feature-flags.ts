@@ -26,8 +26,8 @@ export const CORE_FLAGS = [
   "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
-  // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
-  // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
+  // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page,
+  // Agent health and the Sessions tab (a session fails on its last run, RAT-2125). Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
   "unifiedRunStatus",
   // Owner: rstagi (RP-1800). Agent health figures read the window they show: issues recomputed on
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
