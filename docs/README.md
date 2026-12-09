@@ -11,6 +11,7 @@ schemas/                          JSON Schemas of the platform's documents
 self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
 self-hosting/integrations.md      Self-hosting: Slack, sandboxes and the Ratel Cloud services
 self-hosting/kafka.md             Self-hosting: Kafka as the ingest queue (INGEST_KAFKA_WRITE)
+self-hosting/ingest-queue.md      Self-hosting: choose direct ingest, the Postgres queue or Kafka
 geography.md                      Where traces come from: the map widget and its data
 baseline-capture-distributed.md   Collecting seeding evidence from a multi-instance host
 internal-api.md                   The service-to-service routes, off by default
@@ -20,6 +21,8 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 ## Guides
 
 [Sending data](self-hosting/sending-data.md) — how a self-hosted install takes traces, logs, SDK events, the tool catalog and skills. It covers keys, endpoints and limits, the OpenTelemetry Collector for gRPC and fan-out (`deploy/otel-collector.yaml`), loading past traces with `otlp:replay`, and which attributes unlock which pages.
+
+[Choose how ingest is stored](self-hosting/ingest-queue.md) — direct ingest, the Postgres queue (`EXPERIMENTAL_INGEST_QUEUE`) or Kafka: what each needs, order, retry, what happens when a queue is down, the settings, both switches on, and how to switch without losing queued data.
 
 [Kafka as the ingest queue](self-hosting/kafka.md) — the writer (`INGEST_KAFKA_WRITE`) and the reader (`INGEST_QUEUE=kafka`), the topics to create, a compose example with a single-broker Kafka (`docker-compose.kafka.yml`), and the answers senders get.
 
