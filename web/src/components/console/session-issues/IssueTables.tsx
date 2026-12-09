@@ -126,6 +126,8 @@ export interface IssuesTableProps extends ListProps {
   applied?: Readonly<Record<string, string>>;
   /** The one list (`healthOneIssueList`): both sources already in one order; `rows` and `healthRows` are then not listed. */
   oneList?: readonly ListRow[];
+  /** The one list's shares of the calls that go wrong, by row id; a row without one is not counted in calls. */
+  shares?: ReadonlyMap<string, number>;
 }
 
 /** A row of the list: a session issue, or one of Agent health's own. */
@@ -173,6 +175,7 @@ export function IssuesTable({
   matched,
   applied = {},
   oneList,
+  shares,
   ...props
 }: IssuesTableProps) {
   const { projectId, query, sent, now } = props;
@@ -277,8 +280,16 @@ export function IssuesTable({
           />
         ),
     },
-    figure<ListRow>(props, "share", "Share of waste", (row) =>
-      isHealth(row) ? (
+    figure<ListRow>(props, "share", shares ? "Share of calls" : "Share of waste", (row) =>
+      shares ? (
+        shares.has(row.id) ? (
+          formatPercent(shares.get(row.id))
+        ) : (
+          <span className="text-xs text-fg-subtle" data-not-counted="">
+            Not counted in calls
+          </span>
+        )
+      ) : isHealth(row) ? (
         <span className={FAINT} title="Counted by Agent health, apart from the waste.">
           {MISSING}
         </span>

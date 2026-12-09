@@ -3,8 +3,13 @@ import { Section } from "@ratel/design-system/section";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { IssuesTable } from "@/components/console/session-issues/IssueTables";
+import { ParetoLine } from "@/components/console/session-issues/SessionIssuesView";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
-import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
+import {
+  type OneIssueListModel,
+  oneListPareto,
+  paretoSentence,
+} from "@/lib/views/health/session-issues/one-list";
 
 /**
  * Agent health's issues and the Session issues as one list (`healthOneIssueList`), in place of
@@ -14,9 +19,7 @@ import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-li
  */
 export function OneIssueList({ model, now }: { model: OneIssueListModel; now: string }) {
   const { page, rows, health, fixLinks, href } = model;
-  const fixFirst = new Map(
-    (page.focus?.causes ?? []).map((cause, index) => [cause.problemId, index + 1]),
-  );
+  const pareto = oneListPareto(rows);
   return (
     <Section
       title="Issues"
@@ -31,7 +34,8 @@ export function OneIssueList({ model, now }: { model: OneIssueListModel; now: st
         </Link>
       }
     >
-      <div data-one-issue-list={rows.length}>
+      <div data-one-issue-list={rows.length} className="flex flex-col gap-3">
+        <ParetoLine sentence={paretoSentence(pareto)} />
         <IssuesTable
           projectId={page.projectId}
           query={page.query}
@@ -41,7 +45,8 @@ export function OneIssueList({ model, now }: { model: OneIssueListModel; now: st
           rows={page.state === "ready" ? page.list.rows : []}
           oneList={rows}
           filtered={false}
-          fixFirst={fixFirst}
+          fixFirst={pareto.fixFirst}
+          shares={pareto.shares}
           showGroup
           fixLinks={fixLinks}
           matched={health?.matched}

@@ -82,7 +82,7 @@ test("both pages list every session issue and each placed Agent health issue onc
       "release_failing",
       "stalled_calls",
     ]);
-    assert.deepEqual(attributeValues(html, "data-issue-row"), sessionIds);
+    assert.deepEqual(attributeValues(html, "data-issue-row").sort(), [...sessionIds].sort());
     for (const out of ["Traces missing", "Asks split up", "Two asks in a turn"])
       assert.doesNotMatch(html, new RegExp(out));
     // The rows say their group; Agent health's two new kinds sit under Errors and Latency.
@@ -106,5 +106,21 @@ test("?peek=<id> opens the Panel on a session issue and on one of Agent health's
     assert.deepEqual(attributeValues(health, "data-health-issue-row"), ["magnet"]);
     const session = selectedRow(open(`peek=${encodeURIComponent(first.id)}`));
     assert.deepEqual(attributeValues(session, "data-issue-row"), [first.kind]);
+  }
+});
+
+test("one line above the list says the Pareto; its count is the Fix first badges; no chart on either page", () => {
+  for (const html of [sessionPage(), healthPage()]) {
+    const line = /data-one-list-pareto="">([^<]*)</.exec(html)?.[1] ?? "";
+    assert.match(
+      line,
+      /^(\d+) of (\d+) issues? causes? \d+% of the calls that go wrong\. Fix (these|it) first\.$|^These \d+ issues cause all|^1 issue causes all/,
+    );
+    const count = Number(/^(?:These )?(\d+)/.exec(line)?.[1]);
+    assert.equal(attributeValues(html, "data-issue-fix-first").length, count);
+    // The line comes before the list.
+    assert.ok(html.indexOf("data-one-list-pareto") < html.indexOf("<table"));
+    assert.doesNotMatch(html, /data-pareto-chart|<svg[^>]*role="img"/);
+    assert.match(html, /Share of calls/);
   }
 });

@@ -5,11 +5,12 @@ import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import type { IssueInput } from "@/lib/views/fixes/build";
 import type { IssueFixLink } from "./fix-links";
 import { loadProblemsPage } from "./page-load";
-import type { IssueRow, ProblemsPageModel } from "./page-model";
+import { FOCUS_TARGET, type IssueRow, type ProblemsPageModel } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY, type ProblemsQuery, problemsHref } from "./paths";
 import {
   type HealthIssueRows,
   healthIssueRows,
+  isHealthRow,
   loadHealthIssues,
   type OneListRow,
   oneIssueList,
@@ -28,7 +29,60 @@ const logger = getLogger("health/session-issues/one-list");
 export function sessionFigure(sort: string): (row: IssueRow) => number | null {
   if (sort === "sessions") return (row) => row.sessions;
   if (sort === "times") return (row) => row.occurrences;
-  return (row) => row.waste?.share ?? null;
+  // The default order, in the one unit both sources count: calls affected.
+  return (row) => row.waste?.wastedCalls ?? null;
+}
+
+/** The calls a row of the one list counts: a session issue's wasted calls, or Agent health's own count; null for none. */
+export function rowCalls(row: OneListRow<IssueRow>): number | null {
+  const calls = isHealthRow(row) ? (row.calls ?? null) : (row.waste?.wastedCalls ?? null);
+  return calls !== null && calls > 0 ? calls : null;
+}
+
+/** The Pareto over both sources, counted in calls. */
+export interface OneListPareto {
+  /** By row id: its share of the calls that go wrong, for the rows counted in calls; they add up to 1. */
+  shares: ReadonlyMap<string, number>;
+  /** The few behind {@link FOCUS_TARGET} of those calls, by id, with their rank: Fix first. */
+  fixFirst: ReadonlyMap<string, number>;
+  /** How many rows are counted in calls. */
+  counted: number;
+  /** The few's part of the calls, in [0, 1]. */
+  share: number;
+}
+
+/** The few rows behind most of the calls that go wrong, as `vitalFew` takes them. Pure. */
+export function oneListPareto(rows: readonly OneListRow<IssueRow>[]): OneListPareto {
+  const counted = rows
+    .map((row, index) => ({ id: row.id, calls: rowCalls(row), index }))
+    .filter((one): one is { id: string; calls: number; index: number } => one.calls !== null)
+    .sort((a, b) => b.calls - a.calls || a.index - b.index);
+  const total = counted.reduce((sum, one) => sum + one.calls, 0);
+  const shares = new Map(counted.map((one) => [one.id, total > 0 ? one.calls / total : 0]));
+  const fixFirst = new Map<string, number>();
+  let share = 0;
+  for (const one of counted) {
+    if (fixFirst.size > 0 && share >= FOCUS_TARGET) break;
+    fixFirst.set(one.id, fixFirst.size + 1);
+    share += shares.get(one.id) ?? 0;
+  }
+  return { shares, fixFirst, counted: counted.length, share: Math.min(1, share) };
+}
+
+/**
+ * The Pareto as one sentence: "3 of 16 issues cause 80% of the calls that go wrong. Fix these
+ * first." Its count is the number of Fix first rows. Null when no row is counted in calls.
+ */
+export function paretoSentence({ fixFirst, counted, share }: OneListPareto): string | null {
+  const few = fixFirst.size;
+  if (few === 0) return null;
+  const them = few === 1 ? "it" : "these";
+  if (few === counted)
+    return few === 1
+      ? "1 issue causes all the calls that go wrong. Fix it first."
+      : `These ${few} issues cause all the calls that go wrong. Fix ${them} first.`;
+  const percent = `${Math.round(share * 100)}%`;
+  return `${few} of ${counted} issues ${few === 1 ? "causes" : "cause"} ${percent} of the calls that go wrong. Fix ${them} first.`;
 }
 
 /** The page's rows and Agent health's in one order, the query's. Empty when the page has no list. */

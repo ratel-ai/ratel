@@ -19,7 +19,11 @@ import {
   formatTimestamp,
 } from "@/lib/synthesis/traces/v2/format";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
-import { oneListRows } from "@/lib/views/health/session-issues/one-list";
+import {
+  oneListPareto,
+  oneListRows,
+  paretoSentence,
+} from "@/lib/views/health/session-issues/one-list";
 import type { ProblemsPageModel } from "@/lib/views/health/session-issues/page-model";
 import { problemsHref } from "@/lib/views/health/session-issues/paths";
 import {
@@ -137,6 +141,9 @@ function Body({
     : [];
   const healthCounts = healthGroupCounts(showHealth ? healthAll : []);
   const here = problemsHref(projectId, query);
+  // The one list: both sources in one order, ranked in calls, its Pareto said in one sentence.
+  const joined = oneList ? oneListRows(model, health) : null;
+  const pareto = joined ? oneListPareto(joined) : null;
   return (
     <div className="flex flex-col gap-6" data-session-issues-view={query.view}>
       {capped ? (
@@ -175,18 +182,19 @@ function Body({
         {list.view === "issues" && query.group === "errors" ? (
           <NoReasonNote totals={model.totals} />
         ) : null}
+        {pareto ? <ParetoLine sentence={paretoSentence(pareto)} /> : null}
         {list.view === "issues" ? (
           <IssuesTable
             {...shared}
             rows={list.rows}
             filtered={query.group !== null || query.kind !== null}
-            fixFirst={fixFirstRanks(model)}
+            fixFirst={pareto ? pareto.fixFirst : fixFirstRanks(model)}
             showGroup={query.group === null}
             fixLinks={fixLinks}
             healthRows={healthRows}
             matched={health?.matched}
             applied={applied}
-            {...(oneList ? { oneList: oneListRows(model, health) } : {})}
+            {...(joined && pareto ? { oneList: joined, shares: pareto.shares } : {})}
           />
         ) : null}
         {list.view === "issues" && healthAll.length > 0 && !oneList ? (
@@ -207,6 +215,16 @@ function Body({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** The one list's Pareto, one line above it; nothing when no issue counts a call that went wrong. */
+export function ParetoLine({ sentence }: { sentence: string | null }) {
+  if (!sentence) return null;
+  return (
+    <p className="text-ui font-medium text-fg" data-one-list-pareto="">
+      {sentence}
+    </p>
   );
 }
 

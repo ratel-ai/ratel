@@ -6,10 +6,12 @@ import { PROBLEM_GROUPS } from "@/lib/readings/trace-problems/groups";
 import { SIGNAL_KINDS } from "@/lib/readings/trace-signals/view";
 import { issue } from "@/lib/views/fixes/test-fixtures";
 import { HEALTH_ONE_ISSUE_LIST_FLAG, healthOneIssueListEnabled } from "./gate";
-import { oneListRows } from "./one-list";
+import { oneListPareto, oneListRows, paretoSentence } from "./one-list";
 import type { IssueRow, ProblemsPageModel } from "./page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 import {
+  HEALTH_CALLS,
+  healthCalls,
   healthIssueRows,
   type MatchableIssue,
   ONE_LIST_OUT_REASONS,
@@ -101,7 +103,7 @@ test("without the one list, the rows are as before: the same kinds, without the 
 const row = (id: string, share: number | null, times: number) =>
   ({ id, share, times }) as { id: string; share: number | null; times: number };
 
-test("by share, Agent health's rows come after the session issues with a share, worst first", () => {
+test("rows that count no calls come after the ranked ones: the session issues first, then Agent health's worst first", () => {
   const { rows: health } = healthIssueRows(
     "p",
     [
@@ -118,7 +120,7 @@ test("by share, Agent health's rows come after the session issues with a share, 
   });
   assert.deepEqual(
     list.map((one) => one.id),
-    ["s1", "s3", "health:bad", "health:mild", "s2"],
+    ["s1", "s3", "s2", "health:bad", "health:mild"],
   );
   const byTimes = oneIssueList([row("s1", 0.7, 3), row("s2", null, 50)], health, {
     by: "times",
@@ -133,7 +135,12 @@ test("by share, Agent health's rows come after the session issues with a share, 
 });
 
 test("a group narrows both sources, a kind leaves Agent health's rows out", () => {
-  const sessionRow = { id: "slow_call:x", sessions: 2, occurrences: 4, waste: { share: 1 } };
+  const sessionRow = {
+    id: "slow_call:x",
+    sessions: 2,
+    occurrences: 4,
+    waste: { share: 1, wastedCalls: 30 },
+  };
   const page = {
     state: "ready",
     projectId: "p",
@@ -174,4 +181,97 @@ test("the one list is off without an organization or with the switch off, on whe
   });
   assert.equal(await healthOneIssueListEnabled({ id: "org" }, port(false)), false);
   assert.equal(await healthOneIssueListEnabled({ id: "org" }, port(true)), true);
+});
+
+const PARETO_ISSUES = [
+  issue({ id: "loop", kind: "error_loop", toolIds: ["a"], metrics: { errors: 40 } }),
+  issue({
+    id: "slow",
+    kind: "latency_outlier",
+    toolIds: ["b"],
+    metrics: { slowShare: 0.5, calls: 20 },
+  }),
+  issue({ id: "blocked", kind: "blocked_action", toolIds: ["c"], impact: 5 }),
+  issue({ id: "pad", kind: "padding_share", toolIds: ["d"], impact: 900 }),
+];
+
+test("every Agent health kind is counted in calls or not, and a kind's calls are what its detector counts", () => {
+  const counted = SIGNAL_KINDS.filter((kind) => HEALTH_CALLS[kind] !== null);
+  const notCounted = SIGNAL_KINDS.filter((kind) => HEALTH_CALLS[kind] === null);
+  assert.equal(counted.length + notCounted.length, SIGNAL_KINDS.length);
+  assert.deepEqual(Object.keys(HEALTH_CALLS).sort(), [...SIGNAL_KINDS].sort());
+  // Tools, listings and tokens are no calls: nothing is made up for them.
+  for (const kind of [
+    "unused_tool",
+    "padding_share",
+    "dead_tool",
+    "magnet",
+    "token_heavy",
+  ] as const)
+    assert.ok(notCounted.includes(kind), kind);
+  assert.deepEqual(
+    PARETO_ISSUES.map((one) => healthCalls(one)),
+    [40, 10, 5, null],
+  );
+});
+
+test("the shares of the rows counted in calls add up to 100%, and the sentence counts the Fix first rows", () => {
+  const sessionRow = (id: string, wastedCalls: number | null) =>
+    ({
+      id,
+      sessions: 1,
+      occurrences: 1,
+      waste: wastedCalls === null ? null : { wastedCalls },
+    }) as unknown as IssueRow;
+  const { rows: health } = healthIssueRows("p", PARETO_ISSUES, [], { oneList: true });
+  const rows = oneIssueList(
+    [sessionRow("s-big", 100), sessionRow("s-small", 5), sessionRow("s-none", null)],
+    health,
+    { by: "share", dir: "desc", figure: (one) => one.waste?.wastedCalls ?? null },
+  );
+  assert.deepEqual(
+    rows.map((one) => one.id),
+    ["s-big", "health:loop", "health:slow", "s-small", "health:blocked", "s-none", "health:pad"],
+  );
+  const pareto = oneListPareto(rows);
+  const total = [...pareto.shares.values()].reduce((sum, share) => sum + share, 0);
+  assert.ok(Math.abs(total - 1) < 1e-9);
+  assert.equal(pareto.counted, 5);
+  assert.equal(pareto.shares.has("s-none") || pareto.shares.has("health:pad"), false);
+  // 100 + 40 of 160 calls is 87.5%: past 80% with two.
+  assert.deepEqual(
+    [...pareto.fixFirst],
+    [
+      ["s-big", 1],
+      ["health:loop", 2],
+    ],
+  );
+  assert.equal(
+    paretoSentence(pareto),
+    "2 of 5 issues cause 88% of the calls that go wrong. Fix these first.",
+  );
+});
+
+test("with one issue, or none, the sentence still reads", () => {
+  const one = (calls: number[]) =>
+    oneListPareto(
+      calls.map((wastedCalls, index) => ({
+        id: `s${index}`,
+        waste: { wastedCalls },
+      })) as unknown as IssueRow[],
+    );
+  assert.equal(paretoSentence(one([])), null);
+  assert.equal(paretoSentence(one([0])), null);
+  assert.equal(
+    paretoSentence(one([7])),
+    "1 issue causes all the calls that go wrong. Fix it first.",
+  );
+  assert.equal(
+    paretoSentence(one([90, 5, 5])),
+    "1 of 3 issues causes 90% of the calls that go wrong. Fix it first.",
+  );
+  assert.equal(
+    paretoSentence(one([50, 50])),
+    "These 2 issues cause all the calls that go wrong. Fix these first.",
+  );
 });
