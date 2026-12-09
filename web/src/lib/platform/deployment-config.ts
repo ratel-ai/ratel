@@ -73,6 +73,18 @@ export function defaultSecretsCheck(config: DeploymentConfig = getConfig()): {
   return { action: config.app.insecureDefaults ? "banner" : "refuse", issues };
 }
 
+/**
+ * A warning for a deployed open-source install whose public origin is a local address. The image
+ * runs as production, so MCP clients and the links the app prints use BASE_URL (or
+ * APP_PUBLIC_URL), not the address a request came on. Null when there is nothing to say.
+ */
+export function publicOriginWarning(config: DeploymentConfig = getConfig()): string | null {
+  if (!isOss(config) || isLocalEnvironment(config.app.environment)) return null;
+  const origin = config.app.publicUrl || config.app.baseUrl;
+  if (isPublicUrl(origin)) return null;
+  return `[deployment] BASE_URL is ${origin || "unset"}: MCP clients and the links this app prints point there. Set BASE_URL to the address people open, e.g. https://ratel.example.com.`;
+}
+
 /** The log lines of {@link defaultSecretsCheck}'s result; empty for `none`. */
 export function defaultSecretsMessage(check: ReturnType<typeof defaultSecretsCheck>): string[] {
   const listed = check.issues.map((issue) => `[deployment]   - ${issue}`);

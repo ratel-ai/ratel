@@ -228,7 +228,7 @@ CRON_SECRET=<generated>
 SANDBOX_SECRETS_KEY=<generated with openssl rand -base64 32>
 ```
 
-With a `.env`, the app refuses to start while `POSTGRES_PASSWORD` or `TRACE_SIGNALS_HASH_SALT` is a public default, and the log names each one. `RATEL_INSECURE_DEFAULTS=1` starts anyway, with a banner in the log: use it only on your own machine. Without a `.env`, `docker compose up` sets it for you.
+With `RATEL_INSECURE_DEFAULTS=0` in `.env` (the installer and `.env.example` set it), the app refuses to start while `POSTGRES_PASSWORD` or `TRACE_SIGNALS_HASH_SALT` is a public default, and the log names each one. `RATEL_INSECURE_DEFAULTS=1` starts anyway, with a banner in the log: use it only on your own machine. When `.env` does not set it, `docker compose up` sets it to 1: that is the case with no `.env`, and with a `.env` written before this release, so add `RATEL_INSECURE_DEFAULTS=0` to an older one.
 
 Then start it with `docker compose up -d --wait`, and sign in as `RATEL_ADMIN_EMAIL`. Point your proxy at `127.0.0.1:3000`, and configure it so that:
 
