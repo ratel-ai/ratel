@@ -42,6 +42,21 @@ export const CORE_FLAGS = [
   // call; tools that wait or delegate are left out of every rule. Owner: bercaakbayir. Remove once it
   // is on for every organization.
   "sessionIssueCoverage",
+  // Agent health shows one issue list: its own issues and the session issues together, under the
+  // session issue groups, with the share of the calls that go wrong as a sentence and a shorter
+  // Panel. Owner: bercaakbayir. Remove once it is on for every organization.
+  "healthOneIssueList",
+  // A model reads the sessions of a stored session issue after the signal run: it judges the issue,
+  // names a cause, and the cause is checked on the traces before it is shown. Nothing runs without a
+  // model. Owner: bercaakbayir. Remove once it is on for every organization.
+  "sessionIssueJudge",
+  // A person can archive an issue or a fix and put it back; an archived one is kept and left out of
+  // the lists. Owner: bercaakbayir. Remove once it is on for every organization.
+  "issueArchive",
+  // Session issues lists what only reading a run can find: a fixed set of yes or no questions asked
+  // of a model, on projects that allow content. Owner: bercaakbayir. Remove once it is on for every
+  // organization.
+  "sessionIssueReads",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

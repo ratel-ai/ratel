@@ -88,6 +88,22 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "sessionIssueCoverage",
     note: "Session issues shows more: a tool that never works, failures without a reason at the Hypothesis tier, runs cut at a time limit, a second cause of runs without an answer, and repeats of a costly call. get_session_issues reads it.",
   },
+  {
+    key: "healthOneIssueList",
+    note: "Agent health shows one issue list: its own issues and the session issues together, under the session issue groups, with the share of the calls that go wrong as a sentence.",
+  },
+  {
+    key: "sessionIssueJudge",
+    note: "A model reads the sessions of a stored session issue after the signal run, and a cause it names is checked on the traces before it is shown. Nothing runs without a model.",
+  },
+  {
+    key: "issueArchive",
+    note: "A person can archive an issue or a fix and put it back; an archived one is kept and left out of the lists.",
+  },
+  {
+    key: "sessionIssueReads",
+    note: "Session issues lists what only reading a run can find, from a fixed set of yes or no questions asked of a model, on projects that allow content.",
+  },
 ];
 
 export interface AccountOperationDeps {

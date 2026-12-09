@@ -296,6 +296,10 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["provenFixes", false],
       ["sessionIssueWaits", false],
       ["sessionIssueCoverage", false],
+      ["healthOneIssueList", false],
+      ["sessionIssueJudge", false],
+      ["issueArchive", false],
+      ["sessionIssueReads", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -311,6 +315,10 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["provenFixes", subject],
     ["sessionIssueWaits", subject],
     ["sessionIssueCoverage", subject],
+    ["healthOneIssueList", subject],
+    ["sessionIssueJudge", subject],
+    ["issueArchive", subject],
+    ["sessionIssueReads", subject],
   ]);
 });
 

@@ -178,6 +178,10 @@ test("each flag has its own env var and file key", () => {
     FF_PROVEN_FIXES: "1",
     FF_SESSION_ISSUE_WAITS: "1",
     FF_SESSION_ISSUE_COVERAGE: "1",
+    FF_HEALTH_ONE_ISSUE_LIST: "1",
+    FF_SESSION_ISSUE_JUDGE: "1",
+    FF_ISSUE_ARCHIVE: "1",
+    FF_SESSION_ISSUE_READS: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -211,6 +215,10 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "provenFixes",
       "sessionIssueWaits",
       "sessionIssueCoverage",
+      "healthOneIssueList",
+      "sessionIssueJudge",
+      "issueArchive",
+      "sessionIssueReads",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());

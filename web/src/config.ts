@@ -90,6 +90,10 @@ const FLAG_ENV = {
   provenFixes: "FF_PROVEN_FIXES",
   sessionIssueWaits: "FF_SESSION_ISSUE_WAITS",
   sessionIssueCoverage: "FF_SESSION_ISSUE_COVERAGE",
+  healthOneIssueList: "FF_HEALTH_ONE_ISSUE_LIST",
+  sessionIssueJudge: "FF_SESSION_ISSUE_JUDGE",
+  issueArchive: "FF_ISSUE_ARCHIVE",
+  sessionIssueReads: "FF_SESSION_ISSUE_READS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
