@@ -9,8 +9,8 @@ const view: ViewBindings = {
   // the map's shapes are ~210 KB of it. Clusters are a table, as in the dashboard view.
   // React 19.3 adds ~30 KB to every view. The query contract's trace property, user, session and
   // task filters add ~5 KB. The Needs you cards (RTL-456: a card with its evidence, diff and
-  // actions) add ~6 KB.
-  budgetKb: 850,
+  // actions) add ~6 KB. Main and the console performance plan together (#646) bring it to 851 KB.
+  budgetKb: 860,
   bindings: [
     { tool: "get_overview", config: {} },
     { tool: "change_overview_layout", config: {} },
