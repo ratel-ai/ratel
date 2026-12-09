@@ -58,9 +58,11 @@ export const EDITIONS = [
 /**
  * The baseline document with one edition's section replaced, the other edition's kept as it is:
  * each section sits between `<!-- perf:baseline <composition> -->` and
- * `<!-- /perf:baseline <composition> -->`, under its `##` title.
+ * `<!-- /perf:baseline <composition> -->`, under its `##` title. What follows the last section
+ * (the staging runs, written by hand) is kept after it.
  */
 export function withEditionSection(document, composition, body, { header }) {
+  const tail = trailerOf(document ?? "");
   const sections = new Map(
     EDITIONS.map((edition) => [
       edition.composition,
@@ -74,9 +76,21 @@ export function withEditionSection(document, composition, body, { header }) {
       ({ composition: name, title }) =>
         `## ${title}\n\n<!-- perf:baseline ${name} -->\n\n${sections.get(name)}\n\n<!-- /perf:baseline ${name} -->`,
     ),
+    ...(tail ? [tail] : []),
   ]
     .join("\n\n")
     .concat("\n");
+}
+
+/** The text after the last edition's closing marker, trimmed; "" when there is none. */
+function trailerOf(document) {
+  const ends = EDITIONS.map(({ composition }) => {
+    const end = `<!-- /perf:baseline ${composition} -->`;
+    const at = document.indexOf(end);
+    return at === -1 ? -1 : at + end.length;
+  });
+  const last = Math.max(...ends);
+  return last === -1 ? "" : document.slice(last).trim();
 }
 
 function sectionOf(document, composition) {

@@ -72,3 +72,26 @@ test("the baseline document: one edition's section replaced, the other kept, Clo
   assert.doesNotMatch(again, /Cloud numbers\n/);
   assert.match(again, /OSS numbers v1/);
 });
+
+test("the baseline document: what follows the editions (the staging runs) is kept", () => {
+  const header = "# Baseline";
+  const both = withEditionSection(
+    withEditionSection(null, "oss", "OSS numbers", { header }),
+    "cloud",
+    "Cloud numbers",
+    { header },
+  );
+  const withStaging = `${both}\n## Staging\n\nStaging numbers\n`;
+  const again = withEditionSection(withStaging, "oss", "OSS numbers v2", { header });
+  assert.match(again, /OSS numbers v2/);
+  assert.ok(again.endsWith("<!-- /perf:baseline oss -->\n\n## Staging\n\nStaging numbers\n"));
+  const first = withEditionSection(
+    `${both}\n## Staging\n\nStaging numbers\n`,
+    "cloud",
+    "Cloud v2",
+    {
+      header,
+    },
+  );
+  assert.equal(first.match(/## Staging/g).length, 1);
+});

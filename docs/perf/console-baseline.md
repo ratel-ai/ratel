@@ -175,3 +175,72 @@ From `pnpm perf:analyze` (Turbopack's analyzer) at `e856f93a3623`, open-source c
 - Heaviest in agent-health: next 179.1 kB, @base-ui/react 93.2 kB, zod 35.6 kB, lucide-react 22.1 kB, tailwind-merge 8.9 kB, @base-ui/utils 8.3 kB, @floating-ui/core 4.0 kB, web/src/components/console/agent/NeedsYouCards.tsx 3.7 kB
 
 <!-- /perf:baseline oss -->
+
+## Staging
+
+The same four pages on https://staging.app.ratel.sh, timed from a laptop in Italy with a signed-in
+session: 10 runs per page after one warm-up, the same TTFB, shell and stream-end points as above
+(`web/scripts/perf/measure.mjs`). Measured 2026-12-09 around one deploy of the plan pair. Staging
+has no `[perf]` span output, and no Datadog APM durations were taken.
+
+| Run | When (UTC) | ratel | ratel-platform | Tasks |
+|---|---|---|---|---|
+| Main, before the deploy | 14:44 | `6e6a7c3115a786778e308b81f2954418bf3ff0f2` | `76fb3ee9ea7a79654694478c7f878b7d82f06df0` | running since 2026-12-08 22:17 |
+| Plan pair, first run | 15:55 | `bde5d1126929ef60b60937dbcd4a4638cccf73ac` | `c1e1a46febcf3853e840ac29ed244d7ec8b0dbea` | started at 15:50 |
+| Plan pair, second run | 15:57 | same | same | same |
+| Main, after the rollback | 16:14 | `6e6a7c3115a786778e308b81f2954418bf3ff0f2` | `76fb3ee9ea7a79654694478c7f878b7d82f06df0` | started at 16:02 |
+
+The plan pair was deployed by `deploy-staging.yml` (run 48327934182). Staging went back to main's
+image (`pf-76fb3ee9ea7a-6e6a7c3115a7`) through `rollback.yml` (run 48343292409). A main/main dispatch
+would not build: ratel-platform main needs `tldts` from ratel #644, which is not on main yet.
+
+### Plan pair against main, both on new tasks
+
+Median, with the p90 in brackets.
+
+| Page | Measure | Main (16:14) | Plan pair (15:57) | Change |
+|---|---|---:|---:|---:|
+| Overview | TTFB | 201 ms (279 ms) | 178 ms (252 ms) | -23 ms (-11%) |
+| Overview | Shell | 532 ms (1081 ms) | 507 ms (686 ms) | -25 ms (-5%) |
+| Overview | Stream end | 811 ms (1282 ms) | 782 ms (1134 ms) | -29 ms (-4%) |
+| Overview | HTML | 219 kB | 249 kB | +30 kB |
+| Dashboard | TTFB | 192 ms (243 ms) | 193 ms (213 ms) | +1 ms (+1%) |
+| Dashboard | Shell | 608 ms (875 ms) | 727 ms (952 ms) | +119 ms (+20%) |
+| Dashboard | Stream end | 1208 ms (2315 ms) | 909 ms (1365 ms) | -298 ms (-25%) |
+| Dashboard | HTML | 203 kB | 225 kB | +22 kB |
+| Traces | TTFB | 200 ms (255 ms) | 170 ms (227 ms) | -30 ms (-15%) |
+| Traces | Shell | 456 ms (531 ms) | 470 ms (710 ms) | +14 ms (+3%) |
+| Traces | Stream end | 661 ms (778 ms) | 638 ms (944 ms) | -23 ms (-3%) |
+| Traces | HTML | 273 kB | 308 kB | +35 kB |
+| Agent health | TTFB | 207 ms (255 ms) | 189 ms (209 ms) | -17 ms (-8%) |
+| Agent health | Shell | 607 ms (693 ms) | 534 ms (646 ms) | -73 ms (-12%) |
+| Agent health | Stream end | 645 ms (789 ms) | 616 ms (684 ms) | -30 ms (-5%) |
+| Agent health | HTML | 183 kB | 204 kB | +21 kB |
+
+On new tasks every request took about 185 ms to its first byte, a page or not: `/api/health`
+187 ms and a 404 (`/favicon.ico`) 185 ms on main at 16:12, 253 ms and 173 ms on the plan pair at
+15:58. That time is in each TTFB above and is most of the difference to the local build. The ALB
+alone answered in about 30 ms after TLS.
+
+### Main before the deploy (14:44)
+
+On tasks that had run since the evening before. Their TTFB was about 65 ms, so these numbers do not
+compare with the runs on new tasks.
+
+| Page | TTFB median | TTFB p90 | Shell median | Shell p90 | Stream end median | Stream end p90 | HTML |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Overview | 69 ms | 114 ms | 426 ms | 1213 ms | 775 ms | 1930 ms | 219 kB |
+| Dashboard | 61 ms | 214 ms | 651 ms | 1108 ms | 1039 ms | 2157 ms | 202 kB |
+| Traces | 64 ms | 150 ms | 382 ms | 504 ms | 583 ms | 869 ms | 273 kB |
+| Agent health | 65 ms | 142 ms | 406 ms | 550 ms | 474 ms | 679 ms | 183 kB |
+
+### Plan pair, first run (15:55)
+
+Five minutes after its rollout.
+
+| Page | TTFB median | TTFB p90 | Shell median | Shell p90 | Stream end median | Stream end p90 | HTML |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Overview | 243 ms | 271 ms | 628 ms | 1230 ms | 1015 ms | 1844 ms | 249 kB |
+| Dashboard | 203 ms | 313 ms | 700 ms | 836 ms | 1006 ms | 1219 ms | 225 kB |
+| Traces | 190 ms | 363 ms | 489 ms | 649 ms | 669 ms | 885 ms | 308 kB |
+| Agent health | 198 ms | 514 ms | 657 ms | 995 ms | 778 ms | 1047 ms | 204 kB |

@@ -34,7 +34,8 @@ the open-source edition. It asks each page once to warm up, then 10 times (`--ru
 `perf:analyze`. `--no-build` reuses the last build, `--no-analyze` skips the analyzer, and
 `--no-write` prints without touching the Markdown. `console-baseline.md` has a section per
 edition: a run replaces its own and keeps the other. Everything it measured is in
-`web/.perf/baseline-<edition>.json`.
+`web/.perf/baseline-<edition>.json`. Its "Staging" section, after both editions, records runs on
+staging.app.ratel.sh around one deploy; `perf:baseline` keeps it as it is.
 
 `perf:compare <base> <head>` checks each ref out in a worktree under
 `web/.perf/builds/<ratel sha>-<ratel-platform sha|oss>/`, installs and builds it, then times both
