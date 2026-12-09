@@ -4,7 +4,8 @@ import type { ParserEvent } from "./adapters/parse-worker";
  * The log lines of the RQL parser, for alerts in the log platform: a failed start is an error
  * (`rql_parser_start_failed`), a late or slow start and a parse in the server's process are
  * warnings (`rql_parser_late`, `rql_parser_slow_start`, `rql_parse_fallback`), and a start in time
- * is info (`rql_parser_ready`). Each line has `duration_ms` and the role of the process. A parse
+ * is info (`rql_parser_ready`). Each line has `duration_ms` and the role of the process. A start
+ * has `warmed_texts`, the warm-up texts the worker parsed first: zero is a cold worker. A parse
  * in process is logged at most once in `FALLBACK_LOG_EVERY_MS`, with the count since the last line.
  * No line has query text.
  */
@@ -36,7 +37,12 @@ export function parserLogReporter(
     switch (event.kind) {
       case "ready":
         (event.slow ? log.warn : log.info)(
-          { role, duration_ms: ms(event.startMs), waited_ms: ms(event.waitedMs) },
+          {
+            role,
+            duration_ms: ms(event.startMs),
+            waited_ms: ms(event.waitedMs),
+            warmed_texts: event.warmedTexts,
+          },
           event.slow ? "rql_parser_slow_start" : "rql_parser_ready",
         );
         return;

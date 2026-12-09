@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ParseWorker } from "../adapters/parse-worker";
-import { makeRqlParseWorker, RQL_WARMUP_TEXTS } from "../adapters/pgsql-ast-parser";
+import { type ParserEvent, ParseWorker } from "../adapters/parse-worker";
+import {
+  makeRqlParseWorker,
+  RQL_WARMUP_TEXTS,
+  reportParserEvents,
+} from "../adapters/pgsql-ast-parser";
 import { RQL_LIMITS } from "../compile";
 import { compileQuery } from "../domain/compile";
 
@@ -68,17 +72,43 @@ test("the warm-up texts of RQL cover count_if, GROUP BY and HAVING", () => {
   }
 });
 
-test("the Vibiz-shaped query parses well under the limit on a cold RQL worker", async () => {
+test("a worker says how many warm-up texts it parsed before it was ready", async () => {
+  const started = async (warmup?: string[]) => {
+    const events: ParserEvent[] = [];
+    const worker = new ParseWorker<number>({
+      module: fileURLToPath(new URL("./fixtures/slow-parser.cjs", import.meta.url)),
+      entry: "parse",
+      ...(warmup ? { warmup } : {}),
+      onEvent: (event) => events.push(event),
+    });
+    try {
+      await worker.warm();
+      return events.find((event) => event.kind === "ready");
+    } finally {
+      worker.close();
+    }
+  };
+  assert.equal((await started())?.warmedTexts, 0);
+  // A text that does not parse ran the grammar too: it counts.
+  assert.equal((await started(["abc", "fail", "abcd"]))?.warmedTexts, 3);
+});
+
+test("the RQL worker parses the Vibiz-shaped query in the limit, after it parsed its warm-up texts", async () => {
+  // No limit on the time of the parse here: `parseMs` is the wall time of the worker's thread, so
+  // a thread that the machine holds counts as parse time. The worker says what it parsed instead.
+  const events: ParserEvent[] = [];
+  reportParserEvents((event) => events.push(event));
   const worker = makeRqlParseWorker();
   try {
     await worker.warm();
+    const ready = events.find((event) => event.kind === "ready");
+    assert.ok(ready, "the worker said it is ready");
+    assert.ok(
+      ready.warmedTexts >= RQL_WARMUP_TEXTS.length,
+      `${ready.warmedTexts} warm-up texts parsed before ready`,
+    );
     const parsed = await worker.parse(VIBIZ_QUERY, RQL_LIMITS.parseTimeoutMs);
     assert.ok(parsed.ok, JSON.stringify(parsed));
-    // A warm parse of this text takes a few ms; a cold one took 15 to 50 ms on an idle machine.
-    assert.ok(
-      (parsed.parseMs ?? Number.POSITIVE_INFINITY) < RQL_LIMITS.parseTimeoutMs / 25,
-      `${parsed.parseMs?.toFixed(1)} ms`,
-    );
   } finally {
     worker.close();
   }
