@@ -1,8 +1,10 @@
 import { Page, PageHeader } from "@ratel/design-system/page-header";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import {
   PLAYGROUND_DESCRIPTION,
   PLAYGROUND_TITLE,
+  PlaygroundSkeleton,
 } from "@/components/console/playground/PlaygroundSkeleton";
 import { PlaygroundWorkbench } from "@/components/console/playground/PlaygroundWorkbench";
 import { requireProjectScope } from "@/components/console/settings/project-scope";
@@ -21,11 +23,6 @@ import { loadBench } from "@/lib/synthesis/playground/catalog";
 import { embeddingsConfigured } from "@/lib/synthesis/playground/embed";
 import { loadSuggestedPrompts, type SuggestedPrompt } from "@/lib/synthesis/playground/prompts";
 import { getSelectionDetail } from "@/lib/synthesis/traces/experiment-calibration-queries";
-
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
 
 export const metadata = { title: "Test a search" };
 
@@ -50,18 +47,27 @@ function suggestionWindow(): { since: Date; until: Date } {
   return { since: new Date(until.getTime() - 30 * 24 * 60 * 60 * 1000), until };
 }
 
+type TestSearchPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<SearchParams>;
+};
+
 /**
  * Catalog › Test a search (the route keeps its old name, `playground`): search this project's
  * live catalog with the SDK's own engine, and test rewritten descriptions before saving them.
  * Arriving from an experiment carries that search's ask and both variants' recorded results in.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function TestSearchPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<SearchParams>;
-}) {
+export default function TestSearchPage(props: TestSearchPageProps) {
+  return (
+    <Suspense fallback={<PlaygroundSkeleton />}>
+      <TestSearchPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TestSearchPageContent({ params, searchParams }: TestSearchPageProps) {
   if (!(await dbConfigured())) notFound();
   const [{ projectId }, query] = await Promise.all([params, searchParams]);
   const { project } = await requireProjectScope(projectId);

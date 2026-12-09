@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import ExperimentDetailContent from "@/app/(console)/project/[projectId]/calibration/[name]/content";
 import { RankingCalibrationContent } from "@/app/(console)/project/[projectId]/calibration/[name]/ranking-content";
+import { CalibrationDetailSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
 import { ExperimentSource } from "@/components/console/lineage/ExperimentSource";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -16,24 +18,31 @@ import { singleSearchParam } from "@/lib/synthesis/traces/calibration-view";
 import { experimentNameFromPathSegment } from "@/lib/synthesis/traces/experiment-view";
 import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesis/traces/view";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Calibration comparison" };
+
+type ScopedCalibrationDetailPageProps = {
+  params: Promise<{ projectId: string; name: string }>;
+  searchParams: Promise<TraceListSearchParams>;
+};
 
 /**
  * Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization.
  * The ranking view links the printable report.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function ScopedCalibrationDetailPage({
+export default function ScopedCalibrationDetailPage(props: ScopedCalibrationDetailPageProps) {
+  return (
+    <Suspense fallback={<CalibrationDetailSkeleton />}>
+      <ScopedCalibrationDetailPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedCalibrationDetailPageContent({
   params,
   searchParams,
-}: {
-  params: Promise<{ projectId: string; name: string }>;
-  searchParams: Promise<TraceListSearchParams>;
-}) {
+}: ScopedCalibrationDetailPageProps) {
   const [{ projectId, name: nameSegment }, query] = await Promise.all([params, searchParams]);
   const genericDetail = (
     <ExperimentDetailContent

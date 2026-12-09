@@ -1,7 +1,9 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout } from "@ratel/design-system/states";
+import { Suspense } from "react";
 import { fixLookups } from "@/components/console/health/v2/summary-model";
 import { fixActions } from "@/components/console/self-corrections/fix-actions";
+import { SelfCorrectionsSkeleton } from "@/components/console/self-corrections/SelfCorrectionsSkeleton";
 import {
   SELF_CORRECTIONS_DESCRIPTION,
   SelfCorrectionsView,
@@ -25,26 +27,30 @@ import {
   selfCorrectionsHref,
 } from "@/lib/views/health/self-corrections/paths";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Self-corrections" };
+
+type SelfCorrectionsPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /**
  * Insights › Self-corrections: how often the agent goes back on itself, where, what it said,
  * and what to change. Fixes are read beside the page so each fix opens where it is made; a
  * failed read of Fixes costs only those links. Owned (ADR-0004): the project comes from the
  * console scope.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function SelfCorrectionsPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function SelfCorrectionsPage(props: SelfCorrectionsPageProps) {
+  return (
+    <Suspense fallback={<SelfCorrectionsSkeleton />}>
+      <SelfCorrectionsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SelfCorrectionsPageContent({ params, searchParams }: SelfCorrectionsPageProps) {
   const { projectId } = await params;
   if (!(await dbConfigured())) {
     return (

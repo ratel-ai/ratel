@@ -45,6 +45,7 @@ import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
 import { useSettled } from "@/components/console/use-settled";
 import { dashboardPageView, SAVING_PAGE_ACTIONS } from "@/lib/agents/page/context";
+import { dashboardsCrumbs } from "@/lib/console/crumbs";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { type GridItem, type GridStep, stepped } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
@@ -444,7 +445,7 @@ export function DashboardView({
       <InertHeader editing={arranging}>
         <PageHeader
           title={dashboard.name}
-          crumbs={[{ label: "Dashboards", href: dashboardsHref(projectId) }]}
+          crumbs={dashboardsCrumbs(projectId)}
           actions={
             <>
               <TimeWindowMenu

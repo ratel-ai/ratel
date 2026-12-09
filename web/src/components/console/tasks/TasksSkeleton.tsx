@@ -185,3 +185,23 @@ export function TaskSimulationsSkeleton() {
     </Page>
   );
 }
+
+/** One simulation while it loads: the crumb to Simulations, the fix's name and title waiting. */
+export function TaskSimulationSkeleton() {
+  return (
+    <Page>
+      <span role="status" className="sr-only">
+        Loading simulation…
+      </span>
+      <PageHeader
+        title={<TextPlaceholder className="w-48" />}
+        crumbs={[{ label: "Simulations" }]}
+        description={<TextPlaceholder className="w-80" />}
+      />
+      <PageBody>
+        <Skeleton className="h-32" />
+        <Skeleton className="h-64" />
+      </PageBody>
+    </Page>
+  );
+}

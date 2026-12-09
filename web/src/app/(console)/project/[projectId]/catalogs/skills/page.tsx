@@ -1,22 +1,28 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { SkillsV2Page } from "@/components/console/catalog/CatalogPages";
+import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Skills" };
 
-export default async function ScopedSkillsCatalogPage({
-  params,
-}: {
+type ScopedSkillsCatalogPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
+};
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function ScopedSkillsCatalogPage(props: ScopedSkillsCatalogPageProps) {
+  return (
+    <Suspense fallback={<CatalogSkeleton page="skills" />}>
+      <ScopedSkillsCatalogPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedSkillsCatalogPageContent({ params }: ScopedSkillsCatalogPageProps) {
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Skills">

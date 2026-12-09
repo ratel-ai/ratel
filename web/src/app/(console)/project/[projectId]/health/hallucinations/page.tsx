@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { HallucinationsView } from "@/components/console/hallucinations/HallucinationsView";
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
@@ -15,12 +17,12 @@ import {
   parseHallucinationsWindow,
 } from "@/lib/views/health/hallucinations/paths";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Hallucinations" };
+
+type HallucinationsPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /**
  * Agent health, Hallucinations: what the agent made up (a tool that does not
@@ -31,14 +33,18 @@ export const metadata = { title: "Hallucinations" };
  *
  * Owned (ADR-0004): the project comes from the console scope, and the switch is
  * the core's `hallucinationDetection` (`FF_HALLUCINATION_DETECTION`), off by default.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function HallucinationsPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function HallucinationsPage(props: HallucinationsPageProps) {
+  return (
+    <Suspense fallback={<HallucinationsSkeleton />}>
+      <HallucinationsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function HallucinationsPageContent({ params, searchParams }: HallucinationsPageProps) {
   if (!(await dbConfigured())) notFound();
   const { projectId } = await params;
   const { project, organization } = await getProjectScope(projectId);

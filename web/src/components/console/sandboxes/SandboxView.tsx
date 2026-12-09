@@ -12,6 +12,7 @@ import type { PullRequestCheckView, SimulatedAgentView } from "@/lib/views/repos
 import type { SandboxDetailModel } from "@/lib/views/sandboxes/page-model";
 import { type SandboxSection, sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
 import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
+import { SANDBOX_SECTIONS } from "./SandboxesSkeletons";
 import { SandboxPlayground } from "./SandboxPlayground";
 import { SandboxSecrets } from "./SandboxSecrets";
 import { SandboxVersions } from "./SandboxVersions";
@@ -28,13 +29,7 @@ export type SandboxGitHub = {
   build: SimulatedAgentView | null;
   restricted: boolean;
 };
-const SECTIONS: ReadonlyArray<{ section: SandboxSection; label: string }> = [
-  { section: "playground", label: "Playground" },
-  { section: "pull-requests", label: "Pull requests" },
-  { section: "versions", label: "Versions" },
-  { section: "secrets", label: "Secrets" },
-  { section: "configuration", label: "Configuration" },
-];
+const SECTIONS = SANDBOX_SECTIONS;
 
 /** One sandbox: its name, its sections as tabs, and the section of this address. */
 export function SandboxView({

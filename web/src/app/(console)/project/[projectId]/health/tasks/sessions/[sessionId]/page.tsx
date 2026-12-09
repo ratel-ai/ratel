@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { SessionView } from "@/components/console/tasks/SessionView";
+import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { TASKS_TITLE, TasksNoDatabase } from "@/components/console/tasks/TasksView";
 import { agentHealthCrumbs } from "@/lib/console/crumbs";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -13,26 +15,30 @@ import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-
 import { taskHref, tasksHref } from "@/lib/views/tasks/paths";
 import { parseMarkedTools } from "@/lib/views/tasks/session";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Session · Tasks" };
 
 const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
+type TaskSessionPageProps = {
+  params: Promise<{ projectId: string; sessionId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
 /**
  * One conversation turn by turn, opened from a task's example run, with the task's steps marked.
  * Owned (ADR-0004): the project comes from the console scope.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function TaskSessionPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string; sessionId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function TaskSessionPage(props: TaskSessionPageProps) {
+  return (
+    <Suspense fallback={<SessionSkeleton />}>
+      <TaskSessionPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TaskSessionPageContent({ params, searchParams }: TaskSessionPageProps) {
   const [{ projectId, sessionId }, query] = await Promise.all([params, searchParams]);
   if (!(await dbConfigured())) return <TasksNoDatabase />;
   const { project } = await requireProjectScope(projectId);

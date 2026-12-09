@@ -11,7 +11,13 @@ import {
 } from "@/components/console/settings/skeleton-parts";
 import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 
-export type SettingsSkeletonVariant = "general" | "api-keys" | "developer" | "danger";
+export type SettingsSkeletonVariant =
+  | "general"
+  | "api-keys"
+  | "notifications"
+  | "developer"
+  | "danger"
+  | "repositories";
 
 /**
  * The project settings tabs' labels, in order: the ones every project has (Repositories joins them
@@ -23,8 +29,10 @@ export const PROJECT_SETTINGS_TAB_LABELS = projectSettingsTabs("").map((tab) => 
 const VARIANT_TAB: Record<SettingsSkeletonVariant, string> = {
   general: "General",
   "api-keys": "API keys",
+  notifications: "Notifications",
   developer: "Developer",
   danger: "Danger zone",
+  repositories: "Repositories",
 };
 
 /**
@@ -79,6 +87,17 @@ function SettingsSkeletonBody({ variant }: { variant: SettingsSkeletonVariant })
           </SkeletonSection>
         </>
       );
+    case "notifications":
+      return (
+        <>
+          <SkeletonSection action>
+            <SkeletonTable rows={3} columns={3} />
+          </SkeletonSection>
+          <SkeletonSection>
+            <SkeletonField />
+          </SkeletonSection>
+        </>
+      );
     case "developer":
       return (
         <>
@@ -93,6 +112,12 @@ function SettingsSkeletonBody({ variant }: { variant: SettingsSkeletonVariant })
             <SkeletonTable rows={8} columns={5} />
           </SkeletonSection>
         </>
+      );
+    case "repositories":
+      return (
+        <SkeletonSection action>
+          <SkeletonTable rows={3} columns={4} />
+        </SkeletonSection>
       );
     case "danger":
       return (

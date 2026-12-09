@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import { AgentsView } from "@/components/console/agents/AgentsView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -18,27 +20,31 @@ import {
 } from "@/lib/views/project-entities/queries";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "./context";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Agents" };
 
 type Loaded = { list: AgentList; handoffs: AgentHandoff[]; extras: AgentListExtras } | null;
+
+type AgentsPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<AgentsSearchParams>;
+};
 
 /**
  * The project's agents and their handoffs (RC-775), behind `agentsPages`, in the approved
  * RP-25 design: an admin's list always reads the hidden agents too, to count them for
  * "Hidden (n)", and shows them only with `?showHidden=1`.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function AgentsPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<AgentsSearchParams>;
-}) {
+export default function AgentsPage(props: AgentsPageProps) {
+  return (
+    <Suspense fallback={<EntityListSkeleton title="Agents" />}>
+      <AgentsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AgentsPageContent({ params, searchParams }: AgentsPageProps) {
   const { projectId } = await params;
   if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {

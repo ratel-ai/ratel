@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isValidElement } from "react";
+import { isValidElement, type ReactElement, Suspense } from "react";
 import { composition } from "@/lib/composition";
 import type { EditionUi } from "@/lib/contracts/composition";
 import CompactionPage from "../compaction/page";
-import EditionProjectPageLoading from "./loading";
-import EditionProjectRoute, { generateMetadata } from "./page";
+import {
+  EditionProjectContent,
+  EditionProjectSkeleton as EditionProjectPageLoading,
+} from "./edition-page";
+import EditionProjectPage, { generateMetadata } from "./page";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
+const EditionProjectRoute = EditionProjectContent;
 
 const params = (page: string) => Promise.resolve({ projectId: "p1", page });
 const is404 = (err: { digest?: string }) => String(err.digest).includes("404");
@@ -61,6 +61,13 @@ test("compaction keeps its own route: a redirect to the context split", async ()
     CompactionPage({ params: Promise.resolve({ projectId: "p1" }) }),
     (err: { digest?: string }) => String(err.digest).includes("/project/p1?peek=context"),
   );
+});
+
+test("the route renders the edition's skeleton before it reads the key", () => {
+  const never = new Promise<never>(() => {});
+  const tree = EditionProjectPage({ params: never }) as ReactElement<{ fallback: ReactElement }>;
+  assert.equal(tree.type, Suspense);
+  assert.equal(tree.props.fallback.type, EditionProjectPageLoading);
 });
 
 test("while an edition page loads, the route shows the edition's skeleton, not the project Overview's", async () => {

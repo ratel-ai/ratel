@@ -36,8 +36,8 @@ route handler:
 - Export no `dynamic`, `runtime`, `revalidate` or `fetchCache`: the build rejects them, and
   `src/app/cache-components.test.ts` fails on them (in `ee/src` too). Node is the runtime.
 - Read request data (cookies, headers, the session, `dbConfigured()`, runtime config) inside a
-  `<Suspense>` whose fallback renders without reads. Agent health and the Overview render their
-  skeleton that way, so a click shows it at once.
+  `<Suspense>` whose fallback renders without reads. Every console page renders its own skeleton
+  that way, so a click shows its header at once; there is no `loading.tsx`.
 - A page or layout that still exports `instant = false` is not converted yet: Next skips its
   instant-navigation check. Remove the export once the page reads request data inside `<Suspense>`.
 - `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with a
@@ -170,8 +170,7 @@ with every signal run, except one kind that stands on the outcome reading's mode
 shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
 `healthFixedWindow`, `runSteps`) on its own. The eval gate's pages live in the
-route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off, above
-the project's loading boundary. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
+route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
 `(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
 gated the same way under the console shell. Everything else is on for everyone, as upstream retired its flags:
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,

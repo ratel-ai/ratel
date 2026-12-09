@@ -12,11 +12,8 @@ import { ChevronLeft, ChevronRight, CircleAlert, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  dashboardHref,
-  dashboardsHref,
-  dashboardTemplatesHref,
-} from "@/lib/views/dashboards/links";
+import { dashboardsCrumbs } from "@/lib/console/crumbs";
+import { dashboardHref, dashboardTemplatesHref } from "@/lib/views/dashboards/links";
 import {
   BROWSE_PAGE_SIZES,
   type BrowseResult,
@@ -26,6 +23,7 @@ import {
   searchedUrlQuery,
 } from "@/lib/views/dashboards/templates/browse";
 import type { TemplateCard } from "@/lib/views/dashboards/templates/types";
+import { TEMPLATES_DESCRIPTION } from "./DashboardsSkeletons";
 import { ChartIcon, ChartKinds, chartLabel } from "./TemplateChartKinds";
 import { useDashboardAction } from "./use-dashboard-action";
 
@@ -120,8 +118,8 @@ export function TemplatesPage({
     <Page>
       <PageHeader
         title="Templates"
-        crumbs={[{ label: "Dashboards", href: dashboardsHref(projectId) }]}
-        description="Start a dashboard from a set of widgets that already works. It is yours once made: change it as you like."
+        crumbs={dashboardsCrumbs(projectId)}
+        description={TEMPLATES_DESCRIPTION}
       />
       <PageBody className="gap-5">
         <div className="flex flex-col gap-3">

@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
+import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { getConfig } from "@/config";
 import { offerFirstBuild, selectedPane } from "@/lib/console/repositories/page-model";
@@ -19,26 +21,33 @@ import {
   simulatedOffer,
 } from "@/lib/views/repositories";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Repositories" };
+
+type RepositoriesSettingsPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<SearchParamsRecord>;
+};
 
 /**
  * Settings > Repositories: connect GitHub, then the linked repositories with their code agents,
  * which a person corrects here, and the GitHub connection. The URL holds the open pane. Builds and
  * pull request checks live in Sandboxes; this page only offers the wizard before the first build.
  * The layout answers 404 with `githubRepositories` off.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function RepositoriesSettingsPage({
+export default function RepositoriesSettingsPage(props: RepositoriesSettingsPageProps) {
+  return (
+    <Suspense fallback={<SettingsSkeleton variant="repositories" />}>
+      <RepositoriesSettingsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function RepositoriesSettingsPageContent({
   params,
   searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<SearchParamsRecord>;
-}) {
+}: RepositoriesSettingsPageProps) {
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">

@@ -1,17 +1,23 @@
+import { Suspense } from "react";
+import { SandboxSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { sandboxSectionPage } from "../../sandbox-pages";
-
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
 
 export const metadata = { title: "Versions · Sandboxes" };
 
-export default async function SandboxVersionsPage({
-  params,
-}: {
+type SandboxVersionsPageProps = {
   params: Promise<{ projectId: string; name: string }>;
-}) {
+};
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function SandboxVersionsPage(props: SandboxVersionsPageProps) {
+  return (
+    <Suspense fallback={<SandboxSkeleton section="versions" />}>
+      <SandboxVersionsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SandboxVersionsPageContent({ params }: SandboxVersionsPageProps) {
   const { projectId, name } = await params;
   return sandboxSectionPage(projectId, name, "versions");
 }

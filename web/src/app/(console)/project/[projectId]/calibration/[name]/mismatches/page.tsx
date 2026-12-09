@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { MismatchesSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
 import { ComparisonBrowser } from "@/components/console/calibration/ComparisonBrowser";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
 import { DetailHeader, MISMATCHES_EYEBROW } from "@/components/console/calibration/DetailHeader";
@@ -17,21 +19,30 @@ import {
 import { experimentNameFromPathSegment } from "@/lib/synthesis/traces/experiment-view";
 import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesis/traces/view";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Calibration mismatches" };
 
-/** Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization. */
-export default async function CalibrationMismatchesPage({
-  params,
-  searchParams,
-}: {
+type CalibrationMismatchesPageProps = {
   params: Promise<{ projectId: string; name: string }>;
   searchParams: Promise<TraceListSearchParams>;
-}) {
+};
+
+/**
+ * Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function CalibrationMismatchesPage(props: CalibrationMismatchesPageProps) {
+  return (
+    <Suspense fallback={<MismatchesSkeleton />}>
+      <CalibrationMismatchesPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function CalibrationMismatchesPageContent({
+  params,
+  searchParams,
+}: CalibrationMismatchesPageProps) {
   if (!(await dbConfigured())) notFound();
 
   const [{ projectId, name: nameSegment }, query] = await Promise.all([params, searchParams]);

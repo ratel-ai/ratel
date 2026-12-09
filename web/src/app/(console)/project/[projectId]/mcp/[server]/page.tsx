@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { EntityDetailSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import {
   type McpServerDetailModel,
   McpServerDetailView,
@@ -40,11 +42,6 @@ import {
 } from "@/lib/views/project-entities/queries";
 import { type McpSearchParams, resolveMcpPageContext } from "../context";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "MCP server" };
 
 type Loaded = {
@@ -55,19 +52,28 @@ type Loaded = {
   handoffs: AgentHandoff[];
 } | null;
 
+type McpServerPageProps = {
+  params: Promise<{ projectId: string; server: string }>;
+  searchParams: Promise<McpSearchParams>;
+};
+
 /**
  * One MCP server (RC-777): the key is the URL segment, the side `?role=`. The approved RP-25
  * design adds the p50 (or the sample size), each tool's top error and callers, the calling
  * agents' roles and the recent errors. Upstream's Clients link is not here: this edition has no
  * Clients page.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function McpServerPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string; server: string }>;
-  searchParams: Promise<McpSearchParams>;
-}) {
+export default function McpServerPage(props: McpServerPageProps) {
+  return (
+    <Suspense fallback={<EntityDetailSkeleton list="MCP servers" />}>
+      <McpServerPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function McpServerPageContent({ params, searchParams }: McpServerPageProps) {
   const { projectId, server: segment } = await params;
   if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {

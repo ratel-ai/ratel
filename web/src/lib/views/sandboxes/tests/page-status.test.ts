@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ReactNode } from "react";
 import { resetConfigForTests } from "@/config";
+import { pageContent } from "@/lib/console/tests/page-content";
 import {
   SHELL_TEXT,
   SKELETON_TEXT,
@@ -67,13 +68,16 @@ test("with the flag off each Sandboxes page itself loads nothing: Next renders i
       default: (props: {
         params: Promise<{ projectId: string; name: string }>;
         searchParams: Promise<Record<string, string>>;
-      }) => Promise<ReactNode>;
+      }) => ReactNode;
     };
+    // The page draws its skeleton at once (L5): its Suspense child is what reads.
     await assert.rejects(
-      Page({
-        params: Promise.resolve({ projectId: PROJECT_ID, name: "support-demo" }),
-        searchParams: Promise.resolve({}),
-      }),
+      pageContent(
+        Page({
+          params: Promise.resolve({ projectId: PROJECT_ID, name: "support-demo" }),
+          searchParams: Promise.resolve({}),
+        }),
+      ),
       (error: { digest?: string }) => String(error.digest).endsWith(";404"),
       page,
     );

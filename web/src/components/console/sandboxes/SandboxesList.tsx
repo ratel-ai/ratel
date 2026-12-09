@@ -15,6 +15,7 @@ import {
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { SandboxListModel, SandboxListRow } from "@/lib/views/sandboxes/page-model";
 import { NewSandboxDialog } from "./NewSandboxDialog";
+import { SANDBOXES_DESCRIPTION } from "./SandboxesSkeletons";
 import { ProjectSecrets } from "./SandboxSecrets";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
 
@@ -145,11 +146,7 @@ export function SandboxesList({
   ];
   return (
     <Page>
-      <PageHeader
-        title="Sandboxes"
-        description="The agents you pushed. Open one to try it in its Playground."
-        actions={newSandbox}
-      />
+      <PageHeader title="Sandboxes" description={SANDBOXES_DESCRIPTION} actions={newSandbox} />
       <PageBody>
         <ProblemsCallout model={model} />
         <DataTable

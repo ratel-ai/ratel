@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { ScorerDetail } from "@/components/console/scorers/ScorerDetail";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
+import { ScorerSkeleton } from "@/components/console/scorers/ScorerSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import { listDashboards } from "@/lib/views/dashboards/store";
@@ -10,23 +12,30 @@ import { getScorer, latestScores, scorerSummaries, scorerTrend } from "@/lib/vie
 import { resolveScorersPage } from "../context";
 import { loadTaskOptions } from "../tasks";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Scorer" };
 
 const DAY_MS = 86_400_000;
 const TREND_DAYS = 14;
 const LATEST = 50;
 
-/** One scorer: how it goes over 14 days, and its latest results. Old links to a scorer land here; it is edited in a Panel. */
-export default async function ScorerPage({
-  params,
-}: {
+type ScorerPageProps = {
   params: Promise<{ projectId: string; scorerId: string }>;
-}) {
+};
+
+/**
+ * One scorer: how it goes over 14 days, and its latest results. Old links to a scorer land here; it is edited in a Panel.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function ScorerPage(props: ScorerPageProps) {
+  return (
+    <Suspense fallback={<ScorerSkeleton />}>
+      <ScorerPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScorerPageContent({ params }: ScorerPageProps) {
   const { projectId: rawProjectId, scorerId } = await params;
   const page = await resolveScorersPage(rawProjectId);
   if (!page)

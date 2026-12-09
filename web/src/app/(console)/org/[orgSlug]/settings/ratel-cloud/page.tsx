@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
 import {
   type RatelCloudProjectRow,
   RatelCloudSettings,
@@ -16,23 +18,28 @@ import {
 } from "@/lib/views/repositories";
 import { ratelCloudStatus } from "@/lib/views/sandboxes/ratel-cloud-status";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Ratel Cloud" };
+
+type OrganizationRatelCloudPageProps = {
+  params: Promise<{ orgSlug: string }>;
+};
 
 /**
  * The connection of this install to Ratel Cloud, for each member; a 404 in the Cloud composition.
  * With the key, the switch `Use Ratel Cloud for simulated sandboxes` of each project that links
  * repositories; only an admin changes it.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function OrganizationRatelCloudPage({
-  params,
-}: {
-  params: Promise<{ orgSlug: string }>;
-}) {
+export default function OrganizationRatelCloudPage(props: OrganizationRatelCloudPageProps) {
+  return (
+    <Suspense fallback={<OrgSkeleton variant="settings" body />}>
+      <OrganizationRatelCloudPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function OrganizationRatelCloudPageContent({ params }: OrganizationRatelCloudPageProps) {
   if (!(await dbConfigured()))
     return (
       <DatabaseUnavailable title="Settings">

@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { BackLink } from "@/components/console/traces/compare/BackLink";
+import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
 import {
   TRACE_COMPARE_BACK_LABEL,
   TraceCompareView,
@@ -16,21 +18,27 @@ import {
 import { buildTraceListHref } from "@/lib/synthesis/traces/record-table";
 import { resolveTraceCompareIds, type TraceCompareSearchParams } from "@/lib/synthesis/traces/view";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Compare traces" };
 
-/** Two runs side by side: upstream's compare content, for a project the layout already guarded. */
-export default async function TraceComparePage({
-  params,
-  searchParams,
-}: {
+type TraceComparePageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<TraceCompareSearchParams>;
-}) {
+};
+
+/**
+ * Two runs side by side: upstream's compare content, for a project the layout already guarded.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function TraceComparePage(props: TraceComparePageProps) {
+  return (
+    <Suspense fallback={<TraceCompareSkeleton />}>
+      <TraceComparePageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TraceComparePageContent({ params, searchParams }: TraceComparePageProps) {
   if (!(await dbConfigured())) {
     return (
       <p className="rounded-lg border border-accent-mark/40 bg-accent-mark/10 p-3 font-mono text-xs text-cream-dim">

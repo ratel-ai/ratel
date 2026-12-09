@@ -3,27 +3,27 @@ import { RunsSkeleton } from "@/components/console/traces/TracesSkeletons";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
 import { RunsPageV2 } from "../runs-v2";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Turns" };
 
-/**
- * Traces, Turns tab (RC-503): the second tab, after Sessions.
- */
-export default async function TracesTurnsTabPage({
-  params,
-  searchParams,
-}: {
+type TracesTurnsTabPageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<TraceListSearchParams>;
-}) {
-  const { projectId } = await params;
+};
+
+/**
+ * Traces, Turns tab (RC-503): the second tab, after Sessions. Synchronous, so the prefetched
+ * App Shell carries the tab's skeleton and a click shows it at once; see `../page.tsx` for why
+ * a Suspense boundary and not a route `loading.tsx`.
+ */
+export default function TracesTurnsTabPage(props: TracesTurnsTabPageProps) {
   return (
     <Suspense fallback={<RunsSkeleton tab="turns" />}>
-      <RunsPageV2 projectId={projectId} searchParams={await searchParams} />
+      <TracesTurnsTabPageContent {...props} />
     </Suspense>
   );
+}
+
+async function TracesTurnsTabPageContent({ params, searchParams }: TracesTurnsTabPageProps) {
+  const { projectId } = await params;
+  return <RunsPageV2 projectId={projectId} searchParams={await searchParams} />;
 }

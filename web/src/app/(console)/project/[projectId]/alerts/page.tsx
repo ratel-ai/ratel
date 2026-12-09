@@ -1,17 +1,28 @@
+import { Suspense } from "react";
 import { AlertsList } from "@/components/console/alerts/AlertsList";
+import { AlertsListSkeleton } from "@/components/console/alerts/AlertsSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { listAlertRules } from "@/lib/views/alerts/store";
 import { resolveAlertsPage } from "./context";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Alerts" };
 
-/** A project's alerts and their state. */
-export default async function AlertsPage({ params }: { params: Promise<{ projectId: string }> }) {
+type AlertsPageProps = { params: Promise<{ projectId: string }> };
+
+/**
+ * A project's alerts and their state.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function AlertsPage(props: AlertsPageProps) {
+  return (
+    <Suspense fallback={<AlertsListSkeleton />}>
+      <AlertsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AlertsPageContent({ params }: AlertsPageProps) {
   const page = await resolveAlertsPage((await params).projectId);
   if (!page)
     return (

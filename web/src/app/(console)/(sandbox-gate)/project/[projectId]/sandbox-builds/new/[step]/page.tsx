@@ -1,10 +1,12 @@
 import { Page, PageHeader } from "@ratel/design-system/page-header";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { Suspense } from "react";
 import { AgentStep } from "@/components/console/sandboxes/create/AgentStep";
 import { BuildStep } from "@/components/console/sandboxes/create/BuildStep";
 import { RepositoryStep } from "@/components/console/sandboxes/create/RepositoryStep";
 import { SandboxStep } from "@/components/console/sandboxes/create/SandboxStep";
+import { SandboxBuildSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import {
   parseChoices,
@@ -31,11 +33,6 @@ import {
 } from "@/lib/views/repositories";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 /** The title follows the project's builder: without one no page offers a simulated agent. */
 export async function generateMetadata({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await params;
@@ -43,18 +40,30 @@ export async function generateMetadata({ params }: { params: Promise<{ projectId
   return { title: `${sandboxEntryWords(offer !== "none").wizardTitle} · Sandboxes` };
 }
 
+type CreateSimulatedAgentPageProps = {
+  params: Promise<{ projectId: string; step: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
 /**
  * The wizard that adds an agent from GitHub (`githubRepositories` on): Repository, Agent, Sandbox,
  * Build. Its words follow the edition's builder (`sandboxEntryWords`). The step is in the path and the choices in the query; a step whose earlier choice is
  * missing redirects to that step.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function CreateSimulatedAgentPage({
+export default function CreateSimulatedAgentPage(props: CreateSimulatedAgentPageProps) {
+  return (
+    <Suspense fallback={<SandboxBuildSkeleton />}>
+      <CreateSimulatedAgentPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function CreateSimulatedAgentPageContent({
   params,
   searchParams,
-}: {
-  params: Promise<{ projectId: string; step: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+}: CreateSimulatedAgentPageProps) {
   const [{ projectId, step: segment }, search] = await Promise.all([params, searchParams]);
   const step = parseStep(segment);
   if (!step || !(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();

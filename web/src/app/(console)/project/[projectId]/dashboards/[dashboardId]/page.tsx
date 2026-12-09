@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { DashboardFormProviders } from "@/components/console/dashboards/DashboardFormProviders";
+import { DashboardSkeleton } from "@/components/console/dashboards/DashboardsSkeletons";
 import { DashboardView } from "@/components/console/dashboards/DashboardView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { timed } from "@/lib/contracts/timing-spans";
@@ -19,18 +21,9 @@ import { scorerWidget } from "@/lib/views/dashboards/widget";
 import { dashboardsScope } from "../context";
 import { loadWidgetForm } from "../form-data";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Dashboard" };
 
-/** One dashboard over the time window in the URL. */
-export default async function ScopedDashboardPage({
-  params,
-  searchParams,
-}: {
+type ScopedDashboardPageProps = {
   params: Promise<{ projectId: string; dashboardId: string }>;
   searchParams: Promise<
     TraceListSearchParams & {
@@ -38,7 +31,22 @@ export default async function ScopedDashboardPage({
       [BUILT_BY_ASK_PARAM]?: string | string[];
     }
   >;
-}) {
+};
+
+/**
+ * One dashboard over the time window in the URL.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function ScopedDashboardPage(props: ScopedDashboardPageProps) {
+  return (
+    <Suspense fallback={<DashboardSkeleton />}>
+      <ScopedDashboardPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedDashboardPageContent({ params, searchParams }: ScopedDashboardPageProps) {
   const { projectId, dashboardId } = await params;
   const scope = await dashboardsScope(projectId);
   if (!scope)
