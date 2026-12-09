@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NBSP } from "./format";
 import {
+  crowdedFolds,
   hasChildren,
   nearestVisible,
   timelineKeyMove,
   timelineShape,
   timeTicks,
   visibleRows,
+  withAncestorsOpen,
 } from "./timeline";
 
 const plain = (text: string) => text.replaceAll(NBSP, " ");
@@ -105,5 +107,38 @@ test("axis ticks land on clean steps from zero to the run's duration", () => {
     timeTicks(0).map((tick) => tick.ratio),
     [0],
     "a zero-length run still has an origin",
+  );
+});
+
+// root
+// ├─ model
+// │  └─ agent      (5 tool calls under it)
+// │     ├─ t ×5
+// └─ search
+const CROWDED = [0, 1, 2, 3, 3, 3, 3, 3, 1];
+
+test("a step with more children than the limit starts folded", () => {
+  const shape = timelineShape(CROWDED);
+  assert.deepEqual([...crowdedFolds(shape, 4, -1)], [2]);
+  assert.deepEqual([...crowdedFolds(shape, 5, -1)], [], "at the limit it stays open");
+  assert.deepEqual(visibleRows(shape, crowdedFolds(shape, 4, -1)), [0, 1, 2, 8]);
+});
+
+test("the step a link lands on is never folded away", () => {
+  const shape = timelineShape(CROWDED);
+  assert.deepEqual([...crowdedFolds(shape, 4, 5)], [], "its parent stays open");
+  assert.deepEqual([...crowdedFolds(shape, 4, 2)], [2], "folding the step itself still shows it");
+});
+
+test("opening a step's ancestors unfolds only what hides it", () => {
+  const shape = timelineShape(CROWDED);
+  const collapsed = new Set([2, 1]);
+  assert.deepEqual([...withAncestorsOpen(shape, collapsed, 5)], []);
+  assert.deepEqual([...withAncestorsOpen(shape, new Set([2, 8]), 5)], [8]);
+  const unchanged = new Set([2]);
+  assert.equal(
+    withAncestorsOpen(shape, unchanged, 8),
+    unchanged,
+    "a visible step keeps the same set",
   );
 });
