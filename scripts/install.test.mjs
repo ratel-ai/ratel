@@ -440,6 +440,21 @@ test("write_env gives an existing .env a SANDBOX_SECRETS_KEY once, and keeps one
   assert.equal(Buffer.from(value(envFile(without), "SANDBOX_SECRETS_KEY") ?? "", "base64").length, 32);
 });
 
+// A quoted empty value is empty to the app too; a quoted real key is kept, or its secrets are lost.
+test("write_env treats a quoted empty SANDBOX_SECRETS_KEY as unset, and keeps a quoted one", async () => {
+  for (const empty of ['""', "''"]) {
+    const dir = checkout();
+    writeFileSync(join(dir, ".env"), `SANDBOX_SECRETS_KEY=${empty}\n`, { mode: 0o600 });
+    await sh(`write_env "${dir}"`);
+    const key = value(envFile(dir), "SANDBOX_SECRETS_KEY");
+    assert.equal(Buffer.from(key ?? "", "base64").length, 32, empty);
+  }
+  const quoted = checkout();
+  writeFileSync(join(quoted, ".env"), 'SANDBOX_SECRETS_KEY="mine"\n', { mode: 0o600 });
+  await sh(`write_env "${quoted}"`);
+  assert.equal(envFile(quoted), 'SANDBOX_SECRETS_KEY="mine"\n');
+});
+
 test("default_dir is ~/ratel for a user", async () => {
   const home = mkdtempSync(join(tmpdir(), "ratel-home-"));
   const { stdout } = await sh("default_dir", { env: { HOME: home } });

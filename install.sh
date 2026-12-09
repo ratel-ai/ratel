@@ -574,7 +574,8 @@ new_secret() {
 # An .env from before the installer generated SANDBOX_SECRETS_KEY gets one. Nothing can have been
 # sealed without it, so a new key loses nothing. A set key is kept.
 add_sandbox_secrets_key() {
-  grep -q '^SANDBOX_SECRETS_KEY=..*' "$1" && return 0
+  # Set means a value other than empty or quoted empty ("" or ''); a quoted key is kept as it is.
+  grep -q "^SANDBOX_SECRETS_KEY=[\"']\\{0,1\\}[^\"'[:space:]]" "$1" && return 0
   secret=$(random_base64)
   if grep -q '^SANDBOX_SECRETS_KEY=' "$1"; then
     sed "s|^SANDBOX_SECRETS_KEY=.*|SANDBOX_SECRETS_KEY=$secret|" "$1" >"$1.next" && cat "$1.next" >"$1" && rm -f "$1.next"
