@@ -91,9 +91,25 @@ export function refuse(request: GuardRequest, setupPending: boolean): GuardDecis
   };
 }
 
-/** Where to go after the login: a path on this site only, never another origin. */
+// Never fetched: only an origin to resolve a path against, as a browser would.
+const THIS_SITE = "http://this-site.invalid";
+
+/**
+ * Where to go after the login: a path on this site only, never another origin. The value is
+ * resolved the way a browser resolves a `Location`, not matched as text: a URL parser drops
+ * tabs and newlines and reads a backslash as a slash, so "/\t/evil.example" is another origin.
+ * The answer is the resolved path, so what was checked is what the browser gets.
+ */
 export function safeNext(next: string | null | undefined): string {
-  if (!next?.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/";
-  if (isLoginRoute(next)) return "/";
-  return next;
+  if (!next?.startsWith("/")) return "/";
+  let url: URL;
+  try {
+    url = new URL(next, THIS_SITE);
+  } catch {
+    return "/";
+  }
+  // "/.//evil.example" stays on this site but resolves to a path that starts with "//".
+  if (url.origin !== THIS_SITE || url.pathname.startsWith("//")) return "/";
+  if (isLoginRoute(url.pathname)) return "/";
+  return `${url.pathname}${url.search}${url.hash}`;
 }

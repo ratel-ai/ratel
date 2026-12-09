@@ -110,4 +110,36 @@ describe("safeNext", () => {
       assert.equal(safeNext(bad), "/", String(bad));
     }
   });
+  // A URL parser drops tabs and newlines and reads a backslash as a slash, so each of these is
+  // "//evil.example" to a browser: another origin.
+  it("refuses a path that a browser reads as another origin", () => {
+    for (const bad of [
+      "/\t/evil.example",
+      "/\n/evil.example",
+      "/\r/evil.example",
+      "/\t\\evil.example",
+      "/\\/evil.example",
+      "/.//evil.example",
+      "/x/..//evil.example",
+    ]) {
+      const safe = safeNext(bad);
+      assert.equal(
+        new URL(safe, "https://ratel.example/login").origin,
+        "https://ratel.example",
+        JSON.stringify(bad),
+      );
+      assert.equal(safe, "/", JSON.stringify(bad));
+    }
+  });
+  it("refuses the login behind a query or dot segments", () => {
+    for (const bad of ["/login?next=/x", "/x/../login", "/setup#a"]) {
+      assert.equal(safeNext(bad), "/", bad);
+    }
+  });
+  it("keeps the query and the fragment of a path on this site", () => {
+    assert.equal(
+      safeNext("/project/p1/traces?q=a%20b#turn-2"),
+      "/project/p1/traces?q=a%20b#turn-2",
+    );
+  });
 });
