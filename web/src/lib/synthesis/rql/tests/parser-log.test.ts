@@ -40,9 +40,9 @@ test("a failed start is an error line with its reason, its time and the next sta
 test("a slow start and a late start are warn lines; a start in time is info", () => {
   const { lines, log } = sink();
   const report = parserLogReporter(log, { role: "all" });
-  report({ kind: "ready", startMs: 300.2, waitedMs: 320, slow: false });
+  report({ kind: "ready", startMs: 300.2, waitedMs: 320, slow: false, warmedTexts: 9 });
   report({ kind: "late", waitedMs: 2_000 });
-  report({ kind: "ready", startMs: 3_500, waitedMs: 3_600, slow: true });
+  report({ kind: "ready", startMs: 3_500, waitedMs: 3_600, slow: true, warmedTexts: 0 });
   assert.deepEqual(
     lines.map(({ level, message, fields }) => [level, message, fields.duration_ms]),
     [
@@ -50,6 +50,11 @@ test("a slow start and a late start are warn lines; a start in time is info", ()
       ["warn", "rql_parser_late", 2_000],
       ["warn", "rql_parser_slow_start", 3_500],
     ],
+  );
+  // A start says how many warm-up texts its worker parsed: zero is a cold worker.
+  assert.deepEqual(
+    lines.map(({ fields }) => fields.warmed_texts),
+    [9, undefined, 0],
   );
 });
 
