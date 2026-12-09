@@ -1,6 +1,5 @@
 import { and, count, eq, gt, sql } from "drizzle-orm";
 import type { OrgRole } from "@/lib/contracts/session";
-import { isUniqueViolation } from "@/lib/platform/db/errors";
 import { newToken, tokenHash } from "./password";
 import { localAccounts, localInvites } from "./schema";
 import {
@@ -155,6 +154,16 @@ export async function acceptInvite(
 }
 
 class EmailTaken extends Error {}
+
+/**
+ * Postgres's unique violation (23505), on the error or on drizzle's `cause`. Kept here: an adapter
+ * may not import the platform layer (`scripts/check-layers.mjs`).
+ */
+function isUniqueViolation(error: unknown): boolean {
+  const code = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : null);
+  const cause = error && typeof error === "object" ? (error as { cause?: unknown }).cause : null;
+  return code(error) === "23505" || code(cause) === "23505";
+}
 
 async function adminCount(db: AccountsDb): Promise<number> {
   const [row] = await db
