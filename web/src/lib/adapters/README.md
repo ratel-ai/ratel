@@ -1,8 +1,8 @@
 # `lib/adapters` (L0)
 
 `oss/`: the open-source implementation of every port in `lib/contracts`. One file per port, no
-I/O beyond logging and environment reads. The Cloud implementations live in the private checkout
-at `ee/src`, never here.
+I/O beyond logging and environment reads. The Cloud implementations live in the managed
+edition, never here.
 
 `oss/embedding-provider.ts` reads its own variables (ADR-0018); a refused call carries its `status` for the model status: `EMBEDDING_BASE_URL` (any server
 that speaks `/embeddings`; alone, a server that asks for no key), `EMBEDDING_API_KEY` and

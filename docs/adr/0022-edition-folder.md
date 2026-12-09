@@ -3,9 +3,8 @@
 ## Status
 
 Accepted. Supersedes [ADR 0003](0003-two-editions-one-application.md) for where an edition
-lives and how the build reaches it. The ports, the composition root and the two image targets
-of 0003 stay. During the move, a build with the variable unset still reads the folder that
-0003 names, when it is there.
+lives and how the build reaches it. The ports and the composition root of 0003 stay. This
+repository builds one image target, the open-source one: an edition builds its own image.
 
 ## Context
 
@@ -37,7 +36,6 @@ A value that is not a folder stops the build.
 | `src/public/` | Its files are copied into `web/public/`, never over a file of the app. |
 | `src/` | Scanned for Tailwind classes by the console's build (`web/postcss-console-sources.cjs`). |
 | `tsconfig.json` | The TypeScript project of the build (`typescript.tsconfigPath`). It extends `web/tsconfig.json` and adds the edition's files and aliases. |
-| `scripts/install-hooks.sh` | Run by `link-ee.mjs --auto`, best effort. |
 
 Only the folder itself is required. Each path is optional.
 
@@ -68,5 +66,6 @@ names the edition's `src/` as a Tailwind source from the environment, and nothin
 - The MCP Apps views do not scan the edition folder: only the console's build names it.
 - A wrong `RATEL_EDITION_DIR` fails the link step, and so `dev`, `build` and `typecheck`. It does not build the open-source edition in
   silence.
-- The fallback to the folder of 0003, the public manifest of the edition and the edition alias
-  in `web/tsconfig.json` are removed when the edition has moved.
+- This repository holds no fallback to the folder of 0003, no manifest of an edition and no
+  edition alias in `web/tsconfig.json`: an edition brings its own manifest, lockfile, TypeScript
+  project, image build and CI.

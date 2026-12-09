@@ -53,12 +53,6 @@ test("mcp-apps change runs platform and compose: web builds it and serves its vi
   assertFalse(r, ["design_system", "lockfiles"]);
 });
 
-test("ee change runs platform and compose", () => {
-  const r = on(["ee/package.json"]);
-  assertTrue(r, ["platform", "compose"]);
-  assertFalse(r, ["design_system", "lockfiles"]);
-});
-
 test("markdown under src and docs sets no output", () => {
   const r = on(["web/README.md", "docs/README.md", "README.md"]);
   assertFalse(r, ["design_system", "platform", "compose", "lockfiles"]);

@@ -13,5 +13,16 @@
 [names]
 
 [code]
+# The manifest and the folder of an edition that was once tracked here. An edition is named by
+# RATEL_EDITION_DIR and has no path in this repository.
+@ratel[/]ee\b
+(^|[^a-z0-9_.-])ee[/](src|package\.json|tsconfig\.json)\b
+# The name of a repository that holds an edition. The same word is the default OpenTelemetry
+# service name of the app, which is allowed: there it is a value, after a quote or `=`.
+(?<![a-z0-9_"'`=-])ratel-platform(?![a-z0-9_])
 
 [paths]
+# No file of an edition is tracked: not its folder, and not its generated files in the app.
+^ee/
+^web/src/app/\(ee\)/
+^web/src/proxy\.ts$

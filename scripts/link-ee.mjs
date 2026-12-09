@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // An edition is a folder of modules that the app builds with (ADR-0022). RATEL_EDITION_DIR names
-// it: an absolute path, or one relative to web/. With the variable unset, the legacy folder
-// ee/src is the edition when it holds routes. With neither, the repository is the open-source
-// edition. The folder's contract is in web/src/lib/composition/README.md.
+// it: an absolute path, or one relative to web/. With the variable unset, the repository is the
+// open-source edition. The folder's contract is in web/src/lib/composition/README.md.
 //
 // The modules of the edition stay where they are: the build reads them through the
 // `#ee-composition` alias (web/next.config.ts). This script places the few things Next.js reads
@@ -24,12 +23,10 @@
 //
 //   node scripts/link-ee.mjs           install the edition's files; fails if there is no edition
 //   node scripts/link-ee.mjs --auto    install them if there is an edition, remove them otherwise.
-//                                      Runs before every dev and build, and refreshes the git
-//                                      hooks when the edition ships an installer. It fails only
-//                                      when RATEL_EDITION_DIR names something that is not a folder
+//                                      Runs before every dev and build. It fails only when
+//                                      RATEL_EDITION_DIR names something that is not a folder
 //   node scripts/link-ee.mjs --unlink  remove them, back to the open-source tree
 
-import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -46,8 +43,6 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = join(ROOT, "web");
-// The fallback when RATEL_EDITION_DIR is unset: an edition checked out inside this repository.
-const LEGACY_EDITION = join(ROOT, "ee", "src");
 // Generated and gitignored: nothing tracked ever lives here.
 const TARGET = join(WEB, "src", "app", "(ee)");
 const PROXY_TARGET = join(WEB, "src", "proxy.ts");
@@ -58,7 +53,7 @@ const PUBLIC_PLACED = join(WEB, ".ee-public.json");
 /** The edition folder, or null for the open-source tree. Exits when the variable names no folder. */
 const findEdition = () => {
   const named = process.env.RATEL_EDITION_DIR;
-  if (!named) return existsSync(join(LEGACY_EDITION, "src", "routes")) ? LEGACY_EDITION : null;
+  if (!named) return null;
   const folder = resolve(WEB, named);
   if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
     console.error(`RATEL_EDITION_DIR is not a folder: ${folder}`);
@@ -119,30 +114,12 @@ const install = (edition) => {
   installPublic(join(modules, "public"));
 };
 
-/** Best effort: a failure warns, and dev and build go on. */
-const installHooks = (edition) => {
-  const installer = join(edition, "scripts", "install-hooks.sh");
-  if (!existsSync(installer)) return;
-  const run = spawnSync("sh", [installer], {
-    cwd: ROOT,
-    stdio: ["ignore", "ignore", "inherit"],
-    timeout: 15_000,
-  });
-  if (run.status !== 0) {
-    console.warn(`could not install the git hooks: ${run.error?.message ?? `exit ${run.status}`}`);
-  }
-};
-
 const mode = process.argv[2] ?? "--link";
 
 if (mode === "--auto") {
   const edition = findEdition();
-  if (edition) {
-    install(edition);
-    installHooks(edition);
-  } else {
-    remove();
-  }
+  if (edition) install(edition);
+  else remove();
 } else if (mode === "--unlink") {
   remove();
   console.log("edition files removed: open-source tree");
@@ -150,9 +127,7 @@ if (mode === "--auto") {
   // Fail fast: a missing edition must stop here, not surface later as a missing route.
   const edition = findEdition();
   if (!edition) {
-    console.error(
-      `no edition folder: set RATEL_EDITION_DIR, or check the edition out at ${relative(ROOT, LEGACY_EDITION)}`,
-    );
+    console.error("no edition folder: set RATEL_EDITION_DIR");
     process.exit(1);
   }
   install(edition);

@@ -126,8 +126,7 @@ session pages keep their route group `(session-replay)`, and `(stage-spine)` (Ta
 for everyone.
 
 `dev`, `build` and `typecheck` run `scripts/link-ee.mjs --auto` first. It reads the edition folder
-from `RATEL_EDITION_DIR` (absolute, or relative to `web/`; unset, the legacy checkout at `ee/src`
-when it is there). With an edition it installs the route stubs and the proxy, and removes them
+from `RATEL_EDITION_DIR` (absolute, or relative to `web/`). With an edition it installs the route stubs and the proxy, and removes them
 otherwise. It also copies the edition's static files (`src/public/` of the folder) into `public/`,
 git-ignored and listed in `.ee-public.json`, never replacing a file the app ships. The Tailwind
 scan of the edition needs no step: `postcss-console-sources.cjs` names the folder for the console's

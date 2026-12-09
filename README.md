@@ -220,7 +220,6 @@ scripts/                       # Repository checks
 docs/
 ├── adr/                       # Architecture decision records
 └── assets/                    # Images and other static assets
-ee/                            # Manifest for the Enterprise modules
 ```
 
 The SDKs (the Rust core, the TypeScript and Python SDKs, adapters, rankers, telemetry and the catalog protocol) live in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk).

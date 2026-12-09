@@ -5,7 +5,7 @@
 docs/
 **/.env*
 !**/.env.example
-# Terraform caches, state and plans (ee/src/infra, when ee/src is checked out):
+# Terraform caches, state and plans (deploy/terraform):
 # provider binaries are large and state holds secrets; the image needs none.
 **/.terraform
 **/*.tfstate

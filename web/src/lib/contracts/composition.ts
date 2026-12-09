@@ -29,7 +29,7 @@ import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
 /**
  * The port set a composition supplies (ADR-0004). It lives among the contracts because both
  * sides of the boundary annotate against it: the core assembles one in `lib/composition/ports.ts`,
- * and the private modules in `ee/` declare one through the `#ee-composition` seam. The seam
+ * and the modules of an edition declare one through the `#ee-composition` seam. The seam
  * resolves to a single candidate so the open-source build excludes the private modules, which
  * means this shared type is what keeps the two shapes from drifting.
  */

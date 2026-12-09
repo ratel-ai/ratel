@@ -59,7 +59,6 @@ export const PACKAGE_DIRS = {
   "mcp-apps": "@ratel/mcp-apps",
   "packages/brand": "@ratel/brand",
   "packages/design-system": "@ratel/design-system",
-  ee: "@ratel/ee",
 };
 
 /**
@@ -207,7 +206,6 @@ const CLAIMS = [
   "mcp-apps/**",
   "packages/brand/**",
   "packages/design-system/**",
-  "ee/**",
   "docker-compose.yml",
   ".env.example",
   ".dockerignore",
@@ -263,11 +261,7 @@ function applyFile(result, file) {
     merge(result, ["design_system", "platform", "compose"]);
   }
 
-  if (
-    matches("web/**", file) ||
-    matches("mcp-apps/**", file) ||
-    matches("ee/**", file)
-  ) {
+  if (matches("web/**", file) || matches("mcp-apps/**", file)) {
     // Markdown under them is handled by DOC_ALLOW before we get here.
     merge(result, ["platform", "compose"]);
   }
