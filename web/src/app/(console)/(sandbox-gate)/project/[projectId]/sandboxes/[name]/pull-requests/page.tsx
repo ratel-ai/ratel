@@ -1,18 +1,27 @@
+import { Suspense } from "react";
+import { SandboxSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { sandboxSectionPage } from "../../sandbox-pages";
-
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
 
 export const metadata = { title: "Pull requests · Sandboxes" };
 
-/** The pull request checks that ran on this sandbox (`githubRepositories` on, else 404). */
-export default async function SandboxPullRequestsPage({
-  params,
-}: {
+type SandboxPullRequestsPageProps = {
   params: Promise<{ projectId: string; name: string }>;
-}) {
+};
+
+/**
+ * The pull request checks that ran on this sandbox (`githubRepositories` on, else 404).
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function SandboxPullRequestsPage(props: SandboxPullRequestsPageProps) {
+  return (
+    <Suspense fallback={<SandboxSkeleton section="pull-requests" />}>
+      <SandboxPullRequestsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SandboxPullRequestsPageContent({ params }: SandboxPullRequestsPageProps) {
   const { projectId, name } = await params;
   return sandboxSectionPage(projectId, name, "pull-requests");
 }

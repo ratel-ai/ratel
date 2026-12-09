@@ -1,6 +1,8 @@
 import { Page, PageHeader } from "@ratel/design-system/page-header";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { BuildProgress } from "@/components/console/sandboxes/create/BuildProgress";
+import { SandboxBuildSkeleton } from "@/components/console/sandboxes/SandboxesSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
@@ -14,19 +16,26 @@ import {
 } from "@/lib/views/repositories";
 import { sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Build · Sandboxes" };
 
-/** The build page of a simulated agent (`githubRepositories` on): its stages and the notify card. */
-export default async function SandboxBuildPage({
-  params,
-}: {
+type SandboxBuildPageProps = {
   params: Promise<{ projectId: string; buildId: string }>;
-}) {
+};
+
+/**
+ * The build page of a simulated agent (`githubRepositories` on): its stages and the notify card.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function SandboxBuildPage(props: SandboxBuildPageProps) {
+  return (
+    <Suspense fallback={<SandboxBuildSkeleton />}>
+      <SandboxBuildPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SandboxBuildPageContent({ params }: SandboxBuildPageProps) {
   const { projectId, buildId } = await params;
   if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
   if (!(await dbConfigured())) {

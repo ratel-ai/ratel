@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import {
   type AgentDetailModel,
   AgentDetailView,
   type FlowAgent,
 } from "@/components/console/agents/AgentDetailView";
+import { EntityDetailSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
@@ -25,11 +27,6 @@ import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/f
 import { listAgentTools } from "@/lib/views/project-entities/queries";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "../context";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Agent" };
 
 type Loaded = {
@@ -41,18 +38,27 @@ type Loaded = {
   overrideName: string | null;
 } | null;
 
+type AgentPageProps = {
+  params: Promise<{ projectId: string; agent: string }>;
+  searchParams: Promise<AgentsSearchParams>;
+};
+
 /**
  * One agent (RC-775): the key is the URL segment. The approved RP-25 design: the tools come
  * grouped by MCP server with their last error, the flow strip shows each neighbour's numbers, and
  * the corrections sit in the admin's Edit agent menu.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function AgentPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string; agent: string }>;
-  searchParams: Promise<AgentsSearchParams>;
-}) {
+export default function AgentPage(props: AgentPageProps) {
+  return (
+    <Suspense fallback={<EntityDetailSkeleton list="Agents" />}>
+      <AgentPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AgentPageContent({ params, searchParams }: AgentPageProps) {
   const { projectId, agent: segment } = await params;
   if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
   if (!(await dbConfigured())) {

@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { AgentMemoryView } from "@/components/console/agent/AgentMemory";
+import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { memoryItemDto } from "@/lib/agents/memory/dto";
@@ -9,19 +11,26 @@ import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Agent memory" };
 
-/** What the agent remembers: the project's items and the member's own (spec 7). */
-export default async function AgentMemoryPage({
-  params,
-}: {
+type AgentMemoryPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
+};
+
+/**
+ * What the agent remembers: the project's items and the member's own (spec 7).
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function AgentMemoryPage(props: AgentMemoryPageProps) {
+  return (
+    <Suspense fallback={<AgentSectionSkeleton section="memory" />}>
+      <AgentMemoryPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AgentMemoryPageContent({ params }: AgentMemoryPageProps) {
   const { projectId } = await params;
   if (!(await dbConfigured())) {
     return (

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { isValidElement } from "react";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { resetConfigForTests } from "@/config";
+import { pageContent } from "@/lib/console/tests/page-content";
 import EditScorerPage from "./[scorerId]/edit/page";
 import ScorerPage from "./[scorerId]/page";
 import { resolveScorersPage, type ScorersPageDeps } from "./context";
@@ -18,7 +19,7 @@ const scorerParams = () => ({ params: Promise.resolve({ projectId: "p1", scorerI
 const PAGES = [
   ["Scorers", () => ScorersPage(scorerParams())],
   ["New scorer", () => NewScorerPage(scorerParams())],
-  ["Scorer", () => ScorerPage(scorerParams())],
+  ["Scorer", () => pageContent(ScorerPage(scorerParams()))],
   ["Edit scorer", () => EditScorerPage(scorerParams())],
 ] as const;
 const SWITCHES = ["CONFIG_PATH", "RATEL_EXPERIMENTAL_FEATURES", "DATABASE_URL"] as const;

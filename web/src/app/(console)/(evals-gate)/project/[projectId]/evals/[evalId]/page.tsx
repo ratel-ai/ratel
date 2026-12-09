@@ -1,18 +1,27 @@
+import { Suspense } from "react";
+import { EvalSkeleton } from "@/components/console/evals/EvalsSkeletons";
 import { evalPage } from "../../evals-pages";
-
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
 
 export const metadata = { title: "Eval" };
 
-/** One eval: its definition, how each scorer moved, and its runs. */
-export default async function EvalPage({
-  params,
-}: {
+type EvalPageProps = {
   params: Promise<{ projectId: string; evalId: string }>;
-}) {
+};
+
+/**
+ * One eval: its definition, how each scorer moved, and its runs.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function EvalPage(props: EvalPageProps) {
+  return (
+    <Suspense fallback={<EvalSkeleton />}>
+      <EvalPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function EvalPageContent({ params }: EvalPageProps) {
   const { projectId, evalId } = await params;
   return evalPage(projectId, evalId);
 }

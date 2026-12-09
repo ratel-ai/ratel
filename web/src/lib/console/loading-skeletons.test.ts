@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -184,18 +184,18 @@ test("trace compare and the calibration pages draw their real header while they 
   }
 });
 
-/** Every loading.tsx under the app. */
-function loadingFiles(dir: string): string[] {
+/** Every page under the console. */
+function pageFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return loadingFiles(path);
-    return entry.name === "loading.tsx" ? [path] : [];
+    if (entry.isDirectory()) return pageFiles(path);
+    return entry.name === "page.tsx" ? [path] : [];
   });
 }
 
-test("no loading.tsx draws the generic gray header", () => {
-  const files = loadingFiles(join(APP, ".."));
-  assert.ok(files.length > 20, "the walk finds the app's loading files");
+test("no page draws the generic gray header while it loads", () => {
+  const files = pageFiles(APP);
+  assert.ok(files.length > 100, "the walk finds the console's pages");
   for (const file of files) {
     const source = readFileSync(file, "utf8");
     assert.ok(
@@ -205,36 +205,5 @@ test("no loading.tsx draws the generic gray header", () => {
   }
 });
 
-const ROUTES: Array<{ route: string; expected: ReactElement }> = [
-  {
-    route: "project/[projectId]/catalogs",
-    expected: createElement(CatalogSkeleton, { page: "home" }),
-  },
-  {
-    route: "project/[projectId]/catalogs/tools",
-    expected: createElement(CatalogSkeleton, { page: "tools" }),
-  },
-  {
-    route: "project/[projectId]/catalogs/skills",
-    expected: createElement(CatalogSkeleton, { page: "skills" }),
-  },
-  {
-    route: "project/[projectId]/playground",
-    expected: createElement(PlaygroundSkeleton),
-  },
-  // Trace compare and the Calibration pages draw theirs as their page's Suspense fallback (L5,
-  // `project/[projectId]/header-first.test.ts`).
-  {
-    route: "org/[orgSlug]/mcp",
-    expected: createElement(OrgSkeleton, { variant: "integrations" }),
-  },
-];
-
-for (const { route, expected } of ROUTES) {
-  test(`${route} has a loading.tsx that draws its own page's skeleton`, async () => {
-    const file = join(APP, route, "loading.tsx");
-    assert.ok(existsSync(file), `${route}/loading.tsx exists`);
-    const loading = (await import(file)) as { default: () => ReactElement };
-    assert.equal(markup(loading.default()), markup(expected));
-  });
-}
+// The Catalog, Test a search, Trace compare, Calibration and Integrations pages draw their
+// skeletons as their page's Suspense fallback (L5, `project/[projectId]/header-first.test.ts`).

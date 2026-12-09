@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { RunStepsView } from "@/components/console/run-steps/RunStepsView";
 import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
+import { TasksSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { TasksNoDatabase, TasksView } from "@/components/console/tasks/TasksView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -11,12 +13,12 @@ import { parseSequenceIndex, parseTasksView, tasksHref } from "@/lib/views/run-s
 import { buildTaskList } from "@/lib/views/tasks/model";
 import { loadTaskFixes, loadTasksInputs } from "@/lib/views/tasks/page-model";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Tasks" };
+
+type TasksPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /**
  * Tasks at the project level. Owned (ADR-0004): the project comes from the console scope.
@@ -24,14 +26,18 @@ export const metadata = { title: "Tasks" };
  * With `runSteps` on (ADR-0020) the page has two views: By tools, the tasks as before, and By
  * steps (`?view=steps`), every turn grouped by all the steps its trace shows. Off, no switch: the
  * page is the one before.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function TasksPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function TasksPage(props: TasksPageProps) {
+  return (
+    <Suspense fallback={<TasksSkeleton topLevel />}>
+      <TasksPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TasksPageContent({ params, searchParams }: TasksPageProps) {
   if (!(await dbConfigured())) return <TasksNoDatabase />;
   const { projectId } = await params;
   const { project, organization } = await requireProjectScope(projectId);

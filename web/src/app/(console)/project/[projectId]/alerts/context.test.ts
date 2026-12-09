@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { isValidElement } from "react";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { resetConfigForTests } from "@/config";
+import { pageContent } from "@/lib/console/tests/page-content";
 import type { FeaturePageDeps } from "../feature-page";
 import NotificationsPage from "../settings/notifications/page";
 import AlertPage from "./[ruleId]/page";
@@ -15,10 +16,10 @@ const params = () => ({
   searchParams: Promise.resolve({}),
 });
 const PAGES = [
-  ["Alerts", () => AlertsPage(params())],
-  ["New alert", () => NewAlertPage(params())],
-  ["Alert", () => AlertPage(params())],
-  ["Notifications", () => NotificationsPage(params())],
+  ["Alerts", () => pageContent(AlertsPage(params()))],
+  ["New alert", () => pageContent(NewAlertPage(params()))],
+  ["Alert", () => pageContent(AlertPage(params()))],
+  ["Notifications", () => pageContent(NotificationsPage(params()))],
 ] as const;
 const SWITCHES = ["CONFIG_PATH", "RATEL_EXPERIMENTAL_FEATURES", "DATABASE_URL"];
 

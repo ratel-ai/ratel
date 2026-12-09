@@ -52,3 +52,13 @@ export function dashboardsCrumbs(projectId?: string): NavCrumb[] {
 export function alertsCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Alerts", projectId, "/alerts")];
 }
+
+/** Evals: above an eval, its runs and their trials. */
+export function evalsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Evals", projectId, "/evals")];
+}
+
+/** Datasets: above a dataset. */
+export function datasetsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Datasets", projectId, "/datasets")];
+}

@@ -1,20 +1,26 @@
+import { Suspense } from "react";
 import { GeneralSettings } from "@/components/console/settings/GeneralSettings";
+import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { composition } from "@/lib/composition";
 import { dbConfigured } from "@/lib/platform/db/request";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Project settings" };
 
-export default async function ProjectSettingsPage({
-  params,
-}: {
+type ProjectSettingsPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
+};
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function ProjectSettingsPage(props: ProjectSettingsPageProps) {
+  return (
+    <Suspense fallback={<SettingsSkeleton variant="general" />}>
+      <ProjectSettingsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ProjectSettingsPageContent({ params }: ProjectSettingsPageProps) {
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">

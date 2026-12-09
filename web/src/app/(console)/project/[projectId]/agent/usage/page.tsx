@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
 import { AgentUsageView } from "@/components/console/agent/AgentUsage";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { agentsEnabled } from "@/lib/agents/gate";
@@ -11,21 +13,27 @@ import { getDb } from "@/lib/platform/db/client";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Agent usage" };
 
-/** The agents' tokens and cost per agent (admins), and the limit state with the edition's upsell. */
-export default async function AgentUsagePage({
-  params,
-  searchParams,
-}: {
+type AgentUsagePageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<{ window?: string }>;
-}) {
+};
+
+/**
+ * The agents' tokens and cost per agent (admins), and the limit state with the edition's upsell.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function AgentUsagePage(props: AgentUsagePageProps) {
+  return (
+    <Suspense fallback={<AgentSectionSkeleton section="usage" />}>
+      <AgentUsagePageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AgentUsagePageContent({ params, searchParams }: AgentUsagePageProps) {
   const [{ projectId }, query] = await Promise.all([params, searchParams]);
   if (!(await dbConfigured())) {
     return (

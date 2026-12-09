@@ -1,19 +1,25 @@
+import { Suspense } from "react";
 import { DangerSettings } from "@/components/console/settings/DangerSettings";
+import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Danger zone" };
 
-export default async function ScopedProjectDangerPage({
-  params,
-}: {
+type ScopedProjectDangerPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
+};
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function ScopedProjectDangerPage(props: ScopedProjectDangerPageProps) {
+  return (
+    <Suspense fallback={<SettingsSkeleton variant="danger" />}>
+      <ScopedProjectDangerPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedProjectDangerPageContent({ params }: ScopedProjectDangerPageProps) {
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">

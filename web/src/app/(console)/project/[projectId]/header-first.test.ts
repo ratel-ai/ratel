@@ -107,9 +107,9 @@ const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
 ];
 
 /** The skeleton a fallback draws: itself, or the one inside a fragment beside a status line. */
-function skeletonOf(fallback: ReactElement<{ children?: ReactNode }>): unknown {
+function skeletonOf(fallback: ReactElement): unknown {
   if (typeof fallback.type !== "symbol") return fallback.type;
-  const children = [fallback.props.children].flat() as ReactElement[];
+  const children = [(fallback.props as { children?: ReactNode }).children].flat() as ReactElement[];
   return children.find((child) => typeof child?.type === "function")?.type;
 }
 
@@ -126,7 +126,7 @@ for (const [name, page, Skeleton] of PAGES) {
 /** The h1 a skeleton draws, tags stripped, and whether a crumb is plain text before it. */
 function title(element: ReactElement): string {
   const html = renderToStaticMarkup(element);
-  const h1 = /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1] ?? "";
+  const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? "";
   return h1.replace(/<[^>]+>/g, "").trim();
 }
 
@@ -139,7 +139,7 @@ test("the new skeletons draw their page's real title, a placeholder where it is 
   // A dashboard's, an alert's and a turn's names are data: the h1 holds a placeholder.
   for (const Skeleton of [DashboardSkeleton, AlertSkeleton, TurnSkeleton]) {
     const html = renderToStaticMarkup(createElement(Skeleton));
-    assert.match(html, /<h1[^>]*>.*animate-pulse.*<\/h1>/s);
+    assert.match(html, /<h1[^>]*>[\s\S]*animate-pulse[\s\S]*<\/h1>/);
   }
   assert.match(renderToStaticMarkup(createElement(DashboardSkeleton)), />Dashboards</);
   assert.match(renderToStaticMarkup(createElement(AlertSkeleton)), />Alerts</);

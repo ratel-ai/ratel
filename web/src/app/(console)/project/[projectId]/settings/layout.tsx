@@ -6,11 +6,6 @@ import { projectSettingsTabs } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { repositoriesEnabledForProject } from "@/lib/views/repositories";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 /**
  * Project settings share one frame, so a section switch keeps it and loads only the section: with
  * `githubRepositories` on, the shell (a section list and a panel), else the header and its URL tabs. Without a database each tab says so on

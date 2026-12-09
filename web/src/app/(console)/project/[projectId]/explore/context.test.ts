@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { isValidElement } from "react";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { resetConfigForTests } from "@/config";
+import { pageContent } from "@/lib/console/tests/page-content";
 import type { FeaturePageDeps } from "../feature-page";
 import { resolveExplorePage } from "./context";
 import ExplorePage from "./page";
@@ -11,7 +12,7 @@ const params = () => ({
   params: Promise.resolve({ projectId: "p1" }),
   searchParams: Promise.resolve({}),
 });
-const PAGES = [["Explore", () => ExplorePage(params())]] as const;
+const PAGES = [["Explore", () => pageContent(ExplorePage(params()))]] as const;
 const SWITCHES = ["CONFIG_PATH", "RATEL_EXPERIMENTAL_FEATURES", "DATABASE_URL"];
 
 test("with a database, the page is the reader's project", async () => {
