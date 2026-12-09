@@ -91,6 +91,15 @@ export function refuse(request: GuardRequest, setupPending: boolean): GuardDecis
   };
 }
 
+/**
+ * Whether the browser says another site sent this request (`Sec-Fetch-Site: cross-site`). A
+ * missing header is not cross-site: old browsers and scripts do not send it. This needs no
+ * public origin, so it holds behind a proxy that rewrites the host.
+ */
+export function crossSiteRequest(headers: Headers): boolean {
+  return headers.get("sec-fetch-site") === "cross-site";
+}
+
 // Never fetched: only an origin to resolve a path against, as a browser would.
 const THIS_SITE = "http://this-site.invalid";
 

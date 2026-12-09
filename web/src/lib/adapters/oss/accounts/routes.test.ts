@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type GuardRequest, isOpenRoute, needsSession, refuse, safeNext } from "./routes";
+import {
+  crossSiteRequest,
+  type GuardRequest,
+  isOpenRoute,
+  needsSession,
+  refuse,
+  safeNext,
+} from "./routes";
 
 const get = (pathname: string, search = ""): GuardRequest => ({
   pathname,
@@ -141,5 +148,17 @@ describe("safeNext", () => {
       safeNext("/project/p1/traces?q=a%20b#turn-2"),
       "/project/p1/traces?q=a%20b#turn-2",
     );
+  });
+});
+
+describe("crossSiteRequest", () => {
+  it("is true only when the browser says another site sent it", () => {
+    assert.equal(crossSiteRequest(new Headers({ "sec-fetch-site": "cross-site" })), true);
+    for (const site of ["same-origin", "same-site", "none"]) {
+      assert.equal(crossSiteRequest(new Headers({ "sec-fetch-site": site })), false, site);
+    }
+  });
+  it("is false without the header: an old browser or a script signs out as before", () => {
+    assert.equal(crossSiteRequest(new Headers()), false);
   });
 });

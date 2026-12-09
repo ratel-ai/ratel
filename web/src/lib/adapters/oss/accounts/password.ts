@@ -10,12 +10,37 @@ const P = 1;
 const KEY_LENGTH = 32;
 const MAX_MEM = 64 * 1024 * 1024;
 
+/**
+ * A queue that runs at most `max` jobs at once; the others wait their turn. Exported for its test.
+ */
+export function createGate(max: number) {
+  let running = 0;
+  const waiting: Array<() => void> = [];
+  return async function gate<T>(job: () => Promise<T>): Promise<T> {
+    if (running >= max) await new Promise<void>((resolve) => waiting.push(resolve));
+    running += 1;
+    try {
+      return await job();
+    } finally {
+      running -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+// scrypt runs on Node's thread pool (4 threads by default), which file and DNS work share. A
+// flood of sign-ins waits here for two of them, so the rest of the app keeps the other two.
+const passwordSlot = createGate(2);
+
 function derive(password: string, salt: Buffer, n: number, r: number, p: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    scrypt(password, salt, KEY_LENGTH, { N: n, r, p, maxmem: MAX_MEM }, (error, key) =>
-      error ? reject(error) : resolve(key),
-    );
-  });
+  return passwordSlot(
+    () =>
+      new Promise<Buffer>((resolve, reject) => {
+        scrypt(password, salt, KEY_LENGTH, { N: n, r, p, maxmem: MAX_MEM }, (error, key) =>
+          error ? reject(error) : resolve(key),
+        );
+      }),
+  );
 }
 
 /** `scrypt$N$r$p$salt$key`, salt and key in base64url. */
