@@ -16,6 +16,9 @@
 /* The brand names on the semantic tokens, and the global classes. */
 @import "./ratel.css";
 
+/* shadcn's scroll-fade and no-scrollbar utilities. */
+@import "./scroll-fade.css";
+
 /* Tailwind does not scan workspace packages: point it at the components. */
 @source "./components";
 

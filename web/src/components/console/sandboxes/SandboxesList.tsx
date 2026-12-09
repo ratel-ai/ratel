@@ -150,7 +150,7 @@ export function SandboxesList({
         description="The agents you pushed. Open one to try it in its Playground."
         actions={newSandbox}
       />
-      <PageBody>
+      <PageBody wide>
         <ProblemsCallout model={model} />
         <DataTable
           caption="Sandboxes"

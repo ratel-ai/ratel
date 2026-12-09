@@ -1,3 +1,4 @@
+export { setupPromptFor } from "@/lib/views/sandboxes/setup-prompt";
 export {
   IMAGE_SOURCES,
   type ImageSource,
@@ -32,6 +33,6 @@ export {
   type SetupStep,
   setupStatus,
 } from "./status";
-export { setupPromptFor, WORKFLOW_PATH, workflowFor } from "./templates";
+export { WORKFLOW_PATH, workflowFor } from "./templates";
 export { finishedSetup, loadSetupStatus } from "./view";
 export { repositorySetupDeps } from "./wiring";

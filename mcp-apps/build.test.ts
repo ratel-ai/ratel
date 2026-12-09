@@ -40,9 +40,12 @@ test("every view is built", () => {
  * its floating-ui hooks: about 25 KB more in the one view that renders both (list). Every view
  * also carries the settings' defaults (web/src/config-defaults.ts, the browser's config: about
  * 3 KB), which the list view, already at its limit, needs room for. The views' own bindings.ts
- * are copied, so the allowance lives here.
+ * are copied, so the allowance lives here. The design system's `scroll-fade-x` (shadcn's scroll
+ * fade on the code block's sample switch) adds about 2.5 KB of CSS to every view: dashboard and
+ * replay were within 2 KB of their limits. With the eval views' shell config and formats
+ * next to main's later pages, both went about 0.6 KB over: 4 KB leaves room.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 4 };
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {
@@ -144,6 +147,8 @@ test("the server loads the built views and links the generic views' tools", () =
   assert.deepEqual(catalog.views.map((view) => view.view).sort(), [
     "dashboard",
     "detail",
+    "eval-compare",
+    "eval-run",
     "health",
     "list",
     "overview",
@@ -158,6 +163,13 @@ test("the server loads the built views and links the generic views' tools", () =
   assert.equal(catalog.boundTool("get_cost_by_day")?.uri, "ui://ratel/series");
   assert.equal(catalog.boundTool("get_agent_health")?.uri, "ui://ratel/health");
   assert.equal(catalog.boundTool("run_rql")?.uri, "ui://ratel/table");
+  assert.equal(catalog.boundTool("evals_get_run")?.uri, "ui://ratel/eval-run");
+  assert.equal(catalog.boundTool("evals_compare")?.uri, "ui://ratel/eval-compare");
+  assert.equal(catalog.boundTool("evals_get_history")?.uri, "ui://ratel/series");
+  for (const tool of ["evals_list", "evals_list_runs", "sandbox_list"])
+    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");
+  for (const tool of ["evals_get", "evals_get_trial", "sandbox_get_run"])
+    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/detail");
   for (const tool of ["get_dashboard", "query_monitoring"])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/dashboard");
   for (const tool of [

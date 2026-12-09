@@ -365,6 +365,7 @@ const PARAMS: Record<string, Record<string, unknown>> = {
   evals_pin_baseline: { runId: RUN },
   evals_unpin_baseline: { runId: RUN },
   evals_edit: { eval: "Refunds" },
+  evals_setup_guide: {},
 };
 const IDS = Object.keys(PARAMS);
 
@@ -631,6 +632,27 @@ test("evals_get_run: shows for each case the input, the outputs and the raw coun
   assert.match(result.hint ?? "", /evals_compare/);
 });
 
+test("evals_get_run: gives each case its expected output and each trial its variant, for the run grid", async () => {
+  const result = ok<{
+    cases: Array<{ expectedOutput: unknown; trials: Array<{ variant: number }> }>;
+  }>(
+    await call(
+      "evals_get_run",
+      { runId: RUN },
+      {
+        caseVersion: async () => caseVersion({ expectedOutput: "A refund in 5 days." }),
+        trials: async (id) => (id === RUN ? [trial(), trial({ id: "t-2", variant: 1 })] : []),
+      },
+    ),
+  );
+  const [row] = result.data.cases;
+  assert.equal(row?.expectedOutput, "A refund in 5 days.");
+  assert.deepEqual(
+    row?.trials.map(({ variant }) => variant),
+    [0, 1],
+  );
+});
+
 test("evals_get_run: waits for a running run to end", async () => {
   let reads = 0;
   const result = ok<{ state: string }>(
@@ -705,6 +727,69 @@ test("evals_compare: gives the verdict, the rule and the changed cases with both
   assert.deepEqual(changed?.candidate.output, { reply: "Here is your refund." });
 });
 
+test("evals_compare: totals each scorer in both runs, paired by its content, with the delta", async () => {
+  const result = ok<{
+    scorers: Array<{
+      name: string;
+      gating: boolean;
+      baseline: { pass: number; fail: number; passRate: number | null } | null;
+      candidate: { pass: number; fail: number; passRate: number | null };
+      delta: number | null;
+    }>;
+  }>(
+    await call(
+      "evals_compare",
+      { runId: RUN },
+      {
+        compareWithBaseline: async () => ({
+          ok: true,
+          pin: { evalId: null, experimentId: BASE_RUN, pinnedBy: "x", pinnedAt: T0 },
+          baseline: {
+            experiment: baseline,
+            trials: [
+              trial({
+                id: BASE_TRIAL,
+                experimentId: BASE_RUN,
+                caseVersionId: BASE_VERSION,
+                result: "fail",
+                scorers: [
+                  {
+                    scorerId: "s1",
+                    name: "mentions refund",
+                    kind: "check",
+                    gating: true,
+                    status: "fail",
+                    reason: "no refund in the output",
+                  },
+                ],
+              }),
+            ],
+          },
+          candidate: { experiment: experiment(), trials: [trial()] },
+          comparison: {
+            ok: true,
+            verdict: "improved",
+            rule: VERDICT_RULE.improved,
+            excluded: [],
+            excludedMessage: null,
+            cases: [],
+          },
+        }),
+      },
+    ),
+  );
+  assert.deepEqual(
+    result.data.scorers.map(({ name, gating, baseline: before, candidate, delta }) => ({
+      name,
+      gating,
+      before: before && [before.pass, before.fail, before.passRate],
+      after: [candidate.pass, candidate.fail, candidate.passRate],
+      delta,
+    })),
+    [{ name: "mentions refund", gating: true, before: [0, 1, 0], after: [1, 0, 1], delta: 1 }],
+  );
+});
+
 test("evals_compare: two runs with different scorers are refused with the reason", async () => {
   const result = failure(
     await call(
@@ -758,6 +843,29 @@ test("evals_compare: with baselineRunId gives a verdict without a pin", async ()
   );
   assert.equal(result.data.verdict, "improved");
   assert.equal(result.data.baselineRunId, BASE_RUN);
+});
+
+test("evals_compare: baselinePinned reads the pin of the baseline's own eval, not the suite pin", async () => {
+  const ofEval = experiment({ ...baseline, evalId: EVAL });
+  const asked: Array<string | null | undefined> = [];
+  const result = ok<{ baselinePinned: boolean }>(
+    await call(
+      "evals_compare",
+      { runId: RUN, baselineRunId: BASE_RUN },
+      {
+        getExperiment: async (_projectId, id) => (id === RUN ? experiment() : ofEval),
+        // The eval pins this run; the project has no suite pin.
+        getBaseline: async (_projectId, evalId) => {
+          asked.push(evalId);
+          return evalId === EVAL
+            ? { evalId: EVAL, experimentId: BASE_RUN, pinnedBy: "x", pinnedAt: T0 }
+            : null;
+        },
+      },
+    ),
+  );
+  assert.deepEqual(asked, [EVAL]);
+  assert.equal(result.data.baselinePinned, true);
 });
 
 test("evals_pin_baseline: a run that has not ended is refused with the reason", async () => {
@@ -1237,6 +1345,24 @@ test("evals_get_run: a run of one eval compares with the baseline of its eval an
   assert.ok(result.data.run);
 });
 
+test("evals_get_run: says when the run is the pinned baseline, which has no baseline run to compare with", async () => {
+  const own = experiment({ evalId: EVAL });
+  const result = ok<{ baselineRunId: string | null; isBaseline: boolean }>(
+    await call(
+      "evals_get_run",
+      { runId: RUN },
+      {
+        getExperiment: async () => own,
+        pinnedRun: async () => ({ experiment: own, trials: [] }),
+      },
+    ),
+  );
+  assert.equal(result.data.baselineRunId, null);
+  assert.equal(result.data.isBaseline, true);
+  const other = ok<{ isBaseline: boolean }>(await call("evals_get_run", { runId: RUN }));
+  assert.equal(other.data.isBaseline, false);
+});
+
 test("evals_start_run: eval and evals together are refused", async () => {
   const refused = failure(await call("evals_start_run", { eval: "Refunds", evals: ["Status"] }));
   assert.equal(refused.error, "invalid_params");
@@ -1255,4 +1381,140 @@ test("evals: rows and scorers of one run need one eval", async () => {
     await call("evals_start_run", { rows: { kind: "last_traces", limit: 5 } }),
   );
   assert.equal(result.error, "invalid_params");
+});
+
+// — Dead ends: what a person must do, and where ——————————————————————————————————
+
+const CONSOLE = (path: string) => `https://console.test${path}`;
+
+test("evals_start_run: missing secrets name them, say a person sets them, and link the sandbox's Secrets", async () => {
+  const refused = failure(
+    await call(
+      "evals_start_run",
+      { eval: "Refunds" },
+      {
+        consoleUrl: CONSOLE,
+        startRuns: async () => ({
+          ok: false,
+          reason: "missing_secrets",
+          message: "The sandbox support-agent needs these secrets: OPENAI_API_KEY. Set them first.",
+          sandbox: "support-agent",
+          secrets: ["OPENAI_API_KEY"],
+        }),
+      },
+    ),
+  );
+  assert.deepEqual([refused.error, refused.reason], ["conflict", "missing_secrets"]);
+  assert.match(String(refused.personStep), /A person sets OPENAI_API_KEY in the Secrets section/);
+  assert.equal(
+    refused.consoleUrl,
+    `https://console.test/project/${PROJECT}/sandboxes/support-agent/secrets`,
+  );
+});
+
+test("evals_start_run: no ready version says to run ratel push and links Sandboxes", async () => {
+  const refused = failure(
+    await call(
+      "evals_start_run",
+      { eval: "Refunds" },
+      {
+        consoleUrl: CONSOLE,
+        startRuns: async () => ({
+          ok: false,
+          reason: "not_ready",
+          message: "No sandbox version is ready. Push one first.",
+        }),
+      },
+    ),
+  );
+  assert.equal(refused.reason, "not_ready");
+  assert.match(String(refused.personStep), /`ratel push`/);
+  assert.equal(refused.consoleUrl, `https://console.test/project/${PROJECT}/sandboxes`);
+});
+
+test("evals_start_run: no ready version for unset secrets names them and links the Secrets section", async () => {
+  const refused = failure(
+    await call(
+      "evals_start_run",
+      { eval: "Refunds" },
+      {
+        consoleUrl: CONSOLE,
+        startRuns: async () => ({
+          ok: false,
+          reason: "not_ready",
+          message:
+            "No version of the sandbox otto is ready: its newest version failed, and these secrets are not set: AI_GATEWAY_API_KEY, FAL_KEY. Set them in the Secrets section of the sandbox, then push again.",
+          sandbox: "otto",
+          secrets: ["AI_GATEWAY_API_KEY", "FAL_KEY"],
+        }),
+      },
+    ),
+  );
+  assert.equal(refused.reason, "not_ready");
+  assert.equal(
+    refused.personStep,
+    "A person sets AI_GATEWAY_API_KEY, FAL_KEY in the Secrets section of the sandbox otto in the console. Never ask for a secret value or pass one to a tool. Then a developer runs `ratel push` again.",
+  );
+  assert.equal(
+    refused.consoleUrl,
+    `https://console.test/project/${PROJECT}/sandboxes/otto/secrets`,
+  );
+});
+
+test("evals_start_run: a part of each-eval that needs a person carries the step and the link", async () => {
+  const result = ok<{ runs: Array<Record<string, unknown>> }>(
+    await call(
+      "evals_start_run",
+      {},
+      {
+        consoleUrl: CONSOLE,
+        startRuns: async () => ({
+          ok: true,
+          runs: [
+            {
+              eval: "Refunds",
+              evalId: EVAL,
+              ok: false,
+              reason: "missing_secrets",
+              message: "The sandbox support-agent needs these secrets: OPENAI_API_KEY.",
+              sandbox: "support-agent",
+              secrets: ["OPENAI_API_KEY"],
+            },
+          ],
+        }),
+      },
+    ),
+  );
+  const [part] = result.data.runs;
+  assert.equal(part?.error, "missing_secrets");
+  assert.match(String(part?.personStep), /OPENAI_API_KEY/);
+  assert.equal(
+    part?.consoleUrl,
+    `https://console.test/project/${PROJECT}/sandboxes/support-agent/secrets`,
+  );
+  assert.match(String(result.hint), /personStep/);
+});
+
+test("evals_create_case: content reading off says what a person turns on and links Settings", async () => {
+  const refused = failure(
+    await call(
+      "evals_create_case",
+      { turnId: CASE },
+      { consoleUrl: CONSOLE, mayCopyContent: async () => false },
+    ),
+  );
+  assert.deepEqual([refused.error, refused.reason], ["forbidden", "no_content_access"]);
+  assert.match(String(refused.personStep), /turns on content reading in project Settings/);
+  assert.equal(refused.consoleUrl, `https://console.test/project/${PROJECT}/settings`);
+});
+
+test("evals_get_run: withheld text links the Settings where content reading is turned on", async () => {
+  const result = ok(
+    await call(
+      "evals_get_run",
+      { runId: RUN },
+      { consoleUrl: CONSOLE, mayReadContent: async () => false },
+    ),
+  );
+  assert.ok(String(result.hint).includes(`https://console.test/project/${PROJECT}/settings`));
 });
