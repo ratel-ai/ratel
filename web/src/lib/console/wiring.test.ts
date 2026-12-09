@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CAPTURE_DIFF_LINES } from "@/components/console/health/capture-nudge-model";
@@ -287,4 +287,48 @@ test("Root cause analysis's old address opens the panel with the row it named", 
     source("app/(console)/project/[projectId]/health/root-causes/page.tsx"),
     /rootCausesHref\([\s\S]*open: query\.open/,
   );
+});
+
+/** Every source file under `dir`, as paths relative to `base`. */
+function sourcesUnder(dir: string, base: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(ts|tsx)$/.test(file) && !/\.test\.tsx?$/.test(file))
+    .map((file) => relative(base, join(dir, file)));
+}
+
+test("one console shell: only (console)/layout.tsx renders ConsoleLayout or ConsoleFrame (RTL-2072)", () => {
+  // A route group that renders its own copy of the shell remounts it on every navigation in or
+  // out of the group: the shell skeleton shows and the sidebar loses its scroll. Gated areas are
+  // nested route groups under (console), whose layouts call notFound() when off. With the
+  // edition linked, its routes (app/(ee)) and its modules (ee/src/src) are checked too.
+  const allowed = new Set([
+    join("app", "(console)", "layout.tsx"),
+    // The shell's own module.
+    join("components", "console", "shell", "ConsoleFrame.tsx"),
+    // `/` redirects before any byte; it frames only its two terminal states (no database, no
+    // session), from which no console navigation keeps a shell.
+    join("app", "page.tsx"),
+  ]);
+  const importsShell =
+    /import[^;]*\b(ConsoleFrame|ConsoleLayout)\b[^;]*;|from "@\/app\/\(console\)\/layout"/;
+  const ee = join(APP_ROOT, "..", "..", "ee", "src", "src");
+  const files = [
+    ...sourcesUnder(join(APP_ROOT, "app"), APP_ROOT),
+    ...sourcesUnder(join(APP_ROOT, "components"), APP_ROOT),
+    ...(existsSync(ee) ? sourcesUnder(ee, APP_ROOT) : []),
+  ];
+  const offenders = files.filter(
+    (file) => !allowed.has(file) && importsShell.test(readFileSync(join(APP_ROOT, file), "utf8")),
+  );
+  assert.deepEqual(offenders, []);
+  for (const group of ["(evals)", "(sandbox)", "(repositories)"]) {
+    assert.ok(
+      !existsSync(join(APP_ROOT, "app", group)),
+      `${group} is a top-level route group again`,
+    );
+  }
+  for (const gate of ["(evals-gate)", "(sandbox-gate)", "(repositories-gate)"]) {
+    const layout = source(join("app", "(console)", gate, "project", "[projectId]", "layout.tsx"));
+    assert.match(layout, /\bnotFound\(\)/, gate);
+  }
 });

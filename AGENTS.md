@@ -51,6 +51,10 @@ for a tier and not a model id, and test it on the fake vendor. `models.chat` has
 (it is null there): a tool-using feature takes Claude through `claudeFor`, as the eval gate does. Tests fail when code outside the
 adapters imports a vendor SDK, names a vendor's address, or calls with a feature that has no row.
 How-to: [`web/src/lib/readings/models/README.md`](web/src/lib/readings/models/README.md).
+## Not-found pages in the console
+
+A console page that is not found, gated off or not allowed answers HTTP 200 with the not-found UI and Next's `noindex` tag, and a request-time redirect may happen in the browser. Under Cache Components the shell streams first, so a status cannot change after it, and that is accepted (ADR-0021). Do not restructure route groups, render a second console shell, make a segment blocking or add a proxy only to get a real 404 or 307: a gated area is a nested route group under `web/src/app/(console)` whose layout calls `notFound()`. A real status needs a stated need (compliance, an API or machine client, analytics) and Marcello's approval. Route handlers (`route.ts`) keep their real statuses. See [ADR 0021](docs/adr/0021-streamed-not-found.md).
+
 ## Web and MCP parity
 
 A person uses the console. An agent uses MCP. Both must be able to do the same work.

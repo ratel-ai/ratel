@@ -13,7 +13,7 @@ import {
   setImageSourceAction,
   setRatelCloudSimulatedAction,
   setSandboxPathAction,
-} from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+} from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import {
   buildPageHref,
   type SandboxChoice,

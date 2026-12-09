@@ -59,8 +59,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
  * here, so the static shell stops at `<body>`. Under Cache Components that shell is sent before any
  * request-time read, so a page's `notFound()` answers HTTP 200 with the not-found page and a
  * `noindex` robots tag, and its `redirect()` answers 200 and redirects in the browser. That is the
- * accepted behaviour (decision soft-404-ok; Next's docs, 03-file-conventions/loading.md, "Status
- * codes"), pinned by streamed-status.test.ts. Only a proxy could answer 404 or 307, and there is none.
+ * accepted behaviour (docs/adr/0021-streamed-not-found.md; Next's docs, 03-file-conventions/loading.md,
+ * "Status codes"), pinned by streamed-status.test.ts. Only a proxy could answer 404 or 307, and there is none.
  */
 async function RequestRoot({ children }: { children: ReactNode }) {
   await connection();
