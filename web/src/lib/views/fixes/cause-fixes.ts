@@ -28,6 +28,14 @@ import type { SessionIssueInput } from "./session-issues";
  * stays an issue. Shown with proven fixes only. Pure.
  */
 
+/** How much of a repeated-call row the fix covers: its calls sent again after an answer, of every call after the first of each run. */
+function coveredOf(again: number, issue: Pick<SessionIssueInput, "calls" | "occurrences">): string {
+  const after = issue.calls - issue.occurrences;
+  return after > again
+    ? ` The fix covers these ${count(again)} of the row's ${count(after)} calls after the first of each run; the others are not proven repeats.`
+    : "";
+}
+
 type Issue = Pick<
   SessionIssueInput,
   "kind" | "toolIds" | "occurrences" | "calls" | "sessions" | "metrics" | "windowDays"
@@ -367,7 +375,7 @@ function named(issue: Issue, name: (id: string) => string = (id) => id): CodeFre
             `Or end ${tool}'s result with one line that says the agent can use it again without calling.`,
           ],
           rule: "A call sent again with the same arguments after it returned gets the same answer, and pays for the call again.",
-          watch: `Calls of ${tool} sent again with the same arguments after it returned: ${count(again)} in ${plural(issue.sessions, "session")} ${overDays(issue)}, ${duration(num(m.repeatedMs))} in all.`,
+          watch: `Calls of ${tool} sent again with the same arguments after it returned: ${count(again)} in ${plural(issue.sessions, "session")} ${overDays(issue)}, ${duration(num(m.repeatedMs))} in all.${coveredOf(again, issue)}`,
           basis: "cause",
           undo: `Remove the cache or the line from ${tool}.`,
           unproven: [
@@ -384,10 +392,10 @@ function named(issue: Issue, name: (id: string) => string = (id) => id): CodeFre
       return {
         kind: "retire",
         suggestion: {
-          what: `Remove ${tool} from the agent, or make its call work first.`,
+          what: `Make ${tool}'s calls work, or remove it from the agent until they do.`,
           steps: [
-            `Take ${tool} out of the agent's tools until a call of it works.`,
-            `Or find why its calls fail and fix that first: ${plural(num(m.failures), "call")} failed, none worked.`,
+            `Find why its calls fail and fix that first (a login, a key, a path or its service): ${plural(num(m.failures), "call")} failed, none worked. Its error message is on the issue.`,
+            `If the agent does not need ${tool}, take it out of the agent's tools.`,
           ],
           rule: "A tool that never works costs a call, its wait and a model step each time, and gives the agent nothing.",
           watch: `Failed calls of ${tool}: ${count(num(m.failures))} in ${plural(issue.sessions, "session")} ${overDays(issue)}; ${count(num(m.endedSessions))} of them ended on it.`,

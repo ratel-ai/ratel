@@ -421,10 +421,38 @@ const LOOK_AT_KINDS: ReadonlySet<ProblemKind> = new Set([
   "ended_on_failure",
   "retry_while_failing",
 ]);
-/** A pattern held back for want of a cause is listed to look at when it is big enough (`lookAtPatternWorthRow`). */
+/** A pattern held back for want of a cause is listed to look at when it stands out and is big enough. */
 const LOOK_AT_PATTERN: ReadonlySet<WithheldReason> = new Set(LOOK_AT_PATTERN_REASONS);
 /** Look-at kinds whose calls are not counted as waste: nothing says the calls were not needed. */
 const LOOK_AT_CLAIMS_WASTE: ReadonlySet<ProblemKind> = new Set([...LOOK_AT_KINDS, "error_burst"]);
+/** A failure the agent got past is how it works (a command corrected, a file not found): listed when it did not get past at least this share, or when it fails far more often than the project's other tools. */
+export const LOOK_AT_STUCK_SHARE = 0.5;
+/** A failure the agent gets past still stands out when it is at least this many times the project's other tools' failure rate (and 5% of its tool's calls). */
+export const LOOK_AT_RATE_RATIO = 2;
+/** A loop is the agent going round a failure, not a pipeline, when at least this share of its calls failed. */
+export const LOOK_AT_LOOP_FAILED_SHARE = 0.1;
+
+/**
+ * Whether a pattern with no cause stands out from the agent's own way of
+ * working. Calling a tool many times, a tool that is always slow, a large
+ * input sent once, searches in a row and a detour that follows successes as
+ * often as failures are how agents work: never listed. A burst of failures in
+ * several sessions at once is denser than its error's own rate, and a loop
+ * whose rounds fail is the agent going round a failure: those stand out.
+ */
+function standsOut(problem: Problem): boolean {
+  switch (problem.kind) {
+    case "error_burst":
+      return true;
+    case "call_circle":
+      return (
+        problem.calls > 0 &&
+        num(problem.metrics.errors) / problem.calls >= LOOK_AT_LOOP_FAILED_SHARE
+      );
+    default:
+      return false;
+  }
+}
 
 /**
  * Whether a pattern with no cause is big enough for a row: seen in a tenth of
@@ -441,6 +469,16 @@ function lookAtPatternWorthRow(
       ? issueReach(problem)
       : problem.sessions / totalSessions;
   return reach >= t.importantReach && problem.occurrences >= t.importantMinCalls;
+}
+
+/**
+ * The share of an error's failures the agent did not get past (the same tool
+ * did not work within the next few calls). An error group only: a session that
+ * stopped on a failure, or a retry that failed again, did not get past it.
+ */
+function stuckShare(problem: Problem): number {
+  if (problem.kind !== "error_group") return 1;
+  return problem.calls > 0 ? 1 - num(problem.metrics.recovered) / problem.calls : 0;
 }
 
 /** An error to look at is worth a row also when it is this share of its tool's finished calls. */
@@ -678,6 +716,7 @@ export function analyzeProblems(
         !verdict.shown &&
         !LOOK_AT_KINDS.has(figured.kind) &&
         LOOK_AT_PATTERN.has(verdict.reason) &&
+        standsOut(figured) &&
         lookAtPatternWorthRow(figured, t, timelines.length)
       ) {
         const evidence = lookAtEvidence(figured, verdict.reason as LookAtPatternReason, {
@@ -695,7 +734,14 @@ export function analyzeProblems(
       if (lookAt && lookAt.change.owned !== false) {
         const toolShare =
           num(figured.metrics.toolCalls) > 0 ? figured.calls / num(figured.metrics.toolCalls) : 0;
-        if (isImportant(figured, t) || toolShare >= LOOK_AT_TOOL_SHARE)
+        // It stands out when the agent did not get past it, or when it fails the tool far more often than the project's other tools fail.
+        const failsMore =
+          toolShare >= LOOK_AT_TOOL_SHARE &&
+          toolShare >= LOOK_AT_RATE_RATIO * num(figured.metrics.otherToolsRate);
+        if (
+          (isImportant(figured, t) || toolShare >= LOOK_AT_TOOL_SHARE) &&
+          (stuckShare(figured) >= LOOK_AT_STUCK_SHARE || failsMore)
+        )
           return [
             {
               ...figured,

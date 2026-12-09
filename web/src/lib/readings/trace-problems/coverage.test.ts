@@ -70,9 +70,9 @@ test("a tool that works now and then is not one that never works", () => {
   assert.ok(!read(rows, true).problems.some((problem) => problem.kind === "never_works"));
 });
 
-test("failures with only a code, in a project that sends no reasons, are listed to look at: no cause, no fix", () => {
-  // One call in three of the step tool fails with a bare code; no failure of the project says why.
-  const rows = sessions((n) => (n % 3 === 0 ? "500" : null), 3);
+test("failures with only a code that the agent does not get past are listed to look at: no cause, no fix", () => {
+  // The last of three calls of the step tool fails with a bare code, and the tool is not called again; no failure of the project says why.
+  const rows = sessions((n) => (n % 3 === 2 ? "500" : null), 3);
   const before = read(rows, false);
   assert.ok(!before.problems.some((problem) => problem.toolIds[0] === "prepare_item"));
   assert.ok(before.withheld?.some((count) => count.reason === "no_error_text"));
@@ -88,6 +88,30 @@ test("failures with only a code, in a project that sends no reasons, are listed 
   assert.equal(look.evidence?.cause, LOOK_AT_CAUSE);
   // Stored with its tier, so no fix is named for it.
   assert.deepEqual(storedCause(look), { tier: "hypothesis" });
+});
+
+/** Twelve sessions; in every other one the first step call fails and the next works. `othersFail`: the read tool fails there too. */
+function gotPast(othersFail: boolean): ProblemEventRow[] {
+  return Array.from({ length: 12 }, (_, k) => {
+    const failing = k % 2 === 0;
+    return testSession(`g${k}`, TEST_T0 + k * 4 * HOUR)
+      .call("list_items")
+      .call("read_item", othersFail && failing ? { error: "500" } : {})
+      .call("prepare_item", failing ? { error: "500" } : {})
+      .call("prepare_item")
+      .call("prepare_item").rows;
+  }).flat();
+}
+
+test("failures with only a code that the agent gets past are how it works, unless the tool fails far more than the others", () => {
+  // 6 of 36 step calls fail and the next call works, while the project's other tools never fail: it stands out by its rate.
+  assert.ok(
+    read(gotPast(false), true).problems.some((problem) => problem.toolIds[0] === "prepare_item"),
+  );
+  // The same failures where the other tools fail as often: the agent's way of working.
+  assert.ok(
+    !read(gotPast(true), true).problems.some((problem) => problem.toolIds[0] === "prepare_item"),
+  );
 });
 
 test("with coverage, a tool that waits is not counted as called again and again", () => {
@@ -186,39 +210,13 @@ function newWorkRuns(n: number, times = 5): ProblemEventRow[] {
   }).flat();
 }
 
-test("with coverage, a call sent again with different arguments is listed to look at when big enough: no cause, no fix, no waste", () => {
-  const rows = newWorkRuns(12);
-  const before = read(rows, false);
-  assert.ok(!before.problems.some((problem) => problem.kind === "repeated_call"));
-  assert.ok(before.withheld?.some((count) => count.reason === "different_arguments"));
-
-  const after = read(rows, true);
-  const look = after.problems.find((problem) => problem.kind === "repeated_call");
-  assert.ok(look, "listed to look at");
-  assert.equal(look.tier, "hypothesis");
-  assert.equal(look.metrics.lookAt, true);
-  assert.equal(look.metrics.lookAtReason, "different_arguments");
-  assert.equal(look.cause, undefined);
-  assert.match(look.evidence?.cause ?? "", /^Not known: each call sent different arguments/);
-  assert.equal(look.evidence?.effect, "48 calls after the first of each run, 54 s in the tool.");
-  assert.ok(
-    !after.waste.causes.some((cause) => cause.problemId === look.id),
-    "no waste claimed for it",
-  );
-  assert.ok(!after.withheld?.some((count) => count.reason === "different_arguments"));
-  const stored = { ...look, metrics: { ...look.metrics, ...storedCause(look) }, windowDays: 7 };
-  assert.deepEqual(storedCause(look), { tier: "hypothesis" });
-  assert.equal(causeFix(stored), null);
-});
-
-test("with coverage, a pattern with no cause seen fewer than ten times stays held back", () => {
-  const after = read(newWorkRuns(8), true);
+test("with coverage, a tool called many times in a row with new arguments is how the agent works: not listed", () => {
+  const after = read(newWorkRuns(12), true);
   assert.ok(!after.problems.some((problem) => problem.kind === "repeated_call"));
   assert.ok(after.withheld?.some((count) => count.reason === "different_arguments"));
 });
 
-test("with coverage, calls slow over the whole window are listed to look at, with no cause", () => {
-  // Every session waits over the limit on one tool, on every day alike.
+test("with coverage, a tool that is slow on every day alike is how it works: not listed", () => {
   const rows = Array.from(
     { length: 12 },
     (_, k) =>
@@ -227,10 +225,27 @@ test("with coverage, calls slow over the whole window are listed to look at, wit
         .call("build_report", { ms: 45_000 })
         .call("read_item").rows,
   ).flat();
-  assert.ok(!read(rows, false).problems.some((problem) => problem.kind === "slow_call"));
-  const look = read(rows, true).problems.find((problem) => problem.kind === "slow_call");
+  const after = read(rows, true);
+  assert.ok(!after.problems.some((problem) => problem.kind === "slow_call"));
+  assert.ok(after.withheld?.some((count) => count.reason === "no_baseline_change"));
+});
+
+/** Twelve sessions that go round two tools four times; `fail` decides whether the second fails. */
+function loops(fail: boolean): ProblemEventRow[] {
+  return Array.from({ length: 12 }, (_, k) => {
+    const s = testSession(`c${k}`, TEST_T0 + k * 4 * HOUR).call("list_items");
+    for (let round = 0; round < 4; round += 1)
+      s.call("check_item").call("apply_item", fail ? { error: "500" } : {});
+    return s.rows;
+  }).flat();
+}
+
+test("with coverage, a loop whose rounds fail is listed to look at; a loop that works is a pipeline", () => {
+  assert.ok(!read(loops(false), true).problems.some((problem) => problem.kind === "call_circle"));
+  const look = read(loops(true), true).problems.find((problem) => problem.kind === "call_circle");
   assert.ok(look, "listed to look at");
   assert.equal(look.tier, "hypothesis");
-  assert.equal(look.metrics.lookAtReason, "no_baseline_change");
-  assert.equal(look.evidence?.scope, "build_report, in 12 sessions.");
+  assert.equal(look.metrics.lookAtReason, "no_cause_in_traces");
+  assert.match(look.evidence?.cause ?? "", /^Not known: the agent goes round the same tools/);
+  assert.equal(look.evidence?.effect, "12 loops, 96 calls of which 48 failed, 9.6 s in the tool.");
 });

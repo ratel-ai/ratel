@@ -710,47 +710,29 @@ function stepEffect(m: Readonly<Record<string, ProblemMetric>>): string {
   return `${count(num(m.stepTokens))} tokens${time} at the median, ${count(num(m.stepTokensTotal))} tokens${usd} in all`;
 }
 
-/** The reasons a pattern held back for want of a cause is still listed to look at (`sessionIssueCoverage`). */
+/**
+ * The reasons a pattern held back for want of a cause is still listed to look
+ * at (`sessionIssueCoverage`), where it stands out from the agent's own way of
+ * working (`analyze.ts`): failures in several sessions at once, and a loop
+ * whose rounds fail.
+ */
 export const LOOK_AT_PATTERN_REASONS = [
-  "no_argument_hashes",
-  "different_arguments",
-  "no_baseline_change",
   "not_a_service_failure",
   "no_cause_in_traces",
-  "no_control",
 ] as const satisfies readonly WithheldReason[];
 export type LookAtPatternReason = (typeof LOOK_AT_PATTERN_REASONS)[number];
 
 /** What a pattern listed to look at says in place of its cause, and what no trace shows of it. */
 const LOOK_AT_PATTERN: Record<LookAtPatternReason, { cause: string; control: string }> = {
-  no_argument_hashes: {
-    cause:
-      "Not known: the project sends no argument hashes, so a call sent again and new work look the same.",
-    control:
-      "None: with argument hashes, the calls that repeat arguments already sent are counted.",
-  },
-  different_arguments: {
-    cause:
-      "Not known: each call sent different arguments. That can be the agent correcting its call, or new work.",
-    control: "None: no call in these runs repeated arguments already sent.",
-  },
-  no_baseline_change: {
-    cause: "Not known: the tool was this slow over the whole window, with no change from a day on.",
-    control: "None: no day before is faster to compare with.",
-  },
   not_a_service_failure: {
     cause:
       "Not known: several sessions failed at once, and no message says the tool's service failed.",
-    control: "None: the failures carry no message that names the service.",
+    control: "Each burst is several times denser than the error's own rate over the window.",
   },
   no_cause_in_traces: {
-    cause: "Not known: the traces show the pattern, and nothing in them names why.",
-    control: "None: no rule reads a cause for this pattern.",
-  },
-  no_control: {
     cause:
-      "Not known: the same steps follow the tool's calls that work about as often as its failures.",
-    control: "None: the steps are not more frequent after the failures.",
+      "Not known: the agent goes round the same tools while some of their calls fail, and nothing in the traces names why.",
+    control: "None: no rule reads a cause for this loop.",
   },
 };
 
@@ -759,18 +741,10 @@ function lookAtEffect(problem: Problem): string {
   const m = problem.metrics;
   const waited = problem.toolMs > 0 ? `, ${duration(problem.toolMs)} in the tool` : "";
   switch (problem.kind) {
-    case "repeated_call":
-      return `${plural(Math.max(0, problem.calls - problem.occurrences), "call")} after the first of each run${waited}.`;
-    case "slow_call":
-      return `${plural(problem.calls, "slow call")}${waited}.`;
     case "call_circle":
-      return `${plural(problem.occurrences, "circle")}, ${plural(problem.calls, "call")}${waited}.`;
-    case "search_run":
-      return `${plural(problem.occurrences, "run")} of searches, ${plural(problem.calls, "search", "searches")}.`;
+      return `${plural(problem.occurrences, "loop")}, ${plural(problem.calls, "call")} of which ${count(num(m.errors))} failed${waited}.`;
     case "error_burst":
       return `${plural(problem.calls, "failed call")} in ${plural(problem.occurrences, "burst")}.`;
-    case "recovery_path":
-      return `${plural(num(m.detourCalls), "extra call")}, ${duration(num(m.detourWaitedMs))} waited on them.`;
     default:
       return `${plural(problem.occurrences, "time")}, ${plural(problem.calls, "call")}${waited}.`;
   }
