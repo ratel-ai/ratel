@@ -16,8 +16,14 @@ import type {
 import type { ImportSource } from "@/lib/views/health/imports-types";
 import { SOURCE_LABEL } from "@/lib/views/health/imports-types";
 
-/** The docs guide on sending tool calls and content in the runs Ratel imports. */
-export const IMPORT_CAPTURE_GUIDE_URL = "https://www.ratel.sh/docs/cloud/import-tool-calls";
+/**
+ * How to mark tool calls and content in the spans Ratel imports: the OpenTelemetry GenAI span
+ * conventions the ingest reads (`gen_ai.operation.name = execute_tool`). Edition-neutral, so a
+ * self-hosted console never links to a Cloud-only page (guarded by
+ * `lib/console/no-cloud-docs-links.test.ts`).
+ */
+export const IMPORT_CAPTURE_GUIDE_URL =
+  "https://opentelemetry.io/docs/specs/semconv/gen-ai/gen-ai-spans/";
 
 const LIKELY_TOOL_HINT =
   "At least half of the calls of this step hold no other step, as a tool call does. Mark tool spans in your traces to confirm it.";

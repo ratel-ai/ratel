@@ -379,12 +379,30 @@ export function priceFor(
   return resolvePrice(model, book)?.price ?? null;
 }
 
-/** {@link priceFor}, with the key that priced the model and where it came from. */
+/**
+ * {@link priceFor}, with the key that priced the model and where it came from.
+ * The id as sent goes first. Then, when it differs, its normalized form: no
+ * `vendor/` prefix (gateways such as OpenRouter send `anthropic/claude-…`) and
+ * lower case (RP-1794).
+ */
 export function resolvePrice(
   model: string | null | undefined,
   book?: PriceBook | null,
 ): ResolvedPrice | null {
   if (!model) return null;
+  const resolved = resolveAsSent(model, book);
+  if (resolved) return resolved;
+  const normalized = normalizeModelId(model);
+  return normalized && normalized !== model ? resolveAsSent(normalized, book) : null;
+}
+
+/** A model id without its `vendor/` prefixes, in lower case; empty when nothing is left. */
+export function normalizeModelId(model: string): string {
+  return model.slice(model.lastIndexOf("/") + 1).toLowerCase();
+}
+
+/** Exact key, Claude alias, then the longest key the id extends by a date only. */
+function resolveAsSent(model: string, book?: PriceBook | null): ResolvedPrice | null {
   const { overrides } = book ?? CURRENT_PRICES;
   if (overrides[model]) return { key: model, price: overrides[model], source: "custom" };
   // A project's own price of the alias itself won above; else the alias prices as the model it names.

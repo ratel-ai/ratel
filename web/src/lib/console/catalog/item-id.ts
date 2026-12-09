@@ -4,7 +4,9 @@
  * item (DESIGN.md, Everything is a URL). Pure, so it tests without a router.
  */
 
-export type CatalogItemKind = "tool" | "skill";
+export type CatalogItemKind = "tool" | "skill" | "prompt" | "model";
+
+const KINDS: ReadonlySet<string> = new Set<CatalogItemKind>(["tool", "skill", "prompt", "model"]);
 
 export const ITEM_PARAM = "item";
 
@@ -16,7 +18,7 @@ export interface CatalogItemRef {
   id: string;
 }
 
-/** `tool:<name>` or `skill:<id>`. A tool is keyed by its name, a skill by its id. */
+/** `tool:<name>`, `skill:<id>`, `prompt:<id>` or `model:<id>`. A tool is keyed by its name, the rest by their id. */
 export function itemKey(kind: CatalogItemKind, id: string): string {
   return `${kind}:${id}`;
 }
@@ -32,10 +34,10 @@ export function parseItemKey(value: string | null | undefined): CatalogItemRef |
   if (separator < 0) return null;
   const kind = value.slice(0, separator);
   const id = value.slice(separator + 1);
-  if (kind !== "tool" && kind !== "skill") return null;
+  if (!KINDS.has(kind)) return null;
   if (id.trim() === "" || id.length > MAX_ITEM_ID_LENGTH) return null;
   if (/[\u0000-\u001f\u007f]/.test(id)) return null;
-  return { kind, id };
+  return { kind: kind as CatalogItemKind, id };
 }
 
 /**

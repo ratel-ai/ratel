@@ -14,7 +14,7 @@ intelligence that reads them. One Next.js app, two editions
 
 ```
 src/              the app's code (Next.js src folder)
-  app/            routes: the console pages (Overview, Agent health, Traces, Catalog, Intents, Quality and its calibration pages, Settings), the first-project flow at /onboarding (outside the shell; where a fresh install lands), the old-address redirects (/dashboard, /traces, /explore, /experiments, /settings and /project/_ to the session organization's project, as upstream's proxy answered them; inside a project, the pages the redesign folded into others), the printable Agent health and Quality reports under (report)/, the public pages of an Agent health share link under share/ (the read-only page at /share/health/<token> under its share bar, and its printable /report: a 404 unless the edition supplies share links), the /api/* handlers (ingest, catalogs, the MCP server at /api/mcp, the project-key job status at /api/v1/jobs/[id], the retired 410 prefixes), (ee)/ stubs when ee/src is present (gitignored)
+  app/            routes: the console pages (Overview, Agent health, Traces, Catalog, Intents, Quality and its calibration pages, Settings), the first-project flow at /onboarding (outside the shell; where a fresh install lands), the old-address redirects (/dashboard, /traces, /explore, /experiments, /settings and /project/_ to the session organization's project; inside a project, the pages the redesign folded into others), the printable Agent health and Quality reports under (report)/, the public pages of an Agent health share link under share/ (the read-only page at /share/health/<token> under its share bar, and its printable /report: a 404 unless the edition supplies share links), the /api/* handlers (ingest, catalogs, the MCP server at /api/mcp, the project-key job status at /api/v1/jobs/[id], the retired 410 prefixes), (ee)/ stubs when ee/src is present (gitignored)
   components/     React components; the design system lives in packages/design-system
   lib/            the core, in layers (see src/lib/README.md)
   config.ts       every setting and feature flag, read once (zfig): env, a JSON file, or both
@@ -35,6 +35,7 @@ pnpm --filter @ratel/platform build
 pnpm --filter @ratel/platform typecheck
 pnpm --filter @ratel/platform lint         # biome
 pnpm --filter @ratel/platform test         # node:test; integration tests run on an embedded Postgres (pglite)
+TEST_CONCURRENCY=8 pnpm --filter @ratel/platform test  # test files run in parallel; default 4 so parallel runs don't overload a laptop
 pnpm --filter @ratel/platform seed         # Site Copilot OTLP + catalog into the local database
 pnpm --filter @ratel/platform seed:quality # Quality: its searches, answer key, runs and rewrites (needs the seed above)
 pnpm --filter @ratel/platform load-test:ingest -- --mode queued  # ADR-0009's load test, local database only
@@ -72,10 +73,17 @@ Next reads, `next.config.ts`'s build-time variables and the variables a third-pa
 stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
-`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`): in the file `flags.<key>`, in the
-environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`, `FF_AGENTS_PAGES`,
-`FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
-`FF_SENTIMENT_ANALYSIS` and `FF_HALLUCINATION_DETECTION`. `evals` gates Ratel
+`toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
+`unifiedRunStatus`, `healthFixedWindow`, `runSteps`, `agentConfig`): in the file
+`flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
+`FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
+`FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
+`FF_RUN_STEPS` and `FF_AGENT_CONFIG`. `agentConfig` gates Prompts and Models in the
+Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
+`runSteps` reads every project by the steps its traces show, not as a chat
+([ADR-0020](../docs/adr/0020-run-steps.md)): Tasks › By steps, content asked for only on the step
+types the traces hold, run timelines for traces without a model call, and the run-level issues; off,
+everything reads as before. `evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
@@ -106,10 +114,10 @@ Agent health, the hallucination rate on Agent health, a turn's markers in Traces
 session replay; read by rules
 with every signal run, except one kind that stands on the outcome reading's model answers and is
 shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
-`rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`)
-on its own. The eval gate's pages live in the
+`rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
+`healthFixedWindow`, `runSteps`) on its own. The eval gate's pages live in the
 route group `app/(console)/(eval-gate)`, whose layout answers a real 404 with the feature off, above
-the project's loading boundary. Everything else is on for everyone, as upstream retired its flags:
+the project's loading boundary. Everything else is on for everyone:
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on
@@ -126,7 +134,7 @@ git-ignored `mcp-apps/dist/`). The app reads that output only, through the packa
 
 ## API keys and scopes
 
-Every project API key carries scopes (ratel-cloud #428, `lib/platform/api-keys/scopes.ts`), one
+Every project API key carries scopes (`lib/platform/api-keys/scopes.ts`), one
 per bearer surface, and every route checks its own. A key without the scope a route needs gets
 `403` with a plain reason (`{"error":"forbidden","reason":"missing_scope","scope":"catalog:read",…}`),
 never `401`. Settings › API keys offers Full access (stored as `*`; every key issued before scopes

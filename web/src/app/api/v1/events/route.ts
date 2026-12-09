@@ -1,4 +1,5 @@
 import { ingestQueueRouteDeps } from "@/lib/composition/registry";
+import { ingestWriterRouteDeps } from "@/lib/ingest/queue/ingest-writer";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { handleRuntimeEventsRequest } from "@/lib/ingest/trace-events/route-handler";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
@@ -57,5 +58,7 @@ async function handlePost(request: Request): Promise<Response> {
     trackServerEvent,
     // Queue the batch for a worker when EXPERIMENTAL_INGEST_QUEUE=1 (RTL-314).
     ingestQueue: ingestQueueRouteDeps(),
+    // Publish to Kafka instead when INGEST_KAFKA_WRITE=1 (ADR-0010); the driver loads only then.
+    ingestWriter: ingestWriterRouteDeps(),
   });
 }

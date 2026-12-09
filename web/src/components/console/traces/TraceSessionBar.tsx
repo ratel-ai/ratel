@@ -1,6 +1,7 @@
 import { cn } from "@ratel/design-system/cn";
 import { MessagesSquare } from "lucide-react";
 import Link from "next/link";
+import { turnWindow } from "@/lib/synthesis/traces/v2/turn-window";
 import type { TraceSession } from "@/lib/views/session-chat/trace-session";
 
 /**
@@ -18,6 +19,7 @@ export function TraceSessionBar({
 }) {
   const project = `/project/${encodeURIComponent(projectId)}`;
   const sessionHref = `${project}/sessions/${encodeURIComponent(session.sessionId)}`;
+  const byIndex = new Map(session.turns.map((turn) => [turn.turnIndex, turn]));
   return (
     <div
       className="flex flex-wrap items-center gap-x-4 gap-y-2"
@@ -39,28 +41,49 @@ export function TraceSessionBar({
           data-turn-picker
         >
           <span className="mr-1 text-ui text-fg-muted">Turn</span>
-          {session.turns.map((turn) => (
-            <Link
-              key={turn.turnIndex}
-              href={
-                turn.traceId
-                  ? `${project}/traces/${encodeURIComponent(turn.traceId)}`
-                  : `${sessionHref}?view=trace&turn=${turn.turnIndex}`
-              }
-              aria-current={turn.turnIndex === session.turnIndex ? "page" : undefined}
-              title={turn.ask ?? undefined}
-              data-turn={turn.turnIndex}
-              className={cn(
-                "min-w-8 rounded-md border px-2 py-0.5 text-center text-ui tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-focus",
-                turn.turnIndex === session.turnIndex
-                  ? "border-line-active bg-raised font-medium text-fg"
-                  : "border-line text-fg-muted hover:bg-hover",
-                turn.traceId === null && "border-dashed",
-              )}
-            >
-              {turn.turnIndex}
-            </Link>
-          ))}
+          {turnWindow(
+            session.turns.map((turn) => turn.turnIndex),
+            session.turnIndex,
+          ).map((item, position) => {
+            if (item === "gap") {
+              // The hidden turns are all in the session's chat.
+              return (
+                <Link
+                  key={`gap-${position}`}
+                  href={sessionHref}
+                  aria-label="All turns, in the session"
+                  className="px-1 text-ui text-fg-subtle hover:text-fg"
+                  data-turn-gap
+                >
+                  …
+                </Link>
+              );
+            }
+            const turn = byIndex.get(item);
+            if (!turn) return null;
+            return (
+              <Link
+                key={turn.turnIndex}
+                href={
+                  turn.traceId
+                    ? `${project}/traces/${encodeURIComponent(turn.traceId)}`
+                    : `${sessionHref}?view=trace&turn=${turn.turnIndex}`
+                }
+                aria-current={turn.turnIndex === session.turnIndex ? "page" : undefined}
+                title={turn.ask ?? undefined}
+                data-turn={turn.turnIndex}
+                className={cn(
+                  "min-w-8 rounded-md border px-2 py-0.5 text-center text-ui tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-focus",
+                  turn.turnIndex === session.turnIndex
+                    ? "border-line-active bg-raised font-medium text-fg"
+                    : "border-line text-fg-muted hover:bg-hover",
+                  turn.traceId === null && "border-dashed",
+                )}
+              >
+                {turn.turnIndex}
+              </Link>
+            );
+          })}
         </nav>
       ) : null}
     </div>

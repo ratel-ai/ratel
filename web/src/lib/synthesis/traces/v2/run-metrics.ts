@@ -44,8 +44,13 @@ export interface RunTimeSplit {
   modelMs: number;
   /** Time the agent waited for a person: an approval, a question, a plan. */
   humanWaitMs: number;
-  /** The rest: tools, hooks and the harness itself. */
+  /**
+   * Time with a tool call open and no model call, less the waits for a person recorded on the
+   * tool calls (a permission prompt runs inside the tool span).
+   */
   toolMs: number;
+  /** The rest: nothing open, or only hooks and the harness itself (RP-1804). */
+  idleMs: number;
 }
 
 /** One model request, in start order. */
@@ -152,6 +157,7 @@ const HOOK_TROUBLE: ReadonlySet<string> = new Set(["blocked", "error", "cancelle
 export function buildRunMetrics(spans: readonly RunMetricsSpan[]): RunMetrics {
   const root = spans.find((span) => span.parentSpanId === null) ?? spans[0];
   const modelCalls = spans.filter((span) => span.spanClass === "llm_call").sort(byStart);
+  const toolCalls = spans.filter((span) => span.spanClass === "tool");
   const startMs = spans.length > 0 ? Math.min(...spans.map(startOf)) : 0;
   const context = root ? runContext(root.attributes) : null;
   const counters = root ? runCounters(root.attributes) : [];
@@ -161,7 +167,7 @@ export function buildRunMetrics(spans: readonly RunMetricsSpan[]): RunMetrics {
   return {
     context,
     counters,
-    timeSplit: root ? timeSplit(root, spans, modelCalls) : null,
+    timeSplit: root ? timeSplit(root, spans, modelCalls, toolCalls) : null,
     requests,
     contextWindow: mainRequests.reduce<number | null>(
       (max, request) => maxOf(max, request.contextWindow),
@@ -208,6 +214,7 @@ function timeSplit(
   root: RunMetricsSpan,
   spans: readonly RunMetricsSpan[],
   modelCalls: readonly RunMetricsSpan[],
+  toolCalls: readonly RunMetricsSpan[],
 ): RunTimeSplit | null {
   if (modelCalls.length === 0) return null;
   const totalMs = Math.max(0, root.durationMs);
@@ -222,11 +229,31 @@ function timeSplit(
     );
   const humanWaitMs = Math.min(totalMs, Math.max(0, waited));
   // A model call that spans the wait (one call for the whole turn) gives the wait back.
-  const modelMs = Math.min(
-    unionMs(modelCalls, rootStart, rootStart + totalMs),
-    totalMs - humanWaitMs,
+  const rootEnd = rootStart + totalMs;
+  const modelUnionMs = unionMs(modelCalls, rootStart, rootEnd);
+  const modelMs = Math.min(modelUnionMs, totalMs - humanWaitMs);
+  // Tool time outside the model calls: the union of both, less the model's part.
+  const workMs = unionMs([...modelCalls, ...toolCalls].sort(byStart), rootStart, rootEnd);
+  const waitedInTools = toolCalls.reduce(
+    (sum, span) =>
+      sum +
+      Math.min(
+        Math.max(0, span.durationMs),
+        Math.max(0, numberAttribute(span.attributes, "ratel.wait.human_ms") ?? 0),
+      ),
+    0,
   );
-  return { totalMs, modelMs, humanWaitMs, toolMs: totalMs - modelMs - humanWaitMs };
+  const toolMs = Math.min(
+    Math.max(0, workMs - modelUnionMs - waitedInTools),
+    totalMs - modelMs - humanWaitMs,
+  );
+  return {
+    totalMs,
+    modelMs,
+    humanWaitMs,
+    toolMs,
+    idleMs: totalMs - modelMs - humanWaitMs - toolMs,
+  };
 }
 
 /** The length of the union of the spans' intervals, inside the window. */

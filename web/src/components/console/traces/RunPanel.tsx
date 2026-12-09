@@ -10,7 +10,7 @@ import { Callout, Skeleton } from "@ratel/design-system/states";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import {
   formatDuration,
@@ -73,8 +73,8 @@ export function RunPanel({
   loadSummary: LoadRunSummary;
   onOpen: (id: string) => void;
   onClose: () => void;
-  /** What the project is (RTL-410); null keeps today's copy. */
-  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); null keeps today's copy. */
+  profile?: ReadProfile | null;
 }) {
   // Keep showing the last run while the Panel animates closed.
   const [lastId, setLastId] = useState(openId);
@@ -197,8 +197,8 @@ export function RunSummaryBody({
   summary: RunSummary;
   truncated: boolean;
   fullTraceHref: string | null;
-  /** What the project is (RTL-410); null keeps today's copy. */
-  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); null keeps today's copy. */
+  profile?: ReadProfile | null;
 }) {
   const stepCount = summary.steps.length + summary.hiddenStepCount;
   return (

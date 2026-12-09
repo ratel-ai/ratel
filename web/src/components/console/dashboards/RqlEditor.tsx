@@ -15,25 +15,29 @@ import { EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PropertyBlockNote } from "@/components/console/properties/PropertyBlockNote";
+import { listAttributeKeysAction } from "@/app/(console)/project/[projectId]/dashboards/attribute-key-actions";
 import { usePropertyChoices } from "@/components/console/properties/PropertyChoicesProvider";
 import {
   RQL_KEYWORDS,
   type RqlEditorData,
+  type RqlKeyToIndex,
   rankRqlCompletions,
   rqlCompletions,
   rqlEditorData,
+  rqlKeyColumnAt,
+  rqlKeysToIndex,
 } from "@/lib/synthesis/rql/domain/editor";
 import { NO_USAGE, type RqlCompletionUsage } from "@/lib/synthesis/rql/domain/usage";
-import { type PropertyBlock, propertyBlock } from "@/lib/views/dashboards/properties";
 
 /**
  * The RQL field with highlighting and completion, from the compiler's catalog and the project's
  * trace properties. Loaded only where the field is shown (`SqlFields` imports it on demand); the
  * plain text area stands in until then. The list opens by itself where the domain gives one, and
- * is ordered by the project's usage (`rankRqlCompletions`) once the page's read of it arrives. A
- * property that is not indexed is offered off: picking it writes nothing and shows why, with the
- * link that fixes it.
+ * is ordered by the project's usage (`rankRqlCompletions`) once the page's read of it arrives.
+ * Inside `properties['` and `attributes['` it offers the project's keys: picking one writes it and
+ * closes the quote and the bracket. A key that must be indexed first is marked, with a tooltip;
+ * the note under the field (`SqlFields`) names the ones the query uses. The span attribute keys
+ * are read once, the first time a person types `attributes['`.
  */
 
 const DATA = rqlEditorData();
@@ -97,7 +101,12 @@ const THEME = EditorView.theme({
     backgroundColor: "var(--color-selected)",
     color: "var(--color-fg)",
   },
-  ".cm-rql-off, .cm-rql-off .cm-completionDetail": { color: "var(--color-fg-faint)" },
+  ".cm-rql-to-index": {
+    display: "inline-flex",
+    verticalAlign: "middle",
+    marginLeft: "0.375rem",
+    color: "var(--color-warning)",
+  },
   ".cm-completionDetail": { color: "var(--color-fg-subtle)", fontStyle: "normal" },
   ".cm-completionInfo": { maxWidth: "20rem", padding: "0.375rem 0.5rem" },
 });
@@ -126,32 +135,65 @@ const errorMark = StateField.define({
  * The completions at the cursor, in the order of the domain, ranked by the project's usage. The
  * list sorts by how well an option matches the typed prefix, then by boost, then by `sortText`:
  * each kind (columns, functions, keywords, operators) gets a boost by its place in that order, and
- * `sortText` keeps the rank inside a kind. A property that is not indexed calls `blocked` instead
- * of writing.
+ * `sortText` keeps the rank inside a kind. A key writes its own edit: the quote, the key and the
+ * closing bracket. Inside `attributes['` it waits for the project's span keys the first time.
  */
 function completer(
-  data: () => { editor: Pick<RqlEditorData, "properties">; usage: RqlCompletionUsage },
-  blocked: (name: string) => void,
+  data: () => { editor: RqlEditorData; usage: RqlCompletionUsage },
+  attributeKeys: () => Promise<string[]>,
 ) {
-  return (context: CompletionContext) => {
+  return async (context: CompletionContext) => {
     const text = context.state.doc.toString();
-    const { editor, usage } = data();
+    const { usage } = data();
+    let { editor } = data();
+    const column = rqlKeyColumnAt(text, context.pos);
+    if (column === "attributes") editor = { ...editor, attributes: await attributeKeys() };
     const found = rqlCompletions(text, context.pos, context.explicit, editor);
     if (!found) return null;
     const ranked = rankRqlCompletions(text, found, usage);
     const kinds = [...new Set(ranked.map((option) => option.type))];
     const width = String(ranked.length).length;
-    const options = ranked.map(({ disabled, ...option }, index): Completion => {
+    const options = ranked.map(({ apply: edit, needsIndex, ...option }, index): Completion => {
       const sortText = String(index).padStart(width, "0");
-      return disabled
-        ? { ...option, sortText, boost: -1, apply: () => blocked(option.label) }
-        : { ...option, sortText, boost: kinds.length - 1 - kinds.indexOf(option.type) };
+      const boost = needsIndex === "always" ? -1 : kinds.length - 1 - kinds.indexOf(option.type);
+      if (!edit) return { ...option, sortText, boost };
+      // What follows the cursor (the rest of a key, its quote and bracket) keeps its length as the
+      // person types on: the edit ends that far past the typed part.
+      const rest = edit.to - context.pos;
+      return {
+        ...option,
+        sortText,
+        boost,
+        ...(needsIndex ? { needsIndex } : {}),
+        apply: (view: EditorView, _completion: Completion, _from: number, to: number) =>
+          view.dispatch({
+            changes: { from: edit.from, to: to + rest, insert: edit.insert },
+            selection: { anchor: edit.from + edit.insert.length },
+            userEvent: "input.complete",
+          }),
+      };
     });
-    // A property name can hold any character but a quote. A word of the query ends at a space:
-    // the next place has its own list.
-    const inName = context.state.sliceDoc(found.from - 1, found.from) === "'";
-    return { ...found, options, validFor: inName ? /^[^'\n]*$/ : /^\w*$/ };
+    // A key can hold any character but a quote. A word of the query ends at a space: the next
+    // place has its own list.
+    return { ...found, options, validFor: column ? /^[^'"‘’\n]*$/ : /^\w*$/ };
   };
+}
+
+/** The mark of a key that must be indexed first: an icon whose tooltip says what the index gives. */
+function toIndexMark(completion: Completion): Node | null {
+  const needsIndex = (completion as Completion & { needsIndex?: string }).needsIndex;
+  if (!needsIndex) return null;
+  const mark = document.createElement("span");
+  mark.className = "cm-rql-to-index";
+  mark.title =
+    needsIndex === "always"
+      ? "To be indexed: index it to read it"
+      : "To be indexed for where and group by";
+  mark.setAttribute("aria-label", mark.title);
+  // lucide `database`: the index.
+  mark.innerHTML =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>';
+  return mark;
 }
 
 export function RqlEditor({
@@ -160,6 +202,7 @@ export function RqlEditor({
   errorAt,
   onChange,
   onRun,
+  onKeysToIndex,
   control,
 }: {
   value: string;
@@ -169,6 +212,8 @@ export function RqlEditor({
   onChange: (text: string) => void;
   /** ⌘Enter. */
   onRun: () => void;
+  /** The keys of the text that must be indexed first, at each change of the text or the properties. */
+  onKeysToIndex?: (keys: RqlKeyToIndex[]) => void;
   /** The field's label and note: the label names the editor for a screen reader. */
   control: { id: string; "aria-describedby"?: string; "aria-invalid"?: true };
 }) {
@@ -177,7 +222,6 @@ export function RqlEditor({
   // Whether the person moved through the open list since the last change of the text.
   const moved = useRef(false);
   const { projectId, choices, usage: usageRead } = usePropertyChoices();
-  const [block, setBlock] = useState<PropertyBlock | null>(null);
   const [saved, setSaved] = useState<RqlCompletionUsage>(NO_USAGE);
   // The page's read of the usage: the list keeps its start order until it arrives.
   useEffect(() => {
@@ -207,11 +251,22 @@ export function RqlEditor({
     }),
     [choices, saved],
   );
+  // The span attribute keys: read once, the first time `attributes['` asks for them.
+  const attributeKeys = useRef<{ projectId: string; keys: Promise<string[]> } | null>(null);
+  const loadAttributeKeys = () => {
+    if (!projectId) return Promise.resolve([]);
+    if (attributeKeys.current?.projectId !== projectId)
+      attributeKeys.current = {
+        projectId,
+        keys: listAttributeKeysAction(projectId)
+          .then(({ keys }) => keys)
+          .catch(() => []),
+      };
+    return attributeKeys.current.keys;
+  };
   // The latest callbacks and properties, read by the editor made once.
-  const latest = useRef({ onChange, onRun, data });
-  latest.current = { onChange, onRun, data };
-  const blocked = useRef((name: string) => setBlock(propertyBlock(projectId, choices, name)));
-  blocked.current = (name: string) => setBlock(propertyBlock(projectId, choices, name));
+  const latest = useRef({ onChange, onRun, data, loadAttributeKeys });
+  latest.current = { onChange, onRun, data, loadAttributeKeys };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the editor is made once; a new text comes through the effect below.
   useEffect(() => {
@@ -264,12 +319,11 @@ export function RqlEditor({
             override: [
               completer(
                 () => latest.current.data,
-                (name) => blocked.current(name),
+                () => latest.current.loadAttributeKeys(),
               ),
             ],
             icons: true,
-            // A property that is not indexed is shown off.
-            optionClass: (option) => (option.boost === -1 ? "cm-rql-off" : ""),
+            addToOptions: [{ render: toIndexMark, position: 60 }],
           }),
           // The text length cap: a change past it does not happen.
           EditorState.transactionFilter.of((transaction) =>
@@ -314,9 +368,12 @@ export function RqlEditor({
     view.current?.dispatch({ effects: setError.of(errorAt) });
   }, [errorAt]);
 
-  // A new text closes the note of a property that is not indexed.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the note follows the text.
-  useEffect(() => setBlock(null), [value]);
+  // The keys to index follow the text: the field names them under the editor.
+  const keysToIndex = useMemo(
+    () => rqlKeysToIndex(value, data.editor.properties),
+    [value, data.editor.properties],
+  );
+  useEffect(() => onKeysToIndex?.(keysToIndex), [keysToIndex, onKeysToIndex]);
 
   // The label and note of the field reach the editor's text box.
   useEffect(() => {
@@ -339,10 +396,5 @@ export function RqlEditor({
     }
   }, [control]);
 
-  return (
-    <div>
-      <div ref={host} data-rql-editor="" />
-      {block ? <PropertyBlockNote block={block} onClose={() => setBlock(null)} /> : null}
-    </div>
-  );
+  return <div ref={host} data-rql-editor="" />;
 }

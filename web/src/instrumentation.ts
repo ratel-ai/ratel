@@ -19,6 +19,7 @@ export async function register() {
       bootBackground,
       registerNodeInstrumentation,
       startProcessStatsIfExported,
+      startRqlParser,
     } = await import("./instrumentation-node");
     const config = await bootConfig();
     const flushTelemetry = await registerNodeInstrumentation(config, {
@@ -26,6 +27,7 @@ export async function register() {
     });
     await startProcessStatsIfExported(config);
     await assertComposition();
+    await startRqlParser(config);
     await bootBackground(flushTelemetry);
   }
 }

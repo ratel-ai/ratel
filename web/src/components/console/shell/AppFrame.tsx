@@ -104,6 +104,9 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   const sandboxPage = Boolean(organization && data.sandboxOrganizations?.includes(organization.id));
   const evalsPage = Boolean(organization && data.evalsOrganizations?.includes(organization.id));
   const agentPage = Boolean(organization && data.agentOrganizations?.includes(organization.id));
+  const agentConfigPages = Boolean(
+    organization && data.agentConfigOrganizations?.includes(organization.id),
+  );
   const items = useMemo(
     () =>
       consoleNav({
@@ -118,6 +121,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         sandboxPage,
         evalsPage,
         agentPage,
+        agentConfigPages,
       }),
     [
       project,
@@ -131,6 +135,7 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
       sandboxPage,
       evalsPage,
       agentPage,
+      agentConfigPages,
     ],
   );
   const activeId = activeNavItemId(pathname, items);
@@ -303,7 +308,14 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   // in view that an interactive message carries.
   return project && agentPage ? (
     <AgentPageProvider projectId={project.id}>
-      <AgentAsksProvider projectId={project.id}>{frame}</AgentAsksProvider>
+      <AgentAsksProvider
+        // Another project: its own cards, work and link, from the start.
+        key={project.id}
+        projectId={project.id}
+        userId={data.account?.id ?? null}
+      >
+        {frame}
+      </AgentAsksProvider>
     </AgentPageProvider>
   ) : (
     frame

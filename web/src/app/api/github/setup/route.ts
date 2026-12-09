@@ -39,6 +39,7 @@ export const GET = withRequestLog(async (request: Request) => {
     if (await isRestrictedBySupportSession()) return respond(403, REFUSALS[403]);
     const query = new URL(request.url).searchParams;
     const session = await getSessionContext();
+    const secret = await setupStateSecret();
     const result = await completeSetup(
       {
         state: query.get("state"),
@@ -47,7 +48,7 @@ export const GET = withRequestLog(async (request: Request) => {
         sessionUserId: session?.user.id ?? null,
       },
       {
-        secret: setupStateSecret(),
+        secret,
         app: configuredGitHubApp(),
         enabled: (projectId) => repositoriesEnabledForProject(projectId),
         isMember: async (userId, projectId) => {

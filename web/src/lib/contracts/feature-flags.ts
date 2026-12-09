@@ -26,6 +26,20 @@ export const CORE_FLAGS = [
   "agents",
   "sentimentAnalysis",
   "hallucinationDetection",
+  // One failed-run rule on every surface (RP-1797): list_traces, get_run_stats, the Runs page and
+  // Agent health. Owner: rstagi. Remove once `unifiedRunStatus` is on for every organization.
+  "unifiedRunStatus",
+  // Owner: rstagi (RP-1800). Agent health figures read the window they show: issues recomputed on
+  // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
+  // failures. Remove once on for every organization.
+  "healthFixedWindow",
+  // Run steps (ADR-0020): every project read by the steps its traces show, not as a chat (Tasks ›
+  // By steps, content asked only on step types seen, run timelines, the run-level issues). One
+  // switch; off, as before #571. Owner: kayraucklnc.
+  "runSteps",
+  // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
+  // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
+  "agentConfig",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

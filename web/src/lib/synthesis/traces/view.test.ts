@@ -670,6 +670,7 @@ function otelSpan(overrides: Partial<OtelSpan> = {}): OtelSpan {
     cachedTokens: 10,
     reasoningTokens: 5,
     costUsd: "0.000125",
+    ttftMs: null,
     searchOrigin: null,
     searchTarget: null,
     searchQuery: null,

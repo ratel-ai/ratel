@@ -20,6 +20,7 @@ export const BEARER_ROUTE_SCOPES = {
   "POST /api/v1/events": "ingest:events",
   "GET /api/v1/catalog": "catalog:read",
   "GET /api/v2/catalog": "catalog:read",
+  "GET /api/v1/agent-config": "catalog:read",
   "PUT /api/v1/catalog/snapshot": "catalog:write",
   "GET /api/v1/skills": "skills:read",
   "POST /api/v1/skills": "skills:write",

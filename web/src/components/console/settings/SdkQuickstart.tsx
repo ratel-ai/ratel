@@ -26,7 +26,12 @@ export function SdkQuickstart({
   serviceName: string;
 }) {
   const snippets = buildQuickstartSet({ endpoint, serviceName });
-  const install = snippets.typescript.install;
+  // One install tab per language that needs a package; the env-var and curl
+  // tabs need none.
+  const installs = QUICKSTART_LANGS.flatMap((lang) => {
+    const line = snippets[lang].install;
+    return line ? [{ label: QUICKSTART_LANG_LABELS[lang], code: line }] : [];
+  });
   const samples = QUICKSTART_LANGS.map((lang) => ({
     label: QUICKSTART_LANG_LABELS[lang],
     code: snippets[lang].code,
@@ -53,9 +58,7 @@ export function SdkQuickstart({
       }
     >
       <div className="flex min-w-0 flex-col gap-3">
-        {install ? (
-          <CodeBlock caption="Install" samples={[{ label: "Shell", code: install }]} />
-        ) : null}
+        {installs.length > 0 ? <CodeBlock caption="Install" samples={installs} /> : null}
         <CodeBlock caption="Send" samples={samples} />
         <p data-help-extra className="text-xs text-fg-subtle">
           {APP_NAME} answers <code className="font-mono">202</code> and the trace shows up in Traces

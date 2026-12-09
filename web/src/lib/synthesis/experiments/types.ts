@@ -1,3 +1,4 @@
+import type { ArmSearchHits } from "./search-hits";
 export type ExperimentMode = "split" | "shadow" | "mixed";
 
 export type ExperimentIssueKind =
@@ -128,6 +129,8 @@ export interface ComparedArm {
   deltas: ArmMetricDeltas | null;
   lifecycle?: ExperimentLifecycleArmMetrics | null;
   conversion?: ExperimentArmConversionMetrics | null;
+  /** The arm's hits per search, returned apart from inner (`search-hits.ts`); absent with no search. */
+  searchHits?: ArmSearchHits;
 }
 
 export interface CapabilityHit {

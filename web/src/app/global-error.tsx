@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { useStaleBuildRecovery } from "@/components/console/stale-build-recovery";
 import { captureClientException } from "@/lib/platform/track-client";
 
 /** Last-resort root boundary: every visual dependency is inline. */
@@ -11,14 +12,18 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  // A tab from an older deploy: the page reloads once (useStaleBuildRecovery reports it).
+  const staleBuild = useStaleBuildRecovery(error);
+
   useEffect(() => {
+    if (staleBuild) return;
     console.error("[global] render error:", error);
     captureClientException(error, {
       digest: error.digest ?? null,
       pathname: window.location.pathname,
       boundary: "global",
     });
-  }, [error]);
+  }, [error, staleBuild]);
 
   return (
     <html lang="en">

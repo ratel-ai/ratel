@@ -412,6 +412,23 @@ test("toRow prices cache writes", () => {
   assert.equal(row.event.costUsd, "0.006");
 });
 
+test("toRow stores cache writes, and null when the call did not report them (RP-1795)", () => {
+  const written = toRow("proj-1", {
+    anchor: span({
+      attributes: { ...baseUsage, "gen_ai.usage.cache_creation.input_tokens": 300 },
+    }),
+    detailsEvent: null,
+    toolSpans: [],
+  });
+  assert.equal(written.event.cacheWriteTokens, 300);
+  const silent = toRow("proj-1", {
+    anchor: span({ attributes: baseUsage }),
+    detailsEvent: null,
+    toolSpans: [],
+  });
+  assert.equal(silent.event.cacheWriteTokens, null);
+});
+
 test("toRow buckets a broken clock by receipt time (occurredAt=null)", () => {
   const row = toRow("proj-1", {
     anchor: span({ startUnixMs: 0, endUnixMs: 5, attributes: baseUsage }), // 1970 → implausible

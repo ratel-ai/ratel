@@ -217,3 +217,28 @@ test("listCards gives a viewer the shared cards and their own private ones", asy
   assert.deepEqual(await ids("ana"), [shared.card.id, own.card.id].sort());
   assert.deepEqual(await ids("ben"), [shared.card.id]);
 });
+
+test("a short id finds the cards of the project that the viewer sees, two at most", async () => {
+  const made = [];
+  for (const over of [{}, { title: "Second" }, { title: "Private", privateTo: "user_ben" }]) {
+    const result = await store.recordFinding(finding(over), limits);
+    assert.ok(result.outcome === "created");
+    made.push(result.card.id);
+  }
+  const [first, second, hidden] = made as [string, string, string];
+  // Random ids do not share a prefix: give two cards one, and the private card another.
+  const A = "aaaaaaaa-0000-4000-8000-000000000001";
+  const B = "aaaaaaaa-ffff-4fff-bfff-ffffffffffff";
+  const C = "bbbbbbbb-0000-4000-8000-000000000001";
+  await client.exec(`
+    update agent_cards set id = '${A}' where id = '${first}';
+    update agent_cards set id = '${B}' where id = '${second}';
+    update agent_cards set id = '${C}' where id = '${hidden}';
+  `);
+
+  assert.deepEqual((await store.cardIdsByShortId(PROJECT, "aaaaaaaa", "user_ana")).sort(), [A, B]);
+  assert.deepEqual(await store.cardIdsByShortId(PROJECT, "bbbbbbbb", "user_ben"), [C]);
+  assert.deepEqual(await store.cardIdsByShortId(PROJECT, "bbbbbbbb", "user_ana"), []);
+  assert.deepEqual(await store.cardIdsByShortId(OTHER_PROJECT, "aaaaaaaa", "user_ana"), []);
+  assert.deepEqual(await store.cardIdsByShortId(PROJECT, "aaaaaaab", "user_ana"), []);
+});

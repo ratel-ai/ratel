@@ -402,6 +402,73 @@ export const listBindings: ListBinding[] = [
     },
   },
   {
+    // components/console/catalog/agent-config/ConfigPages.tsx (PromptsCatalog): newest change first.
+    tool: "list_prompts",
+    config: {
+      rows: "prompts",
+      rowKey: "id",
+      title: "name",
+      noun: { one: "prompt", many: "prompts" },
+      columns: [
+        { key: "name", label: "Name" },
+        {
+          key: "status",
+          label: "Status",
+          format: "badge",
+          width: "6.5rem",
+          tones: SKILL_TONES,
+          labels: SKILL_LABELS,
+        },
+        { key: "preview", label: "Text", hiddenBelow: "md" },
+        { key: "version", label: "Version", format: "number", width: "5rem", hiddenBelow: "sm" },
+        { key: "updatedAt", label: "Changed", format: "date", width: "7rem" },
+      ],
+      search: ["name", "description", "preview"],
+      filters: [{ key: "status", label: "Status", kind: "values", badgeLabels: SKILL_LABELS }],
+      defaultSort: { key: "updatedAt", direction: "desc" },
+      detail: { tool: "get_prompt", args: { promptId: "id" } },
+      empty: {
+        title: "No prompts yet",
+        description:
+          "A prompt is the instructions your agent sends the model. Keep it in Ratel and your agent fetches it through the SDK.",
+      },
+    },
+  },
+  {
+    // components/console/catalog/agent-config/ConfigPages.tsx (ModelsCatalog): newest change first.
+    tool: "list_models",
+    config: {
+      rows: "models",
+      rowKey: "id",
+      title: "name",
+      noun: { one: "model", many: "models" },
+      columns: [
+        { key: "name", label: "Name" },
+        {
+          key: "status",
+          label: "Status",
+          format: "badge",
+          width: "6.5rem",
+          tones: SKILL_TONES,
+          labels: SKILL_LABELS,
+        },
+        { key: "model", label: "Model" },
+        { key: "provider", label: "Provider", hiddenBelow: "md" },
+        { key: "version", label: "Version", format: "number", width: "5rem", hiddenBelow: "sm" },
+        { key: "updatedAt", label: "Changed", format: "date", width: "7rem" },
+      ],
+      search: ["name", "description", "provider", "model"],
+      filters: [{ key: "status", label: "Status", kind: "values", badgeLabels: SKILL_LABELS }],
+      defaultSort: { key: "updatedAt", direction: "desc" },
+      detail: { tool: "get_model", args: { modelId: "id" } },
+      empty: {
+        title: "No models yet",
+        description:
+          "A model is the provider, model id and settings your agent calls with. Keep it in Ratel and your agent fetches it through the SDK.",
+      },
+    },
+  },
+  {
     // The Ship page (components/lineage/ShipmentsTable.tsx), newest first. No detail: get_lineage
     // needs a fixed kind a binding cannot pass, and answers a pointer, not the shipment.
     tool: "list_shipments",

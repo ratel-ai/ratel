@@ -3,8 +3,8 @@ import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
 /**
  * What a card shows of its state and which buttons it has. The
  * buttons map to the card actions that exist: Accept = accept, Ok = ack, Not now = defer, Dismiss
- * = reject with feedback on an open proposal and skip otherwise. Reply opens the card's thread
- * and is always there. Only the actions the member has (`card.actions`) give a button, so a
+ * = reject on an open proposal and skip otherwise, at once and with no reason asked. Reply writes
+ * in the card's thread, in place, and is always there. Only the actions the member has (`card.actions`) give a button, so a
  * read-only surface (no actions) shows none.
  */
 
@@ -15,7 +15,7 @@ export type CardFace = {
   badge: { label: string; tone: CardBadgeTone };
   /** The one primary button. */
   primary: { label: "Accept" | "Ok"; action: Extract<NeedsYouAction, "accept" | "ack"> } | null;
-  dismiss: { action: Extract<NeedsYouAction, "reject" | "skip">; asksFeedback: boolean } | null;
+  dismiss: { action: Extract<NeedsYouAction, "reject" | "skip"> } | null;
   /** Not now: defer, with the presets. */
   notNow: boolean;
 };
@@ -31,11 +31,7 @@ export function cardFace(
       : has("ack")
         ? { label: "Ok", action: "ack" }
         : null,
-    dismiss: has("reject")
-      ? { action: "reject", asksFeedback: true }
-      : has("skip")
-        ? { action: "skip", asksFeedback: false }
-        : null,
+    dismiss: has("reject") ? { action: "reject" } : has("skip") ? { action: "skip" } : null,
     notNow: has("defer"),
   };
 }

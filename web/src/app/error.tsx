@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { HoneybadgerImage } from "@/components/console/badgers/honeybadger-image";
+import { useStaleBuildRecovery } from "@/components/console/stale-build-recovery";
+import { STALE_BUILD_MESSAGE } from "@/lib/console/stale-build";
 import { isSupportBlockedError, SUPPORT_BLOCKED_MESSAGE } from "@/lib/contracts/session";
 import { captureClientException } from "@/lib/platform/track-client";
 
@@ -24,18 +26,38 @@ export default function AppError({ error, reset }: { error: BoundaryError; reset
   const pathname = usePathname();
   const retryable = isRetryable(error);
   const supportBlocked = isSupportBlockedError(error);
+  // A tab from an older deploy: the page reloads once (useStaleBuildRecovery reports it).
+  const staleBuild = useStaleBuildRecovery(error);
 
   useEffect(() => {
     // A write refused inside a read-only admin support session is the
     // product working, not a fault: nothing to log or report.
-    if (supportBlocked) return;
+    if (supportBlocked || staleBuild) return;
     console.error("[app] render error:", error);
     captureClientException(error, {
       digest: error.digest ?? null,
       pathname,
       boundary: "app",
     });
-  }, [error, pathname, supportBlocked]);
+  }, [error, pathname, supportBlocked, staleBuild]);
+
+  if (staleBuild) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-canvas px-6 py-12 text-center">
+        <div className="w-full max-w-md rounded-2xl border border-forest-300 bg-base-deep/92 px-7 py-8">
+          <p className="text-sm leading-6 text-cream">{STALE_BUILD_MESSAGE}</p>
+          <button
+            type="button"
+            data-reload-page
+            onClick={() => window.location.reload()}
+            className="mt-6 inline-flex h-9 items-center justify-center rounded-lg bg-cream px-4 text-sm font-medium text-base-deep transition-colors hover:bg-cream-dim"
+          >
+            Reload
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   if (supportBlocked) {
     return (

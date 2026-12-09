@@ -7,8 +7,12 @@ import {
   fixes,
   intentDetail,
   intents,
+  modelConfigs,
+  modelDetail,
   projectOverview,
   projects,
+  promptDetail,
+  prompts,
   scorerDetail,
   scorers,
   sdkEventDetail,
@@ -30,50 +34,6 @@ import {
   trialDetail,
 } from "../../harness/evals-data";
 import { okResult, type ViewFixtures } from "../../shell/types";
-
-/** `get_project_profile`'s data: Beluga MCP read as an agent host, set over it, or before a reading. */
-function projectProfile(source: "detected" | "set" | "default") {
-  const detected = source === "default" ? null : { watch: "agent_host", content: "none_by_design" };
-  const watchLabel =
-    source === "set" ? "Tool server" : source === "default" ? "Chat agent" : "Agent host";
-  const contentLabel = source === "default" ? "Words sent" : "No words here by design";
-  return {
-    summary:
-      source === "set"
-        ? "Set to Tool server · No words here by design. Detected as Agent host · No words here by design."
-        : source === "default"
-          ? "Read as Chat agent · Words sent until the first reading."
-          : "Detected as Agent host · No words here by design.",
-    watchLabel,
-    contentLabel,
-    source,
-    profile: {
-      watch: "agent_host",
-      content: "none_by_design",
-      detected,
-      overridden: source === "set",
-    },
-    rows: [
-      {
-        key: "watch",
-        axis: "Who we watch",
-        value: watchLabel,
-        meaning: "Someone else's agent calls your tools.",
-        detected: detected ? "Agent host" : null,
-        source,
-      },
-      {
-        key: "content",
-        axis: "What content exists",
-        value: contentLabel,
-        meaning: "There is no message to capture here.",
-        detected: detected ? "No words here by design" : null,
-        source: source === "set" ? "detected" : source,
-      },
-    ],
-    href: "/project/p1/settings",
-  };
-}
 
 const [first] = intents(8);
 const busiest = intents(30, 17)[0];
@@ -126,6 +86,29 @@ const fixtures: ViewFixtures = {
   "get_skill · empty": {
     tool: "get_skill",
     result: okResult(skillDetail({ ...skills(4)[3] }, true)),
+  },
+  get_prompt: { tool: "get_prompt", result: okResult(promptDetail(prompts(3)[0])) },
+  "get_prompt · dense": {
+    tool: "get_prompt",
+    result: okResult(promptDetail({ ...prompts(3)[0], description: "A long-lived prompt." })),
+  },
+  "get_prompt · empty": {
+    tool: "get_prompt",
+    result: okResult(promptDetail(prompts(3)[1], true)),
+  },
+  get_model: { tool: "get_model", result: okResult(modelDetail(modelConfigs(3)[0])) },
+  "get_model · dense": {
+    tool: "get_model",
+    result: okResult(
+      modelDetail({
+        ...modelConfigs(3)[0],
+        settings: { temperature: 0.7, topP: 0.9, maxOutputTokens: 8192 },
+      }),
+    ),
+  },
+  "get_model · empty": {
+    tool: "get_model",
+    result: okResult(modelDetail(modelConfigs(3)[1])),
   },
   get_sdk_event: { tool: "get_sdk_event", result: okResult(sdkEventDetail(search)) },
   "get_sdk_event · dense": {
@@ -256,18 +239,6 @@ const fixtures: ViewFixtures = {
   "sandbox_get_run · empty": {
     tool: "sandbox_get_run",
     result: okResult({ ...sandboxRun(73, 0), params: {}, logs: { text: "", truncated: false } }),
-  },
-  get_project_profile: {
-    tool: "get_project_profile",
-    result: okResult(projectProfile("detected")),
-  },
-  "get_project_profile · dense": {
-    tool: "get_project_profile",
-    result: okResult(projectProfile("set")),
-  },
-  "get_project_profile · empty": {
-    tool: "get_project_profile",
-    result: okResult(projectProfile("default")),
   },
 };
 

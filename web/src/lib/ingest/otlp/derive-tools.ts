@@ -195,14 +195,19 @@ function resultSaysNoSuchTool(span: DecodedSpan): boolean {
 
 /**
  * A hash the emitter computed itself (RTL-410): a host that never sends a
- * tool's arguments can still say two calls were the same call.
+ * tool's arguments can still say two calls were the same call. Stored apart,
+ * as `sent_arg_hash`: `arg_hash` stays the hash of the sent arguments, and
+ * only the readings behind `runSteps` read the sent one (ADR-0020).
  */
 export const ARG_HASH_KEY = "ratel.tool.arg_hash";
 const MAX_ARG_HASH = 64;
 
-function argumentHash(span: DecodedSpan): string | null {
+function sentArgumentHash(span: DecodedSpan): string | null {
   const sent = attrString(span.attributes, ARG_HASH_KEY)?.trim();
-  if (sent) return sent.slice(0, MAX_ARG_HASH);
+  return sent ? sent.slice(0, MAX_ARG_HASH) : null;
+}
+
+function argumentHash(span: DecodedSpan): string | null {
   for (const key of ARGUMENT_KEYS) {
     const raw = span.attributes[key];
     if (raw === undefined || raw === null) continue;
@@ -358,6 +363,7 @@ function toolRow(
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
   const empty = errorType ? null : resultEmpty(span);
   const argHash = argumentHash(span);
+  const sentArgHash = sentArgumentHash(span);
   const ask = importedAsk(span, byId);
   return {
     ingestSource: "otlp",
@@ -403,6 +409,7 @@ function toolRow(
       ...(empty !== null ? { result_empty: empty } : {}),
       ...(!errorType && resultSaysNoSuchTool(span) ? { result_no_such_tool: true } : {}),
       ...(argHash ? { arg_hash: argHash } : {}),
+      ...(sentArgHash ? { sent_arg_hash: sentArgHash } : {}),
       ...(tookMs !== null ? { took_ms: tookMs } : {}),
       ...(ask ? { prompt: ask } : {}),
     },

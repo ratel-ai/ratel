@@ -70,8 +70,10 @@ function namesOf(statements: readonly ParsedStatement[]): Set<string> {
   const names = new Set<string>();
   for (const statement of statements) {
     if (statement.kind !== "select") continue;
-    for (const from of statement.from)
+    for (const from of statement.from) {
       if (from.kind === "table") names.add(usageKey("table", from.name));
+      if (from.kind === "subquery") for (const name of namesOf([from.statement])) names.add(name);
+    }
     const exprs = [
       ...statement.columns.map(({ expr }) => expr),
       ...(statement.where ? [statement.where] : []),

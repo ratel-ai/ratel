@@ -11,7 +11,7 @@ import {
 } from "./lift-recipe";
 
 describe("the lift recipe", () => {
-  it("holds each step of ADR 0019, in order", () => {
+  it("holds each step of ADR 0021, in order", () => {
     const steps = [
       "Ask first.",
       "A factory with injected dependencies.",

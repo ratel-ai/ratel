@@ -21,6 +21,7 @@ import { runDetectJob } from "./code-agents/job";
 import { sweepGithubEvents } from "./events/store";
 import { repositoriesEnabledForProject } from "./gate";
 import { configuredGitHubApp } from "./github/app";
+import { loadGitHubAppSettings } from "./github/settings";
 import { linkCodeAgents, linkUnlinkedAgents, oncePer } from "./links/link-agents";
 import { codeAgentLinkStore, traceCommitStore } from "./links/store";
 import { recordTraceCommits } from "./links/trace-commits";
@@ -58,8 +59,9 @@ function linkAgents(projectId: string) {
  */
 export const repositoriesRegistration: Registration = {
   jobs: {
-    [REPOSITORY_DETECT_JOB]: (job) =>
-      runDetectJob(job.projectId, job.payload, {
+    [REPOSITORY_DETECT_JOB]: async (job) => {
+      await loadGitHubAppSettings();
+      return runDetectJob(job.projectId, job.payload, {
         app: configuredGitHubApp(),
         enabled: (projectId) => repositoriesEnabledForProject(projectId),
         link: async (projectId, repositoryId) =>
@@ -69,17 +71,24 @@ export const repositoriesRegistration: Registration = {
         model: claudeFactsModel(),
         store: createDrizzleCodeAgentStore(getDb()),
         now: () => new Date(),
-      }),
-    [REPOSITORY_BEFORE_AFTER_JOB]: (job) =>
-      runBeforeAfter(job.projectId, job.payload, beforeAfterDeps()),
-    [REPOSITORY_SANDBOX_BUILD_JOB]: async (job) =>
-      runSandboxBuild(
+      });
+    },
+    [REPOSITORY_BEFORE_AFTER_JOB]: async (job) => {
+      await loadGitHubAppSettings();
+      return runBeforeAfter(job.projectId, job.payload, beforeAfterDeps());
+    },
+    [REPOSITORY_SANDBOX_BUILD_JOB]: async (job) => {
+      await loadGitHubAppSettings();
+      return runSandboxBuild(
         job.projectId,
         job.payload as BuildJobPayload,
         await buildJobDeps(job.projectId),
-      ),
-    [REPOSITORY_SOURCE_BUILD_JOB]: (job) =>
-      runSourceBuild(job.projectId, job.payload as SourceBuildJobPayload, sourceBuildDeps()),
+      );
+    },
+    [REPOSITORY_SOURCE_BUILD_JOB]: async (job) => {
+      await loadGitHubAppSettings();
+      return runSourceBuild(job.projectId, job.payload as SourceBuildJobPayload, sourceBuildDeps());
+    },
   },
   // A build job runs for up to 25 minutes, a source build for up to 20: the reaper spares each while
   // it is in time.

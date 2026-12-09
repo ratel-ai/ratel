@@ -8,7 +8,7 @@
  */
 
 /**
- * The eval entry of an adapter (ADR 0019): `serve` of the framework's package over the agent that
+ * The eval entry of an adapter (ADR 0021): `serve` of the framework's package over the agent that
  * the factory builds from its dependencies. The setup prompt and the lift recipe both say it.
  */
 export const EVAL_ENTRY = {

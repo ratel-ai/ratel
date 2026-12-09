@@ -21,7 +21,6 @@ export const ACTION_FILES = {
   ],
   slack: ["lib/views/slack/*actions.ts", "lib/views/slack/install.ts"],
   locations: ["lib/ingest/geo/actions.ts"],
-  profiles: ["lib/readings/trace-signals/profile-actions.ts"],
   // The Ratel Cloud section of the organization settings reads this; it changes nothing.
   ratelCloud: ["lib/views/sandboxes/ratel-cloud-status.ts"],
   agents: [
@@ -52,6 +51,8 @@ export const ACTION_FILES = {
     "lib/views/sandboxes/secrets-api.ts",
     "lib/views/sandboxes/push-api.ts",
   ],
+  // The Prompts and Models pages call session routes; these are their handlers.
+  agentConfig: ["lib/views/agent-config/console-api.ts"],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
     "app/(console)/project/[projectId]/alerts/*actions.ts",
@@ -59,7 +60,6 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/overview-actions.ts",
     "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
-    "app/(console)/project/[projectId]/settings/profile-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/notifications/*actions.ts",
     "app/(console)/org/[orgSlug]/settings/slack/*actions.ts",
@@ -115,6 +115,18 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "repository_provision_ci_key",
   "app/(repositories)/project/[projectId]/settings/repositories/actions.ts#openSetupPullRequestAction":
     "repository_open_setup_pr",
+  "lib/views/agent-config/console-api.ts#handleListPrompts": "list_prompts",
+  "lib/views/agent-config/console-api.ts#handleGetPrompt": "get_prompt",
+  "lib/views/agent-config/console-api.ts#handleCreatePrompt": "create_prompt",
+  "lib/views/agent-config/console-api.ts#handleEditPrompt": "edit_prompt",
+  "lib/views/agent-config/console-api.ts#handlePublishPrompt": "publish_prompt",
+  "lib/views/agent-config/console-api.ts#handleArchivePrompt": "archive_prompt",
+  "lib/views/agent-config/console-api.ts#handleListModels": "list_models",
+  "lib/views/agent-config/console-api.ts#handleGetModel": "get_model",
+  "lib/views/agent-config/console-api.ts#handleCreateModel": "create_model",
+  "lib/views/agent-config/console-api.ts#handleEditModel": "edit_model",
+  "lib/views/agent-config/console-api.ts#handlePublishModel": "publish_model",
+  "lib/views/agent-config/console-api.ts#handleArchiveModel": "archive_model",
   "lib/views/evals/console-api.ts#handleCreateDatasetByMember": "evals_create_dataset",
   "lib/views/evals/console-api.ts#handleAddDatasetRowsByMember": "evals_add_dataset_row",
   "lib/views/evals/console-api.ts#handleRemoveDatasetRowByMember": "evals_remove_dataset_row",
@@ -303,14 +315,10 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/slack/install.ts#finishInstall": CONSENT,
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
-  "lib/readings/trace-signals/profile-actions.ts#changeProjectProfile": "set_project_profile",
-  "lib/readings/trace-signals/profile-actions.ts#parseProfileOverride": "set_project_profile",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
-  "app/(console)/project/[projectId]/settings/profile-actions.ts#saveProjectProfileAction":
-    "set_project_profile",
   "app/(console)/project/[projectId]/settings/property-actions.ts#changeTracePropertyAction":
     "change_trace_property",
   "app/(console)/project/[projectId]/scorers/actions.ts#changeScorerAction": "change_scorer",
@@ -325,6 +333,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "change_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#exportDashboardAction": "get_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#previewWidgetAction": "query_monitoring",
+  "app/(console)/project/[projectId]/dashboards/attribute-key-actions.ts#listAttributeKeysAction":
+    "list_attribute_keys",
   "app/(console)/project/[projectId]/dashboards/ask-actions.ts#draftWidgetsAction": "draft_widgets",
   "app/(console)/project/[projectId]/dashboards/ask-actions.ts#askSuggestionsAction":
     "suggest_prompts",
@@ -362,7 +372,6 @@ export const MCP_ONLY: Readonly<Record<string, string>> = {
   describe_rql_schema: "the console has no RQL page yet",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
-  list_attribute_keys: "the console has no RQL page yet",
   run_rql: "the console has no RQL page yet",
 };
 

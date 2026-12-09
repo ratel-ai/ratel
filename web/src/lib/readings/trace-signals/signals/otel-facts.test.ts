@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { deriveModelCalls } from "@/lib/ingest/otlp/derive-model-calls";
+import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
 import {
   buildOtelFacts,
   modelCallCutOff,
@@ -179,4 +181,76 @@ test("the cut-off rule reads one call against what the trace reported before it"
   assert.equal(modelCallCutOff(silent, false), false);
   assert.equal(modelCallCutOff({ ...silent, finishReason: "  " }, true), true, "blank is none");
   assert.equal(modelCallCutOff({ ...silent, finishReason: "aborted", failed: true }, true), false);
+});
+
+/** A Beluga turn: one `invoke_agent` span with its summed usage, and a `chat` span per model call. */
+function belugaTurn(traceId: string, calls: number): DecodedSpan[] {
+  const span = (spanId: string, parent: string | null, attributes: AttrMap): DecodedSpan => ({
+    traceId,
+    spanId,
+    parentSpanId: parent,
+    name: String(attributes["gen_ai.operation.name"]),
+    kind: 1,
+    startUnixMs: 1_750_000_000_000,
+    endUnixMs: 1_750_000_001_000,
+    attributes,
+    events: [],
+    statusCode: 0,
+    resourceAttributes: { "service.name": "beluga" },
+    scopeName: "beluga",
+  });
+  const usage = (input: number, cacheRead: number, cacheCreation: number): AttrMap => ({
+    "gen_ai.usage.input_tokens": input,
+    "gen_ai.usage.output_tokens": 1_000,
+    "gen_ai.usage.cache_read.input_tokens": cacheRead,
+    "gen_ai.usage.cache_creation.input_tokens": cacheCreation,
+  });
+  const root = "1000000000000000";
+  return [
+    span(root, null, {
+      "gen_ai.operation.name": "invoke_agent",
+      "gen_ai.agent.name": "claude",
+      ...usage(150_000 * calls, 140_000 * calls, 5_000 * calls),
+    }),
+    ...Array.from({ length: calls }, (_, i) =>
+      span(`20000000000000${(i + 10).toString(16).padStart(2, "0")}`, root, {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.provider.name": "anthropic",
+        "gen_ai.request.model": "claude-opus-4-5",
+        ...usage(150_000, 140_000, 5_000),
+      }),
+    ),
+  ];
+}
+
+test("a turn's input tokens are its chat spans' input tokens, each counted once", () => {
+  const traceId = "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1";
+  const rows: OtelFactRow[] = deriveModelCalls(belugaTurn(traceId, 12)).map((event) => ({
+    id: event.clientEventId,
+    type: event.type,
+    traceId: event.traceId,
+    errorType: event.errorMessage,
+    resultEmpty: null,
+    argHash: null,
+    inputTokens: event.inputTokens,
+    outputTokens: event.outputTokens,
+    menu: null,
+  }));
+  const trace = buildOtelFacts(rows).traces.get(traceId);
+  assert.equal(trace?.modelCalls, 12, "the invoke_agent span is no model call");
+  // gen_ai.usage.input_tokens already holds the cached tokens (cost-split.ts): they are not added.
+  assert.equal(trace?.inputTokens, 12 * 150_000);
+  assert.equal(trace?.tokensUnread, undefined);
+});
+
+test("a model call reporting more input than any context window leaves the trace's tokens unread", () => {
+  const facts = buildOtelFacts([
+    row({ id: "m1", type: "otlp_model_call", inputTokens: 150_000 }),
+    row({ id: "m2", type: "otlp_model_call", inputTokens: 531_487_695 }),
+    row({ id: "m3", type: "otlp_model_call", inputTokens: 150_000 }),
+  ]);
+  const trace = facts.traces.get("t1");
+  assert.equal(trace?.modelCalls, 3);
+  assert.equal(trace?.tokensUnread, true);
+  assert.equal(trace?.inputTokens, 0, "a part of the trace's tokens never reads as all of them");
 });

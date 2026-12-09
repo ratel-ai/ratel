@@ -1,8 +1,8 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { CodeBlock } from "@ratel/design-system/code";
-import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { Section } from "@ratel/design-system/section";
 import type { ReactNode } from "react";
+import { FirstDataWait } from "@/components/console/home/FirstDataWait";
 import { ApiKeyCta } from "@/components/console/settings/ApiKeyCta";
 import {
   buildQuickstartSet,
@@ -14,8 +14,9 @@ const DOCS_URL = "https://docs.ratel.sh";
 
 /**
  * Before the first event, Overview is a checklist (DESIGN.md, Empty states):
- * a key, the snippet, and a live wait for the first run. The page replaces it
- * with the numbers as soon as anything arrives. A project that already has a
+ * a key, the snippet, and a live wait for the first run (`FirstDataWait`, with
+ * "Send a test trace"). The page replaces it with the numbers as soon as
+ * anything arrives, without a reload. A project that already has a
  * key (onboarding issues one) is not asked for another: step 1 points at it.
  */
 export function SetupGuide({
@@ -32,7 +33,12 @@ export function SetupGuide({
   serviceName: string;
 }) {
   const snippets = buildQuickstartSet({ endpoint, serviceName });
-  const install = snippets.typescript.install;
+  // One install tab per language that needs a package; the env-var and curl
+  // tabs need none.
+  const installs = QUICKSTART_LANGS.flatMap((lang) => {
+    const line = snippets[lang].install;
+    return line ? [{ label: QUICKSTART_LANG_LABELS[lang], code: line }] : [];
+  });
   const samples = QUICKSTART_LANGS.map((lang) => ({
     label: QUICKSTART_LANG_LABELS[lang],
     code: snippets[lang].code,
@@ -67,18 +73,12 @@ export function SetupGuide({
           title={hasApiKey ? "Add the SDK and send your first trace" : "Add the SDK and send a run"}
         >
           <div className="flex w-full flex-col gap-3">
-            {install ? (
-              <CodeBlock caption="Install" samples={[{ label: "Shell", code: install }]} />
-            ) : null}
+            {installs.length > 0 ? <CodeBlock caption="Install" samples={installs} /> : null}
             <CodeBlock samples={samples} />
           </div>
         </Step>
         <Step number={3} title="Watch it arrive" last>
-          <div className="flex items-center gap-3 text-ui text-fg-muted">
-            <DotLoader label="Waiting for your first event" size="sm" />
-            {/* The loader already announces this; the words are for sighted readers. */}
-            <span aria-hidden>Waiting for your first event…</span>
-          </div>
+          <FirstDataWait projectId={projectId} />
         </Step>
       </ol>
     </Section>

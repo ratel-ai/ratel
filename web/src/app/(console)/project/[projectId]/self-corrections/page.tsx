@@ -56,7 +56,7 @@ export default async function SelfCorrectionsPage({
   }
 
   const { project, organization } = await requireProjectScope(projectId);
-  // What the project is (RTL-410): readings that need words say "Not measured" without them.
+  // What content the traces hold (ADR-0020): readings that need words say "Not measured" without them.
   const profile = await projectProfileFor(project.id, organization.id);
   const search = await searchParams;
   const limits = getAgentHealthLimits(organization);

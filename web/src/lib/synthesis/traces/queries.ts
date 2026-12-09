@@ -14,6 +14,7 @@ import {
   notInArray,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
@@ -32,6 +33,7 @@ import {
   isAgentDimension,
 } from "./agent-dimensions";
 import { containsText } from "./query-text";
+import { lastModelCallFailedSql, rootFailedSql } from "./run-status-sql";
 import {
   agentDimensionExpression,
   agentDimensionFilter,
@@ -126,7 +128,10 @@ export interface TraceFacetFilters {
   maxCostUsd?: number;
 }
 
-export interface TraceFacetOptions extends TraceFacetFilters, AgentDimensionFilters {
+export interface TraceFacetOptions
+  extends TraceFacetFilters,
+    AgentDimensionFilters,
+    RunRuleOptions {
   since?: Date;
   until?: Date;
   scope?: SpanScope;
@@ -168,6 +173,15 @@ export interface TraceVolumeOptions {
   volumeBucket?: "day" | "hour";
 }
 
+/** Which failed-run rule a read counts with (RP-1797). */
+export interface RunRuleOptions {
+  /**
+   * The `unifiedRunStatus` switch: a run failed when its root span failed or its last model call
+   * failed (`runStatusOf`). Off: when its root span reports an error status.
+   */
+  unifiedRunStatus?: boolean;
+}
+
 export interface TraceAggregateSummary {
   count: number;
   errorCount: number;
@@ -178,6 +192,8 @@ export interface TraceAggregateSummary {
   costUsd: number;
   totalTokens: number;
   volume: TraceAggregateVolume[];
+  /** Runs with any failed span, recovered from or not. Only with `unifiedRunStatus`. */
+  failedSpanCount?: number;
 }
 
 export interface SpanSummary {
@@ -253,7 +269,7 @@ export interface OperationAggregate {
   totalTokens: number;
 }
 
-export interface ListTracesOptions extends TraceFacetFilters {
+export interface ListTracesOptions extends TraceFacetFilters, RunRuleOptions {
   since?: Date;
   until?: Date;
   rootName?: string;
@@ -294,6 +310,10 @@ export interface TraceSummary {
   unpricedCalls?: number;
   experimentName: string | null;
   experimentArm: string | null;
+  /** The representative (root) span says the run failed (`rootFailedSql`). */
+  rootFailed?: boolean;
+  /** The run's last model call ended with an error status (`lastModelCallFailedSql`). */
+  lastModelCallFailed?: boolean;
 }
 
 export interface TracePage {
@@ -456,6 +476,7 @@ export async function listTraces(
     errorTraceIds,
     experimentTraceIds,
     facetTraceIds,
+    runTraceIds,
   } = traceMembershipSubqueries(projectId, options, db);
   const representativeColumns = {
     traceId: otelSpans.traceId,
@@ -468,6 +489,7 @@ export async function listTraces(
     serviceName: otelSpans.serviceName,
     experimentName: otelSpans.experimentName,
     experimentArm: otelSpans.experimentArm,
+    rootFailed: rootFailedSql(otelSpans.statusCode, otelSpans.attributes).as("root_failed"),
   };
   const windowBounds = spanWindow(projectId, options);
   // Earliest in-window true root per trace — an index-only walk of the partial
@@ -540,6 +562,7 @@ export async function listTraces(
       serviceName: rootlessRepresentative.serviceName,
       experimentName: rootlessRepresentative.experimentName,
       experimentArm: rootlessRepresentative.experimentArm,
+      rootFailed: rootlessRepresentative.rootFailed,
     })
     .from(rootlessCandidates)
     .crossJoinLateral(rootlessRepresentative);
@@ -555,6 +578,7 @@ export async function listTraces(
     serviceName: representatives.serviceName,
     experimentName: representatives.experimentName,
     experimentArm: representatives.experimentArm,
+    rootFailed: representatives.rootFailed,
   };
   const sort = options.sort ?? "started";
   const direction = options.direction ?? "desc";
@@ -569,6 +593,7 @@ export async function listTraces(
     dimensionTraceIds ? inArray(representatives.traceId, dimensionTraceIds) : undefined,
     conversationTraceIds ? inArray(representatives.traceId, conversationTraceIds) : undefined,
     facetTraceIds ? inArray(representatives.traceId, facetTraceIds) : undefined,
+    ...runTraceIds.map((ids) => inArray(representatives.traceId, ids)),
     traceFilterMatch(projectId, options.traces, sql`${representatives.traceId}`) ?? undefined,
   );
   const roots =
@@ -692,6 +717,7 @@ export async function listTraces(
         ? sql<string>`coalesce(sum(${otelSpans.costUsd}) filter (where ${windowBounds}), 0)::text`
         : sql<string>`coalesce(sum(${otelSpans.costUsd}), 0)::text`,
       unpricedCalls: sql<number>`count(*) filter (where ${and(unpricedCall(), windowBounds)})::int`,
+      lastModelCallFailed: lastModelCallFailedSql(otelSpans),
       experimentName: rankedExperimentPairs.experimentName,
       experimentArm: rankedExperimentPairs.experimentArm,
     })
@@ -725,6 +751,7 @@ export async function listTraces(
       unpricedCalls: aggregate?.unpricedCalls ?? 0,
       experimentName: aggregate?.experimentName ?? null,
       experimentArm: aggregate?.experimentArm ?? null,
+      lastModelCallFailed: aggregate?.lastModelCallFailed ?? false,
     };
   });
   const last = items.at(-1);
@@ -970,7 +997,7 @@ export async function getSpanAggregates(
  */
 export async function getTraceAggregates(
   projectId: string,
-  options: ListTracesOptions & TraceWindow & TraceVolumeOptions,
+  options: ListTracesOptions & TraceWindow & TraceVolumeOptions & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceAggregateSummary> {
   const rollups = traceRollups(projectId, options, db);
@@ -980,6 +1007,7 @@ export async function getTraceAggregates(
     errorTraceIds,
     experimentTraceIds,
     facetTraceIds,
+    runTraceIds,
   } = traceMembershipSubqueries(projectId, options, db);
   const where = and(
     options.rootName ? containsText(rollups.rootName, options.rootName) : undefined,
@@ -988,6 +1016,7 @@ export async function getTraceAggregates(
     errorTraceIds ? inArray(rollups.traceId, errorTraceIds) : undefined,
     experimentTraceIds ? inArray(rollups.traceId, experimentTraceIds) : undefined,
     facetTraceIds ? inArray(rollups.traceId, facetTraceIds) : undefined,
+    ...runTraceIds.map((ids) => inArray(rollups.traceId, ids)),
     traceFilterMatch(projectId, options.traces, sql`${rollups.traceId}`) ?? undefined,
   );
   const count = sql<number>`count(*)::int`;
@@ -1010,6 +1039,7 @@ export async function getTraceAggregates(
         >`percentile_cont(0.99) within group (order by ${rollups.durationMs})::float8`,
         costUsd: sql<number>`coalesce(sum(${rollups.costUsd}), 0)::float8`,
         totalTokens: sql<number>`coalesce(sum(${rollups.inputTokens} + ${rollups.outputTokens}), 0)::float8`,
+        failedSpanCount: sql<number>`coalesce(sum(${rollups.hasFailedSpan}), 0)::int`,
       })
       .from(rollups)
       .where(where),
@@ -1036,6 +1066,7 @@ export async function getTraceAggregates(
     costUsd: row?.costUsd ?? 0,
     totalTokens: row?.totalTokens ?? 0,
     volume,
+    ...(options.unifiedRunStatus ? { failedSpanCount: row?.failedSpanCount ?? 0 } : {}),
   };
 }
 
@@ -1204,7 +1235,7 @@ export async function listTraceLifecycleEvents(
 /** Aggregate trace-level KPIs without weighting traces by their span counts. */
 export async function getTraceKpis(
   projectId: string,
-  window: TraceWindow,
+  window: TraceWindow & RunRuleOptions,
   db: TraceQueriesDb = getDb(),
 ): Promise<TraceKpis> {
   const rollups = traceRollups(projectId, window, db);
@@ -1518,6 +1549,16 @@ function traceMembershipSubqueries(
         )
         .groupBy(otelSpans.traceId)
     : undefined;
+  if (options.unifiedRunStatus) {
+    return {
+      dimensionTraceIds: undefined,
+      conversationTraceIds,
+      errorTraceIds: undefined,
+      experimentTraceIds: undefined,
+      facetTraceIds: undefined,
+      runTraceIds: runMemberships(projectId, options, db),
+    };
+  }
   const errorTraceIds = options.errorOnly
     ? db
         .select({ traceId: otelSpans.traceId })
@@ -1594,7 +1635,92 @@ function traceMembershipSubqueries(
     errorTraceIds,
     experimentTraceIds,
     facetTraceIds,
+    runTraceIds: [],
   };
+}
+
+/** What a run must match, each condition on its own (`runMemberships`). */
+interface RunMembershipFilters extends TraceFacetFilters {
+  since?: Date;
+  until?: Date;
+  spanName?: string;
+  model?: string;
+  tool?: string;
+  experiment?: string;
+  arm?: string;
+  errorOnly?: boolean;
+}
+
+/**
+ * RP-1798, with `unifiedRunStatus`: the runs that match each filter, one trace-id set per
+ * condition, so the conditions meet on the run and not on one span. A span condition (a tool, a
+ * model, a service, a status...) keeps the runs with any span that meets it. The ranges read the
+ * run: its duration (its representative span's, as `traceRollups`), its tokens and its cost
+ * summed over its spans. "Failed only" is the shared failed-run rule (`run-status-sql.ts`).
+ */
+function runMemberships(projectId: string, filters: RunMembershipFilters, db: TraceQueriesDb) {
+  const timeWindow = and(
+    filters.since ? gte(otelSpans.startedAt, filters.since) : undefined,
+    filters.until ? lt(otelSpans.startedAt, filters.until) : undefined,
+  );
+  const toolName = sql<string | null>`${otelSpans.attributes} ->> 'gen_ai.tool.name'`;
+  const environment = sql<
+    string | null
+  >`coalesce(${otelSpans.attributes} ->> 'deployment.environment.name', ${otelSpans.attributes} ->> 'deployment.environment')`;
+  const spanConditions = [
+    filters.spanName !== undefined ? containsText(otelSpans.name, filters.spanName) : undefined,
+    filters.model !== undefined ? containsText(otelSpans.model, filters.model) : undefined,
+    filters.tool !== undefined ? containsText(toolName, filters.tool) : undefined,
+    filters.experiment !== undefined
+      ? containsText(otelSpans.experimentName, filters.experiment)
+      : undefined,
+    filters.arm !== undefined ? containsText(otelSpans.experimentArm, filters.arm) : undefined,
+    filters.services?.length ? inArray(otelSpans.serviceName, [...filters.services]) : undefined,
+    filters.names?.length ? inArray(otelSpans.name, [...filters.names]) : undefined,
+    filters.statuses?.length ? inArray(otelSpans.statusCode, [...filters.statuses]) : undefined,
+    filters.kinds?.length ? inArray(otelSpans.kind, [...filters.kinds]) : undefined,
+    filters.environments?.length ? inArray(environment, [...filters.environments]) : undefined,
+    filters.models?.length ? inArray(otelSpans.model, [...filters.models]) : undefined,
+    filters.experiments?.length
+      ? inArray(otelSpans.experimentName, [...filters.experiments])
+      : undefined,
+    filters.arms?.length ? inArray(otelSpans.experimentArm, [...filters.arms]) : undefined,
+  ].filter((condition) => condition !== undefined);
+  const memberships: SQLWrapper[] = spanConditions.map((condition) =>
+    db
+      .select({ traceId: otelSpans.traceId })
+      .from(otelSpans)
+      .where(and(eq(otelSpans.projectId, projectId), timeWindow, condition))
+      .groupBy(otelSpans.traceId),
+  );
+
+  // The run's representative span, as `traceRollups` picks it: its first root, else its first span.
+  const representative = (column: SQLWrapper) =>
+    sql`coalesce((array_agg(${column} order by ${otelSpans.startedAt}, ${otelSpans.spanId}) filter (where ${otelSpans.parentSpanId} is null))[1], (array_agg(${column} order by ${otelSpans.startedAt}, ${otelSpans.spanId}))[1])`;
+  const duration = sql<number>`${representative(otelSpans.durationMs)}`;
+  const tokens = sql<number>`coalesce(sum(coalesce(${otelSpans.inputTokens}, 0) + coalesce(${otelSpans.outputTokens}, 0)), 0)`;
+  const cost = sql<number>`coalesce(sum(${otelSpans.costUsd}), 0)::float8`;
+  const failed = sql`(coalesce(${representative(rootFailedSql(otelSpans.statusCode, otelSpans.attributes))}, false) or ${lastModelCallFailedSql(otelSpans)})`;
+  const runConditions = [
+    filters.minDurationMs !== undefined ? gte(duration, filters.minDurationMs) : undefined,
+    filters.maxDurationMs !== undefined ? lte(duration, filters.maxDurationMs) : undefined,
+    filters.minTokens !== undefined ? gte(tokens, filters.minTokens) : undefined,
+    filters.maxTokens !== undefined ? lte(tokens, filters.maxTokens) : undefined,
+    filters.minCostUsd !== undefined ? gte(cost, filters.minCostUsd) : undefined,
+    filters.maxCostUsd !== undefined ? lte(cost, filters.maxCostUsd) : undefined,
+    filters.errorOnly ? failed : undefined,
+  ].filter((condition) => condition !== undefined);
+  if (runConditions.length > 0) {
+    memberships.push(
+      db
+        .select({ traceId: otelSpans.traceId })
+        .from(otelSpans)
+        .where(and(eq(otelSpans.projectId, projectId), timeWindow))
+        .groupBy(otelSpans.traceId)
+        .having(and(...runConditions)),
+    );
+  }
+  return memberships;
 }
 
 /** The spans of a window: those that start in it, or all of the traces whose rollup does. */
@@ -1615,7 +1741,7 @@ function spanWindow(
 
 function traceRollups(
   projectId: string,
-  window: TraceWindow & Pick<ListTracesOptions, "summaryWindow">,
+  window: TraceWindow & Pick<ListTracesOptions, "summaryWindow"> & RunRuleOptions,
   db: TraceQueriesDb,
 ) {
   const representativeColumns = {
@@ -1624,6 +1750,7 @@ function traceRollups(
     startedAt: otelSpans.startedAt,
     durationMs: otelSpans.durationMs,
     statusCode: otelSpans.statusCode,
+    rootFailed: rootFailedSql(otelSpans.statusCode, otelSpans.attributes).as("root_failed"),
   };
   const windowBounds = spanWindow(projectId, window);
   const rootedTraces = db
@@ -1682,10 +1809,16 @@ function traceRollups(
       startedAt: rootlessRepresentative.startedAt,
       durationMs: rootlessRepresentative.durationMs,
       statusCode: rootlessRepresentative.statusCode,
+      rootFailed: rootlessRepresentative.rootFailed,
     })
     .from(rootlessCandidates)
     .crossJoinLateral(rootlessRepresentative);
   const selectedRoots = unionAll(rootedTraces, rootlessTraces).as("selected_trace_roots");
+  // RP-1797: with `unifiedRunStatus` the run failed by the shared rule (`run-status-sql.ts`),
+  // else its representative (root) span reports an error (AOBS-3).
+  const failed = window.unifiedRunStatus
+    ? sql`(${selectedRoots.rootFailed} or ${lastModelCallFailedSql(otelSpans)})`
+    : sql`${selectedRoots.statusCode} = 2`;
 
   return db
     .select({
@@ -1693,11 +1826,13 @@ function traceRollups(
       rootName: selectedRoots.rootName,
       startedAt: selectedRoots.startedAt,
       durationMs: selectedRoots.durationMs,
-      // 1 when the run is an error (AOBS-3): its representative (root) span
-      // reports an error. A failed step the agent recovered from does not fail the run.
-      hasError: sql<number>`(case when ${selectedRoots.statusCode} = 2 then 1 else 0 end)::int`.as(
-        "has_error",
-      ),
+      // 1 when the run is an error. A failed step the agent recovered from does not fail the run.
+      hasError: sql<number>`(case when ${failed} then 1 else 0 end)::int`.as("has_error"),
+      // 1 when any span of the run reports an error, recovered from or not.
+      hasFailedSpan:
+        sql<number>`(case when bool_or(${otelSpans.statusCode} = 2) then 1 else 0 end)::int`.as(
+          "has_failed_span",
+        ),
       inputTokens: sql<number>`coalesce(sum(${otelSpans.inputTokens}), 0)::float8`.as(
         "input_tokens",
       ),
@@ -1717,6 +1852,7 @@ function traceRollups(
       selectedRoots.startedAt,
       selectedRoots.durationMs,
       selectedRoots.statusCode,
+      selectedRoots.rootFailed,
     )
     .as("trace_rollups");
 }
@@ -1803,7 +1939,12 @@ async function countFacetValues(
     dimensions.map(([, expression]) => sql`when grouping(${expression}) = 0 then ${expression}`),
     sql.raw(" "),
   )} end`.as("value");
-  const count = sql<number>`count(*)::int`.as("count");
+  // RP-1798: with `unifiedRunStatus` a value counts the runs that have it, not their spans.
+  const count = (
+    options.unifiedRunStatus
+      ? sql<number>`count(distinct ${otelSpans.traceId})::int`
+      : sql<number>`count(*)::int`
+  ).as("count");
 
   // Single grouped scan across every dimension (grouping sets), then keep only
   // the top `TRACE_FACET_VALUE_LIMIT` values per facet *inside SQL* — a
@@ -1814,7 +1955,14 @@ async function countFacetValues(
   const counted = db
     .select({ facet, value, count })
     .from(otelSpans)
-    .where(and(eq(otelSpans.projectId, projectId), spanFacetFilter(options, omittedFacet)))
+    .where(
+      and(
+        eq(otelSpans.projectId, projectId),
+        options.unifiedRunStatus
+          ? runFacetFilter(projectId, options, db, omittedFacet)
+          : spanFacetFilter(options, omittedFacet),
+      ),
+    )
     .groupBy(
       sql`grouping sets (${sql.join(
         dimensions.map(([, expression]) => sql`(${expression})`),
@@ -1843,6 +1991,50 @@ async function countFacetValues(
     .from(ranked)
     .where(lte(ranked.rank, TRACE_FACET_VALUE_LIMIT))
     .orderBy(asc(ranked.facet), desc(ranked.count), asc(ranked.value));
+}
+
+/**
+ * The facets' filter with `unifiedRunStatus`: the counted span is in the window (and a root when
+ * the scope says so), and its run matches every other filter (`runMemberships`). A facet's own
+ * picks are left out, so its other values stay in view.
+ */
+function runFacetFilter(
+  projectId: string,
+  options: TraceFacetOptions,
+  db: TraceQueriesDb,
+  omittedFacet?: TraceFacetKey,
+) {
+  const filters: RunMembershipFilters = {
+    since: options.since,
+    until: options.until,
+    spanName: options.name,
+    model: options.model,
+    tool: omittedFacet === "tool" ? undefined : options.tool,
+    experiment: options.experiment,
+    arm: options.arm,
+    errorOnly: options.errorOnly,
+    services: omittedFacet === "service" ? undefined : options.services,
+    names: omittedFacet === "name" ? undefined : options.names,
+    statuses: omittedFacet === "status" ? undefined : options.statuses,
+    kinds: omittedFacet === "kind" ? undefined : options.kinds,
+    environments: omittedFacet === "environment" ? undefined : options.environments,
+    models: omittedFacet === "model" ? undefined : options.models,
+    experiments: omittedFacet === "experiment" ? undefined : options.experiments,
+    arms: omittedFacet === "arm" ? undefined : options.arms,
+    minDurationMs: options.minDurationMs,
+    maxDurationMs: options.maxDurationMs,
+    minTokens: options.minTokens,
+    maxTokens: options.maxTokens,
+    minCostUsd: options.minCostUsd,
+    maxCostUsd: options.maxCostUsd,
+  };
+  return and(
+    options.since ? gte(otelSpans.startedAt, options.since) : undefined,
+    options.until ? lt(otelSpans.startedAt, options.until) : undefined,
+    options.scope === "root" ? isNull(otelSpans.parentSpanId) : undefined,
+    agentDimensionFilter(options),
+    ...runMemberships(projectId, filters, db).map((ids) => inArray(otelSpans.traceId, ids)),
+  );
 }
 
 function hasActiveFacetFilter(options: TraceFacetOptions, facet: TraceFacetKey): boolean {

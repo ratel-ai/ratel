@@ -2,9 +2,13 @@
 
 import { Button } from "@ratel/design-system/button";
 import { Field, Textarea } from "@ratel/design-system/input";
-import { Play } from "lucide-react";
-import { type ComponentType, useEffect, useState } from "react";
+import { Database, Play } from "lucide-react";
+import Link from "next/link";
+import { type ComponentType, useEffect, useMemo, useState } from "react";
+import { usePropertyChoices } from "@/components/console/properties/PropertyChoicesProvider";
 import { MAX_SQL_TEXT } from "@/lib/contracts/query";
+import type { RqlKeyToIndex } from "@/lib/synthesis/rql/domain/editor";
+import { type IndexNotice, indexNotice } from "@/lib/views/dashboards/properties";
 import type { WidgetResult } from "@/lib/views/dashboards/types";
 import type { RqlEditor as RqlEditorType } from "./RqlEditor";
 
@@ -15,6 +19,9 @@ type Editor = ComponentType<Parameters<typeof RqlEditorType>[0]>;
  * A refusal of RQL shows its message and its fix under the editor. A text from outside (a change
  * of a dropdown of the form) replaces the draft. The editor with highlighting and completion loads
  * only where the field is shown; the plain text area stands in while it loads, and if it fails.
+ * Under the editor, a note names the keys of the draft that must be indexed first, with the link
+ * to the trace properties. When a refusal is about one of those keys, it keeps its message and
+ * leaves the fix to the note.
  */
 export function SqlFields({
   text,
@@ -42,6 +49,16 @@ export function SqlFields({
     if (draft.trim()) onRun(draft);
   };
   const refusal = result?.kind === "refused" && !changed ? result : null;
+  const { projectId, choices } = usePropertyChoices();
+  const [keysToIndex, setKeysToIndex] = useState<RqlKeyToIndex[]>([]);
+  const notice = useMemo(
+    () => indexNotice(projectId, choices, keysToIndex),
+    [projectId, choices, keysToIndex],
+  );
+  const noticeFixes =
+    refusal?.code === "property_not_indexed" &&
+    refusal.property !== undefined &&
+    notice?.keys.includes(refusal.property);
 
   return (
     <div className="flex flex-col gap-2">
@@ -51,21 +68,26 @@ export function SqlFields({
         error={
           refusal ? (
             <>
-              {refusal.message} <span className="text-fg-muted">Fix: {refusal.fix}</span>
+              {refusal.message}
+              {noticeFixes ? null : <span className="text-fg-muted"> Fix: {refusal.fix}</span>}
             </>
           ) : undefined
         }
       >
         {(control) =>
           editor.Editor ? (
-            <editor.Editor
-              value={draft}
-              maxLength={MAX_SQL_TEXT}
-              errorAt={refusal?.at && refusal.at.end <= draft.length ? refusal.at : null}
-              onChange={setDraft}
-              onRun={run}
-              control={control}
-            />
+            <>
+              <editor.Editor
+                value={draft}
+                maxLength={MAX_SQL_TEXT}
+                errorAt={refusal?.at && refusal.at.end <= draft.length ? refusal.at : null}
+                onChange={setDraft}
+                onRun={run}
+                onKeysToIndex={setKeysToIndex}
+                control={control}
+              />
+              {notice ? <IndexNoticeLine notice={notice} /> : null}
+            </>
           ) : (
             <Textarea
               {...control}
@@ -94,6 +116,21 @@ export function SqlFields({
         <p className="text-xs text-fg-subtle">{changed ? "⌘Enter runs the query." : "Ran."}</p>
       </div>
     </div>
+  );
+}
+
+/** The note of the keys to index: what they are, and the link that indexes them. */
+function IndexNoticeLine({ notice }: { notice: IndexNotice }) {
+  return (
+    <p role="status" className="flex items-start gap-1.5 text-xs text-fg-muted">
+      <Database className="mt-0.5 size-3 shrink-0 text-warning" aria-hidden />
+      <span>
+        {notice.message}{" "}
+        <Link href={notice.link.href} className="font-medium text-fg underline hover:text-fg-muted">
+          {notice.link.label}
+        </Link>
+      </span>
+    </p>
   );
 }
 

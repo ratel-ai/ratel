@@ -15,7 +15,7 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 | `funnel.ts` | the funnel kind, pure: how many steps a trace passed. `views/scorers/funnel` reads the traces and fills `metricSeams.funnel`, because it needs the check engine and the scorer results |
 | `clusters.ts` | the shape of the clusters kind's answer; `views/dashboards/clusters` fills `metricSeams.clusters` |
 | `query.ts` (kind `sql`) | `SqlResult`: the columns with their RQL types, the rows as arrays, `truncated`. `synthesis/rql/query` fills `metricSeams.sql` on import, and checks the RQL version |
-| `groups.ts` | a group-by of the flow, step flow, funnel and geography kinds (RTL-398): `topGroupValues` (one bounded query on the summaries: the values of the most traces in the window under the query's and the page's filters, a task by `traceTasks`, the traces without a value as one group, and how many values there are), `runGrouped` (each value's query, `GroupedResult` with the values left out; the small queries of one project take a place in a gate of the process, `GROUP_QUERIES_PER_PROJECT` = 2, whatever widget or tool asks, and a failed one is null) |
+| `groups.ts` | a group-by of the flow, step flow, funnel and geography kinds: `topGroupValues` (one bounded query on the summaries: the values of the most traces in the window under the query's and the page's filters, a task by `traceTasks`, the traces without a value as one group, and how many values there are), `runGrouped` (each value's query, `GroupedResult` with the values left out; the small queries of one project take a place in a gate of the process, `GROUP_QUERIES_PER_PROJECT` = 2, whatever widget or tool asks, and a failed one is null) |
 | `group-query.ts` | `groupQuery`: the query of one value, one more clause (its value, `withoutProperties` or `without` for none) and no group-by; safe for the browser |
 | `geography.ts` | the geography kind: a measure by country, or by region of one country, from the codes on `otel_trace_summaries` |
 | `trace-fixture.ts` | test data: spans as ingest stores them, with their summaries |
@@ -24,11 +24,14 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 
 | Metric | Source | Unit | Aggregations | Dimensions | Filter | Buckets |
 |---|---|---|---|---|---|---|
-| `trace_count` | `otel_trace_summaries` | count | count | model, service, environment, agent, tool | yes | hour, day |
+| `trace_count` | `otel_trace_summaries` | count | count | model, service, environment, agent, tool, finish_reason | yes | hour, day |
 | `error_rate` | `otel_trace_summaries` | ratio | rate | same | yes | hour, day |
 | `latency` | `otel_trace_summaries` | ms | p50, p95 | same | yes | hour, day |
 | `tokens` | `otel_trace_summaries` | tokens | sum, avg | same | yes | hour, day |
 | `cost` | `otel_trace_summaries` | usd | sum, avg | same | yes | hour, day |
+| `tool_call_count` | `otel_trace_summaries` (`tool_calls`) | count | sum, avg, p50, p95 | same | yes | hour, day |
+| `step_count` | `otel_trace_summaries` (`llm_calls`) | count | sum, avg, p50, p95 | same | yes | hour, day |
+| `ttft` | `otel_trace_summaries` (`ttft_ms`) | ms | p50, p95 | same | yes | hour, day |
 | `context_tokens` | `event_metrics` | tokens | sum | none | no | day |
 | `context_cost` | `event_metrics` | usd | sum | none | no | day |
 | `scorer_pass_rate` | `trace_scores` | ratio | rate | scorer, model, service, environment | yes, and by scorer | hour, day |
@@ -39,6 +42,7 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 
 - Buckets are UTC. A window of 3 days or less is read by the hour, else by the day.
 - The error rate is the run's own outcome (`root_error`, else `has_error`), as on the Traces KPI band.
+- `tool_call_count` and `step_count` leave out a trace stored before migration 0120 (null column), never count it as 0. `finish_reason` is the reason of the run's last model call. `ttft` reads a trace's slowest time to first token, so one provider stall shows; a trace without a streamed call is left out.
 - A query groups by two dimensions at most. Each series has one `groups` value per dimension.
 - A grouped result keeps the 10 groups with the highest total. A trace with two models counts once in
   each. A trace without the property is in no group.

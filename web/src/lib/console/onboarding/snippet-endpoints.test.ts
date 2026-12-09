@@ -9,9 +9,10 @@ import { connectSnippet } from "@/lib/views/adaptive-ranking/setup";
 
 /**
  * Every snippet the console or an agent hands out names this deployment's
- * address itself. The cloud SDK's built-in default is a hosted address, and
- * the legacy one (cloud.ratel.sh) answers a project key with 401: a snippet
- * that leans on the default sends its traces nowhere.
+ * address itself. The SDK (`@ratel-ai/sdk` 0.16.0 and later) has no default
+ * address and throws without one, and the deprecated `@ratel-ai/cloud-sdk`
+ * defaults to a hosted one: either way a snippet without an address sends
+ * nothing to this install.
  */
 
 /** Each SetupKey once; a new key fails typecheck here until it is listed. */
@@ -64,18 +65,34 @@ function allSnippets(): Array<{ label: string; code: string; origin: string }> {
   ];
 }
 
-/** Calls into the cloud SDK that would otherwise fall back to its default address. */
+/** Calls into the SDK, which has no default address: each one must name this deployment. */
 const SDK_CALL = /(?:new RatelSpanProcessor|\battach|\battachIntentGraphSync)\(/g;
 /** An address passed explicitly to one of them. */
 const SDK_TARGET = /\b(?:baseUrl|endpoint): "([^"]+)"/g;
 
-test("every cloud SDK call in a snippet is given this deployment's address", () => {
+/** The SDK entry points a snippet imports the Platform calls from. */
+const SDK_PLATFORM_IMPORT = /"@ratel-ai\/sdk\/(?:platform|otel)"/;
+
+test("no snippet tells people to install the deprecated @ratel-ai/cloud-sdk", () => {
+  for (const { label, code } of allSnippets()) {
+    assert.ok(!code.includes("@ratel-ai/cloud-sdk"), `${label} still names @ratel-ai/cloud-sdk`);
+  }
+  for (const lang of QUICKSTART_LANGS) {
+    const { install } = buildQuickstart(lang, { endpoint: ENDPOINT, serviceName: "support-bot" });
+    assert.ok(
+      !install?.includes("@ratel-ai/cloud-sdk"),
+      `${lang} install names @ratel-ai/cloud-sdk`,
+    );
+  }
+});
+
+test("every SDK call in a snippet is given this deployment's address", () => {
   let checked = 0;
   for (const { label, code, origin } of allSnippets()) {
-    if (!code.includes("@ratel-ai/cloud-sdk")) continue;
+    if (!SDK_PLATFORM_IMPORT.test(code)) continue;
     const calls = code.match(SDK_CALL) ?? [];
     const targets = [...code.matchAll(SDK_TARGET)].map((match) => match[1] ?? "");
-    assert.ok(calls.length > 0, `${label} imports the cloud SDK and calls it`);
+    assert.ok(calls.length > 0, `${label} imports the SDK and calls it`);
     assert.ok(
       targets.length >= calls.length,
       `${label}: ${calls.length} SDK call(s) but only ${targets.length} explicit address(es)`,
@@ -88,7 +105,7 @@ test("every cloud SDK call in a snippet is given this deployment's address", () 
   // The quickstart's TypeScript tab (twice), the search-queries guide, catalog
   // sync and the adaptive ranking connect snippet: a refactor that drops one
   // from the list above must not pass silently.
-  assert.ok(checked >= 5, `checked ${checked} cloud SDK snippets`);
+  assert.ok(checked >= 5, `checked ${checked} SDK snippets`);
 });
 
 test("every quickstart snippet carries the endpoint it was built for", () => {

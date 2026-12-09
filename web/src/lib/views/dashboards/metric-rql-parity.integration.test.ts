@@ -18,6 +18,7 @@ import {
 import {
   type MetricResult,
   metricSeams,
+  QueryError,
   runQuery,
   type SqlResult,
 } from "@/lib/synthesis/metrics/query";
@@ -174,12 +175,7 @@ describe("an alert rule reads the same value as RQL, by known time", () => {
           const query = metricQuery(metric.id, aggregation);
           const form = await runQuery(PROJECT, query, window, database.db);
           const text = metricAsRql(formOf(query), "number", "hour");
-          const rql = await runQuery(
-            PROJECT,
-            sqlQuery(text),
-            { ...window, purpose: "alert" },
-            database.db,
-          );
+          const rql = await runRql(text, { ...window, purpose: "alert" });
           const value = rql.rows[0]?.[0];
           const expected = form.series[0].total;
           if (empty) assert.equal(expected, nothingIsZero(aggregation) ? 0 : null, metric.id);
@@ -207,12 +203,7 @@ describe("an alert rule reads the same value as RQL, by known time", () => {
     const query = metricQuery("trace_count", "count");
     const text = metricAsRql(formOf(query), "number", "hour");
     const known = evaluationWindow(60, new Date("2026-11-02T12:30:00Z"));
-    const rql = await runQuery(
-      PROJECT,
-      sqlQuery(text),
-      { ...known, purpose: "alert" },
-      database.db,
-    );
+    const rql = await runRql(text, { ...known, purpose: "alert" });
     // t6 started on 10-31 and became known at 12:00 on 11-02.
     assert.deepEqual(rql.rows, [[1]]);
   });
@@ -267,7 +258,7 @@ async function expectSame(list: readonly Cell[]): Promise<void> {
       shape !== "total" ? "line" : query.dimensions.length > 0 ? "table" : "number";
     const text = metricAsRql(formOf(query), chart, shape === "total" ? "hour" : shape);
     const form = await runQuery(PROJECT, query, scope, database.db);
-    const rql = await runQuery(PROJECT, sqlQuery(text), scope, database.db);
+    const rql = await runRql(text, scope);
     const expected = formValues(form, shape);
     const actual = rqlValues(rql, query, shape);
     if (JSON.stringify(actual) !== JSON.stringify(expected))
@@ -277,6 +268,36 @@ async function expectSame(list: readonly Cell[]): Promise<void> {
     cells += 1;
   }
   assert.deepEqual(failures, []);
+}
+
+/** How long one text may wait for its project's parse time: more than one budget window. */
+const BUSY_PATIENCE_MS = 90_000;
+
+/**
+ * Runs an RQL text in the fixture's project. The suite compiles about 3,600 texts in that one
+ * project, and on a busy CI runner they pass its parse time per minute
+ * (`RQL_LIMITS.parseBudgetMsPerMinute`). The limit answers `rql_busy` with a fix that says when
+ * to try again: the text waits that long and runs again, as a client does. The limit has its own
+ * tests (`parse-budget.test.ts`, `parse-bound.test.ts`); here it is not a difference of numbers.
+ * Any other error, or a busy answer after `BUSY_PATIENCE_MS`, fails the cell.
+ */
+async function runRql(text: string, scope: QueryScope): Promise<SqlResult> {
+  const until = Date.now() + BUSY_PATIENCE_MS;
+  for (;;) {
+    try {
+      return await runQuery(PROJECT, sqlQuery(text), scope, database.db);
+    } catch (error) {
+      const detail = error instanceof QueryError ? error.detail : undefined;
+      if (detail?.code !== "rql_busy" || Date.now() >= until) throw error;
+      await new Promise((resolve) => setTimeout(resolve, busyWaitMs(detail.fix)));
+    }
+  }
+}
+
+/** The wait that a busy answer's fix names ("Try again in 4 seconds."), or one second. */
+function busyWaitMs(fix: string): number {
+  const seconds = Number(/(\d+) seconds?/.exec(fix)?.[1] ?? 1);
+  return Math.max(1, seconds) * 1000;
 }
 
 /** The form's numbers by group: each bucket for a series, the total for a number or a table. */

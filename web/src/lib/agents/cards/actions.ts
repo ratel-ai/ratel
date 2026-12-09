@@ -18,6 +18,7 @@ import {
   visibleTo,
 } from "./domain";
 import { type CardView, memberCards, view } from "./list";
+import { isCardShortId } from "./prompt";
 import type { CardStore, ResolveResult, UserCardSettings } from "./store";
 import type { Card, CardLinkRow } from "./types";
 
@@ -85,9 +86,9 @@ export async function readAgentCard(raw: unknown, deps: CardActionDeps): Promise
   const input = record(raw);
   const access = await authorizeAgent(input.projectId, deps);
   if (!access.ok) return access;
-  const cardId = uuidOf(input.cardId);
-  if (!cardId) return INVALID;
-  return cardView(access.subject, cardId, deps);
+  const found = await cardIdOf(input.cardId, access.subject, deps);
+  if (!found.ok) return found;
+  return cardView(access.subject, found.cardId, deps);
 }
 
 /** Accept, reject with feedback, ack, skip or defer one card. */
@@ -95,10 +96,12 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
   const input = record(raw);
   const access = await authorizeAgent(input.projectId, deps, { write: true });
   if (!access.ok) return access;
-  const cardId = uuidOf(input.cardId);
   const action = ACTIONS.find((entry) => entry === input.action);
-  if (!cardId || !action) return INVALID;
+  if (!action) return INVALID;
   const { subject } = access;
+  const found = await cardIdOf(input.cardId, subject, deps);
+  if (!found.ok) return found;
+  const { cardId } = found;
   const card = seenBy(await deps.store.getCard(subject.projectId, cardId), subject.actor);
   if (!card) return MISSING;
   const actor = { by: subject.actor, name: subject.name, via: deps.surface, at: deps.now() };
@@ -210,6 +213,36 @@ const SURFACE_WORDS: Record<CardSurface, string> = {
   mcp: "through MCP",
 };
 
+/**
+ * The id of the card a request names: a full id as it is, or the one card of the project whose id
+ * starts with a short id (`prompt.ts`), among the cards the member sees. A short id that two cards
+ * share is refused: the answer asks for the full id.
+ */
+async function cardIdOf(
+  raw: unknown,
+  subject: AgentSubject,
+  deps: CardActionDeps,
+): Promise<{ ok: true; cardId: string } | { ok: false; error: string }> {
+  if (typeof raw !== "string") return INVALID;
+  const full = parseProjectUuid(raw);
+  if (full) return { ok: true, cardId: full };
+  if (!isCardShortId(raw)) return INVALID;
+  const shortId = raw.toLowerCase();
+  const [cardId, second] = await deps.store.cardIdsByShortId(
+    subject.projectId,
+    shortId,
+    subject.actor,
+  );
+  if (!cardId) return MISSING;
+  if (second) {
+    return {
+      ok: false,
+      error: `The short id ${shortId} is ambiguous: more than one card of this project starts with it. Use the full card id.`,
+    };
+  }
+  return { ok: true, cardId };
+}
+
 async function accept(
   subject: AgentSubject,
   card: Card,
@@ -318,8 +351,4 @@ function notNow(card: Card, verb: string): { ok: false; error: string } {
 
 function record(raw: unknown): Record<string, unknown> {
   return typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-}
-
-function uuidOf(raw: unknown): string | null {
-  return typeof raw === "string" ? parseProjectUuid(raw) : null;
 }

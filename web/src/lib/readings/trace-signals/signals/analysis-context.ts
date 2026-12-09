@@ -160,18 +160,26 @@ export async function loadClusterFacts(
 /** Everything a run reads besides turns. */
 export async function loadAnalysisContext(
   projectId: string,
-  window: { start: Date; end: Date },
+  /** `scanStart`: where the reading's daily buckets begin; absent, `start`. */
+  window: { start: Date; end: Date; scanStart?: Date },
   db: SignalsDb = getDb(),
+  /** What `loadOtelFacts` reads beyond the facts: root spans, an emitter's own argument hash. */
+  options: { runFacts?: boolean; emitterArgHash?: boolean } = {},
 ): Promise<{ context: AnalysisContext; fingerprint: string | null }> {
-  const [catalog, usage, clusters, startedAt, otel, previousWorkflows, basisCounts] =
+  const [catalog, usage, clusters, startedAt, otel, previousWorkflows, basisCounts, experiment] =
     await Promise.all([
       loadCatalogFacts(projectId, db),
       loadUsageFacts(projectId, db),
       loadClusterFacts(projectId, db),
       ledgerStartedAt(projectId, db),
-      loadOtelFacts(projectId, window, db),
+      loadOtelFacts(projectId, window, db, undefined, options),
       loadPreviousWorkflows(projectId, db),
       loadRunBasisCounts(projectId, window, db),
+      loadExperimentSearches(
+        projectId,
+        { from: window.scanStart ?? window.start, to: window.end },
+        db,
+      ),
     ]);
   return {
     context: {
@@ -184,9 +192,47 @@ export async function loadAnalysisContext(
       otel,
       previousWorkflows,
       runBasis: chooseRunBasis(basisCounts),
+      ...(experiment.size > 0 ? { experimentSearches: experiment } : {}),
     },
     fingerprint: catalog.fingerprint,
   };
+}
+
+/** Experiment events read at most: past it, the oldest are left out (their turns may read blind). */
+export const MAX_EXPERIMENT_EVENTS = 200_000;
+
+/**
+ * The searches shadow experiments sent as `experiment_*` events, by session (RP-1801,
+ * `experiment-search.ts`): their turns have no search step and are not blind.
+ */
+export async function loadExperimentSearches(
+  projectId: string,
+  range: { from: Date; to: Date },
+  db: Pick<SignalsDb, "select"> = getDb(),
+): Promise<Map<string, number[]>> {
+  const rows = await db
+    .select({ sessionId: traceEvents.sessionId, occurredAt: traceEvents.occurredAt })
+    .from(traceEvents)
+    .where(
+      and(
+        eq(traceEvents.projectId, projectId),
+        sql`starts_with(${traceEvents.type}, 'experiment_')`,
+        sql`${traceEvents.sessionId} is not null`,
+        gte(traceEvents.occurredAt, range.from),
+        lt(traceEvents.occurredAt, range.to),
+      ),
+    )
+    .orderBy(desc(traceEvents.occurredAt))
+    .limit(MAX_EXPERIMENT_EVENTS);
+  const bySession = new Map<string, number[]>();
+  for (const row of rows) {
+    if (!row.sessionId || !row.occurredAt) continue;
+    const times = bySession.get(row.sessionId) ?? [];
+    times.push(row.occurredAt.getTime());
+    bySession.set(row.sessionId, times);
+  }
+  for (const times of bySession.values()) times.sort((a, b) => a - b);
+  return bySession;
 }
 
 /**

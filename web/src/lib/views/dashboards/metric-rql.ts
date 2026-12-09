@@ -51,6 +51,9 @@ const MEASURES: Record<MeasureId, MeasureRead> = {
   latency: { table: "traces", value: "duration_ms" },
   tokens: { table: "traces", value: "input_tokens + output_tokens" },
   cost: { table: "traces", value: "cost_usd" },
+  tool_call_count: { table: "traces", value: "tool_calls", where: "tool_calls is not null" },
+  step_count: { table: "traces", value: "llm_calls", where: "llm_calls is not null" },
+  ttft: { table: "traces", value: "ttft_ms", where: "ttft_ms is not null" },
   context_tokens: { table: "prompts", value: "context_tokens" },
   context_cost: { table: "prompts", value: "cost_usd" },
   scorer_pass_rate: {
@@ -84,6 +87,7 @@ const GROUP_COLUMNS: Record<Dimension, readonly string[]> = {
   session: ["session_id"],
   task: ["each(tasks) as task"],
   scorer: ["scorer_id", "scorer"],
+  finish_reason: ["finish_reason"],
 };
 
 /** The list each list dimension reads, and the filter key that names its values. */

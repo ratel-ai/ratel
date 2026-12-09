@@ -1,6 +1,6 @@
 import { type TaskColorSlot, taskColors } from "@ratel/design-system/task-colors";
 import { formatCount, formatSharePercent } from "@/lib/readings/trace-signals/claims";
-import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type {
   SelfCorrectionKind,
   SelfCorrectionTrust,
@@ -773,8 +773,8 @@ export interface BuildInput {
   filters: SelfCorrectionFilters;
   reads: CorrectionReads;
   names: CorrectionNames;
-  /** What the project is (RTL-410); null or absent when unreadable. */
-  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); null or absent when unreadable. */
+  profile?: ReadProfile | null;
 }
 
 function stateOf(reads: CorrectionReads): PageState {
