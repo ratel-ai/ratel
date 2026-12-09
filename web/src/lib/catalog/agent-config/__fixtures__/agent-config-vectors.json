@@ -1,0 +1,68 @@
+{
+  "description": "Conformance vectors for GET /v1/agent-config (ADR-0019). The platform's wire.test.ts and the SDKs read the same file: `variables` and `render` pin the {{name}} rule, `responses` pin the body an SDK parses.",
+  "variables": [
+    { "text": "You are the support agent for {{company}}.", "expected": ["company"] },
+    { "text": "Hi {{ customer }}. You work for {{company}}. Bye {{customer}}.", "expected": ["customer", "company"] },
+    { "text": "{single} {{1st}} {{a-b}} {{ }} {{{x}}", "expected": ["x"] },
+    { "text": "No variables here.", "expected": [] }
+  ],
+  "render": [
+    {
+      "text": "You are the support agent for {{company}}.",
+      "values": { "company": "Acme" },
+      "expected": { "text": "You are the support agent for Acme.", "missing": [] }
+    },
+    {
+      "text": "Hi {{ customer }} from {{company}}, {{customer}}.",
+      "values": { "customer": "Ada" },
+      "expected": { "text": "Hi Ada from {{company}}, Ada.", "missing": ["company"] }
+    },
+    {
+      "text": "{{a}} and {{b}}",
+      "values": { "a": "{{b}}", "b": "$& $1" },
+      "expected": { "text": "{{b}} and $& $1", "missing": [] }
+    },
+    {
+      "text": "Unused values are ignored.",
+      "values": { "extra": "x" },
+      "expected": { "text": "Unused values are ignored.", "missing": [] }
+    }
+  ],
+  "responses": [
+    {
+      "name": "empty",
+      "body": {
+        "configVersion": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "prompts": [],
+        "models": []
+      }
+    },
+    {
+      "name": "one prompt and one model",
+      "body": {
+        "configVersion": "5d1f2a2b0c8c1f0e7d0e0b3a4c6f9e8d7c6b5a4938271605f4e3d2c1b0a99887",
+        "prompts": [
+          {
+            "id": "support-agent",
+            "name": "support-agent",
+            "description": "The system prompt of the support agent.",
+            "text": "You are the support agent for {{company}}. Look up the order before you refund it.",
+            "variables": ["company"],
+            "version": 3
+          }
+        ],
+        "models": [
+          {
+            "id": "support-agent",
+            "name": "support-agent",
+            "description": "",
+            "provider": "anthropic",
+            "model": "claude-opus-5-5",
+            "settings": { "temperature": 0.2, "maxOutputTokens": 2048 },
+            "version": 2
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import { type ServerEventName, trackServerEvent } from "@/lib/platform/telemetry
 import {
   BUILDER_UNAVAILABLE_MESSAGE,
   type BuildNotify,
+  buildBranchLines,
   buildNotifyOf,
   type CodeAgentList,
   type CodeAgentPatch,
@@ -41,6 +42,7 @@ import {
   type PullRequestCheckView,
   provisionCiKey,
   type RepositorySetupDeps,
+  ratelBuilds,
   readCommitChange,
   redetectRepository,
   repositoriesEnabledForProject,
@@ -176,7 +178,7 @@ const notifyParam = z
   );
 
 const INSTALL_HINT =
-  "To reach more repositories, a person installs the Ratel GitHub App from Settings > Repositories in the console.";
+  "To reach more repositories, a person installs the GitHub App from Settings > Repositories in the console.";
 
 export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps): McpOperation[] {
   return [
@@ -185,22 +187,25 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "List linked repositories",
       description:
-        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch, the installations of the project, and the repositories of those installations that are not linked yet.",
+        "Use this tool to see the GitHub repositories of a project. It returns the linked repositories with their App installation and default branch (where Ratel finds and builds agents), the installations of the project, and the repositories of those installations that are not linked yet.",
       keywords: ["github", "repositories", "linked repositories", "github app"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         await requireRepositories(deps, ctx.projectId);
-        const data = await listProjectRepositories(ctx.projectId, deps.links());
-        return {
-          data,
-          hint: !data.configured
-            ? "The Ratel GitHub App is not set up on this deployment."
-            : data.available.length > 0
-              ? "Call repository_link with a repositoryId of available to link it."
-              : INSTALL_HINT,
-        };
+        const [data, { agents }] = await Promise.all([
+          listProjectRepositories(ctx.projectId, deps.links()),
+          deps.codeAgents.list(ctx.projectId),
+        ]);
+        const built = new Set(agents.filter(ratelBuilds).map((agent) => agent.repositoryId));
+        const next = !data.configured
+          ? "The GitHub App is not set up on this install. An admin creates it in Settings > Repositories."
+          : data.available.length > 0
+            ? "Call repository_link with a repositoryId of available to link it."
+            : INSTALL_HINT;
+        const linked = data.linked.map((r) => ({ ...r, builds: built.has(r.repositoryId) }));
+        return { data, hint: withBranches(linked, next) };
       },
     }),
     defineOperation({
@@ -226,7 +231,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
         );
         if (!result.ok) {
           throw result.reason === "not_configured"
-            ? new McpOperationError("unavailable", "The Ratel GitHub App is not set up.")
+            ? new McpOperationError("unavailable", "The GitHub App is not set up on this install.")
             : new McpOperationError(
                 "not_found",
                 `No installation of this project has repository ${params.repositoryId}. ${INSTALL_HINT}`,
@@ -584,7 +589,11 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       async execute(ctx) {
         await requireRepositories(deps, ctx.projectId);
         const status = await deps.setup.status(ctx.projectId);
-        return { data: status, hint: SETUP_HINTS[status.step] };
+        const repositories = status.repositories.map((r) => ({
+          ...r,
+          builds: r.agents.some(ratelBuilds),
+        }));
+        return { data: status, hint: withBranches(repositories, SETUP_HINTS[status.step]) };
       },
     }),
     defineOperation({
@@ -712,7 +721,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "Set the CI key of a repository",
       description:
-        "Use this tool to create the project API key of a linked repository's GitHub Actions and set it as the repository secret RATEL_API_KEY, sealed, through the Ratel GitHub App. A second call rotates the key and revokes the old one. The key is never returned. Needs a project admin. Changes data.",
+        "Use this tool to create the project API key of a linked repository's GitHub Actions and set it as the repository secret RATEL_API_KEY, sealed, through the GitHub App. A second call rotates the key and revokes the old one. The key is never returned. Needs a project admin. Changes data.",
       keywords: ["ci key", "repository secret", "ratel_api_key", "github actions", "rotate key"],
       scope: "project",
       mutates: true,
@@ -791,6 +800,18 @@ export async function repositoriesForCaller(auth: McpAuthContext): Promise<boole
   }
 }
 
+/**
+ * A hint that first names each linked repository's branch: what Ratel builds from it, or only that
+ * it finds agents there when it builds none of them.
+ */
+function withBranches(
+  repositories: ReadonlyArray<{ fullName: string; defaultBranch: string; builds: boolean }>,
+  hint: string,
+): string {
+  const branches = buildBranchLines(repositories);
+  return branches ? `${branches} ${hint}` : hint;
+}
+
 const SETUP_HINTS: Record<SetupStatus["step"], string> = {
   connect: `Link a repository with repository_link. ${INSTALL_HINT}`,
   agents: "Ratel is finding the code agents. Call code_agent_redetect to find them again.",
@@ -805,10 +826,10 @@ const SETUP_ERRORS: Record<SetupRefusal, [McpOperationError["code"], string]> = 
   not_found: ["not_found", "Not found in this project."],
   not_admin: ["forbidden", "Only a project admin (or a key with full access) can do this."],
   restricted: ["forbidden", "A support session cannot change the setup."],
-  not_configured: ["unavailable", "The Ratel GitHub App is not set up."],
+  not_configured: ["unavailable", "The GitHub App is not set up on this install."],
   not_installed: [
     "not_found",
-    `The Ratel GitHub App is not installed on this repository. ${INSTALL_HINT}`,
+    `The GitHub App is not installed on this repository. ${INSTALL_HINT}`,
   ],
   not_granted: [
     "forbidden",

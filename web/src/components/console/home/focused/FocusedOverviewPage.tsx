@@ -18,6 +18,7 @@ import {
 } from "@/components/console/home/focused/FocusedOverviewView";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
 import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
 import { OverviewStatusSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
@@ -33,8 +34,14 @@ import { timed } from "@/lib/contracts/timing-spans";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
-import { type FocusedOverviewData, loadFocusedOverview } from "@/lib/views/home/focused-load";
+import { hasModelCall } from "@/lib/views/home/first-data";
+import {
+  type FocusedOverviewData,
+  loadFocusedOverview,
+  type TracesSeen,
+} from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { parseOverviewWindow } from "@/lib/views/home/overview-model";
@@ -206,10 +213,13 @@ async function BodySection({
   const [loaded, isLinked] = await Promise.all([data, linked]);
   // The setup guide shows until the first event, and points at the key onboarding made.
   const hasApiKey = !loaded.hasTelemetry && (await hasUsableApiKey(project.id));
+  // Spans in, but no model call among them: say why cost, tokens and intents stay empty.
+  const noModelCalls = await spansCarryNoModelCall(project.id, loaded.tracesSeen);
   return (
     <OverviewBody
       data={loaded}
       linked={isLinked}
+      notice={noModelCalls ? <NoModelCallsNotice /> : null}
       setup={
         <SetupGuide
           projectId={project.id}
@@ -256,6 +266,23 @@ function ContextSkeleton() {
       <Skeleton className="h-16 w-full" />
     </div>
   );
+}
+
+/**
+ * Whether the project's spans hold no model call. Only asked once spans are known to exist
+ * (`tracesSeen` is not "none"); a failed read shows no notice.
+ */
+async function spansCarryNoModelCall(
+  projectId: string,
+  tracesSeen: TracesSeen | null,
+): Promise<boolean> {
+  if (tracesSeen === null || tracesSeen === "none") return false;
+  return loadOrFallback({
+    operation: "overview_has_model_call",
+    distinctId: `project:${projectId}`,
+    fallback: false,
+    load: async () => !(await hasModelCall(projectId)),
+  });
 }
 
 /**

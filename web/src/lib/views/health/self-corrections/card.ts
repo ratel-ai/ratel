@@ -1,5 +1,5 @@
 import { type BoundReadDb, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
-import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import {
@@ -116,7 +116,7 @@ export async function readSelfCorrectionsCard(
   projectId: string,
   windowDays: WindowDays,
   now: Date = new Date(),
-  profile: Pick<ProjectProfile, "watch" | "content"> | null = null,
+  profile: ReadProfile | null = null,
 ): Promise<SelfCorrectionsCardModel> {
   const run = await loadCorrectionRun(db, projectId);
   if (!run) return emptyCard("not_read", projectId, windowDays);
@@ -202,7 +202,7 @@ export function loadSelfCorrectionsCard(
   projectId: string,
   windowDays: WindowDays,
   db?: BoundReadDb,
-  profile: Pick<ProjectProfile, "watch" | "content"> | null = null,
+  profile: ReadProfile | null = null,
 ): Promise<SelfCorrectionsCardModel> {
   return withStatementTimeout(
     (tx) => readSelfCorrectionsCard(tx, projectId, windowDays, new Date(), profile),

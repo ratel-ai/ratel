@@ -1,7 +1,8 @@
-import type { StoredProfile } from "@/lib/readings/trace-signals/project-profile";
 import { RUN_BOUND_KINDS } from "@/lib/readings/trace-signals/run-bound";
+import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { StoredSelfCorrections } from "@/lib/readings/trace-signals/self-corrections/run";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
+import type { OtelFacts } from "@/lib/readings/trace-signals/signals/otel-facts";
 import type { SignalKind, TurnSourceMix } from "@/lib/readings/trace-signals/view";
 import { isExactRun } from "@/lib/readings/trace-signals/workflows/run-basis";
 
@@ -19,11 +20,12 @@ import {
 } from "@/lib/readings/trace-signals/signals/catalog";
 import { detectDemand } from "@/lib/readings/trace-signals/signals/detect-demand";
 import { detectHealth } from "@/lib/readings/trace-signals/signals/detect-health";
-import { detectHost } from "@/lib/readings/trace-signals/signals/detect-host";
+import { detectHost, HOST_KINDS } from "@/lib/readings/trace-signals/signals/detect-host";
 import { detectOtel } from "@/lib/readings/trace-signals/signals/detect-otel";
 import { detectRetrieval } from "@/lib/readings/trace-signals/signals/detect-retrieval";
 import { detectSequence } from "@/lib/readings/trace-signals/signals/detect-sequence";
 import { detectSiblings } from "@/lib/readings/trace-signals/signals/detect-siblings";
+import { withExperimentSearch } from "@/lib/readings/trace-signals/signals/experiment-search";
 import { buildFlow, type StoredFlow } from "@/lib/readings/trace-signals/signals/flow-model";
 import {
   accumulateHostTurn,
@@ -111,8 +113,8 @@ export interface RunSummary {
   windowShrunk?: boolean;
   /** What the project sends, data point by data point (`setup-facts.ts`). Set by the compute job; absent on older runs. */
   setup?: StoredSetup;
-  /** What the project is, read from the same counts (`project-profile.ts`, RTL-410). Set by the compute job; absent on older runs. */
-  profile?: StoredProfile;
+  /** The window's steps as step sequences (`run-steps/`, ADR-0020), behind `runSteps`. Set by the compute job; absent otherwise. */
+  runSteps?: StoredRunSteps;
   /** The workflows mined from the window's turns. Absent on runs stored before
    * workflows existed, and on runs without a single tool call or agent run. */
   workflows?: StoredWorkflows;
@@ -178,6 +180,19 @@ export interface AnalysisOptions {
   maxWorkflowTurns?: number;
   /** Workflow mining tunables over the defaults (RC-725, `cloud-tool-run-insights`). */
   workflowMining?: Partial<WorkflowConfig>;
+  /** The `unifiedRunStatus` switch: a run's end follows the shared failed-run rule (RP-1797). */
+  unifiedRunStatus?: boolean;
+  /**
+   * `healthFixedWindow` (RP-1800, RP-1820): a slow task against the other tasks only; a turn a
+   * shadow experiment searched for is not Blind; waits and planning tools make no repeat.
+   */
+  fixedWindow?: boolean;
+  /**
+   * Raise the run-level issues (`detect-host.ts`, RTL-410): `runSteps` on (ADR-0020). Off (the
+   * default), they raise nothing, but their kinds still count as measured, so an issue opened
+   * while the flag was on closes by the usual missed-run rule.
+   */
+  hostSignals?: boolean;
 }
 
 /** Pass two needs at least this many busy tools to form a pair. */
@@ -204,15 +219,29 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
     floors,
     context.runBasis,
     options.workflowMining,
+    options.fixedWindow ? { baseline: "others" } : {},
   );
   // Once enough runs carry turn ids, the guessed ones are left out of the whole reading.
   const exactOnly = context.runBasis?.basis === "exact";
   const read = (turn: SignalTurn): boolean => !exactOnly || isExactRun(turn.turnSource);
   // OTel signals read OTLP-lane turns with the facts ingest recorded beside them; none without facts.
-  const otelFacts = context.otel ?? null;
+  // The root-span facts serve `runSteps`' run-level issues (ADR-0020) and the shared failed-run rule
+  // (`unifiedRunStatus`, RP-1797): with both off, Completed and every OTel reading read the runs as
+  // before #571, whatever the loader passed.
+  const otelFacts = context.otel
+    ? withRunFacts(
+        context.otel,
+        (options.hostSignals ?? false) || (options.unifiedRunStatus ?? false),
+      )
+    : null;
   const otel = otelFacts ? createOtelStats() : null;
   // The run-level signals (RTL-410) read the same OTLP-lane runs.
-  const host = otelFacts ? createHostStats() : null;
+  // Behind `runSteps`: off, the run-level counts are not kept at all.
+  const host = otelFacts && options.hostSignals ? createHostStats() : null;
+  const extrasOf = (turn: SignalTurn) => {
+    const extras = otelTurnExtras(turn, otelFacts);
+    return options.unifiedRunStatus ? { ...extras, unifiedRunStatus: true } : extras;
+  };
   const inWindow = (turn: SignalTurn): boolean =>
     turn.endedAt.getTime() >= context.windowStart.getTime() &&
     turn.endedAt.getTime() < context.windowEnd.getTime();
@@ -229,9 +258,11 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
   };
 
   return {
-    feed(turn) {
-      if (!read(turn)) return;
-      daily.add(turn, floors, usesOtelShapes(turn) ? otelTurnExtras(turn, otelFacts) : undefined);
+    feed(fed) {
+      if (!read(fed)) return;
+      // RP-1801: a turn an experiment arm searched for is not blind.
+      const turn: SignalTurn = withExperimentSearch(fed, context.experimentSearches);
+      daily.add(turn, floors, usesOtelShapes(turn) ? extrasOf(turn) : undefined);
       if (!inWindow(turn)) return;
       accumulateTurn(stats, turn, floors);
       countJourneyPositions(journey, turn);
@@ -270,7 +301,7 @@ export function createAnalysis(context: AnalysisContext, options: AnalysisOption
         detectHealth(stats, context, floors),
         detectDemand(context.clusters, stats.mix, floors),
         detectOtel(otel, context, floors),
-        detectHost(host, context, floors),
+        options.hostSignals ? detectHost(host, context, floors) : hostOff(),
         mined,
       ];
       // Runs mixed together (no turn ids on a busy server) make every per-run
@@ -330,4 +361,21 @@ export function analyzeTurns(
   for (const turn of turns) run.feed(turn);
   if (run.secondPass()) for (const turn of turns) run.feedPairs(turn);
   return run.finish();
+}
+
+/** The run-level reading as `runSteps` allows it: off, measured with nothing raised. */
+/**
+ * The run-level reading with `runSteps` off: every kind measured, none found. #571 shipped
+ * on for every project, so open run-level issues exist; measured and missing, they close by the
+ * usual missed-run rule instead of staying open on Agent health.
+ */
+function hostOff(): { signals: DetectedSignal[]; measured: Set<SignalKind> } {
+  return { signals: [], measured: new Set<SignalKind>(HOST_KINDS) };
+}
+
+/** The facts with or without the root-span ones (`roots`, `toolNaming`). */
+function withRunFacts(facts: OtelFacts, on: boolean): OtelFacts {
+  if (on) return facts;
+  const { roots: _roots, toolNaming: _naming, ...rest } = facts;
+  return rest;
 }

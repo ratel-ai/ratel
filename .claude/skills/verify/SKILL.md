@@ -1,0 +1,76 @@
+---
+name: verify
+description: >-
+  Start the Ratel platform (web/, OSS edition) on a throwaway Postgres with the seeded Site Copilot
+  project, call the MCP tools get_cost_by_day and run_rql over HTTP, and take screenshots of the
+  Agent health page and of one trace page. Run it before each commit and before each PR that
+  changes web/. Use it also to make the proof of work of a PR. It never runs a test suite.
+---
+
+# Verify the Ratel platform
+
+One script does the run: `.claude/skills/verify/verify.sh`. It takes about 45 s on a warm
+checkout (dependencies installed) and must finish in under 5 minutes.
+
+## 1. Prepare
+
+- Needs: Docker running, `pnpm install` done, `jq`, `python3`, `curl` and `agent-browser` on the `PATH`.
+- Test data: the Site Copilot seed (`web/scripts/seed.mts`). It sends synthetic OTLP spans through
+  the real traces route. Never use real user data.
+- The script makes its own database. It never touches `DATABASE_URL` from `web/.env.local`.
+
+## 2. Run
+
+```sh
+VERIFY_OUT=.beluga/scratch/verify .claude/skills/verify/verify.sh
+```
+
+- `VERIFY_OUT`: the folder for the proof and the logs. Default: `$TMPDIR/ratel-verify/<time>`.
+  Never use a folder that git tracks.
+- `--turns N`: the turns to seed. Default 200, enough for a 30-day health reading.
+- `--keep`: leave the app and the database up after a PASS. The script prints how to stop them.
+- `VERIFY_RQL`: another RQL text for step 6. Default: traces by `has_error`.
+
+The script does these steps. Each step waits for a condition, never for a fixed time:
+
+| Step | What it does | Pass when |
+|---|---|---|
+| 1 | `postgres:16-alpine` in Docker, tmpfs, free port | `pg_isready` |
+| 2 | `pnpm migrate` | exit 0 |
+| 3 | `pnpm seed --turns 200 --drain 4` with `TRACE_TURNS_IDLE_CLOSE_MS=1000` | a project id and a root span |
+| 4 | `mint-key.mts`: a project API key for the seeded project | a key that starts with `rtl_` |
+| 5 | `pnpm dev --port <free>` | `GET /api/health` answers 200 |
+| 6 | `POST /api/mcp` `tools/call` of `get_cost_by_day` and `run_rql`; prints both results | `ok: true`, at least one day and one row |
+| 7 | `agent-browser`: `/project/<id>/health?days=30` and `/project/<id>/traces/<traceId>` | the text "Health score" and "Timeline", then a screenshot of each |
+
+## 3. Exercise the change
+
+The script covers the main flow. For a change, add the flow that the change touches
+(`git diff --name-only origin/main...HEAD`). Run with `--keep`, then:
+
+| Changed area | Flow | Expected result |
+|---|---|---|
+| `web/src/lib/mcp/operations/*.ts` | call the changed tool with the `mcp_call` shape of `verify.sh` (JSON-RPC `tools/call` to `/api/mcp`, `authorization: Bearer <key>`) | the new or fixed field in `structuredContent` |
+| `web/src/lib/synthesis/rql/` | `VERIFY_RQL='<query>' verify.sh` | the expected columns and rows |
+| Agent health (`web/src/lib/views/health/`, `app/(console)/project/[projectId]/health/`) | open the health page with `agent-browser --session <name>`, do the flow, take a screenshot | the changed figure on the page |
+| Traces (`app/(console)/project/[projectId]/traces/`) | open the trace page, do the flow, take a screenshot | the changed part of the page |
+
+When no row matches, the main flow of the script is enough.
+
+The seed is fixed: the project id, the trace id and the MCP figures are the same on each run.
+The Agent health figures can grow between runs, because `next dev` also drains jobs once it
+starts. To check a health figure, compare it with the same page in the same run.
+
+## 4. Proof
+
+- The proof is in `VERIFY_OUT`: `agent-health.png`, `trace.png`, `mcp-get_cost_by_day.json`,
+  `mcp-run_rql.json`, and the logs `migrate.log`, `seed.log`, `dev.log`.
+- For a PR, record the terminal run as a GIF (for example with `vhs`) and put it with the
+  screenshots in the `## Proof` section.
+
+## 5. Stop and report
+
+- The script stops `next dev`, removes the Postgres container and closes the browser session on
+  exit, also on a FAIL. With `--keep`, stop them with the command that it prints.
+- It ends with `PASS` or `FAIL`, the time and the proof folder. On a FAIL, read the log that the
+  failed step names.

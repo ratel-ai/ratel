@@ -2,25 +2,37 @@
 
 import { Tree, type TreeNode } from "@ratel/design-system/tree";
 import { useMemo } from "react";
+import { MODELS_ROOT, PROMPTS_ROOT } from "@/lib/console/catalog/agent-config-tree";
 import { fmtCompact, fmtExact, plural } from "@/lib/console/catalog/format";
 import { type CatalogTreeNode, SKILLS_ROOT } from "@/lib/console/catalog/tree";
+
+type Noun = "tool" | "skill" | "prompt" | "model";
+
+const ROOT_NOUN: Record<string, Noun> = {
+  [SKILLS_ROOT]: "skill",
+  [PROMPTS_ROOT]: "prompt",
+  [MODELS_ROOT]: "model",
+};
+
+/** What a leaf's count means; prompts and models have none. */
+const USAGE: Partial<Record<Noun, string>> = { tool: "call", skill: "run" };
 
 /** The catalog tree's nodes as ds Tree rows: mono names, quiet counts, and what each count means. */
 export function catalogTreeNodes(
   nodes: readonly CatalogTreeNode[],
-  kind: "tool" | "skill" = "tool",
+  kind: Noun = "tool",
 ): TreeNode[] {
   return nodes.map((node) => {
-    const nodeKind = node.kind === "root" ? (node.id === SKILLS_ROOT ? "skill" : "tool") : kind;
+    const nodeKind = node.kind === "root" ? (ROOT_NOUN[node.id] ?? "tool") : kind;
     if (node.kind === "item") {
       // Usage is the quiet number on a leaf; nothing at all reads better than a column of zeros.
+      const usage = USAGE[nodeKind];
       return {
         id: node.id,
         label: node.label,
         content: <span className="font-mono text-xs">{node.label}</span>,
-        meta: node.count > 0 ? fmtCompact(node.count) : undefined,
-        metaLabel:
-          node.count > 0 ? plural(node.count, nodeKind === "tool" ? "call" : "run") : undefined,
+        meta: usage && node.count > 0 ? fmtCompact(node.count) : undefined,
+        metaLabel: usage && node.count > 0 ? plural(node.count, usage) : undefined,
       };
     }
     return {

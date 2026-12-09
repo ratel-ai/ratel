@@ -2,16 +2,18 @@
 
 ## Status
 
-Accepted (RTL-395). On for every deployment.
+Accepted. On for every deployment. Amended: spans store the values of the
+scalar keys the sender set, instrumentation and content-named keys included; indexing adds the trace-level rollup that filters and group-bys need.
 
 ## Context
 
 Customers send their own span and resource attributes (an organization id, a plan, a release) and
-want to filter and group traces by them. Ingest keeps only `gen_ai.*`, `ratel.*` and a few safe
-keys in `otel_spans.attributes` and drops every other attribute on purpose: a key of the
-customer's own may hold content or personal data. Two things are needed: which keys a project
-sends, and the value of chosen keys on each trace, in a structure that serves every project with
-no index per project or per key and no DDL at run time.
+want to read them on a span, and to filter and group traces by them. Two things are needed: which
+keys a project sends, and the value of chosen keys on each trace, in a structure that serves every
+project with no index per project or per key and no DDL at run time. Until that amendment, ingest kept
+only `gen_ai.*`, `ratel.*` and a few safe keys in `otel_spans.attributes`, so the value of a key of
+the customer's own could be read nowhere until a person indexed it, and only the raw store (30
+days) held it before.
 
 A property is **detected** when ingest saw its key name, and **indexed** when Ratel stores its
 values, so that it works in a filter, a group-by and RQL. **Standard** properties (a curated list
@@ -33,7 +35,34 @@ letters, digits, `_`, `.` and `-`, and is never a reserved object key (`__proto_
 canonical name. One write per export at most, and none for keys this process wrote in the last
 hour; the indexed names are read once a minute per project.
 
-**Values: a `properties` jsonb column on `otel_trace_summaries`, with one GIN index
+**Span values: the sender's own keys in `otel_spans.attributes`.** Ingest keeps each
+scalar span and resource attribute the sender set (`isKeptAttributeKey` in
+`lib/ingest/properties/keys.ts`), the span's value over its resource's, a string cut to 256
+characters. That includes instrumentation keys (`otel.`, `process.`, `telemetry.`, `ai.`, `llm.`,
+`traceloop.`, `openinference.`, `langfuse.`, `logfire.`, `mastra.`, `mcp.`, `gcp.vertex.agent.`,
+`input.`, `output.`), because they often carry useful data, and keys that name content
+(`isContentNamedKey`: a last segment such as `prompt`, `messages` or `input`, the OpenInference
+`input.*` / `output.*` values), because many senders do not use the Ratel SDK and their content is
+only in plain attributes. Content keys follow the project's content-capture setting, as `gen_ai.*`
+content does: that setting is the sender's capture switch (the OTel GenAI capture variable, the AI
+SDK's `recordInputs` / `recordOutputs`, an OpenInference mask), so Ratel stores the content a
+project sends and has no server-side switch of its own. An invalid or reserved name, a non-scalar
+value, a credential key and a location key (`geo.*`, an address, an IP, a latitude or a longitude,
+and the address and coordinate keys a project names for its location, `lib/ingest/geo`) are still
+dropped. `gen_ai.*` and `ratel.*` keys keep their own rules. The 16 KiB bound of the row keeps
+Ratel's own keys first, then the kept tool content, then the sender's keys, and of these the
+content-named keys last: the bound drops them first. Every project stores them, with no switch.
+Which keys a person can index does not change (`detectPropertyKeys`): never instrumentation or
+content keys.
+
+A select reads every stored key with no index: RQL `attributes['key']`, `get_span`,
+`list_attribute_keys` and the step inspector. A filter or a group-by on a key a person can index
+(`isCustomAttributeKey`) does not: RQL refuses a `WHERE`, `GROUP BY` or `HAVING` on
+`attributes['key']` of such a key with the fix (index it, then read `properties['key']`), so the
+paid gate and the cap of 20 hold. A key no one can index (an instrumentation or a content key, as
+`gen_ai.*`) has no gate to keep, and RQL filters and groups by it on the spans.
+
+**Trace values: a `properties` jsonb column on `otel_trace_summaries`, with one GIN index
 (`jsonb_path_ops`) for every project.** Ingest writes each span's values to
 `otel_spans.properties` (the span's own key, then its ancestors' in the export, then its
 resource's, cut to 256 characters, as text), and the summary sweep takes, per key, the first span
@@ -45,7 +74,9 @@ project's rows in the window.
 
 **Fill and erase.** A property that becomes indexed (by a person, or a standard one at first
 sight) queues `fill_trace_properties`: the backfill reads the raw store (`otlp_raw_exports`, so
-only its retention window) and adds the values to spans and summaries that lack them. Stopping a
+only its retention window), then the stored `attributes` of the traces the raw store no longer
+holds, and adds the values to spans and summaries that lack them. A trace stored before the amendment
+and older than the raw window has no value to fill. Stopping a
 property stops capture; its stored values stay until a person erases them, which removes the key
 from the project's spans and summaries.
 
@@ -75,7 +106,7 @@ months of a 1,000,000-trace project reads every row of the window in both design
 jsonb): that bound comes from the rows read, not from the design, and the reads run under the
 statement timeout of their pool.
 
-**Reads (RTL-396).** The metric form, the query object and RQL read only an indexed property: a
+**Reads.** The metric form, the query object and RQL read only an indexed property: a
 filter is `properties` of a trace filter (any of the values of each name), a group-by is
 `{ "property": "<name>" }`, and RQL is `properties['name']` (ADR-0011). A property that is not
 indexed is refused with its name and the fix, not answered with no rows. The console lists a
@@ -85,7 +116,7 @@ offers the 50 most frequent values of each indexed property in the range, in one
 RQL reads `->>` through the `security_barrier` views, so the GIN index serves the console's other
 filters and pages, not RQL.
 The Flow, Step flow, Funnel and Map kinds and the page filter of a dashboard and of Explore take
-the same filter (RTL-397). The absence of a property (`withoutProperties`, a group-by's "no value")
+the same filter. The absence of a property (`withoutProperties`, a group-by's "no value")
 is `properties ->> 'k' is null`: the index cannot answer it, so it reads the project's rows in the
 window, as a group-by does.
 
@@ -95,13 +126,19 @@ a newly indexed key needs no index and no schema change.
 ## Privacy
 
 Ratel stores the key names of every project's traces; the values of the standard properties,
-automatically; and the values of a property of the user's own only after a person indexes it. A
-person stops a
-property in Settings > General > Trace properties, or with `change_trace_property` (a column-backed
-standard property is a core trace field and cannot be stopped), and erases its stored values there.
+automatically; and, since the amendment, the scalar values of the keys the sender set on each span
+(`otel_spans.attributes`), instrumentation and content-named keys included, by default, on every
+project, for as long as the spans are kept. Content keys are stored only as the sender sends them:
+the sender's capture switch decides, as for `gen_ai.*` content, and no content key is ever indexed.
+A credential key, a location key and the location keys a project names are never stored. Indexing
+a property of the user's own adds its trace-level rollup (`properties` and the GIN index) and makes
+it work in filters and group-bys. A person stops a property in Settings > General > Trace
+properties, or with `change_trace_property` (a column-backed standard property is a core trace
+field and cannot be stopped), and erases its rollup values there; the span attributes stay until
+the spans are deleted.
 
 A flow, step flow, funnel or map widget groups by one property, a task, a user or a session as
-small multiples (RTL-398): one bounded query gives the values of the most traces, then each value's
+small multiples: one bounded query gives the values of the most traces, then each value's
 chart is the same query with the value as one more filter, at most 12 of them, and the traces without
 a value are one group. No other query engine reads the properties. The small queries of one project
 run at most two at a time in a process, each under the widget's own read timeout.
@@ -110,7 +147,8 @@ run at most two at a time in a process, each under the widget's own read timeout
 
 - One shared GIN index grows with the values of every project; a key with very many distinct
   values (a request id) bloats it. The 200-key bound, the 256-character cut and the opt-in for keys
-  of the user's own keep this bounded.
+  of the user's own keep this bounded. The span attributes of those keys are not in the GIN index:
+  they grow the span rows only, within the 16 KiB bound.
 - Twelve-month group-bys on the largest projects need a pre-aggregate later; the column does not
   prevent one.
 - A value set only on a span exported in a later batch than its descendants is still found: the

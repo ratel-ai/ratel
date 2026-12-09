@@ -35,8 +35,10 @@ import type { SignalFixRoute, SignalKind, TurnSourceMix } from "@/lib/readings/t
  * The fix follows the subject's most common pattern (`kinds.ts`): failures
  * before it, an empty result before it, a working call it backtracked from,
  * or nothing called at all. A task's fix names the task's tool with the most
- * self-corrections of that pattern, and the unanswered fix names the topic
- * its runs were about, when topics are known.
+ * self-corrections of that pattern, only among the tools the task lists (its
+ * typical order, which the fix shows); when none of them has any, no tool is
+ * named. The unanswered fix names the topic its runs were about, when topics
+ * are known.
  */
 
 export const SELF_CORRECTING_KIND = "self_correcting" as const satisfies SignalKind;
@@ -269,8 +271,18 @@ function taskSignal(
   topics: ReadonlyMap<string, string>,
 ): DetectedSignal {
   const pattern = mainPattern(stats.patterns);
+  // The fix lists the task's tools (`order`), so it names one of them, never a tool outside it.
+  const listed = new Set(order);
   const fixTool =
-    pattern === "unanswered" ? null : top(stats.patternTools.get(pattern) ?? new Map());
+    pattern === "unanswered"
+      ? null
+      : top(
+          new Map(
+            [...(stats.patternTools.get(pattern) ?? new Map<string, number>())].filter(([tool]) =>
+              listed.has(tool),
+            ),
+          ),
+        );
   const topicId = pattern === "unanswered" ? top(stats.unansweredTopics) : null;
   const byTool = eventsByTool(stats);
   const topTool = top(byTool);

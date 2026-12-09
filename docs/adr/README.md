@@ -14,15 +14,17 @@ history holds the earlier records and how they changed.
 | [0007](0007-sdk-wire-contracts.md) | The platform serves the SDK's wire contracts |
 | [0008](0008-single-ci-gate.md) | One required `ci-gate` check |
 | [0009](0009-queued-ingest.md) | Ingest accepts a batch fast and a fair queue persists it |
-| [0010](0010-kafka-ingest.md) | A worker stores the telemetry that a gateway put on Kafka, with `INGEST_QUEUE=kafka` |
+| [0010](0010-kafka-ingest.md) | A worker stores the telemetry that a gateway put on Kafka, with `INGEST_QUEUE=kafka`; this core writes it too with `INGEST_KAFKA_WRITE=1` |
 | [0011](0011-rql-query-language.md) | RQL (Ratel Query Language): a neutral read-only query language, behind two walls (0010 is kept for the model vendors record of PR #442) |
 | [0012](0012-trace-properties-storage.md) | Trace properties: key names per project, values in one jsonb column with one shared GIN index |
 | [0013](0013-clusters-property-filter.md) | Clusters: filter and split the stored analysis by a trace property through the turn link (Proposed) |
 | [0014](0014-editions-ports-and-client-versions.md) | Editions: Cloud-only capabilities behind ports, and client versions on API requests |
 | [0015](0015-ratel-cloud-remote-services.md) | A self-hosted install can use Ratel Cloud as a remote service: VMs, builder and simulator with a Ratel Cloud API key |
 | [0016](0016-agents-on-the-operations.md) | Agents: a Project Agent and a User Agent that run on the MCP operations, as background jobs |
-| [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) |
+| [0017](0017-project-profiles.md) | A project is read for what it is: its profile (who we watch, what content exists) (Superseded by 0020) |
 | [0018](0018-model-vendors.md) | Model calls go through one kit, and a deployment names its vendors (Proposed) |
+| [0019](0019-prompts-and-models-in-the-catalog.md) | Prompts and models are catalog items the SDK fetches from `GET /v1/agent-config` (Proposed) |
+| [0020](0020-run-steps.md) | Run steps: every project read by the steps its traces show, in place of a project kind (behind `runSteps`) |
 | [0021](0021-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to

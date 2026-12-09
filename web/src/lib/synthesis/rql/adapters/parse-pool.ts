@@ -1,11 +1,13 @@
 import type { ParseBudget } from "../domain/parse-budget";
-import type { WorkerParse } from "./parse-worker";
+import type { ParserEvent, WorkerParse } from "./parse-worker";
 
 /**
  * A few parse workers shared by every project of the process. A parse waits for a free worker in
  * the queue of its project, and the free workers take the projects in turns: one project's texts
  * never make another project wait behind all of them. Before a parse, and again when its turn
- * comes, a project over its parse-time budget is refused with no parse (`busy`).
+ * comes, a project over its parse-time budget is refused with no parse (`busy`). When a worker cannot
+ * parse (it starts, or it did not start), the text is parsed in the server's process
+ * (`fallback`): no query fails because the workers are not ready.
  */
 
 export type PoolParse<T> =
@@ -16,7 +18,7 @@ export type PoolParse<T> =
 /** What the pool needs of a worker: one parse at a time, settled by its deadline. */
 export interface PoolWorker<T> {
   parse(text: string, deadlineMs: number): Promise<WorkerParse<T>>;
-  warm(): Promise<boolean>;
+  warm(waitMs?: number): Promise<boolean>;
   close(): void;
 }
 
@@ -34,6 +36,13 @@ export interface ParsePoolOptions<T> {
   budget: ParseBudget;
   /** How long a text that passed its deadline is refused again with no parse. 0: never. */
   rememberMs: number;
+  /**
+   * Parses a text in the server's process when no worker took it (`unavailable`). The text passed
+   * the compiler's guard (`domain/guard.ts`), so its parse time is bounded. Absent: `unavailable`.
+   */
+  fallback?: (text: string) => WorkerParse<T>;
+  /** Told of each parse in the server's process. It must not throw. */
+  onEvent?: (event: ParserEvent) => void;
   /** The clock of the pool, in milliseconds. */
   now?: () => number;
 }
@@ -46,6 +55,7 @@ interface Job<T> {
   text: string;
   deadlineMs: number;
   remember: boolean;
+  inProcess: boolean;
   settle: (parsed: PoolParse<T>) => void;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -71,9 +81,16 @@ export class ParsePool<T> {
 
   /**
    * Parses `text` for `project` within `deadlineMs`, once a worker is free. With `remember`, a
-   * text that passes its deadline is refused at once for `rememberMs`, for every project.
+   * text that passes its deadline is refused at once for `rememberMs`, for every project. With
+   * `inProcess` false, a text that no worker can parse is `unavailable`, not parsed in process.
    */
-  parse(project: string, text: string, deadlineMs: number, remember = true): Promise<PoolParse<T>> {
+  parse(
+    project: string,
+    text: string,
+    deadlineMs: number,
+    remember = true,
+    inProcess = true,
+  ): Promise<PoolParse<T>> {
     if (this.remembered(text)) return Promise.resolve({ ok: false, timedOut: true });
     const refused = this.overBudget(project);
     if (refused) return Promise.resolve(refused);
@@ -87,6 +104,7 @@ export class ParsePool<T> {
         text,
         deadlineMs,
         remember,
+        inProcess,
         settle,
         timer: setTimeout(() => {
           this.leaveQueue(job);
@@ -100,10 +118,14 @@ export class ParsePool<T> {
     });
   }
 
-  /** Starts each worker and waits until it has loaded the package. */
-  async warm(): Promise<boolean> {
-    const started = await Promise.all(this.idle.map((worker) => worker.warm()));
-    return started.every(Boolean);
+  /**
+   * Starts the workers one after the other, each one when the one before is ready, and waits at
+   * most `waitMs` for each: on a slow CPU, threads that start together all start late.
+   */
+  async warm(waitMs?: number): Promise<boolean> {
+    let all = true;
+    for (const worker of [...this.idle]) all = (await worker.warm(waitMs)) && all;
+    return all;
   }
 
   /** Stops every worker. The next parse starts new ones. */
@@ -139,9 +161,20 @@ export class ParsePool<T> {
         message: error instanceof Error ? error.message : String(error),
       };
     }
+    const { fallback } = this.options;
+    // A text that ended a ready worker with no answer is not parsed again here: it may be the cause.
+    if (!parsed.ok && "unavailable" in parsed && !parsed.taken && fallback && job.inProcess) {
+      const reason = parsed.message;
+      const inProcessAt = this.now();
+      parsed = fallback(job.text);
+      const parseMs = this.now() - inProcessAt;
+      parsed = { ...parsed, parseMs };
+      this.options.onEvent?.({ kind: "fallback", reason, project: job.project, parseMs });
+    }
     // The time in the parser when the worker answered: a loaded machine's wait for the answer is
-    // no parse time. A parse stopped at its deadline, or a worker that ended, counts the wait.
-    const answered = "parseMs" in parsed ? parsed.parseMs : undefined;
+    // no parse time. A parse stopped at its deadline, or a worker that ended, counts the wait. A
+    // wait for a worker that is not ready is no parse time.
+    const answered = "parseMs" in parsed ? parsed.parseMs : "unavailable" in parsed ? 0 : undefined;
     this.options.budget.charge(job.project, answered ?? this.now() - started);
     if (!parsed.ok && "timedOut" in parsed && job.remember) this.remember(job.text);
     this.idle.push(worker);

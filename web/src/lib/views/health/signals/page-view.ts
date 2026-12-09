@@ -6,7 +6,7 @@ import {
   type StoredHealthScore,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { parseStoredSetup, setupFactsFor } from "@/lib/readings/trace-signals/setup-facts";
 import type { RunSummary } from "@/lib/readings/trace-signals/signals/analyze";
@@ -178,8 +178,15 @@ export interface PageInputs {
   lowConfidenceFloor?: number;
   /** Earlier readings' stored Health scores, newest first (`listEarlierHealthScores`). */
   scoreHistory?: readonly unknown[];
-  /** What the project is (RTL-410); absent when unreadable. */
-  profile?: ResolvedProfile | null;
+  /** What content the traces hold (ADR-0020); absent when unreadable. */
+  profile?: ReadProfile | null;
+  /**
+   * `healthFixedWindow` (RP-1800): `run` is the shown window's own reading, so the band reads its
+   * days (a custom `since`/`until` too).
+   */
+  fixedWindow?: boolean;
+  /** `healthFixedWindow` on: calls work counts failed calls only, as the span tools do. */
+  healthFixedWindow?: boolean;
 }
 
 function toSignalView(
@@ -291,13 +298,14 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
     };
   }
   const { summary, windowEnd } = inputs.run;
-  const total = totalOver(summary.daily, windowDays(windowEnd, inputs.windowDays));
+  const shownDays = inputs.fixedWindow ? inputs.run.windowDays : inputs.windowDays;
+  const total = totalOver(summary.daily, windowDays(windowEnd, shownDays));
   const lowConfidence = lowConfidenceOf(total.turns, floor, inputs.lowConfidenceFloor);
   const shownFloor = lowConfidence ? inputs.lowConfidenceFloor! : floor;
   const sourceMode = sourceModeOf(mixOrFallback(inputs.run.turnSourceMix, total.mix));
   const window = {
     end: windowEnd,
-    days: inputs.windowDays,
+    days: shownDays,
     coveredFrom: summary.coveredFrom,
     floor: shownFloor,
   };
@@ -335,7 +343,7 @@ export function buildHealthPageModel(inputs: PageInputs, now: Date = new Date())
       insights: inputs.insights,
     }),
     // Written by every run since the setup card; older summaries read as null.
-    // The facts this kind of project is asked for (RTL-410); without a profile, exactly as before.
+    // The facts asked for, from the step types the traces hold (ADR-0020); without a profile, as before.
     setup: setupFactsFor(
       parseStoredSetup((summary as RunSummary & { setup?: unknown }).setup),
       inputs.profile ?? null,
@@ -375,6 +383,10 @@ function scoreFor(inputs: PageInputs): HealthScoreView | null {
   const history = (inputs.scoreHistory ?? [])
     .map(parseStoredHealthScore)
     .filter((s): s is StoredHealthScore => s !== null);
-  const pillars = outcomePillars(run.summary, { end: run.windowEnd, days: run.windowDays });
+  const pillars = outcomePillars(
+    run.summary,
+    { end: run.windowEnd, days: run.windowDays },
+    { failedCallsOnly: inputs.healthFixedWindow === true },
+  );
   return healthScoreView(scoredIssues(inputs.signals), turnsRead, history, pillars);
 }

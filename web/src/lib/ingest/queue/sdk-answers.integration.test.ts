@@ -12,19 +12,25 @@ import {
 import { DeliveryStatus, RuntimeEventsPublisher } from "@ratel-ai/cloud-sdk/runtime";
 import { handleTracesRequest } from "@/lib/ingest/otlp/route-handler";
 import { handleRuntimeEventsRequest } from "@/lib/ingest/trace-events/route-handler";
+import { encodeEnvelope } from "./envelope";
 import { enqueueIngestBatch } from "./queries";
 import {
+  drain,
   drainLane,
   dumpTables,
+  envelopeHandler,
   eventsRouteDeps,
+  ORGANIZATION_ID,
   SECRET_KEY,
   setupDeployment,
+  testQueue,
   tracesRouteDeps,
 } from "./test-support";
+import type { IngestWriterDeps } from "./writer";
 
 /**
- * The released SDK against both answers (ADR-0009, ADR-0010): the routes' with their queue on, and what
- * a gateway says. Neither makes it send again or count a reject.
+ * The released SDK against the answers (ADR-0009, ADR-0010): the routes' with their queue on, what a
+ * gateway says, and the routes' with the Kafka writer on. None makes it send again or count a reject.
  */
 
 type Answer = (request: Request) => Promise<Response>;
@@ -140,3 +146,49 @@ test("a gateway's answers: sent once, no reject, every event accepted", async ()
   assert.deepEqual(server.requests, ["/api/v1/events", "/api/v1/traces"]);
   await server.close();
 });
+
+for (const lane of [false, true]) {
+  test(`the routes with the Kafka writer on, EXPERIMENTAL_INGEST_QUEUE ${lane ? "on" : "off"}: sent once, no reject, every event accepted, stored by the worker`, async () => {
+    const deployment = await setupDeployment();
+    const topic = testQueue();
+    let published = 0;
+    const ingestWriter: IngestWriterDeps = {
+      enabled: () => true,
+      publish: async (envelope) => {
+        encodeEnvelope(envelope);
+        published += 1;
+        await topic.publish(envelope);
+      },
+      organizationIdOf: async () => ORGANIZATION_ID,
+    };
+    const ingestQueue = {
+      enabled: () => lane,
+      enqueue: (batch: Parameters<typeof enqueueIngestBatch>[0]) =>
+        enqueueIngestBatch(batch, deployment.db),
+      scheduleDrain: () => undefined,
+    };
+    const server = await serve((request) =>
+      request.url.endsWith("/v1/traces")
+        ? handleTracesRequest(request, tracesRouteDeps(deployment, { ingestQueue, ingestWriter }))
+        : handleRuntimeEventsRequest(
+            request,
+            eventsRouteDeps(deployment, { ingestQueue, ingestWriter }),
+          ),
+    );
+    const { rejected, events } = await sendEvents(server.url);
+    assert.deepEqual(rejected, []);
+    assert.deepEqual(
+      [events.lastOutcome?.kind, events.accepted, events.rejected, events.dropped],
+      ["ok", 2, 0, 0],
+    );
+    assert.equal(await sendSpan(server.url), ExportResultCode.SUCCESS);
+    assert.deepEqual(server.requests, ["/api/v1/events", "/api/v1/traces"]);
+    assert.equal(published, 2);
+    await drain(topic, envelopeHandler(deployment), published);
+    const tables = await dumpTables(deployment);
+    assert.equal(tables.trace_events.length >= 2, true);
+    assert.equal(tables.otel_spans.length, 1);
+    await server.close();
+    await deployment.client.close();
+  });
+}

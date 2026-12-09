@@ -11,13 +11,15 @@ const HEADERS = {
   home: { title: "Catalog", crumbs: undefined, description: CATALOG_DESCRIPTION, buttons: 2 },
   tools: { title: "Tools", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
   skills: { title: "Skills", crumbs: catalogCrumbs(), description: undefined, buttons: 2 },
+  prompts: { title: "Prompts", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
+  models: { title: "Models", crumbs: catalogCrumbs(), description: undefined, buttons: 1 },
 } as const;
 
 /**
  * Catalog while it loads, in its own shape: the page's real header (nothing in it waits on data;
  * its buttons' places are held), then the tree beside the detail, or the numbers above a table.
  */
-export function CatalogSkeleton({ page }: { page: "home" | "tools" | "skills" }) {
+export function CatalogSkeleton({ page }: { page: keyof typeof HEADERS }) {
   const variant = page === "home" ? "explorer" : "table";
   const header = HEADERS[page];
   return (

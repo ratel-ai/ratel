@@ -94,11 +94,11 @@ export default async function CreateSimulatedAgentPage({
         projectId={id}
         trail={trail}
         selected={choices.repo}
-        manageUrl={installLink({ projectId: id, userId: scope.user.id })}
+        manageUrl={await installLink({ projectId: id, userId: scope.user.id })}
         connectUrl={
           connected
             ? null
-            : installLink({
+            : await installLink({
                 projectId: id,
                 userId: scope.user.id,
                 returnTo: wizardHref(id, "repository"),

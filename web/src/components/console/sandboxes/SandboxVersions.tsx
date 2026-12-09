@@ -1,11 +1,12 @@
 "use client";
 
 import { Badge } from "@ratel/design-system/badge";
-import { Disclosure } from "@ratel/design-system/disclosure";
+import { cn } from "@ratel/design-system/cn";
 import { Section } from "@ratel/design-system/section";
 import { EmptyState } from "@ratel/design-system/states";
-import { Box } from "lucide-react";
+import { Box, ChevronDown } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { sandboxHref } from "@/lib/views/sandboxes/paths";
@@ -30,109 +31,31 @@ export function SandboxVersions({
           description="Push a sandbox from your repository and it shows here."
         />
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-raised">
-          {versions.map((version) => (
-            <li key={version.id} className="flex flex-col gap-1 px-4 py-3">
-              <VersionHead version={version} now={now} />
-              {version.reason ? <p className="text-ui text-fg-muted">{version.reason}</p> : null}
-              <Link
-                href={`${sandboxHref(projectId, version.name, "configuration")}?version=${version.id}`}
-                className="w-fit text-xs text-fg-muted underline hover:text-fg"
-              >
-                {`Configuration: ${version.spec.runMode} run · ${count(version.spec.params.length, "parameter")} · ${count(version.spec.tools.length, "tool")}`}
-              </Link>
-              {version.smoke && !version.smoke.ok ? (
-                <p className="text-ui text-fg-muted">
-                  Smoke check: <code className="font-mono text-xs">{version.smoke.error.code}</code>
-                </p>
-              ) : null}
-              {version.smoke?.logs ? (
-                <Disclosure title="Smoke check logs">
-                  <pre className="max-h-80 overflow-auto rounded-md border border-line bg-rail p-3 font-mono text-xs whitespace-pre-wrap text-fg-muted">
-                    {version.smoke.logs}
-                  </pre>
-                </Disclosure>
-              ) : null}
-              {version.buildLog ? (
-                <Disclosure title="Build log">
-                  <pre className="max-h-80 overflow-auto rounded-md border border-line bg-rail p-3 font-mono text-xs whitespace-pre-wrap text-fg-muted">
-                    {version.buildLog}
-                  </pre>
-                </Disclosure>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+        <div className="@container overflow-hidden rounded-lg border border-line bg-raised">
+          <div
+            aria-hidden
+            className="hidden gap-4 border-b border-line px-4 py-2 text-xs text-fg-subtle @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,12rem)_6rem_4.5rem]"
+          >
+            <span>Commit</span>
+            <span>Status</span>
+            <span>Configuration</span>
+            <span className="text-right">Pushed</span>
+            <span />
+          </div>
+          <ul className="divide-y divide-line">
+            {versions.map((version, index) => (
+              <VersionItem
+                key={version.id}
+                projectId={projectId}
+                version={version}
+                newest={index === 0}
+                now={now}
+              />
+            ))}
+          </ul>
+        </div>
       )}
     </Section>
-  );
-}
-
-/**
- * The parsed `ratel.yaml` of a version: how it runs, its input example, its params, its tools with
- * their modes, its network allow-list and its secret names.
- */
-export function VersionConfiguration({ spec }: { spec: VersionRow["spec"] }) {
-  return (
-    <dl className="grid grid-cols-[10rem_minmax(0,1fr)] gap-x-6 gap-y-4 rounded-lg border border-line bg-raised p-4 text-ui">
-      <dt className="text-fg-muted">Run mode</dt>
-      <dd className="font-mono text-fg">
-        {spec.runMode}
-        {spec.timeoutSeconds ? ` · timeout ${spec.timeoutSeconds} s` : ""}
-      </dd>
-      <dt className="text-fg-muted">Input example</dt>
-      <dd>
-        <pre className="max-h-60 overflow-auto rounded-md border border-line bg-rail p-2 font-mono text-xs whitespace-pre-wrap text-fg">
-          {JSON.stringify(spec.inputExample, null, 2)}
-        </pre>
-      </dd>
-      <dt className="text-fg-muted">Parameters</dt>
-      <dd className="flex flex-col gap-1">
-        {spec.params.length === 0 ? <span className="text-fg-subtle">None</span> : null}
-        {spec.params.map((param) => (
-          <span key={param.name} className="text-fg">
-            <code className="font-mono">{param.name}</code>{" "}
-            <span className="text-fg-subtle">
-              {param.type === "enum" ? param.options.join(" | ") : param.type}
-              {param.default === null ? "" : ` = ${String(param.default)}`}
-            </span>
-            {param.description ? (
-              <span className="text-fg-muted"> · {param.description}</span>
-            ) : null}
-          </span>
-        ))}
-      </dd>
-      <dt className="text-fg-muted">Tools</dt>
-      <dd className="flex flex-wrap gap-x-4 gap-y-2">
-        {spec.tools.length === 0 ? <span className="text-fg-subtle">None</span> : null}
-        {spec.tools.map((tool) => (
-          <span key={tool.name} className="inline-flex items-center gap-1.5">
-            <code className="font-mono text-fg">{tool.name}</code>
-            <Badge tone="neutral">{tool.mode}</Badge>
-          </span>
-        ))}
-      </dd>
-      <dt className="text-fg-muted">Network</dt>
-      <dd className="flex flex-wrap gap-2">
-        {spec.network.length === 0 ? (
-          <span className="text-fg-subtle">No outbound network</span>
-        ) : null}
-        {spec.network.map((domain) => (
-          <code key={domain} className="font-mono text-fg">
-            {domain}
-          </code>
-        ))}
-      </dd>
-      <dt className="text-fg-muted">Secrets</dt>
-      <dd className="flex flex-wrap gap-2">
-        {spec.secrets.length === 0 ? <span className="text-fg-subtle">None</span> : null}
-        {spec.secrets.map((name) => (
-          <code key={name} className="font-mono text-fg">
-            {name}
-          </code>
-        ))}
-      </dd>
-    </dl>
   );
 }
 
@@ -140,22 +63,118 @@ function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
-function VersionHead({ version, now }: { version: VersionRow; now: string }) {
+/**
+ * One version as a row: the commit and its id, the state, what `ratel.yaml` declares, when it
+ * was pushed, and its logs on demand. A failed version says why under its commit.
+ */
+function VersionItem({
+  projectId,
+  version,
+  newest,
+  now,
+}: {
+  projectId: string;
+  version: VersionRow;
+  newest: boolean;
+  now: string;
+}) {
+  const [open, setOpen] = useState(false);
   const status = VERSION_STATUS[version.status];
+  const { spec, smoke } = version;
+  const logs = [
+    smoke?.logs ? { key: "smoke", label: "Smoke check", text: smoke.logs } : null,
+    version.buildLog ? { key: "build", label: "Build", text: version.buildLog } : null,
+  ].filter((entry) => entry !== null);
+  const [shown, setShown] = useState(logs[0]?.key ?? null);
+  const log = logs.find((entry) => entry.key === shown) ?? logs[0];
+  const smokeCode = smoke && !smoke.ok ? smoke.error.code : null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="text-ui font-medium text-fg">{version.name}</span>
-      <Badge tone={status.tone}>{status.label}</Badge>
-      {version.commit ? (
-        <code className="font-mono text-xs text-fg-muted" title={version.commit}>
-          {version.commit.slice(0, 12)}
-        </code>
+    <li className="flex flex-col">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_4.5rem] items-center gap-x-4 gap-y-2 px-4 py-3 @3xl:grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,12rem)_6rem_4.5rem] @3xl:gap-y-1">
+        <div className="col-span-2 flex min-w-0 flex-col gap-0.5 @3xl:col-span-1">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <code className="font-mono text-ui text-fg" title={version.commit ?? undefined}>
+              {version.commit ? version.commit.slice(0, 7) : "No commit"}
+            </code>
+            {newest ? <span className="text-xs text-fg-subtle">newest</span> : null}
+            {version.dirty ? (
+              <span className="text-xs text-warning">uncommitted changes</span>
+            ) : null}
+          </span>
+          <code className="truncate font-mono text-xs text-fg-faint" title={version.id}>
+            {version.id.slice(0, 8)}
+          </code>
+          {version.reason || smokeCode ? (
+            <p className="text-xs text-fg-muted">
+              {version.reason}
+              {version.reason && smokeCode ? " " : null}
+              {smokeCode ? (
+                <span className="whitespace-nowrap">
+                  Smoke check: <code className="font-mono">{smokeCode}</code>
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+        <span className="justify-self-end @3xl:justify-self-start">
+          <Badge tone={status.tone}>{status.label}</Badge>
+        </span>
+        <Link
+          href={`${sandboxHref(projectId, version.name, "configuration")}?version=${version.id}`}
+          className="w-fit max-w-full text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline"
+        >
+          <span className="font-mono">{spec.runMode}</span> ·{" "}
+          <span className="whitespace-nowrap">{count(spec.tools.length, "tool")}</span> ·{" "}
+          <span className="whitespace-nowrap">{count(spec.params.length, "param")}</span>
+        </Link>
+        <span
+          className="text-right text-xs whitespace-nowrap text-fg-subtle"
+          title={version.createdAt}
+        >
+          {formatRelativeTime(version.createdAt, now)}
+        </span>
+        <span className="justify-self-end">
+          {logs.length > 0 ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((current) => !current)}
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              Logs
+              <ChevronDown
+                aria-hidden
+                className={cn(
+                  "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+                  open && "rotate-180",
+                )}
+              />
+            </button>
+          ) : null}
+        </span>
+      </div>
+      {open && log ? (
+        <div className="flex flex-col gap-2 border-t border-line bg-rail/40 px-4 py-3">
+          {logs.length > 1 ? (
+            <div className="flex gap-1">
+              {logs.map((entry) => (
+                <button
+                  key={entry.key}
+                  type="button"
+                  aria-pressed={entry.key === log.key}
+                  onClick={() => setShown(entry.key)}
+                  className="rounded-md px-2 py-0.5 text-xs text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus aria-pressed:bg-selected aria-pressed:text-fg"
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <pre className="max-h-80 overflow-auto rounded-md border border-line bg-rail p-3 font-mono text-xs whitespace-pre-wrap text-fg-muted">
+            {log.text}
+          </pre>
+        </div>
       ) : null}
-      {version.dirty ? <Badge tone="warning">Uncommitted changes</Badge> : null}
-      <span className="ml-auto text-xs text-fg-subtle" title={version.createdAt}>
-        {formatRelativeTime(version.createdAt, now)}
-      </span>
-      <code className="w-full font-mono text-xs text-fg-faint">{version.id}</code>
-    </div>
+    </li>
   );
 }

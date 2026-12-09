@@ -168,7 +168,7 @@ async function SessionReplayPageContent({
       </Page>
     );
   }
-  // RTL-410: null with an unreadable profile, and the page reads as a chat.
+  // ADR-0020: null with `runSteps` off or nothing read, and the page reads as a chat.
   const profile = await projectProfileFor(project.id, organization.id);
   // An agent host or a tool server: the conversation's runs, no person or reply bubbles.
   // With no stored spans for it, the chat below reads the session as before.

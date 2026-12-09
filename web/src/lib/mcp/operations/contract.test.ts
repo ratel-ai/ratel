@@ -13,7 +13,11 @@ import { OPERATION_DOMAINS } from "@/lib/mcp/registry";
  * the read-or-write decision to be made deliberately and reviewed, instead of
  * slipping in because nobody thought about it.
  */
-const operations = assembleOperations({ evals: true, repositories: true, agents: true });
+const operations = assembleOperations({
+  evals: true,
+  repositories: true,
+  agents: true,
+});
 
 test("ids are unique, snake_case, and stable-looking", () => {
   const ids = operations.map((operation) => operation.id);
@@ -116,6 +120,8 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_span_totals", false],
   ["get_cost_by_day", false],
   ["get_cost_by_tool", false],
+  // Per-tool calls, errors and duration from trace_events, SDK and OTel (RP-1805): a read.
+  ["get_tool_call_stats", false],
   ["get_traces_ingest_diagnostics", false],
   ["list_calibrations", false],
   ["get_calibration", false],
@@ -240,8 +246,6 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["list_slack_channels", false],
   ["get_location_attributes", false],
   ["change_location_attributes", true],
-  ["get_project_profile", false],
-  ["set_project_profile", true],
   // Custom monitoring: dashboards and the query tool (RTL-212).
   ["describe_monitoring_schema", false],
   ["query_monitoring", false],

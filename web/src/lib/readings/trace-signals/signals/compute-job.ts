@@ -25,6 +25,7 @@ import {
   type HallucinationBudget,
   recordHallucinationsForRun,
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
+import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import { outcomePillars, type PillarReading } from "@/lib/readings/trace-signals/health-outcomes";
 import {
   HEALTH_SCORE_VERSION,
@@ -37,7 +38,9 @@ import {
   type OutcomeBudget,
   recordOutcomesForRun,
 } from "@/lib/readings/trace-signals/outcomes/run-job";
-import { type StoredProfile, storedProfileOf } from "@/lib/readings/trace-signals/project-profile";
+import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
+import { readRunSteps, runStepsEnabled } from "@/lib/readings/trace-signals/run-steps/read";
+import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { foldFailureCards } from "@/lib/readings/trace-signals/self-corrections/fold";
 import type {
@@ -185,6 +188,11 @@ export interface ComputeJobDeps {
     input: HallucinationRunInput,
     budget: HallucinationBudget,
   ) => Promise<HallucinationRunResult | null>;
+  /**
+   * The `unifiedRunStatus` switch for the project's organization (RP-1797): Agent health counts
+   * failed runs with the shared rule. Absent (a test's deps), off.
+   */
+  unifiedRunStatus?: (projectId: string, organizationId: string | null) => Promise<boolean>;
   /** Queue the topic reading that follows every run; a seam the topics registration fills. */
   enqueueTopics?: (projectId: string) => Promise<unknown>;
   /** Queue the tool-explorer run that reads this run's ledger window; a seam its registration fills. */
@@ -212,6 +220,15 @@ export interface ComputeJobDeps {
     projectId: string,
     organization: unknown,
   ) => Promise<Partial<WorkflowConfig> | null>;
+  /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
+  fixedWindow?: (projectId: string) => Promise<boolean>;
+  /**
+   * `runSteps` for the project (ADR-0020): on, the run stores `summary.runSteps` and raises the
+   * run-level issues. Absent, off: the run is the one before #571.
+   */
+  runStepsEnabled?: (projectId: string, organization: unknown) => Promise<boolean>;
+  /** The window's spans folded into step sequences. */
+  readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
   timeBudgetMs: number;
 }
@@ -269,6 +286,11 @@ function defaultDeps(config: Config): ComputeJobDeps {
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
+    unifiedRunStatus: readUnifiedRunStatus,
+    fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
+    runStepsEnabled: (projectId, organization) =>
+      runStepsEnabled(projectId, organizationIdOf(organization).organizationId, config),
+    readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
@@ -412,10 +434,20 @@ export async function computeProjectTraceSignals(
   };
   try {
     const mining = (await deps.workflowMining?.(projectId, organization)) ?? null;
+    const unified =
+      (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
+      false;
+    const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
+    // One switch for the whole fix (ADR-0020): step sequences, and the run-level issues read from the steps.
+    const stepsOn = (await deps.runStepsEnabled?.(projectId, organization)) ?? false;
+    const hostSignals = stepsOn;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
+      ...(unified ? { unifiedRunStatus: true } : {}),
+      ...(fixedWindow ? { fixedWindow: true } : {}),
+      ...(hostSignals ? { hostSignals } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -430,7 +462,6 @@ export async function computeProjectTraceSignals(
       basis?.blocked === "mixed_runs",
     );
     const setup = read?.setup ?? null;
-    const profile = read?.profile ?? null;
     // Each run's task first: the self-corrections read it from the runs, and the jobs this
     // run queues (names, the tool reading) read every run's task.
     const placement = await writePlacementFor(projectId, window, result.placement, deps);
@@ -443,6 +474,7 @@ export async function computeProjectTraceSignals(
     );
     const outcomes = await outcomesFor(projectId, window, startedAt, deps);
     const hallucinations = await hallucinationsFor(projectId, window, startedAt, deps);
+    const runSteps = stepsOn ? await runStepsFor(projectId, window, deps) : null;
     const finishedAt = deps.now();
     const partial = missedBacklog(unbuiltAtStart, result.turnsScanned);
     const earlyReading =
@@ -467,7 +499,7 @@ export async function computeProjectTraceSignals(
         ...result.summary,
         ...(windowShrunk ? { windowShrunk } : {}),
         ...(setup ? { setup } : {}),
-        ...(profile ? { profile } : {}),
+        ...(runSteps ? { runSteps } : {}),
         ...(partial ? { unbuiltAtStart } : {}),
         ...(earlyReading ? { earlyReading } : {}),
         ...(corrections ? { selfCorrections: corrections.stored } : {}),
@@ -530,6 +562,7 @@ export async function computeProjectTraceSignals(
           workflows: result.summary.workflows,
         },
         { end: window.end, days },
+        { failedCallsOnly: fixedWindow },
       );
       await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, deps);
     }
@@ -728,6 +761,25 @@ async function writePlacementFor(
   }
 }
 
+/**
+ * Best-effort, behind `runSteps` (ADR-0020): the window's steps as step sequences. Off, or on a failed read,
+ * none: the run stores what it stored before.
+ */
+async function runStepsFor(
+  projectId: string,
+  window: { start: Date; end: Date },
+  deps: Pick<ComputeJobDeps, "readRunSteps">,
+): Promise<StoredRunSteps | null> {
+  if (!deps.readRunSteps) return null;
+  try {
+    return await deps.readRunSteps(projectId, { start: window.start, end: window.end });
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "flows unreadable for trace signals");
+    reportServerException(err, `project:${projectId}`, { operation: "trace_signals_flows" });
+    return null;
+  }
+}
+
 /** Best-effort: the setup card is guidance, so a failed read never fails the run. */
 async function setupFor(
   projectId: string,
@@ -735,14 +787,10 @@ async function setupFor(
   deps: Pick<ComputeJobDeps, "loadSetupCounts">,
   linking?: SetupLinking,
   mixedRuns = false,
-): Promise<{ setup: StoredSetup; profile: StoredProfile | null } | null> {
+): Promise<{ setup: StoredSetup } | null> {
   try {
     const counts = await deps.loadSetupCounts(projectId, window);
-    // What the project is (RTL-410), read from the same counts.
-    return {
-      setup: buildSetupFacts(counts, linking, { mixedRuns }),
-      profile: storedProfileOf(counts),
-    };
+    return { setup: buildSetupFacts(counts, linking, { mixedRuns }) };
   } catch (err) {
     logger.error({ err, project_id: projectId }, "setup facts unreadable for trace signals");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_setup_facts" });
@@ -1051,4 +1099,12 @@ export async function enqueueEarlyFirstReading(
     });
     return false;
   }
+}
+
+/** The organization's id as a flag subject's part, when the record has one. */
+function organizationIdOf(organization: unknown): { organizationId?: string } {
+  if (typeof organization !== "object" || organization === null || !("id" in organization)) {
+    return {};
+  }
+  return typeof organization.id === "string" ? { organizationId: organization.id } : {};
 }

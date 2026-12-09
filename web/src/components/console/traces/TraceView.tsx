@@ -17,7 +17,7 @@ import {
   type TraceContentView,
 } from "@/lib/ingest/otlp/content-view";
 import type { RawSpanView, TraceRawRouteResponse } from "@/lib/ingest/otlp-raw/trace-raw-route";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import { formatDuration, formatInteger, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
@@ -90,11 +90,11 @@ export interface TraceViewProps {
    */
   fetchRaw?: boolean;
   /**
-   * What the project is (RTL-410): an agent host or a tool server reads as a
+   * What content the traces hold (ADR-0020): an agent host or a tool server reads as a
    * Run timeline instead of a Conversation, and the copy says where the ask
    * lives. Absent or null (unreadable): as a chat, as before.
    */
-  profile?: ResolvedProfile | null;
+  profile?: ReadProfile | null;
 }
 
 /**
@@ -123,7 +123,7 @@ export function TraceView(props: TraceViewProps) {
     }
     return bySpan;
   }, [runMetrics]);
-  // RTL-410: an agent host's or a tool server's run reads as a Run timeline, not a conversation.
+  // ADR-0020: a trace without a model call reads as a Run timeline, not a conversation.
   const profile = props.profile ?? null;
   const asRuns = readsAsRuns(profile);
   const runTimeline = useMemo(
@@ -137,7 +137,7 @@ export function TraceView(props: TraceViewProps) {
         ? "timeline"
         : props.initialTab;
     if (runTimeline && initial === "conversation") return "run";
-    if (!runTimeline && initial === "run") return "conversation";
+    if (!runTimeline && initial === "run") return "timeline";
     return initial;
   });
   const [selected, setSelected] = useState(() => {

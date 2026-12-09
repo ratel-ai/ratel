@@ -56,6 +56,7 @@ const CODES: Record<RqlErrorCode, true> = {
   too_many_items: true,
   property_not_indexed: true,
   property_is_column: true,
+  attribute_is_property: true,
   parser_unavailable: true,
 };
 

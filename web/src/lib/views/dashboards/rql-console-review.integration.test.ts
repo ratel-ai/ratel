@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { metricQuery } from "@/lib/contracts/query";
+import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import type { getDb } from "@/lib/platform/db/client";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
@@ -55,8 +56,14 @@ before(async () => {
 after(() => database.client.close());
 
 function useExecutor(executor: RqlExecutor, gate = createRqlGate()) {
-  metricSeams.sql = sqlQueryRunner({ run: { executor, gate, observe: async () => {} } });
+  metricSeams.sql = sqlQueryRunner({
+    run: { executor, gate, observe: async () => {} },
+    properties,
+  });
 }
+
+/** The project's trace properties from PGlite: a text that names `attributes` reads them. */
+const properties = (projectId: string) => loadStoredPropertyNames(projectId, database.db);
 
 /** An executor that answers once `release` is called: the reads it holds wait for it. */
 function held() {
@@ -121,7 +128,10 @@ test("major 1: project B's rule evaluates in the same tick while project A has 2
       new Date(NOW.getTime() + 1),
       victim,
     ]);
-    await evaluateAlerts({ now: () => tick, timeBudgetMs: 400, projectBudgetMs: 200 }, store);
+    // The tick's budget leaves room for a cold compile on a busy CI runner. It is still less than
+    // A's 20 rules take one after another (2,000 ms): B runs only because the rules go in turns
+    // by project and A stops at its own budget.
+    await evaluateAlerts({ now: () => tick, timeBudgetMs: 1_500, projectBudgetMs: 200 }, store);
     const [row] = (
       await database.client.query<{ last_evaluated_at: Date }>(
         "select last_evaluated_at from alert_rules where id = $1",
@@ -268,6 +278,7 @@ test("an alert preview reads on the interactive path: a full alert gate never re
   metricSeams.sql = sqlQueryRunner({
     run: { executor: real, gate: createRqlGate(), observe: async () => {} },
     alertGate,
+    properties,
   });
   try {
     const preview = await measureSqlValue(

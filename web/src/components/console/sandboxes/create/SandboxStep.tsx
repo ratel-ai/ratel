@@ -14,6 +14,7 @@ import {
   setRatelCloudSimulatedAction,
   setSandboxPathAction,
 } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
+import { BuildBranchLine } from "@/components/console/repositories/BuildBranchLine";
 import {
   buildPageHref,
   type SandboxChoice,
@@ -45,6 +46,8 @@ export type WizardSandboxAgent = {
 export type WizardSandboxRepository = {
   repositoryId: number;
   fullName: string;
+  /** The branch Ratel builds: the repository's default branch. */
+  defaultBranch: string;
   installed: boolean;
   ciKeySet: boolean;
   setupPullRequestUrl: string | null;
@@ -228,6 +231,9 @@ export function SandboxStep({
             ]}
           />
         </section>
+      ) : null}
+      {path === "simulated" || ratelBuild ? (
+        <BuildBranchLine branch={repository.defaultBranch} builds />
       ) : null}
       {path === "image" && !ratelBuild ? (
         <section aria-labelledby="sandbox-ci" className="flex flex-col gap-3">

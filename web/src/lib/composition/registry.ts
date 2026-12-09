@@ -1,8 +1,6 @@
 import { agentsRegistration } from "@/lib/agents/register";
 import { composition } from "@/lib/composition/ports";
 import type { DrainStep, JobHandler, Registration, WorkerLane } from "@/lib/contracts/registry";
-import { geoIngest } from "@/lib/ingest/geo/ingest";
-import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import {
   findStoredOtelSpans,
   findTracesWithModelCalls,
@@ -11,9 +9,6 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
-import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
-import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
-import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import type { IngestPersistDeps } from "@/lib/ingest/queue/persist";
 import {
@@ -21,6 +16,7 @@ import {
   type IngestQueueRuntimeDeps,
   ingestQueueAcceptDeps,
 } from "@/lib/ingest/queue/register";
+import { spanEnrichment } from "@/lib/ingest/span-enrichment";
 import type { IntentGraphFoldScheduleDeps } from "@/lib/ingest/trace-events/fold-schedule";
 import { insertTraceEventRejects, insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { ingestTraceEventsRegistration } from "@/lib/ingest/trace-events/register";
@@ -28,7 +24,6 @@ import { runsJobsAfterResponse } from "@/lib/jobs/role";
 import { drainProjectJobs } from "@/lib/jobs/store";
 import { ledgerRegistration } from "@/lib/ledger/register";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
-import { getDb } from "@/lib/platform/db/client";
 import { incrementEventUsage } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
@@ -89,11 +84,7 @@ export function ingestPersistDeps(): IngestPersistDeps {
     enqueueBuild: (projectId: string) => enqueueBuildTraceTurnsJob(projectId),
     scheduleProjectDrain: kickProjectJobs,
   };
-  const genAiLogs = createGenAiLogStore();
-  const otlpRawCapture = { store: createOtlpRawStore() };
-  const modelPricing = {
-    loadOverrides: (projectId: string) => loadPriceOverrides(projectId, getDb()),
-  };
+  const enrichment = spanEnrichment();
   return {
     getOrganizationByProjectId,
     traces: {
@@ -110,17 +101,12 @@ export function ingestPersistDeps(): IngestPersistDeps {
         findTracesWithModelCalls: (projectId, traceIds) =>
           findTracesWithModelCalls(projectId, traceIds),
       },
-      genAiLogs,
-      otlpRawCapture,
-      locate: geoIngest.locate,
-      properties: propertyIngest.capture,
-      modelPricing,
+      ...enrichment.traces,
       trackServerEvent,
     },
     logs: {
       insertOtelLogs,
-      otlpRawCapture,
-      genAiLogJoin: { store: genAiLogs, modelPricing },
+      ...enrichment.logs,
       trackServerEvent,
     },
     events: {

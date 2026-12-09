@@ -26,6 +26,7 @@ import {
 } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
+import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import {
   type InferredToolShare,
   loadInferredToolShare,
@@ -49,6 +50,7 @@ import {
   type HallucinationRateCard,
   loadHallucinationRateCard,
 } from "@/lib/views/health/hallucinations/rate-card";
+import { importIssues } from "@/lib/views/health/import-issues";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
@@ -106,7 +108,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const billingEnabled = billingSelfServe(organization);
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
-  // What the project is (RTL-410); null with an unreadable profile, and the page reads as a chat.
+  // What content the traces hold (ADR-0020); null with an unreadable profile, and the page reads as a chat.
   const profile = await projectProfileFor(project.id, organization.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
   const lowConfidenceFloor = (await timed("health.flag", () =>
@@ -114,6 +116,11 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   ))
     ? LOW_CONFIDENCE_FLOOR
     : undefined;
+  // healthFixedWindow (RP-1800): a failed or held import shows as an issue (RP-1802).
+  const fixedWindow = await healthFixedWindowOn({
+    organizationId: organization.id,
+    projectId: project.id,
+  });
   const [
     loaded,
     imports,
@@ -137,6 +144,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
             process.env.NODE_ENV,
             {
               getLimits: async () => ({ ...limits, agentHealthEvidenceTurns: 0 }),
+              fixedWindowOn: async () => fixedWindow,
             },
           ),
         ),
@@ -291,6 +299,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
       fixes={fixes}
       reportHref={healthReportHref(project.id, windowDays)}
       imports={imports}
+      importIssues={imports ? importIssues(imports.list, imports.sourceLabel) : null}
       share={share}
       partial={partial}
       inferredTools={inferredTools}

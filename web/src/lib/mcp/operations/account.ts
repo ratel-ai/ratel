@@ -72,6 +72,22 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "hallucinationDetection",
     note: "The console's Hallucinations page under Agent health, its rate on the Summary, its markers in Traces and its bookmarks in session replay. No tool reads it yet.",
   },
+  {
+    key: "unifiedRunStatus",
+    note: "one failed-run rule (the root span failed, or the last model call failed) for list_traces, get_run_stats, the Runs page and Agent health; get_run_stats adds runsWithFailedSpan",
+  },
+  {
+    key: "healthFixedWindow",
+    note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
+  },
+  {
+    key: "runSteps",
+    note: 'Run steps: every project read by the steps its traces show, not as a chat. Tasks › By steps (each step\'s fail rate, retries, time, transitions), content asked for only on the step types the traces hold, "Not measured" for word readings without words, run timelines for traces without a model call, and the run-level issues. Off, as before #571.',
+  },
+  {
+    key: "agentConfig",
+    note: "Prompts and Models in the Catalog: list_prompts, create_prompt, list_models, create_model and their edit, publish and archive tools, and GET /v1/agent-config, where the SDK fetches the published ones",
+  },
 ];
 
 export interface AccountOperationDeps {

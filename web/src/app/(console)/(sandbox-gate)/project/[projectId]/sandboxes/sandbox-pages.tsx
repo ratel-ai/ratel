@@ -206,7 +206,7 @@ async function createEntry(projectId: string, userId: string): Promise<SandboxCr
   return sandboxCreateEntry({
     enabled: true,
     connected: repositories.installations.length > 0 || repositories.linked.length > 0,
-    installUrl: installLink({ projectId, userId, returnTo: href }),
+    installUrl: await installLink({ projectId, userId, returnTo: href }),
     wizardHref: href,
   });
 }

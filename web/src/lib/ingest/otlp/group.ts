@@ -45,7 +45,16 @@ export function isAnchor(span: DecodedSpan): boolean {
   // reports a request model or any token usage is an LLM call.
   if (span.name.startsWith("ratel.")) return false;
   if (attrString(span.attributes, GEN_AI.requestModel) !== undefined) return true;
-  return Object.keys(span.attributes).some((k) => k.startsWith(USAGE_PREFIX));
+  return Object.keys(span.attributes).some(isTokenUsageKey);
+}
+
+/**
+ * A `gen_ai.usage.*` key that counts tokens. Cost-only keys (`input_cost`,
+ * `output_cost`) do not make a model call: the Vercel AI SDK's `agent.step`
+ * wrapper reports only them, and counted as one more call per step (RP-1793).
+ */
+function isTokenUsageKey(key: string): boolean {
+  return key.startsWith(USAGE_PREFIX) && key.includes("token");
 }
 
 /**

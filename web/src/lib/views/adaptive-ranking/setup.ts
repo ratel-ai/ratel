@@ -82,7 +82,7 @@ export function connectSnippet(
   sourceId: string,
   graphKey: string = cloudSourceGraphKey(sourceId),
 ): string {
-  return `import { attach, attachIntentGraphSync } from "@ratel-ai/cloud-sdk/runtime";
+  return `import { attach, attachIntentGraphSync } from "@ratel-ai/sdk/platform";
 
 // 1. Send this runtime's searches and tool calls to ${serviceName()}. Attach first.
 attach(runtime, { baseUrl: "${apiUrl()}", apiKey: process.env.RATEL_API_KEY, sourceId: "${sourceId}" });

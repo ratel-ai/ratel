@@ -292,6 +292,10 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["toolRunInsights", false],
       ["sentimentAnalysis", false],
       ["hallucinationDetection", false],
+      ["unifiedRunStatus", false],
+      ["healthFixedWindow", false],
+      ["runSteps", false],
+      ["agentConfig", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -303,6 +307,10 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["toolRunInsights", subject],
     ["sentimentAnalysis", subject],
     ["hallucinationDetection", subject],
+    ["unifiedRunStatus", subject],
+    ["healthFixedWindow", subject],
+    ["runSteps", subject],
+    ["agentConfig", subject],
   ]);
 });
 

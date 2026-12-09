@@ -4,6 +4,7 @@ import { handleLogsRequest } from "@/lib/ingest/otlp/logs-route-handler";
 import { insertOtelLogs } from "@/lib/ingest/otlp/queries";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
+import { ingestWriterRouteDeps } from "@/lib/ingest/queue/ingest-writer";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
 import { getDb, isDbConfigured } from "@/lib/platform/db/client";
@@ -36,5 +37,7 @@ async function handlePost(req: Request) {
     },
     // Queue the batch for a worker when EXPERIMENTAL_INGEST_QUEUE=1 (RTL-314).
     ingestQueue: ingestQueueRouteDeps(),
+    // Publish to Kafka instead when INGEST_KAFKA_WRITE=1 (ADR-0010); the driver loads only then.
+    ingestWriter: ingestWriterRouteDeps(),
   });
 }

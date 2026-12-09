@@ -278,36 +278,19 @@ const CHAT_ONLY_KEYS: ReadonlySet<SetupKey> = new Set<SetupKey>([
 ]);
 
 /**
- * The facts this project is asked for, by what it is (RTL-410). Without a
- * profile (unreadable) it is exactly the facts as before:
- * the agent-host facts are left out. An agent host or a tool server makes no
- * model call, so it is never asked for content or tool definitions; it is
- * asked for the caller's agent name, the run's outcome and argument hashes
- * instead. A pipeline has nobody on the other end: no conversation id or user.
+ * The facts this project is asked for: before #571's set without a profile; behind `runSteps`, only
+ * the step types the traces hold (ADR-0020), so a project without a model call is never asked for
+ * model calls, content or tool definitions.
  */
 export function setupFactsFor(
   setup: StoredSetup | null,
-  profile: { watch: string; content: string } | null,
+  profile: { content: string } | null,
 ): StoredSetup | null {
   if (!setup) return null;
-  const keep = (key: SetupKey): boolean => {
-    if (!profile) return !HOST_SETUP_KEYS.has(key);
-    switch (profile.watch) {
-      case "agent_host":
-      case "tool_server":
-        return (
-          !CHAT_ONLY_KEYS.has(key) &&
-          !(key === "otel_trace_context" && profile.watch === "agent_host")
-        );
-      case "search_gateway":
-        return !CHAT_ONLY_KEYS.has(key) && !HOST_SETUP_KEYS.has(key);
-      case "pipeline":
-        return (
-          !HOST_SETUP_KEYS.has(key) && key !== "otel_conversation_id" && key !== "otel_user_id"
-        );
-      default:
-        return !HOST_SETUP_KEYS.has(key);
-    }
-  };
+  // Behind `runSteps` (ADR-0020): only the step types seen. Without a model call there is no model
+  // call, content or tool definition to ask for. Without a profile, the facts as before #571.
+  const noModelCall = profile?.content === "none_by_design";
+  const keep = (key: SetupKey): boolean =>
+    !HOST_SETUP_KEYS.has(key) && !(noModelCall && CHAT_ONLY_KEYS.has(key));
   return { ...setup, facts: setup.facts.filter((f) => keep(f.key)) };
 }

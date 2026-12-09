@@ -2,7 +2,7 @@ import type { PlanLimits } from "@/lib/platform/entitlements";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import { formatSharePercent } from "@/lib/readings/trace-signals/figures";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
-import type { ResolvedProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { StoredSetup } from "@/lib/readings/trace-signals/setup-facts";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
 import type { WorkflowsView } from "@/lib/readings/trace-signals/view-workflows";
@@ -605,7 +605,7 @@ export interface HealthPageModel {
    */
   setup?: StoredSetup | null;
   /** What the project is (RTL-410, `project-profile.ts`); absent when unreadable. */
-  profile?: ResolvedProfile;
+  profile?: ReadProfile;
   /** When the signals were last computed; null before the first run. */
   computedAt: string | null;
   /**
@@ -657,6 +657,20 @@ export interface HealthPageModel {
    * confidence. Absent on a usual reading and before the first run.
    */
   lowConfidence?: LowConfidence;
+  /**
+   * `healthFixedWindow` (RP-1800): what the issues, the band and the score stand on, the shown
+   * window, the turns read and when. Set only with the flag on; then `signalWindowDays` is the
+   * shown window too.
+   */
+  figureBasis?: FigureBasis;
+}
+
+/** What every figure of a fixed-window reading stands on. */
+export interface FigureBasis {
+  window: { since: string; until: string };
+  /** Closed turns the figures read. */
+  turnsScanned: number;
+  computedAt: string;
 }
 
 /** The header's words for a window: "this week", "in the last 30 days". */

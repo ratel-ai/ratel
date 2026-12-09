@@ -15,7 +15,7 @@
 #   scripts/setup-branch-ruleset.sh --help
 #
 # Requires: `gh` authenticated with admin on ratel-ai/ratel, and the `core-maintainers`
-# team must already exist (roster: faustoq, kayraucklnc, rstagi, bercaakbayir). Apply fails
+# team must already exist. Apply fails
 # with a clear message if the team is absent; --print tolerates it with a placeholder id.
 #
 # Verify after applying:

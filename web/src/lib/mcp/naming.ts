@@ -70,6 +70,7 @@ export const ROUTING_KEYWORDS: Readonly<Record<string, string>> = {
   "what tools exist": "list_declared_tools",
   "tools never called": "list_invoked_tools",
   "which tools are used": "list_invoked_tools",
+  "tool error rate and latency": "get_tool_call_stats",
 
   // The improvement loop, in order.
   "what should i fix": "get_improvement_signals",

@@ -2,8 +2,11 @@
 
 ## Status
 
-Accepted, on for every project. It first shipped behind a flag; it was removed once the detector
-read all ten projects with traffic in the 2026-11-26 census as what they are.
+Superseded by [ADR 0020](0020-run-steps.md). The project kind (who we watch), its detection, the
+Project kind setting and `get_project_profile` / `set_project_profile` are removed. What content
+exists is read per step type behind `runSteps`, and the run-level issues below moved behind `runSteps`
+too. It first shipped on for every project without a flag (#571); with `runSteps` off, every project
+reads as before #571.
 
 ## Context
 
@@ -47,5 +50,7 @@ its root span errored, or `ratel.run.outcome` says so.
 - Health scores move where the run-level issues are found: they count like every other issue.
 - A pipeline is only detected from positive evidence (prompts a system sent); a chat that sends no
   conversation id stays a chat (Moonby, DeepTree).
+- Settled by ADR 0020: no project kind is read. One flow model shows what the traces hold, with no
+  kind and no "missing content" to infer.
 - The root-span reads are best-effort: a failed read drops the run-level facts, never the rest of
   the OpenTelemetry reading.

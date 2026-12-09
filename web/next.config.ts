@@ -29,7 +29,10 @@ const nextConfig: NextConfig = {
   // RC-526: version skew. The image build sets NEXT_DEPLOYMENT_ID to the image tag (the
   // deploy workflow), so a tab from an older deploy does a hard reload on its next navigation
   // instead of calling server actions the new server does not know (lib/console/stale-build.ts
-  // covers calls made before that). Unset in local dev and plain local builds.
+  // covers calls made before that, and failed chunk loads, with one guarded reload). Unset in
+  // local dev and plain local builds. The image build can also pass the BuildKit secret
+  // `server_actions_key` (web/Dockerfile): one NEXT_SERVER_ACTIONS_ENCRYPTION_KEY for all builds
+  // keeps the server action ids, and so the client chunks, the same for the same source.
   deploymentId: process.env.NEXT_DEPLOYMENT_ID || undefined,
   // Browser source maps, for an edition's error tracking only: the image's cloud build sets
   // BROWSER_SOURCEMAPS=1, and its last builder step hands the maps to the edition and then deletes
@@ -76,6 +79,7 @@ const nextConfig: NextConfig = {
       { source: "/v1/runtime-catalog/overrides", destination: "/api/v1/runtime-catalog/overrides" },
       { source: "/v1/intent-graph", destination: "/api/v1/intent-graph" },
       { source: "/v2/catalog", destination: "/api/v2/catalog" },
+      { source: "/v1/agent-config", destination: "/api/v1/agent-config" },
     ];
   },
   // Shared Agent health pages are bearer links: keep them out of indexes, referers, caches and frames.

@@ -129,12 +129,27 @@ test("the root layout reads the edition and the browser config per request, scri
     root,
     /<script dangerouslySetInnerHTML=\{\{ __html: appConfigScript\(\) \}\} \/>\s*<Provider>\{children\}<\/Provider>/,
   );
-  assert.match(layout, /<body[^>]*>\s*<RequestRoot>\{children\}<\/RequestRoot>/);
+  assert.match(
+    layout,
+    /<body[^>]*>\s*<StaleBuildRecovery \/>\s*<RequestRoot>\{children\}<\/RequestRoot>/,
+  );
   // The metadata waits for the request first: only then may it read the deployment's host
   // (`BASE_URL`, the edition's preview), and it never reads the request's headers or cookies.
   const metadata = layout.slice(layout.indexOf("generateMetadata"), layout.indexOf("RootLayout"));
   assert.match(metadata, /^generateMetadata\(\): Promise<Metadata> \{\n\s*await connection\(\);/);
   assert.doesNotMatch(metadata, /headers|cookies/);
+});
+
+test("a tab from an older deploy reloads: the root layout listens, the error boundaries recover", () => {
+  // RC-526: lib/console/stale-build.ts has the logic and its tests; this checks it is mounted.
+  assert.match(source("app/layout.tsx"), /<StaleBuildRecovery \/>/);
+  for (const boundary of [
+    "app/error.tsx",
+    "app/global-error.tsx",
+    "app/(console)/project/[projectId]/explore/error.tsx",
+  ]) {
+    assert.match(source(boundary), /useStaleBuildRecovery\(error\)/, boundary);
+  }
 });
 
 test("root metadata sets a title template on the product name, a description and an icon", () => {

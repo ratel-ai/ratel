@@ -43,6 +43,7 @@ export function FocusedOverviewView({
   setup,
   contextPanel,
   agentPanel,
+  notice,
 }: {
   data: FocusedOverviewData;
   now: Date;
@@ -62,6 +63,8 @@ export function FocusedOverviewView({
   contextPanel?: ReactNode;
   /** The project agent's panel above the widgets (the `agents` flag): its cards, then its composer. */
   agentPanel?: ReactNode;
+  /** Shown above the widgets once data is in, e.g. spans that carry no model call. */
+  notice?: ReactNode;
 }) {
   return (
     <OverviewFrame
@@ -73,7 +76,7 @@ export function FocusedOverviewView({
       status={<OverviewStatus data={data} now={now} />}
       actions={actions}
       agentPanel={agentPanel}
-      body={<OverviewBody data={data} linked={linked} setup={setup} />}
+      body={<OverviewBody data={data} linked={linked} setup={setup} notice={notice} />}
       contextPanel={contextPanel}
     />
   );
@@ -167,17 +170,23 @@ export function OverviewBody({
   data,
   linked,
   setup,
+  notice,
 }: {
   data: FocusedOverviewData;
   linked: boolean;
   setup: ReactNode;
+  /** Above the widgets once data is in, e.g. spans that carry no model call. */
+  notice?: ReactNode;
 }) {
   if (!data.hasTelemetry) return setup;
   return (
-    <OverviewGrid
-      bodies={{ ...widgetBodies(data, linked), ...itemBodies(data) }}
-      items={itemFrames(data)}
-    />
+    <>
+      {notice}
+      <OverviewGrid
+        bodies={{ ...widgetBodies(data, linked), ...itemBodies(data) }}
+        items={itemFrames(data)}
+      />
+    </>
   );
 }
 

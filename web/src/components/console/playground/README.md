@@ -1,6 +1,6 @@
 # `components/console/playground/`
 
-Catalog › Test a search, rebuilt on `@ratel/design-system` as upstream did (ratel-cloud #354). The folder keeps upstream's name, and so does the route (`/playground`); the UI never says it. Every file here is copied from upstream; only this README is local.
+Catalog › Test a search, built on `@ratel/design-system`. The folder and the route are named `playground` (`/playground`); the UI never says it.
 
 One flow: search an ask, see the ranked tools with the matched words lit, name the tool that should come first, rewrite its searchable description in the Panel and test it, then save or copy the change.
 

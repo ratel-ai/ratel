@@ -3,6 +3,7 @@ import { GeistSans } from "geist/font/sans";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Fragment, type ReactNode } from "react";
+import { StaleBuildRecovery } from "@/components/console/stale-build-recovery";
 import { composition } from "@/lib/composition";
 import { getThemeChoice } from "@/lib/console/theme/server";
 import { htmlThemeAttributes, THEME_SCRIPT } from "@/lib/console/theme/theme";
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="m-0 bg-app font-sans text-fg antialiased">
+        <StaleBuildRecovery />
         <RequestRoot>{children}</RequestRoot>
       </body>
     </html>

@@ -3,7 +3,8 @@ import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { type TurnFixture, turn } from "@/lib/ledger/test-support";
 import type { AgentHealthLimits } from "@/lib/platform/entitlements";
-import { parseStoredProfile, resolveProfile } from "@/lib/readings/trace-signals/project-profile";
+import { loadLatestSetup, projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
+import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
 import { computeProjectTraceSignals } from "@/lib/readings/trace-signals/signals/compute-job";
 import {
   type Db,
@@ -81,20 +82,25 @@ async function agentHost(client: PGlite, db: Db): Promise<void> {
   for (const [i, run] of runs.entries()) await rootSpan(client, fixtures[i]!, `host-${i}`, run);
 }
 
-test("an agent host: profile stored, Completed counts the run's own failure, the failing release found", async () => {
+/** The signal run's deps with `runSteps` decided, its spans read from the test database. */
+const withFlows = (db: Db, on: boolean) => ({
+  ...jobDeps(db, NOW),
+  runStepsEnabled: async () => on,
+  readRunSteps: (projectId: string, window: { start: Date; end: Date }) =>
+    readRunSteps(projectId, window, db),
+});
+
+test("runSteps on: content read from the steps, Completed counts a run's own failure, the failing release found", async () => {
   const { client, db } = await setupDb();
   await agentHost(client, db);
-  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, jobDeps(db, NOW));
+  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, withFlows(db, true));
 
-  const [run] = (
-    await client.query<{ summary: { profile?: unknown } }>(
-      "select summary from trace_signal_runs where status = 'completed'",
-    )
-  ).rows;
-  const stored = parseStoredProfile(run?.summary.profile);
-  assert.deepEqual(stored?.detected, { watch: "agent_host", content: "none_by_design" });
+  const profile = await projectProfileFor(PROJECT_ID, null, {
+    runStepsEnabled: async () => true,
+    setup: (id) => loadLatestSetup(id, db),
+  });
+  assert.deepEqual(profile, { content: "none_by_design" }, "no model call, and no kind");
 
-  const profile = resolveProfile(stored!.detected, null);
   const model = await loadHealthPageModel(
     { projectId: PROJECT_ID, windowDays: 7, profile },
     "production",
@@ -105,23 +111,39 @@ test("an agent host: profile stored, Completed counts the run's own failure, the
 
   const keys = model.setup?.facts.map((f) => f.key) ?? [];
   assert.ok(!keys.includes("otel_content"), "never asked for content");
+  assert.ok(!keys.includes("otel_model_calls"), "never asked for model calls");
   assert.ok(!keys.includes("otel_tool_definitions"), "never asked for tool definitions");
-  assert.ok(keys.includes("otel_run_outcome"));
-  assert.ok(keys.includes("otel_agent_name"));
-  assert.ok(keys.includes("otel_arg_hash"));
-  assert.equal(model.profile?.watch, "agent_host");
 
   const release = model.signals.find((s) => s.kind === "release_failing");
   assert.ok(release, "the release that fails more is an issue");
   assert.match(release.claim, /1\.0\.0/);
+});
 
-  // Without a profile (an unreadable one) the page reads as a chat did: no host facts, no profile.
-  const before = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
+test("runSteps off: as before #571, no step sequences, no run-level issue, Completed by the calls", async () => {
+  const { client, db } = await setupDb();
+  await agentHost(client, db);
+  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, withFlows(db, false));
+
+  const [run] = (
+    await client.query<{ summary: { runSteps?: unknown; profile?: unknown; setup?: unknown } }>(
+      "select summary from trace_signal_runs where status = 'completed'",
+    )
+  ).rows;
+  assert.ok(run?.summary.setup, "the setup facts are read as before");
+  assert.equal(run?.summary.runSteps, undefined);
+  assert.equal(run?.summary.profile, undefined, "no project kind is ever stored");
+
+  const model = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
     db,
     getLimits: async () => PLUS,
     now: () => NOW,
   });
-  const beforeKeys = before.setup?.facts.map((f) => f.key) ?? [];
-  assert.ok(!beforeKeys.includes("otel_run_outcome"));
-  assert.equal(before.profile, undefined);
+  assert.equal(model.profile, undefined);
+  assert.equal(
+    model.signals.find((s) => s.kind === "release_failing"),
+    undefined,
+    "no run-level issue with the flag off",
+  );
+  const completed = model.tiles.find((t) => t.key === "completed");
+  assert.equal(completed?.value, 1, "a run's own root failure does not count: every call worked");
 });

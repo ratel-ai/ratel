@@ -1,4 +1,3 @@
-import { getConfig } from "@/config";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
@@ -8,6 +7,7 @@ import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   completeSetup,
   configuredGitHubApp,
+  loadGitHubAppSettings,
   repositoriesEnabledForProject,
   repositoriesOffForAll,
   setupLanding,
@@ -37,6 +37,7 @@ export const GET = withRequestLog(async (request: Request) => {
     if (await isRestrictedBySupportSession()) return respond(403, REFUSALS[403]);
     const query = new URL(request.url).searchParams;
     const session = await getSessionContext();
+    const { clientSecret } = await loadGitHubAppSettings();
     const result = await completeSetup(
       {
         state: query.get("state"),
@@ -45,7 +46,7 @@ export const GET = withRequestLog(async (request: Request) => {
         sessionUserId: session?.user.id ?? null,
       },
       {
-        secret: getConfig().github.clientSecret,
+        secret: clientSecret,
         app: configuredGitHubApp(),
         enabled: (projectId) => repositoriesEnabledForProject(projectId),
         isMember: async (userId, projectId) => {

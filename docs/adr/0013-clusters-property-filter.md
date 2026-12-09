@@ -2,12 +2,11 @@
 
 ## Status
 
-Proposed (RTL-399). No code yet.
+Proposed. No code yet.
 
 ## Context
 
-The other widget kinds of a dashboard take a property filter and a group-by (ADR-0012, RTL-396,
-RTL-397): the runner adds `traceFilterCondition` (`web/src/lib/synthesis/traces/trace-filters.ts:85`)
+The other widget kinds of a dashboard take a property filter and a group-by (ADR-0012): the runner adds `traceFilterCondition` (`web/src/lib/synthesis/traces/trace-filters.ts:85`)
 to its read of traces, and a group-by reads `properties->>'k'` or runs the query once per value with
 one more filter. The Clusters kind cannot do this. It reads no trace. It reads the stored analysis:
 "no trace filter and no time range" (`web/src/lib/contracts/query.ts:458`). The console says so under

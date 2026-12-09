@@ -23,12 +23,16 @@ import {
 } from "@/lib/console/repositories/page-model";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
 import type { CodeAgentList } from "@/lib/views/repositories";
+import { ratelBuilds } from "@/lib/views/repositories/build-branch";
 import type {
   AvailableRepository,
   LinkedRepository,
   ProjectRepositories,
 } from "@/lib/views/repositories/links";
+import type { GitHubAppSetupView } from "@/lib/views/repositories/wiring";
+import { BuildBranchLine } from "./BuildBranchLine";
 import { CodeAgents } from "./CodeAgents";
+import { CreateGitHubApp } from "./CreateGitHubApp";
 
 /** The wizard's address and its button's words (`sandboxEntryWords`), or null: no button. */
 export type FirstBuild = { href: string; label: string } | null;
@@ -50,6 +54,9 @@ export function RepositoriesSettings({
   agents,
   pane,
   installUrl,
+  appSetup,
+  appCreated,
+  ownApp = false,
   installed,
   restricted,
   firstBuild,
@@ -62,6 +69,12 @@ export function RepositoriesSettings({
   pane: RepositoriesPane;
   /** The App's install link for this project and person; null until the App is set up. */
   installUrl: string | null;
+  /** What to offer while the install has no GitHub App (`ready` once it has one). */
+  appSetup: GitHubAppSetupView;
+  /** GitHub just sent the admin back from creating the App. */
+  appCreated: boolean;
+  /** Open source: the App is the install's own ("your GitHub App"), not Ratel's. */
+  ownApp?: boolean;
   /** The installation GitHub just sent the person back from, if any. */
   installed: number | null;
   /** Inside an admin support session: nothing is linked or unlinked. */
@@ -98,7 +111,16 @@ export function RepositoriesSettings({
               Finishing the GitHub connection.
             </p>
           ) : null}
-          <ConnectCard installUrl={installUrl} restricted={restricted} />
+          {appCreated && installUrl ? (
+            <Callout tone="success">
+              The GitHub App is created. Install it on your repositories to connect them.
+            </Callout>
+          ) : null}
+          {installUrl ? (
+            <ConnectCard installUrl={installUrl} restricted={restricted} ownApp={ownApp} />
+          ) : (
+            <CreateGitHubApp setup={appSetup} restricted={restricted} />
+          )}
         </>
       )}
     </div>
@@ -108,26 +130,26 @@ export function RepositoriesSettings({
 function ConnectCard({
   installUrl,
   restricted,
+  ownApp,
 }: {
-  installUrl: string | null;
+  installUrl: string;
   restricted: boolean;
+  ownApp: boolean;
 }) {
   return (
     <div className="flex flex-col items-start gap-4 rounded-lg border border-line p-5">
       <p className="text-sm text-fg">
-        {installUrl
-          ? "Connect a GitHub account to find your agents."
-          : "The Ratel GitHub App is not set up on this deployment yet."}
+        {ownApp
+          ? "Install your GitHub App on the repositories that hold your agents."
+          : "Install the Ratel GitHub App on the repositories that hold your agents."}
       </p>
-      {installUrl ? (
-        <Button
-          variant="primary"
-          disabled={restricted}
-          onClick={() => window.location.assign(installUrl)}
-        >
-          Connect GitHub
-        </Button>
-      ) : null}
+      <Button
+        variant="primary"
+        disabled={restricted}
+        onClick={() => window.location.assign(installUrl)}
+      >
+        Connect GitHub
+      </Button>
     </div>
   );
 }
@@ -300,9 +322,11 @@ function RepositoryDetail({
           <h3 translate="no" className="truncate text-sm font-semibold text-fg">
             {repository.fullName}
           </h3>
-          <code translate="no" className="font-mono text-xs text-fg-muted">
-            {repository.defaultBranch}
-          </code>
+          <BuildBranchLine
+            branch={repository.defaultBranch}
+            builds={own.some(ratelBuilds)}
+            className="mt-1"
+          />
         </div>
         <Button size="sm" disabled={restricted} onClick={() => setUnlinkOpen(true)}>
           Unlink

@@ -6,7 +6,7 @@ import { CodeBlock } from "@ratel/design-system/code";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { Callout } from "@ratel/design-system/states";
 import type { TraceContentView, TraceMessageView } from "@/lib/ingest/otlp/content-view";
-import type { ProjectProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { formatAttributeValue } from "@/lib/synthesis/traces/format";
 import { conversationMessages, ROLE_LABEL } from "@/lib/synthesis/traces/v2/conversation";
 import { formatDuration } from "@/lib/synthesis/traces/v2/format";
@@ -23,8 +23,8 @@ export function TraceConversation({
   profile = null,
 }: {
   content: TraceContentView;
-  /** What the project is (RTL-410); null keeps today's copy. */
-  profile?: Pick<ProjectProfile, "watch" | "content"> | null;
+  /** What content the traces hold (ADR-0020); null keeps today's copy. */
+  profile?: ReadProfile | null;
 }) {
   // RC-500: what earlier turns sent again as history folds away.
   const all = conversationMessages(content.messages);

@@ -82,6 +82,23 @@ const READS: Readonly<
     description: "Input and output tokens of the traces.",
   },
   cost: { source: "traces", unit: "usd", description: "Model cost of the traces." },
+  tool_call_count: {
+    source: "traces",
+    unit: "count",
+    description: "Tool calls of a trace. A trace stored before the count existed is left out.",
+  },
+  step_count: {
+    source: "traces",
+    unit: "count",
+    description:
+      "Steps of a trace: its model calls. A trace stored before the count existed is left out.",
+  },
+  ttft: {
+    source: "traces",
+    unit: "ms",
+    description:
+      "Time to first token: the slowest of a trace's streamed model calls. A trace without one is left out.",
+  },
   context_tokens: {
     source: "context",
     unit: "tokens",

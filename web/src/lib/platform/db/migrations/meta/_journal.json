@@ -834,6 +834,55 @@
       "when": 1796311946736,
       "tag": "0118_trace_hallucinations",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1796460681240,
+      "tag": "0119_events_cache_write_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1796463154378,
+      "tag": "0120_trace_run_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1796463242731,
+      "tag": "0121_trace_finish_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1796463251154,
+      "tag": "0122_ttft",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1796463298359,
+      "tag": "0123_rql_events_tool_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1796660616396,
+      "tag": "0124_agent_config",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1796660700000,
+      "tag": "0125_github_app_credentials",
+      "breakpoints": true
     }
   ]
 }

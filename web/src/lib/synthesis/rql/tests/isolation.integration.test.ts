@@ -13,7 +13,7 @@ import { pglitePool } from "./test-support";
  */
 
 const NOW = new Date();
-const VIEWS = ["events", "traces", "scores", "sessions", "users", "prompts"];
+const VIEWS = ["events", "traces", "scores", "sessions", "users", "prompts", "tool_calls"];
 const SECRET_MS = 7777;
 
 let pool: RqlPool & { end(): Promise<void> };
@@ -52,6 +52,17 @@ before(async () => {
       );
     for (let i = 0; i < 20; i++) await prompt(a, 100 + i);
     await prompt(b, SECRET_MS);
+    // A tool call of each project: B's duration is the secret on the tool_calls view.
+    const toolCall = (project: string, tookMs: number) =>
+      q(
+        `insert into trace_events (id, project_id, type, occurred_at, ingest_source, client_event_id,
+           tool_id, took_ms, payload)
+         values (gen_random_uuid(), $1, 'invoke_end', $2, 'runtime', gen_random_uuid()::text,
+           'search', $3, '{}')`,
+        [project, at, tookMs],
+      );
+    for (let i = 0; i < 20; i++) await toolCall(a, 100 + i);
+    await toolCall(b, SECRET_MS);
   } finally {
     client.release();
   }
@@ -82,6 +93,7 @@ test("each rql view is a security barrier", async () => {
 for (const [table, column] of [
   ["traces", "duration_ms"],
   ["prompts", "latency_ms"],
+  ["tool_calls", "duration_ms"],
 ])
   test(`a failing condition on ${table} cannot read another project's values, on a sequential scan`, async () => {
     const outcomes = [];
