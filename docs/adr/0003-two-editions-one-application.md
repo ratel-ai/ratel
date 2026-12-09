@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by [ADR 0021](0021-edition-folder.md) for where an edition lives and how the build
+Superseded by [ADR 0022](0022-edition-folder.md) for where an edition lives and how the build
 reaches it: an edition is a folder that `RATEL_EDITION_DIR` names. The ports, the composition
 root and the two image targets below stay. The checkout at `ee/src` is read only as a fallback
 during the move.

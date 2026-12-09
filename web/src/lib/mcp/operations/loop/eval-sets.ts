@@ -412,8 +412,8 @@ export function loopEvalSetReadOperations(
       domain: "improvement",
       title: "Get the evals of a fix",
       description:
-        "Read the evals that a fix is simulated on. Each eval has its expected outcome, role (holdout or evidence) and latest result. The result also has the change, method, block reason, latest simulation (interval, evidence, breakdown, judge) and earlier runs. Use change_fix_eval_set to edit the evals. Use run_eval to simulate the fix.",
-      keywords: ["fix eval set", "expected outcome", "holdout runs"],
+        "Eval gate on a fix, not the evals_* sandbox evals: read the evals that a fix is simulated on. Each eval has its expected outcome, role (holdout or evidence) and latest result. The result also has the change, method, block reason, latest simulation (interval, evidence, breakdown, judge) and earlier runs. Use change_fix_eval_set to edit the evals. Use run_eval to simulate the fix.",
+      keywords: ["fix eval set", "expected outcome", "holdout runs", "fix", "eval gate"],
       scope: "project",
       mutates: false,
       params: z.object({
@@ -455,8 +455,8 @@ export function loopEvalSetWriteOperations(
       domain: "writes",
       title: "Change a fix's eval set",
       description:
-        "Edit the runs a fix is simulated on: create picks them from history, top_up adds more, add_run adds one (runId: a run or trace id), update_case changes a case's expected outcome (fields left out keep their value), remove_case drops one. Read it with get_fix_eval_set.",
-      keywords: ["edit eval set", "add eval run", "expected outcome edit"],
+        "Eval gate on a fix, not the evals_* sandbox evals: edit the runs a fix is simulated on. Actions: create picks them from history, top_up adds more, add_run adds one (runId: a run or trace id), update_case changes a case's expected outcome (fields left out keep their value), remove_case drops one. Read it with get_fix_eval_set.",
+      keywords: ["edit eval set", "add eval run", "expected outcome edit", "fix", "eval gate"],
       scope: "project",
       mutates: true,
       params: z.object({

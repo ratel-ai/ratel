@@ -7,12 +7,12 @@ import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
   completeSetup,
   configuredGitHubApp,
-  loadGitHubAppSettings,
   repositoriesEnabledForProject,
   repositoriesOffForAll,
   setupLanding,
 } from "@/lib/views/repositories";
 import { grantInstallation } from "@/lib/views/repositories/store";
+import { setupStateSecret } from "@/lib/views/repositories/wiring";
 
 export const runtime = "nodejs";
 
@@ -39,7 +39,7 @@ export const GET = withRequestLog(async (request: Request) => {
     if (await isRestrictedBySupportSession()) return respond(403, REFUSALS[403]);
     const query = new URL(request.url).searchParams;
     const session = await getSessionContext();
-    const { clientSecret } = await loadGitHubAppSettings();
+    const secret = await setupStateSecret();
     const result = await completeSetup(
       {
         state: query.get("state"),
@@ -48,7 +48,7 @@ export const GET = withRequestLog(async (request: Request) => {
         sessionUserId: session?.user.id ?? null,
       },
       {
-        secret: clientSecret,
+        secret,
         app: configuredGitHubApp(),
         enabled: (projectId) => repositoriesEnabledForProject(projectId),
         isMember: async (userId, projectId) => {

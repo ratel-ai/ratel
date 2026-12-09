@@ -1,4 +1,4 @@
-# 21. An edition is a folder that `RATEL_EDITION_DIR` names
+# 22. An edition is a folder that `RATEL_EDITION_DIR` names
 
 ## Status
 

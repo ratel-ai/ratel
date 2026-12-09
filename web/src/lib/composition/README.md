@@ -25,7 +25,7 @@ port implementations is mounted; a missing port stops the process at startup
 ## The edition folder
 
 An edition is a folder of modules that the build reads
-([ADR-0021](../../../../docs/adr/0021-edition-folder.md)). `RATEL_EDITION_DIR` names it at build
+([ADR-0022](../../../../docs/adr/0022-edition-folder.md)). `RATEL_EDITION_DIR` names it at build
 time: an absolute path, or a path relative to `web/`. Unset, the build is the open-source edition
 (or, during the move, the legacy checkout at `ee/src` when it is there). A value that is not a
 folder stops the build. Only the folder is required; each path below is optional.

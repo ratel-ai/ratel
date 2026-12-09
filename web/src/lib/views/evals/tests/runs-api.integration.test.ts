@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import { apiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
-import type { ApiKeyScope } from "@/lib/platform/api-keys/scopes";
+import { type ApiKeyScope, resolveScopeChoice } from "@/lib/platform/api-keys/scopes";
 import type { SandboxRun, SandboxVersionSummary } from "@/lib/views/sandboxes";
 import { createDrizzleBaselineStore } from "../adapters/drizzle-baseline-store";
 import { createDrizzleCaseStore } from "../adapters/drizzle-case-store";
@@ -12,6 +12,7 @@ import { createDrizzleEvalStore } from "../adapters/drizzle-eval-store";
 import { createDrizzleExperimentStore } from "../adapters/drizzle-experiment-store";
 import type { ExperimentDeps } from "../experiments";
 import { handleGetByKey, handleStartByKey } from "../experiments-api";
+import { liftSkillFile } from "../lift-recipe";
 import type { TraceSource } from "../ports/trace-source";
 import {
   handleAddRowsByKey,
@@ -21,6 +22,7 @@ import {
   handleDatasetsByKey,
   handleEvalByKey,
   handleEvalsOverviewByKey,
+  handleSetupGuideByKey,
   handleStartEachByKey,
   handleStartEvalRunByKey,
   type RunsApiDeps,
@@ -253,6 +255,71 @@ test("a start of each eval gives one part for each eval, and a version of anothe
   assert.equal((byName.get("Empty") as { error: string }).error, "no_cases");
   const unknown = await json(handleStartEachByKey(post({ evals: ["Nope"] }), deps()));
   assert.equal(unknown.status, 404);
+});
+
+test("a key made with only the evals scopes starts a run of each eval, reads the run, and reads the guide", async () => {
+  const { deps } = await setup();
+  await json(
+    handleCreateDatasetByKey(
+      post({ name: "Asks", rows: [{ kind: "values", name: "a", values: { x: 1 } }] }),
+      deps(),
+    ),
+  );
+  await json(
+    handleCreateEvalByKey(
+      post({ name: "Refunds", dataset: "Asks", sandboxName: "support-demo", scorers: [NO_REFUND] }),
+      deps(),
+    ),
+  );
+  // What the console's custom picker stores for the two Evals boxes.
+  const choice = resolveScopeChoice({ preset: "custom", scopes: ["evals:read", "evals:write"] });
+  assert.ok(choice.ok);
+  const evalsKey = (route: keyof typeof BEARER_ROUTE_SCOPES) =>
+    deps({
+      authenticate: authenticate(BEARER_ROUTE_SCOPES[route], {
+        projectId: PROJECT_ID,
+        scopes: [...choice.scopes],
+      }),
+    });
+
+  // `ratel eval run`: start each eval, then read the run it started.
+  const each = await json(
+    handleStartEachByKey(post({ sandboxVersion: SUPPORT.id }), evalsKey("POST /api/v1/evals/runs")),
+  );
+  assert.equal(each.status, 201);
+  const [part] = each.body.runs as Array<{ eval: string; experimentId?: string }>;
+  assert.equal(part?.eval, "Refunds");
+  assert.ok(part?.experimentId);
+  const read = await handleGetByKey(
+    part.experimentId,
+    evalsKey("GET /api/v1/evals/experiments/[experimentId]"),
+  );
+  assert.equal(read.status, 200);
+
+  const guide = await handleSetupGuideByKey(evalsKey("GET /api/v1/evals/setup-guide"));
+  assert.equal(guide.status, 200);
+  assert.match(guide.headers.get("content-type") ?? "", /text\/markdown/);
+  assert.ok((await guide.text()).length > 0);
+
+  // The lift skill file that `ratel init` writes, from the same route; an unknown skill is a 404.
+  const skill = await handleSetupGuideByKey(
+    evalsKey("GET /api/v1/evals/setup-guide"),
+    "ratel-lift",
+  );
+  assert.equal(skill.status, 200);
+  assert.match(skill.headers.get("content-type") ?? "", /text\/markdown/);
+  assert.equal(await skill.text(), liftSkillFile());
+  const unknown = await handleSetupGuideByKey(evalsKey("GET /api/v1/evals/setup-guide"), "nope");
+  assert.equal(unknown.status, 404);
+
+  // A key without the evals scopes reads no guide.
+  const ingest = deps({
+    authenticate: authenticate(BEARER_ROUTE_SCOPES["GET /api/v1/evals/setup-guide"], {
+      projectId: PROJECT_ID,
+      scopes: ["ingest:traces", "ingest:logs", "ingest:events"],
+    }),
+  });
+  assert.equal((await handleSetupGuideByKey(ingest)).status, 403);
 });
 
 test("refusals: a wrong body, an unknown eval or dataset, a matrix over 12, a query dataset with rows", async () => {

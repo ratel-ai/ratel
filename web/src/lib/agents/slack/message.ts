@@ -1,12 +1,15 @@
 import { DEFER_PRESETS, type DeferPreset } from "@/lib/agents/cards/defer";
 import { type CardSurface, type MemberAction, memberActions } from "@/lib/agents/cards/domain";
+import { cardPrompt } from "@/lib/agents/cards/prompt";
 import type { Card } from "@/lib/agents/cards/types";
 import { agentHref } from "@/lib/agents/paths";
 
 /**
  * A card as one Slack message (spec 9.3): its words, its state and the buttons its kind and state
  * allow. The card's words are data: Slack's markup in them is escaped, so a card never mentions
- * anyone or links anywhere it did not mean to.
+ * anyone or links anywhere it did not mean to. An open card also has the one-line prompt for
+ * Claude Code (`cards/prompt.ts`) as a code block above its buttons; a card that is not open any
+ * more drops it, as it drops the buttons of a live card.
  */
 
 export type BlockKit = { type: string } & Record<string, unknown>;
@@ -34,6 +37,9 @@ export const FEEDBACK_ACTION_ID = "feedback_text";
 /** What Slack shows of a section: it refuses more than 3000 characters. */
 const MAX_SECTION = 2_900;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The line above an open card's prompt. */
+const PROMPT_LEAD = "Copy this into Claude Code:";
 
 const SURFACE_WORDS: Record<CardSurface, string> = {
   ui: "in the console",
@@ -77,6 +83,9 @@ export function cardMessage(card: Card, origin: string): CardMessage {
   if (card.action) blocks.push(context(`Action: \`${escapeMrkdwn(card.action.operationId)}\``));
   const state = stateLine(card);
   if (state) blocks.push(section(state));
+  if (card.status === "open") {
+    blocks.push(context(PROMPT_LEAD), codeBlock(cardPrompt(card)));
+  }
   blocks.push({ type: "actions", block_id: "card_actions", elements: buttons(card, origin) });
   return { text: plain(card.title), blocks };
 }
@@ -240,6 +249,22 @@ function section(text: string): BlockKit {
 
 function context(text: string): BlockKit {
   return { type: "context", elements: [{ type: "mrkdwn", text: text.slice(0, MAX_SECTION) }] };
+}
+
+/**
+ * A code block that Slack shows as written: a `rich_text` block reads no markup in its text, so
+ * the text needs no escape and cannot end the block early, as three backticks in mrkdwn could.
+ */
+function codeBlock(text: string): BlockKit {
+  return {
+    type: "rich_text",
+    elements: [
+      {
+        type: "rich_text_preformatted",
+        elements: [{ type: "text", text: text.slice(0, MAX_SECTION) }],
+      },
+    ],
+  };
 }
 
 /** The notification's text: no markup is read in it, but `<` and `&` are still escaped. */

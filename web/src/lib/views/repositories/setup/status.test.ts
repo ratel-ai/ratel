@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setupPromptFor } from "@/lib/views/sandboxes/setup-prompt";
 import { type SetupStatusInput, setupStatus } from "./status";
-import { setupPromptFor } from "./templates";
 
 const link = (over: Partial<SetupStatusInput["links"][number]> = {}) => ({
   repositoryId: 1,

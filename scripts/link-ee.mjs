@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// An edition is a folder of modules that the app builds with (ADR-0021). RATEL_EDITION_DIR names
+// An edition is a folder of modules that the app builds with (ADR-0022). RATEL_EDITION_DIR names
 // it: an absolute path, or one relative to web/. With the variable unset, the legacy folder
 // ee/src is the edition when it holds routes. With neither, the repository is the open-source
 // edition. The folder's contract is in web/src/lib/composition/README.md.

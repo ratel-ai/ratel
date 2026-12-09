@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 
-// The edition folder (ADR-0021): RATEL_EDITION_DIR, absolute or relative to web/. With the variable
+// The edition folder (ADR-0022): RATEL_EDITION_DIR, absolute or relative to web/. With the variable
 // unset it is the legacy folder ee/src, which the open-source build never reads.
 const webDir = process.cwd();
 const repoRoot = path.join(webDir, "..");

@@ -247,6 +247,20 @@ test("sandbox_list: groups the versions by sandbox, newest first, with the newes
   assert.match(result.hint ?? "", /sandbox_get_version/);
 });
 
+test("sandbox_list: a sandbox with no ready version still names a version to open, its newest", async () => {
+  const failed = version({ id: "55555555-5555-4555-8555-555555555555", status: "failed" });
+  const result = ok<{
+    sandboxes: Array<{ newestReadyVersionId: string | null; versionId: string }>;
+  }>(await call("sandbox_list", {}, { listVersions: async () => [failed] }));
+  const [sandbox] = result.data.sandboxes;
+  assert.equal(sandbox?.newestReadyVersionId, null);
+  assert.equal(sandbox?.versionId, failed.id);
+  const ready = ok<{ sandboxes: Array<{ versionId: string }> }>(
+    await call("sandbox_list", {}, { listVersions: async () => [failed, version()] }),
+  );
+  assert.equal(ready.data.sandboxes[0]?.versionId, VERSION);
+});
+
 test("sandbox_list: an empty project says how to push a version", async () => {
   const result = ok<{ sandboxes: unknown[] }>(
     await call("sandbox_list", {}, { listVersions: async () => [] }),
@@ -577,4 +591,111 @@ test("no tool text says Ratel sandbox as the name of the area, or names the prov
   );
   assert.doesNotMatch(text, /Ratel sandbox/i);
   assert.doesNotMatch(text, /boat/i);
+});
+
+// — Dead ends: what a person must do, and where ——————————————————————————————————
+
+const CONSOLE = (path: string) => `https://console.test${path}`;
+/** A secret value the fakes hold. No tool result may carry it. */
+const SECRET_VALUE = "sk-live-DO-NOT-LEAK-7f3a9c";
+const STORED: Record<string, string> = { STRIPE_KEY: SECRET_VALUE };
+
+/** A version that declares two secrets; the store has one of them, with a value. */
+const withSecrets = version({
+  config: { ...version().config, secrets: ["STRIPE_KEY", "OPENAI_API_KEY"] },
+});
+const secretDeps: Partial<SandboxOperationDeps> = {
+  consoleUrl: CONSOLE,
+  getVersion: async (projectId, id) =>
+    projectId === PROJECT && id === VERSION ? withSecrets : null,
+  newestReady: async (projectId, name) =>
+    projectId === PROJECT && name === "support-agent" ? withSecrets : null,
+  secretSources: async (_projectId, _sandboxName, names) =>
+    names.map((name) => ({
+      name,
+      source: name in STORED ? ("project" as const) : ("missing" as const),
+    })),
+  startRun: async () => ({
+    ok: false,
+    reason: "missing_secrets",
+    message: "Set these secrets first: OPENAI_API_KEY.",
+  }),
+};
+
+test("sandbox_run: a missing secret names it, says a person sets it, and links the sandbox's Secrets", async () => {
+  const result = failure(await call("sandbox_run", { versionId: VERSION, input: {} }, secretDeps));
+  assert.equal(result.error, "conflict");
+  assert.equal(result.reason, "missing_secrets");
+  assert.match(String(result.personStep), /A person sets OPENAI_API_KEY in the Secrets section/);
+  assert.doesNotMatch(String(result.personStep), /STRIPE_KEY/, "a set secret is not asked for");
+  assert.match(String(result.personStep), /Never ask for a secret value/);
+  assert.equal(
+    result.consoleUrl,
+    `https://console.test/project/${PROJECT}/sandboxes/support-agent/secrets`,
+  );
+});
+
+test("sandbox_run: a name with no ready version says to run ratel push and links Sandboxes", async () => {
+  const result = failure(
+    await call("sandbox_run", { name: "nope", input: {} }, { consoleUrl: CONSOLE }),
+  );
+  assert.equal(result.error, "not_found");
+  assert.equal(result.reason, "no_ready_version");
+  assert.match(String(result.personStep), /`ratel push`/);
+  assert.equal(result.consoleUrl, `https://console.test/project/${PROJECT}/sandboxes`);
+});
+
+test("sandbox_run: a named version that is not ready is no person's step: a push makes another version", async () => {
+  const result = failure(
+    await call(
+      "sandbox_run",
+      { versionId: VERSION, input: {} },
+      {
+        consoleUrl: CONSOLE,
+        startRun: async () => ({ ok: false, reason: "not_ready", message: "It is building." }),
+      },
+    ),
+  );
+  assert.equal(result.reason, "not_ready");
+  assert.equal("personStep" in result, false);
+  assert.equal("consoleUrl" in result, false);
+});
+
+test("sandbox_get_run: withheld text says how to turn content reading on and links Settings", async () => {
+  const result = ok<{ contentWithheld: boolean }>(
+    await call(
+      "sandbox_get_run",
+      { runId: RUN },
+      { consoleUrl: CONSOLE, mayReadContent: async () => false },
+    ),
+  );
+  assert.equal(result.data.contentWithheld, true);
+  assert.match(String(result.hint), /content reading is turned on in project Settings/);
+  assert.ok(String(result.hint).includes(`https://console.test/project/${PROJECT}/settings`));
+});
+
+test("dead ends: with no public origin the step is said and the link is left out", async () => {
+  const result = failure(
+    await call("sandbox_run", { name: "nope", input: {} }, { consoleUrl: () => null }),
+  );
+  assert.match(String(result.personStep), /`ratel push`/);
+  assert.equal("consoleUrl" in result, false);
+});
+
+test("no sandbox tool result serializes a secret value", async () => {
+  const calls: Array<[string, Record<string, unknown>, Partial<SandboxOperationDeps>]> = [
+    ["sandbox_list", {}, secretDeps],
+    ["sandbox_get_version", { versionId: VERSION }, secretDeps],
+    ["sandbox_run", { versionId: VERSION, input: {} }, secretDeps],
+    ["sandbox_run", { name: "support-agent", input: {} }, { ...secretDeps, startRun: undefined }],
+    ["sandbox_get_run", { runId: RUN }, secretDeps],
+  ];
+  for (const [id, params, overrides] of calls) {
+    const defined = Object.fromEntries(
+      Object.entries(overrides).filter(([, value]) => value !== undefined),
+    );
+    const text = JSON.stringify(await call(id, params, defined));
+    assert.ok(!text.includes(SECRET_VALUE), `${id} returned a secret value`);
+    if (id === "sandbox_get_version") assert.ok(text.includes("STRIPE_KEY"), "names are shown");
+  }
 });

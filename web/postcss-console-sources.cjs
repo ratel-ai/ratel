@@ -16,7 +16,7 @@ const path = require("node:path");
  * sources, so the exclusion cannot live in globals.css: there it would strip
  * the views' classes too.
  *
- * It adds the edition folder (ADR-0021), which is outside the app, so Tailwind
+ * It adds the edition folder (ADR-0022), which is outside the app, so Tailwind
  * skips it unless named. Here and not in globals.css, because the folder comes
  * from the environment, and globals.css must compile with no step before it.
  */

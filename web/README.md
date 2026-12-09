@@ -9,7 +9,7 @@ intelligence that reads them. One Next.js app, two editions
   Needs a Postgres `DATABASE_URL` and nothing else; model keys are optional.
 - **Ratel, Cloud edition** (`RATEL_COMPOSITION=cloud`): the same tree plus the modules of an edition
   folder, which `RATEL_EDITION_DIR` names at build time
-  ([ADR-0021](../docs/adr/0021-edition-folder.md); the folder's contract is in
+  ([ADR-0022](../docs/adr/0022-edition-folder.md); the folder's contract is in
   [`src/lib/composition/README.md`](src/lib/composition/README.md)). Not built here.
 
 ## Layout

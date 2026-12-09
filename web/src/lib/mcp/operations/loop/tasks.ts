@@ -560,8 +560,15 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       domain: "writes",
       title: "Change a task's eval set",
       description:
-        "Edit the runs a task's fixes are tested on: pin, unpin or exclude a case (caseId), add a run (runId, with an optional proposal from draft_task_test to save it as a test), restore an excluded run (caseId or runId), or refresh the set (returns jobId for get_job_status).",
-      keywords: ["edit task eval set", "pin a run", "exclude a run", "save a test"],
+        "Eval gate on a fix, not the evals_* sandbox evals: edit the runs a task's fixes are tested on. Pin, unpin or exclude a case (caseId), add a run (runId; a draft_task_test proposal saves it as a test), restore an excluded run (caseId or runId), or refresh the set (jobId for get_job_status).",
+      keywords: [
+        "edit task eval set",
+        "pin a run",
+        "exclude a run",
+        "save a test",
+        "fix",
+        "eval gate",
+      ],
       scope: "project",
       mutates: true,
       params: z.object({
