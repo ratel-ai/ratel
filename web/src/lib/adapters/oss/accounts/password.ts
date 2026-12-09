@@ -17,13 +17,16 @@ export function createGate(max: number) {
   let running = 0;
   const waiting: Array<() => void> = [];
   return async function gate<T>(job: () => Promise<T>): Promise<T> {
+    // A job that waits is given its slot by the job that ends: the slot is never free in
+    // between, so a job that arrives then cannot take it too.
     if (running >= max) await new Promise<void>((resolve) => waiting.push(resolve));
-    running += 1;
+    else running += 1;
     try {
       return await job();
     } finally {
-      running -= 1;
-      waiting.shift()?.();
+      const next = waiting.shift();
+      if (next) next();
+      else running -= 1;
     }
   };
 }
