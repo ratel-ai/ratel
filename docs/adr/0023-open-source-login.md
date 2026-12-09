@@ -94,9 +94,11 @@ proxy when it is present. Never both. Without a live session:
 | `/api/cron/**` | `CRON_SECRET` |
 | `/api/internal/**` | `RATEL_INTERNAL_SECRET` |
 | `/share/**` | the token in the shared link |
-| `/login`, `/setup`, `/join` | none: the login's own pages |
+| `/login`, `/setup`, `/join`, `/logout`, `/maintenance` | none: the login's own pages |
+| `/_next/**` | none: Next's build output |
+| `/icon.png`, `/og.png`, `/favicon.ico`, `/robots.txt`, and the images in `/agent/` and `/badgers/` | none: the files of `web/public` |
 
-The first seven are the contract with the integrations epic (RAT-1046). A new route that a third
+The first seven rows are the contract with the integrations epic (RAT-1046). A new route that a third
 party calls without a browser session must be added to `OPEN_ROUTES`
 (`web/src/lib/adapters/oss/accounts/routes.ts`) and to this table.
 

@@ -267,10 +267,11 @@ export const CONFIG_SCHEMA = schema({
     /** Imports run in the worker, not in the request. Set it with `APP_ROLE=api` once a worker runs. */
     importsRunInWorker: setting("IMPORTS_RUN_IN_WORKER", one, D.jobs.importsRunInWorker),
     /**
-     * `1` deletes spans and logs older than `otel.spanRetentionDays` and `otel.logRetentionDays`;
-     * `0` keeps them. Unset: on for a new open-source install, off for one upgraded with data and
-     * in the other editions (`lib/jobs/retention.ts`). Raw OTLP bodies follow
-     * `ingest.otlpRawRetentionDays` either way.
+     * `1` deletes spans and logs older than `otel.spanRetentionDays` and `otel.logRetentionDays`,
+     * runtime events after 30 days, rejected runtime events after 7 days, and intent-graph history
+     * and idle intent clusters after 30 days; `0` keeps them all. Unset: on for a new open-source
+     * install, off for one upgraded with data and in the other editions (`lib/jobs/retention.ts`).
+     * Raw OTLP bodies follow `ingest.otlpRawRetentionDays` either way.
      */
     dataRetention: optional("DATA_RETENTION_ENABLED", one),
   },

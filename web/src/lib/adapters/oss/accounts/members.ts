@@ -140,7 +140,9 @@ export async function acceptInvite(
       return { ok: true, account: await createAccount(tx, { ...input, role: asRole(used.role) }) };
     })
     .catch((error: unknown) => {
-      if (error instanceof EmailTaken) {
+      // Two joins with one email at once both pass the check above; the unique index stops the
+      // second, and the invite it used is kept by the rollback.
+      if (error instanceof EmailTaken || isUniqueViolation(error)) {
         return {
           ok: false as const,
           reason: "taken" as const,
@@ -152,6 +154,16 @@ export async function acceptInvite(
 }
 
 class EmailTaken extends Error {}
+
+/**
+ * Postgres's unique violation (23505), on the error or on drizzle's `cause`. Kept here: an adapter
+ * may not import the platform layer (`scripts/check-layers.mjs`).
+ */
+function isUniqueViolation(error: unknown): boolean {
+  const code = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : null);
+  const cause = error && typeof error === "object" ? (error as { cause?: unknown }).cause : null;
+  return code(error) === "23505" || code(cause) === "23505";
+}
 
 async function adminCount(db: AccountsDb): Promise<number> {
   const [row] = await db
@@ -180,17 +192,27 @@ export async function setRole(
       return LAST_ADMIN;
     }
     await tx.update(localAccounts).set({ role }).where(eq(localAccounts.id, accountId));
+    // A member cannot make admins, so the admin links they made while an admin stop working.
+    if (role === "member") {
+      await tx
+        .delete(localInvites)
+        .where(and(eq(localInvites.createdBy, accountId), eq(localInvites.role, "admin")));
+    }
     return { ok: true };
   });
 }
 
-/** Removes a person and signs them out everywhere; refuses to remove the last admin. */
+/**
+ * Removes a person and signs them out everywhere; refuses to remove the last admin. The invites
+ * they made end too, so a removed person cannot come back with a link they kept.
+ */
 export async function removeAccount(db: AccountsDb, accountId: string): Promise<MemberChange> {
   return db.transaction(async (tx) => {
     await lockAdmins(tx);
     const account = await findAccount(tx, accountId);
     if (!account) return NO_MEMBER;
     if (account.role === "admin" && (await adminCount(tx)) <= 1) return LAST_ADMIN;
+    await tx.delete(localInvites).where(eq(localInvites.createdBy, accountId));
     // Their sessions go with them (on delete cascade).
     await tx.delete(localAccounts).where(eq(localAccounts.id, accountId));
     return { ok: true };

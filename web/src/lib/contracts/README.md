@@ -40,8 +40,9 @@ name ingest records is made of (letters, digits, `_`, `.`, `-`). `queryPropertie
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
-each switch is its configured value for the deployment, off when unset (in the open-source
-edition also `experimentalFeatures`). With it, the edition decides each switch per organization,
+each switch is its configured value for the deployment. Unset, it is off, except in the
+open-source edition: there `OSS_DEFAULT_ON` (`feature-flags.ts`) is on, `experimentalFeatures` turns
+on the rest, and `OSS_OPT_IN` stays off until its own `FF_*` is set. A value of 0 always wins. With it, the edition decides each switch per organization,
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 

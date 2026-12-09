@@ -53,6 +53,8 @@ cleanup() {
   if [ "${SMOKE_KEEP:-0}" != 1 ]; then
     dc down --volumes --remove-orphans >/dev/null 2>&1 || true
     docker image rm "ratelai/ratel:$LOCAL_TAG" >/dev/null 2>&1 || true
+    # The generated .env holds this run's secrets; the logs in $OUT stay for the upload.
+    rm -f "$WORK/.env"
   fi
   exit "$code"
 }
@@ -176,19 +178,19 @@ print(len(r["result"]["tools"]))') || fail "MCP tools/list failed"
 [ "$tools" -gt 0 ] || fail "MCP tools/list listed no tool"
 say "   $tools tools"
 
-say "5. No level-50 log line in the first ${WINDOW}s"
+say "5. No error or fatal log line (level 50 or 60) in the first ${WINDOW}s"
 left=$((started + WINDOW - $(date +%s)))
 if [ "$left" -gt 0 ]; then sleep "$left"; fi
 save_logs
 # Read whole before matching: grep -q stops early and would end a pipe under pipefail.
 for service in web worker; do
-  errors=$(grep -c '"level":50' "$OUT/$service.log" || true)
+  errors=$(grep -cE '"level":(50|60)' "$OUT/$service.log" || true)
   if [ "$errors" -gt 0 ]; then
-    grep '"level":50' "$OUT/$service.log" | head -n 5 >&2
-    fail "the $service log has $errors level-50 line(s)"
+    grep -E '"level":(50|60)' "$OUT/$service.log" | head -n 5 >&2
+    fail "the $service log has $errors error or fatal line(s)"
   fi
 done
 state=$(dc ps --all --format '{{.Service}} {{.State}}')
 if grep -v ' running$' <<<"$state" | grep --quiet .; then fail "a container stopped: $state"; fi
 
-say "Passed: admin and key made headless, trace 202 and read back, $tools MCP tools, no level-50 line."
+say "Passed: admin and key made headless, trace 202 and read back, $tools MCP tools, no error or fatal line."

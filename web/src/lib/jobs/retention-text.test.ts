@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { retentionText } from "@/components/console/org/RetentionSection";
+import {
+  RUNTIME_EVENT_REJECT_RETENTION_DAYS,
+  RUNTIME_EVENT_RETENTION_DAYS,
+} from "@/lib/ingest/trace-events/maintenance";
+import { INTENT_GRAPH_SHADOW_RETENTION_DAYS } from "@/lib/readings/intent-graph/maintenance";
 
 const days = { spans: 90, logs: 90 };
 
@@ -22,4 +27,30 @@ test("different span and log days are both named; a setting of 0 is quiet", () =
   const text = retentionText({ enabled: true, why: "setting" }, { spans: 90, logs: 14 });
   assert.match(text.body, /spans older than 90 days and logs older than 14 days/);
   assert.equal(retentionText({ enabled: false, why: "setting" }, days).warn, false);
+});
+
+// Retention also runs the steps that delete working data on shorter clocks; the note names them.
+test("the note names the shorter windows whenever it says what retention deletes", () => {
+  for (const decision of [
+    { enabled: true, why: "new-install" },
+    { enabled: false, why: "upgraded-install" },
+  ] as const) {
+    const text = retentionText(decision, days);
+    assert.match(
+      text.body,
+      new RegExp(`runtime events after ${RUNTIME_EVENT_RETENTION_DAYS} days`),
+    );
+    assert.match(
+      text.body,
+      new RegExp(`rejected runtime events after ${RUNTIME_EVENT_REJECT_RETENTION_DAYS} days`),
+    );
+    // Idle clusters expire on the runtime-event clock (intent-engine/jobs.ts).
+    assert.match(
+      text.body,
+      new RegExp(
+        `intent-graph history and idle intent clusters after ${INTENT_GRAPH_SHADOW_RETENTION_DAYS} days`,
+      ),
+    );
+    assert.equal(INTENT_GRAPH_SHADOW_RETENTION_DAYS, RUNTIME_EVENT_RETENTION_DAYS, decision.why);
+  }
 });

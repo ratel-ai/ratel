@@ -5,11 +5,13 @@ import {
   defaultSecretsCheck as checkOf,
   defaultSecretsMessage,
   configuredOrganizationName as organizationNameOf,
+  publicOriginWarning as originWarningOf,
 } from "./deployment-config";
 
 type Env = Record<string, string | undefined>;
 const configuredOrganizationName = (env: Env) => organizationNameOf(resolveConfig({ env }));
 const check = (env: Env) => checkOf(resolveConfig({ env }));
+const originWarning = (env: Env) => originWarningOf(resolveConfig({ env }));
 
 test("the organization name is trimmed, and blank means none", () => {
   assert.equal(configuredOrganizationName({ RATEL_ORG_NAME: "  Acme  " }), "Acme");
@@ -110,4 +112,19 @@ test("the Cloud composition is left alone", () => {
     check({ ...DEPLOYED, RATEL_COMPOSITION: "cloud", DATABASE_URL: DEFAULT_DB }).action,
     "none",
   );
+});
+
+// The image runs as production, where MCP and the links it prints use BASE_URL, not the request.
+test("a deployed open-source install with a local BASE_URL is warned, naming the setting", () => {
+  const warning = originWarning({ ...DEPLOYED });
+  assert.match(warning ?? "", /BASE_URL/);
+  assert.match(warning ?? "", /localhost/);
+  assert.match(originWarning({ ...DEPLOYED, BASE_URL: "http://127.0.0.1:3000" }) ?? "", /BASE_URL/);
+});
+
+test("no origin warning with a public BASE_URL or APP_PUBLIC_URL, locally, or in Cloud", () => {
+  assert.equal(originWarning({ ...DEPLOYED, BASE_URL: "https://ratel.example.com" }), null);
+  assert.equal(originWarning({ ...DEPLOYED, APP_PUBLIC_URL: "https://ratel.example.com" }), null);
+  assert.equal(originWarning({}), null);
+  assert.equal(originWarning({ ...DEPLOYED, RATEL_COMPOSITION: "cloud" }), null);
 });

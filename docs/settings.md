@@ -106,7 +106,7 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `CRON_DRAIN_TIMEOUT_MS` | `jobs.drainTimeoutMs` | `600000` | How long one drain of the job queue may run before the watchdog reports it. |
 | `JOBS_RUNNING_PER_PROJECT` | `jobs.runningPerProject` | `1` | Jobs one project may have running at once. 0 turns the cap off. |
 | `IMPORTS_RUN_IN_WORKER` | `jobs.importsRunInWorker` | off | Imports run in the worker, not in the request. Set it with `APP_ROLE=api` once a worker runs. Values: `1` for on; anything else is off. |
-| `DATA_RETENTION_ENABLED` | `jobs.dataRetention` | unset | `1` deletes spans and logs older than `otel.spanRetentionDays` and `otel.logRetentionDays`; `0` keeps them. Unset: on for a new open-source install, off for one upgraded with data and in the other editions (`lib/jobs/retention.ts`). Raw OTLP bodies follow `ingest.otlpRawRetentionDays` either way. Values: `1` for on; anything else is off. |
+| `DATA_RETENTION_ENABLED` | `jobs.dataRetention` | unset | `1` deletes spans and logs older than `otel.spanRetentionDays` and `otel.logRetentionDays`, runtime events after 30 days, rejected runtime events after 7 days, and intent-graph history and idle intent clusters after 30 days; `0` keeps them all. Unset: on for a new open-source install, off for one upgraded with data and in the other editions (`lib/jobs/retention.ts`). Raw OTLP bodies follow `ingest.otlpRawRetentionDays` either way. Values: `1` for on; anything else is off. |
 
 ## Feature flags
 

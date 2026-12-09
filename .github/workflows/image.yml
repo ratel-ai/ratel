@@ -236,9 +236,10 @@ jobs:
           REF: docker.io/ratelai/ratel:${{ needs.merge.outputs.version }}
         run: |
           docker pull "$REF"
+          # The image refuses the public default secrets; this throwaway database has them.
           docker run -d --name ratel --network host \
             -e DATABASE_URL=postgres://ratel:ratel@127.0.0.1:5432/ratel -e DATABASE_SSL=disable \
-            -e DATABASE_MIGRATE_ON_BOOT=1 "$REF"
+            -e RATEL_INSECURE_DEFAULTS=1 -e DATABASE_MIGRATE_ON_BOOT=1 "$REF"
       - name: Wait for /api/health
         run: |
           for _ in $(seq 60); do

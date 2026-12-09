@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type GuardRequest, isOpenRoute, needsSession, refuse, safeNext } from "./routes";
+import {
+  crossSiteRequest,
+  type GuardRequest,
+  isOpenRoute,
+  needsSession,
+  refuse,
+  safeNext,
+} from "./routes";
 
 const get = (pathname: string, search = ""): GuardRequest => ({
   pathname,
@@ -46,8 +53,17 @@ describe("open routes", () => {
       "/_next/static/a.js",
       "/icon.png",
       "/badgers/a.svg",
+      "/badgers/tangled.png",
+      "/agent/portrait.png",
     ]) {
       assert.equal(needsSession({ pathname: path }), false, path);
+    }
+  });
+
+  // The two public folders hold images; a page put under those paths later stays behind the login.
+  it("only images are public under /agent and /badgers", () => {
+    for (const path of ["/agent", "/agent/settings", "/badgers", "/badgers/README.md"]) {
+      assert.equal(needsSession({ pathname: path }), true, path);
     }
   });
 });
@@ -109,5 +125,49 @@ describe("safeNext", () => {
     ]) {
       assert.equal(safeNext(bad), "/", String(bad));
     }
+  });
+  // A URL parser drops tabs and newlines and reads a backslash as a slash, so each of these is
+  // "//evil.example" to a browser: another origin.
+  it("refuses a path that a browser reads as another origin", () => {
+    for (const bad of [
+      "/\t/evil.example",
+      "/\n/evil.example",
+      "/\r/evil.example",
+      "/\t\\evil.example",
+      "/\\/evil.example",
+      "/.//evil.example",
+      "/x/..//evil.example",
+    ]) {
+      const safe = safeNext(bad);
+      assert.equal(
+        new URL(safe, "https://ratel.example/login").origin,
+        "https://ratel.example",
+        JSON.stringify(bad),
+      );
+      assert.equal(safe, "/", JSON.stringify(bad));
+    }
+  });
+  it("refuses the login behind a query or dot segments", () => {
+    for (const bad of ["/login?next=/x", "/x/../login", "/setup#a"]) {
+      assert.equal(safeNext(bad), "/", bad);
+    }
+  });
+  it("keeps the query and the fragment of a path on this site", () => {
+    assert.equal(
+      safeNext("/project/p1/traces?q=a%20b#turn-2"),
+      "/project/p1/traces?q=a%20b#turn-2",
+    );
+  });
+});
+
+describe("crossSiteRequest", () => {
+  it("is true only when the browser says another site sent it", () => {
+    assert.equal(crossSiteRequest(new Headers({ "sec-fetch-site": "cross-site" })), true);
+    for (const site of ["same-origin", "same-site", "none"]) {
+      assert.equal(crossSiteRequest(new Headers({ "sec-fetch-site": site })), false, site);
+    }
+  });
+  it("is false without the header: an old browser or a script signs out as before", () => {
+    assert.equal(crossSiteRequest(new Headers()), false);
   });
 });
