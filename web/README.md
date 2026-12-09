@@ -43,6 +43,11 @@ route handler:
 - `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with a
   `noindex` robots tag, or a redirect in the browser. An unknown report or share link and a
   signed-in `/` answer this way. `src/app/streamed-status.test.ts` checks the tags Next writes.
+- A console page goes under `app/(console)`, which renders the console shell once. A gated area
+  is a nested route group there, such as `(evals-gate)`, `(sandbox-gate)` or `(repositories-gate)`,
+  whose layout calls `notFound()` when its flag is off. No other layout renders `ConsoleLayout` or
+  `ConsoleFrame`: a second copy remounts the shell on each navigation in or out of it, so the
+  shell skeleton shows and the sidebar loses its scroll. `src/lib/console/wiring.test.ts` checks it.
 - A GET route handler that reads nothing from the request is prerendered at build: await
   `requestRead()` (`src/lib/contracts/request-read.ts`) first when it must answer per request, as
   `/api/health` does.
@@ -156,8 +161,10 @@ with every signal run, except one kind that stands on the outcome reading's mode
 shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`)
 on its own. The eval gate's pages live in the
-route group `app/(console)/(eval-gate)`, whose layout answers a real 404 with the feature off, above
-the project's loading boundary. Everything else is on for everyone, as upstream retired its flags:
+route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off, above
+the project's loading boundary. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
+`(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
+gated the same way under the console shell. Everything else is on for everyone, as upstream retired its flags:
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on

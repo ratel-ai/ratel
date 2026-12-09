@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import ConsoleLayout from "@/app/(console)/layout";
 import ProjectLayout from "@/app/(console)/project/[projectId]/layout";
 import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 
@@ -10,22 +9,16 @@ import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 export const instant = false;
 
 /**
- * The Sandboxes pages: the console behind the flag. It is not in the `(console)` group: the
- * console layout streams its shell at once, and a status cannot change after that. Here the flag
- * is read above the shell, so with the flag off each page answers 404.
+ * The Sandboxes pages: the console behind the flag, under the shared console shell so a
+ * navigation to or from them keeps the sidebar mounted. With the flag off each page shows the
+ * console's not-found page; the shell has already streamed, so the status stays 200 and the page
+ * carries `noindex`.
  */
-export default async function GatedProjectLayout({
-  children,
-  params,
-}: {
+export default async function GatedProjectLayout(props: {
   children: ReactNode;
   params: Promise<{ projectId: string }>;
 }) {
-  const { projectId } = await params;
+  const { projectId } = await props.params;
   if (!(await sandboxesEnabledForProject(projectId))) notFound();
-  return (
-    <ConsoleLayout>
-      <ProjectLayout params={params}>{children}</ProjectLayout>
-    </ConsoleLayout>
-  );
+  return ProjectLayout(props);
 }
