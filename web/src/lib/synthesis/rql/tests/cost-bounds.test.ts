@@ -3,7 +3,7 @@ import { before, test } from "node:test";
 import { MAX_SQL_TEXT, QUERY_VERSION, type SqlQuery } from "@/lib/contracts/query";
 import { RQL_POOL_MAX } from "@/lib/platform/db/rql-pool";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
-import { QueryError, runQuery } from "@/lib/synthesis/metrics/query";
+import { QueryError, runQuery, type SqlResult } from "@/lib/synthesis/metrics/query";
 import { createPgRqlExecutor, FETCH_ROWS, type RqlPool } from "../adapters/pg-executor";
 import { warmParser } from "../adapters/pgsql-ast-parser";
 import {
@@ -16,7 +16,15 @@ import {
 import { RQL_TABLES } from "../domain/catalog";
 import { RqlBusyError, type RqlExecution, type RqlExecutor } from "../ports/executor";
 import { sqlQueryRunner } from "../query";
-import { createRqlGate, RQL_PLACES_PER_PROJECT, runRql } from "../run";
+import {
+  createRqlGate,
+  createRqlPlaces,
+  RQL_PLACES_PER_PROJECT,
+  RQL_POOL_PLACES,
+  type RqlGate,
+  type RqlRunDeps,
+  runRql,
+} from "../run";
 
 /**
  * What one query can cost: its output columns, its cells, its bytes, the time of its compile and
@@ -59,6 +67,17 @@ function executor(answer: (run: RqlExecution) => Promise<unknown[][]>) {
 }
 
 const quiet = { observe: async () => {} };
+/**
+ * What a run of a test shares with no other test: its gate, its places of the pool, and no read of
+ * the project for its organization. The places of the process (`rqlPlaces`) are left alone, so a
+ * run that one test holds never takes a place from the next test.
+ */
+const alone = (): Pick<RqlRunDeps, "observe" | "gate" | "places" | "organizationOf"> => ({
+  ...quiet,
+  gate: createRqlGate(),
+  places: createRqlPlaces(RQL_POOL_PLACES),
+  organizationOf: async () => undefined,
+});
 /** Kind sql reads through the RQL pool: the metrics db is only the argument of the contract. */
 const NO_DB = {} as never;
 
@@ -92,7 +111,7 @@ test("a cell over maxCellChars is cut, and the result is marked truncated", asyn
   const result = await runRql(
     await compiled("select name, attributes, model from events"),
     { projectId: A },
-    { ...quiet, executor: fake, gate: createRqlGate() },
+    { ...alone(), executor: fake },
   );
   assert.ok(result.ok);
   const [name, attrs, model] = result.rows[0] as [string, string, string];
@@ -110,7 +129,7 @@ test("the rows stop before maxResultBytes, and the result is marked truncated", 
   const result = await runRql(
     await compiled(`select name from events limit ${RQL_LIMITS.maxLimit}`),
     { projectId: A },
-    { ...quiet, executor: fake, gate: createRqlGate() },
+    { ...alone(), executor: fake },
   );
   assert.ok(result.ok);
   assert.equal(runs[0].maxBytes, RQL_LIMITS.maxResultBytes);
@@ -267,10 +286,10 @@ test("a stored sql text over the cap gives a clear error at run, not a crash", a
  * The RQL pool of this server as a fake: `RQL_POOL_MAX` connections for every project, a run past
  * them is `RqlBusyError` (the connect timeout). A console or `run_rql` run of project A holds its
  * connection until `release`; any other run (project B, an alert rule) answers at once.
+ * `opened(count)` settles when `count` connections are open at the same time.
  */
 function poolOfEight() {
-  let open = 0;
-  let most = 0;
+  const open = counter();
   const runs: RqlExecution[] = [];
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
@@ -278,35 +297,95 @@ function poolOfEight() {
   });
   const value: RqlExecutor = {
     async execute(run) {
-      if (open >= RQL_POOL_MAX)
+      if (open.value() >= RQL_POOL_MAX)
         throw new RqlBusyError(new Error("timeout exceeded when trying to connect"));
-      open += 1;
-      most = Math.max(most, open);
+      open.add(1);
       runs.push(run);
       try {
         if (run.projectId === A && run.timeoutMs !== RQL_LIMITS.alertTimeoutMs) await held;
         return [["t"]];
       } finally {
-        open -= 1;
+        open.add(-1);
       }
     },
   };
-  return { executor: value, runs, release: () => release(), open: () => open, most: () => most };
+  return {
+    executor: value,
+    runs,
+    release: () => release(),
+    open: open.value,
+    most: open.most,
+    opened: open.reached,
+  };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/**
+ * A gate that says when a caller joins its queue: `queued(count)` settles when `count` callers
+ * found no free place. It takes and frees the places as `createRqlGate` does.
+ */
+function watchedGate(max: number) {
+  const gate = createRqlGate(max);
+  const queue = counter();
+  const value: RqlGate = {
+    enter: (projectId) => gate.enter(projectId),
+    wait(projectId, waitMs) {
+      // The check that `wait` of the gate makes first: a caller with no place joins the queue.
+      const leave = gate.enter(projectId);
+      if (leave) return Promise.resolve(leave);
+      queue.add(1);
+      return gate.wait(projectId, waitMs);
+    },
+  };
+  return { gate: value, queued: queue.reached };
+}
+
+/** A count that a test waits for: `reached(at)` settles once the count is `at` or more. */
+function counter() {
+  let value = 0;
+  let most = 0;
+  let waiters: { at: number; resolve: () => void }[] = [];
+  return {
+    add(by: 1 | -1) {
+      value += by;
+      most = Math.max(most, value);
+      for (const waiter of waiters) if (value >= waiter.at) waiter.resolve();
+      waiters = waiters.filter((waiter) => value < waiter.at);
+    },
+    value: () => value,
+    most: () => most,
+    reached: (at: number) =>
+      new Promise<void>((resolve) => {
+        if (value >= at) resolve();
+        else waiters.push({ at, resolve });
+      }),
+  };
+}
 
 // The parse workers load before the first test: a compile then takes no start.
 before(() => warmParser());
 
 /**
- * Project A fills every place of its console and `run_rql` paths, through the gates of this
- * process, and one more query of each path waits. What is left of the pool is what B and the
- * alert rules get.
+ * Runs `body` while project A fills every place of its console and `run_rql` paths, and one more
+ * query of each path waits in the queue of its gate. What is left of the pool is what B and the
+ * alert rules get. The gates and the places are of this call alone. A's runs are released at the
+ * end, also when `body` or the count fails, so no run outlasts its test.
  */
-async function projectAHoldsItsPlaces() {
+async function whileProjectAHoldsItsPlaces(
+  body: (held: {
+    pool: ReturnType<typeof poolOfEight>;
+    read: (projectId: string, scope: QueryScope, text?: string) => Promise<SqlResult>;
+    /** Releases A's runs: each of them, the two that waited too, gives its answer. */
+    done: () => Promise<void>;
+  }) => Promise<void>,
+) {
   const pool = poolOfEight();
-  const runner = sqlQueryRunner({ run: { ...quiet, executor: pool.executor } });
+  const consoleGate = watchedGate(RQL_LIMITS.parallelConsoleQueriesPerProject);
+  const agentGate = watchedGate(RQL_LIMITS.parallelQueriesPerProject);
+  const runner = sqlQueryRunner({
+    run: { ...alone(), executor: pool.executor, gate: consoleGate.gate },
+    agentGate: agentGate.gate,
+    alertGate: createRqlGate(RQL_LIMITS.parallelAlertQueriesPerProject),
+  });
   const read = (projectId: string, scope: QueryScope, text = "select trace_id from traces") =>
     runner(
       projectId,
@@ -315,20 +394,29 @@ async function projectAHoldsItsPlaces() {
       NO_DB,
     );
   const agent = { ...SCOPE, purpose: "agent" as const };
-  const held = [
+  const runs = [
     ...Array.from({ length: RQL_LIMITS.parallelConsoleQueriesPerProject + 1 }, () =>
       read(A, SCOPE),
     ),
     ...Array.from({ length: RQL_LIMITS.parallelQueriesPerProject + 1 }, () => read(A, agent)),
   ];
-  await settle();
   const own = RQL_LIMITS.parallelConsoleQueriesPerProject + RQL_LIMITS.parallelQueriesPerProject;
-  assert.equal(pool.open(), own, "A holds 4 console and 2 run_rql connections, no more");
-  const done = async () => {
+  try {
+    // A's runs hold their connections, and the one more query of each path is in its queue.
+    await Promise.all([pool.opened(own), consoleGate.queued(1), agentGate.queued(1)]);
+    assert.equal(pool.open(), own, "A holds 4 console and 2 run_rql connections, no more");
+    await body({
+      pool,
+      read,
+      done: async () => {
+        pool.release();
+        await Promise.all(runs);
+      },
+    });
+  } finally {
     pool.release();
-    await Promise.all(held);
-  };
-  return { pool, read, done };
+    await Promise.allSettled(runs);
+  }
 }
 
 test("no project can hold every RQL connection: the places of its paths are fewer than the pool", () => {
@@ -344,35 +432,37 @@ test("no project can hold every RQL connection: the places of its paths are fewe
 });
 
 test("project B is answered while project A holds its 4 console and 2 run_rql places, on a pool of 8", async () => {
-  const { pool, read, done } = await projectAHoldsItsPlaces();
-  const answer = await read(B, SCOPE);
-  assert.equal(answer.kind, "sql");
-  assert.deepEqual(answer.kind === "sql" && answer.rows, [["t"]]);
-  const agentAnswer = await read(B, { ...SCOPE, purpose: "agent" });
-  assert.equal(agentAnswer.kind, "sql");
-  assert.equal(pool.runs.filter(({ projectId }) => projectId === B).length, 2);
-  await done();
-  assert.ok(pool.most() < RQL_POOL_MAX, "the pool never ran out");
+  await whileProjectAHoldsItsPlaces(async ({ pool, read, done }) => {
+    const answer = await read(B, SCOPE);
+    assert.equal(answer.kind, "sql");
+    assert.deepEqual(answer.kind === "sql" && answer.rows, [["t"]]);
+    const agentAnswer = await read(B, { ...SCOPE, purpose: "agent" });
+    assert.equal(agentAnswer.kind, "sql");
+    assert.equal(pool.runs.filter(({ projectId }) => projectId === B).length, 2);
+    await done();
+    assert.ok(pool.most() < RQL_POOL_MAX, "the pool never ran out");
+  });
 });
 
 test("an alert rule of project A still evaluates while A holds its console and run_rql places", async () => {
-  const { pool, read, done } = await projectAHoldsItsPlaces();
-  // A's rule and B's widget at the same time: they take the last two connections of the pool.
-  const [rule, other] = await Promise.all([
-    read(A, { ...SCOPE, purpose: "alert" }, "select count(*) from traces"),
-    read(B, SCOPE),
-  ]);
-  assert.equal(rule.kind, "sql");
-  assert.equal(other.kind, "sql");
-  assert.ok(
-    pool.runs.some(
-      ({ projectId, timeoutMs }) => projectId === A && timeoutMs === RQL_LIMITS.alertTimeoutMs,
-    ),
-    "the rule ran with the alert timeout",
-  );
-  assert.equal(pool.open(), 6, "A's console and run_rql places are still held");
-  await done();
-  assert.ok(pool.most() <= RQL_POOL_MAX, "the pool never ran out");
+  await whileProjectAHoldsItsPlaces(async ({ pool, read, done }) => {
+    // A's rule and B's widget at the same time: they take the last two connections of the pool.
+    const [rule, other] = await Promise.all([
+      read(A, { ...SCOPE, purpose: "alert" }, "select count(*) from traces"),
+      read(B, SCOPE),
+    ]);
+    assert.equal(rule.kind, "sql");
+    assert.equal(other.kind, "sql");
+    assert.ok(
+      pool.runs.some(
+        ({ projectId, timeoutMs }) => projectId === A && timeoutMs === RQL_LIMITS.alertTimeoutMs,
+      ),
+      "the rule ran with the alert timeout",
+    );
+    assert.equal(pool.open(), 6, "A's console and run_rql places are still held");
+    await done();
+    assert.ok(pool.most() <= RQL_POOL_MAX, "the pool never ran out");
+  });
 });
 
 test("a connect timeout of the pool gives rql_busy, not the setup error", async () => {
@@ -383,7 +473,7 @@ test("a connect timeout of the pool gives rql_busy, not the setup error", async 
     runRql(
       await compiled("select trace_id from traces"),
       { projectId: A },
-      { ...quiet, executor: createPgRqlExecutor(pool(error)), gate: createRqlGate() },
+      { ...alone(), executor: createPgRqlExecutor(pool(error)) },
     );
   const busy = await run(new Error("timeout exceeded when trying to connect"));
   assert.ok(!busy.ok);
@@ -421,7 +511,7 @@ test("rows the executor stopped on its byte cap mark the result truncated, thoug
   const result = await runRql(
     await compiled(`select ${columns} from events limit ${RQL_LIMITS.maxLimit}`),
     { projectId: A },
-    { ...quiet, executor: fake, gate: createRqlGate() },
+    { ...alone(), executor: fake },
   );
   assert.ok(result.ok);
   assert.equal(result.rows.length, count);

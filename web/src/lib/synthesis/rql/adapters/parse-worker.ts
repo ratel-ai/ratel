@@ -57,9 +57,10 @@ export interface ParseWorkerOptions {
 export type ParserEvent =
   /**
    * A worker is ready. `startMs`: the time the worker measured to load and warm up, without the
-   * wait of the server's thread. `slow`: longer than `startMs` of the options.
+   * wait of the server's thread. `slow`: longer than `startMs` of the options. `warmedTexts`: the
+   * warm-up texts the worker parsed before it said it is ready. Zero is a worker that starts cold.
    */
-  | { kind: "ready"; startMs: number; waitedMs: number; slow: boolean }
+  | { kind: "ready"; startMs: number; waitedMs: number; slow: boolean; warmedTexts: number }
   /** A parse stopped its wait for a worker that starts. The worker goes on with its start. */
   | { kind: "late"; waitedMs: number }
   /** A worker did not start. The next start comes in `retryInMs`. */
@@ -233,7 +234,7 @@ export class ParseWorker<T> {
   }
 
   /** A worker is ready: no failure in a row, and the spare starts now. */
-  private started(slot: Slot<T>, startMs: number): void {
+  private started(slot: Slot<T>, startMs: number, warmedTexts: number): void {
     this.failures = 0;
     this.lastFailure = undefined;
     this.options.onEvent?.({
@@ -241,6 +242,7 @@ export class ParseWorker<T> {
       startMs,
       waitedMs: performance.now() - slot.startedAt,
       slow: startMs > this.limits.startMs,
+      warmedTexts,
     });
     if (this.current === slot && !this.spare) this.spare = this.start();
   }
@@ -332,13 +334,13 @@ export class ParseWorker<T> {
     // its own deadline timer. A worker that fails or exits is dropped; a parse it held settles at
     // once as unavailable.
     worker.unref();
-    channel.port1.on("message", (message: Answer<T> | { ready: true; ms: number }) => {
+    channel.port1.on("message", (message: Answer<T> | Ready) => {
       if ("ready" in message) {
         clearTimeout(giveUp);
         if (slot.state !== "starting") return;
         slot.state = "ready";
         settle("ready");
-        this.started(slot, message.ms);
+        this.started(slot, message.ms, message.warmed);
         return;
       }
       slot.pending?.(message);
@@ -373,6 +375,13 @@ function within(
   });
 }
 
+/** The worker is ready: the time of its start, and the warm-up texts it parsed. */
+interface Ready {
+  ready: true;
+  ms: number;
+  warmed: number;
+}
+
 type Answer<T> =
   | { serial: number; ok: true; value: T; ms: number }
   | { serial: number; ok: false; message: string; ms: number };
@@ -399,7 +408,8 @@ function stop<T>(slot: Slot<T>): void {
 
 /**
  * The code of the worker. It loads the package, or exits when it cannot, parses each warm-up text
- * (an error is no fault: a warm-up runs the grammar only), and says it is ready. Then it answers
+ * (an error is no fault: a warm-up runs the grammar only), and says it is ready, with the count of
+ * the texts it parsed. Then it answers
  * each text with the result of `entry`: the value, or the message of the error it threw. Each text
  * gets an answer.
  */
@@ -412,12 +422,14 @@ try {
 } catch {
   process.exit(1);
 }
+let warmed = 0;
 for (const text of workerData.warmup) {
   try {
     parser[workerData.entry](text, workerData.options);
   } catch {
     // A warm-up runs the grammar: its result is not used.
   }
+  warmed += 1;
 }
 port.on("message", ({ serial, text }) => {
   let answer;
@@ -439,7 +451,7 @@ port.on("message", ({ serial, text }) => {
     }
   }
 });
-port.postMessage({ ready: true, ms: performance.timeOrigin + performance.now() - workerData.startedAtEpochMs });
+port.postMessage({ ready: true, ms: performance.timeOrigin + performance.now() - workerData.startedAtEpochMs, warmed });
 `;
 
 /**

@@ -4,6 +4,11 @@
 
 Accepted, behind `EXPERIMENTAL_INGEST_QUEUE=1` (off by default).
 
+Amended 2026-12-09: this queue stays. It is a supported choice next to the Kafka queue of
+[ADR-0010](0010-kafka-ingest.md): it needs no service besides Postgres, where Kafka keeps the order of
+each project and accepts while Postgres is down. The switch keeps its name. A self-hoster chooses with
+`docs/self-hosting/ingest-queue.md`.
+
 ## Context
 
 `POST /api/v1/traces`, `/logs` and `/events` decoded, normalized and wrote every derived table

@@ -4,7 +4,8 @@ By default Ratel stores each request while it answers. You do not need Kafka. If
 Ratel can put it between the ingest routes and the store: the routes publish each accepted request
 to a topic and answer at once, and the worker reads the topic and stores what it reads. A slow or
 stopped database then does not slow your senders. The design is in
-[ADR 0010](../adr/0010-kafka-ingest.md).
+[ADR 0010](../adr/0010-kafka-ingest.md). To compare Kafka with direct ingest and the Postgres queue, and
+to switch between them, read [Choose how ingest is stored](ingest-queue.md).
 
 Two switches control this. Each one does one thing:
 
@@ -44,7 +45,8 @@ INGEST_KAFKA_SECURITY=plaintext         # plaintext, tls, or iam (Amazon MSK)
   `INGEST_KAFKA_WRITE_TOPIC`. The error names the missing variable.
 - `EXPERIMENTAL_INGEST_QUEUE` (the Postgres queue of [ADR 0009](../adr/0009-queued-ingest.md))
   does not change the writer. With the writer on, the routes put nothing in the Postgres queue.
-  The worker still drains what the Postgres queue holds.
+  The worker still drains what the Postgres queue holds. Both queues are supported choices: see
+  [Choose how ingest is stored](ingest-queue.md).
 
 ## 2. Create the topics
 
