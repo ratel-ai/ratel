@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -23,9 +23,11 @@ import {
 } from "@/components/console/traces/TracesSkeletons";
 
 /**
- * Upstream's loading skeletons for the catalogs, the playground, trace compare and the
- * organization's MCP page: each route draws a skeleton in its own page's shape while it loads,
- * instead of the project overview's (or nothing), with the page's real header.
+ * Every console page draws its own header at once (L5). A page is synchronous: it renders its own
+ * skeleton, with the page's real header, as the fallback of a Suspense around everything it
+ * reads, so the prefetched App Shell carries it and a click shows the page's title before any
+ * read. No `loading.tsx` stands in: one would show its skeleton for every page below it. The
+ * guard below walks the app; the tests above pin the skeletons' markup.
  */
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "../../app/(console)");
@@ -205,5 +207,69 @@ test("no page draws the generic gray header while it loads", () => {
   }
 });
 
-// The Catalog, Test a search, Trace compare, Calibration and Integrations pages draw their
-// skeletons as their page's Suspense fallback (L5, `project/[projectId]/header-first.test.ts`).
+/** Every loading.tsx under a folder. */
+function loadingFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name === "loading.tsx")
+    .map((entry) => join(entry.parentPath, entry.name));
+}
+
+test("no loading.tsx is left, in the open-source app or the linked edition's routes", () => {
+  const WEB = join(APP, "..", "..", "..");
+  const EE_ROUTES = join(WEB, "..", "ee", "src", "src", "routes");
+  assert.deepEqual([...loadingFiles(join(APP, "..")), ...loadingFiles(EE_ROUTES)], []);
+});
+
+/**
+ * Why a page's source does not draw its header first, or null. A page either redirects (an
+ * address with nothing to show: it needs no boundary of its own), or its default export is
+ * synchronous, opts out of nothing, and returns a Suspense with a fallback before anything else.
+ */
+export function headerFirstProblem(source: string): string | null {
+  if (/export default async function/.test(source))
+    return /\b(permanentRedirect|redirect)\(/.test(source)
+      ? null
+      : "awaits before it draws its header: render a skeleton in Suspense first";
+  const start = source.search(/export default function/);
+  if (start < 0) return "has no default page function";
+  if (/^export const instant\b/m.test(source)) return "still opts out with `instant`";
+  const body = source.slice(start);
+  const returned = /\breturn\s*\(?\s*(<[A-Za-z.]+)/.exec(body)?.[1];
+  if (returned !== "<Suspense") return "does not return its Suspense first";
+  if (/<Suspense\s+fallback=\{\s*null\s*\}/.test(body)) return "has an empty fallback";
+  if (!/<Suspense\s+fallback=/.test(body)) return "has a Suspense without its skeleton";
+  return null;
+}
+
+test("every console page draws its header first, or only redirects", () => {
+  const problems = pageFiles(APP)
+    .map((file) => [file.slice(APP.length + 1), headerFirstProblem(readFileSync(file, "utf8"))])
+    .filter(([, problem]) => problem !== null);
+  assert.deepEqual(problems, []);
+});
+
+test("the guard fails a page that awaits before its header", () => {
+  const awaits = `export default async function Page({ params }) {
+  const { projectId } = await params;
+  return <TracesView projectId={projectId} />;
+}`;
+  assert.match(headerFirstProblem(awaits) ?? "", /awaits before it draws its header/);
+  const header = `export default function Page(props) {
+  return (
+    <Suspense fallback={<TracesSkeleton />}>
+      <Content {...props} />
+    </Suspense>
+  );
+}`;
+  assert.equal(headerFirstProblem(header), null);
+  assert.equal(
+    headerFirstProblem(header.replace("<TracesSkeleton />", "null")),
+    "has an empty fallback",
+  );
+  assert.match(headerFirstProblem(`export const instant = false;\n${header}`) ?? "", /instant/);
+  const redirect = `export default async function Old({ params }) {
+  redirect(\`/project/\${(await params).projectId}/traces\`);
+}`;
+  assert.equal(headerFirstProblem(redirect), null);
+});
