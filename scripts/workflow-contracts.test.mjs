@@ -137,6 +137,14 @@ test("image.yml tags an image only after both platforms are pushed", () => {
   assert.match(jobBody(imageWorkflow, "smoke"), /needs: merge\n/);
 });
 
+// The image runs as production and refuses the public default secrets. This job starts it on a
+// throwaway database with the default password and no salt, so it must say so, or it never starts.
+test("image.yml starts the pushed image on the default secrets by choice", () => {
+  const smoke = jobBody(imageWorkflow, "smoke");
+  assert.match(smoke, /POSTGRES_PASSWORD: ratel\n/);
+  assert.match(smoke, /-e RATEL_INSECURE_DEFAULTS=1 /);
+});
+
 // A release whose image fails the smoke test gets no tag: merge, the only job that tags, needs it.
 test("image.yml runs the release smoke test on the pushed digest before any tag", () => {
   const smoke = jobBody(imageWorkflow, "release-smoke");
