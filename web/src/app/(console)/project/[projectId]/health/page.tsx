@@ -54,11 +54,17 @@ import {
   loadTaskCompletionCard,
   type TaskCompletionCard,
 } from "@/lib/views/health/root-causes/completion-card";
+import { issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import {
+  healthOneIssueListEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
 } from "@/lib/views/health/session-issues/gate";
+import {
+  loadOneIssueList,
+  type OneIssueListModel,
+} from "@/lib/views/health/session-issues/one-list";
 import {
   loadSessionIssuesSummary,
   type SessionIssuesSummaryModel,
@@ -122,6 +128,7 @@ export default async function AgentHealthPage({
     hallucinationRate,
     sessionIssues,
     rootCauses,
+    oneList,
   ] = await Promise.all([
     loadOrFallback({
       operation: "agent_health_model",
@@ -214,6 +221,24 @@ export default async function AgentHealthPage({
               : null,
         })
       : null,
+    // Behind `healthOneIssueList` (and `healthSessionIssues`): its own issues and the session issues in one
+    // list, in place of its two sections. Off, nothing is read; a failed read shows the two sections.
+    loadOrFallback<OneIssueListModel | null>({
+      operation: "agent_health_one_issue_list",
+      distinctId,
+      fallback: null,
+      load: async () =>
+        (await healthOneIssueListEnabled(organization)) &&
+        (await sessionIssuesEnabled(organization))
+          ? loadOneIssueList({
+              projectId: project.id,
+              organization,
+              windowDays,
+              skipWaits: await sessionIssueWaitsEnabled(organization),
+              coverage: await sessionIssueCoverageEnabled(organization),
+            })
+          : null,
+    }),
   ]);
   // The example allowance, kept for when an issue is opened (the model carries none).
   const model = {
@@ -303,6 +328,11 @@ export default async function AgentHealthPage({
       taskCompletion={taskCompletion}
       hallucinationRate={hallucinationRate}
       sessionIssues={sessionIssues}
+      oneIssueList={
+        oneList && oneList.page.state === "ready"
+          ? { ...oneList, fixLinks: fixes ? issueFixLinks(project.id, fixes.open) : null }
+          : null
+      }
       rootCauses={rootCauses}
     />
   );

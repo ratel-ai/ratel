@@ -124,10 +124,12 @@ export interface IssuesTableProps extends ListProps {
   matched?: Readonly<Record<string, readonly HealthMatch[]>>;
   /** Issues whose fix was marked applied, by issue id, with what the readings since say. */
   applied?: Readonly<Record<string, string>>;
+  /** The one list (`healthOneIssueList`): both sources already in one order; `rows` and `healthRows` are then not listed. */
+  oneList?: readonly ListRow[];
 }
 
 /** A row of the list: a session issue, or one of Agent health's own. */
-type ListRow = IssueRow | HealthIssueRow;
+export type ListRow = IssueRow | HealthIssueRow;
 const isHealth = (row: ListRow): row is HealthIssueRow => "signalId" in row;
 
 const FIX_LINK =
@@ -170,10 +172,12 @@ export function IssuesTable({
   healthRows = [],
   matched,
   applied = {},
+  oneList,
   ...props
 }: IssuesTableProps) {
   const { projectId, query, sent, now } = props;
-  const listed: readonly ListRow[] = healthRows.length > 0 ? [...rows, ...healthRows] : rows;
+  const listed: readonly ListRow[] =
+    oneList ?? (healthRows.length > 0 ? [...rows, ...healthRows] : rows);
   // Every row opens the Panel, Agent health's too: `j` and `k` step through the whole list.
   const panel = usePanel(listed, (row) => row.id);
   const ranked = fixFirst !== undefined && fixFirst.size > 0;

@@ -10,6 +10,7 @@ import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import { type IssueFixLink, issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import {
+  healthOneIssueListEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
@@ -107,10 +108,22 @@ export default async function SessionIssuesPage({
         }),
       ])
     : ([await loadModel(), null, null, {}] as const);
+  // Behind `healthOneIssueList`: Agent health's own issues are sorted in with the session issues and
+  // always listed, read even without the session fixes. Off, the page is as before.
+  const oneList = await healthOneIssueListEnabled(organization);
+  const listedHealth =
+    oneList && !withFixes
+      ? await loadOrFallback({
+          operation: "session_issues_health_issues",
+          distinctId,
+          fallback: null,
+          load: () => loadHealthIssues(project.id, organization),
+        })
+      : healthIssues;
   // One list: an issue of Agent health a session issue already tells is named in that issue's Panel, the rest are rows.
   const health: HealthIssueRows | null =
-    healthIssues && model.state === "ready"
-      ? healthIssueRows(project.id, healthIssues, model.list.rows)
+    listedHealth && model.state === "ready"
+      ? healthIssueRows(project.id, listedHealth, model.list.rows, { oneList })
       : null;
   // Agent health's own issues are listed only when asked for (`health=1`), or when a link opens one of them.
   const peek = Array.isArray(search.peek) ? search.peek[0] : search.peek;
@@ -135,6 +148,7 @@ export default async function SessionIssuesPage({
       health={health}
       showHealth={showHealth}
       applied={applied}
+      oneList={oneList}
     />
   );
 }

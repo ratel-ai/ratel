@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement } from "react";
+import { OneIssueList } from "@/components/console/health/focused/OneIssueList";
+import { SessionIssuesView } from "@/components/console/session-issues/SessionIssuesView";
+import {
+  buildProblemsDemo,
+  PROBLEMS_DEMO_DAYS,
+  problemsDemoRows,
+} from "@/lib/console/seed/problems-demo";
+import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
+import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
+import { issue } from "@/lib/views/fixes/test-fixtures";
+import { render } from "@/lib/views/tasks/test-support";
+import { buildOneIssueList } from "./one-list";
+import { buildProblemsPage } from "./page-model";
+import { DEFAULT_PROBLEMS_QUERY } from "./paths";
+
+/**
+ * The one issue list (`healthOneIssueList`) on both pages, over the demo's reading and a few of
+ * Agent health's own issues: each in it once, the three kinds that stay out never, and
+ * `?peek=<id>` opens the Panel on a session issue and on one of Agent health's.
+ */
+
+/** The values one attribute takes in the markup, in order. */
+const attributeValues = (html: string, name: string): string[] =>
+  [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, "g"))].map((match) => match[1]!);
+
+const PROJECT = "22222222-2222-4222-8222-222222222222";
+const PAGE = `/project/${PROJECT}/health/session-issues`;
+const HEALTH = `/project/${PROJECT}/health`;
+const DAY = 86_400_000;
+const ANCHOR = Date.UTC(2026, 10, 9, 12);
+const NOW = new Date(ANCHOR).toISOString();
+
+const demo = buildProblemsDemo({ anchorMs: ANCHOR });
+const analysis = analyzeProblems(problemsDemoRows(demo.events), {
+  thresholds: { ...resolveProblemThresholds({}), minIssueSessions: 1 },
+  windowMs: PROBLEMS_DEMO_DAYS * DAY,
+});
+const page = buildProblemsPage({ projectId: PROJECT, query: DEFAULT_PROBLEMS_QUERY, analysis });
+
+const ISSUES = [
+  issue({ id: "h-release", kind: "release_failing", title: "A release keeps failing" }),
+  issue({
+    id: "h-magnet",
+    kind: "magnet",
+    toolIds: ["catalog_tool"],
+    title: "One tool picked too often",
+  }),
+  issue({
+    id: "h-stalled",
+    kind: "stalled_calls",
+    toolIds: ["slow_tool"],
+    title: "Calls that stall",
+  }),
+  issue({ id: "h-gap", kind: "telemetry_gap", title: "Traces missing" }),
+  issue({ id: "h-frag", kind: "fragmented_intents", title: "Asks split up" }),
+  issue({ id: "h-two", kind: "cooccurring_intents", title: "Two asks in a turn" }),
+];
+const model = buildOneIssueList(page, ISSUES, null);
+
+const sessionPage = (search = "") =>
+  render(
+    createElement(SessionIssuesView, {
+      model: page,
+      windows: [],
+      now: NOW,
+      health: model.health,
+      oneList: true,
+    }),
+    { pathname: PAGE, search },
+  );
+const healthPage = (search = "") =>
+  render(createElement(OneIssueList, { model, now: NOW }), { pathname: HEALTH, search });
+
+test("both pages list every session issue and each placed Agent health issue once, the three that stay out never", () => {
+  const sessionIds = page.state === "ready" ? page.list.rows.map((row) => row.kind) : [];
+  for (const html of [sessionPage(), healthPage()]) {
+    assert.deepEqual(attributeValues(html, "data-health-issue-row").sort(), [
+      "magnet",
+      "release_failing",
+      "stalled_calls",
+    ]);
+    assert.deepEqual(attributeValues(html, "data-issue-row"), sessionIds);
+    for (const out of ["Traces missing", "Asks split up", "Two asks in a turn"])
+      assert.doesNotMatch(html, new RegExp(out));
+    // The rows say their group; Agent health's two new kinds sit under Errors and Latency.
+    assert.ok(attributeValues(html, "data-issue-group-badge").includes("errors"));
+    assert.ok(attributeValues(html, "data-issue-group-badge").includes("latency"));
+  }
+  // The full page lists Agent health's issues without `?health=1`, and no line offers to.
+  assert.doesNotMatch(sessionPage(), /data-health-more/);
+});
+
+/** The row `?peek` selected: the one the Panel is open on (the Panel itself renders in a portal). */
+const selectedRow = (html: string): string =>
+  /<tr[^>]*data-selected="true"[^>]*>[\s\S]*?<\/tr>/.exec(html)?.[0] ?? "";
+
+test("?peek=<id> opens the Panel on a session issue and on one of Agent health's, from both pages", () => {
+  const first = page.state === "ready" ? page.list.rows[0]! : null;
+  assert.ok(first);
+  for (const open of [sessionPage, healthPage]) {
+    assert.equal(selectedRow(open()), "");
+    const health = selectedRow(open(`peek=${encodeURIComponent("health:h-magnet")}`));
+    assert.deepEqual(attributeValues(health, "data-health-issue-row"), ["magnet"]);
+    const session = selectedRow(open(`peek=${encodeURIComponent(first.id)}`));
+    assert.deepEqual(attributeValues(session, "data-issue-row"), [first.kind]);
+  }
+});

@@ -1,6 +1,7 @@
 import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
 import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
+import { OneIssueList } from "@/components/console/health/focused/OneIssueList";
 import { SessionIssuesSummary } from "@/components/console/health/v2/SessionIssuesSummary";
 import {
   LeadingCallouts,
@@ -54,22 +55,29 @@ function FocusedReading(props: SummaryViewProps) {
       ) : props.hallucinationRate ? (
         <HallucinationRateRow card={props.hallucinationRate} windowDays={model.windowDays} />
       ) : null}
-      <IssueCategories
-        projectId={projectId}
-        categories={issueCategories(rows, score)}
-        // What a plan or a gap hides could be in any category, and the score counts what a plan hides.
-        complete={model.lockedCount === 0 && gap === null}
-        line={line}
-        windowLabel={runLabel}
-        examplesAllowed={model.evidenceTurnsPerSignal > 0}
-        lockedCount={model.lockedCount}
-        upgradeHref={billingHref}
-        lockedPlan={lockedPlan}
-        dismissed={model.dismissed ?? []}
-        calculating={score && model.earlyReading ? { progress } : null}
-      />
-      {/* Behind `healthSessionIssues`: what goes wrong inside sessions, under the issues, with the way to its page. */}
-      {props.sessionIssues ? <SessionIssuesSummary model={props.sessionIssues} /> : null}
+      {/* Behind `healthOneIssueList`: its own issues and the session issues in one list, in place of the two sections. */}
+      {props.oneIssueList ? (
+        <OneIssueList model={props.oneIssueList} now={new Date().toISOString()} />
+      ) : (
+        <>
+          <IssueCategories
+            projectId={projectId}
+            categories={issueCategories(rows, score)}
+            // What a plan or a gap hides could be in any category, and the score counts what a plan hides.
+            complete={model.lockedCount === 0 && gap === null}
+            line={line}
+            windowLabel={runLabel}
+            examplesAllowed={model.evidenceTurnsPerSignal > 0}
+            lockedCount={model.lockedCount}
+            upgradeHref={billingHref}
+            lockedPlan={lockedPlan}
+            dismissed={model.dismissed ?? []}
+            calculating={score && model.earlyReading ? { progress } : null}
+          />
+          {/* Behind `healthSessionIssues`: what goes wrong inside sessions, under the issues, with the way to its page. */}
+          {props.sessionIssues ? <SessionIssuesSummary model={props.sessionIssues} /> : null}
+        </>
+      )}
     </>
   );
 }

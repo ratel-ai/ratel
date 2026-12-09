@@ -19,6 +19,7 @@ import {
   formatTimestamp,
 } from "@/lib/synthesis/traces/v2/format";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
+import { oneListRows } from "@/lib/views/health/session-issues/one-list";
 import type { ProblemsPageModel } from "@/lib/views/health/session-issues/page-model";
 import { problemsHref } from "@/lib/views/health/session-issues/paths";
 import {
@@ -50,6 +51,7 @@ export function SessionIssuesView({
   health = null,
   showHealth = false,
   applied = {},
+  oneList = false,
 }: {
   model: ProblemsPageModel;
   /** The time windows the plan allows, as links. */
@@ -64,6 +66,8 @@ export function SessionIssuesView({
   showHealth?: boolean;
   /** Issues whose fix was marked applied, by issue id, with what the readings since say ("Working", "Too early to say"). */
   applied?: Readonly<Record<string, string>>;
+  /** The one list (`healthOneIssueList`): Agent health's own issues sorted in with the session issues, always listed. */
+  oneList?: boolean;
 }) {
   return (
     <Page>
@@ -79,8 +83,9 @@ export function SessionIssuesView({
           now={now}
           fixLinks={fixLinks}
           health={health}
-          showHealth={showHealth}
+          showHealth={showHealth || oneList}
           applied={applied}
+          oneList={oneList}
         />
       </PageBody>
     </Page>
@@ -94,6 +99,7 @@ function Body({
   health,
   showHealth,
   applied,
+  oneList,
 }: {
   model: ProblemsPageModel;
   now: string;
@@ -101,6 +107,7 @@ function Body({
   health: HealthIssueRows | null;
   showHealth: boolean;
   applied: Readonly<Record<string, string>>;
+  oneList: boolean;
 }) {
   if (model.state === "unavailable") {
     return (
@@ -179,9 +186,10 @@ function Body({
             healthRows={healthRows}
             matched={health?.matched}
             applied={applied}
+            {...(oneList ? { oneList: oneListRows(model, health) } : {})}
           />
         ) : null}
-        {list.view === "issues" && healthAll.length > 0 ? (
+        {list.view === "issues" && healthAll.length > 0 && !oneList ? (
           <p className="text-xs text-fg-subtle" data-health-more={healthAll.length}>
             Agent health reports {plural(healthAll.length, "issue")} of its own, found from rates
             and not from a cause in the traces.{" "}

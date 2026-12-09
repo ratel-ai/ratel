@@ -5,13 +5,13 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import type { Organization } from "@/lib/platform/organizations";
-import type { ProblemGroup } from "@/lib/readings/trace-problems/groups";
+import { PROBLEM_GROUPS, type ProblemGroup } from "@/lib/readings/trace-problems/groups";
 import type { ProblemKind, ProblemMetric } from "@/lib/readings/trace-problems/types";
 import type { TraceSignalRow, TraceSignalRunRow } from "@/lib/readings/trace-signals/schema";
 import { loadCatalogNames } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { evidenceSpanDays } from "@/lib/readings/trace-signals/signals/project-metrics";
 import { latestSignalRun, listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
-import type { SignalKind } from "@/lib/readings/trace-signals/view";
+import { SIGNAL_KINDS, type SignalKind } from "@/lib/readings/trace-signals/view";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
 import type { WorkflowLabels } from "@/lib/readings/trace-signals/workflows/name";
 import type { IssueInput } from "@/lib/views/fixes/build";
@@ -85,6 +85,43 @@ export const SIGNAL_SESSION_GROUP: Readonly<Record<SignalKind, ProblemGroup | nu
   telemetry_gap: null,
 };
 
+/** Why a kind of Agent health issue stays out of the one list (`healthOneIssueList`). */
+export type OneListOut = "not_an_issue" | "on_intents";
+
+export const ONE_LIST_OUT_REASONS: Readonly<Record<OneListOut, string>> = {
+  not_an_issue: "It says the traces are missing, not that the agent does something wrong.",
+  on_intents: "It is about how people ask, and stays on the Intents page.",
+};
+
+/** The kinds the session list leaves to Agent health, placed in the one list (or kept out, with a reason). */
+const ONE_LIST_ONLY: Readonly<Partial<Record<SignalKind, ProblemGroup | OneListOut>>> = {
+  release_failing: "errors",
+  gave_up_after_failure: "errors",
+  tool_mostly_failing: "tools",
+  caller_misuse: "tools",
+  stalled_calls: "latency",
+  telemetry_gap: "not_an_issue",
+  fragmented_intents: "on_intents",
+  cooccurring_intents: "on_intents",
+};
+
+/**
+ * Where each kind of Agent health issue goes in the one list: one of the 7 groups, or a stated
+ * reason to stay out. Null is a kind with neither, which a test refuses.
+ */
+export const ONE_LIST_PLACEMENT: Readonly<Record<SignalKind, ProblemGroup | OneListOut | null>> =
+  Object.fromEntries(
+    SIGNAL_KINDS.map((kind) => [kind, ONE_LIST_ONLY[kind] ?? SIGNAL_SESSION_GROUP[kind]]),
+  ) as Record<SignalKind, ProblemGroup | OneListOut | null>;
+
+/** The group a kind is listed under in the one list; null when it stays out. */
+export function oneListGroup(kind: string): ProblemGroup | null {
+  const place = knownKind(kind) ? ONE_LIST_PLACEMENT[kind] : null;
+  return place !== null && (PROBLEM_GROUPS as readonly string[]).includes(place)
+    ? (place as ProblemGroup)
+    : null;
+}
+
 /** One issue of Agent health as a row of the Session issues list. */
 export interface HealthIssueRow {
   /** `health:<issue id>`: apart from every session issue's id. */
@@ -102,6 +139,11 @@ export interface HealthIssueRow {
   toolIds: readonly string[];
   /** The issue on Agent health. */
   href: string;
+  /** Set in the one list only (`healthOneIssueList`), so both sources sort together. */
+  severity?: number;
+  impact?: number;
+  n?: number;
+  totalTurns?: number;
 }
 
 /** An issue of Agent health that a session issue already tells, named in that issue's Panel. */
@@ -174,12 +216,17 @@ export function healthIssueRows(
   projectId: string,
   issues: readonly IssueInput[],
   session: readonly MatchableIssue[],
+  options: { oneList?: boolean } = {},
 ): HealthIssueRows {
   const rows: HealthIssueRow[] = [];
   const matched: Record<string, HealthMatch[]> = {};
   for (const issue of issues) {
-    // A kind this build has no group for is left to Agent health.
-    const group = knownKind(issue.kind) ? SIGNAL_SESSION_GROUP[issue.kind] : null;
+    // A kind this build has no group for is left to Agent health; the one list places all but three.
+    const group = options.oneList
+      ? oneListGroup(issue.kind)
+      : knownKind(issue.kind)
+        ? SIGNAL_SESSION_GROUP[issue.kind]
+        : null;
     if (group === null) continue;
     const href = issueHref(projectId, issue.id);
     const same = session.filter((one) => sameIssue(issue, one));
@@ -201,9 +248,52 @@ export function healthIssueRows(
       times: issue.n,
       toolIds: issue.toolIds,
       href,
+      ...(options.oneList
+        ? {
+            severity: issue.severity,
+            impact: issue.impact,
+            n: issue.n,
+            totalTurns: issue.totalTurns,
+          }
+        : {}),
     });
   }
   return { rows, matched };
+}
+
+/** A row of the one list: a session issue, or one of Agent health's own. */
+export type OneListRow<S extends { id: string }> = S | HealthIssueRow;
+
+/**
+ * Both sources in one order (`healthOneIssueList`). The session rows keep the order the query
+ * asked for. Agent health's rows sort in by the same figure where they have one (times); where
+ * they have none (share, sessions) they come after the session rows that have it and before
+ * those that do not, worst first as Agent health orders them. Pure.
+ */
+export function oneIssueList<S extends { id: string }>(
+  session: readonly S[],
+  health: readonly HealthIssueRow[],
+  sort: { by: string; dir: "asc" | "desc"; figure: (row: S) => number | null },
+): OneListRow<S>[] {
+  const worstFirst = [...health].sort(
+    (a, b) => (b.severity ?? 0) - (a.severity ?? 0) || (b.impact ?? 0) - (a.impact ?? 0),
+  );
+  if (sort.by === "times") {
+    const times = (row: OneListRow<S>) =>
+      "signalId" in row ? (row as HealthIssueRow).times : sort.figure(row as S);
+    const all: OneListRow<S>[] = [...session, ...worstFirst];
+    const at = new Map(all.map((row, index) => [row.id, index]));
+    return all.sort((a, b) => {
+      const x = times(a);
+      const y = times(b);
+      if (x === null || y === null)
+        return x === y ? at.get(a.id)! - at.get(b.id)! : x === null ? 1 : -1;
+      return (sort.dir === "asc" ? x - y : y - x) || at.get(a.id)! - at.get(b.id)!;
+    });
+  }
+  const counted = session.filter((row) => sort.figure(row) !== null);
+  const rest = session.filter((row) => sort.figure(row) === null);
+  return [...counted, ...worstFirst, ...rest];
 }
 
 /** How many of the rows each group holds. */
