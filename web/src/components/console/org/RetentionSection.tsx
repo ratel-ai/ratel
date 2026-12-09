@@ -10,16 +10,20 @@ export function retentionText(
     days.spans === days.logs
       ? `spans and logs older than ${days.spans} days`
       : `spans older than ${days.spans} days and logs older than ${days.logs} days`;
+  // The other steps retention runs (lib/jobs/drain.ts, `retentionOnly`), on their own clocks;
+  // retention-text.test.ts holds these numbers to the constants that set them.
+  const also =
+    "It also deletes runtime events after 30 days, rejected runtime events after 7 days, and intent-graph history and idle intent clusters after 30 days.";
   if (decision.enabled)
     return {
       title: "On",
-      body: `The install deletes ${what}. ${decision.why === "setting" ? "DATA_RETENTION_ENABLED=1 turns it on." : "New installs delete by default: set DATA_RETENTION_ENABLED=0 to keep everything."} OTEL_SPAN_RETENTION_DAYS and OTEL_LOG_RETENTION_DAYS set the days.`,
+      body: `The install deletes ${what}. ${also} ${decision.why === "setting" ? "DATA_RETENTION_ENABLED=1 turns it on." : "New installs delete by default: set DATA_RETENTION_ENABLED=0 to keep everything."} OTEL_SPAN_RETENTION_DAYS and OTEL_LOG_RETENTION_DAYS set the days.`,
       warn: false,
     };
   if (decision.why === "upgraded-install")
     return {
       title: "Off: this install had data before retention became the default",
-      body: `Nothing is deleted, so the disk keeps growing. Set DATA_RETENTION_ENABLED=1 to delete ${what}, or DATA_RETENTION_ENABLED=0 to keep everything and hide this note.`,
+      body: `Nothing is deleted, so the disk keeps growing. Set DATA_RETENTION_ENABLED=1 to delete ${what}, or DATA_RETENTION_ENABLED=0 to keep everything and hide this note. ${also}`,
       warn: true,
     };
   if (decision.why === "setting")
