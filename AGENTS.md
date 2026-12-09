@@ -57,7 +57,7 @@ A console page's default export is synchronous: it returns a `<Suspense>` whose 
 
 ## Not-found pages in the console
 
-A console page that is not found, gated off or not allowed answers HTTP 200 with the not-found UI and Next's `noindex` tag, and a request-time redirect may happen in the browser. Under Cache Components the shell streams first, so a status cannot change after it, and that is accepted (ADR-0021). Do not restructure route groups, render a second console shell, make a segment blocking or add a proxy only to get a real 404 or 307: a gated area is a nested route group under `web/src/app/(console)` whose layout calls `notFound()`. A real status needs a stated need (compliance, an API or machine client, analytics) and Marcello's approval. Route handlers (`route.ts`) keep their real statuses. See [ADR 0021](docs/adr/0021-streamed-not-found.md).
+A console page that is not found, gated off or not allowed answers HTTP 200 with the not-found UI and Next's `noindex` tag, and a request-time redirect may happen in the browser. Under Cache Components the shell streams first, so a status cannot change after it, and that is accepted (ADR-0023). Do not restructure route groups, render a second console shell, make a segment blocking or add a proxy only to get a real 404 or 307: a gated area is a nested route group under `web/src/app/(console)` whose layout calls `notFound()`. A real status needs a stated need (compliance, an API or machine client, analytics) and Marcello's approval. Route handlers (`route.ts`) keep their real statuses. See [ADR 0023](docs/adr/0023-streamed-not-found.md).
 
 ## Web and MCP parity
 

@@ -55,7 +55,7 @@ export function SandboxesListSkeleton() {
         description={SANDBOXES_DESCRIPTION}
         actions={<Skeleton className="h-8 w-32" />}
       />
-      <PageBody>
+      <PageBody wide>
         <Rows count={5} />
       </PageBody>
     </Page>

@@ -22,15 +22,16 @@ dist/
 # TypeScript
 *.tsbuildinfo
 
-# Commercial source: the private repository is checked out at ee/src, and
-# scripts/link-ee.mjs copies its route stubs to web/src/app/(ee)
+# An edition's files, placed by scripts/link-ee.mjs from the folder RATEL_EDITION_DIR names
+# (or from the legacy checkout at ee/src): its route stubs...
 ee/src
 web/src/app/(ee)
-# ...and places its public/ files under web/public, listed in .ee-public.json
+# ...its public/ files under web/public, listed in .ee-public.json...
 web/public/email/
 web/.ee-public.json
-
+# ...and its proxy
 web/src/proxy.ts
+
 # Next.js
 .next/
 # What the performance scripts measure (web/scripts/perf)

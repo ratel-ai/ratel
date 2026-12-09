@@ -7,7 +7,7 @@ history holds the earlier records and how they changed.
 |---|---|
 | [0001](0001-record-architecture-decisions.md) | Keep a small, current set of ADRs |
 | [0002](0002-products-and-repositories.md) | Products and repositories |
-| [0003](0003-two-editions-one-application.md) | Two editions, one application: Cloud modules in a private checkout at `ee/src` |
+| [0003](0003-two-editions-one-application.md) | Two editions, one application: Cloud modules in a private checkout at `ee/src` (Superseded by 0022) |
 | [0004](0004-layered-core-and-module-ownership.md) | A layered core, and modules that own their schema |
 | [0005](0005-background-worker.md) | Background work runs in a worker process, chosen by `APP_ROLE` |
 | [0006](0006-licensing.md) | Licensing: MIT, no copyleft |
@@ -25,7 +25,10 @@ history holds the earlier records and how they changed.
 | [0018](0018-model-vendors.md) | Model calls go through one kit, and a deployment names its vendors (Proposed) |
 | [0019](0019-prompts-and-models-in-the-catalog.md) | Prompts and models are catalog items the SDK fetches from `GET /v1/agent-config` (Proposed) |
 | [0020](0020-run-steps.md) | Run steps: every project read by the steps its traces show, in place of a project kind (behind `runSteps`) |
-| [0021](0021-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
+| [0021](0021-one-tools-hook-and-lifting-the-agent.md) | Tools and evals: each framework package exports `serve(agent, { fakes })` (the eval entry), `withRatel(agent)` (the agent's catalog from production) and `fake(tool, fn)`; the catalog is per agent; the recipe to lift an agent out of its app |
+| [0022](0022-edition-folder.md) | An edition is a folder that `RATEL_EDITION_DIR` names: one generic extension point for the build |
+| [0023](0023-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
-[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives.
+[ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here
+because it fixes the contract between this repository's eval loop and the adapters.

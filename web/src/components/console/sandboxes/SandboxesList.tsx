@@ -147,7 +147,7 @@ export function SandboxesList({
   return (
     <Page>
       <PageHeader title="Sandboxes" description={SANDBOXES_DESCRIPTION} actions={newSandbox} />
-      <PageBody>
+      <PageBody wide>
         <ProblemsCallout model={model} />
         <DataTable
           caption="Sandboxes"

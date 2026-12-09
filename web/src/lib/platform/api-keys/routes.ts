@@ -59,6 +59,7 @@ export const BEARER_ROUTE_SCOPES = {
   "POST /api/v1/evals/datasets": "evals:write",
   "GET /api/v1/evals/datasets/[dataset]": "evals:read",
   "POST /api/v1/evals/datasets/[dataset]/rows": "evals:write",
+  "GET /api/v1/evals/setup-guide": "evals:read",
 } as const satisfies Record<string, ApiKeyScope>;
 
 export type BearerRoute = keyof typeof BEARER_ROUTE_SCOPES;

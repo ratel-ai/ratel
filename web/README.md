@@ -7,23 +7,25 @@ intelligence that reads them. One Next.js app, two editions
 
 - **Ratel OSS** (`RATEL_COMPOSITION=oss`, the default): what this repository builds on its own.
   Needs a Postgres `DATABASE_URL` and nothing else; model keys are optional.
-- **Ratel, Cloud edition** (`RATEL_COMPOSITION=cloud`): the same tree plus the private modules checked out at
-  `ee/src`. Not built here.
+- **Ratel, Cloud edition** (`RATEL_COMPOSITION=cloud`): the same tree plus the modules of an edition
+  folder, which `RATEL_EDITION_DIR` names at build time
+  ([ADR-0022](../docs/adr/0022-edition-folder.md); the folder's contract is in
+  [`src/lib/composition/README.md`](src/lib/composition/README.md)). Not built here.
 
 ## Layout
 
 ```
 src/              the app's code (Next.js src folder)
-  app/            routes: the console pages (Overview, Agent health, Traces, Catalog, Intents, Quality and its calibration pages, Settings), the first-project flow at /onboarding (outside the shell; where a fresh install lands), the old-address redirects (/dashboard, /traces, /explore, /experiments, /settings and /project/_ to the session organization's project; inside a project, the pages the redesign folded into others), the printable Agent health and Quality reports under (report)/, the public pages of an Agent health share link under share/ (the read-only page at /share/health/<token> under its share bar, and its printable /report: a 404 unless the edition supplies share links), the /api/* handlers (ingest, catalogs, the MCP server at /api/mcp, the project-key job status at /api/v1/jobs/[id], the retired 410 prefixes), (ee)/ stubs when ee/src is present (gitignored)
+  app/            routes: the console pages (Overview, Agent health, Traces, Catalog, Intents, Quality and its calibration pages, Settings), the first-project flow at /onboarding (outside the shell; where a fresh install lands), the old-address redirects (/dashboard, /traces, /explore, /experiments, /settings and /project/_ to the session organization's project; inside a project, the pages the redesign folded into others), the printable Agent health and Quality reports under (report)/, the public pages of an Agent health share link under share/ (the read-only page at /share/health/<token> under its share bar, and its printable /report: a 404 unless the edition supplies share links), the /api/* handlers (ingest, catalogs, the MCP server at /api/mcp, the project-key job status at /api/v1/jobs/[id], the retired 410 prefixes), (ee)/ stubs, placed from the edition folder (gitignored)
   components/     React components; the design system lives in packages/design-system
   lib/            the core, in layers (see src/lib/README.md)
   config.ts       every setting and feature flag, read once (zfig): env, a JSON file, or both
   config-defaults.ts  every setting's default; also the browser's config (`@/config` in browser bundles)
-  instrumentation.ts, proxy.ts (Cloud, copied from ee/src)  Next.js hooks; they sit beside app/
+  instrumentation.ts, proxy.ts (Cloud, copied from the edition folder)  Next.js hooks; they sit beside app/
 public/           static files
 scripts/          dev, seed, migration and build scripts
 Dockerfile        targets `oss` and `cloud`; build context is the repository root
-next.config.ts    Cache Components (Partial Prefetching off), the #ee-composition alias, the browser's `@/config`, /v1 and /v2 rewrites, standalone output
+next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, standalone output
 config.example.json  a sample config file (see Configuration)
 ```
 
@@ -42,7 +44,7 @@ route handler:
   instant-navigation check. Remove the export once the page reads request data inside `<Suspense>`.
 - `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with a
   `noindex` robots tag, or a redirect in the browser. An unknown report or share link and a
-  signed-in `/` answer this way, and that is accepted ([ADR 0021](../docs/adr/0021-streamed-not-found.md)).
+  signed-in `/` answer this way, and that is accepted ([ADR 0023](../docs/adr/0023-streamed-not-found.md)).
   `src/app/streamed-status.test.ts` checks the tags Next writes.
 - A console page goes under `app/(console)`, which renders the console shell once. A gated area
   is a nested route group there, such as `(evals-gate)`, `(sandbox-gate)` or `(repositories-gate)`,
@@ -178,10 +180,13 @@ Traces Sessions, adaptive labelling, the Health score and the quick and import f
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on
 for everyone.
 
-`dev`, `build` and `typecheck` run `scripts/link-ee.mjs --auto` first, which installs the private
-route stubs when `ee/src` exists and removes them otherwise. It also copies the edition's static
-files (`ee/src/src/public/`) into `public/`, git-ignored and listed in `.ee-public.json`, never
-replacing a file the app ships. They, and `test`, then build the MCP Apps views (`pnpm
+`dev`, `build` and `typecheck` run `scripts/link-ee.mjs --auto` first. It reads the edition folder
+from `RATEL_EDITION_DIR` (absolute, or relative to `web/`; unset, the legacy checkout at `ee/src`
+when it is there). With an edition it installs the route stubs and the proxy, and removes them
+otherwise. It also copies the edition's static files (`src/public/` of the folder) into `public/`,
+git-ignored and listed in `.ee-public.json`, never replacing a file the app ships. The Tailwind
+scan of the edition needs no step: `postcss-console-sources.cjs` names the folder for the console's
+build of `globals.css`. They, and `test`, then build the MCP Apps views (`pnpm
 mcp-apps:build`, which runs the [`@ratel/mcp-apps`](../mcp-apps/README.md) package's build into its
 git-ignored `mcp-apps/dist/`). The app reads that output only, through the package's `VIEWS_PATH`
 (`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at

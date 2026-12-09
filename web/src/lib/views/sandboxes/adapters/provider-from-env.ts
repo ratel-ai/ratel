@@ -65,8 +65,9 @@ export function sandboxProvider(
 /**
  * The provider of `SANDBOX_PROVIDER`, else boat when `BOAT_API_KEY` is set, else ratel when
  * `RATEL_CLOUD_API_KEY` is set. A provider with no key is none. The local Docker provider gives
- * root on the host daemon and no VM isolation, so it is refused when `NODE_ENV` is `production`
- * and in the Cloud composition. The ratel provider is refused in the Cloud composition: Cloud
+ * root on the host daemon and no VM isolation, so it is refused when `NODE_ENV` is `production`,
+ * and the Cloud composition accepts it only on a development server (`next dev`, for a local
+ * proof of the Cloud edition). The ratel provider is refused in the Cloud composition: Cloud
  * never calls itself.
  */
 export function sandboxProviderKind(
@@ -83,10 +84,10 @@ export function sandboxProviderKind(
         reason: "SANDBOX_PROVIDER=local-docker does not run in production.",
       };
     }
-    if (cloud) {
+    if (cloud && nodeEnv !== "development") {
       return {
         kind: "refused",
-        reason: "SANDBOX_PROVIDER=local-docker does not run in Ratel Cloud.",
+        reason: "SANDBOX_PROVIDER=local-docker runs in Ratel Cloud only on a development server.",
       };
     }
     return { kind: "local-docker" };

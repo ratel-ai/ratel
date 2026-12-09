@@ -86,7 +86,7 @@ export function SandboxView({
           />
         }
       />
-      <PageBody>
+      <PageBody wide>
         <ProblemsCallout model={model} />
         {section === "playground" ? (
           <SandboxPlayground

@@ -77,6 +77,7 @@ async function setup(readable = true) {
   };
   const used: Partial<EvalsOperationDeps> = {
     enabled: async () => true,
+    consoleUrl: () => null,
     getEvalByName: (projectId, name) => evals.getByName(projectId, name),
     getEval: (projectId, id) => evals.get(projectId, id),
     createEval: (input) => evals.create(input),

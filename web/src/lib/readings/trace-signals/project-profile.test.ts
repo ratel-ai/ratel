@@ -132,11 +132,11 @@ test("Cato sends its model calls with the words turned off", () => {
 
 test("Pillar sends its words; a chat sending some of them reads as partial", () => {
   assert.equal(seen(PILLAR), "text");
-  const vibiz = {
+  const someWordsSent = {
     ...PILLAR,
     otel: { ...PILLAR.otel, modelCalls: 3928, modelCallsWithPrompt: 767 },
   };
-  assert.equal(seen(vibiz), "partial");
+  assert.equal(seen(someWordsSent), "partial");
   assert.ok(wordsMeasurable({ content: "partial" }));
 });
 

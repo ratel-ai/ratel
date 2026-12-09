@@ -23,4 +23,4 @@ show its skeleton for every page below it. A page that only redirects needs no b
 A page that is not found, gated off or not allowed answers HTTP 200 with the not-found page and a
 `noindex` tag, because the shell streams first. Do not split a route group out of `(console)` or
 add a proxy only to get a real 404 or 307. Route handlers keep their real statuses. See
-[ADR 0021](../../../docs/adr/0021-streamed-not-found.md).
+[ADR 0023](../../../docs/adr/0023-streamed-not-found.md).

@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { SETUP_PROMPT_TEMPLATE, setupPromptFor, WORKFLOW_TEMPLATE, workflowFor } from "./templates";
+import { isSafeConfigPath, WORKFLOW_TEMPLATE, workflowFor } from "./templates";
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");
 
 test("the workflow is the SDK template, as ratel-sdk ships it", () => {
   assert.equal(WORKFLOW_TEMPLATE, fixture("ratel.yml"));
-});
-
-test("the setup prompt is the SDK template, as ratel-sdk ships it", () => {
-  assert.equal(SETUP_PROMPT_TEMPLATE, fixture("setup-prompt.md"));
 });
 
 test("workflowFor runs the default-branch jobs on the given default branch", () => {
@@ -35,11 +31,8 @@ test("the workflow pushes on pull requests and main, and compares the evals on m
   assert.match(WORKFLOW_TEMPLATE, /RATEL_API_KEY: \$\{\{ secrets\.RATEL_API_KEY \}\}/);
 });
 
-test("setupPromptFor fills in the agent folder everywhere", () => {
-  const prompt = setupPromptFor("agents/support");
-  assert.equal(prompt?.includes("{{"), false);
-  assert.match(prompt ?? "", /init --ci -f "agents\/support\/ratel\.yaml"/);
-  assert.match(prompt ?? "", /run --local -f "agents\/support\/ratel\.yaml"/);
-  assert.equal(setupPromptFor("a$(id)"), null);
-  assert.equal(setupPromptFor("a$&b"), null);
+test("isSafeConfigPath refuses a path that could break out of a shell command", () => {
+  assert.equal(isSafeConfigPath("agents/support/ratel.yaml"), true);
+  assert.equal(isSafeConfigPath("a$(id)"), false);
+  assert.equal(isSafeConfigPath("a$&b"), false);
 });
