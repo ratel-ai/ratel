@@ -341,10 +341,12 @@ export type CompositionPorts = {
    */
   featureFlags?: FeatureFlagsPort;
   /**
-   * Absent in the open-source edition, which has no question engine: the outcome reading behind
-   * Sentiment analysis (`readings/trace-signals/outcomes`) then asks nothing and writes its rule
-   * and lexicon rows. With it, and when it is configured, the reading puts its closed questions to
-   * the edition's engine, under the per-run cap and the answer cache.
+   * An edition's own question engine. Absent in the open-source edition, where the outcome reading
+   * behind Sentiment analysis (`readings/trace-signals/outcomes`) puts its closed questions to the
+   * core's engine: the deployment's decision vendor (`readings/decisions/closed-questions.ts`,
+   * feature `outcome_questions`). With it, and while it is configured, the edition's engine is
+   * asked first. With neither, the reading asks nothing and writes its rule and lexicon rows. Both
+   * run under the per-run cap and the answer cache.
    */
   closedQuestions?: ClosedQuestionsPort;
   /**
@@ -358,6 +360,13 @@ export type CompositionPorts = {
    * list, never a pattern. Absent in the open-source edition.
    */
   ingestTopics?: () => Promise<readonly string[]>;
+  /**
+   * The Kafka topic an organization's telemetry goes to when this core writes to Kafka
+   * (`INGEST_KAFKA_WRITE`, ADR-0010). `undefined`: the configured one (`INGEST_KAFKA_WRITE_TOPIC`).
+   * A rejection refuses the request with 503. Absent in the open-source edition, where every
+   * organization goes to the configured topic.
+   */
+  ingestTopicFor?: (organizationId: string) => Promise<string | undefined>;
   /**
    * What keeps analysis off a trace that was stored but not analyzed. Absent, the composition uses
    * the open-source default: no filter.

@@ -10,6 +10,7 @@ import { OverviewAgentPanel } from "@/components/console/agent/OverviewAgentPane
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
 import { FocusedOverviewView } from "@/components/console/home/focused/FocusedOverviewView";
+import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDto } from "@/lib/agents/cards/dto";
@@ -23,8 +24,10 @@ import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
-import { loadFocusedOverview } from "@/lib/views/home/focused-load";
+import { hasModelCall } from "@/lib/views/home/first-data";
+import { loadFocusedOverview, type TracesSeen } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { parseOverviewWindow } from "@/lib/views/home/overview-model";
@@ -72,6 +75,8 @@ export async function FocusedOverviewPage({
   ]);
   // The setup guide shows until the first event, and points at the key onboarding made.
   const hasApiKey = !data.hasTelemetry && (await hasUsableApiKey(project.id));
+  // Spans in, but no model call among them: say why cost, tokens and intents stay empty.
+  const noModelCalls = await spansCarryNoModelCall(project.id, data.tracesSeen);
   return (
     <FocusedOverviewView
       data={data}
@@ -108,6 +113,7 @@ export async function FocusedOverviewPage({
           />
         ) : null
       }
+      notice={noModelCalls ? <NoModelCallsNotice /> : null}
       setup={
         <SetupGuide
           projectId={project.id}
@@ -129,6 +135,23 @@ export async function FocusedOverviewPage({
       }
     />
   );
+}
+
+/**
+ * Whether the project's spans hold no model call. Only asked once spans are known to exist
+ * (`tracesSeen` is not "none"); a failed read shows no notice.
+ */
+async function spansCarryNoModelCall(
+  projectId: string,
+  tracesSeen: TracesSeen | null,
+): Promise<boolean> {
+  if (tracesSeen === null || tracesSeen === "none") return false;
+  return loadOrFallback({
+    operation: "overview_has_model_call",
+    distinctId: `project:${projectId}`,
+    fallback: false,
+    load: async () => !(await hasModelCall(projectId)),
+  });
 }
 
 /**

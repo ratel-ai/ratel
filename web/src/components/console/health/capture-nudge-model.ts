@@ -86,7 +86,7 @@ export interface DiffLine {
  * never disagree.
  */
 export const CAPTURE_DIFF_LINES: readonly DiffLine[] = [
-  { text: 'import { RatelSpanProcessor } from "@ratel-ai/cloud-sdk/otel";', added: false },
+  { text: 'import { RatelSpanProcessor } from "@ratel-ai/sdk/otel";', added: false },
   { text: "", added: false },
   { text: "process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT =", added: true },
   { text: '  "SPAN_AND_EVENT";', added: true },

@@ -72,13 +72,16 @@ test("a name becomes a project of the organization it is handed, with its key an
   assert.match(result.quickstart.install ?? "", /@ratel-ai\//);
   assert.deepEqual(
     result.quickstart.samples.map((sample) => sample.label),
-    ["TypeScript", "curl"],
+    ["Existing OTel exporter", "TypeScript", "Python", "curl"],
   );
   for (const sample of result.quickstart.samples) {
     assert.ok(sample.code.includes(INGEST), sample.label);
     assert.ok(!sample.code.includes("rtl_plain"), "no snippet inlines the key");
   }
-  assert.ok(result.quickstart.samples[0]?.code.includes("support-copilot"));
+  for (const label of ["TypeScript", "Python"]) {
+    const sample = result.quickstart.samples.find((entry) => entry.label === label);
+    assert.ok(sample?.code.includes("support-copilot"), `${label} names the project`);
+  }
 
   // The plan's cap is checked against the organization as handed over, and the events name the person.
   assert.equal(quotaFor[0], ORG);

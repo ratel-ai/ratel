@@ -14,17 +14,20 @@ export function CopyChangeButton({
   label,
   size = "sm",
   variant = "ghost",
+  className,
 }: {
   text: string;
   label: string;
   size?: "sm" | "md";
   variant?: "primary" | "secondary" | "ghost";
+  className?: string;
 }) {
   const { copyStatus, copyToClipboard } = useCopyToClipboard();
   return (
     <Button
       size={size}
       variant={variant}
+      className={className}
       onClick={() => {
         void copyToClipboard(text).then((copied) => {
           if (!copied)

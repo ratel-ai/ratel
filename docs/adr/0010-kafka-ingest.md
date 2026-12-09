@@ -2,7 +2,13 @@
 
 ## Status
 
-Proposed. Off by default (`INGEST_QUEUE=direct`).
+Proposed. Off by default (`INGEST_QUEUE=direct`). Amended: this core can write to Kafka too, behind its own
+switch `INGEST_KAFKA_WRITE`, off by default (see *The writer in this core*).
+
+Amended 2026-12-09: both queues stay. The Postgres queue of [ADR-0009](0009-queued-ingest.md) is not
+replaced by this one; a self-hoster chooses direct ingest, the Postgres queue or Kafka with
+`docs/self-hosting/ingest-queue.md`. With both switches on, the writer wins and the ingest lane still
+drains `ingest_batches` (`writer.test.ts`, "both switches").
 
 ## Context
 
@@ -22,9 +28,9 @@ wrote, or give one back.
 
 | | ADR-0009 | This record |
 |---|---|---|
-| Written by | this deployment's routes | a gateway |
+| Written by | this deployment's routes | a gateway, or this deployment's routes with `INGEST_KAFKA_WRITE=1` |
 | Holds | `ingest_batches` rows | envelopes on Kafka, a topic per moving organization |
-| Switch | `EXPERIMENTAL_INGEST_QUEUE` | `INGEST_QUEUE=kafka` |
+| Switch | `EXPERIMENTAL_INGEST_QUEUE` | `INGEST_QUEUE=kafka` to read, `INGEST_KAFKA_WRITE=1` to write |
 | Read by | the ingest lane (`all`, `worker`, `persist`) | a consumer in `worker`, or the single `all` process |
 | Order | none: round robin across projects, several tries at once | per project, one at a time |
 | Retry | 5 s doubling, 5 tries, then `failed` in the table | 1 s, 5 s, 30 s, 120 s, then a dead-letter topic; an outage does not count |
@@ -36,8 +42,8 @@ stored once, because the ids are the same on both ways (`kafka/both-queues.integ
 workers that are killed). What each request keeps of its own, a raw copy, is kept per request. Out of order
 are: two ways to each other, the lane's batches after a retry or with more than one worker, and a shared
 key's requests, which stay inline and overtake the queued ones. Where a row keeps what came first (a tool
-call that its client and its server both report, one event id sent by two keys), that decides its content. This core never writes to Kafka: its routes do not
-know of it.
+call that its client and its server both report, one event id sent by two keys), that decides its content. This core's routes write to Kafka only when its writer is on (below); with
+it off they do not know of Kafka.
 
 **The shared store takes three optional facts** (`RedeliveredContext`): `receivedAt`, `redelivers` (every
 failed write fails the store, because the message comes again) and the raw capture's id. Without them it
@@ -214,22 +220,59 @@ are not written by ingest. These differences are accepted:
 | Values read at process time: prices, stored logs, SDK invokes near a tool span | A message that is processed late reads the current ones. A stored row keeps its first values. | The same as a late request. |
 | A client's own retry | Is a new envelope, so raw capture keeps both bodies. Every other table drops the duplicates. | As in a request. |
 
+### The writer in this core (`INGEST_KAFKA_WRITE`)
+
+A self-hoster who has Kafka gets it as the ingest queue with this code alone, without the gateway.
+
+- **The switch** is `INGEST_KAFKA_WRITE` (`ingest.kafka.write`): `true` or `1` on; unset, `false` or `0`
+  off (the default); any other value refuses to start. `INGEST_QUEUE=kafka` never implies it: a deployment
+  that reads (production and staging of the private edition set `INGEST_QUEUE=kafka`) writes nothing.
+  The writer does not imply the reader either.
+- **It refuses to start** without `INGEST_KAFKA_BROKERS` or without `INGEST_KAFKA_WRITE_TOPIC`, with a
+  message that names the missing variable. A request is never accepted with nowhere to go.
+- **Who writes.** With it on, `/v1/traces`, `/v1/logs` and `/api/v1/events` do what the gateway does: the
+  Accept column of *What runs where*, then publish one envelope per request, and answer as *Answers* says
+  for a gateway (202). The gateway stays the reference for accept: where this core has a choice, it
+  follows the gateway. `EXPERIMENTAL_INGEST_QUEUE` does not change this: with the writer on, the routes
+  queue nothing in `ingest_batches` (the lane still drains what it holds).
+- **One difference from the gateway: a shared key's count.** For a shared key, this core counts spans and
+  records with its OTLP decoder, not with a walk of the outer structure. So a body that the walk counts
+  and the decoder refuses gets today's 400 or 413 here, where the gateway answers 202 and the worker
+  dead-letters it. A secret key's body is not read: it is published as received, and a bad one (gzip that
+  does not inflate, a body the decoder refuses) is answered 202 and becomes a dead letter, as for the
+  gateway.
+- **The organization** is the organization row's id, else the project's `organization_id`: it never
+  refuses a request.
+- **The topic** is the edition's answer (`ingestTopicFor(organizationId)` in the composition), else
+  `INGEST_KAFKA_WRITE_TOPIC`. The open-source edition has no such hook, so every organization goes to the
+  one configured topic (`lib/ingest/queue/write-topic.ts`). The record's key is the project id, as for
+  the gateway. Brokers, security and region are the reader's `INGEST_KAFKA_*` settings.
+- **Kafka unreachable**, or the edition's hook failing: 503 with `Retry-After: 5`, as *Answers* says for a
+  failed publish. Never a silent direct store: it would overtake the project's messages on the topic.
+- **Who stores.** The worker of a deployment with `INGEST_QUEUE=kafka` that reads the topic: for a
+  self-hoster, the same deployment, with the write topic in `INGEST_KAFKA_TOPICS`.
+- **What stays as before.** With the switch off, the routes store directly (or queue in Postgres under
+  ADR-0009) and load no Kafka client, whatever `INGEST_QUEUE` says. The envelope, the frame, the record
+  key, the consumer and `INGEST_QUEUE` keep their meaning.
+
 ### `INGEST_QUEUE`
 
 `direct` (default): nothing is read. `kafka`: the process whose `APP_ROLE` is `worker` or `all` reads an
-explicit list of topics (configured, and the edition's, read again while it runs). The driver loads only
-with this value. With `{topic}` in the group and dead-letter names, each topic has a group of its own, so
+explicit list of topics (configured, and the edition's, read again while it runs). The reader's driver
+loads only with this value; the writer's only with `INGEST_KAFKA_WRITE=1`. With `{topic}` in the group and dead-letter names, each topic has a group of its own, so
 it can be handed over with its offsets.
 
 ## Consequences
 
 - A deployment can take over a topic where another reader stopped, and give it back.
+- A self-hoster can put Kafka between accept and store with this core alone, with two settings on. Its
+  senders then get the gateway's answers, not ADR-0009's.
 - After a backlog the lane's clock is late: for six hours of it, an item without a time, its metrics and its
   derived events are six hours late, `events.occurred_at` is null, and `facts_started_at` and the first use of
   a tool move to five minutes before the store. Items with a time of their own keep it. Measured, not changed.
 - The released SDK (`@ratel-ai/cloud-sdk` 0.6.0) and the OTLP exporters take both answers: one request, no
   reject (`sdk-answers.integration.test.ts`). Its own counter shows 0 accepted for the lane's answer.
-- Two queues exist. They share the store, not the retry, the order or the clock; joining them is open.
+- Two queues exist, and both stay (2026-12-09). They share the store, not the retry, the order or the clock.
 - An envelope can hold an address that this core would not have stored. Until that is decided, no organization
   is put on a topic: the routes locate the batches of each organization.
 - A sender behind a gateway learns less: bad payloads and refused traces show in the product and in the

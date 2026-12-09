@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { USER_KEYS } from "@/lib/ingest/otlp/attr-resolve";
-import { isContentAttributeKey } from "@/lib/ingest/otlp/span-rows";
+import { isContentAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import { isCredentialKey } from "@/lib/ingest/otlp-raw/redact";
 import { namesContentOrLocation } from "@/lib/ingest/properties/keys";
 import { getDb } from "@/lib/platform/db/client";

@@ -38,7 +38,16 @@ export const defaultAgentCardDeps: AgentCardOperationDeps = {
   cardDeps: (access, approver) => cardActionDeps(access, "mcp", approver),
 };
 
-const cardIdParam = z.string().uuid().describe("The card id, as list_agent_cards returns it.");
+const CARD_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$|^[0-9a-f]{8}$/i;
+
+const cardIdParam = z
+  .string()
+  .min(8)
+  .max(36)
+  .refine((value) => CARD_ID.test(value), "Must be a card id or a short card id.")
+  .describe(
+    "The full card id, as list_agent_cards returns it, or the short id. The short id is the first 8 characters of the card id. If the short id matches more than one card of the project, the operation returns an error. Then use the full card id.",
+  );
 
 export function agentCardOperations(
   deps: AgentCardOperationDeps = defaultAgentCardDeps,
@@ -75,7 +84,7 @@ export function agentCardOperations(
       domain: "observability",
       title: "Read a Needs you card",
       description:
-        "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until).",
+        "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id.",
       keywords: ["agent card", "proposal"],
       scope: "project",
       mutates: false,
@@ -94,7 +103,7 @@ export function agentCardOperations(
       domain: "writes",
       title: "Act on a Needs you card",
       description:
-        "Accept a proposal (its operation runs now as the Project Agent, audited with you as the approver), reject it with feedback, ack a notification or a card someone else resolved, or skip or defer a card for yourself only. The first resolution wins: a second one answers who resolved it first.",
+        "Accept a proposal (its operation runs now as the Project Agent, audited with you as the approver), reject it with feedback, ack a notification or a card someone else resolved, or skip or defer a card for yourself only. The first resolution wins: a second one answers who resolved it first. cardId accepts the full card id or the short id.",
       keywords: ["accept proposal", "reject proposal", "ack", "skip", "defer", "snooze"],
       scope: "project",
       mutates: true,

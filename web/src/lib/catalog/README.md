@@ -13,6 +13,8 @@ The catalog contract: the skills a project publishes and the tool definitions th
 | `serialize.ts`, `resolve-project.ts`, `http.ts` | management API serialization, and session project and skill resolve by membership |
 | `agent-tools/` | the full skill shape the console and the agent tools share |
 | `skills/` | markdown and model-json helpers for skill bodies |
+| `agent-config/` | prompts and models (ADR-0019), behind `agentConfig`: `schema` (`prompts`, `model_configs`), `domain` (the lifecycle, the Zod inputs, the `{{name}}` variables), `queries`, `actions` (what the console's session routes and the MCP operations share), `serialize`, `wire` (the `GET /v1/agent-config` body and its ETag over the published revisions), `pull-route-handler`, `gate`, and `__fixtures__/agent-config-vectors.json`, the vectors the SDKs share |
 
-Routes: `GET /api/v1/catalog`, `GET /api/v2/catalog`, `PUT /api/v1/catalog/snapshot`,
-`/api/v1/skills/**`, and the console's `/api/skills-catalog/**`.
+Routes: `GET /api/v1/catalog`, `GET /api/v2/catalog`, `GET /api/v1/agent-config`, `PUT /api/v1/catalog/snapshot`,
+`/api/v1/skills/**`, the console's `/api/skills-catalog/**`, and the console's
+`/api/projects/[projectId]/prompts/**` and `/models/**` (handlers in `lib/views/agent-config`).

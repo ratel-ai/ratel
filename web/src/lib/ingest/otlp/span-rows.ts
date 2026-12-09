@@ -1,9 +1,11 @@
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { type BatchPrices, costFor, PRICES_UNKNOWN } from "@/lib/ingest/pricing";
+import { customAttributes, isContentNamedKey } from "@/lib/ingest/properties/keys";
 import { deterministicEventId, MAX_QUERY } from "@/lib/ingest/trace-events/parse";
 import { attrNumber, attrString } from "./anyvalue";
 import { indexSpans, MCP_SESSION_KEYS, resolveUp, SESSION_KEYS, USER_KEYS } from "./attr-resolve";
-import { AGENT_DIMENSION, GEN_AI, RATEL, RATEL_EXPERIMENT, RATEL_SEARCH } from "./constants";
+import { GEN_AI, RATEL, RATEL_EXPERIMENT, RATEL_SEARCH } from "./constants";
+import { isContentFreeAttributeKey } from "./content-keys";
 import {
   type DetectSource,
   type McpRole,
@@ -12,6 +14,7 @@ import {
   type SpanDimensionsById,
 } from "./dimensions";
 import { emitterCostUsd } from "./emitter-cost";
+import { timeToFirstTokenMs } from "./first-token";
 import { type AgentSpanDedupe, isAnchor, isDedupedAgentSpan, isExecuteTool } from "./group";
 import {
   type StoredSpanEvent,
@@ -48,6 +51,8 @@ export interface OtelSpanRow {
   cachedTokens: number | null;
   reasoningTokens: number | null;
   costUsd: string | null;
+  /** Time to first token of a streamed model call (RP-1807); null on other spans or when unsaid. */
+  ttftMs: number | null;
   searchOrigin: string | null;
   searchTarget: string | null;
   searchQuery: string | null;
@@ -77,7 +82,8 @@ export interface OtelSpanRow {
   properties: Record<string, string> | null;
 }
 
-const MAX_ATTRIBUTE_BYTES = 16 * 1024;
+/** The bound of a row's `attributes`, as JSON text. */
+export const MAX_ATTRIBUTE_BYTES = 16 * 1024;
 const MAX_METADATA_BYTES = 1024;
 const MAX_DATE_MS = 8_640_000_000_000_000;
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/i;
@@ -92,27 +98,6 @@ const TOOL_CONTENT_KEYS = [
   GEN_AI.toolCallArguments,
   GEN_AI.toolCallResult,
 ] as const;
-const CONTENT_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
-  GEN_AI.systemInstructions,
-  GEN_AI.inputMessages,
-  GEN_AI.outputMessages,
-  GEN_AI.toolDefinitions,
-  GEN_AI.toolCallArguments,
-  GEN_AI.toolCallResult,
-  GEN_AI.retrievalQueryText,
-  GEN_AI.retrievalDocuments,
-  GEN_AI.legacyPrompt,
-  GEN_AI.legacyCompletion,
-  RATEL.searchQuery,
-  // AOBS-7: the question a coding agent asked a person (a `ratel.human.wait` event).
-  "ratel.wait.question",
-]);
-const SAFE_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
-  "error.type",
-  "server.address",
-  // AOBS-5: the MCP server of a tool call, a name and no content.
-  AGENT_DIMENSION.mcpServer,
-]);
 /**
  * Resource keys a span row keeps: the environment facet in `lib/traces/queries.ts` reads them from `attributes`.
  * The legacy `deployment.environment` is kept only without the `.name` key.
@@ -125,7 +110,6 @@ const SERVICE_VERSION_KEY = "service.version";
  * span or on the resource. The repositories module reads it from `attributes` (`trace_commits`).
  */
 const COMMIT_KEY = "vcs.ref.head.revision";
-const LEGACY_INDEXED_CONTENT_ATTRIBUTE_PATTERN = /^gen_ai\.(?:prompt|completion)\.\d+(?:\.|$)/;
 
 export interface OtelSpanRowOptions {
   /** The project's price book (RC-482); absent, the current built-in prices; unknown, no cost. */
@@ -202,16 +186,19 @@ export function toOtelSpanRows(
             },
             options.prices,
           ) ?? emitterCostUsd(span.attributes));
+    const custom = spanCustomAttributes(span);
     const retained = retainedAttributes(
       span.attributes,
       environmentAttributes(span),
       keptContent(span),
+      custom.attributes,
     );
     const experiment = experimentAttributes(span);
     const entity = dimensions.get(span.spanId) ?? NO_DIMENSIONS;
     // Each span's events and links (AOBS-7).
     const events = storedSpanEvents(span);
     const links = storedSpanLinks(span);
+    const spanClass = deduped ? "other" : classifySpan(span);
 
     return {
       id: otelSpanRowId(projectId, span),
@@ -229,7 +216,7 @@ export function toOtelSpanRows(
       statusCode: intColumn(span.statusCode) ?? 0,
       serviceName,
       scopeName,
-      spanClass: deduped ? "other" : classifySpan(span),
+      spanClass,
       operationName,
       providerName,
       model,
@@ -238,6 +225,7 @@ export function toOtelSpanRows(
       cachedTokens,
       reasoningTokens: usage(GEN_AI.usageReasoning),
       costUsd: cost?.toString() ?? null,
+      ttftMs: spanClass === "llm_call" ? timeToFirstTokenMs(span) : null,
       searchOrigin,
       searchTarget,
       searchQuery,
@@ -251,6 +239,7 @@ export function toOtelSpanRows(
       attrsTruncated:
         scalarTruncated ||
         retained.truncated ||
+        custom.truncated ||
         experiment.truncated ||
         events.truncated ||
         links.truncated,
@@ -385,17 +374,22 @@ function experimentAttributes(span: DecodedSpan): {
   );
 }
 
-/** A key `otel_spans` keeps: a safe key, or a `gen_ai.*` / `ratel.*` key that carries no content. */
-export function isContentFreeAttributeKey(key: string): boolean {
-  return (
-    SAFE_ATTRIBUTE_KEYS.has(key) ||
-    ((key.startsWith("gen_ai.") || key.startsWith("ratel.")) && !isContentAttributeKey(key))
-  );
-}
-
-/** A `gen_ai.*` / `ratel.*` key that carries captured text: messages, tool payloads, queries. */
-export function isContentAttributeKey(key: string): boolean {
-  return CONTENT_ATTRIBUTE_KEYS.has(key) || LEGACY_INDEXED_CONTENT_ATTRIBUTE_PATTERN.test(key);
+/**
+ * The span's own keys of the sender over its resource's (RTL-1775), the span's value winning.
+ * Content-named keys go last, so the size bound drops them before the sender's other keys.
+ */
+function spanCustomAttributes(span: DecodedSpan): { attributes: AttrMap; truncated: boolean } {
+  const resource = customAttributes(span.resourceAttributes);
+  const own = customAttributes(span.attributes);
+  const merged: AttrMap = { ...resource.attributes, ...own.attributes };
+  const plain: AttrMap = {};
+  const content: AttrMap = {};
+  for (const [key, value] of Object.entries(merged))
+    (isContentNamedKey(key) ? content : plain)[key] = value;
+  return {
+    attributes: { ...plain, ...content },
+    truncated: resource.truncated || own.truncated,
+  };
 }
 
 function stripContentAttributes(attributes: AttrMap): AttrMap {
@@ -423,18 +417,25 @@ function environmentAttributes(span: DecodedSpan): AttrMap {
 /**
  * `extra` goes first, so the size bound drops span attributes before it.
  * `content` (an agent root's kept ask, a tool span's kept session and
- * payloads) goes last: content too big for the bound is dropped before any
- * content-free key, and a tool result before its arguments.
+ * payloads) comes next: content too big for the bound is dropped before any
+ * content-free key, and a tool result before its arguments. `custom` (the
+ * customer's own keys, RTL-1775) goes last: the bound drops them first.
  */
 function retainedAttributes(
   attributes: AttrMap,
   extra: AttrMap,
   content: AttrMap,
+  custom: AttrMap,
 ): {
   attributes: AttrMap;
   truncated: boolean;
 } {
-  return boundedAttributes({ ...extra, ...stripContentAttributes(attributes), ...content });
+  return boundedAttributes({
+    ...extra,
+    ...stripContentAttributes(attributes),
+    ...content,
+    ...custom,
+  });
 }
 
 function boundedAttributes(attributes: AttrMap): {

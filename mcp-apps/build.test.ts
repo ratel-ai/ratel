@@ -42,9 +42,10 @@ test("every view is built", () => {
  * 3 KB), which the list view, already at its limit, needs room for. The views' own bindings.ts
  * are copied, so the allowance lives here. The design system's `scroll-fade-x` (shadcn's scroll
  * fade on the code block's sample switch) adds about 2.5 KB of CSS to every view: dashboard and
- * replay were within 2 KB of their limits.
+ * replay were within 2 KB of their limits. With the eval views' shell config and formats
+ * next to main's later pages, both went about 0.6 KB over: 4 KB leaves room.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 2, replay: 2 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 4 };
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {
@@ -180,7 +181,7 @@ test("the server loads the built views and links the generic views' tools", () =
     "list_dashboards",
   ])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");
-  for (const tool of ["get_scorer", "get_alert", "get_project_profile"])
+  for (const tool of ["get_scorer", "get_alert"])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/detail");
   for (const tool of ["get_session", "get_run_summary", "get_trace_conversation"])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/replay");

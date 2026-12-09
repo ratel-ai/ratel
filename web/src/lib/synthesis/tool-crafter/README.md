@@ -24,11 +24,9 @@ rules over counts, and a run completes with no model key and no network.
 | `suggestion-model.ts`, `view.ts`, `export.ts` | the card model (`suggestionView`, `EffectChip`), the evidence facts (`EvidenceFact`) and the export a client applies |
 | `types.ts`, `craft-key.ts` | `CRAFT_KINDS`, the proposal body and evidence shapes; the key that makes one change of a kind and its tools |
 
-**Owned files** (they differ from their `ratel-cloud` origin, "upstream"): `schema.ts`, the tool-crafter
-partition of the upstream schema hub; `job.ts`, with no flag gate (the crafter drafts for every
-project here, as the explorer runs for every project, so upstream's `flag.ts` and `flags-ingest`
-are gone); `job.integration.test.ts`, without the flag cases; and `register.ts`, this
-repository's registration. Everything else mirrors upstream.
+`schema.ts` holds the tool-crafter tables. `job.ts` has no flag gate (the crafter drafts for
+every project, as the explorer runs for every project). `register.ts` is the module's
+registration.
 
 **Seams.** Loading `register.ts` fills `exploreSeams.enqueueCraft` with
 `enqueueCraftJob(projectId, undefined, "chained")`, so L4 never imports this module. The Fixes

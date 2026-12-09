@@ -120,6 +120,18 @@ test("the Sessions list page checks the project scope itself, as its two routes 
   );
 });
 
+test("a tab from an older deploy reloads: the root layout listens, the error boundaries recover", () => {
+  // RC-526: lib/console/stale-build.ts has the logic and its tests; this checks it is mounted.
+  assert.match(source("app/layout.tsx"), /<StaleBuildRecovery \/>/);
+  for (const boundary of [
+    "app/error.tsx",
+    "app/global-error.tsx",
+    "app/(console)/project/[projectId]/explore/error.tsx",
+  ]) {
+    assert.match(source(boundary), /useStaleBuildRecovery\(error\)/, boundary);
+  }
+});
+
 test("root metadata sets a title template on the product name, a description and an icon", () => {
   // The layout builds it per request (`generateMetadata`) from `siteMetadata`, on APP_NAME.
   assert.match(source("app/layout.tsx"), /siteMetadata\(APP_NAME,/);

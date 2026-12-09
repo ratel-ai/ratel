@@ -1,5 +1,6 @@
 import type { ReportedOutcome } from "@/lib/ingest/otlp/derive-agent-runs";
 import { type OtelFacts, otelTraceIdOf } from "@/lib/readings/trace-signals/signals/otel-facts";
+import { runStatusOf } from "@/lib/readings/trace-signals/signals/run-outcome";
 import {
   classifyOtelTurnShape,
   isInvoke,
@@ -64,6 +65,10 @@ export interface OtelTurnExtras {
   aborted: boolean;
   /** The run's root span errored, or its `ratel.run.outcome` says it failed. Optional: absent reads as false. */
   runFailed?: boolean;
+  /** The turn's last model call failed. Optional: absent reads as false. */
+  lastModelCallFailed?: boolean;
+  /** The `unifiedRunStatus` switch: {@link completedOf} decides with the shared rule. */
+  unifiedRunStatus?: boolean;
 }
 
 export const NO_OTEL_EXTRAS: OtelTurnExtras = Object.freeze({
@@ -90,7 +95,23 @@ export function completedOf(
    * `otel_spans` (RTL-410): every project has it, while the agent step needs `toolRunInsights`.
    */
   rootFailed = false,
+  /**
+   * The `unifiedRunStatus` switch (RP-1797): the shared rule (`runStatusOf`) decides, which reads
+   * the root, the reported outcome and the last model call, not the steps: a failed tool call the
+   * agent recovered from leaves the run completed.
+   */
+  unified?: { lastModelCallFailed: boolean },
 ): "completed" | "failed" | "stopped" | "aborted" {
+  if (unified) {
+    const end = runStatusOf({
+      hasRoot: true,
+      rootFailed,
+      reported: reported ?? null,
+      lastModelCallFailed: unified.lastModelCallFailed,
+      lastModelCallCutOff: aborted,
+    });
+    return end === "incomplete" ? "completed" : end;
+  }
   if (reported) return reported;
   if (aborted) return "aborted";
   const runFailed =
@@ -141,6 +162,7 @@ export function otelTurnExtras(
     .some((step) => (facts.stepFacts.get(step.traceEventId)?.resultEmpty ?? null) !== null);
   const runFailed = traceId ? (facts.roots?.get(traceId)?.failed ?? false) : false;
   return {
+    ...(trace?.lastModelCallFailed ? { lastModelCallFailed: true } : {}),
     roundTrips: trace && trace.modelCalls > 0 ? trace.modelCalls : null,
     resultsCaptured,
     menuCaptured: (trace?.menuCalls ?? 0) > 0,
@@ -160,7 +182,15 @@ export function otelDayOf(
   const shape = classifyOtelTurnShape(turn, extras.aborted);
   const waste = turnWaste(turn, 0);
   const failed = calls.filter((call) => call.outcome === "error").length;
-  const ended = completedOf(turn, extras.reportedOutcome, extras.aborted, extras.runFailed);
+  const ended = completedOf(
+    turn,
+    extras.reportedOutcome,
+    extras.aborted,
+    extras.runFailed,
+    extras.unifiedRunStatus
+      ? { lastModelCallFailed: extras.lastModelCallFailed ?? false }
+      : undefined,
+  );
   return {
     turns: 1,
     completed: ended === "completed" ? 1 : 0,

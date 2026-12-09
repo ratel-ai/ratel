@@ -2,6 +2,7 @@ import type { Registration } from "@/lib/contracts/registry";
 import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentApprovalOperations } from "@/lib/mcp/operations/agent-approvals";
 import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
+import { agentConfigOperations } from "@/lib/mcp/operations/agent-config";
 import { agentMemoryOperations } from "@/lib/mcp/operations/agent-memory";
 import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
 import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
@@ -52,10 +53,6 @@ import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
-import {
-  projectProfileReadOperations,
-  projectProfileWriteOperations,
-} from "@/lib/mcp/operations/project-profile";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
 import {
@@ -67,6 +64,7 @@ import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
+import { toolCallOperations } from "@/lib/mcp/operations/tool-calls";
 import {
   toolCrafterOperations,
   toolCrafterWriteOperations,
@@ -89,6 +87,8 @@ export interface AssembleOptions {
   repositories?: boolean;
   /** List the project agent's tools (`agents` flag of the caller). Off, they do not exist. */
   agents?: boolean;
+  /** List the prompt and model tools (`agentConfig` of the caller). Off, they do not exist. */
+  agentConfig?: boolean;
   /**
    * List the routine tools without the other agent tools: the Project Agent's own toolset, so it
    * reads the routines and proposes one (`create_agent_routine`). Implied by `agents`.
@@ -114,6 +114,7 @@ export function assembleOperations(
     ...scopeOperations(),
     ...overviewOperations(),
     ...catalogOperations(),
+    ...(options.agentConfig ? agentConfigOperations() : []),
     ...observabilityOperations(),
     ...runsOperations(),
     ...mcpServersOperations(),
@@ -131,6 +132,7 @@ export function assembleOperations(
     ...ratelCloudOperations(),
     ...(options.repositories ? ratelCloudSimulatedOperations() : []),
     ...developerOperations(),
+    ...toolCallOperations(),
     ...joinsOperations(),
     ...playgroundOperations(),
     ...shipOperations(),
@@ -160,7 +162,6 @@ export function assembleOperations(
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
-    ...projectProfileReadOperations(),
     ...writeOperations(),
     ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
@@ -173,7 +174,6 @@ export function assembleOperations(
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
-    ...projectProfileWriteOperations(),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);

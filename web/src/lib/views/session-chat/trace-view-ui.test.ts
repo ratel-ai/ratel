@@ -211,6 +211,7 @@ function span(overrides: Partial<OtelSpan> & { spanId: string; at?: number }): O
     cachedTokens: null,
     reasoningTokens: null,
     costUsd: null,
+    ttftMs: null,
     searchOrigin: null,
     searchTarget: null,
     searchQuery: null,

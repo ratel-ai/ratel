@@ -225,6 +225,11 @@ function paddingShare(stats: ProjectStats, floors: Floors): DetectedSignal[] {
         suggestedTopK,
         byRank,
         byJunk,
+        // The floors it fired on, so the card can state them (RP-1801).
+        minSearches: f.minSearches,
+        minMedianTopK: f.minMedianTopK,
+        maxPickRankP95: f.maxPickRankP95,
+        minJunkLow: f.minJunkLow,
       },
       evidence: evidenceOf(stats.paddingEvidence.values(), stats.turnsWithSearch, stats.mix),
     },

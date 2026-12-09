@@ -86,6 +86,10 @@ const FLAG_ENV = {
   githubRepositories: "FF_GITHUB_REPOSITORIES",
   agents: "FF_AGENTS",
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
+  unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
+  healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
+  runSteps: "FF_RUN_STEPS",
+  agentConfig: "FF_AGENT_CONFIG",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -293,8 +297,19 @@ const CONFIG_SCHEMA = schema({
       z.preprocess(lower, z.enum(["direct", "kafka"])),
       D.ingest.queue,
     ),
-    /** Read only with `queue` = `kafka`. */
+    /**
+     * Read by the reader with `queue` = `kafka`, and by the writer with `write` on. `brokers`,
+     * `security` and `region` are shared; the topics, group and dead-letter topic are the reader's.
+     */
     kafka: {
+      /**
+       * The writer (ADR-0010): the three ingest routes publish each accepted request to Kafka
+       * instead of storing it. Its own switch, never implied by `queue` = `kafka`. Needs `brokers`
+       * and `writeTopic`; `true`, `1`, `false` or `0`, anything else is refused.
+       */
+      write: setting("INGEST_KAFKA_WRITE", flagValue, D.ingest.kafka.write),
+      /** The writer's topic, for each organization that the edition does not route (`ingestTopicFor`). */
+      writeTopic: optional("INGEST_KAFKA_WRITE_TOPIC", trimmed),
       /** Comma-separated `host:port`. */
       brokers: optional("INGEST_KAFKA_BROKERS", trimmed),
       /** `iam`: Amazon MSK's IAM login over TLS, with the AWS credential chain. */
@@ -812,8 +827,9 @@ let memoized: Config | undefined;
  * names. Pure: for tests and scripts. Throws a `ConfigError` on an invalid value.
  */
 export function resolveConfig(options: ResolveConfigOptions = {}): Config {
+  let config: Config;
   try {
-    return resolve(CONFIG_SCHEMA, {
+    config = resolve(CONFIG_SCHEMA, {
       env: { ...options.env },
       ...(options.configPath ? { configPath: options.configPath } : {}),
       ...(options.override ? { override: options.override } : {}),
@@ -821,6 +837,26 @@ export function resolveConfig(options: ResolveConfigOptions = {}): Config {
   } catch (error) {
     throw error instanceof ConfigError ? withEnvName(error) : error;
   }
+  checkKafkaWriter(config.ingest.kafka);
+  return config;
+}
+
+/** The writer refuses to start without somewhere to write: a request must never be accepted and lost. */
+function checkKafkaWriter(kafka: Config["ingest"]["kafka"]): void {
+  if (!kafka.write) return;
+  const hasBrokers = kafka.brokers?.split(",").some((broker) => broker.trim()) ?? false;
+  const missing = !hasBrokers
+    ? (["brokers", "INGEST_KAFKA_BROKERS"] as const)
+    : !kafka.writeTopic
+      ? (["writeTopic", "INGEST_KAFKA_WRITE_TOPIC"] as const)
+      : undefined;
+  if (!missing) return;
+  const [key, env] = missing;
+  throw new ConfigError(
+    `INGEST_KAFKA_WRITE=1 needs ${env} (or "ingest.kafka.${key}" in the config file); unset INGEST_KAFKA_WRITE to store directly.`,
+    `ingest.kafka.${key}`,
+    false,
+  );
 }
 
 /** This process's settings: `process.env` and the `CONFIG_PATH` file, read once. */

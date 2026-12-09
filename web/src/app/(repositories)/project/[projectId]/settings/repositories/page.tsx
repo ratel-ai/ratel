@@ -1,5 +1,6 @@
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { getConfig } from "@/config";
 import { offerFirstBuild, selectedPane } from "@/lib/console/repositories/page-model";
 import { wizardHref } from "@/lib/console/sandboxes/create-wizard";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
@@ -9,6 +10,7 @@ import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import {
+  githubAppSetupView,
   installLink,
   listCodeAgents,
   listProjectRepositories,
@@ -48,6 +50,14 @@ export default async function RepositoriesSettingsPage({
     isRestrictedBySupportSession(),
     simulatedOffer(scope.project.id),
   ]);
+  const installUrl = await installLink({ projectId: scope.project.id, userId: scope.user.id });
+  const appSetup = installUrl
+    ? ({ kind: "ready" } as const)
+    : await githubAppSetupView({
+        projectId: scope.project.id,
+        userId: scope.user.id,
+        isAdmin: scope.role === "admin",
+      });
   const installed = typeof search.installed === "string" ? Number(search.installed) : null;
   const pane = selectedPane(
     { repo: search.repo, view: search.view },
@@ -64,7 +74,10 @@ export default async function RepositoriesSettingsPage({
       repositories={repositories}
       agents={codeAgents}
       pane={pane}
-      installUrl={installLink({ projectId: scope.project.id, userId: scope.user.id })}
+      installUrl={installUrl}
+      appSetup={appSetup}
+      appCreated={search.github_app === "created"}
+      ownApp={getConfig().app.composition === "oss"}
       installed={installed !== null && Number.isSafeInteger(installed) ? installed : null}
       restricted={restricted}
       firstBuild={

@@ -8,8 +8,8 @@ Accepted
 
 The platform is a large application: ingest, catalogs, the intelligence readings, the page
 read models and the MCP operations. Without a stated direction for imports, it grows import
-cycles and modules that reach into each other's tables. Most of its code came from the
-`ratel-cloud` application, which is frozen and is being retired.
+cycles and modules that reach into each other's tables. Most of its code came from an
+earlier closed-source application, which is frozen and is being retired.
 
 ## Decision
 
@@ -38,9 +38,9 @@ table. `jobs/` learns of modules only through the `registry` port. Migrations ar
 from the composed schema; an existing migration file is never edited, and `db:check` in CI
 fails when the schema has a change that no migration covers.
 
-**The code is maintained here.** It came from `ratel-cloud`, which is frozen; the sync that
-landed it is retired. Comments that say "upstream" or "Owned" record where code came from and
-bind no one.
+**The code is maintained here.** It came from that earlier application, which is frozen;
+the sync that landed it is retired. Code comments that say "upstream" or "Owned" record where
+code came from and bind no one.
 
 **The open-source edition runs with no vendor account.** Model use is server-side and opt-in
 (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). With no key there is no outbound call, and each

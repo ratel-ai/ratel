@@ -12,6 +12,7 @@ import {
 import { GEN_AI } from "./constants";
 import { promptOf } from "./prompt-text";
 import { plausibleOccurredAt } from "./reconstruct";
+import { type ReportedOutcome, reportedOutcomeOf } from "./reported-outcome";
 import type { DecodedSpan } from "./types";
 
 /**
@@ -117,34 +118,9 @@ function runErrorType(span: DecodedSpan, reported: ReportedOutcome | null): stri
   return reported === "failed" ? "failed" : null;
 }
 
-/** How the customer's own code said a run ended (`ratel.run.outcome`, `agent.turn.outcome`). */
-export type ReportedOutcome = "completed" | "failed" | "stopped";
-
-/** Attributes a customer sets on the run's root span to say how it ended, first wins. */
-const OUTCOME_KEYS = ["ratel.run.outcome", "agent.turn.outcome"] as const;
-const REPORTED: ReadonlyMap<string, ReportedOutcome> = new Map([
-  ["completed", "completed"],
-  ["complete", "completed"],
-  ["success", "completed"],
-  ["succeeded", "completed"],
-  ["ok", "completed"],
-  ["failed", "failed"],
-  ["failure", "failed"],
-  ["error", "failed"],
-  ["errored", "failed"],
-  ["stopped", "stopped"],
-  ["cancelled", "stopped"],
-  ["canceled", "stopped"],
-  ["aborted", "stopped"],
-  ["interrupted", "stopped"],
-]);
-
-/** The run's reported outcome, or null when none (or an unknown word) was sent. */
-export function reportedOutcomeOf(span: Pick<DecodedSpan, "attributes">): ReportedOutcome | null {
-  for (const key of OUTCOME_KEYS) {
-    const value = attrString(span.attributes, key)?.trim().toLowerCase();
-    const outcome = value ? REPORTED.get(value) : undefined;
-    if (outcome) return outcome;
-  }
-  return null;
-}
+export {
+  REPORTED_OUTCOME_KEYS,
+  REPORTED_OUTCOME_WORDS,
+  type ReportedOutcome,
+  reportedOutcomeOf,
+} from "./reported-outcome";

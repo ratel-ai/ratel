@@ -154,13 +154,13 @@ test("GROUP BY groups by a column, an alias or a position", async () => {
 
 test("an expression of the select matches the same expression in GROUP BY", async () => {
   const result = await compiled(
-    "select attributes['k'], count(*) from events group by attributes['k']",
+    "select attributes['gen_ai.tool.name'], count(*) from events group by attributes['gen_ai.tool.name']",
   );
   assert.equal(
     result.sql,
     `select ("attributes" ->> $3::text) as "c1", count(*) as "c2" from "rql"."events" where ${WINDOW} group by ("attributes" ->> $3::text) limit $4::bigint`,
   );
-  assert.deepEqual(result.params, [FROM, TO, "k", 100]);
+  assert.deepEqual(result.params, [FROM, TO, "gen_ai.tool.name", 100]);
 });
 
 test("HAVING filters the groups, and reads an alias as its expression", async () => {

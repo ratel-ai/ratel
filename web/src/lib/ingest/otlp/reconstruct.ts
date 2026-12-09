@@ -568,6 +568,7 @@ function rowOf(
 
   const usage = e.usage;
   const inputTokens = usage?.input_tokens ?? null;
+  const cacheWriteTokens = attrNumber(call.anchor.attributes, GEN_AI.usageCacheCreation);
   const outputTokens = usage?.output_tokens ?? null;
   const latencyMs = e.latency_ms != null ? Math.round(e.latency_ms) : null;
   // As `toOtelSpanRows`: the book first, then the emitter's own cost (AOBS-3).
@@ -578,7 +579,7 @@ function rowOf(
           e.model,
           {
             ...usage,
-            cache_write_tokens: attrNumber(call.anchor.attributes, GEN_AI.usageCacheCreation),
+            cache_write_tokens: cacheWriteTokens,
           },
           prices,
         ) ?? emitterCostUsd(call.anchor.attributes));
@@ -604,6 +605,7 @@ function rowOf(
       inputTokens,
       outputTokens,
       cachedTokens: usage?.cached_tokens ?? null,
+      cacheWriteTokens: cacheWriteTokens === undefined ? null : intOrZero(cacheWriteTokens),
       reasoningTokens: usage?.reasoning_tokens ?? null,
       costUsd,
       payload: e,

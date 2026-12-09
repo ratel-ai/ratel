@@ -34,7 +34,11 @@ const REFUSALS: [string, RqlErrorCode, RegExp][] = [
     /traces\.models/,
   ],
   ["select name from events, traces", "multiple_tables", /one table/],
-  ["select x from (select trace_id as x from traces) s", "subquery", /one table/],
+  [
+    "select x from (select y as x from (select trace_id as y from traces) a) b",
+    "subquery",
+    /one subquery/,
+  ],
   [
     "select trace_id from traces where trace_id in (select trace_id from events)",
     "subquery",

@@ -528,7 +528,7 @@ function datasetNotFound(): Response {
 /**
  * GET /api/v1/evals/setup-guide: the steps from an agent to a pinned baseline, as Markdown. The
  * same text as the `evals_setup_guide` tool. With `?skill=ratel-lift`, the skill file of the lift
- * recipe that `ratel init` writes at `.claude/skills/ratel-lift/SKILL.md` (ADR 0019).
+ * recipe that `ratel init` writes at `.claude/skills/ratel-lift/SKILL.md` (ADR 0021).
  */
 export function handleSetupGuideByKey(
   deps: KeyAccess,

@@ -197,6 +197,19 @@
   --ds-shadow-ink: rgb(0 0 0);
   /* The halo that keeps a label readable over any tint (the intent map): the page's far end. */
   --ds-halo: rgb(0 0 0);
+
+  /* A lifted card (`surface-lifted`): its own color, two steps above the page, with a share of
+     its tint; a soft light from above; and three shadows, contact, key and ambient. Lifted (hover,
+     focus inside, `data-lifted`), the key and the ambient shadow grow. */
+  --ds-lift-base: #181d1b;
+  --ds-lift-tint: 8%;
+  --ds-lift-tint-strong: 15%;
+  --ds-lift-sheen: 4%;
+  --ds-lift-shadow: 0 1px 1px rgb(0 0 0 / 0.5), 0 6px 12px -4px rgb(0 0 0 / 0.5),
+    0 22px 44px -16px rgb(0 0 0 / 0.7);
+  --ds-lift-shadow-up: 0 1px 1px rgb(0 0 0 / 0.5), 0 12px 20px -6px rgb(0 0 0 / 0.55),
+    0 36px 64px -18px rgb(0 0 0 / 0.8);
+  --ds-lift-shadow-mini: 0 1px 1px rgb(0 0 0 / 0.45), 0 3px 8px -2px rgb(0 0 0 / 0.5);
 }
 
 /*
@@ -285,6 +298,18 @@
   --ds-shadow-ink: rgb(0 0 0 / 0.18);
   /* The page: a light halo behind Evergreen letters. */
   --ds-halo: #fafaf9;
+
+  /* A lifted card on the light page: white with a share of its tint, and Evergreen shadows, so
+     the depth reads as shade and not as dirt. */
+  --ds-lift-base: #ffffff;
+  --ds-lift-tint: 7%;
+  --ds-lift-tint-strong: 13%;
+  --ds-lift-sheen: 0%;
+  --ds-lift-shadow: 0 1px 1px rgb(2 58 46 / 0.08), 0 5px 12px -4px rgb(2 58 46 / 0.12),
+    0 20px 40px -18px rgb(2 58 46 / 0.24);
+  --ds-lift-shadow-up: 0 1px 1px rgb(2 58 46 / 0.08), 0 10px 20px -6px rgb(2 58 46 / 0.16),
+    0 34px 60px -20px rgb(2 58 46 / 0.3);
+  --ds-lift-shadow-mini: 0 1px 1px rgb(2 58 46 / 0.1), 0 3px 8px -2px rgb(2 58 46 / 0.16);
 
   /* Brand colors that do not alias to a token (packages/brand/src/theme.css), used as text in
      web/src: 6.0:1 or more on the rail. Ink is the text on a cream fill, and cream is
@@ -435,15 +460,6 @@ button:not(:disabled),
     backdrop-filter: none;
   }
 }
-/* The more opaque panel inside a glass surface, for the visual. */
-@utility surface-glass-inner {
-  border: 1px solid color-mix(in oklab, var(--ds-fg) 8%, transparent);
-  border-radius: 0.75rem;
-  background-color: color-mix(in oklab, var(--ds-app) 88%, transparent);
-  @media (prefers-reduced-transparency: reduce) {
-    background-color: var(--ds-app);
-  }
-}
 /*
  * A card that sits in the page, such as the agent's cards on the Overview: a solid raised surface,
  * a hairline border and a short shadow. Glass (`surface-glass`) is for what floats over the page.
@@ -456,10 +472,73 @@ button:not(:disabled),
     0 1px 2px color-mix(in srgb, var(--ds-shadow-ink) 10%, transparent),
     0 12px 28px -20px color-mix(in srgb, var(--ds-shadow-ink) 45%, transparent);
 }
-/* A panel inside a `surface-card`: evidence, a diff. */
-@utility surface-card-inner {
-  border: 1px solid var(--ds-line);
-  border-radius: 0.75rem;
-  background-color: var(--ds-app);
+/*
+ * A card that reads as a card by depth and color, with no border: the agent's cards. Its surface
+ * is its own color with a share of a tint (`tint-*`, the page's ink without one), lit softly from
+ * above, over a contact, a key and an ambient shadow. It rises a little on hover, with the focus
+ * inside, and while `data-lifted="true"` (the card a reply is linked to), where the tint is
+ * stronger too. `data-pile` is a card lower in a pile: it never rises. `data-mini` is a mini card. The text tokens keep their
+ * contrast on every tint.
+ */
+@utility surface-lifted {
+  border-radius: 1rem;
+  background-color: color-mix(
+    in oklab,
+    var(--surface-tint, var(--ds-fg)) var(--ds-lift-tint),
+    var(--ds-lift-base)
+  );
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--ds-fg) var(--ds-lift-sheen), transparent),
+    transparent 4.5rem
+  );
+  box-shadow: var(--ds-lift-shadow);
+  transition:
+    transform 200ms var(--ease-enter, ease-out),
+    box-shadow 200ms var(--ease-enter, ease-out),
+    background-color 200ms ease-out;
+  &:not([data-pile]):hover,
+  &:not([data-pile]):focus-within,
+  &[data-lifted="true"] {
+    transform: translateY(-2px);
+    box-shadow: var(--ds-lift-shadow-up);
+  }
+  &[data-lifted="true"] {
+    background-color: color-mix(
+      in oklab,
+      var(--surface-tint, var(--ds-fg)) var(--ds-lift-tint-strong),
+      var(--ds-lift-base)
+    );
+  }
+  /* A mini card (a card at work, as small as its tag and title): round ends, a short shadow. */
+  &[data-mini] {
+    border-radius: 9999px;
+    background-image: none;
+    box-shadow: var(--ds-lift-shadow-mini);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &:not([data-pile]):hover,
+    &:not([data-pile]):focus-within,
+    &[data-lifted="true"] {
+      transform: none;
+    }
+  }
+}
+/* The tint of a `surface-lifted` card: what the card is about. */
+@utility tint-violet {
+  --surface-tint: var(--ds-violet);
+}
+@utility tint-info {
+  --surface-tint: var(--ds-info);
+}
+@utility tint-success {
+  --surface-tint: var(--ds-success);
+}
+@utility tint-warning {
+  --surface-tint: var(--ds-warning);
+}
+@utility tint-accent {
+  --surface-tint: var(--ds-accent-mark);
 }
 

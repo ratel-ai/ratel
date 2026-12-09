@@ -390,13 +390,8 @@ test("an unknown session is not found", async () => {
   assert.equal(result.ok === false && result.error, "not_found");
 });
 
-test("get_session reads an agent host's conversation as its runs, with the profile (RTL-410)", async () => {
-  const profile = {
-    watch: "agent_host",
-    content: "none_by_design",
-    detected: { watch: "agent_host", content: "none_by_design" },
-    overridden: false,
-  } as const;
+test("get_session reads a conversation without a model call as its runs, with what it holds (ADR-0020)", async () => {
+  const profile = { content: "none_by_design" } as const;
   const runs = {
     runs: [
       {
@@ -437,10 +432,10 @@ test("get_session reads an agent host's conversation as its runs, with the profi
     profile: typeof profile;
     runs: { failedRuns: number; items: { caller: string }[] };
   }>(result);
-  assert.equal(out.profile.watch, "agent_host");
+  assert.equal(out.profile.content, "none_by_design");
   assert.equal(out.runs.failedRuns, 1);
   assert.equal(out.runs.items[0]!.caller, "codex");
-  assert.match((result as DispatchSuccess).hint ?? "", /Agent host/);
+  assert.match((result as DispatchSuccess).hint ?? "", /no message to capture/);
   assert.doesNotMatch((result as DispatchSuccess).hint ?? "", /not captured/i);
 
   // Without a profile (unreadable), the session reads as before and says nothing of runs.

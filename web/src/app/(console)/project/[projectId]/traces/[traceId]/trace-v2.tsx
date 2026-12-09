@@ -3,9 +3,11 @@ import { TraceCommit } from "@/components/console/repositories/TraceCommit";
 import { TraceScores } from "@/components/console/scorers/TraceScores";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { TraceView } from "@/components/console/traces/TraceView";
+import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { firstParam, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath } from "@/lib/synthesis/traces/v2/run-noun";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
@@ -41,10 +43,15 @@ export async function TracePageV2({
   const requestedTab = firstParam(tab);
   const tracesPath = `/project/${encodeURIComponent(project.id)}/traces`;
   const id = traceId.toLowerCase();
-  // RTL-410: what the project is, for the reader's organization; null when unreadable.
+  // ADR-0020: what content the traces hold, for the reader's organization; null when unreadable.
   const profile = await traceProfileFor(project.id);
+  const { organization } = await getProjectScope(project.id);
   const props = await loadTraceViewProps(project.id, id, {
     profile,
+    unifiedRunStatus: await unifiedRunStatusEnabled({
+      organizationId: organization.id,
+      projectId: project.id,
+    }),
     listHref: `${tracesPath}${searchFromParams({ ...listParams, peek: undefined, compare: undefined, project: undefined })}`,
     compareHref: `${tracesPath}${searchFromParams({ ...listParams, peek: undefined, project: undefined, compare: id })}`,
     tab: requestedTab,

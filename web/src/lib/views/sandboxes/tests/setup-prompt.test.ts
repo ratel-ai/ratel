@@ -93,7 +93,7 @@ test("it covers every framework that has an adapter, and the safe default for to
   assert.match(prompt, /live only for tools that are safe to run for real/);
 });
 
-test("one fake shape, as ADR 0019 and the lift recipe say: the tool object, by name only for tools the code does not hold", () => {
+test("one fake shape, as ADR 0021 and the lift recipe say: the tool object, by name only for tools the code does not hold", () => {
   const prompt = buildSandboxPrompt(target);
   // The factory takes its dependencies, in TypeScript and in Python, as in the lift recipe.
   assert.doesNotMatch(prompt, /createAgent\(\)|create_agent\(\)/);
