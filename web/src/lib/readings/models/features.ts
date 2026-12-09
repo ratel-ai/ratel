@@ -156,6 +156,11 @@ export const FEATURES = [
     kind: "decision",
     does: "Reads how a person took a turn and what a task came to (Sentiment analysis)",
   },
+  {
+    id: "session_issue_check",
+    kind: "decision",
+    does: "Checks a model's cause of a session issue on sessions it did not read",
+  },
 ] as const satisfies readonly FeatureRow[];
 
 type Row = (typeof FEATURES)[number];

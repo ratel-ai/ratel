@@ -1,5 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { type Config, getConfig } from "@/config";
+import { composition } from "@/lib/composition/ports";
+import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
 import type { TextModel } from "@/lib/contracts/models";
 import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
@@ -9,6 +11,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
+import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
 import { models } from "@/lib/readings/models";
 import { DAILY_ORG_BUDGET_USD } from "@/lib/views/eval-gate/models";
 import {
@@ -17,6 +20,7 @@ import {
   type SessionIssueRequest,
 } from "@/lib/views/health/session-issues/session-marks";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
+import { CHECK_FEATURE, checkFinding, pendingChecks } from "./check";
 import { sessionIssueJudgeEnabled } from "./gate";
 import {
   checkAnswer,
@@ -66,7 +70,17 @@ export interface JudgeDeps {
   enabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   allowContent?: (projectId: string) => Promise<boolean>;
   readSession?: (request: SessionIssueRequest) => Promise<SessionIssueMarks>;
+  /** The question engine the check asks through; null, none. Unset: the deployment's, when configured. */
+  questions?: ClosedQuestionClient | null;
   dailyBudgetUsd?: number;
+}
+
+/** Findings checked at most in one run. */
+const CHECKS_PER_RUN = 10;
+
+function questionClient(projectId: string): ClosedQuestionClient | null {
+  const port = closedQuestionsPort(composition.closedQuestions);
+  return port.configured() ? port.client({ feature: CHECK_FEATURE, projectId }) : null;
 }
 
 async function organizationOf(projectId: string): Promise<Pick<Organization, "id"> | null> {
@@ -80,6 +94,9 @@ export interface JudgeRunResult {
   refused: number;
   skipped: number;
   failed: number;
+  /** Causes checked on the traces in this run, and how many passed. */
+  checked: number;
+  supported: number;
 }
 
 /**
@@ -91,7 +108,15 @@ export async function judgeSessionIssuesJob(
   projectId: string,
   deps: JudgeDeps = {},
 ): Promise<JudgeRunResult> {
-  const result: JudgeRunResult = { status: "done", judged: 0, refused: 0, skipped: 0, failed: 0 };
+  const result: JudgeRunResult = {
+    status: "done",
+    judged: 0,
+    refused: 0,
+    skipped: 0,
+    failed: 0,
+    checked: 0,
+    supported: 0,
+  };
   const db = deps.db ?? getDb();
   const config = deps.config ?? getConfig();
   const organization = await (deps.organization ?? organizationOf)(projectId);
@@ -103,10 +128,10 @@ export async function judgeSessionIssuesJob(
     await listJudgeCandidates(projectId, db),
     await judgedHashes(projectId, db),
   );
-  if (!picked.length) return result;
   const allowContent = await (deps.allowContent ?? ((id) => contentOptIn(id, db)))(projectId);
-  const corpus = await loadToolCorpus(projectId, db);
+  const corpus = picked.length ? await loadToolCorpus(projectId, db) : [];
   const now = (deps.now ?? (() => new Date()))();
+  const dailyBudgetUsd = deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD;
   const readSession = deps.readSession ?? ((request) => loadSessionIssue(request, db));
   for (const candidate of picked) {
     const fields = {
@@ -144,7 +169,7 @@ export async function judgeSessionIssuesJob(
         subjectKey: candidate.row.subjectKey,
         model: model.model,
         worstUsd,
-        dailyBudgetUsd: deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
+        dailyBudgetUsd,
         now,
       },
       db,
@@ -203,8 +228,59 @@ export async function judgeSessionIssuesJob(
       result.failed += 1;
     }
   }
+  await checkCauses(projectId, result, {
+    db,
+    now,
+    allowContent,
+    dailyBudgetUsd,
+    client: deps.questions !== undefined ? deps.questions : questionClient(projectId),
+  });
   logger.info({ project_id: projectId, ...result }, "session issues judged");
   return result;
+}
+
+/**
+ * Check the causes that wait for it (`check.ts`), this run's and those a budget or a missing engine
+ * left over. Best-effort: a failed check leaves its finding a Hypothesis and is tried again.
+ */
+async function checkCauses(
+  projectId: string,
+  result: JudgeRunResult,
+  deps: {
+    db: Db;
+    now: Date;
+    allowContent: boolean;
+    dailyBudgetUsd: number;
+    client: ClosedQuestionClient | null;
+  },
+): Promise<void> {
+  if (!deps.client) return;
+  for (const pending of await pendingChecks(projectId, deps.db, CHECKS_PER_RUN)) {
+    if (!pending.checkQuestion) continue;
+    try {
+      const checked = await checkFinding(
+        projectId,
+        { id: pending.id, checkQuestion: pending.checkQuestion },
+        pending,
+        deps,
+      );
+      if (checked.status === "refused") {
+        logger.info(
+          { project_id: projectId, issue_kind: pending.kind },
+          "session issue check refused by budget",
+        );
+        break;
+      }
+      if (checked.status !== "checked") break;
+      result.checked += 1;
+      if (checked.tier === "supported") result.supported += 1;
+    } catch (err) {
+      logger.error(
+        { err, project_id: projectId, issue_kind: pending.kind, subject_key: pending.subjectKey },
+        "session issue check failed",
+      );
+    }
+  }
 }
 
 /** Up to six of the issue's example sessions, read again and marked; the ones the issue is not in are left out. */

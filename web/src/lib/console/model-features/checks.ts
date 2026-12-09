@@ -413,6 +413,12 @@ const OUTCOME_CHECK_OPTIONS: readonly CorpusEntry[] = [
   ),
 ];
 
+/** The issue judge's check of a cause: a yes or no question about one session's steps. */
+const ISSUE_CHECK_OPTIONS: readonly CorpusEntry[] = [
+  outcomeOption("yes", "Yes", "Yes: the session's steps show it."),
+  outcomeOption("no", "No", "No: the session's steps do not show it."),
+];
+
 const DECISION_CHECKS: Check[] = [
   decision("match_quality_judge", "Decision: which tool", () => ({
     options: F.TOOL_CORPUS,
@@ -442,6 +448,14 @@ const DECISION_CHECKS: Check[] = [
     options: [...OUTCOME_CHECK_OPTIONS],
     cases: askCases([{ hash: askHash({ ask: F.SENTIMENT_ASK }), text: F.SENTIMENT_ASK }]),
     expected: F.OUTCOME_EXPECTED,
+  })),
+  decision("session_issue_check", "Decision: a cause in a session", () => ({
+    framing: { about: CLOSED_QUESTION_ABOUT, question: F.ISSUE_CHECK_QUESTION },
+    options: [...ISSUE_CHECK_OPTIONS],
+    cases: askCases([
+      { hash: askHash({ ask: F.ISSUE_CHECK_SESSION }), text: F.ISSUE_CHECK_SESSION },
+    ]),
+    expected: "yes",
   })),
 ];
 

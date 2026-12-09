@@ -152,37 +152,35 @@ function cut(text: string): string {
  */
 export function judgeSteps(steps: readonly StoryStep[], allowContent: boolean): JudgeStep[] {
   const kept = storyLines(steps).flatMap((line) => ("step" in line ? [line.step] : []));
-  const out: JudgeStep[] = [];
-  for (const step of kept) {
-    const at = new Date(step.at).toISOString();
-    if (step.kind === "ask") {
-      if (allowContent)
-        out.push({ eventId: step.id, kind: "ask", at, issue: false, text: cut(step.text) });
-      continue;
-    }
-    if (step.kind === "search") {
-      out.push({
-        eventId: step.id,
-        kind: "search",
-        at,
-        issue: step.issue,
-        hits: step.hits,
-        ...(allowContent && step.query ? { text: cut(step.query) } : {}),
-      });
-      continue;
-    }
-    out.push({
+  return kept.flatMap((step) => toJudgeStep(step, allowContent) ?? []).slice(0, JUDGE_MAX_STEPS);
+}
+
+/** One step as a model sees it; null for an ask where content is not allowed. */
+export function toJudgeStep(step: StoryStep, allowContent: boolean): JudgeStep | null {
+  const at = new Date(step.at).toISOString();
+  if (step.kind === "ask")
+    return allowContent
+      ? { eventId: step.id, kind: "ask", at, issue: false, text: cut(step.text) }
+      : null;
+  if (step.kind === "search")
+    return {
       eventId: step.id,
-      kind: "call",
+      kind: "search",
       at,
       issue: step.issue,
-      tool: step.toolId,
-      outcome: step.outcome,
-      tookMs: step.tookMs,
-      ...(step.error ? { error: allowContent ? cut(step.error) : errorTemplate(step.error) } : {}),
-    });
-  }
-  return out.slice(0, JUDGE_MAX_STEPS);
+      hits: step.hits,
+      ...(allowContent && step.query ? { text: cut(step.query) } : {}),
+    };
+  return {
+    eventId: step.id,
+    kind: "call",
+    at,
+    issue: step.issue,
+    tool: step.toolId,
+    outcome: step.outcome,
+    tookMs: step.tookMs,
+    ...(step.error ? { error: allowContent ? cut(step.error) : errorTemplate(step.error) } : {}),
+  };
 }
 
 export interface JudgeTool {

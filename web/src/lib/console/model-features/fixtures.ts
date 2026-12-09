@@ -287,3 +287,10 @@ export const JUDGE_CASE: JudgePromptInput = {
     ],
   })),
 };
+
+/** The issue check: a session where the agent sends the reference in lower case, and the call fails. */
+export const ISSUE_CHECK_QUESTION = "Does the agent send the booking reference in lower case?";
+export const ISSUE_CHECK_SESSION = [
+  '{"kind":"search","at":"2026-11-09T12:00:00.000Z","hits":["find_booking"]}',
+  '{"kind":"call","at":"2026-11-09T12:00:01.000Z","tool":"find_booking","outcome":"error","error":"booking abc123 not found: references are upper case"}',
+].join("\n");

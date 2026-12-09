@@ -180,3 +180,56 @@ export async function judgeSpendSince(
     );
   return Number(row?.usd ?? 0);
 }
+
+/** An issue's finding as the next milestone reads it. */
+export interface IssueFinding {
+  verdict: "real" | "normal" | "unclear";
+  problem: string;
+  cause: string | null;
+  checkQuestion: string | null;
+  fix: { what: string; steps: string[] } | null;
+  citations: Array<{ sessionId: string; eventId: string }>;
+  tier: "supported" | "hypothesis";
+  checkCounts: Record<string, number> | null;
+  judgedAt: Date;
+  /** Whether its cause and fix may be shown: a real issue whose cause passed the check on the traces. */
+  showCause: boolean;
+  /** The model read it as the agent's usual way of working: a row to leave out and count with the held-back patterns. */
+  normal: boolean;
+}
+
+/** The finding of one issue, or null when none is stored. */
+export async function readIssueFinding(
+  projectId: string,
+  issueKind: string,
+  subjectKey: string,
+  db: EvalDb = getDb(),
+): Promise<IssueFinding | null> {
+  const [row] = await db
+    .select()
+    .from(sessionIssueFindings)
+    .where(
+      and(
+        eq(sessionIssueFindings.projectId, projectId),
+        eq(sessionIssueFindings.issueKind, issueKind),
+        eq(sessionIssueFindings.subjectKey, subjectKey),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  const verdict = row.verdict === "real" || row.verdict === "normal" ? row.verdict : "unclear";
+  const tier = row.tier === "supported" ? "supported" : "hypothesis";
+  return {
+    verdict,
+    problem: row.problem,
+    cause: row.cause,
+    checkQuestion: row.checkQuestion,
+    fix: row.fix ?? null,
+    citations: row.citations,
+    tier,
+    checkCounts: row.checkCounts ?? null,
+    judgedAt: row.judgedAt,
+    showCause: verdict === "real" && tier === "supported" && row.cause !== null,
+    normal: verdict === "normal",
+  };
+}

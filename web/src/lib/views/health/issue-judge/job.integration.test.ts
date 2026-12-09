@@ -137,6 +137,8 @@ const deps = (
   model,
   now: () => runAt(0),
   organization: async () => ORG,
+  // No question engine: the check of a cause has its own tests (`check.integration.test.ts`).
+  questions: null,
   ...over,
 });
 
