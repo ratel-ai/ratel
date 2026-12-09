@@ -1,6 +1,6 @@
 <div align="center">
   <h1>Ratel</h1>
-  <p>See what your AI agent gets wrong, and what to change. On your own infrastructure.</p>
+  <p>The continuous improvement layer for AI agents. On your own infrastructure.</p>
 
   <p>
     <a href="https://www.ratel.sh/docs">Docs</a> •
@@ -21,7 +21,7 @@
 
 ## Introduction
 
-Ratel is a self-hosted platform for AI agents. Your agent sends it traces and its catalog of tools and skills. Ratel reads that traffic and shows you what the agent gets wrong, what people ask it for, and which changes would make it find and finish more.
+Ratel is the continuous improvement layer for AI agents, on your own infrastructure. Your agent sends it traces and its catalog of tools and skills. Ratel reads that traffic and shows you what the agent gets wrong, what people ask it for, and which changes would make it find and finish more.
 
 It is for anyone building or running an agent who wants to see how it behaves and keep that data on their own machines. It runs as one application and one Postgres database, and it needs nothing else:
 
