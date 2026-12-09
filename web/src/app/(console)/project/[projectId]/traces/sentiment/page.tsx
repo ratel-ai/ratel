@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { SentimentSkeleton } from "@/components/console/sentiment/SentimentSkeleton";
 import { SentimentView } from "@/components/console/sentiment/SentimentView";
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
@@ -14,12 +16,12 @@ import {
 } from "@/lib/views/traces/sentiment/page-paths";
 import { sentimentPageScope } from "@/lib/views/traces/sentiment/page-scope";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Sentiment analysis" };
+
+type SentimentAnalysisPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /**
  * Traces, Sentiment analysis (RC-357): how people took the agent's work, by
@@ -28,14 +30,18 @@ export const metadata = { title: "Sentiment analysis" };
  *
  * Owned (ADR-0004): the project comes from the console scope, and the switch is
  * the core's `sentimentAnalysis` (`FF_SENTIMENT_ANALYSIS`), off by default.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function SentimentAnalysisPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function SentimentAnalysisPage(props: SentimentAnalysisPageProps) {
+  return (
+    <Suspense fallback={<SentimentSkeleton />}>
+      <SentimentAnalysisPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SentimentAnalysisPageContent({ params, searchParams }: SentimentAnalysisPageProps) {
   const { projectId } = await params;
   const scope = await sentimentPageScope(projectId);
   if (!scope) notFound();

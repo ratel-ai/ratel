@@ -1,18 +1,27 @@
+import { Suspense } from "react";
+import { DashboardsListSkeleton } from "@/components/console/dashboards/DashboardsSkeletons";
 import { DashboardsList } from "./list";
-
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
 
 export const metadata = { title: "Dashboards" };
 
-/** The project's dashboards. */
-export default async function ScopedDashboardsPage({
-  params,
-}: {
+type ScopedDashboardsPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
+};
+
+/**
+ * The project's dashboards.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function ScopedDashboardsPage(props: ScopedDashboardsPageProps) {
+  return (
+    <Suspense fallback={<DashboardsListSkeleton />}>
+      <ScopedDashboardsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedDashboardsPageContent({ params }: ScopedDashboardsPageProps) {
   const { projectId } = await params;
   return <DashboardsList projectId={projectId} />;
 }

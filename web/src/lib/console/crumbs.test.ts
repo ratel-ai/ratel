@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { alertsHref } from "@/lib/views/alerts/links";
+import { dashboardsHref } from "@/lib/views/dashboards/links";
 import {
   agentHealthCrumbs,
+  alertsCrumbs,
   catalogCrumbs,
+  dashboardsCrumbs,
   fixesCrumbs,
   improvementsCrumbs,
   intentsCrumbs,
@@ -25,6 +29,8 @@ test("a page's crumbs follow the rail's groups, linked to each group's landing p
   assert.deepEqual(agentHealthCrumbs(P1), [{ label: "Agent health", href: `${root}/health` }]);
   assert.deepEqual(catalogCrumbs(P1), [{ label: "Catalog", href: `${root}/catalogs` }]);
   assert.deepEqual(tracesCrumbs(P1), [{ label: "Traces", href: `${root}/traces` }]);
+  assert.deepEqual(dashboardsCrumbs(P1), [{ label: "Dashboards", href: dashboardsHref(P1) }]);
+  assert.deepEqual(alertsCrumbs(P1), [{ label: "Alerts", href: alertsHref(P1) }]);
 });
 
 test("a skeleton's crumbs, without a project, carry the same words and no link", () => {
@@ -35,6 +41,8 @@ test("a skeleton's crumbs, without a project, carry the same words and no link",
     [agentHealthCrumbs(P1), agentHealthCrumbs()],
     [catalogCrumbs(P1), catalogCrumbs()],
     [tracesCrumbs(P1), tracesCrumbs()],
+    [dashboardsCrumbs(P1), dashboardsCrumbs()],
+    [alertsCrumbs(P1), alertsCrumbs()],
   ]) {
     assert.deepEqual(
       without,

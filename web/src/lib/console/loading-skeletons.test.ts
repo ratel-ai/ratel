@@ -222,22 +222,8 @@ const ROUTES: Array<{ route: string; expected: ReactElement }> = [
     route: "project/[projectId]/playground",
     expected: createElement(PlaygroundSkeleton),
   },
-  {
-    route: "project/[projectId]/traces/compare",
-    expected: createElement(TraceCompareSkeleton),
-  },
-  {
-    route: "project/[projectId]/calibration/[name]",
-    expected: createElement(CalibrationDetailSkeleton),
-  },
-  {
-    route: "project/[projectId]/calibration/[name]/mismatches",
-    expected: createElement(MismatchesSkeleton),
-  },
-  {
-    route: "project/[projectId]/calibration/[name]/selection/[selectionId]",
-    expected: createElement(SelectionSkeleton),
-  },
+  // Trace compare and the Calibration pages draw theirs as their page's Suspense fallback (L5,
+  // `project/[projectId]/header-first.test.ts`).
   {
     route: "org/[orgSlug]/mcp",
     expected: createElement(OrgSkeleton, { variant: "integrations" }),

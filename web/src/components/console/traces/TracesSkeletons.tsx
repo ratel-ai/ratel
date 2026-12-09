@@ -10,7 +10,7 @@ import { TRACE_TAB_LABELS } from "./trace-tabs";
  * Loading for the v2 Traces pages (DESIGN.md, Loading): the final layout's
  * frame, rows and columns, so nothing shifts when the data lands. Each header
  * is the page's real one, with a placeholder only where data decides the
- * words. Server markup only, so a route's `loading.tsx` can show it instantly.
+ * words. Server markup only, so a page's Suspense fallback can show it instantly.
  */
 
 /** The Traces frame's title and tabs (RC-503: Sessions first, then Turns), shared with TracesHeader. */
@@ -184,6 +184,41 @@ function TableSkeleton({ columns }: { columns: readonly string[] }) {
           ))}
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * One turn, call by call (TurnDetailView): its real eyebrow and navigation, the title and the
+ * numbers waiting on the turn, then the conversation's rows.
+ */
+export function TurnSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+      <span className="sr-only">Loading turn…</span>
+      <header className="pixel-header flex flex-wrap items-end justify-between gap-4 border-b border-forest-300 pb-6">
+        <div className="min-w-0">
+          <div className="eyebrow">Traces · Turn</div>
+          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-cream">
+            <TextPlaceholder className="w-72" />
+          </h1>
+          <p className="mt-2 text-sm text-warm-muted">
+            <TextPlaceholder className="w-56" />
+          </p>
+          <p className="mt-1 text-[12px] text-warm-muted">
+            Session <TextPlaceholder className="w-40" />
+          </p>
+        </div>
+        <div aria-hidden className="flex items-center gap-2">
+          <Skeleton className="h-7 w-28" />
+          <Skeleton className="h-7 w-24" />
+        </div>
+      </header>
+      <div aria-hidden className="flex flex-col gap-3">
+        {Array.from({ length: 6 }, (_, index) => (
+          <Skeleton key={index} className="h-14 w-full" />
+        ))}
+      </div>
     </div>
   );
 }

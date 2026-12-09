@@ -1,6 +1,8 @@
 import { cn } from "@ratel/design-system/cn";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { SelectionSkeleton } from "@/components/console/calibration/CalibrationSkeletons";
 import { DetailHeader, SELECTION_EYEBROW } from "@/components/console/calibration/DetailHeader";
 import { SelectionRankingDiff } from "@/components/console/calibration/SelectionRankingDiff";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -35,11 +37,6 @@ import {
 } from "@/lib/synthesis/traces/format";
 import { resolveTraceListView, type TraceListSearchParams } from "@/lib/synthesis/traces/view";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Selection inspector" };
 
 const TONE_CHIP: Record<OutcomeTone, string> = {
@@ -49,14 +46,28 @@ const TONE_CHIP: Record<OutcomeTone, string> = {
   muted: "border-forest-300 bg-forest/40 text-warm-muted",
 };
 
-/** Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization. */
-export default async function SelectionInspectorPage({
-  params,
-  searchParams,
-}: {
+type SelectionInspectorPageProps = {
   params: Promise<{ projectId: string; name: string; selectionId: string }>;
   searchParams: Promise<TraceListSearchParams>;
-}) {
+};
+
+/**
+ * Owned (ADR-0004): the project comes from the guarded route, a 404 outside the organization.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function SelectionInspectorPage(props: SelectionInspectorPageProps) {
+  return (
+    <Suspense fallback={<SelectionSkeleton />}>
+      <SelectionInspectorPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SelectionInspectorPageContent({
+  params,
+  searchParams,
+}: SelectionInspectorPageProps) {
   const [{ projectId, name: nameSegment, selectionId }, query] = await Promise.all([
     params,
     searchParams,

@@ -42,3 +42,13 @@ export function catalogCrumbs(projectId?: string): NavCrumb[] {
 export function tracesCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Traces", projectId, "/traces")];
 }
+
+/** Dashboards: above one dashboard and the templates. */
+export function dashboardsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Dashboards", projectId, "/dashboards")];
+}
+
+/** Alerts: above one alert and a new one. */
+export function alertsCrumbs(projectId?: string): NavCrumb[] {
+  return [crumb("Alerts", projectId, "/alerts")];
+}

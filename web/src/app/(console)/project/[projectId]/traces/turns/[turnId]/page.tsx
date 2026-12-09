@@ -1,7 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { SaveAsEvalCase } from "@/components/console/evals/SaveAsEvalCase";
 import { RunToTest } from "@/components/console/tasks/RunToTest";
+import { TurnSkeleton } from "@/components/console/traces/TracesSkeletons";
 import { TurnDetailView } from "@/components/console/traces/TurnDetailView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { traceTurns } from "@/lib/ledger/schema";
@@ -14,12 +16,12 @@ import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { runIsInEvalSet } from "@/lib/views/task-evals/run-to-test";
 import { loadTurnView } from "@/lib/views/traces/turn-view";
 
-// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
-// Remove this opt-out after verifying the segment passes validation without it.
-// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
-export const instant = false;
-
 export const metadata = { title: "Turn" };
+
+type TurnTracePageProps = {
+  params: Promise<{ projectId: string; turnId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /**
  * One turn, call by call: where an Agent health example's "Open in Traces"
@@ -27,14 +29,18 @@ export const metadata = { title: "Turn" };
  * hash scrolls to it. Owned (ADR-0004): the project comes from the console
  * scope, Agent health is always on in this edition, so there is no gate, and "run to test" (a closed
  * turn's run into its task's eval set) follows `evalGate`. "Save as eval case" follows `evals`.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function TurnTracePage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string; turnId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export default function TurnTracePage(props: TurnTracePageProps) {
+  return (
+    <Suspense fallback={<TurnSkeleton />}>
+      <TurnTracePageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TurnTracePageContent({ params, searchParams }: TurnTracePageProps) {
   const [{ projectId, turnId }, search] = await Promise.all([params, searchParams]);
   if (!(await dbConfigured())) {
     return (
