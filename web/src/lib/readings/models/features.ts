@@ -132,6 +132,13 @@ export const FEATURES = [
     does: "Drafts a test from a run",
   },
   {
+    id: "session_issue_judge",
+    kind: "text",
+    tier: "standard",
+    claudeDefault: SONNET,
+    does: "Reads the sessions of a stored session issue and names its cause and fix",
+  },
+  {
     id: "model_check",
     kind: "text",
     tier: "fast",

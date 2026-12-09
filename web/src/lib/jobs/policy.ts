@@ -45,6 +45,8 @@ export const JOB_TIER: Record<JobKind, 0 | 1 | 2> = {
   // A build of a simulated sandbox: many minutes, nobody waits on the page.
   repository_sandbox_build: 2,
   explore_tool_usage: 2,
+  // A model reads the stored session issues: nothing shows yet, nobody waits.
+  judge_session_issues: 2,
   craft_tools: 2,
   categorize_queries: 2,
 };
@@ -73,6 +75,8 @@ export const JOB_BUDGET_MS: Record<JobKind, number> = {
   repository_before_after: 2 * 60_000,
   repository_sandbox_build: 30 * 60_000,
   explore_tool_usage: 3 * 60_000,
+  // Up to ten model calls in a row, each with six sessions read.
+  judge_session_issues: 5 * 60_000,
   craft_tools: 3 * 60_000,
   categorize_queries: 3 * 60_000,
   simulate_fix_eval: 5 * 60_000,

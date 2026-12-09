@@ -7,6 +7,7 @@ import type { LabelInput } from "@/lib/readings/trace-signals/workflows/label";
 import type { AnalystContext } from "@/lib/synthesis/match-quality/context";
 import type { Candidate, CorpusEntry } from "@/lib/synthesis/match-quality/types";
 import type { RunRecord, ToolDef } from "@/lib/views/eval-gate/types";
+import type { JudgePromptInput } from "@/lib/views/health/issue-judge/judge";
 
 /**
  * One small example per feature, for the live feature check (`checks.ts`). Each is a case a
@@ -223,3 +224,66 @@ export const SENTIMENT_ASK = "That's still wrong, the inspection is not booked a
 export const SENTIMENT_EXPECTED = "negative";
 /** The outcome questions' check reads the same message as a reaction to the turn before it. */
 export const OUTCOME_EXPECTED = "unsatisfied";
+
+const JUDGE_AT = Date.UTC(2026, 10, 9, 12);
+const judgeIssue = {
+  kind: "error_group",
+  subjectKey: "find_booking|f1",
+  toolIds: ["find_booking"],
+  severity: "high",
+  occurrences: 4,
+  calls: 4,
+  sessions: 2,
+  toolMs: 900,
+  argsBytes: 120,
+  costUsd: null,
+  metrics: {},
+  windowDays: 30,
+} as const;
+
+/**
+ * The issue judge's check: a tool that fails the same way in two sessions, where the agent sends
+ * the reference in lower case. A working model cites the failing calls (`e2`, `e5`).
+ */
+export const JUDGE_CASE: JudgePromptInput = {
+  row: {
+    ...judgeIssue,
+    toolIds: [...judgeIssue.toolIds],
+    errorKey: "f1",
+    errorTemplate: "booking <id> not found: references are upper case",
+    errorClass: "not_found",
+    hint: null,
+  } as unknown as JudgePromptInput["row"],
+  input: {
+    ...judgeIssue,
+    id: "i1",
+    firstSeenAt: JUDGE_AT,
+    lastSeenAt: JUDGE_AT,
+  } as unknown as JudgePromptInput["input"],
+  tools: [
+    { id: "find_booking", name: "find_booking", description: "Find a booking by its reference." },
+  ],
+  sessions: ["s1", "s2"].map((sessionId, n) => ({
+    sessionId,
+    issueEventIds: [n === 0 ? "e2" : "e5"],
+    steps: [
+      {
+        eventId: n === 0 ? "e1" : "e4",
+        kind: "search" as const,
+        at: new Date(JUDGE_AT).toISOString(),
+        issue: false,
+        hits: ["find_booking"],
+      },
+      {
+        eventId: n === 0 ? "e2" : "e5",
+        kind: "call" as const,
+        at: new Date(JUDGE_AT + 1000).toISOString(),
+        issue: true,
+        tool: "find_booking",
+        outcome: "error",
+        tookMs: 200,
+        error: "booking <id> not found: references are upper case",
+      },
+    ],
+  })),
+};

@@ -49,6 +49,8 @@ const GOOD: Record<string, string> = {
   eval_gate_task_judge: '{"pass":true}',
   eval_gate_task_test_draft:
     '```json\n{"name":"Window seat request","ask":"Can I get a window seat on booking ABC123?","expected":{"tool":"change_seat","maxToolCalls":3,"maxSelfCorrections":0,"maxLatencyMs":null,"maxCostUsd":null},"criteria":"Finds the booking, then changes the seat."}\n```',
+  session_issue_judge:
+    '{"verdict":"real","problem":"The booking lookup fails.","cause":"The agent sends the reference in lower case.","check":"Does the agent send a lower-case reference?","fix":null,"evidence":[{"sessionId":"s1","eventId":"e2"}]}',
 };
 
 /** What a model that does not serve them answers. */
@@ -62,6 +64,8 @@ const BAD: Record<string, string> = {
   eval_gate_judge: '{"pass":false}',
   eval_gate_task_judge: '{"pass":false}',
   eval_gate_task_test_draft: "I cannot draft that.",
+  session_issue_judge:
+    '{"verdict":"real","problem":"p","cause":null,"check":"q","fix":null,"evidence":[{"sessionId":"s9","eventId":"e2"}]}',
 };
 
 function textModel(answers: Record<string, string>, context: ModelContext): TextModel {

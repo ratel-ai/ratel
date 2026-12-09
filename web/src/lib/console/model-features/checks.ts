@@ -39,6 +39,12 @@ import {
   DRAFT_MAX_TOKENS,
   draftModelFromEnv,
 } from "@/lib/views/fix-drafts/model";
+import {
+  checkAnswer,
+  JUDGE_MAX_TOKENS,
+  JUDGE_SCHEMA,
+  judgePrompt,
+} from "@/lib/views/health/issue-judge/judge";
 import { testProposalSchema } from "@/lib/views/task-evals/test-proposal";
 import * as F from "./fixtures";
 
@@ -308,6 +314,27 @@ const TEXT_CHECKS: Check[] = [
       return proposal.success
         ? { ok: true, answer: proposal.data.name }
         : { ok: false, answer: `not a test: ${short(proposal.error.issues[0]?.message ?? "")}` };
+    },
+  },
+  {
+    id: "session_issue_judge",
+    label: "Session issue judge",
+    feature: "session_issue_judge",
+    kind: "text",
+    async run(target) {
+      const model = textModel("session_issue_judge", target);
+      const reply = await model.complete({
+        ...judgePrompt(F.JUDGE_CASE),
+        schema: JUDGE_SCHEMA,
+        effort: "low",
+        maxTokens: JUDGE_MAX_TOKENS,
+        maxRetries: 0,
+      });
+      const answer = checkAnswer(reply.text, F.JUDGE_CASE.sessions);
+      if (!answer) return { ok: false, answer: `unreadable answer: ${short(reply.text)}` };
+      return answer.citations.length > 0 && answer.verdict === "real"
+        ? { ok: true, answer: short(answer.cause ?? answer.problem) }
+        : { ok: false, answer: `${answer.verdict}, ${answer.citations.length} valid citations` };
     },
   },
 ];
