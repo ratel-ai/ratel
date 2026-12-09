@@ -42,7 +42,8 @@ route handler:
   instant-navigation check. Remove the export once the page reads request data inside `<Suspense>`.
 - `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with a
   `noindex` robots tag, or a redirect in the browser. An unknown report or share link and a
-  signed-in `/` answer this way. `src/app/streamed-status.test.ts` checks the tags Next writes.
+  signed-in `/` answer this way, and that is accepted ([ADR 0021](../docs/adr/0021-streamed-not-found.md)).
+  `src/app/streamed-status.test.ts` checks the tags Next writes.
 - A console page goes under `app/(console)`, which renders the console shell once. A gated area
   is a nested route group there, such as `(evals-gate)`, `(sandbox-gate)` or `(repositories-gate)`,
   whose layout calls `notFound()` when its flag is off. No other layout renders `ConsoleLayout` or
