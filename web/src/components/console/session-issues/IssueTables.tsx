@@ -314,6 +314,11 @@ export function IssuesTable({
       : []),
   ];
   const shown = panel.shown;
+  // The one list's Panel opens on where the row stands: its share of the calls, and Fix first.
+  const importanceOf = (id: string) => ({
+    share: shares?.get(id) ?? null,
+    fixFirst: fixFirst?.has(id) ?? false,
+  });
   return (
     <>
       <DataTable
@@ -363,6 +368,7 @@ export function IssuesTable({
               projectId={projectId}
               issue={shown}
               fix={fixLinks?.[shown.id] ?? null}
+              {...(shares ? { short: importanceOf(shown.id) } : {})}
             />
           ) : (
             <IssuePanelBody
@@ -373,6 +379,7 @@ export function IssuesTable({
               tokensMeasured={sent.tokensMeasured}
               fix={fixLinks?.[shown.id] ?? null}
               also={matched?.[shown.id]}
+              {...(shares ? { short: importanceOf(shown.id) } : {})}
             />
           )
         ) : null}
