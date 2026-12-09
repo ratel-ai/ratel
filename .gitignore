@@ -29,9 +29,8 @@ web/src/app/(ee)
 # ...its public/ files under web/public, listed in .ee-public.json...
 web/public/email/
 web/.ee-public.json
-# ...its proxy, and the Tailwind sources file that globals.css imports (always written)
+# ...and its proxy
 web/src/proxy.ts
-web/src/app/edition-sources.css
 
 # Next.js
 .next/

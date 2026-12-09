@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -262,6 +273,105 @@ test("the console's stylesheet does not scan mcp-apps/: its compiled CSS is what
     false,
     "a class only a view uses stays out of the console's CSS",
   );
+});
+
+// The views compile app/globals.css with no step before them. An import of a file that a
+// script writes breaks this build, and each test run, on a fresh checkout.
+test("globals.css imports only files that git tracks", () => {
+  const app = path.join(HERE, "..", "web", "src", "app");
+  const css = readFileSync(path.join(app, "globals.css"), "utf8");
+  const local = [...css.matchAll(/@import\s+"(\.[^"]+)"/g)].map((match) => match[1]!);
+  assert.ok(local.length > 0);
+  for (const file of local) {
+    const tracked = spawnSync("git", ["ls-files", "--error-unmatch", file], { cwd: app });
+    assert.equal(tracked.status, 0, `${file} is not tracked`);
+  }
+});
+
+/** The at-rules that the console-sources plugin adds for an app at `web`, with this environment. */
+async function consoleSourceRules(web: string, editionDir: string | undefined) {
+  const { default: postcss } = await import("postcss");
+  const { createRequire } = await import("node:module");
+  const plugin = createRequire(import.meta.url)(
+    path.join(HERE, "..", "web", "postcss-console-sources.cjs"),
+  ) as () => object;
+  const before = process.env.RATEL_EDITION_DIR;
+  if (editionDir == null) delete process.env.RATEL_EDITION_DIR;
+  else process.env.RATEL_EDITION_DIR = editionDir;
+  try {
+    const from = path.join(web, "src", "app", "globals.css");
+    const result = await postcss([plugin() as never]).process("a{}", { from });
+    const rules: string[] = [];
+    result.root.walkAtRules("source", (rule) => void rules.push(rule.params));
+    return rules;
+  } finally {
+    if (before == null) delete process.env.RATEL_EDITION_DIR;
+    else process.env.RATEL_EDITION_DIR = before;
+  }
+}
+
+/** An empty repository in a temporary folder: `web/src/app` and nothing else. */
+function emptyRepository(t: { after: (fn: () => void) => void }) {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "console-sources-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "web", "src", "app"), { recursive: true });
+  return root;
+}
+
+test("with no edition, the console scans no folder outside the app", async (t) => {
+  const root = emptyRepository(t);
+  assert.deepEqual(await consoleSourceRules(path.join(root, "web"), undefined), [
+    'not "../mcp-apps"',
+  ]);
+});
+
+test("the console scans the modules of the folder RATEL_EDITION_DIR names", async (t) => {
+  const root = emptyRepository(t);
+  const edition = emptyRepository(t);
+  const app = path.join(root, "web", "src", "app");
+  for (const named of [edition, path.relative(path.join(root, "web"), edition)]) {
+    const [, source] = await consoleSourceRules(path.join(root, "web"), named);
+    assert.equal(path.resolve(app, JSON.parse(source ?? "null")), path.join(edition, "src"));
+  }
+});
+
+test("the console scans the whole legacy folder when the variable is unset", async (t) => {
+  const root = emptyRepository(t);
+  mkdirSync(path.join(root, "ee", "src"), { recursive: true });
+  const rules = await consoleSourceRules(path.join(root, "web"), undefined);
+  assert.deepEqual(rules, ['not "../mcp-apps"', '"../../../ee/src"']);
+});
+
+// In a process of its own: Tailwind keeps one compiler per stylesheet in a process, and another
+// test here compiles the same stylesheet with no edition.
+test("a class that only the edition folder names is in the console's CSS", (t) => {
+  const edition = emptyRepository(t);
+  mkdirSync(path.join(edition, "src"));
+  writeFileSync(path.join(edition, "src", "tone.ts"), 'export const tone = "text-[#fe11ed]";\n');
+  const web = path.join(HERE, "..", "web");
+  const compile = `
+    import { readFileSync } from "node:fs";
+    import { createRequire } from "node:module";
+    import postcss from "postcss";
+    import tailwind from "@tailwindcss/postcss";
+    const [web, from] = process.argv.slice(1);
+    const plugin = createRequire(import.meta.url)(web + "/postcss-console-sources.cjs");
+    const { css } = await postcss([plugin(), tailwind({ base: web })]).process(
+      readFileSync(from, "utf8"), { from });
+    process.stdout.write(css);
+  `;
+  const run = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", compile, web, path.join(web, "src", "app", "globals.css")],
+    {
+      cwd: HERE,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, RATEL_EDITION_DIR: edition },
+    },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(run.stdout.includes("#fe11ed"));
 });
 
 // Owned (ADR-0004): here the brand strings read the app's name from lib/platform/app-config.ts,

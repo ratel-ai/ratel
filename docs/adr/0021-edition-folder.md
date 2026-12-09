@@ -23,7 +23,7 @@ that it builds on.
 
 **One extension point: the environment variable `RATEL_EDITION_DIR`.** It names the edition
 folder, as an absolute path or as a path relative to `web/`. It is read at build time only,
-by `scripts/link-ee.mjs` and `web/next.config.ts`. Unset, the build is the open-source edition.
+by `scripts/link-ee.mjs`, `web/next.config.ts` and `web/postcss-console-sources.cjs`. Unset, the build is the open-source edition.
 A value that is not a folder stops the build.
 
 **The edition folder has a fixed shape**, written in full in
@@ -35,7 +35,7 @@ A value that is not a folder stops the build.
 | `src/routes/` | Copied to `web/src/app/(ee)/`. |
 | `src/proxy.ts` | Copied to `web/src/proxy.ts`. |
 | `src/public/` | Its files are copied into `web/public/`, never over a file of the app. |
-| `src/` | Named as a Tailwind source in the generated `web/src/app/edition-sources.css`. |
+| `src/` | Scanned for Tailwind classes by the console's build (`web/postcss-console-sources.cjs`). |
 | `tsconfig.json` | The TypeScript project of the build (`typescript.tsconfigPath`). It extends `web/tsconfig.json` and adds the edition's files and aliases. |
 | `scripts/install-hooks.sh` | Run by `link-ee.mjs --auto`, best effort. |
 
@@ -49,8 +49,11 @@ are this repository, as before.
 the edition folder sits in a workspace that installs them. This repository does not list them.
 
 **Copies stay copies.** Next.js reads routes, the proxy and static files only from the app's
-tree, so the link step still copies them, and every copy is git-ignored. The Tailwind sources
-file is generated on every run, because `globals.css` imports it.
+tree, so the link step still copies them, and every copy is git-ignored.
+
+**No tracked file reads a generated file.** `globals.css` compiles with no step before it: the
+MCP Apps views and the tests compile it without the link step. So the console's PostCSS plugin
+names the edition's `src/` as a Tailwind source from the environment, and nothing is written.
 
 ## Consequences
 
@@ -62,10 +65,8 @@ file is generated on every run, because `globals.css` imports it.
 - With an edition outside this repository the build root is higher. The standalone output then
   holds `server.js` at the path of `web/` from that root, and the edition's image must start it
   from there.
-- `web/src/app/edition-sources.css` must exist before any tool reads `globals.css`. `dev`,
-  `build` and `typecheck` run the link step first. Another tool must run
-  `node scripts/link-ee.mjs --auto` first.
-- A wrong `RATEL_EDITION_DIR` fails the build. It does not build the open-source edition in
+- The MCP Apps views do not scan the edition folder: only the console's build names it.
+- A wrong `RATEL_EDITION_DIR` fails the link step, and so `dev`, `build` and `typecheck`. It does not build the open-source edition in
   silence.
 - The fallback to the folder of 0003, the public manifest of the edition and the edition alias
   in `web/tsconfig.json` are removed when the edition has moved.

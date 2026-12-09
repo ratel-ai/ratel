@@ -36,7 +36,7 @@ folder stops the build. Only the folder is required; each path below is optional
 | `src/routes/` | An `app/` tree of route stubs. `scripts/link-ee.mjs` copies it to `src/app/(ee)/`. A stub re-exports a module of the edition. |
 | `src/proxy.ts` | The Next.js proxy. Copied to `src/proxy.ts`. |
 | `src/public/` | Static files. Copied into `public/` and listed in `.ee-public.json`. A file that the app ships is kept. |
-| `src/` | Scanned by Tailwind: the link step names it in the generated `src/app/edition-sources.css`, which `globals.css` imports. |
+| `src/` | Scanned by Tailwind for the console's CSS: `postcss-console-sources.cjs` names it as a source. No file is generated. With the legacy checkout, the whole checkout folder is scanned. |
 | `tsconfig.json` | The TypeScript project of the build, read through `typescript.tsconfigPath`. See below. |
 | `scripts/install-hooks.sh` | Run by `link-ee.mjs --auto` from the repository root. A failure only warns. |
 

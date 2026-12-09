@@ -186,19 +186,13 @@ test("a checkout with no hook installer prints nothing", () => {
 
 test("the files placed in this repository are git-ignored", () => {
   const repo = new URL("..", import.meta.url).pathname;
-  for (const file of [
-    "web/public/email/ratel-mark.png",
-    "web/.ee-public.json",
-    "web/src/app/edition-sources.css",
-  ]) {
+  for (const file of ["web/public/email/ratel-mark.png", "web/.ee-public.json"]) {
     const out = execFileSync("git", ["check-ignore", "--no-index", file], { cwd: repo, encoding: "utf8" });
     assert.equal(out.trim(), file);
   }
 });
 
 // An edition folder named by RATEL_EDITION_DIR, anywhere on the disk.
-
-const sources = () => readFileSync(join(root, "web/src/app/edition-sources.css"), "utf8");
 
 function editionFolder() {
   edition = mkdtempSync(join(tmpdir(), "edition-"));
@@ -263,29 +257,4 @@ test("--auto runs the hook installer of RATEL_EDITION_DIR from the repository ro
   writeFileSync(join(edition, "scripts/install-hooks.sh"), "pwd -P > installed-from\n");
   link("--auto");
   assert.equal(readFileSync(join(root, "installed-from"), "utf8").trim(), realpathSync(root));
-});
-
-test("the Tailwind sources file names the modules of RATEL_EDITION_DIR", () => {
-  editionFolder();
-  link("--auto");
-  const [, named] = sources().match(/^@source "(.+)";$/m);
-  assert.equal(realpathSync(join(root, "web/src/app", named)), realpathSync(join(edition, "src")));
-});
-
-test("the Tailwind sources file names the modules of the legacy folder", () => {
-  checkout();
-  link("--auto");
-  assert.match(sources(), /^@source "\.\.\/\.\.\/\.\.\/ee\/src\/src";$/m);
-});
-
-test("with no edition, the Tailwind sources file is written and names nothing", () => {
-  link("--auto");
-  assert.doesNotMatch(sources(), /@source/);
-});
-
-test("--unlink leaves a Tailwind sources file that names nothing", () => {
-  editionFolder();
-  link("--link");
-  link("--unlink");
-  assert.doesNotMatch(sources(), /@source/);
 });

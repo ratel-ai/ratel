@@ -16,7 +16,7 @@ intelligence that reads them. One Next.js app, two editions
 
 ```
 src/              the app's code (Next.js src folder)
-  app/            routes: the console pages (Overview, Agent health, Traces, Catalog, Intents, Quality and its calibration pages, Settings), the first-project flow at /onboarding (outside the shell; where a fresh install lands), the old-address redirects (/dashboard, /traces, /explore, /experiments, /settings and /project/_ to the session organization's project; inside a project, the pages the redesign folded into others), the printable Agent health and Quality reports under (report)/, the public pages of an Agent health share link under share/ (the read-only page at /share/health/<token> under its share bar, and its printable /report: a 404 unless the edition supplies share links), the /api/* handlers (ingest, catalogs, the MCP server at /api/mcp, the project-key job status at /api/v1/jobs/[id], the retired 410 prefixes), (ee)/ stubs and edition-sources.css, placed from the edition folder (gitignored)
+  app/            routes: the console pages (Overview, Agent health, Traces, Catalog, Intents, Quality and its calibration pages, Settings), the first-project flow at /onboarding (outside the shell; where a fresh install lands), the old-address redirects (/dashboard, /traces, /explore, /experiments, /settings and /project/_ to the session organization's project; inside a project, the pages the redesign folded into others), the printable Agent health and Quality reports under (report)/, the public pages of an Agent health share link under share/ (the read-only page at /share/health/<token> under its share bar, and its printable /report: a 404 unless the edition supplies share links), the /api/* handlers (ingest, catalogs, the MCP server at /api/mcp, the project-key job status at /api/v1/jobs/[id], the retired 410 prefixes), (ee)/ stubs, placed from the edition folder (gitignored)
   components/     React components; the design system lives in packages/design-system
   lib/            the core, in layers (see src/lib/README.md)
   config.ts       every setting and feature flag, read once (zfig): env, a JSON file, or both
@@ -129,9 +129,9 @@ for everyone.
 from `RATEL_EDITION_DIR` (absolute, or relative to `web/`; unset, the legacy checkout at `ee/src`
 when it is there). With an edition it installs the route stubs and the proxy, and removes them
 otherwise. It also copies the edition's static files (`src/public/` of the folder) into `public/`,
-git-ignored and listed in `.ee-public.json`, never replacing a file the app ships. Each run writes
-`src/app/edition-sources.css`, the Tailwind sources that `globals.css` imports; with no edition it
-names nothing. They, and `test`, then build the MCP Apps views (`pnpm
+git-ignored and listed in `.ee-public.json`, never replacing a file the app ships. The Tailwind
+scan of the edition needs no step: `postcss-console-sources.cjs` names the folder for the console's
+build of `globals.css`. They, and `test`, then build the MCP Apps views (`pnpm
 mcp-apps:build`, which runs the [`@ratel/mcp-apps`](../mcp-apps/README.md) package's build into its
 git-ignored `mcp-apps/dist/`). The app reads that output only, through the package's `VIEWS_PATH`
 (`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at
