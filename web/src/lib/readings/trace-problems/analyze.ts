@@ -11,13 +11,16 @@ import {
   issueEvidence,
   issueTier,
   issueVerdict,
+  LOOK_AT_PATTERN_REASONS,
+  type LookAtPatternReason,
+  lookAtEvidence,
   type WithheldCount,
   type WithheldReason,
 } from "./evidence";
 import { fingerprintError } from "./fingerprint";
 import { detectFixedSteps } from "./fixed-steps";
 import { problemGroup } from "./groups";
-import { isImportant, type MinorCount } from "./importance";
+import { isImportant, issueReach, type MinorCount } from "./importance";
 import { detectModelRoute } from "./model-route";
 import { detectNeverWorks, FOLDED_INTO_NEVER_WORKS } from "./never-works";
 import { detectCostlyRepeats, withRepeatFacts } from "./repeats";
@@ -418,6 +421,28 @@ const LOOK_AT_KINDS: ReadonlySet<ProblemKind> = new Set([
   "ended_on_failure",
   "retry_while_failing",
 ]);
+/** A pattern held back for want of a cause is listed to look at when it is big enough (`lookAtPatternWorthRow`). */
+const LOOK_AT_PATTERN: ReadonlySet<WithheldReason> = new Set(LOOK_AT_PATTERN_REASONS);
+/** Look-at kinds whose calls are not counted as waste: nothing says the calls were not needed. */
+const LOOK_AT_CLAIMS_WASTE: ReadonlySet<ProblemKind> = new Set([...LOOK_AT_KINDS, "error_burst"]);
+
+/**
+ * Whether a pattern with no cause is big enough for a row: seen in a tenth of
+ * the sessions that use its tool (for searches, of all sessions) and at least
+ * ten times, the floors an error with a cause is held to.
+ */
+function lookAtPatternWorthRow(
+  problem: Problem,
+  t: ProblemThresholds,
+  totalSessions: number,
+): boolean {
+  const reach =
+    problem.toolIds.length > 0 || totalSessions === 0
+      ? issueReach(problem)
+      : problem.sessions / totalSessions;
+  return reach >= t.importantReach && problem.occurrences >= t.importantMinCalls;
+}
+
 /** An error to look at is worth a row also when it is this share of its tool's finished calls. */
 export const LOOK_AT_TOOL_SHARE = 0.05;
 /** What an error to look at says in place of its cause. */
@@ -647,6 +672,26 @@ export function analyzeProblems(
         LOOK_AT_REASONS.has(verdict.reason)
           ? issueEvidence(figured, { owned: options.ownedTools ?? null })
           : null;
+      // A pattern with no cause in the traces: with coverage, listed to look at when big enough.
+      if (
+        coverage &&
+        !verdict.shown &&
+        !LOOK_AT_KINDS.has(figured.kind) &&
+        LOOK_AT_PATTERN.has(verdict.reason) &&
+        lookAtPatternWorthRow(figured, t, timelines.length)
+      ) {
+        const evidence = lookAtEvidence(figured, verdict.reason as LookAtPatternReason, {
+          owned: options.ownedTools ?? null,
+        });
+        if (evidence.change.owned !== false)
+          return [
+            {
+              ...figured,
+              metrics: { ...figured.metrics, lookAt: true, lookAtReason: verdict.reason },
+              evidence,
+            },
+          ];
+      }
       if (lookAt && lookAt.change.owned !== false) {
         const toolShare =
           num(figured.metrics.toolCalls) > 0 ? figured.calls / num(figured.metrics.toolCalls) : 0;
@@ -776,8 +821,18 @@ export function analyzeProblems(
             },
           ];
         });
+  // A pattern listed to look at claims no waste: nothing says its calls were not needed.
+  const noWasteClaim = new Set(
+    problems
+      .filter(
+        (problem) => problem.metrics.lookAt === true && !LOOK_AT_CLAIMS_WASTE.has(problem.kind),
+      )
+      .map((problem) => problem.id),
+  );
   const shownCauses = [
-    ...allWaste.causes.filter((cause) => shown.has(cause.problemId)),
+    ...allWaste.causes.filter(
+      (cause) => shown.has(cause.problemId) && !noWasteClaim.has(cause.problemId),
+    ),
     ...burstCauses,
   ].sort(
     (a, b) =>

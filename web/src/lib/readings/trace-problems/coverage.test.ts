@@ -175,3 +175,62 @@ test("with coverage, one day before a change is no level to compare with", () =>
     ),
   );
 });
+
+/** Sessions that call a tool `times` times in a row, each with new arguments; `n` sessions of 12 do it. */
+function newWorkRuns(n: number, times = 5): ProblemEventRow[] {
+  return Array.from({ length: 12 }, (_, k) => {
+    const s = testSession(`a${k}`, TEST_T0 + k * 4 * HOUR).call("list_items");
+    if (k < n)
+      for (let c = 0; c < times; c += 1) s.call("fetch_page", { hash: `page-${k}-${c}`, ms: 900 });
+    return s.call("read_item").rows;
+  }).flat();
+}
+
+test("with coverage, a call sent again with different arguments is listed to look at when big enough: no cause, no fix, no waste", () => {
+  const rows = newWorkRuns(12);
+  const before = read(rows, false);
+  assert.ok(!before.problems.some((problem) => problem.kind === "repeated_call"));
+  assert.ok(before.withheld?.some((count) => count.reason === "different_arguments"));
+
+  const after = read(rows, true);
+  const look = after.problems.find((problem) => problem.kind === "repeated_call");
+  assert.ok(look, "listed to look at");
+  assert.equal(look.tier, "hypothesis");
+  assert.equal(look.metrics.lookAt, true);
+  assert.equal(look.metrics.lookAtReason, "different_arguments");
+  assert.equal(look.cause, undefined);
+  assert.match(look.evidence?.cause ?? "", /^Not known: each call sent different arguments/);
+  assert.equal(look.evidence?.effect, "48 calls after the first of each run, 54 s in the tool.");
+  assert.ok(
+    !after.waste.causes.some((cause) => cause.problemId === look.id),
+    "no waste claimed for it",
+  );
+  assert.ok(!after.withheld?.some((count) => count.reason === "different_arguments"));
+  const stored = { ...look, metrics: { ...look.metrics, ...storedCause(look) }, windowDays: 7 };
+  assert.deepEqual(storedCause(look), { tier: "hypothesis" });
+  assert.equal(causeFix(stored), null);
+});
+
+test("with coverage, a pattern with no cause seen fewer than ten times stays held back", () => {
+  const after = read(newWorkRuns(8), true);
+  assert.ok(!after.problems.some((problem) => problem.kind === "repeated_call"));
+  assert.ok(after.withheld?.some((count) => count.reason === "different_arguments"));
+});
+
+test("with coverage, calls slow over the whole window are listed to look at, with no cause", () => {
+  // Every session waits over the limit on one tool, on every day alike.
+  const rows = Array.from(
+    { length: 12 },
+    (_, k) =>
+      testSession(`l${k}`, TEST_T0 + k * 4 * HOUR)
+        .call("list_items")
+        .call("build_report", { ms: 45_000 })
+        .call("read_item").rows,
+  ).flat();
+  assert.ok(!read(rows, false).problems.some((problem) => problem.kind === "slow_call"));
+  const look = read(rows, true).problems.find((problem) => problem.kind === "slow_call");
+  assert.ok(look, "listed to look at");
+  assert.equal(look.tier, "hypothesis");
+  assert.equal(look.metrics.lookAtReason, "no_baseline_change");
+  assert.equal(look.evidence?.scope, "build_report, in 12 sessions.");
+});

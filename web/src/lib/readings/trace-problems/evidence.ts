@@ -710,6 +710,102 @@ function stepEffect(m: Readonly<Record<string, ProblemMetric>>): string {
   return `${count(num(m.stepTokens))} tokens${time} at the median, ${count(num(m.stepTokensTotal))} tokens${usd} in all`;
 }
 
+/** The reasons a pattern held back for want of a cause is still listed to look at (`sessionIssueCoverage`). */
+export const LOOK_AT_PATTERN_REASONS = [
+  "no_argument_hashes",
+  "different_arguments",
+  "no_baseline_change",
+  "not_a_service_failure",
+  "no_cause_in_traces",
+  "no_control",
+] as const satisfies readonly WithheldReason[];
+export type LookAtPatternReason = (typeof LOOK_AT_PATTERN_REASONS)[number];
+
+/** What a pattern listed to look at says in place of its cause, and what no trace shows of it. */
+const LOOK_AT_PATTERN: Record<LookAtPatternReason, { cause: string; control: string }> = {
+  no_argument_hashes: {
+    cause:
+      "Not known: the project sends no argument hashes, so a call sent again and new work look the same.",
+    control:
+      "None: with argument hashes, the calls that repeat arguments already sent are counted.",
+  },
+  different_arguments: {
+    cause:
+      "Not known: each call sent different arguments. That can be the agent correcting its call, or new work.",
+    control: "None: no call in these runs repeated arguments already sent.",
+  },
+  no_baseline_change: {
+    cause: "Not known: the tool was this slow over the whole window, with no change from a day on.",
+    control: "None: no day before is faster to compare with.",
+  },
+  not_a_service_failure: {
+    cause:
+      "Not known: several sessions failed at once, and no message says the tool's service failed.",
+    control: "None: the failures carry no message that names the service.",
+  },
+  no_cause_in_traces: {
+    cause: "Not known: the traces show the pattern, and nothing in them names why.",
+    control: "None: no rule reads a cause for this pattern.",
+  },
+  no_control: {
+    cause:
+      "Not known: the same steps follow the tool's calls that work about as often as its failures.",
+    control: "None: the steps are not more frequent after the failures.",
+  },
+};
+
+/** What a pattern listed to look at costs, in numbers. */
+function lookAtEffect(problem: Problem): string {
+  const m = problem.metrics;
+  const waited = problem.toolMs > 0 ? `, ${duration(problem.toolMs)} in the tool` : "";
+  switch (problem.kind) {
+    case "repeated_call":
+      return `${plural(Math.max(0, problem.calls - problem.occurrences), "call")} after the first of each run${waited}.`;
+    case "slow_call":
+      return `${plural(problem.calls, "slow call")}${waited}.`;
+    case "call_circle":
+      return `${plural(problem.occurrences, "circle")}, ${plural(problem.calls, "call")}${waited}.`;
+    case "search_run":
+      return `${plural(problem.occurrences, "run")} of searches, ${plural(problem.calls, "search", "searches")}.`;
+    case "error_burst":
+      return `${plural(problem.calls, "failed call")} in ${plural(problem.occurrences, "burst")}.`;
+    case "recovery_path":
+      return `${plural(num(m.detourCalls), "extra call")}, ${duration(num(m.detourWaitedMs))} waited on them.`;
+    default:
+      return `${plural(problem.occurrences, "time")}, ${plural(problem.calls, "call")}${waited}.`;
+  }
+}
+
+/**
+ * A pattern held back for want of a cause, listed to look at: where, what it
+ * costs, and in place of its cause and its control what the traces lack. No
+ * change is named, so no fix: the row says what to read. Pure.
+ */
+export function lookAtEvidence(
+  problem: Problem,
+  reason: LookAtPatternReason,
+  ctx: VerdictContext = {},
+): IssueEvidence {
+  const tools = problem.toolIds.length > 0 ? problem.toolIds.join(", then ") : "Tool searches";
+  const owner = ownerOf(problem);
+  const tool = problem.toolIds[0];
+  const owned =
+    owner === "tool" && tool && ctx.owned && ctx.owned.size > 0 ? ctx.owned.has(tool) : null;
+  const words = LOOK_AT_PATTERN[reason];
+  return {
+    scope: `${tools}, in ${plural(problem.sessions, "session")}.`,
+    effect: lookAtEffect(problem),
+    cause: words.cause,
+    control: words.control,
+    change: {
+      owner,
+      owned,
+      text: "Read a few of these sessions to see why it happens; no change is named, since the traces do not say why.",
+    },
+    target: { measure: "Times this happens", now: problem.occurrences, goal: 0, unit: "count" },
+  };
+}
+
 /** The verdict on one issue, given what the project sends and what it owns. */
 export function issueVerdict(
   problem: Problem,
