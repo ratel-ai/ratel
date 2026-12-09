@@ -23,14 +23,14 @@ src/              the app's code (Next.js src folder)
 public/           static files
 scripts/          dev, seed, migration and build scripts
 Dockerfile        targets `oss` and `cloud`; build context is the repository root
-next.config.ts    Cache Components and Partial Prefetching, the #ee-composition alias, the browser's `@/config`, /v1 and /v2 rewrites, standalone output
+next.config.ts    Cache Components (Partial Prefetching off), the #ee-composition alias, the browser's `@/config`, /v1 and /v2 rewrites, standalone output
 config.example.json  a sample config file (see Configuration)
 ```
 
 ## Pages under Cache Components
 
-`next.config.ts` turns on Cache Components and Partial Prefetching. A link prefetches one App Shell
-per route: what a page renders before its first read of request data. For a new page, layout or
+`next.config.ts` turns on Cache Components, with Partial Prefetching off. A link prefetches one
+App Shell per route: what a page renders before its first read of request data. For a new page, layout or
 route handler:
 
 - Export no `dynamic`, `runtime`, `revalidate` or `fetchCache`: the build rejects them, and

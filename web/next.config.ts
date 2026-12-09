@@ -13,8 +13,9 @@ const nextConfig: NextConfig = {
   // Cache Components: a page renders its static shell at build and streams what reads the request
   // or the database behind <Suspense>. Routes not converted yet export `instant = false`.
   cacheComponents: true,
-  // Partial Prefetching: a link prefetches one App Shell per route, so a navigation shows it at once.
-  partialPrefetching: true,
+  // Partial Prefetching stays off: it renders every request a second time and puts that copy in the
+  // page's HTML (17-29 kB a page). Links still prefetch each route's static shell without it.
+  partialPrefetching: false,
   // `next dev` would write web/AGENTS.md (Next 16.3+); the repo's AGENTS.md is the source.
   agentRules: false,
   // `next dev` would print each server action's arguments, secrets (a webhook URL) included.

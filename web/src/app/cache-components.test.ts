@@ -22,9 +22,9 @@ function sources(folder: string): string[] {
     .map((d) => join(d.parentPath, d.name));
 }
 
-test("Cache Components and Partial Prefetching are on", () => {
+test("Cache Components is on, Partial Prefetching off", () => {
   assert.equal(nextConfig.cacheComponents, true);
-  assert.equal(nextConfig.partialPrefetching, true);
+  assert.equal(nextConfig.partialPrefetching, false);
 });
 
 test("no route exports a segment config Cache Components rejects", () => {
