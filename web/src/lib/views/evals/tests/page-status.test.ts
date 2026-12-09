@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ReactNode } from "react";
 import { resetConfigForTests } from "@/config";
+import { pageContent } from "@/lib/console/tests/page-content";
 import {
   SHELL_TEXT,
   SKELETON_TEXT,
@@ -67,19 +68,22 @@ for (const name of PAGES) {
   test(`with the flag off ${name} itself loads nothing: Next renders it next to its layout`, async () => {
     delete process.env.FF_EVALS;
     const { default: Page } = (await import(pathToFileURL(findPage(name)).href)) as {
-      default: (props: { params: Promise<{ projectId: string }> }) => Promise<ReactNode>;
+      default: (props: { params: Promise<{ projectId: string }> }) => ReactNode;
     };
+    // The page draws its skeleton at once (L5): its Suspense child is what reads.
     await assert.rejects(
-      Page({
-        params: Promise.resolve({
-          projectId: PROJECT_ID,
-          datasetId: EXPERIMENT_ID,
-          evalId: EXPERIMENT_ID,
-          runId: EXPERIMENT_ID,
-          trialId: EXPERIMENT_ID,
-        }),
-        searchParams: Promise.resolve({}),
-      } as never),
+      pageContent(
+        Page({
+          params: Promise.resolve({
+            projectId: PROJECT_ID,
+            datasetId: EXPERIMENT_ID,
+            evalId: EXPERIMENT_ID,
+            runId: EXPERIMENT_ID,
+            trialId: EXPERIMENT_ID,
+          }),
+          searchParams: Promise.resolve({}),
+        } as never),
+      ),
       (error: { digest?: string }) => String(error.digest).endsWith(";404"),
     );
   });
