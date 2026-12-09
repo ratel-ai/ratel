@@ -44,7 +44,17 @@ interface Segment {
   to: Point;
 }
 
-export const TOPOLOGY_BOX = { width: 168, height: 44, rowGap: 28, columnGap: 104 } as const;
+/**
+ * Wide enough for "1,165 runs, 21% with an error" on one line, with gaps that leave
+ * room for the count labels of the edges between the boxes.
+ */
+export const TOPOLOGY_BOX = { width: 264, height: 48, rowGap: 36, columnGap: 144 } as const;
+/** Where a box's text starts (after its icon) and the room kept at its right edge. */
+export const TOPOLOGY_TEXT = { inset: 36, end: 12, charPx: 6.5 } as const;
+/** The characters a line of 12px text holds in a box; longer text is cut with an ellipsis. */
+export const TOPOLOGY_LINE_CHARS = Math.floor(
+  (TOPOLOGY_BOX.width - TOPOLOGY_TEXT.inset - TOPOLOGY_TEXT.end) / TOPOLOGY_TEXT.charPx,
+);
 const PADDING = 28;
 const MIN_STROKE = 1;
 const MAX_STROKE = 5;

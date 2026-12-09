@@ -15,11 +15,14 @@ import type {
 import {
   type PlacedEdge,
   type PlacedNode,
+  TOPOLOGY_LINE_CHARS,
+  TOPOLOGY_TEXT,
   topologyLayout,
 } from "@/lib/views/project-entities/topology-layout";
 
 const ICONS: Record<TopologyNodeKind, LucideIcon> = { agent: Bot, mcp: Server, project: Box };
-const NAME_LENGTH = 19;
+/** A bold name is wider than the count line under it. */
+const NAME_LENGTH = TOPOLOGY_LINE_CHARS - 3;
 
 /**
  * The topology of a project: its agents by handoff depth, left to right, then
@@ -185,22 +188,28 @@ function Node({ node, href }: { node: PlacedNode; href: string | null }) {
       <Icon
         aria-hidden
         x={node.x + 11}
-        y={node.y + 14}
+        y={node.y + 16}
         width={16}
         height={16}
         strokeWidth={1.5}
         className={node.failing ? "text-danger" : "text-fg-muted"}
       />
-      <text x={node.x + 36} y={node.y + 19} className="fill-fg text-xs font-semibold">
-        {shortName(node.name)}
+      <text
+        x={node.x + TOPOLOGY_TEXT.inset}
+        y={node.y + 21}
+        className="fill-fg text-xs font-semibold"
+      >
+        {cut(node.name, NAME_LENGTH)}
       </text>
       <text
-        x={node.x + 36}
-        y={node.y + 34}
+        x={node.x + TOPOLOGY_TEXT.inset}
+        y={node.y + 37}
         className={`text-xs tabular-nums ${node.failing ? "fill-danger" : "fill-fg-subtle"}`}
       >
-        {countText(node)}
-        {node.failing ? `, ${errorText(node)}` : null}
+        {cut(
+          node.failing ? `${countText(node)}, ${errorText(node)}` : countText(node),
+          TOPOLOGY_LINE_CHARS,
+        )}
       </text>
     </g>
   );
@@ -276,6 +285,7 @@ function plural(count: number, noun: string): string {
   return `${formatInteger(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-function shortName(name: string): string {
-  return name.length > NAME_LENGTH ? `${name.slice(0, NAME_LENGTH - 1)}…` : name;
+/** The text, cut with an ellipsis where it would run past the box; the title keeps it whole. */
+function cut(text: string, length: number): string {
+  return text.length > length ? `${text.slice(0, length - 1)}…` : text;
 }

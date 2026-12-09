@@ -107,3 +107,23 @@ test("what the caps left out is counted", () => {
     /Not drawn: at least 3 agents and 1 MCP server with less traffic\./,
   );
 });
+
+test("a long name and a long count line are cut to the box, and the title keeps them whole", () => {
+  const long = topologyModel({
+    ...ROWS,
+    agents: [
+      {
+        key: "main",
+        displayName: "A very long agent name that runs past any box",
+        calls: 99_999,
+        errorRate: 1,
+      },
+    ],
+    handoffs: [],
+    calls: [],
+  });
+  const text = visibleText(map(long, false));
+  assert.ok(text.includes("99,999 runs, 100% with an error"), "the count line fits whole");
+  assert.match(text, / A very long agent name that r… /, "cut with an ellipsis");
+  assert.ok(text.includes("A very long agent name that runs past any box"), "the title keeps it");
+});

@@ -6,7 +6,12 @@ import {
   type Topology,
   topologyModel,
 } from "./topology";
-import { type TopologyLayout, topologyLayout } from "./topology-layout";
+import {
+  TOPOLOGY_BOX,
+  TOPOLOGY_LINE_CHARS,
+  type TopologyLayout,
+  topologyLayout,
+} from "./topology-layout";
 
 const agent = (key: string, calls: number) => ({ key, displayName: key, calls, errorRate: 0 });
 const server = (key: string, calls: number) => ({
@@ -176,4 +181,16 @@ test("an edge's width follows its count", () => {
     ),
   ).edges.map((edge) => edge.width);
   assert.ok(widths[0] > widths[1]);
+});
+
+test("a box holds the longest count line and leaves room between boxes for the edge labels", () => {
+  // The second line of an agent box, as TopologyMap writes it for a busy, failing agent.
+  const longest = "99,999 runs, 100% with an error";
+  assert.ok(
+    longest.length <= TOPOLOGY_LINE_CHARS,
+    `${longest.length} characters fit in ${TOPOLOGY_LINE_CHARS}`,
+  );
+  // A count label is about 34px wide: two of them must fit side by side in a column gap.
+  assert.ok(TOPOLOGY_BOX.columnGap >= 4 * 34, "column gap holds four labels");
+  assert.ok(TOPOLOGY_BOX.rowGap >= 32, "row gap holds a label between two boxes");
 });

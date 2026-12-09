@@ -12,10 +12,13 @@ import {
   agentDailyRunsQuery,
   agentMcpCallsQuery,
   agentMcpServerCountsQuery,
+  agentToolFailuresQuery,
   agentToolsQuery,
   type EntityWindow,
+  FAILURE_PREVIEW_CHARS,
   getMcpServerDetailExtras,
   listAgentExtras,
+  listAgentToolFailures,
   listAgentTools,
   listMcpServerExtras,
   mcpDailyCallsQuery,
@@ -92,6 +95,65 @@ test("an agent's tools carry their MCP server, the name without its prefix and t
   }
 });
 
+test("an agent's failed tool calls: newest first, with the error, the input, the output and the span", async () => {
+  const { client, db } = await seeded();
+  try {
+    const failures = await listAgentToolFailures(PROJECT_ID, ["claude"], WINDOW, db);
+    assert.deepEqual(
+      failures.map(({ tool, server, traceId, spanId, at, errorType, message, input, output }) => ({
+        tool,
+        server,
+        traceId,
+        spanId,
+        at,
+        errorType,
+        message,
+        input,
+        output,
+      })),
+      [
+        {
+          tool: "task_update",
+          server: "board",
+          traceId: traceId(2),
+          spanId: spanId(9),
+          at: new Date(T0 + 2 * DAY + 300),
+          errorType: "validation",
+          message: "title is required",
+          input: '{"id":"T-1"}',
+          output: '{"isError":true,"content":"title is required"}',
+        },
+        {
+          tool: "task_update",
+          server: "board",
+          traceId: traceId(2),
+          spanId: spanId(8),
+          at: new Date(T0 + 2 * DAY + 200),
+          errorType: "timeout",
+          message: null,
+          input: `${"x".repeat(FAILURE_PREVIEW_CHARS)}…`,
+          output: null,
+        },
+        {
+          tool: "task_update",
+          server: "board",
+          traceId: traceId(1),
+          spanId: spanId(2),
+          at: new Date(T0 + 100),
+          errorType: "validation",
+          message: null,
+          input: null,
+          output: null,
+        },
+      ],
+      "only failed calls of the window and project, the long input cut",
+    );
+    assert.deepEqual(await listAgentToolFailures(PROJECT_ID, ["Explore"], WINDOW, db), []);
+  } finally {
+    await client.close();
+  }
+});
+
 test("each server side has calls per day, its tools and agents busiest first, and its newest error", async () => {
   const { client, db } = await seeded();
   try {
@@ -136,12 +198,13 @@ test("the detail's p50, the top error per tool with its count, the callers, and 
       task_get: { topError: null, callers: ["claude"] },
     });
     assert.deepEqual(
-      errors.recent.map(({ tool, message, agent, at, traceId }) => ({
+      errors.recent.map(({ tool, message, agent, at, traceId, spanId }) => ({
         tool,
         message,
         agent,
         at,
         traceId,
+        spanId,
       })),
       [
         {
@@ -150,6 +213,7 @@ test("the detail's p50, the top error per tool with its count, the callers, and 
           agent: "claude",
           at: new Date(T0 + 2 * DAY + 300),
           traceId: traceId(2),
+          spanId: spanId(9),
         },
         {
           tool: "task_update",
@@ -157,6 +221,7 @@ test("the detail's p50, the top error per tool with its count, the callers, and 
           agent: "claude",
           at: new Date(T0 + 2 * DAY + 200),
           traceId: traceId(2),
+          spanId: spanId(8),
         },
         {
           tool: "task_update",
@@ -164,6 +229,7 @@ test("the detail's p50, the top error per tool with its count, the callers, and 
           agent: "claude",
           at: new Date(T0 + 100),
           traceId: traceId(1),
+          spanId: spanId(2),
         },
       ],
     );
@@ -199,6 +265,7 @@ test("read budget: every query reads otel_spans through an entity index, bounded
       agentDaily: agentDailyRunsQuery(PROJECT_ID, WINDOW, new Map([["Explore", "claude"]])),
       agentServers: agentMcpServerCountsQuery(PROJECT_ID, WINDOW),
       agentTools: agentToolsQuery(PROJECT_ID, ["claude"], WINDOW),
+      agentToolFailures: agentToolFailuresQuery(PROJECT_ID, ["claude"], WINDOW),
       mcpCallsByAgent: agentMcpCallsQuery(PROJECT_ID, WINDOW, new Map([["Explore", "claude"]])),
       mcpDaily: mcpDailyCallsQuery(PROJECT_ID, WINDOW),
       mcpReach: mcpReachQuery(PROJECT_ID, WINDOW),
@@ -254,7 +321,12 @@ async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
     ...extra,
     attributes: { "gen_ai.tool.name": name, ...(extra.attributes ?? {}) },
   });
-  const board = (name: string, environment: string, error?: string): Partial<NewOtelSpan> =>
+  const board = (
+    name: string,
+    environment: string,
+    error?: string,
+    payload: Record<string, string> = {},
+  ): Partial<NewOtelSpan> =>
     tool(`mcp__board__${name}`, {
       mcpServer: "board",
       mcpRole: "consumed",
@@ -262,6 +334,7 @@ async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
       attributes: {
         "deployment.environment.name": environment,
         ...(error ? { "error.type": error } : {}),
+        ...payload,
       },
     });
   await insertOtelSpans(
@@ -303,13 +376,19 @@ async function seeded(): Promise<{ client: PGlite; db: TestDb }> {
         at: 2 * DAY + 200,
         traceId: traceId(2),
         ...claude,
-        ...board("task_update", "staging", "timeout"),
+        ...board("task_update", "staging", "timeout", {
+          "gen_ai.tool.call.arguments": "x".repeat(5_000),
+        }),
       }),
       span(9, {
         at: 2 * DAY + 300,
         traceId: traceId(2),
         ...claude,
-        ...board("task_update", "staging", "validation"),
+        ...board("task_update", "staging", "validation", {
+          "gen_ai.tool.call.arguments": '{"id":"T-1"}',
+          "gen_ai.tool.call.result": '{"isError":true,"content":"title is required"}',
+          "error.message": "title is required",
+        }),
       }),
       // The server's own side of span 9's call: no agent, its parent is span 9.
       span(10, {

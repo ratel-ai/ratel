@@ -4,7 +4,6 @@ import {
   McpServerDetailView,
 } from "@/components/console/mcp-servers/McpServerDetailView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { projectRoot } from "@/lib/console/navigation";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -18,7 +17,7 @@ import {
   overrideView,
 } from "@/lib/views/agents/domain/overrides";
 import type { AgentHandoff } from "@/lib/views/agents/domain/types";
-import { agentHref } from "@/lib/views/agents/paths";
+import { agentHref, traceStepHref } from "@/lib/views/agents/paths";
 import {
   MCP_ROLE_PARAM,
   mcpServerCatalogHref,
@@ -175,7 +174,7 @@ export default async function McpServerPage({
           agent: error.agent === null ? null : nameOf(error.agent),
           at: error.at.toISOString(),
           traceId: error.traceId,
-          href: `${projectRoot(project.id)}/traces/${encodeURIComponent(error.traceId)}`,
+          href: traceStepHref(project.id, error.traceId, error.spanId),
         })),
         links: {
           traces,
