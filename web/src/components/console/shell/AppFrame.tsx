@@ -308,7 +308,14 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
   // in view that an interactive message carries.
   return project && agentPage ? (
     <AgentPageProvider projectId={project.id}>
-      <AgentAsksProvider projectId={project.id}>{frame}</AgentAsksProvider>
+      <AgentAsksProvider
+        // Another project: its own cards, work and link, from the start.
+        key={project.id}
+        projectId={project.id}
+        userId={data.account?.id ?? null}
+      >
+        {frame}
+      </AgentAsksProvider>
     </AgentPageProvider>
   ) : (
     frame

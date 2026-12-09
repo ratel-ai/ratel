@@ -5,6 +5,7 @@ import {
   CLOSED,
   isToggleKey,
   ownsShortcut,
+  pillHidden,
   pillPhase,
   type WidgetState,
   widgetReducer,
@@ -271,4 +272,85 @@ test("resume never replaces the session of this page, or a view the member opene
   });
   assert.deepEqual(typing.session, other);
   assert.equal(typing.view, "composer", "an open composer is not closed under the member");
+});
+
+test("a reply to a card works in the background as an ask that names its card", () => {
+  const sent = widgetReducer(at("cards"), {
+    type: "sent",
+    how: "background",
+    threadId: "t7",
+    cardId: "c7",
+    question: "Only for the billing agent.",
+  });
+  assert.equal(sent.view, "closed");
+  assert.deepEqual(sent.asks, [
+    { threadId: "t7", cardIds: ["c7"], question: "Only for the billing agent.", status: null },
+  ]);
+  assert.equal(pillPhase(sent, 3), "working");
+});
+
+test("a second reply in a thread that still works keeps one ask, with both cards away", () => {
+  const first = widgetReducer(at("cards"), {
+    type: "sent",
+    how: "background",
+    threadId: "t7",
+    cardId: "c7",
+    question: "First.",
+  });
+  const second = widgetReducer(first, {
+    type: "sent",
+    how: "background",
+    threadId: "t7",
+    cardId: "c8",
+    question: "Second.",
+  });
+  // The run works on both: neither card is back before it ends. The latest words show.
+  assert.deepEqual(second.asks, [
+    { threadId: "t7", cardIds: ["c7", "c8"], question: "Second.", status: null },
+  ]);
+  const again = widgetReducer(second, {
+    type: "sent",
+    how: "background",
+    threadId: "t7",
+    cardId: "c7",
+    question: "Third.",
+  });
+  assert.deepEqual(again.asks[0]?.cardIds, ["c7", "c8"]);
+});
+
+test("work that ends with no card to show leaves the view as it is", () => {
+  const working = at("closed", { asks: [{ threadId: "t1", question: "Q", status: null }] });
+  const done = widgetReducer(working, { type: "finished", threadId: "t1", cardId: null });
+  assert.equal(done.view, "closed");
+  assert.equal(done.arrived, null);
+  assert.deepEqual(done.asks, []);
+  const open = widgetReducer(at("composer", { asks: working.asks }), {
+    type: "finished",
+    threadId: "t1",
+    cardId: null,
+  });
+  assert.equal(open.view, "composer");
+});
+
+test("the pill hides on the Overview while the page's own composer is on the screen", () => {
+  const idle = at("closed");
+  // Any other page: the Overview's composer is not there.
+  assert.equal(pillHidden(idle, { overviewComposer: null, workArea: null }), false);
+  // The Overview, scrolled down: its composer left the screen.
+  assert.equal(pillHidden(idle, { overviewComposer: false, workArea: false }), false);
+  // The Overview at the top: its composer is the place to ask.
+  assert.equal(pillHidden(idle, { overviewComposer: true, workArea: true }), true);
+  // An interactive session: its answer is in the small chat.
+  const session = at("closed", { session: { threadId: "t2", question: "Q", working: false } });
+  assert.equal(pillHidden(session, { overviewComposer: true, workArea: true }), false);
+});
+
+test("background work shows in the panel's working area, and in the pill once that area is gone", () => {
+  const working = at("closed", { asks: [{ threadId: "t1", question: "Q", status: null }] });
+  // At the top of the Overview the working area shows the work: no pill.
+  assert.equal(pillHidden(working, { overviewComposer: true, workArea: true }), true);
+  // Scrolled: the area left the screen while the composer is still on it. The pill takes over.
+  assert.equal(pillHidden(working, { overviewComposer: true, workArea: false }), false);
+  // No work: the area's place says nothing.
+  assert.equal(pillHidden(at("closed"), { overviewComposer: true, workArea: false }), true);
 });
