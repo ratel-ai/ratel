@@ -28,7 +28,7 @@ describe("oss session", () => {
     assert.equal(await ossSession.actingAs(), null);
   });
 
-  it("lets no project key act as an organization admin: a member can make one (ADR-0021)", () => {
+  it("lets no project key act as an organization admin: a member can make one (ADR-0023)", () => {
     assert.equal(ossSession.keysActAsAdmin, undefined);
   });
 });

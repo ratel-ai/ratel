@@ -60,6 +60,42 @@
   }
 }
 
+/*
+ * A light that runs over something the agent works on (a mini card of the working area), from
+ * left to right, again and again. Reduced motion gets none.
+ */
+@keyframes work-sheen {
+  from {
+    transform: translateX(-140%);
+  }
+  to {
+    transform: translateX(360%);
+  }
+}
+
+.work-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .work-sheen::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 38%;
+    pointer-events: none;
+    background: linear-gradient(
+      100deg,
+      transparent,
+      color-mix(in oklab, var(--ds-fg) 11%, transparent),
+      transparent
+    );
+    animation: work-sheen 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+}
+
 /* The top card of a stack comes forward when the member switches. Reduced motion gets the end. */
 @keyframes card-stack-in {
   from {

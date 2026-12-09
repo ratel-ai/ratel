@@ -132,7 +132,7 @@ export function assembleOperations(
     ...toolExplorerOperations(),
     ...toolCrafterOperations(),
     ...accountOperations(),
-    // The open-source edition's Members (ADR-0021); the Cloud edition has its own.
+    // The open-source edition's Members (ADR-0023); the Cloud edition has its own.
     ...(composition.edition === OSS_EDITION ? memberOperations() : []),
     ...ratelCloudOperations(),
     ...(options.repositories ? ratelCloudSimulatedOperations() : []),

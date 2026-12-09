@@ -51,7 +51,7 @@ AUTH_USER=ratel
 OPEN_ROUTES="/v1 /v2 /api/v1 /api/v2 /api/mcp /api/integrations/slack/events /api/integrations/slack/interactions"
 HEALTH_ROUTE=/api/health
 NEW_PASSWORD=""
-# The console's first admin (docs/adr/0021-open-source-login.md): a new .env gets this email and a
+# The console's first admin (docs/adr/0023-open-source-login.md): a new .env gets this email and a
 # new password, printed once at the end.
 ADMIN_EMAIL="${RATEL_ADMIN_EMAIL:-admin@localhost}"
 NEW_ADMIN_PASSWORD=""
@@ -711,7 +711,7 @@ print_summary() {
   info "Stop:     cd $INSTALL_DIR && ${SUDO}docker compose down"
 }
 
-# The console's own login (ADR-0021), in front of which public mode also puts Caddy's.
+# The console's own login (ADR-0023), in front of which public mode also puts Caddy's.
 print_console_login() {
   info ""
   admin=$(env_value RATEL_ADMIN_EMAIL "")

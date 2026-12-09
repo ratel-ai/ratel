@@ -9,7 +9,7 @@ const { editionKeysActAsAdmin } = await import("./repositories");
 const { agentSlackOperations } = await import("./agent-slack");
 
 /**
- * A project key is no organization admin over MCP (ADR-0021, RTL-1075). The operations that need
+ * A project key is no organization admin over MCP (ADR-0023, RTL-1075). The operations that need
  * one (repository link, unlink and setup, the Ratel Cloud switch, the agent's card channel and its
  * system routines) refuse it; their own tests show each refusal.
  */

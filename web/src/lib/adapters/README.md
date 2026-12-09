@@ -4,7 +4,7 @@
 I/O beyond logging and environment reads. The Cloud implementations live in the private checkout
 at `ee/src`, never here.
 
-`oss/session.ts` and `oss/accounts/` are the open-source login (ADR-0021): named accounts of the
+`oss/session.ts` and `oss/accounts/` are the open-source login (ADR-0023): named accounts of the
 one organization, their sessions, the one-time setup token and the invite links (`accounts/members.ts`:
 invites, roles and removal, the last admin always kept), in the `local_*` tables
 (`accounts/schema.ts`), with their own small pool (`accounts/db.ts`: the platform's client is a

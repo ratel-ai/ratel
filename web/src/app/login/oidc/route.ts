@@ -12,7 +12,7 @@ import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
 
 /**
- * Starts a sign-in with the OIDC provider (ADR-0021): keeps this sign-in's state in an HTTP-only
+ * Starts a sign-in with the OIDC provider (ADR-0023): keeps this sign-in's state in an HTTP-only
  * cookie and sends the browser to the provider. 404 when no provider is set, and in Cloud.
  */
 export async function GET(request: NextRequest) {

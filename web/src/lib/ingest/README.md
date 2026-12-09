@@ -4,7 +4,8 @@ What the SDKs send: OTLP traces and logs, runtime events, catalog snapshots.
 
 The three telemetry routes store in the request, or queue a batch for a worker
 ([ADR-0009](../../../../docs/adr/0009-queued-ingest.md)). With `INGEST_QUEUE=kafka` the worker also stores
-what a gateway put on Kafka ([ADR-0010](../../../../docs/adr/0010-kafka-ingest.md)). All three paths call
+what a gateway put on Kafka ([ADR-0010](../../../../docs/adr/0010-kafka-ingest.md)). Both queues are supported; a
+self-hoster chooses with [docs/self-hosting/ingest-queue.md](../../../../docs/self-hosting/ingest-queue.md). All three paths call
 the same store functions:
 
 ```

@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Set up Ratel" };
 export const dynamic = "force-dynamic";
 
 /**
- * Makes the first admin of an open-source install (ADR-0021), with the one-time token the server
+ * Makes the first admin of an open-source install (ADR-0023), with the one-time token the server
  * prints to its log at boot. Once an account exists it only points to the sign-in.
  */
 export default async function SetupPage({

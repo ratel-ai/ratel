@@ -1,0 +1,17 @@
+# The tracked list of the denied-strings check (scripts/denied-strings/check.mjs).
+#
+# This file is public. It holds structural patterns only: no customer name, no private string.
+# The private list is the Actions secret DENIED_STRINGS, in the same format.
+#
+# One entry per line, under a section:
+#   [names]  one word of letters and digits. Matches as a whole word, in every text.
+#   [code]   a regular expression. Matches the lines of web/ and mcp-apps/ only.
+#   [paths]  a regular expression. Matches file paths only.
+#
+# A report names an entry by its line in this file. Add entries at the end of a section.
+
+[names]
+
+[code]
+
+[paths]

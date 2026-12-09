@@ -101,6 +101,11 @@ export const OUTSIDE_CONFIG: readonly SettingRow[] = [
     "Next's own. `local-docker` sandboxes are refused in production.",
   ),
   outside(
+    "GITHUB_APP_FAKE",
+    undefined,
+    "Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production.",
+  ),
+  outside(
     "NEXT_MANUAL_SIG_HANDLE",
     undefined,
     "`true` lets a process finish its work and flush its telemetry on SIGTERM. Docker Compose sets it on the worker.",

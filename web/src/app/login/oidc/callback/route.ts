@@ -22,7 +22,7 @@ const ERROR_CODES: Record<OidcRefusalReason, string> = {
 };
 
 /**
- * Where the OIDC provider sends the browser back (ADR-0021): checks the sign-in, starts a session
+ * Where the OIDC provider sends the browser back (ADR-0023): checks the sign-in, starts a session
  * for the person's account (a new allowed person joins as a member), and goes to the next page.
  */
 export async function GET(request: NextRequest) {

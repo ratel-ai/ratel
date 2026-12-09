@@ -12,7 +12,7 @@ export const metadata = { title: "Members" };
 
 /**
  * Who is in the organization: the edition's page where it has one (Cloud), the open-source
- * login's Members (ADR-0021) in the open-source edition, and a 404 otherwise.
+ * login's Members (ADR-0023) in the open-source edition, and a 404 otherwise.
  */
 export default async function OrganizationMembersPage({
   params,

@@ -29,6 +29,30 @@ test("changes job runs workflow-contracts and ci-filters tests", () => {
   assert.match(body, /scripts\/ci-filters\.test\.mjs/);
 });
 
+test("changes job runs the tests of the denied-strings check", () => {
+  const body = jobBody(ciWorkflow, "changes");
+  assert.match(body, /scripts\/denied-strings\/scan\.test\.mjs/);
+  assert.match(body, /scripts\/denied-strings\/check\.test\.mjs/);
+});
+
+test("denied-strings runs on every ready pull request, with the history, and gates ci-gate", () => {
+  const body = jobBody(ciWorkflow, "denied-strings");
+  assert.match(body, /\n {4}needs: changes\n/);
+  assert.doesNotMatch(body, /\n {4}if:/);
+  assert.match(body, /fetch-depth: 0/);
+  assert.match(body, /DENIED_STRINGS: \$\{\{ secrets\.DENIED_STRINGS \}\}/);
+  assert.match(body, /run: node scripts\/denied-strings\/check\.mjs\n/);
+  assert.ok(jobBody(ciWorkflow, "ci-gate").includes("denied-strings"));
+});
+
+// A runner prints the environment and the command of a step in its log, and an expression in a
+// script is a shell injection. The check reads the pull request texts from the event file.
+test("denied-strings puts no pull request text in its environment or its command", () => {
+  const body = jobBody(ciWorkflow, "denied-strings");
+  const expressions = [...body.matchAll(/\$\{\{([^}]*)\}\}/g)].map((m) => m[1].trim());
+  assert.deepEqual(expressions, ["secrets.DENIED_STRINGS"]);
+});
+
 test("dependency-scan runs on lockfile changes and gates ci-gate", () => {
   const body = jobBody(ciWorkflow, "dependency-scan");
   assert.match(body, /needs\.changes\.outputs\.lockfiles == 'true'/);
@@ -59,7 +83,7 @@ test("platform-test runs every shard of one total", () => {
   assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/6\n/);
 });
 
-// The console needs a session (ADR-0021): the quick start proves the redirect, the headless
+// The console needs a session (ADR-0023): the quick start proves the redirect, the headless
 // admin and the seed on a signed-in visit, with a password that is new, masked and never echoed.
 test("platform-compose's quick start signs in as the headless admin", () => {
   const body = jobBody(ciWorkflow, "platform-compose");

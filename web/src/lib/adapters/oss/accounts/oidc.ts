@@ -20,7 +20,7 @@ import {
 } from "./store";
 
 /**
- * Sign-in to the open-source console with an OpenID Connect provider (ADR-0021): the
+ * Sign-in to the open-source console with an OpenID Connect provider (ADR-0023): the
  * authorization code flow with PKCE, state and nonce, a confidential client, and the ID token's
  * signature checked against the provider's published keys. Who may sign in is the allowed email
  * domains and addresses; a new allowed person joins as a member, and the first admin is never

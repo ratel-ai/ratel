@@ -204,7 +204,7 @@ const FULL_KEY: McpAuthContext = {
   organization,
 };
 
-test("a full-access project key cannot disable a system routine, directly or through a card (ADR-0021)", async () => {
+test("a full-access project key cannot disable a system routine, directly or through a card (ADR-0023)", async () => {
   const routine = await systemRoutine();
   const direct = await dispatchOperation(
     "disable_agent_routine",

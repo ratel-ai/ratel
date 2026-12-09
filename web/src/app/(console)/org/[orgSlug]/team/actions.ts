@@ -11,7 +11,7 @@ import {
 } from "@/lib/views/members/actions";
 
 /**
- * The open-source Members page's actions (ADR-0021). Each calls the shared action
+ * The open-source Members page's actions (ADR-0023). Each calls the shared action
  * (`lib/views/members/actions.ts`), which checks that the reader is an organization admin; the MCP
  * operations call the same ones (`lib/mcp/operations/members.ts`).
  */

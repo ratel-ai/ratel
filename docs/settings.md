@@ -87,10 +87,10 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0021). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
+| `RATEL_ADMIN_EMAIL` | `login.adminEmail` | unset | The open-source console's first admin, made at boot while the install has no account (ADR-0023). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints a one-time setup link instead. Ignored once an account exists, and by the Cloud edition. |
 | `RATEL_ADMIN_PASSWORD` | `login.adminPassword` | unset | **Secret.** The first admin's password, at least 12 characters; used only with `RATEL_ADMIN_EMAIL`, and only while the install has no account. The installer generates it and prints it once. |
 | `RATEL_BOOTSTRAP_API_KEY` | `login.bootstrapApiKey` | unset | **Secret.** An API key you choose, `rtl_` and 32 or more letters, digits, `-` or `_`, for an install with no browser (a CI job, a script). The open-source boot stores its hash once, in the oldest project, or in a new "Default" project; later boots find it and do nothing. Ignored by the Cloud edition. |
-| `RATEL_OIDC_ISSUER` | `login.oidc.issuer` | unset | An OpenID Connect provider for the open-source console's sign-in (ADR-0021), for example `https://accounts.google.com`. Set it with the client id and secret, and with the allowed domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`. |
+| `RATEL_OIDC_ISSUER` | `login.oidc.issuer` | unset | An OpenID Connect provider for the open-source console's sign-in (ADR-0023), for example `https://accounts.google.com`. Set it with the client id and secret, and with the allowed domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`. |
 | `RATEL_OIDC_CLIENT_ID` | `login.oidc.clientId` | unset | The console's client id at the OIDC provider. |
 | `RATEL_OIDC_CLIENT_SECRET` | `login.oidc.clientSecret` | unset | **Secret.** The console's client secret at the OIDC provider. |
 | `RATEL_OIDC_ALLOWED_DOMAINS` | `login.oidc.allowedDomains` | unset | Email domains whose people may sign in with the provider, comma-separated (`acme.com`). A new person joins as a member; the address must be verified by the provider. |
@@ -384,6 +384,7 @@ Docker Compose, Next and the collector read these themselves.
 | `RATEL_DB_PORT` |  | `5432` | The host port of Postgres, bound to 127.0.0.1. |
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
+| `GITHUB_APP_FAKE` |  | unset | Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production. |
 | `NEXT_MANUAL_SIG_HANDLE` |  | unset | `true` lets a process finish its work and flush its telemetry on SIGTERM. Docker Compose sets it on the worker. |
 | `OTEL_COLLECTOR_VERSION` |  | `0.166.0` | `docker-compose.collector.yml`: the OpenTelemetry Collector image. |
 | `OTEL_GRPC_PORT` |  | `4317` | `docker-compose.collector.yml`: the collector's OTLP/gRPC port. |

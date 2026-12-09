@@ -150,7 +150,7 @@ export function createComposition(
     base = OSS_PORTS;
     edition = OSS_EDITION;
     nav = [];
-    // The open-source login's Members (ADR-0021): an admin's page, as Cloud's is.
+    // The open-source login's Members (ADR-0023): an admin's page, as Cloud's is.
     organizationNav = [
       {
         path: "team",

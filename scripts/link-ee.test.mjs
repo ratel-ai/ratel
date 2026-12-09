@@ -13,12 +13,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 
 let root;
 const script = new URL("./link-ee.mjs", import.meta.url).pathname;
-const link = (mode) => execFileSync("node", [join(root, "scripts/link-ee.mjs"), mode], { stdio: "pipe" });
+// The edition folder of a test, outside `root`; null leaves RATEL_EDITION_DIR unset.
+let edition = null;
+const env = () => {
+  const { RATEL_EDITION_DIR: _, ...rest } = process.env;
+  return edition ? { ...rest, RATEL_EDITION_DIR: edition } : rest;
+};
+const link = (mode) =>
+  execFileSync("node", [join(root, "scripts/link-ee.mjs"), mode], { stdio: "pipe", env: env() });
 const proxy = () => join(root, "web/src/proxy.ts");
 const route = () => join(root, "web/src/app/(ee)/admin/page.tsx");
 const OSS_PROXY = "// the open-source login\n";
@@ -38,7 +45,11 @@ beforeEach(() => {
   copyFileSync(script, join(root, "scripts/link-ee.mjs"));
 });
 
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  if (edition) rmSync(edition, { recursive: true, force: true });
+  edition = null;
+});
 
 test("--auto installs the routes and the proxy stub from a checkout", () => {
   checkout();
@@ -149,7 +160,8 @@ test("with no edition, nothing but the open-source login's proxy is placed", () 
   assert.deepEqual(readdirSync(join(root, "web/src")).sort(), ["app", "lib", "proxy.ts"]);
 });
 
-const runAuto = () => spawnSync("node", [join(root, "scripts/link-ee.mjs"), "--auto"], { encoding: "utf8" });
+const runAuto = () =>
+  spawnSync("node", [join(root, "scripts/link-ee.mjs"), "--auto"], { encoding: "utf8", env: env() });
 
 function installer(body) {
   mkdirSync(join(root, "ee/src/scripts"), { recursive: true });
@@ -186,4 +198,72 @@ test("the files placed in this repository are git-ignored", () => {
     const out = execFileSync("git", ["check-ignore", "--no-index", file], { cwd: repo, encoding: "utf8" });
     assert.equal(out.trim(), file);
   }
+});
+
+// An edition folder named by RATEL_EDITION_DIR, anywhere on the disk.
+
+function editionFolder() {
+  edition = mkdtempSync(join(tmpdir(), "edition-"));
+  mkdirSync(join(edition, "src/routes/admin"), { recursive: true });
+  writeFileSync(join(edition, "src/routes/admin/page.tsx"), "export {};\n");
+  writeFileSync(join(edition, "src/proxy.ts"), "// the edition's proxy\n");
+  mkdirSync(join(edition, "src/public/email"), { recursive: true });
+  writeFileSync(join(edition, "src/public/email/mark.png"), "edition mark");
+}
+
+test("--auto installs the routes, the proxy and the public files from RATEL_EDITION_DIR", () => {
+  editionFolder();
+  link("--auto");
+  assert.ok(existsSync(route()));
+  assert.equal(readFileSync(proxy(), "utf8"), "// the edition's proxy\n");
+  assert.equal(readFileSync(placed(), "utf8"), "edition mark");
+});
+
+test("RATEL_EDITION_DIR wins over the legacy folder", () => {
+  checkout();
+  editionFolder();
+  link("--auto");
+  assert.equal(readFileSync(proxy(), "utf8"), "// the edition's proxy\n");
+});
+
+test("a relative RATEL_EDITION_DIR is read from web/", () => {
+  editionFolder();
+  edition = relative(join(realpathSync(root), "web"), realpathSync(edition));
+  link("--auto");
+  assert.ok(existsSync(route()));
+  edition = null;
+});
+
+test("an edition folder with no routes still installs its proxy", () => {
+  editionFolder();
+  rmSync(join(edition, "src/routes"), { recursive: true });
+  link("--auto");
+  assert.equal(existsSync(route()), false);
+  assert.equal(readFileSync(proxy(), "utf8"), "// the edition's proxy\n");
+});
+
+test("a RATEL_EDITION_DIR that is not a folder fails, in --auto too", () => {
+  edition = join(tmpdir(), "edition-that-is-not-there");
+  const run = runAuto();
+  edition = null;
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /RATEL_EDITION_DIR/);
+});
+
+test("--unlink removes what RATEL_EDITION_DIR installed", () => {
+  editionFolder();
+  link("--link");
+  link("--unlink");
+  assert.equal(existsSync(route()), false);
+  // The edition's proxy is gone; the open-source login's is back (ADR-0023).
+  assert.equal(readFileSync(proxy(), "utf8"), OSS_PROXY);
+  assert.equal(existsSync(placed()), false);
+});
+
+test("--auto runs the hook installer of RATEL_EDITION_DIR from the repository root", () => {
+  editionFolder();
+  mkdirSync(join(edition, "scripts"));
+  writeFileSync(join(edition, "scripts/install-hooks.sh"), "pwd -P > installed-from\n");
+  link("--auto");
+  assert.equal(readFileSync(join(root, "installed-from"), "utf8").trim(), realpathSync(root));
 });

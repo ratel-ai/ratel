@@ -283,7 +283,7 @@ export const CONFIG_SCHEMA = schema({
   login: {
     /**
      * The open-source console's first admin, made at boot while the install has no account
-     * (ADR-0021). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints
+     * (ADR-0023). Set it with `RATEL_ADMIN_PASSWORD` for a headless install; unset, the log prints
      * a one-time setup link instead. Ignored once an account exists, and by the Cloud edition.
      */
     adminEmail: optional("RATEL_ADMIN_EMAIL", trimmed),
@@ -301,7 +301,7 @@ export const CONFIG_SCHEMA = schema({
     bootstrapApiKey: optional("RATEL_BOOTSTRAP_API_KEY", configured, { sensitive: true }),
     oidc: {
       /**
-       * An OpenID Connect provider for the open-source console's sign-in (ADR-0021), for example
+       * An OpenID Connect provider for the open-source console's sign-in (ADR-0023), for example
        * `https://accounts.google.com`. Set it with the client id and secret, and with the allowed
        * domains or emails. Its redirect URL is `<PUBLIC_URL or BASE_URL>/login/oidc/callback`.
        */

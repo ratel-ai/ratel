@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 /**
- * The open-source edition's people (ADR-0021): named accounts of its one organization, each an
+ * The open-source edition's people (ADR-0023): named accounts of its one organization, each an
  * admin or a member, who sign in with an email and a password. The Cloud edition keeps its own
  * users and never reads these tables, so their names carry the `local_` prefix.
  */

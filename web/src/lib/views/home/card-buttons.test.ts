@@ -21,13 +21,13 @@ const card = (shape: Partial<Shape>): Shape => ({
   ...shape,
 });
 
-test("an open proposal needs a decision: Accept is primary, Dismiss rejects with feedback", () => {
+test("an open proposal needs a decision: Accept is primary, Dismiss rejects at once", () => {
   const face = cardFace(
     card({ kind: "proposal", status: "open", actions: ["accept", "reject", "skip", "defer"] }),
   );
   assert.deepEqual(face.badge, { label: "Needs your decision.", tone: "decide" });
   assert.deepEqual(face.primary, { label: "Accept", action: "accept" });
-  assert.deepEqual(face.dismiss, { action: "reject", asksFeedback: true });
+  assert.deepEqual(face.dismiss, { action: "reject" });
   assert.equal(face.notNow, true);
 });
 
@@ -37,7 +37,7 @@ test("a notification has nothing to decide: Ok acks, Dismiss skips", () => {
   );
   assert.deepEqual(face.badge, { label: "Nothing to decide.", tone: "quiet" });
   assert.deepEqual(face.primary, { label: "Ok", action: "ack" });
-  assert.deepEqual(face.dismiss, { action: "skip", asksFeedback: false });
+  assert.deepEqual(face.dismiss, { action: "skip" });
   assert.equal(face.notNow, true);
 });
 
@@ -53,7 +53,7 @@ test("a proposal someone else resolved: Ok acks it, nothing to decide", () => {
   );
   assert.deepEqual(face.badge, { label: "Already decided.", tone: "quiet" });
   assert.deepEqual(face.primary, { label: "Ok", action: "ack" });
-  assert.deepEqual(face.dismiss, { action: "skip", asksFeedback: false });
+  assert.deepEqual(face.dismiss, { action: "skip" });
 });
 
 test("an applying card offers no action but Reply", () => {
@@ -76,7 +76,7 @@ test("a failed card says so; Ok acks it", () => {
   );
   assert.deepEqual(face.badge, { label: "It failed.", tone: "danger" });
   assert.deepEqual(face.primary, { label: "Ok", action: "ack" });
-  assert.deepEqual(face.dismiss, { action: "skip", asksFeedback: false });
+  assert.deepEqual(face.dismiss, { action: "skip" });
   assert.equal(face.notNow, true);
 });
 

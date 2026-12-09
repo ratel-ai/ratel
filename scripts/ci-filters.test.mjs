@@ -102,6 +102,12 @@ test("changes-owned scripts set no output", () => {
   assertFalse(r, OUTPUTS);
 });
 
+test("the denied-strings scripts set no output: their job runs on every pull request", () => {
+  const files = Object.keys(SCRIPT_OWNERS).filter((f) => f.startsWith("scripts/denied-strings/"));
+  assert.ok(files.includes("scripts/denied-strings/patterns.txt"));
+  assertFalse(on(files), OUTPUTS);
+});
+
 test("docker-compose.yml sets compose and platform", () => {
   const r = on(["docker-compose.yml"]);
   assertTrue(r, ["compose", "platform"]);

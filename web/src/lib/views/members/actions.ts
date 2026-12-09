@@ -14,7 +14,7 @@ import { composition } from "@/lib/composition/ports";
 import type { OrgRole } from "@/lib/contracts/session";
 
 /**
- * The open-source edition's Members actions (ADR-0021, RTL-1999). The console's server actions
+ * The open-source edition's Members actions (ADR-0023, RTL-1999). The console's server actions
  * and the MCP operations call these, with the same check: only an organization admin, and never
  * a project key (a key is no person). The Cloud edition has its own Members page and never
  * reaches these.

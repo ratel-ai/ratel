@@ -12,7 +12,7 @@ import { joinAction } from "./actions";
 export const metadata: Metadata = { title: "Join Ratel" };
 export const dynamic = "force-dynamic";
 
-/** Where an invite link lands (ADR-0021): the new person chooses their name, email and password. */
+/** Where an invite link lands (ADR-0023): the new person chooses their name, email and password. */
 export default async function JoinPage({
   searchParams,
 }: {

@@ -77,7 +77,12 @@ jobs:
           ${{ steps.f.outputs.changed_files }}
           CHANGED_FILES_JSON
       - name: Contract tests
-        run: node --test scripts/ci-filters.test.mjs scripts/workflow-contracts.test.mjs
+        run: >-
+          node --test
+          scripts/ci-filters.test.mjs
+          scripts/workflow-contracts.test.mjs
+          scripts/denied-strings/scan.test.mjs
+          scripts/denied-strings/check.test.mjs
 
   # Dependency scan: HIGH/CRITICAL advisories with a fix in pnpm-lock.yaml (runtime
   # dependencies) fail the leg; the rest is printed, never gating. Accepted exceptions live
@@ -330,7 +335,7 @@ jobs:
         run: |
           docker compose down --volumes
           cp .env.example .env
-          # The first admin is made at boot from the headless settings (ADR-0021). The password
+          # The first admin is made at boot from the headless settings (ADR-0023). The password
           # is new for this run, masked, and never printed.
           admin_email=ci@example.com
           admin_password=$(openssl rand -hex 24)
@@ -469,6 +474,25 @@ jobs:
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
             ghcr.io/gitleaks/gitleaks:v8.30.0 git /repo --redact --verbose --log-opts="$range"
 
+  # Denied strings: fails when a commit of the pull request (its message, its file paths, its
+  # added lines), the PR title, the PR body or the head branch name holds a denied string. Two
+  # lists: scripts/denied-strings/patterns.txt (tracked, structural patterns only) and the secret
+  # DENIED_STRINGS (the private list). A pull request from a fork gets no secret: the check then
+  # runs with the tracked list only. The log says where a string is (file and line, and the line
+  # of the list), never what it is. The check reads the PR texts from the event file: keep them
+  # out of `env:` and `run:`, because a runner prints both in its log.
+  denied-strings:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check for denied strings
+        env:
+          DENIED_STRINGS: ${{ secrets.DENIED_STRINGS }}
+        run: node scripts/denied-strings/check.mjs
+
   # THE single required status check for the `main` ruleset (scripts/setup-branch-ruleset.sh).
   # `if: always()` (plus the non-draft guard) makes it run regardless of upstream results —
   # including skips — so the ruleset always gets a definitive Success/Failure instead of
@@ -482,7 +506,7 @@ jobs:
   # block the merge.
   ci-gate:
     name: ci-gate
-    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, platform-compose, deploy, dependency-scan, secret-scan]
+    needs: [changes, design-system, platform-build, platform-test, kafka-ingest, platform-compose, deploy, dependency-scan, secret-scan, denied-strings]
     if: >-
       always() &&
       (github.event_name != 'push' || !cancelled()) &&
@@ -491,7 +515,7 @@ jobs:
     steps:
       - name: Summarize upstream results
         run: |
-          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }}"
+          echo "changes=${{ needs.changes.result }} design-system=${{ needs.design-system.result }} platform-build=${{ needs.platform-build.result }} platform-test=${{ needs.platform-test.result }} kafka-ingest=${{ needs.kafka-ingest.result }} platform-compose=${{ needs.platform-compose.result }} deploy=${{ needs.deploy.result }} dependency-scan=${{ needs.dependency-scan.result }} secret-scan=${{ needs.secret-scan.result }} denied-strings=${{ needs.denied-strings.result }}"
       - name: Fail if any required job failed or was cancelled
         if: >-
           contains(needs.*.result, 'failure') ||

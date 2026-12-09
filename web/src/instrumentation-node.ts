@@ -357,7 +357,7 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
   if (composition.edition === OSS_EDITION) {
     const { startModelStatus } = await import("@/lib/readings/models/status");
     startModelStatus();
-    // The console login (ADR-0021): while the install has no account, the headless settings
+    // The console login (ADR-0023): while the install has no account, the headless settings
     // make the first admin, or the log gets a one-time setup link. Only a process that serves
     // the console does it, so the link points at a live page.
     const { app, login } = getConfig();

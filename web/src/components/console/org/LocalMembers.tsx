@@ -18,7 +18,7 @@ type Invite = { id: string; role: Role; expiresAt: string };
 type Result = { ok: true } | { ok: false; message: string };
 
 /**
- * The open-source edition's Members (ADR-0021), for an organization admin: the people, the invite
+ * The open-source edition's Members (ADR-0023), for an organization admin: the people, the invite
  * links that still work, and the actions. A new link is shown once, here; the table keeps only
  * its hash.
  */

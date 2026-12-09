@@ -3,7 +3,7 @@
 import { MenuItem, MenuSeparator } from "@ratel/design-system/menu";
 import { LogOut } from "lucide-react";
 
-/** The open-source login's sign-out (ADR-0021): a POST to /logout, which goes to the sign-in. */
+/** The open-source login's sign-out (ADR-0023): a POST to /logout, which goes to the sign-in. */
 export function SignOutItem() {
   return (
     <>

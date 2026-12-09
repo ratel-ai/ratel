@@ -12,7 +12,7 @@ import {
 } from "./store";
 
 /**
- * The open-source edition's members (ADR-0021, RTL-1999): invites by a single-use link, roles, and
+ * The open-source edition's members (ADR-0023, RTL-1999): invites by a single-use link, roles, and
  * removing a person. The last admin can be neither removed nor made a member, so the install
  * always has someone who can manage it.
  */

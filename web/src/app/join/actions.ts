@@ -17,7 +17,7 @@ function field(form: FormData, name: string): string {
 }
 
 /**
- * A new person joins the open-source install with an invite link (ADR-0021): their account, with
+ * A new person joins the open-source install with an invite link (ADR-0023): their account, with
  * the invite's role, and a session. The link works once.
  */
 export async function joinAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {

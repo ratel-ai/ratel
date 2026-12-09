@@ -1,6 +1,6 @@
 # `views/members`
 
-The open-source edition's Members (ADR-0021): list the people of the organization, invite one by a
+The open-source edition's Members (ADR-0023): list the people of the organization, invite one by a
 single-use link (no mail server), make a person an admin or a member, and remove a person. The last
 admin can be neither removed nor made a member.
 

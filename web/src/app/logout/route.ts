@@ -8,7 +8,7 @@ import { OSS_EDITION } from "@/lib/composition";
 import { composition } from "@/lib/composition/ports";
 
 /**
- * Sign-out of the open-source console (ADR-0021): ends the session in the database, clears the
+ * Sign-out of the open-source console (ADR-0023): ends the session in the database, clears the
  * cookie and goes to the sign-in. POST only, so a link or an image on another site cannot sign
  * anyone out; the session cookie is SameSite=Lax, so another site's form does not carry it.
  */

@@ -11,6 +11,7 @@ import { enqueueIngestBatch } from "./queries";
 import {
   type Deployment,
   drain,
+  drainLane,
   dumpTables,
   envelopeHandler,
   eventsBody,
@@ -19,6 +20,7 @@ import {
   ingestEvents,
   ingestLogs,
   ingestRequest,
+  ingestThroughLane,
   ingestThroughWriter,
   ingestTraces,
   logsBody,
@@ -180,6 +182,34 @@ for (const lane of [false, true]) {
     assert.equal(await batchesQueued(target), 0);
   });
 }
+
+// docs/self-hosting/ingest-queue.md: with both switches set the writer wins, and the worker still
+// drains what the Postgres queue held from before. So a switch from one queue to the other loses nothing.
+test("both switches: new requests go to Kafka, the lane still drains the batches it held, and nothing is lost", async () => {
+  const direct = await deployment();
+  await ingestTraces(direct, SENT.traces);
+  await ingestLogs(direct, SENT.logs);
+
+  const target = await deployment();
+  // EXPERIMENTAL_INGEST_QUEUE on, writer off: the traces wait in ingest_batches.
+  await ingestThroughLane(target, { traces: SENT.traces, logs: [], events: [] });
+  const held = await batchesQueued(target);
+  assert.ok(held > 0, "the lane holds batches");
+
+  // Then INGEST_KAFKA_WRITE on as well: the writer takes the new requests, the lane gets none.
+  const { queue, published, writer } = memoryWriter();
+  const answers = await ingestThroughWriter(target, { traces: [], logs: SENT.logs }, writer, true);
+  assert.deepEqual(
+    answers.map(({ status }) => status),
+    SENT.logs.map(() => 202),
+  );
+  assert.equal(published.length, SENT.logs.length);
+  assert.equal(await batchesQueued(target), held, "the writer wins: no new batch");
+
+  assert.equal((await drainLane(target)).done, held, "the worker drains what the lane held");
+  await drain(queue, envelopeHandler(target), published.length);
+  assert.deepEqual(await tablesOf(target), await tablesOf(direct));
+});
 
 /** ADR-0009's lane as `EXPERIMENTAL_INGEST_QUEUE` wires it into the routes: on or off. */
 function laneOf(target: Deployment, lane: boolean): IngestQueueAcceptDeps {

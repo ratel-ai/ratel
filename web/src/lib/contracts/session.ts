@@ -76,7 +76,7 @@ export type SessionPort = {
    * Whether a project API key with full access (`*`) acts as an admin of its organization in MCP
    * tools that need an admin (the repository setup, `Use Ratel Cloud for simulated sandboxes`).
    * True only when no one but an admin can make such a key. Absent, as in both editions since the
-   * open-source login gave it named members (ADR-0021), no key acts as an admin: an admin signs in,
+   * open-source login gave it named members (ADR-0023), no key acts as an admin: an admin signs in,
    * in the console or with an MCP sign-in.
    */
   keysActAsAdmin?(organizationId: string): Promise<boolean>;

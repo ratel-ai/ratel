@@ -23,7 +23,7 @@ const OIDC_ERRORS: Record<string, string> = {
   "oidc-no-admin": "This install has no admin yet. Set it up first, with the link in the log.",
 };
 
-/** The open-source console's sign-in (ADR-0021). Cloud signs in elsewhere, so it is 404 there. */
+/** The open-source console's sign-in (ADR-0023). Cloud signs in elsewhere, so it is 404 there. */
 export default async function LoginPage({
   searchParams,
 }: {

@@ -129,7 +129,7 @@ Without `APP_ROLE`, the one container serves the console and runs the jobs. `GET
 
 ### Sign in
 
-The console asks for an email and a password ([ADR 0021](docs/adr/0021-open-source-login.md)). The first admin is made in one of two ways:
+The console asks for an email and a password ([ADR 0023](docs/adr/0023-open-source-login.md)). The first admin is made in one of two ways:
 
 - **The installer** puts `RATEL_ADMIN_EMAIL` (default `admin@localhost`) and a new `RATEL_ADMIN_PASSWORD` in `.env`, and prints the password once at the end. The first start makes the admin from them. Set `RATEL_ADMIN_EMAIL` in your shell before you run it to choose the email.
 - **The setup page**, when those two settings are empty (`docker compose up` without a `.env`, the image alone, an upgrade from a release without a login): the first start prints a one-time link to the log. Find it with `docker compose logs web | grep setup`, open it, and choose the admin's name, email and password. The token works once, for 24 hours; a restart prints a new one.

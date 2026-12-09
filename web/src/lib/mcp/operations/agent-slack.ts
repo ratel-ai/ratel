@@ -76,7 +76,7 @@ export function agentSlackOperations(
           deps.channelDeps(
             mcpAgentAccess(ctx, deps.enabled),
             // An organization admin, or the Project Agent applying an accepted card; never a
-            // project key (ADR-0021): any member can make one.
+            // project key (ADR-0023): any member can make one.
             async () => ctx.auth.kind === "project-agent" || callerRole(ctx) === "admin",
           ),
         );
