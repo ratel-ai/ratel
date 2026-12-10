@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { keysMadeWith } from "@/lib/console/connect/origin";
+import { type ConnectOrigin, connectOriginsForKeys } from "@/lib/console/connect/queries";
 import {
   buildQuickstartSet,
   QUICKSTART_CAPTURE_ENV,
@@ -96,6 +98,8 @@ export interface DeveloperOperationDeps extends ContentAccessDeps {
   listRuntimeEventFacets: (projectId: string) => Promise<RuntimeEventFacets>;
   getRuntimeEvent: (projectId: string, identifier: string) => Promise<RuntimeEventRow | null>;
   listApiKeysForProject: (projectId: string) => Promise<ApiKeyRecord[]>;
+  /** How `ratel connect` made these keys, for the ones it made. */
+  connectOriginsForKeys: (apiKeyIds: readonly string[]) => Promise<ConnectOrigin[]>;
   getProject: (projectId: string) => Promise<{ id: string; slug: string; name: string } | null>;
   publicUrl: (path: string) => string;
   now: () => Date;
@@ -148,6 +152,7 @@ export const defaultDeveloperDeps: DeveloperOperationDeps = {
       getRuntimeEvent(projectId, identifier, db),
     ),
   listApiKeysForProject: (projectId) => listApiKeysForProject(projectId),
+  connectOriginsForKeys: (apiKeyIds) => connectOriginsForKeys(apiKeyIds),
   getProject: (projectId) => getProjectById(projectId),
   publicUrl,
   now: () => new Date(),
@@ -442,7 +447,7 @@ export function developerOperations(
       domain: "account",
       title: "API keys",
       description:
-        "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
+        "The project's API keys as Settings › API keys lists them: name, prefix, access (full, read_only, ingest or custom, with its scopes; publishable keys are safe to ship in an app), status, created, last used and expiry,; madeWith for a key ratel connect issued. Never the key itself. Keys are created and revoked in the console; get_sdk_setup shows how to use one.",
       keywords: ["api keys", "keys", "credentials", "expired key", "last used", "rtl_"],
       scope: "project",
       mutates: false,
@@ -452,6 +457,7 @@ export function developerOperations(
         const keys = await deps.listApiKeysForProject(ctx.projectId);
         const tracker = new TruncationTracker();
         const page = tracker.take(capRows(keys, MAX_LIMIT));
+        const madeWith = keysMadeWith(await deps.connectOriginsForKeys(page.map((key) => key.id)));
         const callerKeyId = ctx.auth.kind === "api-key" ? ctx.auth.apiKeyId : null;
         return {
           data: {
@@ -471,6 +477,7 @@ export function developerOperations(
                 lastUsedAt: summary.lastUsedAt,
                 expiresAt: summary.expiresAt,
                 usedByThisSession: summary.id === callerKeyId,
+                ...(madeWith.has(summary.id) ? { madeWith: madeWith.get(summary.id) } : {}),
               };
             }),
           },

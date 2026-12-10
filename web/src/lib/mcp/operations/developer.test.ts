@@ -100,6 +100,7 @@ function deps(overrides: Partial<DeveloperOperationDeps> = {}): DeveloperOperati
     }),
     getRuntimeEvent: async () => null,
     listApiKeysForProject: async () => [],
+    connectOriginsForKeys: async () => [],
     getProject: async () => ({ id: PROJECT, slug: "support-bot", name: "Support bot" }),
     publicUrl: (path) => `https://cloud.example.test${path}`,
     now: () => NOW,
@@ -455,6 +456,38 @@ test("list_api_keys lists keys as the page does, never the hash or the key", asy
   for (const key of keys) {
     assert.ok(!("keyHash" in key) && !("keyPlaintext" in key) && !("projectId" in key));
   }
+});
+
+test("list_api_keys says how a key ratel connect made was made, and nothing for the others", async () => {
+  const asked: string[][] = [];
+  const { data } = await run(
+    "list_api_keys",
+    {},
+    {
+      listApiKeysForProject: async () => [storedKey(), storedKey({ id: "key-2" })],
+      connectOriginsForKeys: async (ids) => {
+        asked.push([...ids]);
+        return [
+          {
+            apiKeyId: "key-2",
+            kind: "device",
+            host: "build-box",
+            usedAt: new Date("2026-11-05T10:00:00.000Z"),
+            usedFrom: "203.0.113.9",
+          },
+        ];
+      },
+    },
+  );
+  const keys = data.keys as Array<Record<string, unknown>>;
+  assert.deepEqual(asked, [["key-1", "key-2"]]);
+  assert.equal("madeWith" in (keys[0] ?? {}), false);
+  assert.deepEqual(keys[1]?.madeWith, {
+    via: "connect_device",
+    host: "build-box",
+    at: "2026-11-05T10:00:00.000Z",
+    from: "203.0.113.9",
+  });
 });
 
 /* ------------------------------ get_sdk_setup ------------------------------ */

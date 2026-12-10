@@ -13,7 +13,9 @@ import {
   type ApiKeySummary,
   revokeApiKeyAction,
 } from "@/app/(console)/project/[projectId]/settings/api-keys/actions";
+import { type KeyMadeWith, madeWithLabel } from "@/lib/console/connect/origin";
 import { type ApiKeyRow, apiKeyDisplayName, apiKeyRow } from "@/lib/console/settings/api-keys";
+import { formatStamp } from "@/lib/console/settings/format";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
 import { CreateApiKeyDialog } from "./CreateApiKeyDialog";
 
@@ -31,6 +33,7 @@ export function ApiKeysTable({
   restricted,
   blockedNote = null,
   now,
+  madeWith = {},
 }: {
   keys: readonly ApiKeySummary[];
   projectSlug: string;
@@ -41,6 +44,8 @@ export function ApiKeysTable({
   blockedNote?: string | null;
   /** ISO time the page was rendered, so relative times agree on server and client. */
   now: string;
+  /** How ratel connect made a key, by key id; absent for every other key. */
+  madeWith?: Readonly<Record<string, KeyMadeWith>>;
 }) {
   const [createOpen, setCreateOpen] = useState(false);
   // A new key per opening remounts the dialog, so each starts from a blank form.
@@ -98,9 +103,22 @@ export function ApiKeysTable({
     {
       id: "name",
       header: "Name",
-      cell: (row) => (
-        <span className={row.named ? "font-medium text-fg" : "text-fg-muted"}>{row.name}</span>
-      ),
+      cell: (row) => {
+        const made = madeWith[row.id];
+        return (
+          <span className="flex min-w-0 flex-col">
+            <span className={row.named ? "font-medium text-fg" : "text-fg-muted"}>{row.name}</span>
+            {made ? (
+              <span
+                className="text-xs text-fg-subtle"
+                title={made.at ? `Issued ${formatStamp(made.at)}` : undefined}
+              >
+                {madeWithLabel(made)}
+              </span>
+            ) : null}
+          </span>
+        );
+      },
     },
     accessColumn,
     {
