@@ -30,7 +30,10 @@ export type StepSwitch = "githubRepositories" | "evals";
 
 /** What the flow reads. Each read is of data that exists for its own feature. */
 export type OnboardingReadDeps = {
-  switchOn(flag: StepSwitch, projectId: string): Promise<boolean>;
+  switchOn(
+    flag: StepSwitch,
+    subject: { organizationId: string; projectId: string },
+  ): Promise<boolean>;
   linkedRepositories(projectId: string): Promise<number>;
   codeAgents(projectId: string): Promise<number>;
   /** A detection of code agents is queued or running. */
@@ -51,7 +54,7 @@ export type OnboardingReadDeps = {
 
 /** The real reads, the edition's backfill port read when asked. */
 export const defaultOnboardingReadDeps = (): OnboardingReadDeps => ({
-  switchOn: (flag, projectId) => featureEnabled(flag, { projectId }),
+  switchOn: (flag, subject) => featureEnabled(flag, subject),
   linkedRepositories: async (projectId) => (await listRepositoryLinks(projectId)).length,
   codeAgents: (projectId) => countCodeAgents(projectId),
   detecting: async (projectId) =>
@@ -78,9 +81,10 @@ export async function readOnboardingFacts(
   deps: OnboardingReadDeps,
 ): Promise<OnboardingFacts> {
   const id = project.id;
+  const subject = { organizationId: project.organizationId, projectId: id };
   const [repositoriesOn, evalsOn] = await Promise.all([
-    deps.switchOn("githubRepositories", id),
-    deps.switchOn("evals", id),
+    deps.switchOn("githubRepositories", subject),
+    deps.switchOn("evals", subject),
   ]);
   const [github, slack, traces, backfill, scorer, alert, dashboards, sandbox, evals] =
     await Promise.all([

@@ -83,8 +83,8 @@ test("github is hidden with githubRepositories off, sandbox and evals with evals
   const flow = await readOnboardingFlow(
     PROJECT,
     fresh({
-      switchOn: async (flag, projectId) => {
-        asked.push(`${flag}:${projectId}`);
+      switchOn: async (flag, subject) => {
+        asked.push(`${flag}:${subject.organizationId}/${subject.projectId}`);
         return false;
       },
       linkedRepositories: async () => assert.fail("a hidden step reads nothing"),
@@ -92,7 +92,7 @@ test("github is hidden with githubRepositories off, sandbox and evals with evals
       experimentStates: async () => assert.fail("a hidden step reads nothing"),
     }),
   );
-  assert.deepEqual(asked.sort(), ["evals:p-1", "githubRepositories:p-1"]);
+  assert.deepEqual(asked.sort(), ["evals:o-1/p-1", "githubRepositories:o-1/p-1"]);
   assert.deepEqual(
     flow.steps.map((step) => step.id),
     ["name", "slack", "traces", "backfill", "scorer", "alert", "dashboards"],
