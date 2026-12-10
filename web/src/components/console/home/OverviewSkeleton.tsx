@@ -29,10 +29,22 @@ export function OverviewSkeleton() {
         className="flex max-w-[75rem] flex-col gap-8 px-6 py-6 lg:px-8"
         data-skeleton="recap"
       >
-        <GridCells cards={visibleWidgets(DEFAULT_LAYOUT)}>
-          {() => <Skeleton className="h-full min-h-44 w-full rounded-lg" />}
-        </GridCells>
+        <GridCells cards={visibleWidgets(DEFAULT_LAYOUT)}>{() => <WidgetSkeleton />}</GridCells>
       </div>
+    </div>
+  );
+}
+
+/**
+ * One widget while its data loads, inside its card: the page's skeleton and the streamed grid draw
+ * the same, so nothing moves when one replaces the other. It fits the smallest cell, so it never
+ * reaches over the next card.
+ */
+export function WidgetSkeleton({ label }: { label?: string }) {
+  return (
+    <div role={label ? "status" : undefined} className="h-full min-h-32 p-4">
+      {label ? <span className="sr-only">{label}</span> : null}
+      <Skeleton className="size-full min-h-24" />
     </div>
   );
 }

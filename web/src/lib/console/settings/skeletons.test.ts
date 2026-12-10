@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
+import { OverviewSkeleton, WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
 import { SettingsFrameSkeleton } from "@/components/console/settings/SettingsFrame";
 import {
   PROJECT_SETTINGS_TAB_LABELS,
   SettingsSkeleton,
 } from "@/components/console/settings/SettingsSkeleton";
+import { GRID_GAP_PX, GRID_ROW_PX } from "@/lib/console/grid/layout";
 import { ORGANIZATION_SETTINGS_TAB_LABELS } from "@/lib/console/settings/organization-tabs";
+import { DEFAULT_LAYOUT, visibleWidgets } from "@/lib/views/overview-layout/domain/layout";
 
 /**
  * The Settings, organization and Overview skeletons draw the page's real header (title,
@@ -97,4 +99,20 @@ test("the Overview skeleton draws the page's header, a placeholder for the proje
   const html = render(createElement(OverviewSkeleton));
   assert.match(html, /<header/);
   assert.match(html, /<h1[^>]*><span aria-hidden="true" class="[^"]*animate-pulse/);
+});
+
+test("the Overview skeleton's widgets stay inside their cells, as the streamed grid's do", () => {
+  const html = render(createElement(OverviewSkeleton));
+  const cells = html.split('data-grid-card="').slice(1);
+  assert.equal(cells.length, visibleWidgets(DEFAULT_LAYOUT).length);
+  const lowest = Math.min(
+    ...visibleWidgets(DEFAULT_LAYOUT).map(({ h }) => h * (GRID_ROW_PX + GRID_GAP_PX) - GRID_GAP_PX),
+  );
+  // A minimum height on a wide screen (unprefixed or lg:) taller than a cell spills over the next.
+  for (const [, size] of html.matchAll(/(?<![\w:-])(?:lg:)?min-h-(\d+)/g)) {
+    assert.ok(Number(size) * 4 <= lowest, `min-h-${size} is taller than a ${lowest}px cell`);
+  }
+  // The same placeholder as each card of the streamed grid, so nothing jumps when it swaps in.
+  const widget = render(createElement(WidgetSkeleton));
+  for (const cell of cells) assert.ok(cell.includes(widget), "the streamed card's placeholder");
 });
