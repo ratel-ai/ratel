@@ -681,7 +681,17 @@ test("a preview says what the key would make of the stored traces, and changes n
   );
   const read = await preview(KEY);
   assert.deepEqual(read.keys, [], "no mapping is active");
-  assert.deepEqual(read.rows, [{ key: KEY, order: 1, state: "preview", traces: 8, share: 0.8 }]);
+  assert.deepEqual(read.rows, [
+    {
+      id: KEY,
+      key: KEY,
+      order: 1,
+      holds: "Session id",
+      state: "preview",
+      traces: 8,
+      share: 0.8,
+    },
+  ]);
   assert.equal(read.preview.tracesRead, 10);
   assert.equal(read.preview.sampled, false);
   assert.deepEqual(read.preview.mapped, {
@@ -924,4 +934,176 @@ test("a set says when it applies, and warns about a key that no stored span has"
   m.events.length = 0;
   assert.ok((await remove()).ok, "a second remove changes nothing");
   assert.deepEqual(m.events, []);
+});
+
+/* ------------------------------- decisions -------------------------------- */
+
+const RELEVANCE = {
+  name: "Item relevance",
+  input: "desk.sift.seen",
+  removed: "desk.sift.out",
+  skipped: "desk.sift.passed",
+  duration_ms: "desk.sift.ms",
+  after_tool: "get_order",
+};
+const SIFTED: Attributes = {
+  "desk.sift.seen": 8,
+  "desk.sift.out": 3,
+  "desk.sift.passed": 0,
+  "desk.sift.ms": 655,
+};
+const decide = (params: Record<string, unknown>, auth = personAuth(), projectId = PROJECT) =>
+  m.call("change_attribute_mapping", { projectId, concept: "decision", ...params }, auth);
+async function replay(session = "conv-1", projectId = PROJECT) {
+  const loaded = await loadSessionReplay(projectId, session, m.db);
+  assert.ok(loaded);
+  return loaded.timeline.steps;
+}
+const kindsOf = (steps: Awaited<ReturnType<typeof replay>>) => steps.map((step) => step.kind);
+
+test("a decision mapping shows the step on a stored trace at once, and its removal hides it", async () => {
+  await deliver(otlp([run({ ...standard("conv-1"), ...SIFTED }), tool(), chat()]));
+  const before = await replay();
+  assert.deepEqual(kindsOf(before), ["turn", "tool_call", "model_call"]);
+
+  const result = await decide({ action: "set", decision: RELEVANCE });
+  assert.ok(result.ok, JSON.stringify(result));
+  const steps = await replay();
+  assert.deepEqual(kindsOf(steps), ["turn", "tool_call", "decision", "model_call"]);
+  const step = steps[2];
+  assert.ok(step?.kind === "decision");
+  assert.deepEqual(
+    [step.decision.name, step.decision.outcome, step.decision.kept, step.decision.removed],
+    ["Item relevance", "applied", 5, 3],
+  );
+  assert.deepEqual([step.at, step.tookMs], [null, 655]);
+  assert.deepEqual(step.placed, { by: "tool", tool: "get_order", calls: 1 });
+
+  const removed = await decide({ action: "remove", name: "Item relevance" });
+  assert.ok(removed.ok, JSON.stringify(removed));
+  assert.deepEqual(await replay(), before);
+});
+
+test("PII Redaction keeps the numbers of a decision, so the step is the same", async () => {
+  await send(otlp([run({ ...standard("conv-1"), ...SIFTED }), tool()]), SECRET_KEY, {
+    redaction: redaction(),
+  });
+  await build();
+  assert.ok((await decide({ action: "set", decision: RELEVANCE })).ok);
+  const step = (await replay()).find((item) => item.kind === "decision");
+  assert.ok(step?.kind === "decision");
+  assert.deepEqual([step.decision.input, step.decision.removed, step.tookMs], [8, 3, 655]);
+});
+
+test("a decision mapping is of one project, and leaves the session mapping alone", async () => {
+  await mapKey();
+  assert.ok((await decide({ action: "set", decision: RELEVANCE })).ok);
+  const { name, after_tool: afterTool, ...fields } = RELEVANCE;
+  const stored = { name, fields, afterTool };
+  assert.deepEqual(await loadAttributeMappings(PROJECT, m.db), {
+    session: [KEY],
+    decision: [stored],
+  });
+  assert.deepEqual(await loadAttributeMappings(OTHER, m.db), {});
+  assert.ok((await remove()).ok);
+  assert.deepEqual(await loadAttributeMappings(PROJECT, m.db), { decision: [stored] });
+});
+
+test("a set with the same name replaces the decision, another name adds one", async () => {
+  assert.ok((await decide({ action: "set", decision: RELEVANCE })).ok);
+  assert.ok((await decide({ action: "set", decision: { name: "Order", kept: "desk.kept" } })).ok);
+  assert.ok(
+    (await decide({ action: "set", decision: { name: "Item relevance", input: "desk.n" } })).ok,
+  );
+  const { decision } = await loadAttributeMappings(PROJECT, m.db);
+  assert.deepEqual(
+    decision?.map((item) => [item.name, item.fields]),
+    [
+      ["Item relevance", { input: "desk.n" }],
+      ["Order", { kept: "desk.kept" }],
+    ],
+  );
+  for (let n = 0; n < 3; n++)
+    assert.ok((await decide({ action: "set", decision: { name: `d${n}`, input: "desk.n" } })).ok);
+  const sixth = await decide({ action: "set", decision: { name: "d9", input: "desk.n" } });
+  assert.match(sixth.ok ? "" : sixth.message, /at most 5 decisions/);
+});
+
+test("a decision mapping is an admin's, and a param of the other concept is refused", async () => {
+  const member = await decide({ action: "set", decision: RELEVANCE }, personAuth("member"));
+  assert.equal(!member.ok && member.error, "forbidden");
+  const refusals: [Record<string, unknown>, RegExp][] = [
+    [{ action: "set" }, /Pass decision/],
+    [{ action: "set", keys: [KEY] }, /concept session only/],
+    [{ action: "set", decision: RELEVANCE, name: "Other" }, /name goes with action remove/],
+    [{ action: "remove" }, /Pass the name/],
+    [{ action: "remove", name: "unknown" }, /No decision mapping has the name/],
+    [{ action: "set", decision: { name: "d", input: "gen_ai.usage.input_tokens" } }, /Ratel reads/],
+    [{ action: "set", decision: { name: "d", input: "app.api_key" } }, /credential/],
+    [{ action: "set", decision: { name: "d", threshold: "desk.cut" } }, /at least one/],
+  ];
+  for (const [params, message] of refusals) {
+    const refused = await decide(params);
+    assert.equal(!refused.ok && refused.error, "invalid_params", JSON.stringify(params));
+    assert.match(refused.ok ? "" : refused.message, message);
+  }
+  const session = await m.call(
+    "change_attribute_mapping",
+    { projectId: PROJECT, concept: "session", action: "set", keys: [KEY], decision: RELEVANCE },
+    personAuth(),
+  );
+  assert.equal(!session.ok && session.error, "invalid_params");
+  assert.deepEqual(await loadAttributeMappings(PROJECT, m.db), {});
+});
+
+test("a decision preview reads the stored traces as the replay would, and changes nothing", async () => {
+  const trace = (n: number) => ({ trace: n.toString(16).padStart(32, "0") });
+  await send(
+    otlp([
+      run(SIFTED, trace(1)),
+      tool({}, trace(1)),
+      run({ "desk.sift.passed": 1 }, trace(2)),
+      run({}, trace(3)),
+      run({}, trace(4)),
+    ]),
+  );
+  const read = await m.data<{
+    summary: string;
+    decisions: unknown[];
+    rows: { key: string; holds: string; traces: number }[];
+    preview: {
+      tracesRead: number;
+      decisions: Record<string, number>;
+      positions: Record<string, number>;
+      warnings: { code: string }[];
+    };
+  }>("get_attribute_mapping", { concept: "decision", decision: RELEVANCE });
+  assert.deepEqual(read.decisions, [], "no mapping is active");
+  assert.equal(read.preview.tracesRead, 4);
+  assert.deepEqual(read.preview.decisions, {
+    traces: 2,
+    share: 0.5,
+    steps: 2,
+    applied: 1,
+    skipped: 1,
+    timeout: 0,
+    error: 0,
+    unknown: 0,
+  });
+  assert.deepEqual(read.preview.positions, { ownTime: 0, afterTool: 1, chosen: 1 });
+  assert.deepEqual(
+    read.preview.warnings.map(({ code }) => code),
+    ["tool_not_called"],
+  );
+  assert.deepEqual(
+    read.rows.map((row) => [row.key, row.holds, row.traces]),
+    [
+      ["desk.sift.seen", "Item relevance: input", 1],
+      ["desk.sift.out", "Item relevance: removed", 1],
+      ["desk.sift.ms", "Item relevance: duration_ms", 1],
+      ["desk.sift.passed", "Item relevance: skipped", 2],
+    ],
+  );
+  assert.match(read.summary, /2 traces would show the step \(50%\): 1 applied, 1 skipped/);
+  assert.deepEqual(await loadAttributeMappings(PROJECT, m.db), {});
 });

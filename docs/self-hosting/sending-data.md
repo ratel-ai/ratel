@@ -251,9 +251,62 @@ project, which of these it receives and how to send the ones that are missing.
 | One trace per request: a root span around each request, with `gen_ai.operation.name` = `invoke_agent`, `invoke_workflow` or another `invoke_*` entry point (for example `invoke_runner`). Below an HTTP server span, mark the outermost invocation with `gen_ai.agent.invocation.root` = `true` | The root of each run | Exact runs. Without it, calls that share a session are grouped by quiet gaps. With `FF_TOOL_RUN_INSIGHTS`, a run that calls no tool is in Sessions and Tasks too |
 | Agent or workflow name: `gen_ai.agent.name` (also read for a run: `gen_ai.workflow.name`) | The `invoke_*` root, or every tool span | Which agent made each call, the agent pages, and the task of a run that calls no tool |
 | Run outcome: `ratel.run.outcome` = `ok` or `error` (an error status counts too) | The root of each run | Failed runs, and failures per release |
+| Decision: `ratel.decision.name`, with counts: see [Show what a filter decided](#show-what-a-filter-decided) | A span of its own for each decision | A Decision step in the session replay: what came in, what was removed and what was kept |
 | Argument hash: `ratel.tool.arg_hash` (or send `gen_ai.tool.call.arguments`: Ratel hashes them at ingest and does not store them) | Each tool span | Repeated identical calls |
 
 Location on the map widget comes from other attributes: see [Geography](../geography.md).
+
+### Show what a filter decided
+
+An agent often filters a list before the model sees it: a relevance check, a rerank with a cut-off, a
+guardrail. Send one span for each of these decisions, with its real start and end. The session replay
+then shows it as a step, between the tool call and the next model call.
+
+| Attribute | Type | Meaning |
+| --- | --- | --- |
+| `ratel.decision.name` | string, required | What was decided, for example `book_relevance`. This attribute makes the span a decision |
+| `ratel.decision.outcome` | string | `applied`, `skipped`, `timeout` or `error`. A span with an error status and no outcome is an `error` |
+| `ratel.decision.input_count` | int | The items that came in |
+| `ratel.decision.kept_count` | int | The items that stayed, the unsure ones included |
+| `ratel.decision.removed_count` | int | The items that were taken out |
+| `ratel.decision.unsure_count` | int | The kept items that the check was not sure about |
+| `ratel.decision.threshold` | double | The cut-off |
+| `gen_ai.request.model`, `gen_ai.provider.name` | string | The model that decided |
+
+- Name the span `decide <name>`. Put it under the `execute_tool` span whose results it filters, or
+  under the run's root.
+- Do not set `gen_ai.operation.name` on it. A decision is not a model call, so Ratel does not count its
+  tokens or its cost. When a language model decides, send that call as a `chat` span under the decision.
+- Leave out a number that you do not have. Ratel shows it as not sent, never as 0.
+- To show each item, add a span event `ratel.decision.item` for each one, with
+  `ratel.decision.item.id` (your own id), `ratel.decision.item.verdict` (`keep`, `remove` or `unsure`)
+  and `ratel.decision.item.probability` (0 to 1). Ratel shows at most 100. Never send the text of an
+  item.
+
+#### Use your own decision attributes
+
+When your spans already say what a filter did, under names of your own, you do not have to change
+them. Tell an agent that is connected to the Ratel MCP server, or the Ratel agent, which key holds
+what: "show our relevance filter in the replay: `desk.seen` came in, `desk.out` was removed, after the
+tool `search_books`". The agent previews the mapping on your stored traces
+(`get_attribute_mapping`), then sets it (`change_attribute_mapping`). Only an organization admin can set
+it, as for [a session key](#use-your-own-session-key).
+
+| Field | The key holds |
+| --- | --- |
+| `input`, `kept`, `removed`, `unsure` | A count of items |
+| `skipped`, `timeout`, `error` | How many times the decision ended that way, or a boolean |
+| `threshold` | The cut-off |
+| `duration_ms` | How long it took, in milliseconds |
+| `after_tool` | Not a key: the name of the tool whose results the decision filters |
+
+- Map only the fields that you send. At least one must be a count, or `skipped`, `timeout` or `error`.
+- The keys can be on a span of their own. Then the step has the span's real time.
+- The keys can be on the root span of the run. A root does not say when the decision ran, so the step
+  goes after the call of `after_tool`, and the inspector says so. With no such call, it goes at the end
+  of the turn. With several, it goes after the last one. To get the real time, send a span of its own.
+- A change applies at once, to the stored traces too. A project maps up to five decisions.
+- A key of the mapping is an attribute of a span, not of the resource.
 
 ### Use your own session key
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { OrgLimitView } from "@/lib/contracts/entitlements";
 import type { AttributeMappings } from "@/lib/ingest/attribute-mappings/concepts";
+import { decisionKeys } from "@/lib/ingest/attribute-mappings/decision";
 import { loadAttributeMappings } from "@/lib/ingest/attribute-mappings/store";
 import { changeTraceProperty, type TracePropertyResult } from "@/lib/ingest/properties/actions";
 import {
@@ -167,10 +168,19 @@ function shown(
   indexing: IndexAllowance,
   mappings: AttributeMappings,
 ) {
-  const mapped = Object.entries(mappings).map(([concept, keys]) => ({ concept, keys }));
-  const active = mapped.map(
-    ({ concept, keys }) => ` The ${concept} id comes from ${keys.join(", then ")} first.`,
-  );
+  const { session, decision = [] } = mappings;
+  const mapped = [
+    ...(session ? [{ concept: "session", keys: session }] : []),
+    ...decision.map((mapping) => ({
+      concept: "decision",
+      name: mapping.name,
+      keys: decisionKeys(mapping).map(({ key }) => key),
+    })),
+  ];
+  const active = [
+    ...(session ? [` The session id comes from ${session.join(", then ")} first.`] : []),
+    ...decision.map(({ name }) => ` The session replay shows the decision ${name}.`),
+  ];
   const indexed = properties.filter((property) => property.state === "indexed");
   return {
     summary: `${
