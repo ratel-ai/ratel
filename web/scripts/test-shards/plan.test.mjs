@@ -111,7 +111,12 @@ test("the shards have about the same time, and so do their unit processes", () =
   assert.ok(spread(plan.map(({ unitSeconds }) => unitSeconds)) <= 1);
 });
 
-test("the slowest file of a shard starts first", () => {
+test("unit files run in the order of their names, whatever their times are", () => {
+  const files = ["b", "a", "c"].map((file) => ({ file, isolated: false }));
+  assert.deepEqual(planShards(files, 1, { a: 1, b: 9, c: 4 })[0].unit, ["a", "b", "c"]);
+});
+
+test("the slowest isolated file of a shard starts first", () => {
   const files = ["a", "b", "c"].map((file) => ({ file, isolated: true }));
   assert.deepEqual(planShards(files, 1, { a: 1, b: 9, c: 4 })[0].isolated, ["b", "c", "a"]);
 });

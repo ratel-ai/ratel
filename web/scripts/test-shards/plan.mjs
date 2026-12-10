@@ -30,7 +30,9 @@ const NO_TIMES = { unit: 0.1, isolated: 5 };
  * Split the files into `total` shards that take about the same time: the slowest file first, each
  * file to the shard with the least time so far. The unit files go first, on their own, so that the
  * unit processes are equal too. A time is the seconds that a file holds one of the runner's slots,
- * with the start of its process. The same files always give the same shards.
+ * with the start of its process. The same files always give the same shards. The isolated files of a
+ * shard are in the order to start them. The unit files are in the order of their names, so new times
+ * do not change which file runs before which.
  */
 export function planShards(files, total, seconds) {
   const shards = Array.from({ length: total }, () => ({
@@ -53,6 +55,7 @@ export function planShards(files, total, seconds) {
       if (!isolated) shard.unitSeconds += time;
     }
   }
+  for (const { unit } of shards) unit.sort(compare);
   return shards;
 }
 
