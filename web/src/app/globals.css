@@ -1,5 +1,5 @@
 @import "tailwindcss";
 @import "@ratel/design-system/styles.css";
 @import "../components/console/grid/card-grid.css";
-/* Git ignores ee/src, so Tailwind skips it unless named. Absent in OSS: nothing to scan. */
-@source "../../../ee/src";
+/* The edition folder is outside the app, so Tailwind skips it unless named:
+   postcss-console-sources.cjs names it for the console's build. Nothing to scan in OSS. */

@@ -121,3 +121,42 @@ export function timeTicks(durationMs: number, target = 4): TimeTick[] {
   }
   return ticks;
 }
+
+/**
+ * The steps that start folded: each with more than `limit` children, such as
+ * a sub-agent that ran 300 tool calls, so the tree reads before it scrolls.
+ * The ancestors of `keepOpen` (the step a link lands on) stay open.
+ */
+export function crowdedFolds(shape: TimelineShape, limit: number, keepOpen: number): Set<number> {
+  const children = new Array<number>(shape.parent.length).fill(0);
+  for (const parent of shape.parent) if (parent >= 0) children[parent] += 1;
+  const open = new Set<number>();
+  for (
+    let ancestor = shape.parent[keepOpen] ?? -1;
+    ancestor >= 0;
+    ancestor = shape.parent[ancestor]
+  ) {
+    open.add(ancestor);
+  }
+  const folds = new Set<number>();
+  children.forEach((count, index) => {
+    if (count > limit && !open.has(index)) folds.add(index);
+  });
+  return folds;
+}
+
+/** `collapsed` without the folds that hide `index`; the same set when none does. */
+export function withAncestorsOpen(
+  shape: TimelineShape,
+  collapsed: ReadonlySet<number>,
+  index: number,
+): ReadonlySet<number> {
+  let next: Set<number> | null = null;
+  for (let ancestor = shape.parent[index] ?? -1; ancestor >= 0; ancestor = shape.parent[ancestor]) {
+    if (collapsed.has(ancestor)) {
+      next ??= new Set(collapsed);
+      next.delete(ancestor);
+    }
+  }
+  return next ?? collapsed;
+}

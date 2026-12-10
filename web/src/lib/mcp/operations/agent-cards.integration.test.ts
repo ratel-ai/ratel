@@ -181,6 +181,95 @@ test("list_agent_cards then resolve_agent_card accepts one, audited with the sur
   assert.equal(read.myState.status, "resolved_by_me");
 });
 
+test("get_agent_card and resolve_agent_card take the short id: the first 8 characters of the card id", async () => {
+  const made = await store.recordFinding(
+    {
+      projectId: PROJECT,
+      organizationId: ORG,
+      threadId: THREAD,
+      runJobId: null,
+      kind: "notification",
+      severity: "low",
+      title: "Refund answers got slower",
+      summary: "The p95 doubled.",
+      evidence: [],
+    },
+    { dailyCap: 10, minSeverity: "low", dayStart: new Date(0) },
+  );
+  assert.ok(made.outcome === "created");
+  const shortId = made.card.id.slice(0, 8);
+
+  const read = (await run("get_agent_card", { cardId: shortId })).data as { id: string };
+  assert.equal(read.id, made.card.id);
+  const upper = (await run("get_agent_card", { cardId: shortId.toUpperCase() })).data as {
+    id: string;
+  };
+  assert.equal(upper.id, made.card.id);
+  const full = (await run("get_agent_card", { cardId: made.card.id })).data as { id: string };
+  assert.equal(full.id, made.card.id, "the full id still works");
+
+  const acked = (await run("resolve_agent_card", { cardId: shortId, action: "ack" })).data as {
+    id: string;
+    status: string;
+  };
+  assert.deepEqual(acked, { ...acked, id: made.card.id, status: "acknowledged" });
+
+  await assert.rejects(
+    run("get_agent_card", { cardId: "00000000" }),
+    (error: unknown) => error instanceof McpOperationError && error.code === "not_found",
+  );
+  for (const cardId of ["1234567", "123456789", "zzzzzzzz"]) {
+    assert.equal(operations().get("get_agent_card")?.params.safeParse({ cardId }).success, false);
+  }
+  assert.match(operations().get("get_agent_card")?.description ?? "", /short id/);
+  assert.match(operations().get("resolve_agent_card")?.description ?? "", /short id/);
+});
+
+test("a short id that matches two cards of the project is refused, and asks for the full id", async () => {
+  const ids: string[] = [];
+  for (const title of ["One of two", "Two of two"]) {
+    const made = await store.recordFinding(
+      {
+        projectId: PROJECT,
+        organizationId: ORG,
+        threadId: THREAD,
+        runJobId: null,
+        kind: "notification",
+        severity: "low",
+        title,
+        summary: "Two cards, one short id.",
+        evidence: [],
+      },
+      { dailyCap: 10, minSeverity: "low", dayStart: new Date(0) },
+    );
+    assert.ok(made.outcome === "created");
+    ids.push(made.card.id);
+  }
+  // Random ids do not share their first 8 characters: give these two cards the same ones.
+  const twins = ["cccccccc-0000-4000-8000-000000000001", "cccccccc-0000-4000-8000-000000000002"];
+  await client.exec(`
+    update agent_cards set id = '${twins[0]}' where id = '${ids[0]}';
+    update agent_cards set id = '${twins[1]}' where id = '${ids[1]}';
+  `);
+
+  for (const [id, params] of [
+    ["get_agent_card", { cardId: "cccccccc" }],
+    ["resolve_agent_card", { cardId: "cccccccc", action: "ack" }],
+  ] as const) {
+    await assert.rejects(
+      run(id, params),
+      (error: unknown) =>
+        error instanceof McpOperationError &&
+        error.code === "invalid_params" &&
+        /short id cccccccc is ambiguous/.test(error.message) &&
+        /full card id/.test(error.message),
+      id,
+    );
+  }
+  const full = (await run("get_agent_card", { cardId: twins[1] })).data as { title: string };
+  assert.equal(full.title, "Two of two");
+});
+
 test("with the flag off for the caller, the card operations refuse", async () => {
   await assert.rejects(
     run("list_agent_cards", {}, false),

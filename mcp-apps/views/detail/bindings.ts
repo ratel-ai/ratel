@@ -3,6 +3,7 @@ import type { DetailConfig } from "../../shell/config";
 import type { ViewBindings } from "../../shell/types";
 import {
   ALERT_TONES,
+  DATASET_KINDS,
   EVIDENCE_LABELS,
   EVIDENCE_TONES,
   SKILL_LABELS,
@@ -13,12 +14,42 @@ import {
   TASK_TONES,
   THREAD_LABELS,
   THREAD_TONES,
+  VERSION_STATUS_LABELS,
+  VERSION_STATUS_TONES,
 } from "../list/bindings";
 
 export type DetailBinding = McpAppBinding & { config: DetailConfig };
 
 const EVENT_TONES = { ok: "success", alerting: "danger", no_data: "neutral" } as const;
 const EVENT_LABELS = { ok: "OK", alerting: "Alerting", no_data: "No data" };
+
+/** A trial's result and a scorer's status in it (lib/views/evals/domain/score.ts). */
+const TRIAL_RESULT_TONES = {
+  pass: "success",
+  fail: "danger",
+  invalid: "warning",
+  not_scored: "neutral",
+} as const;
+const TRIAL_RESULT_LABELS = {
+  pass: "Pass",
+  fail: "Fail",
+  invalid: "Invalid",
+  not_scored: "Not scored",
+};
+const SCORER_KINDS = { check: "Check", judge: "Judged", preset: "Preset" };
+/** A sandbox run's status as the API says it (lib/views/sandboxes/domain/run.ts apiStatus). */
+const SANDBOX_RUN_TONES = {
+  queued: "neutral",
+  running: "info",
+  completed: "success",
+  failed: "danger",
+} as const;
+const SANDBOX_RUN_LABELS = {
+  queued: "Queued",
+  running: "Running",
+  completed: "Completed",
+  failed: "Failed",
+};
 
 /**
  * One entity: its key facts, then sections. The list view's Panel renders a
@@ -518,6 +549,269 @@ export const detailBindings: DetailBinding[] = [
             { key: "valueText", label: "Value", width: "6rem" },
             { key: "condition", label: "Condition", hiddenBelow: "md" },
             { key: "delivery", label: "Message", width: "6rem" },
+          ],
+        },
+      ],
+    },
+  },
+  // Evals (components/console/evals): an eval, a dataset, a case, a trial.
+  {
+    tool: "evals_get",
+    config: {
+      root: "",
+      title: "name",
+      consolePath: "/project/{projectId}/evals/{evalId}",
+      fields: [
+        { key: "sandboxName", label: "Sandbox" },
+        { key: "version", label: "Version", format: "number" },
+        { key: "trials", label: "Trials per case", format: "number" },
+        { key: "taskId", label: "Task", format: "id" },
+        { key: "params", label: "Params" },
+        { key: "runProblem", label: "Cannot run" },
+      ],
+      sections: [
+        {
+          title: "Scorers",
+          kind: "table",
+          key: "scorers",
+          columns: [
+            { key: "name", label: "Scorer" },
+            { key: "kind", label: "Kind", format: "badge", width: "6rem", labels: SCORER_KINDS },
+            {
+              key: "gating",
+              label: "Gating",
+              format: "badge",
+              width: "6rem",
+              tones: { true: "info", false: "neutral" },
+              labels: { true: "Gating", false: "Not gating" },
+            },
+            { key: "question", label: "Question", content: true, hiddenBelow: "md" },
+          ],
+        },
+        {
+          title: "Cases",
+          kind: "table",
+          key: "cases",
+          columns: [
+            { key: "name", label: "Case" },
+            { key: "labels", label: "Labels", format: "tools", hiddenBelow: "sm" },
+            { key: "version", label: "Version", format: "number", width: "5rem" },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    tool: "evals_get_dataset",
+    config: {
+      root: "",
+      title: "name",
+      consolePath: "/project/{projectId}/datasets/{datasetId}",
+      fields: [
+        { key: "description", label: "About" },
+        { key: "query.kind", label: "Kind", format: "badge", labels: DATASET_KINDS },
+        { key: "query.limit", label: "Up to", format: "number" },
+      ],
+      sections: [
+        {
+          title: "Rows",
+          kind: "table",
+          key: "rows",
+          columns: [
+            { key: "name", label: "Row" },
+            {
+              key: "kind",
+              label: "From",
+              format: "badge",
+              width: "6rem",
+              labels: { trace: "A trace", values: "Values" },
+            },
+            { key: "input", label: "Input", content: true, hiddenBelow: "md" },
+            { key: "version", label: "Version", format: "number", width: "5rem" },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    tool: "evals_get_case",
+    config: {
+      root: "",
+      title: "name",
+      fields: [
+        { key: "version.number", label: "Version", format: "number" },
+        { key: "version.input", label: "Input", content: true },
+        { key: "version.expectedOutput", label: "Expected output", content: true },
+        { key: "version.sourceOutput", label: "Output in the trace", content: true },
+        { key: "version.earlierTurns", label: "Earlier turns", format: "number" },
+        { key: "version.toolFixtures", label: "Tool fixtures", format: "number" },
+        { key: "version.createdAt", label: "Saved", format: "date" },
+        { key: "caseId", label: "Case ID", format: "id" },
+      ],
+      sections: [{ title: "Labels", kind: "list", key: "labels" }],
+    },
+  },
+  {
+    // components/console/evals/TrialView.tsx: result, output, scorers, then the tool calls.
+    tool: "evals_get_trial",
+    config: {
+      root: "",
+      title: "caseName",
+      subtitle: "trialId",
+      fields: [
+        {
+          key: "result",
+          label: "Result",
+          format: "badge",
+          tones: TRIAL_RESULT_TONES,
+          labels: TRIAL_RESULT_LABELS,
+        },
+        { key: "reason", label: "Why", content: true },
+        { key: "output", label: "Output", content: true },
+        { key: "durationMs", label: "Duration", format: "duration" },
+        { key: "costUsd", label: "Cost", format: "currency" },
+        { key: "traceId", label: "Trace", format: "id" },
+        { key: "sandboxRunId", label: "Sandbox run", format: "id" },
+      ],
+      sections: [
+        {
+          title: "Scorers",
+          kind: "table",
+          key: "scorers",
+          columns: [
+            { key: "name", label: "Scorer" },
+            {
+              key: "status",
+              label: "Result",
+              format: "badge",
+              width: "6rem",
+              tones: TRIAL_RESULT_TONES,
+              labels: TRIAL_RESULT_LABELS,
+            },
+            { key: "reason", label: "Reason", content: true },
+            { key: "kind", label: "Kind", format: "badge", width: "6rem", labels: SCORER_KINDS },
+          ],
+        },
+        {
+          title: "Tool calls",
+          kind: "table",
+          key: "toolCalls",
+          columns: [
+            { key: "name", label: "Tool" },
+            { key: "arguments", label: "Arguments", content: true },
+          ],
+        },
+      ],
+    },
+  },
+  // Sandboxes (components/console/sandboxes): a version's configuration and one run.
+  {
+    tool: "sandbox_get_version",
+    config: {
+      root: "",
+      title: "name",
+      subtitle: "versionId",
+      consolePath: "/project/{projectId}/sandboxes/{name}",
+      fields: [
+        {
+          key: "status",
+          label: "Status",
+          format: "badge",
+          tones: VERSION_STATUS_TONES,
+          labels: VERSION_STATUS_LABELS,
+        },
+        { key: "reason", label: "Why" },
+        { key: "git.commit", label: "Commit", format: "id" },
+        { key: "createdAt", label: "Pushed", format: "date" },
+        { key: "timeoutSeconds", label: "Timeout (s)", format: "number" },
+        { key: "input.example", label: "Input example" },
+        {
+          key: "smoke.ok",
+          label: "Smoke check",
+          format: "badge",
+          tones: { true: "success", false: "danger" },
+          labels: { true: "Passed", false: "Failed" },
+        },
+        { key: "smoke.durationMs", label: "Smoke check took", format: "duration" },
+      ],
+      sections: [
+        {
+          title: "Params",
+          kind: "table",
+          key: "params",
+          columns: [
+            { key: "name", label: "Param" },
+            { key: "type", label: "Type", width: "6rem" },
+            { key: "default", label: "Default", width: "9rem" },
+          ],
+        },
+        {
+          title: "Tools",
+          kind: "table",
+          key: "tools",
+          columns: [
+            { key: "name", label: "Tool" },
+            {
+              key: "mode",
+              label: "Mode",
+              format: "badge",
+              width: "7rem",
+              tones: { live: "warning", simulated: "neutral" },
+              labels: { live: "Live", simulated: "Simulated" },
+            },
+          ],
+        },
+        {
+          title: "Secrets",
+          kind: "table",
+          key: "secrets",
+          columns: [
+            { key: "name", label: "Secret" },
+            {
+              key: "source",
+              label: "Set for",
+              format: "badge",
+              width: "7rem",
+              tones: { sandbox: "success", project: "success", missing: "danger" },
+              labels: { sandbox: "Sandbox", project: "Project", missing: "Missing" },
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    tool: "sandbox_get_run",
+    config: {
+      root: "",
+      title: "runId",
+      fields: [
+        {
+          key: "status",
+          label: "Status",
+          format: "badge",
+          tones: SANDBOX_RUN_TONES,
+          labels: SANDBOX_RUN_LABELS,
+        },
+        { key: "error.message", label: "Error", content: true },
+        { key: "input", label: "Input", content: true },
+        { key: "output", label: "Output", content: true },
+        { key: "params", label: "Params", content: true },
+        { key: "durationMs", label: "Duration", format: "duration" },
+        { key: "createdAt", label: "Started", format: "date" },
+        { key: "traceId", label: "Trace", format: "id" },
+        { key: "versionId", label: "Version", format: "id" },
+        { key: "logs.text", label: "Logs", content: true },
+      ],
+      sections: [
+        {
+          title: "Tool calls",
+          kind: "table",
+          key: "toolCalls",
+          columns: [
+            { key: "name", label: "Tool" },
+            { key: "source", label: "Mode", width: "7rem" },
+            { key: "arguments", label: "Arguments", content: true, hiddenBelow: "sm" },
           ],
         },
       ],

@@ -13,12 +13,10 @@ import {
   type ApiKeyPreset,
   type ApiKeyScope,
   presetScopes,
-  type ScopeGroup,
+  SCOPE_GROUPS,
 } from "@/lib/platform/api-keys/scopes";
 
 export type ApiKeyAccessChoice = ApiKeyPreset | "custom";
-
-const SCOPE_GROUPS: readonly ScopeGroup[] = ["Ingest", "Catalog", "Runtime", "Usage", "MCP"];
 
 const CUSTOM_INFO = {
   label: "Custom",

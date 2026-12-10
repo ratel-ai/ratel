@@ -25,7 +25,12 @@ import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
 import type { RunTotals } from "@/lib/synthesis/traces/v2/run-summary";
 import { INCOMPLETE_HINT, RUN_STATUS_LABEL, type RunStatus } from "@/lib/synthesis/traces/v2/runs";
 import { STEP_KIND_LABEL, type StepKind, stepKind } from "@/lib/synthesis/traces/v2/span-kind";
-import { nearestVisible, timelineShape } from "@/lib/synthesis/traces/v2/timeline";
+import {
+  crowdedFolds,
+  nearestVisible,
+  timelineShape,
+  withAncestorsOpen,
+} from "@/lib/synthesis/traces/v2/timeline";
 import {
   createUrlWriter,
   type QueryUpdates,
@@ -95,6 +100,9 @@ export interface TraceViewProps {
   profile?: ReadProfile | null;
 }
 
+/** More children than this, and a step starts folded. */
+const CROWDED_STEP_CHILDREN = 20;
+
 /**
  * Traces, one run in full (v2): "What happened in this run?" The numbers on
  * top; then the timeline, the conversation, every raw attribute, and the
@@ -142,7 +150,11 @@ export function TraceView(props: TraceViewProps) {
     const index = rows.findIndex((row) => row.span.spanId === props.initialSpanId);
     return index >= 0 ? index : 0;
   });
-  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set());
+  // A step with dozens of children (a sub-agent's tool calls) starts folded,
+  // so a long run's tree fits on screen; the linked step stays in view.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() =>
+    crowdedFolds(shape, CROWDED_STEP_CHILDREN, selected),
+  );
   // Folding away the selected step shows its fold as selected; unfolding brings it back.
   const shown = nearestVisible(shape, collapsed, selected);
   const selectedRow = rows[shown] ?? rows[0];
@@ -169,10 +181,12 @@ export function TraceView(props: TraceViewProps) {
   const select = useCallback(
     (index: number) => {
       setSelected(index);
+      // A step picked from elsewhere (an event, the inspector) unfolds into view.
+      setCollapsed((current) => withAncestorsOpen(shape, current, index));
       const spanId = rows[index]?.span.spanId;
       if (spanId) writer.set({ span: spanId });
     },
-    [rows, writer],
+    [rows, shape, writer],
   );
 
   const raw = useTraceRaw(props.projectId, props.traceId, props.fetchRaw !== false);

@@ -19,8 +19,8 @@ import { compileQuery } from "../domain/compile";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 const COLD = fileURLToPath(new URL("./fixtures/cold-parser.cjs", import.meta.url));
 
-/** The query of the Vibiz investigation: per-run counts with count_if, kept by HAVING. */
-const VIBIZ_QUERY =
+/** A query of a real investigation: per-run counts with count_if, kept by HAVING. */
+const PER_RUN_COUNTS_QUERY =
   "select trace_id, count(*) as events, count_if(type = 'tool_call') as tool_calls, " +
   "count_if(status = 'error') as errors from events group by trace_id " +
   "having count_if(status = 'error') > 0 order by errors desc limit 50";
@@ -93,7 +93,7 @@ test("a worker says how many warm-up texts it parsed before it was ready", async
   assert.equal((await started(["abc", "fail", "abcd"]))?.warmedTexts, 3);
 });
 
-test("the RQL worker parses the Vibiz-shaped query in the limit, after it parsed its warm-up texts", async () => {
+test("the RQL worker parses the per-run counts query in the limit, after it parsed its warm-up texts", async () => {
   // No limit on the time of the parse here: `parseMs` is the wall time of the worker's thread, so
   // a thread that the machine holds counts as parse time. The worker says what it parsed instead.
   const events: ParserEvent[] = [];
@@ -107,7 +107,7 @@ test("the RQL worker parses the Vibiz-shaped query in the limit, after it parsed
       ready.warmedTexts >= RQL_WARMUP_TEXTS.length,
       `${ready.warmedTexts} warm-up texts parsed before ready`,
     );
-    const parsed = await worker.parse(VIBIZ_QUERY, RQL_LIMITS.parseTimeoutMs);
+    const parsed = await worker.parse(PER_RUN_COUNTS_QUERY, RQL_LIMITS.parseTimeoutMs);
     assert.ok(parsed.ok, JSON.stringify(parsed));
   } finally {
     worker.close();

@@ -177,7 +177,11 @@ export function aggregate(
   values: readonly unknown[],
   how: "sum" | "avg" | "max" | "last",
 ): number | null {
-  const numbers = values.map(Number).filter((value) => Number.isFinite(value));
+  // A missing value (null: a run with no score yet) is no number, not 0.
+  const numbers = values
+    .filter((value) => value !== null && value !== undefined && value !== "")
+    .map(Number)
+    .filter((value) => Number.isFinite(value));
   if (numbers.length === 0) return null;
   switch (how) {
     case "sum":

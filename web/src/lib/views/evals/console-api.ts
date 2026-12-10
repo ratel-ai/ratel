@@ -68,6 +68,7 @@ const STATUS: Record<ActionRefusal, number> = {
   too_many_rows: 413,
   invalid_scorers: 400,
   shared_dataset: 409,
+  missing_secrets: 409,
 };
 
 const addRowsSchema = z.object({ rows: z.array(rowInputSchema).min(1).max(MAX_ROWS) });

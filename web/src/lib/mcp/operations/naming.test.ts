@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FAMILY_KEYWORDS, INTERNAL_PRODUCT_NAMES, ROUTING_KEYWORDS } from "@/lib/mcp/naming";
+import {
+  EVAL_GATE_TOOLS,
+  FAMILY_KEYWORDS,
+  INTERNAL_PRODUCT_NAMES,
+  ROUTING_KEYWORDS,
+} from "@/lib/mcp/naming";
 import { assembleOperations } from "@/lib/mcp/operations";
 
 /**
@@ -162,4 +167,43 @@ test("every keyword is lowercase, so matching never turns on capitalisation", ()
       assert.equal(keyword, keyword.toLowerCase(), `${operation.id}: "${keyword}"`);
     }
   }
+});
+
+/**
+ * The eval gate (a fix, before it ships) and the sandbox evals (`evals_*`: a
+ * pushed sandbox version on datasets, against a baseline) are both "evals". An
+ * agent reads the first sentence and picks, so that sentence names the system
+ * and points at the other one.
+ */
+const firstSentence = (text: string) => text.split(/\.\s/)[0] ?? text;
+
+test("each eval tool says which eval system it is and names the other", () => {
+  const sandboxEvals = operations.filter((operation) => operation.id.startsWith("evals_"));
+  assert.ok(sandboxEvals.length >= 22, "the evals_* tools are listed with evals on");
+  for (const operation of sandboxEvals) {
+    const first = firstSentence(operation.description);
+    assert.match(first, /^Sandbox evals\b/, `${operation.id} must open with its system`);
+    assert.ok(first.includes("run_eval"), `${operation.id} must name the eval gate (run_eval)`);
+  }
+  for (const id of EVAL_GATE_TOOLS) {
+    const operation = byId.get(id);
+    assert.ok(operation, `${id} should exist`);
+    const first = firstSentence(operation.description);
+    assert.match(first, /^Eval gate on a fix\b/, `${id} must open with its system`);
+    assert.ok(first.includes("evals_"), `${id} must name the sandbox evals (evals_*)`);
+  }
+});
+
+test("a search for baseline or dataset reaches evals_*, and fix reaches the gate", () => {
+  const claimedBy = (keyword: string) => claims.get(keyword) ?? [];
+  for (const keyword of ["baseline", "dataset"]) {
+    const ids = claimedBy(keyword);
+    assert.ok(ids.length > 0, `"${keyword}" should be claimed`);
+    for (const id of ids) assert.ok(id.startsWith("evals_"), `"${keyword}" is claimed by ${id}`);
+  }
+  for (const id of EVAL_GATE_TOOLS) {
+    assert.ok(claimedBy("fix").includes(id), `${id} should claim "fix"`);
+    assert.ok(claimedBy("eval gate").includes(id), `${id} should claim "eval gate"`);
+  }
+  assert.ok(!claimedBy("fix").some((id) => id.startsWith("evals_")), "no evals_* tool claims fix");
 });

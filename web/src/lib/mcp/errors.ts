@@ -47,6 +47,13 @@ export interface McpErrorBody {
   retryAfterSeconds?: number;
   /** Set on an RQL refusal: what to write so that the query runs. */
   fix?: string;
+  /**
+   * Set when only a person can unblock the call (a secret to type, an image to push, a setting to
+   * turn on): the sentence an agent relays to them. Never holds a secret value.
+   */
+  personStep?: string;
+  /** Set with `personStep` when the console has the page: where the person does it. */
+  consoleUrl?: string;
 }
 
 export class McpOperationError extends Error {
@@ -67,6 +74,22 @@ export class McpOperationError extends Error {
   toBody(): McpErrorBody {
     return { ok: false, error: this.code, message: this.message, ...this.detail };
   }
+}
+
+/**
+ * A refusal that only a person can lift: the message for the agent, the step to relay and the
+ * console page (left out when this deployment has no public origin to link to).
+ */
+export function needsPerson(
+  code: McpErrorCode,
+  message: string,
+  step: { reason: string; personStep: string; consoleUrl: string | null },
+): McpOperationError {
+  return new McpOperationError(code, message, {
+    reason: step.reason,
+    personStep: step.personStep,
+    ...(step.consoleUrl ? { consoleUrl: step.consoleUrl } : {}),
+  });
 }
 
 /**

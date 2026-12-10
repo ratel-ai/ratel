@@ -6,6 +6,7 @@ import type { CommitChangeDeps } from "./events/commit-change";
 import { listGithubEvents } from "./events/store";
 import { configuredGitHubApp } from "./github/app";
 import { saveStoredGitHubApp } from "./github/credentials-store";
+import { LOCAL_FAKE_GITHUB, localFakeGitHubOn, localFakeInstallLink } from "./github/local-fake";
 import { buildGitHubAppManifest, convertManifestCode } from "./github/manifest";
 import { type ManifestCallbackDeps, signManifestState } from "./github/manifest-flow";
 import { loadGitHubAppSettings, rememberStoredGitHubApp } from "./github/settings";
@@ -53,11 +54,26 @@ export async function installLink(input: {
   userId: string;
   returnTo?: string | null;
 }): Promise<string | null> {
+  if (localFakeGitHubOn()) {
+    return localFakeInstallLink({
+      ...input,
+      returnTo: safeReturnTo(input.projectId, input.returnTo),
+    });
+  }
   const { appSlug, clientId, clientSecret } = await loadGitHubAppSettings();
   if (!configuredGitHubApp() || !appSlug || !clientId || !clientSecret) return null;
   const returnTo = safeReturnTo(input.projectId, input.returnTo);
   const state = signSetupState({ ...input, returnTo }, clientSecret);
   return `https://github.com/apps/${encodeURIComponent(appSlug)}/installations/new?${new URLSearchParams({ state })}`;
+}
+
+/**
+ * The secret that signs the setup `state`: the App's OAuth client secret (from the env or the App
+ * created in the console), or the local fake's.
+ */
+export async function setupStateSecret(): Promise<string | undefined> {
+  if (localFakeGitHubOn()) return LOCAL_FAKE_GITHUB.secret;
+  return (await loadGitHubAppSettings()).clientSecret;
 }
 
 /**
