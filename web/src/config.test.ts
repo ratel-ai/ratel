@@ -336,6 +336,8 @@ test("ClickHouse is off by default and reads its settings from the environment o
   assert.equal(off.cluster, undefined);
   assert.equal(off.database, "ratel");
   assert.equal(off.requestTimeoutMs, 30_000);
+  assert.equal(off.rqlUser, "ratel_rql");
+  assert.equal(off.rqlPassword, undefined);
 
   const on = resolveConfig({
     env: {
@@ -344,8 +346,10 @@ test("ClickHouse is off by default and reads its settings from the environment o
       CLICKHOUSE_DATABASE: "telemetry",
       CLICKHOUSE_CLUSTER: "ratel",
       CLICKHOUSE_REQUEST_TIMEOUT_MS: "5000",
+      CLICKHOUSE_RQL_USER: "rql",
     },
   }).telemetry.clickhouse;
+  assert.equal(on.rqlUser, "rql");
   assert.equal(on.url, "http://localhost:8123");
   assert.equal(on.user, "ratel");
   assert.equal(on.database, "telemetry");
