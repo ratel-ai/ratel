@@ -7,25 +7,53 @@ intelligence that reads them. One Next.js app, two editions
 
 - **Ratel OSS** (`RATEL_COMPOSITION=oss`, the default): what this repository builds on its own.
   Needs a Postgres `DATABASE_URL` and nothing else; model keys are optional.
-- **Ratel, Cloud edition** (`RATEL_COMPOSITION=cloud`): the same tree plus the private modules checked out at
-  `ee/src`. Not built here.
+- **Ratel, Cloud edition** (`RATEL_COMPOSITION=cloud`): the same tree plus the modules of an edition
+  folder, which `RATEL_EDITION_DIR` names at build time
+  ([ADR-0022](../docs/adr/0022-edition-folder.md); the folder's contract is in
+  [`src/lib/composition/README.md`](src/lib/composition/README.md)). Not built here.
 
 ## Layout
 
 ```
 src/              the app's code (Next.js src folder)
-  app/            routes: the console pages (Overview, Agent health, Traces, Catalog, Intents, Quality and its calibration pages, Settings), the first-project flow at /onboarding (outside the shell; where a fresh install lands), the old-address redirects (/dashboard, /traces, /explore, /experiments, /settings and /project/_ to the session organization's project; inside a project, the pages the redesign folded into others), the printable Agent health and Quality reports under (report)/, the public pages of an Agent health share link under share/ (the read-only page at /share/health/<token> under its share bar, and its printable /report: a 404 unless the edition supplies share links), the /api/* handlers (ingest, catalogs, the MCP server at /api/mcp, the project-key job status at /api/v1/jobs/[id], the retired 410 prefixes), (ee)/ stubs when ee/src is present (gitignored)
+  app/            routes: the console pages (Overview, Agent health, Traces, Catalog, Intents, Quality and its calibration pages, Settings), the first-project flow at /onboarding (outside the shell; where a fresh install lands), the old-address redirects (/dashboard, /traces, /explore, /experiments, /settings and /project/_ to the session organization's project; inside a project, the pages the redesign folded into others), the printable Agent health and Quality reports under (report)/, the public pages of an Agent health share link under share/ (the read-only page at /share/health/<token> under its share bar, and its printable /report: a 404 unless the edition supplies share links), the /api/* handlers (ingest, catalogs, the MCP server at /api/mcp, the project-key job status at /api/v1/jobs/[id], the retired 410 prefixes), (ee)/ stubs, placed from the edition folder (gitignored)
   components/     React components; the design system lives in packages/design-system
   lib/            the core, in layers (see src/lib/README.md)
   config.ts       every setting and feature flag, read once (zfig): env, a JSON file, or both
   config-defaults.ts  every setting's default; also the browser's config (`@/config` in browser bundles)
-  instrumentation.ts, proxy.ts (Cloud, copied from ee/src)  Next.js hooks; they sit beside app/
+  instrumentation.ts, proxy.ts (Cloud, copied from the edition folder)  Next.js hooks; they sit beside app/
 public/           static files
 scripts/          dev, seed, migration and build scripts
 Dockerfile        targets `oss` and `cloud`; build context is the repository root
-next.config.ts    the #ee-composition alias, the browser's `@/config`, /v1 and /v2 rewrites, standalone output
+next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, standalone output
 config.example.json  a sample config file (see Configuration)
 ```
+
+## Pages under Cache Components
+
+`next.config.ts` turns on Cache Components, with Partial Prefetching off. A link prefetches one
+App Shell per route: what a page renders before its first read of request data. For a new page, layout or
+route handler:
+
+- Export no `dynamic`, `runtime`, `revalidate` or `fetchCache`: the build rejects them, and
+  `src/app/cache-components.test.ts` fails on them (in `ee/src` too). Node is the runtime.
+- Read request data (cookies, headers, the session, `dbConfigured()`, runtime config) inside a
+  `<Suspense>` whose fallback renders without reads. Every console page renders its own skeleton
+  that way, so a click shows its header at once; there is no `loading.tsx`.
+- A page or layout that still exports `instant = false` is not converted yet: Next skips its
+  instant-navigation check. Remove the export once the page reads request data inside `<Suspense>`.
+- `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with a
+  `noindex` robots tag, or a redirect in the browser. An unknown report or share link and a
+  signed-in `/` answer this way, and that is accepted ([ADR 0023](../docs/adr/0023-streamed-not-found.md)).
+  `src/app/streamed-status.test.ts` checks the tags Next writes.
+- A console page goes under `app/(console)`, which renders the console shell once. A gated area
+  is a nested route group there, such as `(evals-gate)`, `(sandbox-gate)` or `(repositories-gate)`,
+  whose layout calls `notFound()` when its flag is off. No other layout renders `ConsoleLayout` or
+  `ConsoleFrame`: a second copy remounts the shell on each navigation in or out of it, so the
+  shell skeleton shows and the sidebar loses its scroll. `src/lib/console/wiring.test.ts` checks it.
+- A GET route handler that reads nothing from the request is prerendered at build: await
+  `requestRead()` (`src/lib/contracts/request-read.ts`) first when it must answer per request, as
+  `/api/health` does.
 
 ## Commands
 
@@ -41,6 +69,34 @@ pnpm --filter @ratel/platform seed:quality # Quality: its searches, answer key, 
 pnpm --filter @ratel/platform load-test:ingest -- --mode queued  # ADR-0009's load test, local database only
 pnpm check:boundary && pnpm check:layers   # from the repository root: the structural rules
 ```
+
+### Performance
+
+```sh
+pnpm perf:seed               # a local database, ratel_perf, with the sample project and a dashboard
+pnpm perf:seed --cloud       # the same in the Cloud edition dev user's organization
+pnpm perf:baseline           # time Overview, a dashboard, Traces and Agent health on a production build (Cloud with ee/src; --oss)
+pnpm perf:compare main HEAD  # the same on two refs (Cloud edition; --oss for open source), as a table for a pull request
+pnpm perf:compare main HEAD --rebuild  # the same, with both refs built again
+pnpm perf:analyze            # first-load JS (gzip) of the same four pages
+pnpm perf:analyze --reuse    # the same from the last analysis, without compiling again
+```
+
+How they measure, and main's recorded baseline: [`docs/perf/`](../docs/perf/README.md).
+`perf:compare` builds each ref in a git worktree under `.perf/builds/<ratel sha>-<ratel-platform sha|oss>`
+and keeps it. A later run that asks for the same pair of commits reuses that build and prints
+`perf: reusing the build of …`. `perf:baseline` on a clean checkout does the same with the
+checked-out commit. `--rebuild` builds again. The scripts keep at most three builds and remove the
+least recently used. Their builds set `RATEL_PERF_BUILD=1`, which skips Next's type check
+(`next.config.ts`): `pnpm typecheck` checks the same code, and every other build still checks types.
+`perf:analyze` runs Turbopack's bundle analyzer (`next analyze --output`), which compiles its own
+production bundle under `.next/diagnostics/analyze` and leaves `next build` and `next.config.ts`
+as they are. For each baseline page it counts the client chunks of the route's non-async chunk
+groups (what the browser loads before the page is interactive), prints a table and the modules that
+weigh most, and writes `.perf/analyze.json` with the commit it measured. `next analyze` without
+`--output` opens the analyzer's own view. The scripts are in `scripts/perf/`. The server marks each
+step of these pages with a timing span (`src/lib/contracts/timing-spans.ts`), and `next dev` prints one
+`[perf]` line per span.
 
 Local development uses Postgres from the root `docker-compose.yml`. From the repository root, with Node 24+, pnpm 10.28+ and Docker:
 
@@ -74,19 +130,16 @@ stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `runSteps`, `agentConfig`, `overviewSetup`): in the file
+`unifiedRunStatus`, `healthFixedWindow`, `agentConfig`, `overviewSetup`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_RUN_STEPS`, `FF_AGENT_CONFIG` and `FF_OVERVIEW_SETUP`. `overviewSetup` (with `agents`) takes the
+`FF_AGENT_CONFIG` and `FF_OVERVIEW_SETUP`. `overviewSetup` (with `agents`) takes the
 chat out of the Overview: the page shows the agent's cards and no text box, an ask in the agent's HUD
-comes back as cards or rearranges your own Overview (with Undo), Edit on a card makes a card that replaces it, and Accept applies the card as it
+comes back as cards or rearranges your own Overview (with Undo), Reply on a card makes a card that replaces it, and Accept applies the card as it
 was read. `agentConfig` gates Prompts and Models in the
 Catalog and the `GET /v1/agent-config` pull ([ADR-0019](../docs/adr/0019-prompts-and-models-in-the-catalog.md)).
-`runSteps` reads every project by the steps its traces show, not as a chat
-([ADR-0020](../docs/adr/0020-run-steps.md)): Tasks › By steps, content asked for only on the step
-types the traces hold, run timelines for traces without a model call, and the run-level issues; off,
-everything reads as before. `evals` gates Ratel
+`evals` gates Ratel
 sandboxes and the evals on them together. `githubRepositories` gates linked GitHub repositories:
 the commits `ratel push --ci` records, and the webhook with `GITHUB_WEBHOOK_SECRET`. `agents` gates
 the Project Agent and the User Agent ([ADR-0016](../docs/adr/0016-agents-on-the-operations.md)). A flag
@@ -118,18 +171,22 @@ session replay; read by rules
 with every signal run, except one kind that stands on the outcome reading's model answers and is
 shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
-`healthFixedWindow`, `runSteps`) on its own. The eval gate's pages live in the
-route group `app/(console)/(eval-gate)`, whose layout answers a real 404 with the feature off, above
-the project's loading boundary. Everything else is on for everyone:
+`healthFixedWindow`) on its own. The eval gate's pages live in the
+route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
+`(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
+gated the same way under the console shell. Everything else is on for everyone, as upstream retired its flags:
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on
 for everyone.
 
-`dev`, `build` and `typecheck` run `scripts/link-ee.mjs --auto` first, which installs the private
-route stubs when `ee/src` exists and removes them otherwise. It also copies the edition's static
-files (`ee/src/src/public/`) into `public/`, git-ignored and listed in `.ee-public.json`, never
-replacing a file the app ships. They, and `test`, then build the MCP Apps views (`pnpm
+`dev`, `build` and `typecheck` run `scripts/link-ee.mjs --auto` first. It reads the edition folder
+from `RATEL_EDITION_DIR` (absolute, or relative to `web/`; unset, the legacy checkout at `ee/src`
+when it is there). With an edition it installs the route stubs and the proxy, and removes them
+otherwise. It also copies the edition's static files (`src/public/` of the folder) into `public/`,
+git-ignored and listed in `.ee-public.json`, never replacing a file the app ships. The Tailwind
+scan of the edition needs no step: `postcss-console-sources.cjs` names the folder for the console's
+build of `globals.css`. They, and `test`, then build the MCP Apps views (`pnpm
 mcp-apps:build`, which runs the [`@ratel/mcp-apps`](../mcp-apps/README.md) package's build into its
 git-ignored `mcp-apps/dist/`). The app reads that output only, through the package's `VIEWS_PATH`
 (`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at

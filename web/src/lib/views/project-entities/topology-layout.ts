@@ -1,4 +1,4 @@
-import { agentTree } from "./agents-model";
+import { AGENT_ERROR_PILL_RATE, agentTree } from "./agents-model";
 import type { Topology, TopologyEdge, TopologyNode } from "./topology";
 
 /**
@@ -7,7 +7,15 @@ import type { Topology, TopologyEdge, TopologyNode } from "./topology";
  * same graph always draws the same map. An edge that skips a column passes
  * between its boxes, and an edge that goes back or stays in its column leaves
  * by the side it ends on.
+ *
+ * Not every edge is drawn the same: a map with five agents that each call five
+ * servers has twenty-five calls, and twenty-five solid, labelled arrows hide each
+ * other. Handoffs are drawn in full; calls are quiet (thin, faint, no count) but
+ * for the few that fail the most; a hover on a box brings its own edges forward.
  */
+
+/** How an edge is drawn when nothing is hovered. */
+export type EdgeEmphasis = "handoff" | "alert" | "quiet";
 
 export interface PlacedNode extends TopologyNode {
   x: number;
@@ -24,6 +32,16 @@ export interface PlacedEdge extends TopologyEdge {
   /** Stroke width in px. */
   width: number;
   label: Point;
+  emphasis: EdgeEmphasis;
+}
+
+/** How one edge looks, with or without a hovered node. */
+export interface EdgeView {
+  opacity: number;
+  /** Its count is written on it. */
+  label: boolean;
+  tone: "neutral" | "danger";
+  width: number;
 }
 
 export interface TopologyLayout {
@@ -44,10 +62,26 @@ interface Segment {
   to: Point;
 }
 
-export const TOPOLOGY_BOX = { width: 168, height: 44, rowGap: 28, columnGap: 104 } as const;
+/**
+ * Wide enough for "1,165 runs, 21% with an error" on one line, with gaps that leave
+ * room for the count labels of the edges between the boxes.
+ */
+export const TOPOLOGY_BOX = { width: 264, height: 48, rowGap: 36, columnGap: 144 } as const;
+/** Where a box's text starts (after its icon) and the room kept at its right edge. */
+export const TOPOLOGY_TEXT = { inset: 36, end: 12, charPx: 6.5 } as const;
+/** The characters a line of 12px text holds in a box; longer text is cut with an ellipsis. */
+export const TOPOLOGY_LINE_CHARS = Math.floor(
+  (TOPOLOGY_BOX.width - TOPOLOGY_TEXT.inset - TOPOLOGY_TEXT.end) / TOPOLOGY_TEXT.charPx,
+);
+/** The calls that fail the most stay red and labelled without a hover; the others wait for one. */
+export const MAX_ALERT_EDGES = 2;
 const PADDING = 28;
 const MIN_STROKE = 1;
 const MAX_STROKE = 5;
+/** A quiet call is at most this wide: many of them must not make a wall. */
+const QUIET_MAX_STROKE = 1.5;
+/** How visible each kind of edge is with nothing hovered; a hover shows its node's edges in full. */
+const OPACITY = { handoff: 0.8, alert: 0.9, quiet: 0.22, focused: 1, faded: 0.06 } as const;
 /** How far an edge within one column swings out. */
 const BULGE = 36;
 /** How far the edges of one box or one lane spread from its middle. */
@@ -55,23 +89,10 @@ const SPREAD = 12;
 const LABEL = { width: 34, height: 13 } as const;
 const LABEL_STOPS = [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85];
 
-export function topologyLayout(
-  graph: Topology,
-  options: {
-    /** The width a box needs for its text; a column takes its widest box, never under the default. */
-    widthOf?: (node: TopologyNode) => number;
-  } = {},
-): TopologyLayout {
+export function topologyLayout(graph: Topology): TopologyLayout {
   const columns = columnsOf(graph);
   if (columns.length === 0) return { nodes: [], edges: [], width: 0, height: 0 };
   const { width: boxWidth, height: boxHeight, rowGap, columnGap } = TOPOLOGY_BOX;
-  const widths = columns.map((column) =>
-    Math.max(boxWidth, ...column.map((node) => Math.ceil(options.widthOf?.(node) ?? 0))),
-  );
-  const lefts = widths.map(
-    (_, index) =>
-      PADDING + widths.slice(0, index).reduce((sum, width) => sum + width + columnGap, 0),
-  );
   const tallest = Math.max(...columns.map(stackHeight));
   const height = tallest + PADDING * 2;
   const nodes = columns.flatMap((column, index) =>
@@ -79,18 +100,17 @@ export function topologyLayout(
       const top = (height - stackHeight(column)) / 2;
       return {
         ...node,
-        x: lefts[index] ?? PADDING,
+        x: PADDING + index * (boxWidth + columnGap),
         y: top + row * (boxHeight + rowGap),
-        width: widths[index] ?? boxWidth,
+        width: boxWidth,
         height: boxHeight,
       };
     }),
   );
-  const total = widths.reduce((sum, width) => sum + width, 0);
   return {
     nodes,
     edges: placeEdges(graph.edges, nodes),
-    width: PADDING * 2 + total + (columns.length - 1) * columnGap,
+    width: PADDING * 2 + columns.length * boxWidth + (columns.length - 1) * columnGap,
     height,
   };
 }
@@ -149,17 +169,32 @@ function placeEdges(edges: readonly TopologyEdge[], nodes: readonly PlacedNode[]
       ];
     }),
   );
-  const labels: Point[] = [];
-  return drawn.map(({ edge, from, to }, index) => {
+  const shapes = drawn.map(({ edge, from, to }, index) => {
     const start = { x: edgeX(from, to), y: middle(from) + offsets[index * 2] };
     const end = { x: edgeX(to, from), y: middle(to) + offsets[index * 2 + 1] };
     const sameColumn = from.x === to.x;
     const points = sameColumn ? [start, end] : route(start, end, from, to, nodes, index);
     const segments = points.slice(1).map((point, at) => ({ from: points[at], to: point }));
-    const label = sameColumn
-      ? { x: start.x + BULGE, y: (start.y + end.y) / 2 }
-      : labelPoint(segments, nodes, labels);
-    labels.push(label);
+    return { edge, from, to, start, end, sameColumn, segments };
+  });
+  const emphasis = emphasisOf(drawn.map(({ edge }) => edge));
+  // The labels shown without a hover take their places first, so they never give way to a quiet one.
+  const order = shapes
+    .map((_, index) => index)
+    .sort((a, b) => Number(emphasis[a] === "quiet") - Number(emphasis[b] === "quiet") || a - b);
+  const labels = new Map<number, Point>();
+  for (const index of order) {
+    const { start, end, sameColumn, segments } = shapes[index];
+    labels.set(
+      index,
+      sameColumn
+        ? { x: start.x + BULGE, y: (start.y + end.y) / 2 }
+        : labelPoint(segments, nodes, [...labels.values()]),
+    );
+  }
+  return shapes.map(({ edge, from, to, start, end, sameColumn, segments }, index) => {
+    const label = labels.get(index) as Point;
+    const top = emphasis[index] === "quiet" ? QUIET_MAX_STROKE : MAX_STROKE;
     return {
       ...edge,
       fromName: from.name,
@@ -167,10 +202,59 @@ function placeEdges(edges: readonly TopologyEdge[], nodes: readonly PlacedNode[]
       path: sameColumn
         ? `M${point(start)} C${point({ x: start.x + BULGE * 1.4, y: start.y })} ${point({ x: end.x + BULGE * 1.4, y: end.y })} ${point(end)}`
         : pathOf(segments),
-      width: round(MIN_STROKE + (MAX_STROKE - MIN_STROKE) * (edge.count / max)),
+      width: round(MIN_STROKE + (top - MIN_STROKE) * (edge.count / max)),
       label: { x: round(label.x), y: round(label.y) },
+      emphasis: emphasis[index],
     };
   });
+}
+
+/** Past 10% errors: the same line the boxes and the Agents page draw. */
+function failing(edge: TopologyEdge): boolean {
+  return edge.errors !== null && edge.errors > edge.count * AGENT_ERROR_PILL_RATE;
+}
+
+/** Each edge's emphasis: handoffs in full, the calls that fail the most as alerts, the other calls quiet. */
+function emphasisOf(edges: readonly TopologyEdge[]): EdgeEmphasis[] {
+  const alerts = new Set(
+    edges
+      .map((edge, index) => ({ edge, index }))
+      .filter(({ edge }) => edge.kind === "call" && failing(edge))
+      .sort(
+        (a, b) =>
+          (b.edge.errors ?? 0) - (a.edge.errors ?? 0) ||
+          (b.edge.errors ?? 0) / b.edge.count - (a.edge.errors ?? 0) / a.edge.count ||
+          a.index - b.index,
+      )
+      .slice(0, MAX_ALERT_EDGES)
+      .map(({ index }) => index),
+  );
+  return edges.map((edge, index) =>
+    edge.kind === "handoff" ? "handoff" : alerts.has(index) ? "alert" : "quiet",
+  );
+}
+
+/**
+ * How an edge looks. With nothing hovered (`focus` null), by its emphasis. With a node hovered,
+ * that node's edges come forward in full, with their counts and red where they fail, and the
+ * rest fade.
+ */
+export function edgeView(edge: PlacedEdge, focus: string | null): EdgeView {
+  if (focus !== null) {
+    const mine = edge.from === focus || edge.to === focus;
+    return {
+      opacity: mine ? OPACITY.focused : OPACITY.faded,
+      label: mine,
+      tone: mine && failing(edge) ? "danger" : "neutral",
+      width: mine ? Math.max(edge.width, QUIET_MAX_STROKE + 0.5) : edge.width,
+    };
+  }
+  return {
+    opacity: OPACITY[edge.emphasis],
+    label: edge.emphasis !== "quiet",
+    tone: edge.emphasis === "alert" ? "danger" : "neutral",
+    width: edge.width,
+  };
 }
 
 function middle(node: PlacedNode): number {
@@ -236,8 +320,7 @@ function route(
       : Math.max(...column.map((node) => node.y + node.height)) + TOPOLOGY_BOX.rowGap / 2;
     // Edges that share a lane run beside each other.
     const lane = y + ((index % 5) - 2) * 4;
-    const width = column[0]?.width ?? TOPOLOGY_BOX.width;
-    const [near, far] = forward ? [x, x + width] : [x + width, x];
+    const [near, far] = forward ? [x, x + TOPOLOGY_BOX.width] : [x + TOPOLOGY_BOX.width, x];
     points.push({ x: near, y: lane }, { x: far, y: lane });
   }
   return [...points, end];

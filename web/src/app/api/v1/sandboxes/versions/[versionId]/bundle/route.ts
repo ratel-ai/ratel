@@ -3,8 +3,6 @@ import { withRequestLog } from "@/lib/platform/request-log";
 import { handleUploadBundle } from "@/lib/views/sandboxes/push-api";
 import { pushApiDeps } from "@/lib/views/sandboxes/push-api-deps";
 
-export const runtime = "nodejs";
-
 /** PUT /api/v1/sandboxes/versions/[versionId]/bundle: step 2 of a push, when the bundle store takes no direct upload. */
 export const PUT = withRequestLog(handle);
 

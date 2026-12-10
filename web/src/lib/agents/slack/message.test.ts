@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { cardPrompt } from "@/lib/agents/cards/prompt";
 import type { Card } from "@/lib/agents/cards/types";
 import {
   CARD_ACTION_IDS,
@@ -150,6 +151,67 @@ test("the card's words are data: Slack's markup in them is escaped", () => {
   assert.doesNotMatch(text(message), /<!channel>/);
   assert.match(text(message), /&lt;!channel&gt;/);
   assert.match(text(message), /&amp; nobody/);
+});
+
+test("an open card has the prompt for Claude Code as a code block, between its body and its buttons", () => {
+  const { blocks } = cardMessage(card(), ORIGIN);
+  const at = blocks.findIndex((block) => block.type === "rich_text");
+  assert.ok(at > 0, "a rich_text block");
+  assert.deepEqual(blocks[at - 1], {
+    type: "context",
+    elements: [{ type: "mrkdwn", text: "Copy this into Claude Code:" }],
+  });
+  assert.deepEqual(blocks[at], {
+    type: "rich_text",
+    elements: [
+      {
+        type: "rich_text_preformatted",
+        elements: [{ type: "text", text: cardPrompt(card()) }],
+      },
+    ],
+  });
+  assert.equal(blocks[at + 1]?.type, "actions");
+  assert.equal(at + 2, blocks.length, "the buttons are last");
+  assert.match(text(cardMessage(card(), ORIGIN)), /Investigate Ratel card 33333333 in project/);
+});
+
+test("a card that is not open any more has no prompt", () => {
+  const states: Array<Partial<Card>> = [
+    { status: "applying" },
+    { status: "resolved", outcome: "accepted" },
+    { status: "resolved", outcome: "rejected" },
+    { status: "failed" },
+    { status: "acknowledged" },
+    { status: "superseded" },
+    { status: "expired" },
+  ];
+  for (const state of states) {
+    const message = cardMessage(card(state), ORIGIN);
+    assert.equal(
+      message.blocks.some((block) => block.type === "rich_text"),
+      false,
+      state.status,
+    );
+    assert.doesNotMatch(text(message), /Claude Code/);
+  }
+});
+
+test("a card with the most content stays inside Slack's limits", () => {
+  const long = "x".repeat(5_000);
+  const message = cardMessage(
+    card({
+      title: long,
+      summary: long,
+      why: long,
+      evidence: Array.from({ length: 8 }, () => ({ label: long, value: long })),
+    }),
+    ORIGIN,
+  );
+  assert.ok(message.blocks.length <= 50, "at most 50 blocks in a message");
+  for (const block of message.blocks) {
+    const mrkdwn = (block as { text?: { text?: string } }).text?.text ?? "";
+    assert.ok(mrkdwn.length <= 3_000, "at most 3000 characters in a section");
+  }
 });
 
 test("a button's value names the card, and only a well-formed value is read back", () => {

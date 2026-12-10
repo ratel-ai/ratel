@@ -8,9 +8,9 @@
  * default, so nothing may be fetched: esbuild bundles views/<view>/main.tsx
  * (React, the console's components/ds, the bridge) into one script, Tailwind v4
  * compiles the console's own stylesheet for the classes the view and the DS
- * use, and both are inlined, with Geist (geistFontFaces). next/link and
- * next/navigation resolve to the shims in mcp-apps/shell/shims, the only
- * next/* a view can reach.
+ * use, and both are inlined, with Geist (geistFontFaces). next/link,
+ * next/navigation and next/dynamic resolve to the shims in mcp-apps/shell/shims,
+ * the only next/* a view can reach.
  *
  * Writes dist/<view>.html and dist/views.json, the McpAppView[]
  * the MCP server serves (web/src/lib/mcp/apps reads it through this package's VIEWS_PATH). Bindings come from views/<view>/bindings.ts.
@@ -106,6 +106,25 @@ const consoleOnly: Plugin = {
 };
 
 /**
+ * The design system's selection that moves on click (link-selection, link-pending), swapped for
+ * shims that draw nothing: a view's links never navigate its frame, so no link is ever pending.
+ * Keeps the classes, and the CSS Tailwind builds for them, out of every view.
+ */
+const staticSelection: Plugin = {
+  name: "static-link-selection",
+  setup(build) {
+    build.onResolve({ filter: /(^|\/)link-(selection|pending)$/ }, (args) => {
+      const fromDesignSystem =
+        args.path.startsWith("@ratel/design-system/") ||
+        args.resolveDir.includes(`${path.sep}design-system${path.sep}src${path.sep}`);
+      if (!fromDesignSystem) return undefined;
+      const shim = args.path.endsWith("link-pending") ? "link-pending.tsx" : "link-selection.ts";
+      return { path: path.join(SHELL, "shims", shim) };
+    });
+  },
+};
+
+/**
  * The script, as one minified IIFE, and the plain CSS its modules import
  * (a DS component may import a stylesheet, as the dot loader does).
  */
@@ -126,6 +145,7 @@ export async function bundleScript(entry: string): Promise<{ script: string; imp
     alias: {
       "next/link": path.join(SHELL, "shims", "next-link.tsx"),
       "next/navigation": path.join(SHELL, "shims", "next-navigation.ts"),
+      "next/dynamic": path.join(SHELL, "shims", "next-dynamic.tsx"),
       // Owned (ADR-0004): a view parses nothing and hashes nothing.
       zod: path.join(SHELL, "shims", "zod.ts"),
       "node:crypto": path.join(SHELL, "shims", "node-crypto.ts"),
@@ -133,14 +153,14 @@ export async function bundleScript(entry: string): Promise<{ script: string; imp
     // Owned (ADR-0004): a view's frame has no `process`; code that reads NODE_ENV (a framework
     // exception to web/src/config.ts) reads production, and any other read an empty object.
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
-    plugins: [browserConfig, consoleOnly, serverActions],
+    plugins: [browserConfig, consoleOnly, staticSelection, serverActions],
     metafile: true,
     logLevel: "silent",
   });
   // next/* is only reachable through the shims: the real package would pull a
   // router a view does not have, and its size.
   const leaked = Object.keys(result.metafile.inputs).filter((input) => /node_modules\/next\//.test(input));
-  if (leaked.length > 0) throw new Error(`${entry} bundles Next itself (${leaked[0]}); import next/link or next/navigation, which the shims replace`);
+  if (leaked.length > 0) throw new Error(`${entry} bundles Next itself (${leaked[0]}); import next/link, next/navigation or next/dynamic, which the shims replace`);
   const js = result.outputFiles.find((file) => file.path.endsWith(".js"));
   if (!js) throw new Error(`esbuild produced no script for ${entry}`);
   const css = result.outputFiles.filter((file) => file.path.endsWith(".css")).map((file) => file.text).join("\n");

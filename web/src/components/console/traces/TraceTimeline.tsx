@@ -101,7 +101,9 @@ export function TraceTimeline({
     // Its own scroll region: the axis stays in view however long the run is,
     // and the inspector beside it stays put.
     <div
-      className="max-h-[calc(100dvh-16rem)] min-w-0 overflow-auto overscroll-contain rounded-lg border border-line"
+      // On a phone the box is shorter and hands the scroll on to the page at
+      // its ends, so a swipe never gets stuck inside it.
+      className="max-h-[60dvh] min-w-0 overflow-auto rounded-lg border border-line md:max-h-[calc(100dvh-16rem)] md:overscroll-contain"
       data-timeline
     >
       <div className="min-w-[44rem]">

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { walk } from "./check-ee-boundary.mjs";
 import { classifySpecifier, layerOf, scanLayers } from "./check-layers.mjs";
 
 let lib;
@@ -17,6 +18,14 @@ describe("check-layers", () => {
     lib = mkdtempSync(join(tmpdir(), "ratel-layers-"));
   });
   afterEach(() => rmSync(lib, { recursive: true, force: true }));
+
+  it("the walk skips installs, Next's output and the perf scripts' kept builds", () => {
+    file("kept.ts", "");
+    for (const skipped of ["node_modules", ".next", ".perf"]) file(`${skipped}/builds/web/x.ts`, "");
+    const seen = [];
+    walk(lib, (path) => seen.push(path));
+    assert.deepEqual(seen, [join(lib, "kept.ts")]);
+  });
 
   it("maps a path to its layer and flags files outside every layer", () => {
     assert.deepEqual(layerOf("readings/intent-engine/engine.ts"), { layer: "readings", level: 4 });

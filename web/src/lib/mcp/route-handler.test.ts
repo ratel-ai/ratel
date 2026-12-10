@@ -363,7 +363,6 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "mcpApps",
     "overviewSetup",
     "rankingCatalogDrift",
-    "runSteps",
     "sentimentAnalysis",
     "toolRunInsights",
     "unifiedRunStatus",

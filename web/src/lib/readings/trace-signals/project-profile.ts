@@ -11,13 +11,13 @@
  *   message to capture, so nothing is asked for.
  *
  * Pure. `run-steps/content.ts` reads it from the setup facts every signal run stores, and
- * `profile-store.ts` hands it to the pages behind `runSteps`.
+ * `profile-store.ts` hands it to the pages.
  */
 
 export const CONTENT_KINDS = ["text", "structure_only", "none_by_design", "partial"] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 
-/** What the pages read a project by, behind `runSteps`: the content its traces hold, no kind. */
+/** What the pages read a project by: the content its traces hold, no kind. */
 export interface ReadProfile {
   content: ContentKind;
 }

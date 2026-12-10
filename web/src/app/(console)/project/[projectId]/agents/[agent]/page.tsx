@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import {
   type AgentDetailModel,
   AgentDetailView,
   type FlowAgent,
 } from "@/components/console/agents/AgentDetailView";
+import { EntityDetailSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { afterOutsideSupportSession } from "@/lib/platform/support-session";
@@ -18,14 +20,19 @@ import {
   agentsHref,
   agentTracesHref,
   parseAgentKey,
+  traceStepHref,
 } from "@/lib/views/agents/paths";
 import { mcpServerHref } from "@/lib/views/mcp-servers/paths";
-import { type AgentToolEntry, groupAgentTools } from "@/lib/views/project-entities/agents-model";
+import {
+  type AgentToolEntry,
+  type AgentToolFailure,
+  groupAgentTools,
+  toolFailureKey,
+} from "@/lib/views/project-entities/agents-model";
 import { projectEntitiesEnabledForProject } from "@/lib/views/project-entities/flag";
-import { listAgentTools } from "@/lib/views/project-entities/queries";
+import { listAgentToolFailures, listAgentTools } from "@/lib/views/project-entities/queries";
 import { type AgentsSearchParams, resolveAgentsPageContext } from "../context";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Agent" };
 
 type Loaded = {
@@ -34,24 +41,35 @@ type Loaded = {
   /** Every agent of the window, hidden ones too: the flow strip's numbers and the merge targets. */
   others: AgentRow[];
   tools: AgentToolEntry[];
+  /** The newest failed calls of each tool: what the tools table opens. */
+  failures: AgentToolFailure[];
   overrideName: string | null;
 } | null;
+
+type AgentPageProps = {
+  params: Promise<{ projectId: string; agent: string }>;
+  searchParams: Promise<AgentsSearchParams>;
+};
 
 /**
  * One agent (RC-775): the key is the URL segment. The approved RP-25 design: the tools come
  * grouped by MCP server with their last error, the flow strip shows each neighbour's numbers, and
  * the corrections sit in the admin's Edit agent menu.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function AgentPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string; agent: string }>;
-  searchParams: Promise<AgentsSearchParams>;
-}) {
+export default function AgentPage(props: AgentPageProps) {
+  return (
+    <Suspense fallback={<EntityDetailSkeleton list="Agents" />}>
+      <AgentPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AgentPageContent({ params, searchParams }: AgentPageProps) {
   const { projectId, agent: segment } = await params;
   if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Agent">
         Agents become available once setup finishes.
@@ -76,17 +94,16 @@ export default async function AgentPage({
             store.listOverrides(project.id),
             store.listAgents(project.id, window, { showHidden: true }),
           ]);
-          const tools = detail
-            ? await listAgentTools(
-                project.id,
-                [detail.agent.key, ...detail.agent.mergedKeys],
-                window,
-                db,
-              )
-            : [];
+          const sources = detail ? [detail.agent.key, ...detail.agent.mergedKeys] : [];
+          const [tools, failures] = detail
+            ? await Promise.all([
+                listAgentTools(project.id, sources, window, db),
+                listAgentToolFailures(project.id, sources, window, db),
+              ])
+            : [[], []];
           const overrideName =
             overrides.find((row) => row.agentKey === detail?.agent.key)?.displayName ?? null;
-          return { detail, environments, others: list.agents, tools, overrideName };
+          return { detail, environments, others: list.agents, tools, failures, overrideName };
         },
         { operation: "agent_detail" },
       ),
@@ -133,6 +150,7 @@ export default async function AgentPage({
         callers: detail.callers.map((edge) => flow(edge, "from")),
         callees: detail.callees.map((edge) => flow(edge, "to")),
         tools: groups,
+        failures: failedCallsByTool(project.id, loaded?.failures ?? []),
         serverHrefs: Object.fromEntries(
           groups
             .filter((group) => group.server !== null)
@@ -170,4 +188,29 @@ export default async function AgentPage({
       }}
     />
   );
+}
+
+/** The failed calls of each tool row, keyed as the table finds them (`toolFailureKey`), newest first. */
+function failedCallsByTool(
+  projectId: string,
+  failures: readonly AgentToolFailure[],
+): AgentDetailModel["failures"] {
+  const out: AgentDetailModel["failures"] = {};
+  for (const failure of failures) {
+    const key = toolFailureKey(failure.server, failure.tool);
+    out[key] = [
+      ...(out[key] ?? []),
+      {
+        spanId: failure.spanId,
+        at: failure.at.toISOString(),
+        durationMs: failure.durationMs,
+        errorType: failure.errorType,
+        message: failure.message,
+        input: failure.input,
+        output: failure.output,
+        href: traceStepHref(projectId, failure.traceId, failure.spanId),
+      },
+    ];
+  }
+  return out;
 }

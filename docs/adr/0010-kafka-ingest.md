@@ -5,6 +5,11 @@
 Proposed. Off by default (`INGEST_QUEUE=direct`). Amended: this core can write to Kafka too, behind its own
 switch `INGEST_KAFKA_WRITE`, off by default (see *The writer in this core*).
 
+Amended 2026-12-09: both queues stay. The Postgres queue of [ADR-0009](0009-queued-ingest.md) is not
+replaced by this one; a self-hoster chooses direct ingest, the Postgres queue or Kafka with
+`docs/self-hosting/ingest-queue.md`. With both switches on, the writer wins and the ingest lane still
+drains `ingest_batches` (`writer.test.ts`, "both switches").
+
 ## Context
 
 A gateway in front of two deployments of Ratel (a Go program, outside this repository) accepts
@@ -267,7 +272,7 @@ it can be handed over with its offsets.
   a tool move to five minutes before the store. Items with a time of their own keep it. Measured, not changed.
 - The released SDK (`@ratel-ai/cloud-sdk` 0.6.0) and the OTLP exporters take both answers: one request, no
   reject (`sdk-answers.integration.test.ts`). Its own counter shows 0 accepted for the lane's answer.
-- Two queues exist. They share the store, not the retry, the order or the clock; joining them is open.
+- Two queues exist, and both stay (2026-12-09). They share the store, not the retry, the order or the clock.
 - An envelope can hold an address that this core would not have stored. Until that is decided, no organization
   is put on a topic: the routes locate the batches of each organization.
 - A sender behind a gateway learns less: bad payloads and refused traces show in the product and in the

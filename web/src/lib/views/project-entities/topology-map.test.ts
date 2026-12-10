@@ -107,3 +107,41 @@ test("what the caps left out is counted", () => {
     /Not drawn: at least 3 agents and 1 MCP server with less traffic\./,
   );
 });
+
+test("a long name and a long count line are cut to the box, and the title keeps them whole", () => {
+  const long = topologyModel({
+    ...ROWS,
+    agents: [
+      {
+        key: "main",
+        displayName: "A very long agent name that runs past any box",
+        calls: 99_999,
+        errorRate: 1,
+      },
+    ],
+    handoffs: [],
+    calls: [],
+  });
+  const text = visibleText(map(long, false));
+  assert.ok(text.includes("99,999 runs, 100% with an error"), "the count line fits whole");
+  assert.match(text, / A very long agent name that r… /, "cut with an ellipsis");
+  assert.ok(text.includes("A very long agent name that runs past any box"), "the title keeps it");
+});
+
+test("before a hover: handoffs and failing calls carry their counts, a quiet call carries none", () => {
+  const labels = (graph: Topology) =>
+    [...map(graph, false).matchAll(/<text[^>]*data-topology-label[^>]*>([^<]*)</g)].map(
+      (match) => match[1],
+    );
+  // sub calls board 9 times with 2 errors: past 10%, so it stays red and labelled.
+  assert.deepEqual(labels(GRAPH).sort(), ["4", "9"]);
+  const calm = topologyModel({
+    ...ROWS,
+    calls: [{ agent: "sub", server: "board", calls: 9, errors: 0 }],
+  });
+  assert.deepEqual(labels(calm), ["4"], "the quiet call waits for a hover");
+  const html = map(calm, false);
+  assert.match(html, /data-emphasis="quiet"/);
+  assert.match(html, /Point at a box to see its calls/);
+  assert.ok(visibleText(html).includes("Sub agent calls board: 9 calls, 0 errors"), "listed");
+});

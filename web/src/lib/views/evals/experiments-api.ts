@@ -17,6 +17,7 @@ import { type Experiment, MAX_TRIALS } from "./domain/experiment";
 import { experimentView } from "./experiment-view";
 import { type ExperimentDeps, type StartRefusal, startExperiment } from "./experiments";
 import { experimentHref, runHref } from "./paths";
+import { secretsRefusal } from "./secrets-refusal";
 import { suiteTable } from "./suite-view";
 
 /**
@@ -77,6 +78,7 @@ const STATUS: Record<StartRefusal, number> = {
   too_many_rows: 413,
   invalid_scorers: 400,
   shared_dataset: 409,
+  missing_secrets: 409,
 };
 
 export function handleStartByKey(request: Request, deps: KeyDeps): Promise<Response> {
@@ -195,7 +197,12 @@ async function start(
     },
     deps.experiments(),
   );
-  if (!result.ok) return refuse(STATUS[result.reason], result.reason, result.message);
+  if (!result.ok) {
+    return (
+      secretsRefusal(STATUS[result.reason], result, projectId, deps.publicUrl) ??
+      refuse(STATUS[result.reason], result.reason, result.message)
+    );
+  }
   const { experiment } = result;
   deps.advance(experiment);
   await deps.track(experiment, by);

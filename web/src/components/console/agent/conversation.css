@@ -159,24 +159,6 @@
   animation: none;
 }
 
-/* The side column: the widgets one under the other, at any screen width. */
-[data-overview-side] .grid:has(> [data-grid-card]) {
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: auto;
-}
-[data-overview-side] [data-grid-card] {
-  grid-column: auto;
-  grid-row: auto;
-}
-[data-overview-side] [data-grid-card][class*="--cell-height"] {
-  height: var(--cell-height);
-}
-
-/* The numbers on two columns: four in a row do not fit the side column. */
-[data-overview-side] [data-grid-card] dl {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 /* A word that says the agent works: a light that passes over it, slowly. No spinner. */
 @keyframes agent-shimmer {
   from {
@@ -205,47 +187,6 @@
     background: none;
     color: var(--ds-fg-muted);
   }
-}
-
-/*
- * The side column reads as one quiet list: each widget under its own small title, no frame, a
- * hairline between them, and an empty widget as its words alone, without its picture.
- */
-[data-overview-side] .grid:has(> [data-grid-card]) {
-  row-gap: 0;
-}
-[data-overview-side] [data-grid-card] {
-  padding-block: 20px;
-}
-[data-overview-side] [data-grid-card]:first-child {
-  padding-top: 4px;
-}
-[data-overview-side] [data-grid-card] + [data-grid-card] {
-  border-top: 1px solid var(--ds-line);
-}
-[data-overview-side] [data-card] {
-  border-color: transparent;
-  background: transparent;
-}
-[data-overview-side] [data-card] > h2.sr-only {
-  position: static;
-  width: auto;
-  height: auto;
-  margin: 0 0 12px;
-  overflow: visible;
-  clip: auto;
-  clip-path: none;
-  white-space: normal;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--ds-fg-subtle);
-}
-[data-overview-side] [data-widget-empty] {
-  min-height: 0;
-  padding: 4px 0;
-}
-[data-overview-side] [data-widget-empty] > [aria-hidden] {
-  display: none;
 }
 
 /* The agent's text box: a soft rounded surface with a hairline, not a hard frame. */
@@ -289,52 +230,6 @@
   .card-bar-in {
     animation: card-bar-in 120ms ease-out;
   }
-}
-
-/*
- * Needs attention in the side column: no lines between the rows, the rows flush with the
- * column's titles, the number over its caption on the right, and no chevron (the row is the link).
- */
-[data-overview-side] [data-attention-list] {
-  margin-inline: -0.5rem;
-}
-[data-overview-side] [data-attention-list] > li {
-  border-width: 0;
-}
-[data-overview-side] [data-attention-list] > li > * {
-  align-items: flex-start;
-  gap: 0.75rem;
-  min-height: 0;
-  padding: 0.5rem;
-  border-radius: 0.625rem;
-}
-[data-overview-side] [data-attention-list] > li > * > svg:first-child {
-  margin-top: 0.125rem;
-}
-/* What a row is about always goes under its title, so every row reads the same. */
-[data-overview-side] [data-attention-list] > li > * > span.flex-1 {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.25rem;
-}
-[data-overview-side] [data-attention-figure] {
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0;
-  line-height: 1.25;
-}
-[data-overview-side] [data-attention-figure] > span:last-child {
-  font-size: 0.6875rem;
-}
-[data-overview-side] [data-attention-chevron] {
-  display: none;
-}
-[data-overview-side] [data-attention-more] {
-  min-height: 0;
-  margin: 0.25rem -0.5rem 0;
-  padding: 0.5rem;
-  border-width: 0;
-  border-radius: 0.625rem;
 }
 
 /*

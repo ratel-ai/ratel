@@ -28,6 +28,8 @@ The file-by-file detail is in
 
 ## 1. Create your GitHub App
 
+**Local development without an App:** set `GITHUB_APP_FAKE=1` (with `FF_GITHUB_REPOSITORIES`, never in production). It puts an in-memory GitHub behind the console. `Connect GitHub` installs it at once, and it holds one repository, `ratel-demo/support-agents`, the demo repository of `web/scripts/demo-github-flow.mts`. What it is given (pull requests, secrets) lives in the server's memory until a restart.
+
 ### With one click (recommended)
 
 1. Open a project, then **Settings › Repositories**.

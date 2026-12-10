@@ -146,7 +146,7 @@ export interface DetailConfig {
   sections?: DetailSection[];
 }
 
-export const SERIES_AGGREGATES = ["sum", "avg", "max", "last", "window"] as const;
+export const SERIES_AGGREGATES = ["sum", "avg", "max", "last", "window", "marked"] as const;
 
 export interface SeriesStat {
   label: string;
@@ -156,6 +156,7 @@ export interface SeriesStat {
    * How the rows make the number. "window" reads the tool's own figure for the
    * whole window (`data.kpis.p95LatencyMs`) as is: a percentile does not
    * aggregate from daily rows, and it is there even when the rows are not.
+   * "marked" reads the row that `mark` flags (the pinned baseline's score).
    */
   aggregate: (typeof SERIES_AGGREGATES)[number];
   format?: CellFormat;
@@ -169,6 +170,17 @@ export interface SeriesConfig {
   stats: SeriesStat[];
   /** What the chart says when there are no rows. */
   empty?: { title: string; description?: string };
+  /** "newest-first": the tool lists the newest row first. The chart still runs oldest to newest. */
+  order?: "oldest-first" | "newest-first";
+  /** What one row is, for the headings and the x labels: a day (the default) or a run. */
+  per?: "day" | "run";
+  /** A row to mark in the chart and the legend, as the score chart marks the pinned baseline. */
+  mark?: { key: string; label: string };
+  /**
+   * Only the rows whose `key` is `value`, in the chart, the stats and the table: the score chart
+   * keeps the completed runs, since the score of a run still running is partial.
+   */
+  only?: { key: string; value: string | number | boolean };
 }
 
 export class BindingConfigError extends Error {
@@ -343,8 +355,30 @@ export function parseSeriesConfig(tool: string, config: unknown): SeriesConfig {
   stats.forEach((value, index) => {
     const stat = field<FieldConfig & { aggregate: unknown }>(tool, `config.stats[${index}]`, value);
     oneOf(tool, `config.stats[${index}].aggregate`, stat.aggregate, SERIES_AGGREGATES);
+    if (stat.aggregate === "marked" && raw.mark === undefined)
+      throw new BindingConfigError(tool, `config.stats[${index}]`, 'is "marked" with no mark');
   });
+  oneOf(tool, "config.order", raw.order, ["oldest-first", "newest-first"], true);
+  oneOf(tool, "config.per", raw.per, ["day", "run"], true);
+  if (raw.mark !== undefined) {
+    const mark = object(tool, "config.mark", raw.mark);
+    string(tool, "config.mark.key", mark.key);
+    string(tool, "config.mark.label", mark.label);
+  }
+  if (raw.only !== undefined) {
+    const only = object(tool, "config.only", raw.only);
+    string(tool, "config.only.key", only.key);
+  }
   return raw as unknown as SeriesConfig;
+}
+
+/** The rows of a series that `only` keeps, oldest first, whatever order the tool lists them in. */
+export function seriesRows(data: unknown, config: SeriesConfig): Record<string, unknown>[] {
+  const raw = getPath(data, config.rows);
+  const all = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+  const { only } = config;
+  const rows = only ? all.filter((row) => getPath(row, only.key) === only.value) : all;
+  return config.order === "newest-first" ? [...rows].reverse() : rows;
 }
 
 export interface ListOrder {

@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { ensureSampleProject } from "@/lib/console/onboarding/provision-sample";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { timed } from "@/lib/contracts/timing-spans";
+import { dbConfigured } from "@/lib/platform/db/request";
 import type { OrgRole } from "@/lib/platform/organization";
 import {
   listProjectsForOrganization,
@@ -67,16 +68,19 @@ const toConsoleProject = ({ id, name, organizationId, slug, isDemo }: Project): 
  * theirs, once per request (React `cache`), shared by the shell and the pages. Null without a
  * database or a session.
  */
-export const getConsoleScope = cache(async (): Promise<ConsoleScope | null> => {
-  if (!isDbConfigured()) return null;
-  const context = await getSessionContext();
-  if (!context) return null;
-  return loadConsoleScope(context, {
-    listProjects: (id) => listProjectsForOrganization(id),
-    listProjectsForOrganizations: (ids) => listProjectsForOrganizations(ids),
-    ensureSampleProject,
-  });
-});
+export const getConsoleScope = cache(
+  (): Promise<ConsoleScope | null> =>
+    timed("console.scope", async () => {
+      if (!(await dbConfigured())) return null;
+      const context = await timed("console.session", () => getSessionContext());
+      if (!context) return null;
+      return loadConsoleScope(context, {
+        listProjects: (id) => listProjectsForOrganization(id),
+        listProjectsForOrganizations: (ids) => listProjectsForOrganizations(ids),
+        ensureSampleProject,
+      });
+    }),
+);
 
 /** The scope for one session; `getConsoleScope` with its reads handed in. */
 export async function loadConsoleScope(

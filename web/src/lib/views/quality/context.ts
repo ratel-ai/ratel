@@ -11,6 +11,7 @@ import type { ResolvedRange } from "@/lib/synthesis/dashboard";
 import { countRunsSince } from "@/lib/synthesis/match-quality/queries";
 import { startOfBillingPeriod } from "@/lib/synthesis/match-quality/window";
 import {
+  QUALITY_SOURCES,
   type QualitySources,
   type QualityTab,
   type QualityWindowParams,
@@ -54,8 +55,8 @@ export async function loadQualityContext(
 ): Promise<QualityContext> {
   const { project, organization } = await requireProjectScope(projectId);
 
-  // Every source is on for everyone; the plan decides what match quality may spend.
-  const sources: QualitySources = { matchQuality: true, calibration: true };
+  // Every source is on for everyone, the skeleton's tabs included (QUALITY_SOURCES).
+  const sources: QualitySources = QUALITY_SOURCES;
 
   const now = new Date();
   const window = resolveQualityWindow(params, now);

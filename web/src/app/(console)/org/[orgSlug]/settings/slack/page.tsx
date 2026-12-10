@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { SlackAppSettings } from "@/components/console/slack/SlackAppSettings";
 import { APP_NAME } from "@/lib/platform/app-config";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { featureEnabled } from "@/lib/platform/experimental-features";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { slackAgentAppSetup, slackManifestUrl, slackRedirectUrl } from "@/lib/views/slack/app";
@@ -10,16 +12,27 @@ import { slackAppAdmin } from "@/lib/views/slack/app-actions";
 import { savedClientId } from "@/lib/views/slack/store";
 import { slackAppAccess } from "./access";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Slack" };
 
-/** The organization's Slack app, for its admins; a 404 for everyone else. */
-export default async function OrganizationSlackPage({
-  params,
-}: {
+type OrganizationSlackPageProps = {
   params: Promise<{ orgSlug: string }>;
-}) {
-  if (!isDbConfigured())
+};
+
+/**
+ * The organization's Slack app, for its admins; a 404 for everyone else.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function OrganizationSlackPage(props: OrganizationSlackPageProps) {
+  return (
+    <Suspense fallback={<OrgSkeleton variant="settings" body />}>
+      <OrganizationSlackPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function OrganizationSlackPageContent({ params }: OrganizationSlackPageProps) {
+  if (!(await dbConfigured()))
     return (
       <DatabaseUnavailable title="Settings">
         Slack becomes available once setup finishes.

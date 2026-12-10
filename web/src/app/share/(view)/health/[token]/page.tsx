@@ -10,7 +10,10 @@ import { shareReportPath } from "@/lib/views/health/share-paths";
 import { isLinkPreviewAgent } from "@/lib/views/health/share-preview";
 import { recordSharedHealthView, sharedHealthFor } from "@/lib/views/health/shared-page-load";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 /** Placeholder project id: links are off on a shared page, so the real id never reaches the browser. */
 const SHARED_PROJECT_ID = "shared";

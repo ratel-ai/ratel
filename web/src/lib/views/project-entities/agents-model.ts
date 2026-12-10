@@ -135,6 +135,29 @@ export interface AgentToolEntry {
   lastError: string | null;
 }
 
+/** One failed call of an agent's tool, newest first per tool (`listAgentToolFailures`). */
+export interface AgentToolFailure {
+  tool: string;
+  server: string | null;
+  traceId: string;
+  spanId: string;
+  at: Date;
+  durationMs: number;
+  /** The span's `error.type`. */
+  errorType: string | null;
+  /** `error.message` or `exception.message`, cut to a preview; null when the span has none. */
+  message: string | null;
+  /** `gen_ai.tool.call.arguments`, cut; null when the span did not capture it. */
+  input: string | null;
+  /** `gen_ai.tool.call.result`, cut; null when the span did not capture it. */
+  output: string | null;
+}
+
+/** The key that ties a tool's failed calls to its row: the server, then the name. */
+export function toolFailureKey(server: string | null, tool: string): string {
+  return `${server ?? ""}|${tool}`;
+}
+
 export type AgentToolRow =
   | { kind: "tool"; tool: AgentToolEntry }
   | { kind: "folded"; tools: string[]; calls: number; errors: number; p95Ms: number };

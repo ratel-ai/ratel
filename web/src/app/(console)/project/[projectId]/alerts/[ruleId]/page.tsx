@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { AlertDetail } from "@/components/console/alerts/AlertDetail";
 import { AlertForm } from "@/components/console/alerts/AlertForm";
+import { AlertSkeleton } from "@/components/console/alerts/AlertsSkeletons";
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ChangesBeforeAlert } from "@/components/console/repositories/ChangesBeforeAlert";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
@@ -12,15 +14,26 @@ import { listGithubEvents, repositoriesEnabledForProject } from "@/lib/views/rep
 import { resolveAlertsPage } from "../context";
 import { loadAlertForm } from "../form-data";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Alert" };
 
-/** One alert: its state, its form, the changes before it fired (with the flag) and its history. */
-export default async function AlertPage({
-  params,
-}: {
+type AlertPageProps = {
   params: Promise<{ projectId: string; ruleId: string }>;
-}) {
+};
+
+/**
+ * One alert: its state, its form, the changes before it fired (with the flag) and its history.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function AlertPage(props: AlertPageProps) {
+  return (
+    <Suspense fallback={<AlertSkeleton />}>
+      <AlertPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AlertPageContent({ params }: AlertPageProps) {
   const { projectId, ruleId } = await params;
   const page = await resolveAlertsPage(projectId);
   if (!page)

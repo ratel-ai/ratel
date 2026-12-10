@@ -18,7 +18,6 @@ import {
   type LayoutActions,
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
-import { OverviewSplit } from "@/components/console/home/focused/OverviewSplit";
 import { widgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
@@ -29,7 +28,10 @@ import type { LayoutSnapshot } from "@/lib/views/overview-layout/actions";
 /** Fresh enough to call the connection live. */
 const LIVE_MS = 24 * 60 * 60 * 1_000;
 
-/** The recap Overview: the widgets a person chose, where they put them. Everything else is a click away. */
+/**
+ * The recap Overview, loaded: the widgets a person chose, where they put them. Everything else is
+ * a click away. The page streams the same frame and sections (`FocusedOverviewPage`).
+ */
 export function FocusedOverviewView({
   data,
   now,
@@ -59,25 +61,76 @@ export function FocusedOverviewView({
   setup: ReactNode;
   /** The `?peek=context` panel, rendered by the page. */
   contextPanel?: ReactNode;
-  /** The project agent's panel above the widgets (the `agents` flag): its cards, then its composer. */
+  /**
+   * The project agent's panel (the `agents` flag): above the widgets, or in the grid's agent cell
+   * when the layout has one (`overviewSetup`).
+   */
   agentPanel?: ReactNode;
   /** Shown above the widgets once data is in, e.g. spans that carry no model call. */
   notice?: ReactNode;
 }) {
-  const { project, root, hasTelemetry } = data;
-  // On the Overview's setup (`overviewSetup`) the agent's panel is a block of the grid, which the
-  // member and the agent arrange like any widget; the side column is gone.
-  const agentInGrid =
-    agentPanel !== undefined && hasTelemetry && data.layout.some(({ id }) => id === "agent");
-  const bodies = {
-    ...widgetBodies(data, linked),
-    ...itemBodies(data),
-    ...(agentInGrid ? { agent: <AgentBlock>{agentPanel}</AgentBlock> } : {}),
-  };
+  const inGrid = agentInGrid(data.layout);
+  return (
+    <OverviewFrame
+      project={data.project}
+      initial={{ layout: data.layout, ...saved }}
+      layoutActions={data.hasTelemetry ? layoutActions : null}
+      telemetry={data.hasTelemetry}
+      startEditing={startEditing}
+      status={<OverviewStatus data={data} now={now} />}
+      actions={actions}
+      agentPanel={inGrid ? undefined : agentPanel}
+      body={
+        <OverviewBody
+          data={data}
+          linked={linked}
+          setup={setup}
+          notice={notice}
+          {...(inGrid ? { agentBlock: agentPanel } : {})}
+        />
+      }
+      contextPanel={contextPanel}
+    />
+  );
+}
+
+/**
+ * What the Overview draws before its data: the header with the project's name, and where each
+ * section goes. The page fills `status`, `agentPanel`, `body` and `contextPanel` as they load.
+ */
+export function OverviewFrame({
+  project,
+  initial,
+  layoutActions,
+  telemetry,
+  startEditing,
+  status,
+  actions,
+  agentPanel,
+  body,
+  contextPanel,
+}: {
+  project: FocusedOverviewData["project"];
+  initial: LayoutSnapshot;
+  /** Changes the layout; null where nobody may. */
+  layoutActions: LayoutActions | null;
+  /** The project has telemetry, or its promise: the layout is read-only until it lands true. */
+  telemetry: boolean | Promise<boolean>;
+  startEditing?: boolean;
+  /** The header's own actions: how data arrives, the window and Edit (`OverviewStatus`). */
+  status: ReactNode;
+  /** Header actions owned by the page, after `status`. */
+  actions?: ReactNode;
+  agentPanel?: ReactNode;
+  /** The widgets, or the setup guide (`OverviewBody`). */
+  body: ReactNode;
+  contextPanel?: ReactNode;
+}) {
   return (
     <OverviewLayoutProvider
-      initial={{ layout: data.layout, ...saved }}
-      actions={hasTelemetry ? layoutActions : null}
+      initial={initial}
+      actions={layoutActions}
+      telemetry={telemetry}
       startEditing={startEditing}
     >
       <Page>
@@ -92,42 +145,76 @@ export function FocusedOverviewView({
             }
             actions={
               <>
-                {data.telemetryRead || data.lastEventAt ? (
-                  <TelemetryStatus lastEventAt={data.lastEventAt} now={now} />
-                ) : null}
-                {hasTelemetry ? <WindowSwitch root={root} window={data.window} /> : null}
-                <EditButton />
+                {status}
                 {actions}
               </>
             }
           />
         </HeaderInEditMode>
-        {agentPanel && hasTelemetry && !agentInGrid ? (
-          <OverviewSplit
-            conversation={agentPanel}
-            side={
-              <>
-                {notice}
-                <OverviewGrid bodies={bodies} items={itemFrames(data)} />
-                {project.isDemo ? <DemoLine projectId={project.id} /> : null}
-              </>
-            }
-          />
-        ) : (
-          <PageBody>
-            {agentInGrid ? null : agentPanel}
-            {project.isDemo ? (
-              <DemoNotice projectId={project.id} projectName={project.name} />
-            ) : null}
-            {hasTelemetry ? notice : null}
-            {hasTelemetry ? <OverviewGrid bodies={bodies} items={itemFrames(data)} /> : setup}
-          </PageBody>
-        )}
+        {/* Wide: the widget grid and the map use the whole screen, not a 1200px column. */}
+        <PageBody wide>
+          {agentPanel}
+          {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
+          {body}
+        </PageBody>
         {contextPanel}
         <AddWidgetDialog />
         <HistoryDialog />
       </Page>
     </OverviewLayoutProvider>
+  );
+}
+
+/** The header's own actions. Edit shows only with telemetry, as the layout is not editable without. */
+export function OverviewStatus({ data, now }: { data: FocusedOverviewData; now: Date }) {
+  return (
+    <>
+      {data.telemetryRead || data.lastEventAt ? (
+        <TelemetryStatus lastEventAt={data.lastEventAt} now={now} />
+      ) : null}
+      {data.hasTelemetry ? <WindowSwitch root={data.root} window={data.window} /> : null}
+      {data.hasTelemetry ? <EditButton /> : null}
+    </>
+  );
+}
+
+/**
+ * Whether the layout holds the agent's block (`overviewSetup`): the agent's panel is then a cell
+ * of the grid, which the member and the agent arrange like any widget.
+ */
+export function agentInGrid(layout: FocusedOverviewData["layout"]): boolean {
+  return layout.some(({ id }) => id === "agent");
+}
+
+/** The widgets in their places, or the setup guide until the first event arrives. */
+export function OverviewBody({
+  data,
+  linked,
+  setup,
+  notice,
+  agentBlock,
+}: {
+  data: FocusedOverviewData;
+  linked: boolean;
+  setup: ReactNode;
+  /** Above the widgets once data is in, e.g. spans that carry no model call. */
+  notice?: ReactNode;
+  /** The agent's panel for the grid's agent cell (`agentInGrid`). */
+  agentBlock?: ReactNode;
+}) {
+  if (!data.hasTelemetry) return setup;
+  return (
+    <>
+      {notice}
+      <OverviewGrid
+        bodies={{
+          ...widgetBodies(data, linked),
+          ...itemBodies(data),
+          ...(agentBlock !== undefined ? { agent: <AgentBlock>{agentBlock}</AgentBlock> } : {}),
+        }}
+        items={itemFrames(data)}
+      />
+    </>
   );
 }
 
@@ -175,25 +262,6 @@ function WindowSwitch({ root, window }: { root: string; window: number }) {
         );
       })}
     </nav>
-  );
-}
-
-/** Sample data, said once and quietly at the foot of the side column: the header has its badge. */
-function DemoLine({ projectId }: { projectId: string }) {
-  const link =
-    "rounded-sm text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus";
-  return (
-    <p className="px-1 text-xs leading-relaxed text-fg-subtle" data-tour="demo-notice">
-      Every run, cost and fix in this project is made up.{" "}
-      <Link href="/onboarding" className={link}>
-        Create your own project
-      </Link>{" "}
-      or{" "}
-      <Link href={`/project/${encodeURIComponent(projectId)}/settings/danger`} className={link}>
-        delete it
-      </Link>
-      .
-    </p>
   );
 }
 

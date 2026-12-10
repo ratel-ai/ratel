@@ -88,7 +88,6 @@ const FLAG_ENV = {
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
-  runSteps: "FF_RUN_STEPS",
   agentConfig: "FF_AGENT_CONFIG",
   overviewSetup: "FF_OVERVIEW_SETUP",
 } as const satisfies Record<CoreFlag, string>;
@@ -244,6 +243,8 @@ const CONFIG_SCHEMA = schema({
   logging: {
     /** Unset: `debug` in development, else `info`. */
     level: optional("LOG_LEVEL", trimmed),
+    /** The `[perf]` line of each timing span (`lib/contracts/timing-spans.ts`). Unset: on in development only. */
+    perfSpans: optional("RATEL_PERF_LOG", flagValue),
   },
   otel: {
     sdkDisabled: setting(

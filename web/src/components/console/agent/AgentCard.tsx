@@ -7,6 +7,8 @@ import { Input } from "@ratel/design-system/input";
 import { ArrowLeft, CalendarClock } from "lucide-react";
 import Link from "next/link";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
+import { cardPrompt, cardShortId } from "@/lib/agents/cards/prompt";
 import { type CardBadgeTone, cardFace } from "@/lib/views/home/card-buttons";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -16,9 +18,10 @@ import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
 /**
  * One card of the agent: a proposal or a notification. It reads as a card by depth and color, with
  * no border (`surface-lifted`): its surface has the tint of its topic (`cardTopic`), and the tag at
- * its top names the topic. Collapsed it shows the tag, where it comes from and when, its title, its
- * summary on three lines at most and its actions, words only: Dismiss and Not now quiet, Reply,
- * and the primary button. `Show more…` opens the rest in place: the full summary,
+ * its top names the topic. Collapsed it shows the tag, where it comes from and when, its short id,
+ * its title, its summary on three lines at most and its actions, words only: Copy prompt (the
+ * card's one line for Claude Code, `cardPrompt`, the same line as on the Slack message), Dismiss
+ * and Not now quiet, Reply, and the primary button. `Show more…` opens the rest in place: the full summary,
  * the why, the evidence, the visuals and a proposal's change. The actions are Dismiss (at once, no
  * reason asked), Not now (it opens its presets), Reply and one primary button (`cardFace`), which
  * is what says that a card needs a decision. Reply links the agent's text box of
@@ -301,6 +304,13 @@ export function AgentCard({
         </fieldset>
       ) : (
         <footer key="actions" className={`${barIn}flex flex-wrap items-center justify-end gap-2`}>
+          <span className="mr-auto" data-card-copy-prompt>
+            <CopyChangeButton
+              text={cardPrompt({ id: card.id, projectId })}
+              label="Copy prompt"
+              className="rounded-full"
+            />
+          </span>
           {face.dismiss ? (
             <Button
               size="sm"
@@ -395,7 +405,8 @@ function useClamped(
 
 /**
  * Where the card comes from, and when, as one quiet line beside its tag: the member's question or
- * the routine; a card the agent found by itself says only when.
+ * the routine; a card the agent found by itself says only when. Its short id ends the line: the id
+ * that the card's prompt and the MCP operations name it by.
  */
 function OriginLine({ card }: { card: NeedsYouCard }) {
   const origin = card.origin;
@@ -414,6 +425,10 @@ function OriginLine({ card }: { card: NeedsYouCard }) {
       <time dateTime={at} className="shrink-0" title={formatWhen(at)} suppressHydrationWarning>
         {formatAgo(at)}
       </time>
+      <span aria-hidden>·</span>
+      <code className="shrink-0 font-mono" title="Card id" data-card-short-id>
+        {cardShortId(card.id)}
+      </code>
     </p>
   );
 }

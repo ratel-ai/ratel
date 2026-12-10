@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -40,9 +51,12 @@ test("every view is built", () => {
  * its floating-ui hooks: about 25 KB more in the one view that renders both (list). Every view
  * also carries the settings' defaults (web/src/config-defaults.ts, the browser's config: about
  * 3 KB), which the list view, already at its limit, needs room for. The views' own bindings.ts
- * are copied, so the allowance lives here.
+ * are copied, so the allowance lives here. The design system's `scroll-fade-x` (shadcn's scroll
+ * fade on the code block's sample switch) adds about 2.5 KB of CSS to every view: dashboard and
+ * replay were within 2 KB of their limits. With the eval views' shell config and formats
+ * next to main's later pages, both went about 0.6 KB over: 4 KB leaves room.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 4 };
 
 /** A view's own budget from its bindings.ts, or the default, plus this edition's allowance. */
 function budgetOf(view: string): number {
@@ -85,6 +99,13 @@ test("the replay leaves What if… to the console: its panel is a shim, its acti
   const html = readFileSync(path.join(DIST, "replay.html"), "utf8");
   for (const action of ["submitWhatIfAction", "getWhatIfRunAction", "addWhatIfToEvalSetAction"]) {
     assert.equal(html.includes(action), false, `replay.html bundles ${action}`);
+  }
+});
+
+test("no view carries the selection that moves on click: its links never navigate the frame", () => {
+  for (const view of viewNames) {
+    const html = readFileSync(path.join(DIST, `${view}.html`), "utf8");
+    assert.equal(html.includes("data-link-pending"), false, `${view}.html carries link-selection`);
   }
 });
 
@@ -144,6 +165,8 @@ test("the server loads the built views and links the generic views' tools", () =
   assert.deepEqual(catalog.views.map((view) => view.view).sort(), [
     "dashboard",
     "detail",
+    "eval-compare",
+    "eval-run",
     "health",
     "list",
     "overview",
@@ -158,6 +181,13 @@ test("the server loads the built views and links the generic views' tools", () =
   assert.equal(catalog.boundTool("get_cost_by_day")?.uri, "ui://ratel/series");
   assert.equal(catalog.boundTool("get_agent_health")?.uri, "ui://ratel/health");
   assert.equal(catalog.boundTool("run_rql")?.uri, "ui://ratel/table");
+  assert.equal(catalog.boundTool("evals_get_run")?.uri, "ui://ratel/eval-run");
+  assert.equal(catalog.boundTool("evals_compare")?.uri, "ui://ratel/eval-compare");
+  assert.equal(catalog.boundTool("evals_get_history")?.uri, "ui://ratel/series");
+  for (const tool of ["evals_list", "evals_list_runs", "sandbox_list"])
+    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");
+  for (const tool of ["evals_get", "evals_get_trial", "sandbox_get_run"])
+    assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/detail");
   for (const tool of ["get_dashboard", "query_monitoring"])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/dashboard");
   for (const tool of [
@@ -262,6 +292,105 @@ test("the console's stylesheet does not scan mcp-apps/: its compiled CSS is what
     false,
     "a class only a view uses stays out of the console's CSS",
   );
+});
+
+// The views compile app/globals.css with no step before them. An import of a file that a
+// script writes breaks this build, and each test run, on a fresh checkout.
+test("globals.css imports only files that git tracks", () => {
+  const app = path.join(HERE, "..", "web", "src", "app");
+  const css = readFileSync(path.join(app, "globals.css"), "utf8");
+  const local = [...css.matchAll(/@import\s+"(\.[^"]+)"/g)].map((match) => match[1]!);
+  assert.ok(local.length > 0);
+  for (const file of local) {
+    const tracked = spawnSync("git", ["ls-files", "--error-unmatch", file], { cwd: app });
+    assert.equal(tracked.status, 0, `${file} is not tracked`);
+  }
+});
+
+/** The at-rules that the console-sources plugin adds for an app at `web`, with this environment. */
+async function consoleSourceRules(web: string, editionDir: string | undefined) {
+  const { default: postcss } = await import("postcss");
+  const { createRequire } = await import("node:module");
+  const plugin = createRequire(import.meta.url)(
+    path.join(HERE, "..", "web", "postcss-console-sources.cjs"),
+  ) as () => object;
+  const before = process.env.RATEL_EDITION_DIR;
+  if (editionDir == null) delete process.env.RATEL_EDITION_DIR;
+  else process.env.RATEL_EDITION_DIR = editionDir;
+  try {
+    const from = path.join(web, "src", "app", "globals.css");
+    const result = await postcss([plugin() as never]).process("a{}", { from });
+    const rules: string[] = [];
+    result.root.walkAtRules("source", (rule) => void rules.push(rule.params));
+    return rules;
+  } finally {
+    if (before == null) delete process.env.RATEL_EDITION_DIR;
+    else process.env.RATEL_EDITION_DIR = before;
+  }
+}
+
+/** An empty repository in a temporary folder: `web/src/app` and nothing else. */
+function emptyRepository(t: { after: (fn: () => void) => void }) {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "console-sources-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "web", "src", "app"), { recursive: true });
+  return root;
+}
+
+test("with no edition, the console scans no folder outside the app", async (t) => {
+  const root = emptyRepository(t);
+  assert.deepEqual(await consoleSourceRules(path.join(root, "web"), undefined), [
+    'not "../mcp-apps"',
+  ]);
+});
+
+test("the console scans the modules of the folder RATEL_EDITION_DIR names", async (t) => {
+  const root = emptyRepository(t);
+  const edition = emptyRepository(t);
+  const app = path.join(root, "web", "src", "app");
+  for (const named of [edition, path.relative(path.join(root, "web"), edition)]) {
+    const [, source] = await consoleSourceRules(path.join(root, "web"), named);
+    assert.equal(path.resolve(app, JSON.parse(source ?? "null")), path.join(edition, "src"));
+  }
+});
+
+test("the console scans the whole legacy folder when the variable is unset", async (t) => {
+  const root = emptyRepository(t);
+  mkdirSync(path.join(root, "ee", "src"), { recursive: true });
+  const rules = await consoleSourceRules(path.join(root, "web"), undefined);
+  assert.deepEqual(rules, ['not "../mcp-apps"', '"../../../ee/src"']);
+});
+
+// In a process of its own: Tailwind keeps one compiler per stylesheet in a process, and another
+// test here compiles the same stylesheet with no edition.
+test("a class that only the edition folder names is in the console's CSS", (t) => {
+  const edition = emptyRepository(t);
+  mkdirSync(path.join(edition, "src"));
+  writeFileSync(path.join(edition, "src", "tone.ts"), 'export const tone = "text-[#fe11ed]";\n');
+  const web = path.join(HERE, "..", "web");
+  const compile = `
+    import { readFileSync } from "node:fs";
+    import { createRequire } from "node:module";
+    import postcss from "postcss";
+    import tailwind from "@tailwindcss/postcss";
+    const [web, from] = process.argv.slice(1);
+    const plugin = createRequire(import.meta.url)(web + "/postcss-console-sources.cjs");
+    const { css } = await postcss([plugin(), tailwind({ base: web })]).process(
+      readFileSync(from, "utf8"), { from });
+    process.stdout.write(css);
+  `;
+  const run = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", compile, web, path.join(web, "src", "app", "globals.css")],
+    {
+      cwd: HERE,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, RATEL_EDITION_DIR: edition },
+    },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(run.stdout.includes("#fe11ed"));
 });
 
 // Owned (ADR-0004): here the brand strings read the app's name from lib/platform/app-config.ts,

@@ -35,7 +35,7 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
   // Every organization the reader belongs to and their projects: the frame picks the one shown.
   const projects = scope?.memberProjects ?? [];
   const organizations = scope?.organizations ?? [];
-  // Decided per organization: a flag read that fails keeps the item out of the rail.
+  // The organization gates and the edition's hidden nav all need only the organizations: one wait.
   const [
     entityPagesOrganizations,
     sandboxOrganizations,
@@ -43,6 +43,7 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
     agentOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
+    hidden,
     agentConfigOrganizations,
     overviewSetupOrganizations,
   ] = await Promise.all([
@@ -52,17 +53,10 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
     agentsOrganizationIds(organizations),
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
+    hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
     agentConfigOrganizationIds(organizations).catch(() => []),
     overviewSetupOrganizationIds(organizations).catch(() => []),
   ]);
-  const hiddenOrganizationNav = ui?.hiddenOrganizationNav;
-  const hidden: Record<string, readonly string[]> = hiddenOrganizationNav
-    ? Object.fromEntries(
-        await Promise.all(
-          organizations.map(async ({ slug }) => [slug, await hiddenOrganizationNav(slug)] as const),
-        ),
-      )
-    : {};
   return (
     <>
       <a
@@ -110,5 +104,18 @@ export async function ConsoleShell({ ui, children }: { ui?: EditionUi; children:
         {ConsoleBoundary ? <ConsoleBoundary>{children}</ConsoleBoundary> : children}
       </AppFrame>
     </>
+  );
+}
+
+/** The edition's nav items hidden in each organization, by its slug; none without the hook. */
+async function hiddenNavByOrganization(
+  hiddenOrganizationNav: EditionUi["hiddenOrganizationNav"],
+  organizations: ReadonlyArray<{ slug: string }>,
+): Promise<Record<string, readonly string[]>> {
+  if (!hiddenOrganizationNav) return {};
+  return Object.fromEntries(
+    await Promise.all(
+      organizations.map(async ({ slug }) => [slug, await hiddenOrganizationNav(slug)] as const),
+    ),
   );
 }

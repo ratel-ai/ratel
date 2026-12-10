@@ -9,12 +9,13 @@ import { entryHref, projectRoot } from "@/lib/console/navigation";
 import { LAST_PROJECT_COOKIE } from "@/lib/console/scope/cookie";
 import { resolveLastProjectId } from "@/lib/console/scope/landing";
 import { getConsoleScope } from "@/lib/console/shell-data";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { getSessionContext } from "@/lib/platform/session";
 
-// The composition is selected at boot, so the console must not be prerendered:
-// a static page would bake one edition into the build and ignore the runtime value.
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 /**
  * The console entry: the project the reader was last in (the same resolution as `/project/_`:
@@ -26,7 +27,7 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const RootPage = (await composition.ui?.())?.RootPage;
   if (RootPage) return <RootPage />;
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <ConsoleFrame>
         <DatabaseUnavailable title="Ratel">

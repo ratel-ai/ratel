@@ -9,5 +9,6 @@ One flow: search an ask, see the ranked tools with the matched words lit, name t
 | `PlaygroundWorkbench.tsx` | the page's state: the ask, the expected tool, drafts, runs and saves |
 | `SearchForm.tsx`, `MatchSettings.tsx`, `MixSlider.tsx`, `TagInput.tsx` | the ask and how it is matched (Keyword, Semantic or Hybrid) |
 | `ResultSection.tsx`, `CompareView.tsx`, `Highlighted.tsx`, `ResultsSkeleton.tsx` | the results: a List, or a Compare view when there is a before (an experiment's recorded variants, or Before and After your changes), with the matched words lit |
+| `PlaygroundSkeleton.tsx` | the page while it loads: its real header, the search box, the suggested asks' places and the first-run panel |
 | `CapabilityPanel.tsx`, `ChangesBar.tsx`, `useCatalogSave.ts` | a tool's description rewritten in the Panel, the unsaved changes, and their save |
 | `ExperimentNotice.tsx`, `FirstRun.tsx` | the notice when an experiment's search is carried in, and the page before the first search |

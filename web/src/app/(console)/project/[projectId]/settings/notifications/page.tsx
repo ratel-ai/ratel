@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { AgentCardChannel } from "@/components/console/agent/AgentCardChannel";
 import { SlackDestinations } from "@/components/console/alerts/SlackDestinations";
+import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
@@ -14,17 +16,27 @@ import { installNotice } from "@/lib/views/slack/notice";
 import { getSlackConnection } from "@/lib/views/slack/store";
 import { resolveAlertsPage } from "../../alerts/context";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Notifications" };
 
-/** Where the project's alerts are sent. */
-export default async function NotificationsPage({
-  params,
-  searchParams,
-}: {
+type NotificationsPageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+};
+
+/**
+ * Where the project's alerts are sent.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function NotificationsPage(props: NotificationsPageProps) {
+  return (
+    <Suspense fallback={<SettingsSkeleton variant="notifications" />}>
+      <NotificationsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function NotificationsPageContent({ params, searchParams }: NotificationsPageProps) {
   const page = await resolveAlertsPage((await params).projectId);
   if (!page)
     return (

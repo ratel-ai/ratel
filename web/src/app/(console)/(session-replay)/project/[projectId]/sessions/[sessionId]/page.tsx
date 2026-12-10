@@ -3,12 +3,14 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { ChartGantt, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { loadTraceViewProps } from "@/app/(console)/project/[projectId]/traces/[traceId]/trace-v2";
 import { SessionChatView } from "@/components/console/session-chat/SessionChatView";
 import { SessionRunsView } from "@/components/console/session-chat/SessionRunsView";
+import { SESSION_CRUMB, SessionSkeleton } from "@/components/console/session-chat/SessionSkeleton";
 import { SessionTraceView } from "@/components/console/session-chat/SessionTraceView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { hallucinationDetectionEnabled } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
@@ -37,7 +39,6 @@ import {
   withSessionToolsFirst,
 } from "@/lib/views/session-replay/what-if";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Session replay" };
 
 /**
@@ -52,8 +53,19 @@ export const metadata = { title: "Session replay" };
  * waterfall. There is one replay (RC-524): the chat, its context inspector
  * open at load with the verdicts and What if… of the old step-by-step view
  * (`?view=steps` opens the chat).
+ *
+ * Synchronous, so the page's own skeleton (its header and the chat's frame) shows while the
+ * session loads.
  */
-export default async function SessionReplayPage({
+export default function SessionReplayPage(props: Parameters<typeof SessionReplayPageContent>[0]) {
+  return (
+    <Suspense fallback={<SessionSkeleton />}>
+      <SessionReplayPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function SessionReplayPageContent({
   params,
   searchParams,
 }: {
@@ -68,7 +80,7 @@ export default async function SessionReplayPage({
   }>;
 }) {
   const { projectId, sessionId } = await params;
-  if (!isDbConfigured()) notFound();
+  if (!(await dbConfigured())) notFound();
   const { project, organization } = await requireProjectScope(projectId);
   // RC-413: titled by the first ask.
   const header = (asks: readonly (string | null)[]) => ({
@@ -78,7 +90,7 @@ export default async function SessionReplayPage({
   const projectHref = `/project/${encodeURIComponent(project.id)}`;
   const sessionHref = `${projectHref}/sessions/${encodeURIComponent(sessionId)}`;
   // RC-472: a session is opened from the Sessions tab, and goes back there.
-  const crumbs = [{ label: "Sessions", href: `${projectHref}/traces` }];
+  const crumbs = [{ label: SESSION_CRUMB, href: `${projectHref}/traces` }];
   const query = await searchParams;
   const pageView = sessionPageView(query.view);
   if (pageView === "trace") {
@@ -122,7 +134,7 @@ export default async function SessionReplayPage({
           compareHref: `${runsListPath(`${projectHref}/traces`)}?compare=${encodeURIComponent(traceId)}`,
           tab: firstParam(query.tab),
           spanId: firstParam(query.span) ?? null,
-          profile: await projectProfileFor(project.id, organization.id),
+          profile: await projectProfileFor(project.id),
         })
       : null;
     return (
@@ -151,8 +163,8 @@ export default async function SessionReplayPage({
       </Page>
     );
   }
-  // ADR-0020: null with `runSteps` off or nothing read, and the page reads as a chat.
-  const profile = await projectProfileFor(project.id, organization.id);
+  // ADR-0020: null with nothing read yet, and the page reads as a chat.
+  const profile = await projectProfileFor(project.id);
   // An agent host or a tool server: the conversation's runs, no person or reply bubbles.
   // With no stored spans for it, the chat below reads the session as before.
   const runs = readsAsRuns(profile)

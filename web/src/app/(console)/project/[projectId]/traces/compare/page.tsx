@@ -1,8 +1,13 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { BackLink } from "@/components/console/traces/compare/BackLink";
-import { TraceCompareView } from "@/components/console/traces/compare/TraceCompareView";
+import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
+import {
+  TRACE_COMPARE_BACK_LABEL,
+  TraceCompareView,
+} from "@/components/console/traces/compare/TraceCompareView";
 import { TraceLifecycleComparison } from "@/components/console/traces/compare/TraceLifecycleEvents";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { summarizeTraceForComparison } from "@/lib/synthesis/traces/comparison";
 import {
@@ -15,15 +20,26 @@ import { resolveTraceCompareIds, type TraceCompareSearchParams } from "@/lib/syn
 
 export const metadata = { title: "Compare traces" };
 
-/** Two runs side by side: upstream's compare content, for a project the layout already guarded. */
-export default async function TraceComparePage({
-  params,
-  searchParams,
-}: {
+type TraceComparePageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<TraceCompareSearchParams>;
-}) {
-  if (!isDbConfigured()) {
+};
+
+/**
+ * Two runs side by side: upstream's compare content, for a project the layout already guarded.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ */
+export default function TraceComparePage(props: TraceComparePageProps) {
+  return (
+    <Suspense fallback={<TraceCompareSkeleton />}>
+      <TraceComparePageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TraceComparePageContent({ params, searchParams }: TraceComparePageProps) {
+  if (!(await dbConfigured())) {
     return (
       <p className="rounded-lg border border-accent-mark/40 bg-accent-mark/10 p-3 font-mono text-xs text-cream-dim">
         No database connected yet. Traces become available once setup finishes.
@@ -58,7 +74,7 @@ export default async function TraceComparePage({
 
   return (
     <div className="flex flex-col gap-5">
-      <BackLink href={backHref}>All traces</BackLink>
+      <BackLink href={backHref}>{TRACE_COMPARE_BACK_LABEL}</BackLink>
       <TraceCompareView
         left={summarizeTraceForComparison(leftLoad.spans)}
         right={summarizeTraceForComparison(rightLoad.spans)}

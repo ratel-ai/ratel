@@ -10,9 +10,6 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { findActiveApiKeyByHash, touchApiKey } from "@/lib/platform/projects/queries";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 /** GET /v1/agent-config: the published prompts and models the SDK fetches (ADR-0019). */
 export const GET = withRequestLog(async (req: Request) =>
   handleAgentConfigPull(req, {

@@ -17,23 +17,15 @@ import {
   type RowsLoad,
   TopicsTable,
 } from "@/components/console/intents/TopicsTable";
+import { intentsCrumbs } from "@/lib/console/crumbs";
 import { CAPTURE_NEEDED } from "@/lib/views/intents/topics-explain";
-import {
-  type IntentsReading,
-  intentsRoot,
-  type TopicsSummary,
-} from "@/lib/views/intents/topics-view";
+import type { IntentsReading, TopicsSummary } from "@/lib/views/intents/topics-view";
 import { tasksHref } from "@/lib/views/tasks/paths";
 
 const n = (value: number) => value.toLocaleString("en-US");
 
 /** The page's title, the same in its header, its loading state and the browser tab. */
 export const INTENTS_TITLE = "All intents";
-
-/** The page's crumb: Intents, whose landing page All intents is. */
-export function intentsCrumbs(projectId: string) {
-  return [{ label: "Intents", href: intentsRoot(projectId) }];
-}
 
 /** The reading's age, beside the window it covers. */
 export function ReadingAge({ reading }: { reading: IntentsReading }) {
@@ -51,12 +43,14 @@ const LEGEND_ITEM = "inline-flex items-center gap-1.5 whitespace-nowrap";
  * The page's one line: how the nouns relate, as marks (DESIGN.md, "The
  * product's nouns"). Asks group into intents, and tasks handle them; with a
  * reading, each carries its number. A screen reader hears it as a sentence.
+ * Without a project (the page's skeleton) it is the same line, Tasks unlinked:
+ * only the numbers arrive with the page.
  */
 export function IntentsLegend({
   projectId,
   counts,
 }: {
-  projectId: string;
+  projectId?: string;
   counts?: { asks: number; intents: number; tasks: number };
 }) {
   const arrow = (
@@ -64,6 +58,13 @@ export function IntentsLegend({
   );
   const number = (value: number | undefined) =>
     value === undefined ? null : <span className="text-fg tabular-nums">{n(value)}</span>;
+  const tasks = (
+    <>
+      <NounIcon noun="task" />
+      {number(counts?.tasks)}
+      {counts ? (counts.tasks === 1 ? " task" : " tasks") : "Tasks"}
+    </>
+  );
   return (
     <span
       data-intents-legend=""
@@ -83,14 +84,16 @@ export function IntentsLegend({
       </span>
       {arrow}
       <span className="sr-only"> handled by </span>
-      <Link
-        href={tasksHref(projectId)}
-        className={`${LEGEND_ITEM} rounded outline-none transition-colors duration-120 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus`}
-      >
-        <NounIcon noun="task" />
-        {number(counts?.tasks)}
-        {counts ? (counts.tasks === 1 ? " task" : " tasks") : "Tasks"}
-      </Link>
+      {projectId ? (
+        <Link
+          href={tasksHref(projectId)}
+          className={`${LEGEND_ITEM} rounded outline-none transition-colors duration-120 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus`}
+        >
+          {tasks}
+        </Link>
+      ) : (
+        <span className={LEGEND_ITEM}>{tasks}</span>
+      )}
     </span>
   );
 }

@@ -34,9 +34,14 @@ name ingest records is made of (letters, digits, `_`, `.`, `-`). `queryPropertie
 `check.ts` is what a check reads and how it compares, for check scorers, funnel steps and evals. `views/dashboards/json-schemas.ts` derives the JSON Schemas under
 `docs/schemas`.
 
+`request-read.ts` is `requestRead()`, the mark of a request-time read (Next's `connection()`): the
+open-source session and the database gate (`platform/db/request.ts`) wait on it, so under Cache
+Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
+it resolves at once; every other refusal Next raises still throws.
+
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`: `evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `agentsPages`, `toolRunInsights`, `evals`, `githubRepositories`, `agents`,
-`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`, `runSteps`, `agentConfig`,
+`sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`, `healthFixedWindow`, `agentConfig`,
 `overviewSetup`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
@@ -142,6 +147,8 @@ the reader belongs to opens, whichever is active.
 `selfTelemetryProjectId` (the project those calls are not exported for). The core's model-call seam
 and the edition's copy start their spans with it, and `platform/otel/ratel-export.ts` selects them.
 
+`timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.flag`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
+
 `registry.ts` is what a module contributes to the background machinery (job handlers, drain
 steps) and, from an edition only, `mcpOperations`: MCP tools over data only the edition holds
 (Cloud's wallets and API usage). Each names its id, title, description, keywords, scope (project
@@ -224,7 +231,9 @@ first. Its rail entries come from `composition.projectNav`. The open-source edit
 
 `linkPreview` gives the root layout the canonical origin, the words a shared link unfurls into and, optionally, its social card image
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,
-`BASE_URL`). `OnboardingArt` replaces the first-run screen's backdrop and card emblem; without it
+`BASE_URL`); the root layout reads it per request, after `connection()`. `RootProvider` renders
+inside the root layout's request boundary, after `connection()`, so it may read the environment and
+the request. `OnboardingArt` replaces the first-run screen's backdrop and card emblem; without it
 the static dot field and the badger mark stay. `accountNote` is a line under the name and email at
 the top of the account menu (Cloud's "Local session (auth bypassed)").
 

@@ -1,12 +1,18 @@
 import { z } from "zod";
 import type { McpAuthContext } from "@/lib/mcp/auth";
-import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
+import { invalidParams, McpOperationError, needsPerson, notFound } from "@/lib/mcp/errors";
 import {
-  CONTENT_WITHHELD_HINT,
+  contentWithheldHint,
   defaultContentAccessDeps,
   mayReadContent,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
+import {
+  type ConsoleLink,
+  defaultConsoleLink,
+  PUSH_STEP,
+  personStepOf,
+} from "@/lib/mcp/operations/person-steps";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, truncateText } from "@/lib/mcp/serialize";
 import { getProjectById } from "@/lib/platform/projects/queries";
@@ -21,6 +27,7 @@ import {
   type StartRunOptions,
   type StartRunResult,
   sandboxesEnabledForProject,
+  sandboxesHref,
   sandboxRunStatus,
   sandboxSecretSources,
   startRun,
@@ -55,6 +62,8 @@ export interface SandboxOperationDeps {
     sandboxName: string,
     names: readonly string[],
   ): Promise<Array<{ name: string; source: SandboxSecretSource }>>;
+  /** An absolute console link for a path, or null with no public origin (`public-origin.ts`). */
+  consoleUrl?(path: string): string | null;
 }
 
 /** How long `sandbox_run` waits for the result. It stays far below the 60 second limit of a call. */
@@ -82,6 +91,7 @@ const defaultDeps: SandboxOperationDeps = {
   now: () => Date.now(),
   mayReadContent: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   secretSources: sandboxSecretSources,
+  consoleUrl: defaultConsoleLink,
 };
 
 const versionIdParam = uuidParam().describe(
@@ -200,9 +210,9 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
           ...(params.params ? { params: params.params } : {}),
           strict: true,
         });
-        if (!started.ok) throw refusal(started);
+        if (!started.ok) throw await refusal(deps, ctx.projectId, version, started);
         const run = await waitForEnd(deps, ctx.projectId, started.run);
-        return runResult(run, await deps.mayReadContent(ctx));
+        return runResult(run, await deps.mayReadContent(ctx), linkOf(deps), ctx.projectId);
       },
     }),
     defineOperation({
@@ -223,7 +233,7 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
         await requireSandboxes(deps, ctx.projectId);
         const run = await deps.getRun(ctx.projectId, params.runId);
         if (!run) throw notFound("sandbox run");
-        return runResult(run, await deps.mayReadContent(ctx));
+        return runResult(run, await deps.mayReadContent(ctx), linkOf(deps), ctx.projectId);
       },
     }),
   ];
@@ -246,6 +256,9 @@ function groupByName(versions: readonly SandboxVersionDetail[]) {
   return [...byName.entries()].map(([name, rows]) => ({
     name,
     newestReadyVersionId: rows.find((row) => row.status === "ready")?.id ?? null,
+    // The version to read with sandbox_get_version: the newest ready one, else the newest. A
+    // sandbox whose versions all failed still opens, on the version that says why.
+    versionId: (rows.find((row) => row.status === "ready") ?? rows[0])?.id ?? null,
     versionCount: rows.length,
     versions: rows.slice(0, VERSIONS_PER_SANDBOX).map((row) => ({
       versionId: row.id,
@@ -302,7 +315,14 @@ async function findVersion(
     ]);
   }
   const version = await deps.newestReady(projectId, params.name);
-  if (!version) throw notFound(`ready version of the sandbox "${params.name.slice(0, 63)}"`);
+  if (!version) {
+    const name = params.name.slice(0, 63);
+    throw needsPerson("not_found", `No ready version of the sandbox "${name}" found.`, {
+      reason: "no_ready_version",
+      personStep: PUSH_STEP,
+      consoleUrl: linkOf(deps)(sandboxesHref(projectId)),
+    });
+  }
   return version;
 }
 
@@ -337,10 +357,32 @@ const REFUSAL_CODE = {
   limit_reached: "quota_exceeded",
 } as const;
 
-function refusal(started: Exclude<StartRunResult, { ok: true }>): McpOperationError {
-  return new McpOperationError(REFUSAL_CODE[started.reason], started.message, {
-    reason: started.reason,
-  });
+function linkOf(deps: SandboxOperationDeps): ConsoleLink {
+  return (path) => (deps.consoleUrl ?? defaultConsoleLink)(path);
+}
+
+async function refusal(
+  deps: SandboxOperationDeps,
+  projectId: string,
+  version: SandboxVersionDetail,
+  started: Exclude<StartRunResult, { ok: true }>,
+): Promise<McpOperationError> {
+  const code = REFUSAL_CODE[started.reason];
+  const secrets =
+    started.reason === "missing_secrets"
+      ? (await deps.secretSources(projectId, version.name, version.config.secrets ?? []))
+          .filter(({ source }) => source === "missing")
+          .map(({ name }) => name)
+      : [];
+  // The call named this version: when it is not ready, a push makes another one. The message says
+  // to wait for it or to run another version, an agent's step.
+  const step = personStepOf(
+    { reason: started.reason, sandbox: version.name, secrets, versionStatus: version.status },
+    projectId,
+    linkOf(deps),
+  );
+  if (!step) return new McpOperationError(code, started.message, { reason: started.reason });
+  return needsPerson(code, started.message, { reason: started.reason, ...step });
 }
 
 async function waitForEnd(
@@ -361,7 +403,7 @@ async function waitForEnd(
  * Input and output first: they are what the agent asked for. The rest explains them. Without
  * content access the captured text (input, output, params, tool call data, logs) is null.
  */
-function runResult(run: SandboxRun, readable: boolean) {
+function runResult(run: SandboxRun, readable: boolean, link: ConsoleLink, projectId: string) {
   const status = sandboxRunStatus(run.status);
   const logs = readable ? tail(run.logs) : { text: null, truncated: false };
   const toolCalls = capRows(toolCallsOf(run), MAX_TOOL_CALLS);
@@ -408,7 +450,7 @@ function runResult(run: SandboxRun, readable: boolean) {
       ...(readable ? {} : { contentWithheld: true }),
     },
     ...(truncated ? { truncated: true } : {}),
-    hint: readable ? hint : `${hint} ${CONTENT_WITHHELD_HINT}`,
+    hint: readable ? hint : `${hint} ${contentWithheldHint(projectId, link)}`,
   };
 }
 

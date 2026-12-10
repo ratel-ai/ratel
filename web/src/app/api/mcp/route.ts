@@ -12,7 +12,6 @@ import { withRequestLog } from "@/lib/platform/request-log";
  *
  * The native BM25 addon and node:crypto both need the Node runtime.
  */
-export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export const POST = withRequestLog(createMcpRouteHandler());

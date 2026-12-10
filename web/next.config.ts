@@ -1,15 +1,37 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
 
-// The Cloud adapters are reached through one build-time alias (ADR-0003). It resolves to the
-// private composition only when the Cloud edition is built; the open-source build never sees ee/.
+// The edition folder (ADR-0022): RATEL_EDITION_DIR, absolute or relative to web/. With the variable
+// unset it is the legacy folder ee/src, which the open-source build never reads.
+const webDir = process.cwd();
+const repoRoot = path.join(webDir, "..");
+const editionDir = path.resolve(webDir, process.env.RATEL_EDITION_DIR || "../ee/src");
+// The edition's adapters are reached through one build-time alias. It resolves to the edition's
+// composition only when the Cloud edition is built.
 const eeCompositionTarget =
   process.env.RATEL_COMPOSITION === "cloud"
-    ? "../ee/src/src/composition.ts"
+    ? fromWeb(path.join(editionDir, "src", "composition.ts"))
     : "./src/lib/composition/ee-absent.ts";
+// Turbopack reads no file above its root, and the trace copies none: the root holds this
+// repository and the edition folder. Unset, it is this repository, as before.
+const buildRoot = process.env.RATEL_EDITION_DIR ? commonFolder(repoRoot, editionDir) : repoRoot;
+// An edition named by the variable may bring its own TypeScript project, which extends
+// web/tsconfig.json and adds its files and aliases. Next reads the path from web/.
+const editionTsconfig = path.join(editionDir, "tsconfig.json");
+const tsconfigPath =
+  process.env.RATEL_EDITION_DIR && existsSync(editionTsconfig)
+    ? fromWeb(editionTsconfig)
+    : undefined;
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Cache Components: a page renders its static shell at build and streams what reads the request
+  // or the database behind <Suspense>. Routes not converted yet export `instant = false`.
+  cacheComponents: true,
+  // Partial Prefetching stays off: it renders every request a second time and puts that copy in the
+  // page's HTML (17-29 kB a page). Links still prefetch each route's static shell without it.
+  partialPrefetching: false,
   // `next dev` would write web/AGENTS.md (Next 16.3+); the repo's AGENTS.md is the source.
   agentRules: false,
   // `next dev` would print each server action's arguments, secrets (a webhook URL) included.
@@ -40,11 +62,16 @@ const nextConfig: NextConfig = {
   // Next holds that much of each request body in memory before any route checks a key. A bundle
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   experimental: { useTypeScriptCli: false },
+  // The perf scripts' builds (web/scripts/perf, RATEL_PERF_BUILD=1) skip the type check: on a
+  // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. Every
+  // other build checks types as before.
+  typescript: { tsconfigPath, ignoreBuildErrors: process.env.RATEL_PERF_BUILD === "1" },
   // A self-contained server bundle for the image: `node web/server.js`, no pnpm at runtime.
   // The tracing root is the monorepo root so the workspace packages and the native
-  // `@ratel-ai/sdk` addon are copied into .next/standalone.
+  // `@ratel-ai/sdk` addon are copied into .next/standalone. With an edition folder outside this
+  // repository the root is higher, and server.js sits at the path of web/ from that root.
   output: "standalone",
-  outputFileTracingRoot: path.join(process.cwd(), ".."),
+  outputFileTracingRoot: buildRoot,
   // The MCP Apps views (the @ratel/mcp-apps package, built before Next) are read from disk by
   // lib/mcp/apps/load.ts through the package's VIEWS_PATH. Turbopack copies that file into
   // .next/server/assets (it is a `new URL(..., import.meta.url)`); the include keeps it in the
@@ -53,6 +80,7 @@ const nextConfig: NextConfig = {
     "/api/mcp": ["../mcp-apps/dist/views.json"],
   },
   turbopack: {
+    root: buildRoot,
     resolveAlias: {
       "#ee-composition": eeCompositionTarget,
       // The settings (src/config.ts) read files: a browser bundle gets the defaults instead
@@ -121,3 +149,16 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+
+/** A path as Next wants it in this file: relative to web/, with forward slashes. */
+function fromWeb(file: string): string {
+  const relative = path.relative(webDir, file).split(path.sep).join("/");
+  return relative.startsWith(".") ? relative : `./${relative}`;
+}
+
+/** The deepest folder that holds both. */
+function commonFolder(a: string, b: string): string {
+  const [left, right] = [a, b].map((folder) => path.resolve(folder).split(path.sep));
+  const shared = left.findIndex((part, i) => part !== right[i]);
+  return (shared === -1 ? left : left.slice(0, shared)).join(path.sep) || path.sep;
+}

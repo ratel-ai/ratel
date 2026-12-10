@@ -12,6 +12,7 @@ import { TraceView } from "@/components/console/traces/TraceView";
 import type { TrialSide } from "@/lib/views/evals/pages-load";
 import { evalHref, evalsHref, runHref } from "@/lib/views/evals/paths";
 import type { TrialViews } from "@/lib/views/evals/trial-views";
+import { TRIAL_DESCRIPTION } from "./EvalsSkeletons";
 import { TrialPanel } from "./TrialPanel";
 
 /**
@@ -47,7 +48,7 @@ export function TrialView({
     <Page>
       <PageHeader
         title={`${caseName} · trial ${candidate.trial.index + 1}`}
-        description="This run on the left, the pinned baseline on the right: the same row, variant and trial number."
+        description={TRIAL_DESCRIPTION}
         crumbs={crumbs}
       />
       <PageBody wide>

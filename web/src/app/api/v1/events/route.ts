@@ -17,8 +17,6 @@ import {
   syncIntentGraphLiveFromStatus,
 } from "@/lib/readings/intent-graph/queries";
 
-export const runtime = "nodejs";
-
 const runtimeEventsRateLimiter = createTokenBucketRateLimiter({
   limitPerMinute: 120,
   burst: 240,

@@ -1,39 +1,46 @@
+import { Suspense } from "react";
 import { RunStepsView } from "@/components/console/run-steps/RunStepsView";
 import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
+import { TasksSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { TasksNoDatabase, TasksView } from "@/components/console/tasks/TasksView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { runStepsOn } from "@/lib/platform/run-steps-flag";
 import { loadPageProgress } from "@/lib/views/freshness/page";
 import { loadRunSteps } from "@/lib/views/run-steps/load";
 import { parseSequenceIndex, parseTasksView, tasksHref } from "@/lib/views/run-steps/paths";
 import { buildTaskList } from "@/lib/views/tasks/model";
 import { loadTaskFixes, loadTasksInputs } from "@/lib/views/tasks/page-model";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Tasks" };
+
+type TasksPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 /**
  * Tasks at the project level. Owned (ADR-0004): the project comes from the console scope.
  *
- * With `runSteps` on (ADR-0020) the page has two views: By tools, the tasks as before, and By
- * steps (`?view=steps`), every turn grouped by all the steps its trace shows. Off, no switch: the
- * page is the one before.
+ * Two views (ADR-0020): By tools, the tasks, and By steps (`?view=steps`), every turn grouped by
+ * all the steps its trace shows.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function TasksPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  if (!isDbConfigured()) return <TasksNoDatabase />;
+export default function TasksPage(props: TasksPageProps) {
+  return (
+    <Suspense fallback={<TasksSkeleton topLevel />}>
+      <TasksPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function TasksPageContent({ params, searchParams }: TasksPageProps) {
+  if (!(await dbConfigured())) return <TasksNoDatabase />;
   const { projectId } = await params;
   const { project, organization } = await requireProjectScope(projectId);
   const search = await searchParams;
-  const stepsOn = await runStepsOn({ projectId: project.id, organizationId: organization.id });
-  const view = parseTasksView(search.view, stepsOn);
+  const view = parseTasksView(search.view);
   const [inputs, fixes, progress, steps] = await Promise.all([
     loadTasksInputs(project.id, { selfCorrectionsTile: true }),
     loadTaskFixes(project.id, organization),
@@ -48,7 +55,7 @@ export default async function TasksPage({
       : Promise.resolve(null),
   ]);
   const model = buildTaskList(inputs, { fixes });
-  const viewSwitch = stepsOn ? (
+  const viewSwitch = (
     <LinkSwitch
       label="Tasks by"
       options={[
@@ -56,7 +63,7 @@ export default async function TasksPage({
         { href: tasksHref(project.id, "steps"), label: "By steps", active: view === "steps" },
       ]}
     />
-  ) : undefined;
+  );
   const stepsView = steps ? (
     <RunStepsView
       model={steps}

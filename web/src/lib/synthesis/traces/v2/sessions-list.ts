@@ -11,6 +11,11 @@ import {
   type SessionsDb,
 } from "@/lib/synthesis/traces-sessions/cursor";
 import type { SessionsFilter } from "@/lib/synthesis/traces-sessions/view";
+import {
+  failedSessionsByLastRunCte,
+  lastRunCte,
+  sessionFailedByLastRunSql,
+} from "./session-status-sql";
 
 /**
  * The Sessions tab (RC-502, decisions
@@ -30,8 +35,9 @@ import type { SessionsFilter } from "@/lib/synthesis/traces-sessions/view";
  * rows only.
  *
  * Status (derived): Active when the session has an open turn or its last
- * activity is less than 5 minutes old; else Failed when a turn failed (an
- * error step, or an error span in its trace); else Completed.
+ * activity is less than 5 minutes old; else Failed when its last run failed
+ * by the shared failed-run rule (RAT-2130, `session-status-sql.ts`); else
+ * Completed. One failed step the agent recovered from does not fail it.
  *
  * PRIVACY: the text is read only through `listRunAsks`; every other read is ids, counts and times.
  */
@@ -147,17 +153,9 @@ export function sessionListPageQuery(
   traces?: TraceFilter,
 ): SQL {
   const matches = traceFilterCondition(projectId, traces);
-  // Failed sessions are found once per page: closed turns with an error step,
-  // plus OTLP turns whose trace has an error span (by `otlp:<trace id>` on
-  // `trace_turns_project_turn_key_idx`), not one lookup per walked turn.
-  const failedSessions = sql`with failed_sessions as (
-      select f.session_id from trace_turns f
-      where f.project_id = ${projectId} and f.error_count > 0
-      union
-      select f.session_id from otel_trace_summaries s
-      join trace_turns f on f.project_id = s.project_id and f.turn_key = ${OTLP_KEY} || s.trace_id
-      where s.project_id = ${projectId} and s.has_error
-    )`;
+  // Failed sessions are found once per page (RAT-2130: the sessions whose last
+  // run failed), not one lookup per walked turn.
+  const failedSessions = failedSessionsByLastRunCte(projectId, OTLP_KEY);
   return sql`
     ${filter === "failed" ? failedSessions : sql``}
     ${matches ? matchedSessions(projectId, matches, filter === "failed" ? sql`,` : sql`with`) : sql``}
@@ -269,23 +267,25 @@ async function loadRows(
         where e.trace_id is not null
       ),
       traces as (
-        select r.session_id, sum(s.input_tokens + s.output_tokens) as tokens, sum(s.cost_usd) as cost, bool_or(s.has_error) as has_error
+        select r.session_id, sum(s.input_tokens + s.output_tokens) as tokens, sum(s.cost_usd) as cost
         from session_traces r
         join otel_trace_summaries s on s.project_id = ${projectId} and s.trace_id = r.trace_id
         group by r.session_id
       )
+      , ${lastRunCte("last_run", projectId, "session_traces")}
       select t.session_id as id,
         count(*)::int as turns,
         to_char(min(t.started_at) at time zone 'UTC', ${AT_FORMAT}) as started_at,
         to_char(max(t.ended_at) at time zone 'UTC', ${AT_FORMAT}) as ended_at,
         bool_or(t.status = 'open') as open,
-        bool_or(t.error_count > 0) or coalesce(max(x.has_error::int) = 1, false) as failed,
+        ${sessionFailedByLastRunSql("t", "l")} as failed,
         max(x.tokens) as tokens,
         max(x.cost) as cost,
         (array_agg(t.trace_id order by t.started_at, t.id))[1] as first_trace,
         (array_agg(t.trace_id order by t.started_at desc, t.id desc))[1] as last_trace
       from turns t
       left join traces x on x.session_id = t.session_id
+      left join last_run l on l.session_id = t.session_id
       group by t.session_id`),
   );
   const byId = new Map(aggregates.map((row) => [row.id, row]));

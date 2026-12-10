@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
-import { Skeleton } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
 import { Plus } from "lucide-react";
 import Link from "next/link";
@@ -15,6 +14,7 @@ import { scrollToReveal, widgetToReveal } from "@/components/console/home/focuse
 import type { ItemFrames } from "@/components/console/home/focused/item-bodies";
 import { useOverviewLayout } from "@/components/console/home/focused/OverviewLayout";
 import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { placeWords } from "@/lib/console/grid/edit-mode";
 import { GRID_GAP_PX, type GridStep } from "@/lib/console/grid/layout";
 import {
@@ -212,10 +212,5 @@ function SourceLink({ dashboard }: { dashboard: { name: string; href: string } |
 }
 
 function Waiting({ title }: { title: string }) {
-  return (
-    <div role="status" className="h-full min-h-32 p-4">
-      <span className="sr-only">Loading {title}</span>
-      <Skeleton className="size-full min-h-24" />
-    </div>
-  );
+  return <WidgetSkeleton label={`Loading ${title}`} />;
 }

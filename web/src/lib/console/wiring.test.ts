@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CAPTURE_DIFF_LINES } from "@/components/console/health/capture-nudge-model";
@@ -75,7 +75,7 @@ test("a project page asks for the last-project cookie when it names another proj
 test("the project layout returns its page when no database is configured", () => {
   assert.match(
     source("app/(console)/project/[projectId]/layout.tsx"),
-    /if \(!isDbConfigured\(\)\) return children/,
+    /if \(!\(await dbConfigured\(\)\)\) return children/,
   );
 });
 
@@ -120,6 +120,26 @@ test("the Sessions list page checks the project scope itself, as its two routes 
   );
 });
 
+test("the root layout reads the edition and the browser config per request, script first, with or without a provider", () => {
+  const layout = source("app/layout.tsx");
+  const root = layout.slice(layout.indexOf("async function RequestRoot"));
+  assert.match(root, /^async function RequestRoot\(.*\) \{\n\s*await connection\(\);/);
+  // Written beside the provider, never inside it: the open-source edition has none.
+  assert.match(
+    root,
+    /<script dangerouslySetInnerHTML=\{\{ __html: appConfigScript\(\) \}\} \/>\s*<Provider>\{children\}<\/Provider>/,
+  );
+  assert.match(
+    layout,
+    /<body[^>]*>\s*<StaleBuildRecovery \/>\s*<RequestRoot>\{children\}<\/RequestRoot>/,
+  );
+  // The metadata waits for the request first: only then may it read the deployment's host
+  // (`BASE_URL`, the edition's preview), and it never reads the request's headers or cookies.
+  const metadata = layout.slice(layout.indexOf("generateMetadata"), layout.indexOf("RootLayout"));
+  assert.match(metadata, /^generateMetadata\(\): Promise<Metadata> \{\n\s*await connection\(\);/);
+  assert.doesNotMatch(metadata, /headers|cookies/);
+});
+
 test("a tab from an older deploy reloads: the root layout listens, the error boundaries recover", () => {
   // RC-526: lib/console/stale-build.ts has the logic and its tests; this checks it is mounted.
   assert.match(source("app/layout.tsx"), /<StaleBuildRecovery \/>/);
@@ -133,7 +153,7 @@ test("a tab from an older deploy reloads: the root layout listens, the error bou
 });
 
 test("root metadata sets a title template on the product name, a description and an icon", () => {
-  // The layout builds it per request (`generateMetadata`) from `siteMetadata`, on APP_NAME.
+  // The layout builds it per request (`generateMetadata` awaits `connection()`) from `siteMetadata`.
   assert.match(source("app/layout.tsx"), /siteMetadata\(APP_NAME,/);
   const metadata = source("lib/platform/site-metadata.ts");
   // biome-ignore lint/suspicious/noTemplateCurlyInString: the placeholder as it is written in the source file
@@ -164,9 +184,13 @@ test("startup lends the edition the onboarding service with the other core servi
 });
 
 test('the playground page is headed "Test a search", under Catalog', () => {
+  // The page and its skeleton share the title and the Catalog crumb.
   const page = source("app/(console)/project/[projectId]/playground/page.tsx");
-  assert.match(page, /title="Test a search"/);
-  assert.match(page, /crumbs=\{\[\{ label: "Catalog"/);
+  assert.match(page, /title=\{PLAYGROUND_TITLE\}/);
+  assert.match(page, /crumbs=\{catalogCrumbs\(project\.id\)\}/);
+  const skeleton = source("components/console/playground/PlaygroundSkeleton.tsx");
+  assert.match(skeleton, /export const PLAYGROUND_TITLE = "Test a search";/);
+  assert.match(skeleton, /crumbs=\{catalogCrumbs\(\)\}/);
 });
 
 test("the shell hands the edition's overlays and palette actions to the frame, which mounts the overlays after the shortcuts dialog", () => {
@@ -191,6 +215,22 @@ test("the shell decides agentsPages per organization and the rail reads it (RP-2
     source("components/console/shell/AppFrame.tsx"),
     /entityPagesOrganizations\?\.includes\(organization\.id\)[\s\S]*consoleNav\(\{[\s\S]*entityPages,/,
   );
+});
+
+test("the shell asks the edition's hidden nav in the same wait as the organization gates (RTL-862)", () => {
+  const shell = source("components/console/shell/ConsoleShell.tsx");
+  // A wait runs to the `]);` that ends its line: a read inside it may end in `[])` of its own.
+  const waits = shell.match(/await Promise\.all\(\[[\s\S]*?\]\);$/gm) ?? [];
+  const gates = waits.find((wait) => wait.includes("agentsOrganizationIds(organizations)"));
+  assert.ok(gates, "the organization gates wait together");
+  for (const read of [
+    "entityPagesOrganizationIds(organizations)",
+    "sandboxOrganizationIds(organizations)",
+    "evalsOrganizationIds(organizations)",
+    "hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations)",
+  ]) {
+    assert.ok(gates.includes(read), `${read} starts with the gates`);
+  }
 });
 
 test("the shell decides sentimentAnalysis per organization and the rail reads it", () => {
@@ -262,4 +302,48 @@ test("Root cause analysis's old address opens the panel with the row it named", 
     source("app/(console)/project/[projectId]/health/root-causes/page.tsx"),
     /rootCausesHref\([\s\S]*open: query\.open/,
   );
+});
+
+/** Every source file under `dir`, as paths relative to `base`. */
+function sourcesUnder(dir: string, base: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(ts|tsx)$/.test(file) && !/\.test\.tsx?$/.test(file))
+    .map((file) => relative(base, join(dir, file)));
+}
+
+test("one console shell: only (console)/layout.tsx renders ConsoleLayout or ConsoleFrame (RTL-2072)", () => {
+  // A route group that renders its own copy of the shell remounts it on every navigation in or
+  // out of the group: the shell skeleton shows and the sidebar loses its scroll. Gated areas are
+  // nested route groups under (console), whose layouts call notFound() when off. With the
+  // edition linked, its routes (app/(ee)) and its modules (ee/src/src) are checked too.
+  const allowed = new Set([
+    join("app", "(console)", "layout.tsx"),
+    // The shell's own module.
+    join("components", "console", "shell", "ConsoleFrame.tsx"),
+    // `/` redirects before any byte; it frames only its two terminal states (no database, no
+    // session), from which no console navigation keeps a shell.
+    join("app", "page.tsx"),
+  ]);
+  const importsShell =
+    /import[^;]*\b(ConsoleFrame|ConsoleLayout)\b[^;]*;|from "@\/app\/\(console\)\/layout"/;
+  const ee = join(APP_ROOT, "..", "..", "ee", "src", "src");
+  const files = [
+    ...sourcesUnder(join(APP_ROOT, "app"), APP_ROOT),
+    ...sourcesUnder(join(APP_ROOT, "components"), APP_ROOT),
+    ...(existsSync(ee) ? sourcesUnder(ee, APP_ROOT) : []),
+  ];
+  const offenders = files.filter(
+    (file) => !allowed.has(file) && importsShell.test(readFileSync(join(APP_ROOT, file), "utf8")),
+  );
+  assert.deepEqual(offenders, []);
+  for (const group of ["(evals)", "(sandbox)", "(repositories)"]) {
+    assert.ok(
+      !existsSync(join(APP_ROOT, "app", group)),
+      `${group} is a top-level route group again`,
+    );
+  }
+  for (const gate of ["(evals-gate)", "(sandbox-gate)", "(repositories-gate)"]) {
+    const layout = source(join("app", "(console)", gate, "project", "[projectId]", "layout.tsx"));
+    assert.match(layout, /\bnotFound\(\)/, gate);
+  }
 });

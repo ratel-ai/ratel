@@ -5,18 +5,24 @@ import { SpansPageV2 } from "./spans-v2";
 
 export const metadata = { title: "Spans" };
 
-export default async function SpansPage({
-  params,
-  searchParams,
-}: {
+type SpansPageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<TraceListSearchParams>;
-}) {
-  const { projectId } = await params;
-  // See ../page.tsx: a Suspense boundary, not a loading file, so filters don't flash a skeleton.
+};
+
+/**
+ * Synchronous, so the prefetched App Shell carries the tab's skeleton and a click shows it at
+ * once; see `../page.tsx` for why a Suspense boundary and not a route `loading.tsx`.
+ */
+export default function SpansPage(props: SpansPageProps) {
   return (
-    <Suspense fallback={<ListSkeleton />}>
-      <SpansPageV2 projectId={projectId} searchParams={await searchParams} />
+    <Suspense fallback={<ListSkeleton tab="spans" />}>
+      <SpansPageContent {...props} />
     </Suspense>
   );
+}
+
+async function SpansPageContent({ params, searchParams }: SpansPageProps) {
+  const { projectId } = await params;
+  return <SpansPageV2 projectId={projectId} searchParams={await searchParams} />;
 }

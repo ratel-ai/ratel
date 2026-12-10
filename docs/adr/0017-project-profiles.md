@@ -4,9 +4,8 @@
 
 Superseded by [ADR 0020](0020-run-steps.md). The project kind (who we watch), its detection, the
 Project kind setting and `get_project_profile` / `set_project_profile` are removed. What content
-exists is read per step type behind `runSteps`, and the run-level issues below moved behind `runSteps`
-too. It first shipped on for every project without a flag (#571); with `runSteps` off, every project
-reads as before #571.
+exists is read per step type, and the run-level issues below are raised for every project, as
+ADR 0020 says.
 
 ## Context
 

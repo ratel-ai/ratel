@@ -66,6 +66,9 @@ test("series aggregates skip non-numbers and say when there is nothing", () => {
   assert.equal(aggregate([2, 9, 4], "max"), 9);
   assert.equal(aggregate([2, 9, 4], "last"), 4);
   assert.equal(aggregate([], "sum"), null);
+  // A run still running has no score: it is no number, not a 0.
+  assert.equal(aggregate([0.8, null], "last"), 0.8);
+  assert.equal(aggregate([0.5, null, 1], "avg"), 0.75);
 });
 
 test("task shares, per-100 rates and cost read as the task pages print them", () => {

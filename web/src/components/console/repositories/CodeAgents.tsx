@@ -8,7 +8,7 @@ import { Select } from "@ratel/design-system/select";
 import { toast } from "@ratel/design-system/toast";
 import { Bot, ChevronRight } from "lucide-react";
 import { Fragment, useState } from "react";
-import { updateCodeAgentAction } from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+import { updateCodeAgentAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import { toolCountsLabel } from "@/lib/console/repositories/page-model";
 import type { CodeAgentPatch, CodeAgentView } from "@/lib/views/repositories";
 

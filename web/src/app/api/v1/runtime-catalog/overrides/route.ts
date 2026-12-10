@@ -11,8 +11,6 @@ import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 const deps: RuntimeCatalogOverridesGetDeps = {
   scope: BEARER_ROUTE_SCOPES["GET /api/v1/runtime-catalog/overrides"],
   resolveProjectFromBearer,

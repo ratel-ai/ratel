@@ -10,6 +10,7 @@ import { MISSING } from "@/lib/synthesis/traces/v2/format";
 import { conditionText } from "@/lib/views/alerts/format";
 import { alertHref, newAlertHref } from "@/lib/views/alerts/links";
 import { RelativeTime } from "../traces/cells";
+import { ALERTS_DESCRIPTION } from "./NewAlertFrame";
 import { type AlertItem, PauseSwitch, RuleState } from "./parts";
 
 /** The project's alerts, or the way to the first one. */
@@ -84,7 +85,7 @@ export function AlertsList({
     <Page>
       <PageHeader
         title="Alerts"
-        description="A message when a metric crosses a threshold, and one when it recovers."
+        description={ALERTS_DESCRIPTION}
         actions={alerts.length > 0 ? create : undefined}
       />
       <PageBody wide>

@@ -117,7 +117,7 @@ const SEARCH_GATEWAY: SetupCounts = {
   sdk: NO_SDK,
 };
 
-/** What content the traces hold, as `runSteps` reads it (ADR-0020): from the stored setup facts. */
+/** What content the traces hold, as Run steps read it (ADR-0020): from the stored setup facts. */
 const seen = (counts: SetupCounts) => contentSeen(buildSetupFacts(counts));
 
 test("Beluga MCP and ratel-cloud-mcp hold no model call: no message to capture", () => {
@@ -132,11 +132,11 @@ test("Cato sends its model calls with the words turned off", () => {
 
 test("Pillar sends its words; a chat sending some of them reads as partial", () => {
   assert.equal(seen(PILLAR), "text");
-  const vibiz = {
+  const someWordsSent = {
     ...PILLAR,
     otel: { ...PILLAR.otel, modelCalls: 3928, modelCallsWithPrompt: 767 },
   };
-  assert.equal(seen(vibiz), "partial");
+  assert.equal(seen(someWordsSent), "partial");
   assert.ok(wordsMeasurable({ content: "partial" }));
 });
 

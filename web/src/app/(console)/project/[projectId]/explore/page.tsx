@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { TaskNamesProvider } from "@/components/console/dashboards/TaskNamesProvider";
+import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
 import { ExploreView } from "@/components/console/explore/ExploreView";
 import { PropertyChoicesProvider } from "@/components/console/properties/PropertyChoicesProvider";
 import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerProvider";
@@ -19,21 +21,29 @@ import { panelsOfAddress } from "@/lib/views/explore/state";
 import { loadWidgetForm } from "../dashboards/form-data";
 import { resolveExplorePage } from "./context";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Explore" };
+
+type ScopedExplorePageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<TraceListSearchParams>;
+};
 
 /**
  * One to four panels over the filters and the time window in the URL. Nothing is stored. Each load
  * logs one `explore_page_load` line: the organization, the project, the panels that failed, the
  * status and the time.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function ScopedExplorePage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<TraceListSearchParams>;
-}) {
+export default function ScopedExplorePage(props: ScopedExplorePageProps) {
+  return (
+    <Suspense fallback={<ExploreSkeleton />}>
+      <ScopedExplorePageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ScopedExplorePageContent({ params, searchParams }: ScopedExplorePageProps) {
   const { projectId } = await params;
   return withProjectLogContext(projectId, () =>
     logTimed(
