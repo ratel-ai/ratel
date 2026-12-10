@@ -890,6 +890,13 @@
       "when": 1796824285862,
       "tag": "0126_run_failed",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1796920192600,
+      "tag": "0127_telemetry_clickhouse",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,8 @@
 import { and, eq, inArray, or } from "drizzle-orm";
+import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { insertEventsWithMetrics } from "@/lib/ingest/otlp/queries";
 import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import type { ReprocessPlan, StoredEvent, StoredEventKeys } from "./reprocess";
 
@@ -12,7 +14,7 @@ import type { ReprocessPlan, StoredEvent, StoredEventKeys } from "./reprocess";
 
 export type ReprocessDb = Pick<
   ReturnType<typeof getDb>,
-  "select" | "insert" | "update" | "transaction"
+  "select" | "insert" | "update" | "transaction" | "execute"
 >;
 
 export async function findStoredEvents(
@@ -79,18 +81,26 @@ export async function applyReprocessPlan(
   projectId: string,
   plan: ReprocessPlan,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
-    for (const update of plan.updates) {
-      await tx
-        .update(events)
-        .set(update.event)
-        .where(and(eq(events.id, update.eventId), eq(events.projectId, projectId)));
-      const { eventTime: _keep, ...metric } = update.metric;
-      await tx
-        .insert(eventMetrics)
-        .values({ ...update.metric, eventId: update.eventId, projectId })
-        .onConflictDoUpdate({ target: eventMetrics.eventId, set: metric });
-    }
-    if (plan.inserts.length > 0) await insertEventsWithMetrics(projectId, plan.inserts, tx);
-  });
+  await withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      for (const update of plan.updates) {
+        await tx
+          .update(events)
+          .set(update.event)
+          .where(and(eq(events.id, update.eventId), eq(events.projectId, projectId)));
+        const { eventTime: _keep, ...metric } = update.metric;
+        await tx
+          .insert(eventMetrics)
+          .values({ ...update.metric, eventId: update.eventId, projectId })
+          .onConflictDoUpdate({ target: eventMetrics.eventId, set: metric });
+      }
+      // The restated calls, to ClickHouse (ADR-0024); the inserts write their own.
+      await writeClickHouse(
+        tx,
+        modelCallsReader,
+        plan.updates.map((update) => ({ projectId, key: update.eventId })),
+      );
+      if (plan.inserts.length > 0) await insertEventsWithMetrics(projectId, plan.inserts, tx);
+    }),
+  );
 }
