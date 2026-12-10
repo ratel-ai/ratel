@@ -490,6 +490,13 @@ test("the Dockerfile's build stages send no Next telemetry", () => {
   assert.match(dockerfile, /FROM node:\S+ AS base\n(?:(?!FROM ).*\n)*ENV NEXT_TELEMETRY_DISABLED=1\n/);
 });
 
+test("print_public_access says that an invited person needs the proxy login too", async () => {
+  const { stdout } = await sh('DOMAIN=ratel.example.com TLS=acme INSTALL_DIR=/srv/ratel\nprint_public_access');
+  assert.match(stdout, /Open: +https:\/\/ratel\.example\.com/);
+  assert.match(stdout, /Invites: +an invite link opens only after this login/);
+  assert.match(stdout, /send\s+this user and password with each invite link/);
+});
+
 test("write_caddyfile lets the API-key routes and /api/health pass without the login", async () => {
   const { stdout } = await caddyfile("ratel.example.com", HASH, "acme");
   const matcher = stdout.match(/^\t@open path (.+)$/m)?.[1].split(" ");

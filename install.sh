@@ -743,6 +743,10 @@ print_public_access() {
   info ""
   info "The SDK and MCP routes ($OPEN_ROUTES) and $HEALTH_ROUTE pass without the login:"
   info "they use project API keys."
+  info ""
+  info "Invites:  an invite link opens only after this login, as every console page does. So send"
+  info "          this user and password with each invite link, on a private channel. The person"
+  info "          then chooses their own Ratel password."
 }
 
 print_private_access() {

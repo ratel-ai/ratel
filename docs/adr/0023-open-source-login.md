@@ -119,7 +119,9 @@ change) stay theirs.
   session.
 - SDKs, MCP clients, webhooks and the cron route work as before, with their own credentials.
 - The installer's Caddy basic auth (public mode) still works. It is now a second login in front
-  of the console. Removing it is a follow-up.
+  of the console, so an invited person needs it too before `/join` opens: the installer and the
+  README tell the admin to send it with the invite link. Opening `/join` alone would not help,
+  because the console behind it asks for the same login. Removing it is a follow-up.
 - A project key is no person, so it is never an organization admin over MCP, even with full
   access: the open-source session has no `keysActAsAdmin`. The operations that need an admin
   (repository link, unlink and setup, the Ratel Cloud switch, the agent's Slack card channel, a
