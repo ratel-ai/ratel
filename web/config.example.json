@@ -13,8 +13,7 @@
   "jobs": { "runningPerProject": 1 },
   "experimentalFeatures": false,
   "flags": {
-    "evalGate": true,
-    "mcpApps": false
+    "evalGate": true
   },
   "traceSignals": {
     "windowDays": 30,

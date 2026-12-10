@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { mcpAppsFlagSubject } from "./apps/flag";
 import { authDistinctId, authOrganizationId, isProjectBound, type McpAuthContext } from "./auth";
 import { dispatchOperation } from "./dispatch";
 import { credentialMayReadContent, mayReadContent } from "./operations/content-access";
@@ -97,11 +96,6 @@ test("the project agent is refused for an organization-scope operation", async (
 test("the project agent resolves flags with actor project:<id>, as a project key does", () => {
   assert.equal(mcpActor(agentAuth, PROJECT), `project:${PROJECT}`);
   assert.equal(authDistinctId(agentAuth), `project:${PROJECT}`);
-  assert.deepEqual(mcpAppsFlagSubject(agentAuth), {
-    organizationId: "org-1",
-    projectId: PROJECT,
-    actor: `project:${PROJECT}`,
-  });
   assert.equal(authOrganizationId(agentAuth), "org-1");
   assert.equal(isProjectBound(agentAuth), true);
 });

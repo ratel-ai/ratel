@@ -42,12 +42,16 @@ import { runDrainTick } from "@/lib/jobs/drain";
 import { getDb } from "@/lib/platform/db/client";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
+import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 
 const logger = getLogger("scripts/seed");
 /**
  * The drain, `n` ticks: each runs the registered before-steps, the queued jobs, then the
  * after-steps. After each, the project's queue is settled (`settleProjectQueue`): a worker
  * (`APP_ROLE=worker`) may have claimed the jobs this tick was meant to run.
+ *
+ * A tick's trace summary sweep leaves out the last seconds of spans, for writers still in flight.
+ * The seed's own spans are committed, so a last sweep without that lag reads them all.
  */
 async function drain(n: number, projectId: string): Promise<Array<{ done: number; failed: number }>> {
   const ticks: Array<{ done: number; failed: number }> = [];
@@ -58,6 +62,10 @@ async function drain(n: number, projectId: string): Promise<Array<{ done: number
     if (!(await settleProjectQueue(projectId))) {
       logger.warn({ tick: i + 1 }, "the project's queue did not settle within two minutes");
     }
+  }
+  if (n > 0) {
+    const sweep = await refreshTraceSummaries({ visibilityLagMs: 0 });
+    if (!sweep.caughtUp) logger.warn({ sweep }, "the trace summaries are not complete yet");
   }
   return ticks;
 }

@@ -64,7 +64,7 @@ test("OSS: experimentalFeatures turns them on; another switch does not", async (
   assert.equal(
     await toolRunInsightsOn(
       PROJECT,
-      oss(resolveConfig({ override: { flags: { mcpApps: true } } })),
+      oss(resolveConfig({ override: { flags: { rankingCatalogDrift: true } } })),
     ),
     false,
   );

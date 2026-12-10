@@ -21,7 +21,7 @@ function consoleSourcesPlugin() {
 
 const config = {
   plugins: {
-    // Before Tailwind: the console's stylesheet does not scan mcp-apps/ (see the file).
+    // Before Tailwind: it names the edition folder as a source (see the file).
     [consoleSourcesPlugin()]: {},
     "@tailwindcss/postcss": {},
   },

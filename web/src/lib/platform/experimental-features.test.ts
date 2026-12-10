@@ -18,13 +18,13 @@ test("its own flag turns it on in either edition, and only it", () => {
   const config = settings({ flags: { evalGate: true } });
   for (const edition of [OSS, CLOUD]) {
     assert.equal(experimentalFeatureEnabled("evalGate", config, edition), true);
-    assert.equal(experimentalFeatureEnabled("mcpApps", config, edition), false);
+    assert.equal(experimentalFeatureEnabled("rankingCatalogDrift", config, edition), false);
   }
 });
 
 test("experimentalFeatures turns every feature on in the open-source edition", () => {
   const config = settings({ experimentalFeatures: true });
-  for (const flag of ["evalGate", "mcpApps"] as const) {
+  for (const flag of ["evalGate", "rankingCatalogDrift"] as const) {
     assert.equal(experimentalFeatureEnabled(flag, config, OSS), true);
   }
   assert.equal(
@@ -73,15 +73,15 @@ test("with a port, the edition decides each switch for whoever asks", async () =
   const port = {
     async enabled(flag: string, subject: unknown) {
       asked.push([flag, subject]);
-      return flag === "mcpApps";
+      return flag === "rankingCatalogDrift";
     },
   };
   const subject = { organizationId: "org-1", projectId: "p-1", actor: "user_1" };
   const deps = { config: settings(), edition: CLOUD, port };
-  assert.equal(await featureEnabled("mcpApps", subject, deps), true);
+  assert.equal(await featureEnabled("rankingCatalogDrift", subject, deps), true);
   assert.equal(await featureEnabled("evalGate", subject, deps), false);
   assert.deepEqual(asked, [
-    ["mcpApps", subject],
+    ["rankingCatalogDrift", subject],
     ["evalGate", subject],
   ]);
 });
@@ -135,18 +135,21 @@ test("two decisions of the same flag and subject in one request ask the port onc
   const decisions = new Map<string, Promise<boolean>>();
   const deps = { config: settings(), edition: CLOUD, port, decisions };
   const [first, second] = await Promise.all([
-    featureEnabled("mcpApps", { organizationId: "org-1" }, deps),
-    featureEnabled("mcpApps", { organizationId: "org-1" }, deps),
+    featureEnabled("rankingCatalogDrift", { organizationId: "org-1" }, deps),
+    featureEnabled("rankingCatalogDrift", { organizationId: "org-1" }, deps),
   ]);
   assert.equal(first, true);
   assert.equal(second, true);
-  assert.equal(await featureEnabled("mcpApps", { organizationId: "org-1" }, deps), true);
-  assert.deepEqual(asked, [["mcpApps", { organizationId: "org-1" }]]);
+  assert.equal(
+    await featureEnabled("rankingCatalogDrift", { organizationId: "org-1" }, deps),
+    true,
+  );
+  assert.deepEqual(asked, [["rankingCatalogDrift", { organizationId: "org-1" }]]);
 
   // Another flag, or another subject, is its own decision.
   await featureEnabled("evalGate", { organizationId: "org-1" }, deps);
-  await featureEnabled("mcpApps", { organizationId: "org-2" }, deps);
-  await featureEnabled("mcpApps", { organizationId: "org-1", actor: "user_1" }, deps);
+  await featureEnabled("rankingCatalogDrift", { organizationId: "org-2" }, deps);
+  await featureEnabled("rankingCatalogDrift", { organizationId: "org-1", actor: "user_1" }, deps);
   assert.equal(asked.length, 4);
 });
 
@@ -181,8 +184,13 @@ test("organizationIdsWithFeature shares the request's decisions", async () => {
   };
   const deps = { config: settings(), edition: CLOUD, port, decisions: new Map() };
   const organizations = [{ id: "org-1" }, { id: "org-2" }];
-  assert.deepEqual(await organizationIdsWithFeature("mcpApps", organizations, deps), ["org-1"]);
-  assert.equal(await featureEnabled("mcpApps", { organizationId: "org-1" }, deps), true);
+  assert.deepEqual(await organizationIdsWithFeature("rankingCatalogDrift", organizations, deps), [
+    "org-1",
+  ]);
+  assert.equal(
+    await featureEnabled("rankingCatalogDrift", { organizationId: "org-1" }, deps),
+    true,
+  );
   assert.equal(asked, 2);
 });
 

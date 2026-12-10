@@ -72,13 +72,6 @@ const nextConfig: NextConfig = {
   // repository the root is higher, and server.js sits at the path of web/ from that root.
   output: "standalone",
   outputFileTracingRoot: buildRoot,
-  // The MCP Apps views (the @ratel/mcp-apps package, built before Next) are read from disk by
-  // lib/mcp/apps/load.ts through the package's VIEWS_PATH. Turbopack copies that file into
-  // .next/server/assets (it is a `new URL(..., import.meta.url)`); the include keeps it in the
-  // standalone output for a build that does not bundle the package.
-  outputFileTracingIncludes: {
-    "/api/mcp": ["../mcp-apps/dist/views.json"],
-  },
   turbopack: {
     root: buildRoot,
     resolveAlias: {

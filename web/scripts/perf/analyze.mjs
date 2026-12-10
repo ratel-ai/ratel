@@ -39,9 +39,8 @@ const commit = git(["rev-parse", "HEAD"]);
 const snapshot = values.snapshot ?? (values.reuse ? undefined : commit.slice(0, 12));
 
 if (!values.reuse) {
-  // As `pnpm build` does: the edition's routes when ee/src is checked out, the MCP views.
+  // As `pnpm build` does: the edition's routes when ee/src is checked out.
   run("node", ["../scripts/link-ee.mjs", "--auto"]);
-  run("pnpm", ["mcp-apps:build"]);
   run("node", [NEXT, "analyze", "--output", "--snapshot", snapshot]);
 }
 

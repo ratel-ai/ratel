@@ -27,8 +27,6 @@ export interface DispatchSuccess {
   truncated?: boolean;
   window?: { since: string; until: string };
   hint?: string;
-  /** OperationResult.view; the server moves it to the result's _meta (lib/mcp/server.ts asToolResult). */
-  view?: Record<string, unknown>;
 }
 
 export type DispatchResult = DispatchSuccess | McpErrorBody;
@@ -50,8 +48,6 @@ export interface DispatchDeps {
   now?: () => number;
   /** Whether the project or organization is on hold; absent, the stored holds. */
   onHold?: (scope: ResolvedScope, auth: McpAuthContext) => Promise<boolean>;
-  /** The result renders in an MCP Apps view (OperationContext.forView). */
-  forView?: boolean;
 }
 
 /**
@@ -216,7 +212,6 @@ export async function dispatchOperation(
       projectId: scope.projectId,
       organizationId: scope.organizationId,
       logger,
-      ...(deps.forView ? { forView: true } : {}),
     };
     await operation.authorize?.(ctx, parsed.data);
     const call = {
@@ -236,7 +231,6 @@ export async function dispatchOperation(
       ...(result.truncated ? { truncated: true } : {}),
       ...(result.window ? { window: result.window } : {}),
       ...(result.hint ? { hint: result.hint } : {}),
-      ...(deps.forView && result.view ? { view: result.view } : {}),
     });
   } catch (error) {
     if (error instanceof McpOperationError) return finish(error.toBody());

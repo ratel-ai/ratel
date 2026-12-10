@@ -7,8 +7,8 @@ import { WORKFLOW_THRESHOLDS as WF } from "@/lib/readings/trace-signals/workflow
  * names and the parsing rules live there). A setting absent here is unset by default.
  *
  * Also the browser's config. A browser has no environment and no config file, and `config.ts`
- * reads files, so the browser bundles (Next's client, `next.config.ts`; the MCP Apps views,
- * `mcp-apps/scripts/build.mts`) resolve `@/config` to this module: code shared with the browser
+ * reads files, so the browser bundle (Next's client, `next.config.ts`) resolves `@/config` to this
+ * module: code shared with the browser
  * reads the defaults there, as it read an empty `process.env` before. Keep it a leaf: it imports
  * no module that reads the config.
  */

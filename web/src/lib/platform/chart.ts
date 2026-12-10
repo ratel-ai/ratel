@@ -82,12 +82,6 @@ export function niceCeil(x: number): number {
   return nice * base;
 }
 
-/** `count`+1 evenly spaced gridline values from 0 to niceCeil(max). */
-export function niceTicks(max: number, count = 4): number[] {
-  const top = niceCeil(max);
-  return Array.from({ length: count + 1 }, (_, i) => (top / count) * i);
-}
-
 /** Map a series of values to [x, y] pixel points within a plot box. */
 export function toPoints(
   values: readonly number[],

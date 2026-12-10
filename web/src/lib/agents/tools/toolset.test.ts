@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import type { DispatchResult } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
-import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
+import { defineOperation } from "@/lib/mcp/registry";
 import { riskClass } from "./risk";
 import { type AgentToolsetDeps, buildAgentToolset } from "./toolset";
 
@@ -57,13 +57,11 @@ const orgWide = defineOperation({
   },
 });
 
-const appOnly: McpOperation = { ...listFailures, id: "view_only_step", appOnly: true };
-
 type Dispatched = { operationId: string; args: Record<string, unknown> };
 
 function fakeDeps(dispatched: Dispatched[] = []): Partial<AgentToolsetDeps> {
   return {
-    operations: () => [listFailures, createAlert, orgWide, appOnly],
+    operations: () => [listFailures, createAlert, orgWide],
     evalsEnabled: async () => false,
     repositoriesEnabled: async () => false,
     dispatch: async (operationId, args): Promise<DispatchResult> => {
@@ -83,7 +81,7 @@ async function invoke(
   return invokeTool.execute({ toolId, args }, { toolCallId: "c1", messages: [], context: {} });
 }
 
-test("the toolset holds only what the identity may use: no app-only or organization-wide tool", async () => {
+test("the toolset holds only what the identity may use: no organization-wide tool", async () => {
   const toolset = await buildAgentToolset({ auth }, fakeDeps());
   assert.deepEqual([...toolset.registry.keys()].sort(), [
     "create_alert_rule",

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { type MetricQuery, querySchema } from "@/lib/contracts/query";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry } from "@/lib/mcp/registry";
-import type { MetricResult } from "@/lib/synthesis/metrics/query";
+import { TruncationTracker } from "@/lib/mcp/serialize";
 import { changeDashboard } from "@/lib/views/dashboards/actions";
 import { shownFilters } from "@/lib/views/dashboards/filters";
 import { metricAsRql } from "@/lib/views/dashboards/metric-rql";
@@ -24,7 +24,7 @@ import {
   dashboardWriteOperations,
   EXAMPLES,
 } from "./dashboards";
-import { POINT_CAP } from "./results";
+import { cappedResult, POINT_CAP } from "./results";
 import {
   insertTrace,
   KEY_AUTH,
@@ -757,15 +757,15 @@ test("the Explore link reads exactly the window of the MCP result", async () => 
     // The default ends now.
     [{}, 5],
   ] as const) {
+    const query = metric("trace_count", "count") as MetricQuery;
     const mcp = await dispatchOperation(
       "query_monitoring",
-      { query: metric("trace_count", "count"), ...window },
-      { registry, auth: KEY_AUTH, forView: true },
+      { query, ...window },
+      { registry, auth: KEY_AUTH },
     );
     assert.ok(mcp.ok);
-    const [{ result }] = (mcp.view as { widgets: { result: MetricResult }[] }).widgets;
+    const { result, href } = mcp.data as { result: { series: { total: number }[] }; href: string };
     assert.equal(result.series[0].total, count);
-    const { href } = mcp.data as { href: string };
     const { searchParams } = new URL(href, "https://x.test");
     const decoded = decodePanels(searchParams.get(PANELS_PARAM));
     assert.ok(decoded.ok);
@@ -773,7 +773,7 @@ test("the Explore link reads exactly the window of the MCP result", async () => 
     const later = new Date(NOW.getTime() + 86_400_000);
     const { since, until } = resolveWidgetRange(Object.fromEntries(searchParams), later);
     assert.deepEqual(mcp.window, { since: since.toISOString(), until: until.toISOString() });
-    // The panel is RQL with its form: the form's metric gives the numbers the view drew.
+    // The panel is RQL with its form: the form's metric gives the same numbers.
     const panel = decoded.panels[0].query;
     const web = await m.deps.runQuery(
       PROJECT,
@@ -784,7 +784,7 @@ test("the Explore link reads exactly the window of the MCP result", async () => 
         filter: {},
       },
     );
-    assert.deepEqual(web, result);
+    assert.deepEqual(cappedResult(query, web, 50, new TruncationTracker()), result);
   }
 });
 

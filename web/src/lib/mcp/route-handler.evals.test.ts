@@ -38,7 +38,6 @@ async function listedTools(evals: boolean): Promise<string[]> {
     organizationLimiter: limiter(),
     trackServerEvent: (async () => undefined) as never,
     launchAccess: async () => true,
-    mcpApps: async () => false,
     evals: async () => evals,
   });
   const response = await handler(

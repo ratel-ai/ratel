@@ -7,9 +7,6 @@
       "web/**/*.ts",
       "web/**/*.tsx",
       "web/**/*.mjs",
-      "mcp-apps/**/*.ts",
-      "mcp-apps/**/*.tsx",
-      "mcp-apps/**/*.mjs",
       "!**/dist",
       "packages/**/*.ts",
       "packages/**/*.tsx",
@@ -31,7 +28,7 @@
   },
   "overrides": [
     {
-      "includes": ["web/**", "mcp-apps/**"],
+      "includes": ["web/**"],
       "linter": {
         "rules": {
           "style": {
@@ -1008,19 +1005,13 @@
         "!web/src/lib/mcp/registry.ts",
         "!web/src/lib/mcp/public-origin.ts",
         "!web/src/lib/mcp/public-origin.test.ts",
-        "!web/src/lib/mcp/flag-off.test.ts",
-        "!web/src/lib/mcp/apps/client-views.ts",
-        "!web/src/lib/mcp/server.view-meta.test.ts",
-        "!web/src/lib/mcp/apps/load.ts",
+        "!web/src/lib/mcp/server.test.ts",
         "!web/src/lib/mcp/telemetry/export.ts",
         "!web/src/lib/mcp/telemetry/export.test.ts",
         "!web/src/lib/mcp/telemetry/trace-tool-call.ts",
         "!web/src/lib/mcp/README.md",
-        "!web/src/lib/mcp/apps/flag.ts",
-        "!web/src/lib/mcp/apps/apps.test.ts",
-        "!web/src/lib/mcp/apps/README.md",
-        "!web/src/lib/mcp/route-handler.apps.test.ts",
-        "!web/src/lib/mcp/__fixtures__/flag-off-protocol.json",
+        "!web/src/lib/mcp/route-handler.protocol.test.ts",
+        "!web/src/lib/mcp/__fixtures__/protocol.json",
         "!web/src/lib/mcp/auth.ts",
         "!web/src/lib/mcp/operations/edition.ts",
         "!web/src/lib/mcp/operations/edition.test.ts",
@@ -1061,33 +1052,7 @@
         "!web/src/lib/mcp/operations/agents.ts",
         "!web/src/lib/mcp/operations/mcp-servers.ts",
         "!web/src/lib/mcp/operations/entities-gate.test.ts",
-        "mcp-apps/**",
-        "!mcp-apps/views/list/bindings.ts",
-        "!mcp-apps/views/list/fixtures.ts",
-        "!mcp-apps/views/detail/bindings.ts",
-        "!mcp-apps/views/detail/fixtures.ts",
-        "!mcp-apps/harness/data.ts",
-        "!mcp-apps/views/dashboard",
-        "!mcp-apps/shell/shims/zod.ts",
-        "!mcp-apps/shell/shims/node-crypto.ts",
-        "!mcp-apps/shell/shims/clusters-body.tsx",
-        "!mcp-apps/views/replay/bindings.ts",
-        "!mcp-apps/tsconfig.json",
-        "!mcp-apps/shell/view.css",
-        "!mcp-apps/shell/shims/what-if-panel.tsx",
-        "!mcp-apps/shell/shims/next-navigation.ts",
-        "!mcp-apps/shell/shims/next-link.tsx",
-        "!mcp-apps/package.json",
-        "!mcp-apps/index.mjs",
-        "!mcp-apps/index.d.ts",
-        "!mcp-apps/harness/host.ts",
-        "!mcp-apps/README.md",
-        "!mcp-apps/scripts/build.mts",
-        "!mcp-apps/build.test.ts",
-        "!mcp-apps/scripts/harness.mts",
-        "!mcp-apps/scripts/subset-font.d.ts",
         "web/src/lib/views/traces/trace-view-props.ts",
-        "web/src/lib/views/traces/without-captured-text.ts",
         "web/src/lib/mcp/connect/**",
         "!web/src/lib/mcp/connect/connect-ui.test.ts",
         "!web/src/lib/mcp/connect/snippets.ts",
@@ -1389,8 +1354,7 @@
         "web/src/components/console/shell/ShellSkeleton.tsx",
         "web/src/components/console/onboarding/GuidedTour.tsx",
         "web/src/components/console/onboarding/TourLauncher.tsx",
-        "web/src/app/(console)/(stage-spine)/project/\\[projectId\\]/tasks/**",
-        "mcp-apps/**"
+        "web/src/app/(console)/(stage-spine)/project/\\[projectId\\]/tasks/**"
       ],
       "linter": {
         "rules": {
@@ -1458,16 +1422,6 @@
           },
           "suspicious": {
             "noShadowRestrictedNames": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["mcp-apps/shell/shims/next-link.tsx"],
-      "linter": {
-        "rules": {
-          "a11y": {
-            "useValidAnchor": "off"
           }
         }
       }

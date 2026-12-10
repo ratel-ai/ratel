@@ -79,7 +79,6 @@ describe("scanText", () => {
     assert.equal(scanText("acmepay", patterns).length, 0);
     assert.equal(scanText("acmepay", patterns, { path: "docs/a.md" }).length, 0);
     assert.equal(scanText("acmepay", patterns, { path: "web/src/a.ts" }).length, 1);
-    assert.equal(scanText("acmepay", patterns, { path: "mcp-apps/a.ts" }).length, 1);
   });
 
   it("leaves the path entries to file paths", () => {

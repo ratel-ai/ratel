@@ -125,10 +125,9 @@ test("tools/list exposes every operation as its own tool, plus whoami", async ()
   const { body } = await call("tools/list");
   const names: string[] = body.result.tools.map((tool: { name: string }) => tool.name);
 
-  // App-only operations (a view's own reads) are listed only with mcpApps on.
   assert.equal(
     names.length,
-    assembleOperations().filter((operation) => !operation.appOnly).length + 1,
+    assembleOperations().length + 1,
     "one tool per operation, plus whoami",
   );
   assert.ok(names.includes("whoami"));
@@ -360,7 +359,6 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "evalGate",
     "hallucinationDetection",
     "healthFixedWindow",
-    "mcpApps",
     "rankingCatalogDrift",
     "sentimentAnalysis",
     "toolRunInsights",

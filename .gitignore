@@ -16,7 +16,7 @@ Thumbs.db
 # Node
 node_modules/
 
-# Build output (mcp-apps/dist, package builds)
+# Build output (package builds)
 dist/
 
 # TypeScript

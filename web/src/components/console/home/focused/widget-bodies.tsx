@@ -27,14 +27,10 @@ import type { OverviewItemId, OverviewWidgetId } from "@/lib/views/overview-layo
 export type WidgetBodies = Readonly<Record<OverviewWidgetId, ReactNode>> &
   Readonly<Partial<Record<OverviewItemId, ReactNode>>>;
 
-type PeekHref = (peek: string) => string;
-
 /** What each widget holds, drawn on the server. Null for a widget the loader did not read. */
 export function widgetBodies(
   data: FocusedOverviewData,
   linked: boolean,
-  /** Where a Panel opens from somewhere other than the page (an MCP App view); absent, in place. */
-  peekHref?: PeekHref,
 ): Record<OverviewWidgetId, ReactNode> {
   const { metrics, topology, health, attention, alerts, root, rangeParam } = data;
   const at: EmptyWindow = { root, window: data.window, tracesSeen: data.tracesSeen };
@@ -44,7 +40,7 @@ export function widgetBodies(
       metrics === "failed" ? (
         <NotLoaded title="These numbers did not load." href={reload} />
       ) : (
-        metrics && <Metrics data={metrics} at={at} peekHref={peekHref} />
+        metrics && <Metrics data={metrics} at={at} />
       ),
     topology:
       topology === "failed" ? (
@@ -67,9 +63,7 @@ export function widgetBodies(
       ) : (
         health && <HealthWidget health={health} at={at} />
       ),
-    attention: attention && (
-      <NeedsAttention attention={attention} at={at} reload={reload} peekHref={peekHref} />
-    ),
+    attention: attention && <NeedsAttention attention={attention} at={at} reload={reload} />,
     alerts:
       alerts === "failed" ? (
         <NotLoaded title="The alerts did not load." href={reload} />
@@ -79,21 +73,10 @@ export function widgetBodies(
   };
 }
 
-function Metrics({
-  data,
-  at,
-  peekHref,
-}: {
-  data: MetricsData;
-  at: EmptyWindow;
-  peekHref?: PeekHref;
-}) {
-  const stats = focusedStats(data).map(({ peek, ...stat }) =>
-    peek && peekHref ? { ...stat, href: peekHref(peek) } : { ...stat, peek },
-  );
+function Metrics({ data, at }: { data: MetricsData; at: EmptyWindow }) {
   const row = (
     <StatRow
-      stats={stats}
+      stats={focusedStats(data)}
       // No frame: only the lines between the numbers. A change that does not fit beside its number goes under it.
       className="min-h-0 flex-1 overflow-auto rounded-none border-0 lg:[&>div]:px-3 lg:[&>div]:py-2.5 [&>div:hover]:bg-app [&>div:hover_dt]:text-fg [&_dd]:flex-wrap"
     />
@@ -121,19 +104,12 @@ function NeedsAttention({
   attention,
   at,
   reload,
-  peekHref,
 }: {
   attention: FocusedAttention;
   at: EmptyWindow;
   reload: string;
-  peekHref?: PeekHref;
 }) {
-  const { moreIssues, healthHref, partial, healthLock } = attention;
-  const items = attention.items.map((item) =>
-    item.target.kind === "peek" && peekHref
-      ? { ...item, target: { kind: "link" as const, href: peekHref(item.target.peek) } }
-      : item,
-  );
+  const { items, moreIssues, healthHref, partial, healthLock } = attention;
   if (items.length === 0 && partial)
     return <NotLoaded title="Needs attention did not load." href={reload} />;
   if (items.length === 0) return <NothingListed attention={attention} at={at} />;

@@ -7,8 +7,7 @@
  * Copied modules read these at load, on the server and in the browser, so the root layout writes
  * the server's values into the page (`appConfigScript`) before any bundle runs. An operator can
  * then set them on a running image, with no rebuild. A browser bundle resolves `@/config` to the
- * defaults (`config-defaults.ts`): an MCP Apps view, which has no page script, names the app's
- * default.
+ * defaults (`config-defaults.ts`).
  */
 import { type Config, getConfig } from "@/config";
 

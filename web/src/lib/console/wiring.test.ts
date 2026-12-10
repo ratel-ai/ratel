@@ -52,7 +52,7 @@ test('a turn page offers "run to test" behind the eval gate', () => {
 });
 
 test("the trace span inspector is given the SDK events page to link to", () => {
-  // The trace page reads its props through the loader get_trace's MCP view shares (MCP Apps).
+  // The trace page reads its props through this loader.
   const loader = source("lib/views/traces/trace-view-props.ts");
   const root = loader.match(/runtimeEventsRoot:\s*([^,]*)/)?.[1]?.trim();
   assert.ok(root !== undefined && root !== "null", "runtimeEventsRoot is a path, not null");
