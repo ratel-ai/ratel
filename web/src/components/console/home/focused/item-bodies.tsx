@@ -53,9 +53,8 @@ export function itemBodies({
   window,
   rangeParam,
   tracesSeen,
-}: FocusedOverviewBase & Pick<FocusedOverviewData, "dashboards" | "layout">): Partial<
-  Record<OverviewItemId, ReactNode>
-> {
+}: Omit<FocusedOverviewBase, "lastEventAt"> &
+  Pick<FocusedOverviewData, "dashboards" | "layout">): Partial<Record<OverviewItemId, ReactNode>> {
   const reload = window === 7 ? root : `${root}?range=${rangeParam}`;
   return Object.fromEntries(
     layout.flatMap(({ id }) => {
