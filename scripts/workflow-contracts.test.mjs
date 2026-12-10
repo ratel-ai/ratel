@@ -82,6 +82,7 @@ test("platform-test runs every shard of one total", () => {
   assert.deepEqual(shards, [1, 2, 3, 4, 5, 6]);
   assert.match(body, /name: platform-test \(\$\{\{ matrix\.shard \}\}\/6\)/);
   assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/6\n/);
+  assert.match(body, /run: pnpm --filter @ratel\/platform test:ci\n/);
 });
 
 test("platform-compose builds from source through the override", () => {

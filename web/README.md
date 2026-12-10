@@ -198,6 +198,30 @@ new file. One test file run alone needs no step: without the file, it runs the m
 it (`src/lib/platform/db/test-snapshot.ts`). The log has one `[test-db] ran …` line for each run of
 the migrations.
 
+### Test shards
+
+CI runs the suite as `test:ci`, in six shards (`TEST_SHARD=<index>/6`). The code is in
+`scripts/test-shards/`. It reads the globs of the `test` script, so both run the same files.
+
+- **One process for the unit files.** The pure unit files of a shard run one after the other in one
+  process. Each other file has its own process. `plan.mjs` has the rule. A file is isolated when it,
+  or a module that it imports, can load the embedded Postgres or registers test hooks. A file is also
+  isolated when it, or a test helper that it imports, imports a Node module that starts a server, a
+  process or a thread. `isolated.json` lists the other isolated files, with the reason for each one.
+- **A leak fails the run.** A unit file must leave the global state as it found it: the environment,
+  the globals, Node's own modules, the process listeners, OpenTelemetry, the working directory and the
+  open servers. If it does not, the run names the file and the state. Put the state back in the test,
+  or add the file to `isolated.json`. The check does not see the state inside a module of this repo,
+  for example a registry or a cache. Isolate a test that depends on the first load of a module.
+- **Equal shards.** `timings.json` has the time of each file. The slowest file goes first, to the shard
+  with the least time. A file without a time gets the median of its kind.
+
+```sh
+pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs src/lib/x/new.test.ts  # check that a file can share a process
+TEST_SHARD=2/6 pnpm --filter @ratel/platform exec tsx scripts/test-shards/run.mjs --list  # the files of a shard
+pnpm --filter @ratel/platform test:timings <run id> <run id> <run id>  # new times, from three green CI runs
+```
+
 ## API keys and scopes
 
 Every project API key carries scopes (`lib/platform/api-keys/scopes.ts`), one
