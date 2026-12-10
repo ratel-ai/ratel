@@ -82,21 +82,19 @@ async function agentHost(client: PGlite, db: Db): Promise<void> {
   for (const [i, run] of runs.entries()) await rootSpan(client, fixtures[i]!, `host-${i}`, run);
 }
 
-/** The signal run's deps with `runSteps` decided, its spans read from the test database. */
-const withFlows = (db: Db, on: boolean) => ({
+/** The signal run's deps, its spans read from the test database. */
+const withFlows = (db: Db) => ({
   ...jobDeps(db, NOW),
-  runStepsEnabled: async () => on,
   readRunSteps: (projectId: string, window: { start: Date; end: Date }) =>
     readRunSteps(projectId, window, db),
 });
 
-test("runSteps on: content read from the steps, Completed counts a run's own failure, the failing release found", async () => {
+test("content read from the steps, Completed counts a run's own failure, the failing release found", async () => {
   const { client, db } = await setupDb();
   await agentHost(client, db);
-  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, withFlows(db, true));
+  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, withFlows(db));
 
-  const profile = await projectProfileFor(PROJECT_ID, null, {
-    runStepsEnabled: async () => true,
+  const profile = await projectProfileFor(PROJECT_ID, {
     setup: (id) => loadLatestSetup(id, db),
   });
   assert.deepEqual(profile, { content: "none_by_design" }, "no model call, and no kind");
@@ -117,33 +115,4 @@ test("runSteps on: content read from the steps, Completed counts a run's own fai
   const release = model.signals.find((s) => s.kind === "release_failing");
   assert.ok(release, "the release that fails more is an issue");
   assert.match(release.claim, /1\.0\.0/);
-});
-
-test("runSteps off: as before #571, no step sequences, no run-level issue, Completed by the calls", async () => {
-  const { client, db } = await setupDb();
-  await agentHost(client, db);
-  await computeProjectTraceSignals(PROJECT_ID, { trigger: "manual" }, withFlows(db, false));
-
-  const [run] = (
-    await client.query<{ summary: { runSteps?: unknown; profile?: unknown; setup?: unknown } }>(
-      "select summary from trace_signal_runs where status = 'completed'",
-    )
-  ).rows;
-  assert.ok(run?.summary.setup, "the setup facts are read as before");
-  assert.equal(run?.summary.runSteps, undefined);
-  assert.equal(run?.summary.profile, undefined, "no project kind is ever stored");
-
-  const model = await loadHealthPageModel({ projectId: PROJECT_ID, windowDays: 7 }, "production", {
-    db,
-    getLimits: async () => PLUS,
-    now: () => NOW,
-  });
-  assert.equal(model.profile, undefined);
-  assert.equal(
-    model.signals.find((s) => s.kind === "release_failing"),
-    undefined,
-    "no run-level issue with the flag off",
-  );
-  const completed = model.tiles.find((t) => t.key === "completed");
-  assert.equal(completed?.value, 1, "a run's own root failure does not count: every call worked");
 });

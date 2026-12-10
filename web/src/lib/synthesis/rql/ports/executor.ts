@@ -14,14 +14,29 @@
  * reads them in batches sized by `maxRowBytes`, so the rows it holds never pass `maxHeldBytes`.
  * When the run ends, the connection keeps nothing of it: no transaction, setting or session lock.
  */
+import type { RqlType } from "../domain/catalog";
+import type { RqlCheckedQuery } from "../domain/compile";
+
 export interface RqlExecutor {
   execute(run: RqlExecution): Promise<unknown[][]>;
 }
 
 export interface RqlExecution {
   projectId: string;
+  /** The Postgres SQL of the query, its cells cut (`cutCellsSql`). */
   sql: string;
   params: readonly unknown[];
+  /**
+   * The checked query, for an executor of another engine: it prints its own SQL from it
+   * (`domain/dialect/`), with its own cell cut, and reads at most `limit` rows. Absent for a
+   * compile result without its checked query: only the Postgres executor can run it.
+   */
+  checked?: {
+    query: RqlCheckedQuery;
+    columns: readonly { name: string; type: RqlType }[];
+    /** The LIMIT to print: one row more than the result's limit, as the Postgres `params` have. */
+    limit: number;
+  };
   timeoutMs: number;
   /** The executor reads no more rows once the rows it holds pass this size. */
   maxBytes: number;
@@ -44,5 +59,20 @@ export class RqlBusyError extends Error {
   constructor(readonly cause: unknown) {
     super(cause instanceof Error ? cause.message : String(cause));
     this.name = "RqlBusyError";
+  }
+}
+
+/**
+ * A query the engine refused, in the words of RQL: an executor of an engine without SQLSTATE codes
+ * throws it, so the runner names the error as it names a Postgres one.
+ */
+export class RqlQueryError extends Error {
+  constructor(
+    readonly kind: "timeout" | "permission" | "read_only" | "failed",
+    message: string,
+    readonly cause?: unknown,
+  ) {
+    super(message);
+    this.name = "RqlQueryError";
   }
 }

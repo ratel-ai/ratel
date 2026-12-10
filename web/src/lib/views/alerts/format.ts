@@ -35,9 +35,15 @@ export function unitOf(query: AlertQuery | null): MetricUnit | null {
   return getMetric(query.form.measures[0].measure)?.unit ?? null;
 }
 
-/** A share keeps one decimal, so it does not read as its own threshold. */
+const SMALL = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
+const LARGE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+/**
+ * A share keeps one decimal, so it does not read as its own threshold. A number without a unit
+ * keeps three digits under 1 and two decimals above.
+ */
 export function measuredText(value: number, unit: MetricUnit | null): string {
-  if (unit === null) return String(value);
+  if (unit === null) return (Math.abs(value) < 1 ? SMALL : LARGE).format(value);
   if (unit === "ratio") return `${Number((value * 100).toFixed(1))}%`;
   return formatMetric(value, unit);
 }

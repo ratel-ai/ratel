@@ -1,7 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { type Config, getConfig } from "@/config";
 
-/** The ClickHouse settings (`telemetry.clickhouse`, ADR-0024). */
+/** The ClickHouse settings (`telemetry.clickhouse`, ADR-0025). */
 export type ClickHouseSettings = Config["telemetry"]["clickhouse"];
 
 /** Whether this deployment has a ClickHouse server: `telemetry.clickhouse.url` (CLICKHOUSE_URL). */
@@ -29,6 +29,18 @@ export async function openClickHouse(
     request_timeout: settings.requestTimeoutMs,
     application: "ratel",
   });
+}
+
+/**
+ * Whether this deployment can run RQL on ClickHouse: a ClickHouse URL and the password of the
+ * user of RQL (`CLICKHOUSE_RQL_PASSWORD`). The switches `rqlClickhouse` and `rqlClickhouseShadow`
+ * are off without it (`experimental-features.ts`).
+ */
+export function clickHouseReadyForRql(
+  config: Partial<Pick<Config, "telemetry">> = getConfig(),
+): boolean {
+  const settings = config.telemetry?.clickhouse;
+  return Boolean(settings?.url && settings.rqlPassword);
 }
 
 let shared: Promise<ClickHouseClient> | undefined;

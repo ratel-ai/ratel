@@ -105,7 +105,7 @@ export async function listProjectsForOrganizations(
 
 /**
  * Permanently delete a project; its keys and telemetry cascade. With a ClickHouse URL its
- * ClickHouse rows are queued for deletion in the same transaction (ADR-0024).
+ * ClickHouse rows are queued for deletion in the same transaction (ADR-0025).
  */
 export async function deleteProject(id: string): Promise<void> {
   await getDb().transaction(async (tx) => {

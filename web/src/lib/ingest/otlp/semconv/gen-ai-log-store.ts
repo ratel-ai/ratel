@@ -130,7 +130,7 @@ async function restateCalls(
           .insert(eventMetrics)
           .values({ ...metric, costUsd, eventId: stored.id, projectId })
           .onConflictDoUpdate({ target: eventMetrics.eventId, set: { ...metric, costUsd } });
-        // The restated call, to ClickHouse (ADR-0024).
+        // The restated call, to ClickHouse (ADR-0025).
         await writeClickHouse(tx, modelCallsReader, [{ projectId, key: stored.id }]);
         restated += 1;
       }

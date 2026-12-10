@@ -9,6 +9,7 @@ import { ArrowLeft, ChartColumn, CircleAlert, Funnel, Waypoints } from "lucide-r
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Suspense, useState } from "react";
+import { usePropertyChoices } from "@/components/console/properties/PropertyChoicesProvider";
 import { StillCalculating } from "@/components/console/scorers/StillCalculating";
 import type { MetricQuery } from "@/lib/contracts/query";
 import { getMetric, type MetricSource } from "@/lib/synthesis/metrics/catalog";
@@ -39,7 +40,7 @@ import {
   stepFlowFilter,
   widgetTracesHref,
 } from "@/lib/views/dashboards/links";
-import { propertySettingsHref } from "@/lib/views/dashboards/properties";
+import { stoppedPropertyFix } from "@/lib/views/dashboards/properties";
 import { formAsMetric, sqlResultNotes } from "@/lib/views/dashboards/sql-chart";
 import type { DashboardFilters, WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
 import {
@@ -98,6 +99,7 @@ export function WidgetBody({
 }) {
   const { query } = widget;
   const taskNames = useTaskNames();
+  const { choices } = usePropertyChoices();
   if (missingScorer)
     return (
       <EmptyState
@@ -115,22 +117,24 @@ export function WidgetBody({
       />
     );
   // A widget on a property that is no longer indexed says so, with the way back.
-  if (result.kind === "refused" && result.code === "property_not_indexed" && result.property)
+  if (result.kind === "refused" && result.code === "property_not_indexed" && result.property) {
+    const fix = stoppedPropertyFix(projectId, choices, result.property);
     return (
       <EmptyState
         icon={CircleAlert}
         title="Property is not indexed"
-        description={`${result.property} is not indexed, so this widget has no numbers. Index it again to see them.`}
+        description={`${result.property} is not indexed, so this widget has no numbers. ${fix.message}`}
         action={
           <Link
-            href={propertySettingsHref(projectId, result.property)}
+            href={fix.link.href}
             className="text-ui font-medium text-fg underline hover:text-fg-muted"
           >
-            Index it in project settings
+            {fix.link.label}
           </Link>
         }
       />
     );
+  }
   if (result.kind === "grouped")
     return (
       <GroupedBody

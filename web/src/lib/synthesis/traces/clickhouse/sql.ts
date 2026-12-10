@@ -1,7 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 
 /**
- * A small builder of ClickHouse SQL for the trace reads (ADR-0024): text and values stay apart.
+ * A small builder of ClickHouse SQL for the trace reads (ADR-0025): text and values stay apart.
  * Each value in a `ch` template is a typed query parameter (`{p0:String}`), never text in the
  * query. A nested `ch` fragment keeps its own values; `raw` is fixed text, for names and numbers
  * the code chose.

@@ -13,6 +13,7 @@ import {
   KeyRound,
   type LucideIcon,
   MessageSquare,
+  ShieldCheck,
   SlidersHorizontal,
   TriangleAlert,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import type { SettingsIcon, SettingsSection } from "@/lib/console/settings/tabs"
 const ICONS: Record<SettingsIcon, LucideIcon> = {
   general: SlidersHorizontal,
   "api-keys": KeyRound,
+  privacy: ShieldCheck,
   notifications: Bell,
   developer: Code,
   repositories: FolderGit2,

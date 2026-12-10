@@ -54,6 +54,12 @@ export type CardMinimizePath = {
 
 /** The pill of the floating agent: it shows the background work wherever the working area does not. */
 export const WORK_TARGET = "data-agent-work-target";
+/** The HUD's box, open in the pill's place. */
+export const HUD_BOX = "data-agent-hud-box";
+/** A chip over the HUD's box for a thread at work; its value is the thread's id. */
+export const HUD_WORK = "data-agent-hud-work";
+/** About as wide and high as a chip over the HUD's box. */
+const CHIP = { width: 220, height: 32, gap: 6, below: 8 };
 
 const FADE_MS = 300;
 /** The fade of a copy whose way ends early: the member scrolled its place away. */
@@ -245,8 +251,14 @@ export function workSpot(threadId: string): WorkSpot | null {
     // The place's corner: the mini card is as wide as it is drawn, and 36 px high.
     if (place) return { box: restingBox(place.getBoundingClientRect(), "none"), kind: "tray" };
   }
-  const pill = document.querySelector(`[${WORK_TARGET}]`);
+  const pill = document.querySelector<HTMLElement>(`[${WORK_TARGET}]`);
   if (!pill) return null;
+  // The HUD's box is open in the pill's place: the work shows as a chip over the box.
+  if (pill.hidden) {
+    // The small chat is open in its place: no spot, the card only fades.
+    const chip = hudChip(threadId);
+    return chip ? { box: chip, kind: "pill" } : null;
+  }
   // A widget that was hidden is on its way in: the pill is measured where it will rest.
   const widget = pill.closest("[data-floating-agent]");
   return {
@@ -255,6 +267,29 @@ export function workSpot(threadId: string): WorkSpot | null {
       widget ? getComputedStyle(widget).translate : "none",
     ),
     kind: "pill",
+  };
+}
+
+/**
+ * The chip of a thread over the HUD's box, or where its chip will show: after the last chip, or
+ * just over the box when no work shows yet.
+ */
+function hudChip(threadId: string): Box | null {
+  const own = document.querySelector(`[${HUD_WORK}="${threadId}"]`);
+  if (own) return restingBox(own.getBoundingClientRect(), "none");
+  const box = document.querySelector(`[${HUD_BOX}]`);
+  if (!box) return null;
+  const room = box.getBoundingClientRect();
+  const chips = box.querySelectorAll(`[${HUD_WORK}]`);
+  const last = chips[chips.length - 1]?.getBoundingClientRect();
+  if (last && last.right + CHIP.gap + CHIP.width <= room.right) {
+    return { left: last.right + CHIP.gap, top: last.top, width: CHIP.width, height: last.height };
+  }
+  return {
+    left: room.left,
+    top: room.top - CHIP.below - CHIP.height,
+    width: CHIP.width,
+    height: CHIP.height,
   };
 }
 

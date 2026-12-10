@@ -1,6 +1,6 @@
 # platform/clickhouse
 
-The telemetry store (ADR-0024): the client, the migrations of the eight telemetry tables, the dual
+The telemetry store (ADR-0025): the client, the migrations of the eight telemetry tables, the dual
 write from each Postgres write site, the backfill, the reconcile and the retention. The row for this
 folder in `../README.md` describes each file.
 

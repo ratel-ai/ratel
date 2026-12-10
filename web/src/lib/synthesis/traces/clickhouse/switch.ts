@@ -3,7 +3,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { getConfig } from "@/config";
 import { clickHouse } from "@/lib/platform/clickhouse/client";
 
-/** Where a trace read takes its telemetry (ADR-0024, stage 5). */
+/** Where a trace read takes its telemetry (ADR-0025, stage 5). */
 export type TelemetryReadStore = "clickhouse" | "postgres";
 
 const forced = new AsyncLocalStorage<TelemetryReadStore>();

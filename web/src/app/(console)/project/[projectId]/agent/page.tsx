@@ -5,6 +5,7 @@ import { AgentTab } from "@/components/console/agent/AgentTab";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { agentModelNotice } from "@/lib/agents/config";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { agentSectionLinks } from "@/lib/agents/sections";
 import { listAgentThreads, readAgentThread } from "@/lib/agents/threads/actions";
@@ -85,6 +86,7 @@ async function AgentPageContent({ params, searchParams }: AgentPageProps) {
       cardThreadIds={cards.cards
         .filter((card) => card.actions.length > 0)
         .map((card) => card.threadId)}
+      modelNotice={agentModelNotice()}
       opened={
         opened?.ok
           ? {

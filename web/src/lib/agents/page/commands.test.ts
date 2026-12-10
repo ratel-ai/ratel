@@ -169,6 +169,16 @@ test("go_to_page accepts a query with a colon, such as an ISO time or a filter v
   }
 });
 
+test("go_to_page opens the Overview at the project's root, the path its page id names", () => {
+  // The Overview's page id is "overview", but its route is the project's root.
+  assert.equal(projectPagePath(`/project/${PROJECT}/overview`, PROJECT), `/project/${PROJECT}`);
+  assert.equal(projectPagePath(`/project/${PROJECT}/overview/`, PROJECT), `/project/${PROJECT}`);
+  assert.equal(
+    projectPagePath(`/project/${PROJECT}/overview?window=30#top`, PROJECT),
+    `/project/${PROJECT}?window=30#top`,
+  );
+});
+
 test("the wait for the page writes one heartbeat, not one per poll", async () => {
   const store = createMemoryUiCommandStore();
   const command = await newCommand(store);

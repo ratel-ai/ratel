@@ -41,12 +41,14 @@ import {
   DEFAULT_LAYOUT,
   dashboardItemId,
   MAX_DASHBOARD_ITEMS,
-  OVERVIEW_WIDGETS,
   type OverviewWidgetId,
   WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import { webLayoutReader } from "@/lib/views/overview-layout/readers";
 import { overviewLayouts } from "@/lib/views/overview-layout/schema";
+
+/** The widgets offered without the Overview's setup, as these deps offer them. */
+const OVERVIEW_WIDGETS = WIDGET_CATALOG.map(({ id }) => id);
 
 /** The Overview over MCP, against a database: one person's layout and one set of numbers with the web. */
 

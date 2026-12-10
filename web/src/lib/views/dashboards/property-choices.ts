@@ -1,3 +1,5 @@
+import type { OrgLimitView } from "@/lib/contracts/entitlements";
+import { indexAllowance, userIndexedCount } from "@/lib/ingest/properties/limit";
 import { listTraceProperties, type PropertyDb } from "@/lib/ingest/properties/store";
 import { getPropertyFacets, type PropertyFacetsDb } from "@/lib/synthesis/traces/property-facets";
 import type { PropertyChoices } from "./properties";
@@ -11,16 +13,14 @@ import type { PropertyChoices } from "./properties";
 
 export interface PropertyChoicesDeps {
   db: Pick<PropertyDb, "select"> & PropertyFacetsDb;
-  /** Whether the plan indexes properties of the project's own. */
-  entitled: boolean;
-  /** The console's upgrade link; null when the edition sells no plan. */
-  upgradeHref: string | null;
+  /** The project's, for the limit of its own indexed properties. */
+  organization: OrgLimitView;
 }
 
 export async function loadPropertyChoices(
   projectId: string,
   range: { since: Date; until?: Date },
-  { db, entitled, upgradeHref }: PropertyChoicesDeps,
+  { db, organization }: PropertyChoicesDeps,
 ): Promise<PropertyChoices> {
   const stored = (await listTraceProperties(projectId, db)).filter(({ column }) => !column);
   const indexed = stored.filter(({ state }) => state === "indexed").map(({ name }) => name);
@@ -30,7 +30,6 @@ export async function loadPropertyChoices(
     detected: stored
       .filter(({ state }) => state === "detected")
       .map(({ name, source }) => ({ name, source })),
-    entitled,
-    upgradeHref,
+    notice: indexAllowance(organization, userIndexedCount(stored)).notice,
   };
 }

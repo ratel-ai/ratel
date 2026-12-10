@@ -1,0 +1,105 @@
+{"id":"hard-001","shape":"user_message","lang":"en","text":"Reach me at <{{EMAIL|ana.rios@example.com}}>, thanks."}
+{"id":"hard-002","shape":"user_message","lang":"en","text":"Open mailto:{{EMAIL|lucia.garcia@example.org}}?subject=Hi"}
+{"id":"hard-003","shape":"user_message","lang":"en","text":"Email:{{EMAIL|JONAS.WEBER@EXAMPLE.COM}}"}
+{"id":"hard-004","shape":"user_message","lang":"en","text":"Write to {{EMAIL~|ana.rios(at)example.com}} or {{EMAIL~|ana dot rios at example dot com}}."}
+{"id":"hard-005","shape":"user_message","lang":"fr","text":"L'adresse est {{EMAIL|hugo.dubois@example.fr}}. Ensuite : la facture."}
+{"id":"hard-006","shape":"benign","lang":"en","text":"git clone ssh://git@github.example.com/acme/shop.git"}
+{"id":"hard-007","shape":"benign","lang":"en","text":"docker pull registry.example.com/shop/api@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+{"id":"hard-008","shape":"benign","lang":"en","text":"npm i @acme/ui@4.5.6 && pip install requests==2.31.0"}
+{"id":"hard-009","shape":"user_message","lang":"es","text":"Mi correo es {{EMAIL|josé.núñez@correo.example.es}}, gracias."}
+{"id":"hard-010","shape":"user_message","lang":"en","text":"CC: {{EMAIL|emma.clark+billing@mail.example.co.uk}}, {{EMAIL|noah_johnson99@example.net}}; BCC: {{EMAIL|billing@example.com}}"}
+{"id":"hard-011","shape":"user_message","lang":"it","text":"<a href=\"mailto:{{EMAIL|chiara.bianchi@example.com}}\">{{PERSON_NAME~|Chiara}}</a>"}
+{"id":"hard-012","shape":"system_prompt","lang":"en","text":"level=info user_id=8f14e45f email={{EMAIL|liam.smith@example.com}} ip={{IP_ADDRESS|203.0.113.9}} ua=\"Mozilla/5.0\" took=12ms"}
+{"id":"hard-013","shape":"system_prompt","lang":"en","text":"GET /reset?email={{EMAIL|ana%40example.com}}&token={{SECRET|abcDEF¦123456xyz789}}"}
+{"id":"hard-014","shape":"user_message","lang":"en","text":"({{EMAIL|olivia.clark@example.org}}), \"{{EMAIL|liam@example.io}}\"; {{EMAIL|kofi.mensah@example.com}}…"}
+{"id":"hard-015","shape":"user_message","lang":"es","text":"Llámame al {{PHONE|0034 612 345 678}} mañana."}
+{"id":"hard-016","shape":"user_message","lang":"en","text":"tel:{{PHONE|+14155552671}}"}
+{"id":"hard-017","shape":"user_message","lang":"pt","text":"WhatsApp: {{PHONE|+55 (11) 91234-5678}}"}
+{"id":"hard-018","shape":"user_message","lang":"en","text":"Phone {{PHONE|415 555 2671}}"}
+{"id":"hard-019","shape":"user_message","lang":"en","text":"My number is {{PHONE|07911 123456}}."}
+{"id":"hard-020","shape":"benign","lang":"en","text":"Dial ext. 4521 for sales; ticket 4155552671 is closed."}
+{"id":"hard-021","shape":"user_message","lang":"en","text":"{{PHONE|+1-415-555-2671}} x123"}
+{"id":"hard-022","shape":"user_message","lang":"de","text":"Fax {{PHONE|(030) 1234 5678}}"}
+{"id":"hard-023","shape":"user_message","lang":"de","text":"Tel. {{PHONE|030 1234567}} (Mo-Fr 9-17 Uhr)"}
+{"id":"hard-024","shape":"user_message","lang":"en","text":"Sent to {{PHONE|+90 (532) 123 45 67}} and {{PHONE|+49 151 23456789}}"}
+{"id":"hard-025","shape":"benign","lang":"en","text":"phone model SM-A245F, build 1764756930123, order 21136552784"}
+{"id":"hard-026","shape":"system_prompt","lang":"en","text":"POST /pay card={{CREDIT_CARD|4111111111111111}}&exp=0827&amount=19.99"}
+{"id":"hard-027","shape":"benign","lang":"en","text":"tracking 4111 1111 1111 1112, ts 1764756930123, ref 1234567890123456"}
+{"id":"hard-028","shape":"user_message","lang":"en","text":"Amex {{CREDIT_CARD|3782 822463 10005}} on file"}
+{"id":"hard-029","shape":"benign","lang":"en","text":"Visa ending 4242, masked **** **** **** 4242"}
+{"id":"hard-030","shape":"user_message","lang":"es","text":"IBAN: {{IBAN|ES91 2100 0418 4502 0005 1332}}"}
+{"id":"hard-031","shape":"user_message","lang":"en","text":"iban {{IBAN|gb82west12345698765432}}"}
+{"id":"hard-032","shape":"benign","lang":"en","text":"SKU AB12 3456 7890, lot XK12 9988 7766 5544"}
+{"id":"hard-033","shape":"user_message","lang":"de","text":"IBAN {{IBAN|DE89 3704 0044 0532 0130 00}}, BIC {{BANK_ACCOUNT|COBADEFFXXX}}"}
+{"id":"hard-034","shape":"user_message","lang":"en","text":"Routing {{BANK_ACCOUNT|021000021}}, account {{BANK_ACCOUNT|000123456789}}"}
+{"id":"hard-035","shape":"user_message","lang":"de","text":"Kreditkarte {{CREDIT_CARD|4111-1111-1111-1111}}, gültig bis {{CARD_EXPIRY|08/27}}, Prüfziffer {{CARD_CVV|123}}"}
+{"id":"hard-036","shape":"user_message","lang":"en","text":"CVV {{CARD_CVV|785}} {{CREDIT_CARD|5216-5345-2444-8849}} exp {{CARD_EXPIRY|08/28}}"}
+{"id":"hard-037","shape":"user_message","lang":"en","text":"Wallet {{CRYPTO_ADDRESS|0x52908400098527886E0F7030069857D2E4169EE7}}"}
+{"id":"hard-038","shape":"user_message","lang":"en","text":"SSN {{US_SSN|536-90-4399}}"}
+{"id":"hard-039","shape":"user_message","lang":"en","text":"ssn: {{US_SSN|536904399}}"}
+{"id":"hard-040","shape":"user_message","lang":"es","text":"Mi DNI es {{ES_DNI|12345678Z}} y mi teléfono {{PHONE|612 345 678}}."}
+{"id":"hard-041","shape":"user_message","lang":"es","text":"NIE: {{ES_DNI|X1234567L}}"}
+{"id":"hard-042","shape":"user_message","lang":"pt","text":"CPF: {{BR_CPF|529.982.247-25}}, celular {{PHONE|(11) 91234-5678}}"}
+{"id":"hard-043","shape":"user_message","lang":"it","text":"Codice fiscale: {{IT_FISCAL_CODE|RSSMRA85T10A562S}}, cell. {{PHONE|333 1234567}}"}
+{"id":"hard-044","shape":"user_message","lang":"tr","text":"TC Kimlik No: {{TR_TCKN|10000000146}}, Telefon: {{PHONE|0532 123 45 67}}"}
+{"id":"hard-045","shape":"user_message","lang":"en","text":"NINO {{UK_NINO|AB 12 34 56 C}}"}
+{"id":"hard-046","shape":"user_message","lang":"es","text":"CURP {{MX_CURP|GOMC850612HDFRRL09}}"}
+{"id":"hard-047","shape":"benign","lang":"en","text":"Part RSSMRA85T10A562X, serial 12345678A, model X1234567A"}
+{"id":"hard-048","shape":"user_message","lang":"fr","text":"Mon numéro de sécu est {{FR_NIR|1 84 12 76 451 089 46}}."}
+{"id":"hard-049","shape":"user_message","lang":"en","text":"IMEI: {{IMEI|490154203237518}}, VIN: {{VIN|1HGCM82633A004352}}"}
+{"id":"hard-050","shape":"user_message","lang":"en","text":"Passport no. {{PASSPORT|L898902C3}}, driving licence {{DRIVER_LICENSE|MORGA753116SM9IJ}}"}
+{"id":"hard-051","shape":"user_message","lang":"en","text":"{{PASSPORT|P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10}}"}
+{"id":"hard-052","shape":"user_message","lang":"en","text":"DOB {{DATE_OF_BIRTH|12/10/1985}}"}
+{"id":"hard-053","shape":"user_message","lang":"en","text":"born on {{DATE_OF_BIRTH|10 December 1985}}"}
+{"id":"hard-054","shape":"benign","lang":"en","text":"Meeting on 12/10/2025, release 2026-01-15, DOB: unknown"}
+{"id":"hard-055","shape":"user_message","lang":"de","text":"Geboren am {{DATE_OF_BIRTH|10.12.1985}} in {{CITY~|München}}"}
+{"id":"hard-056","shape":"user_message","lang":"it","text":"Sono nato il {{DATE_OF_BIRTH|10/12/1985}} a {{CITY~|Torino}}"}
+{"id":"hard-057","shape":"user_message","lang":"fr","text":"né le {{DATE_OF_BIRTH|10/12/1985}}, tél. {{PHONE|06 12 34 56 78}}"}
+{"id":"hard-058","shape":"user_message","lang":"pt","text":"Nascimento: {{DATE_OF_BIRTH|10/12/1985}}; telemóvel {{PHONE|912 345 678}}"}
+{"id":"hard-059","shape":"system_prompt","lang":"en","text":"export OPENAI_API_KEY={{API_KEY|sk-¦proj-¦aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fH3jL5nP7rT9vX1zB3}}"}
+{"id":"hard-060","shape":"system_prompt","lang":"en","text":"Authorization: Basic {{AUTH_TOKEN|dXNlcjpwYXNz¦d29yZDEyMzQ1Njc4}}"}
+{"id":"hard-061","shape":"system_prompt","lang":"en","text":"curl -H \"x-api-key: {{SECRET|9f8a7b6c¦5d4e3f2a1b0c9d8e}}\" https://api.example.com/v1/orders"}
+{"id":"hard-062","shape":"user_message","lang":"en","text":"The password is {{SECRET|hunter2!}}"}
+{"id":"hard-063","shape":"benign","lang":"en","text":"The password must have 12 characters; token usage: 128000; secret santa list"}
+{"id":"hard-064","shape":"system_prompt","lang":"en","text":"config = {\"apiKey\": \"{{SECRET|live_9f8a¦7b6c5d4e3f2a}}\", \"region\": \"eu-west-1\", \"maxTokens\": 4096}"}
+{"id":"hard-065","shape":"system_prompt","lang":"en","text":"AWS_SECRET_ACCESS_KEY={{SECRET|wJalrXUtnFEMI/¦K7MDENG/bPxRfi¦CYEXAMPLEKEY}}"}
+{"id":"hard-066","shape":"system_prompt","lang":"en","text":"{{PRIVATE_KEY|-----BEGIN ¦OPENSSH PRIVATE¦ KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAAB\n-----END ¦OPENSSH PRIVATE¦ KEY-----}}"}
+{"id":"hard-067","shape":"system_prompt","lang":"en","text":"Clone https://deploy:{{SECRET|Pa55w0rdXy}}@git.example.com/acme/shop.git"}
+{"id":"hard-068","shape":"system_prompt","lang":"en","text":"DATABASE_URL=mysql://root:{{SECRET|toor1234abcd}}@127.0.0.1:3306/app"}
+{"id":"hard-069","shape":"benign","lang":"en","text":"ghp_short, sk-****, key id 42, max_tokens: 4096, token_count=128000"}
+{"id":"hard-070","shape":"system_prompt","lang":"en","text":"client {{IP_ADDRESS|203.0.113.42}} connected to 0.0.0.0:8080, version 10.2.3.4, mask 255.255.255.0"}
+{"id":"hard-071","shape":"system_prompt","lang":"en","text":"[{{IP_ADDRESS|2001:db8::8a2e:370:7334}}]:443 at 12:34:56"}
+{"id":"hard-072","shape":"system_prompt","lang":"en","text":"MAC {{MAC_ADDRESS|aa:bb:cc:dd:ee:ff}}"}
+{"id":"hard-073","shape":"user_message","lang":"en","text":"lat {{GEO_COORDINATES|41.008240, lon 28.978359}}"}
+{"id":"hard-074","shape":"benign","lang":"en","text":"scores 0.9712, 0.8834; weights [0.1234, -0.5678, 0.9012]"}
+{"id":"hard-075","shape":"user_message","lang":"en","text":"GPS: {{GEO_COORDINATES|-33.868820,151.209296}}"}
+{"id":"hard-076","shape":"system_prompt","lang":"en","text":"Error: ECONNREFUSED {{IP_ADDRESS|10.0.0.12}}:5432\n    at connect (net.js:42:13)"}
+{"id":"hard-077","shape":"system_prompt","lang":"en","text":"user ana_rios logged in from {{IP_ADDRESS|81.2.69.142}}; session 9f86d081884c7d65"}
+{"id":"hard-078","shape":"user_message","lang":"en","text":"email: {{EMAIL|ana@example.com}}\nphone: {{PHONE|612 345 678}}\nname: {{PERSON_NAME~|Ana Rios}}\ncity: {{CITY~|Madrid}}"}
+{"id":"hard-079","shape":"user_message","lang":"en","text":"{{PERSON_NAME~|Ana Rios}},{{EMAIL|ana@example.com}},{{PHONE|+34 612 345 678}},{{CITY~|Madrid}}"}
+{"id":"hard-080","shape":"user_message","lang":"en","text":"Ship to {{ADDRESS~|221B Baker Street}}, {{CITY~|London}} {{POSTAL_CODE~|NW1 6XE}}"}
+{"id":"hard-081","shape":"benign","lang":"en","text":"2026-12-03T10:15:30.123Z INFO request 550e8400-e29b-41d4-a716-446655440000 200 12ms node v22.11.0 pnpm 10.28.2"}
+{"id":"hard-082","shape":"benign","lang":"en","text":"commit 52908400098527886e0f7030069857d2e4169ee7, sha1 da39a3ee5e6b4b0d3255bfef95601890afd80709, cron 0 12 * * 1-5"}
+{"id":"hard-083","shape":"tool_result_json","lang":"en","text":"{\"products\":[{\"name\":\"Trail Shoes\",\"sku\":\"TS-0042\"}],\"store\":{\"name\":\"Shop Madrid\",\"phone\":\"{{PHONE|+34 912 345 678}}\"}}"}
+{"id":"hard-084","shape":"tool_result_json","lang":"en","text":"{\"user\":{\"name\":\"{{PERSON_NAME|Ana Rios}}\",\"email\":\"{{EMAIL|ana.rios@example.com}}\"}}"}
+{"id":"hard-085","shape":"user_message_with_json","lang":"en","text":"{\"user\":{\"name\":\"{{PERSON_NAME|Ana Rios}}\",\"email\":\"{{EMAIL|ana.rios@example.com}}\"}}"}
+{"id":"hard-086","shape":"tool_result_json_in_json","lang":"en","text":"{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"data\\\":\\\"{\\\\\\\"email\\\\\\\":\\\\\\\"{{EMAIL|mateo.silva@example.com}}\\\\\\\",\\\\\\\"orderId\\\\\\\":1751800000123}\\\"}\"}]}"}
+{"id":"hard-087","shape":"tool_result_json","lang":"es","text":"{\"first_name\":\"{{PERSON_NAME|Jos\\u00e9}}\",\"email\":\"{{EMAIL|jose.nunez@example.es}}\",\"note\":\"l\\u00ednea 2\"}"}
+{"id":"hard-088","shape":"tool_result_json","lang":"en","text":"{\"phones\":[\"{{PHONE|+34 612 345 678}}\",\"{{PHONE|612 345 679}}\"],\"emails\":[\"{{EMAIL|a.rios@example.com}}\"]}"}
+{"id":"hard-089","shape":"tool_result_json","lang":"en","text":"{\"contact\":{\"mobile\":{{PHONE|5511912345678}},\"zip\":{{POSTAL_CODE|28013}},\"age\":41}}"}
+{"id":"hard-090","shape":"tool_arguments","lang":"en","text":"{\"headers\":{\"Authorization\":\"Bearer {{AUTH_TOKEN|eyJ¦hbGciOiJIUzI1NiJ9.eyJ¦zdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk8}}\",\"Content-Type\":\"application/json\",\"X-Request-Id\":\"550e8400-e29b-41d4-a716-446655440000\"}}"}
+{"id":"hard-091","shape":"memory_records","lang":"it","text":"[\"User's email is {{EMAIL|sofia.ferrari@example.com}}\",\"User lives in {{CITY~|Torino}}\",\"Order count: 12\"]"}
+{"id":"hard-092","shape":"prompt_cut","lang":"pt","text":"{\"results\":[{\"email\":\"{{EMAIL|tiago.santos@example.com}}\",\"first_name\":\"{{PERSON_NAME|Tiago}}\",\"city\":\"{{CITY|Lisb}}"}
+{"id":"hard-093","shape":"tool_result_json","lang":"en","text":"{\"ok\":true,\"embedding\":[0.0123,-0.0456,0.0789],\"model\":\"text-embedding-3-small\",\"usage\":{\"total_tokens\":8},\"createdAt\":1764756930123}"}
+{"id":"hard-094","shape":"user_message","lang":"en","text":"Hi, my name is {{PERSON_NAME|Ana Rios}} and I need a refund."}
+{"id":"hard-095","shape":"user_message","lang":"en","text":"Thanks! You can call me {{PERSON_NAME|Tom}}."}
+{"id":"hard-096","shape":"user_message","lang":"es","text":"Hola, me llamo {{PERSON_NAME|José Núñez}}, tengo un problema con mi pedido."}
+{"id":"hard-097","shape":"user_message","lang":"es","text":"Mi nombre es {{PERSON_NAME|Juan de la Cruz}}."}
+{"id":"hard-098","shape":"user_message","lang":"it","text":"Buongiorno, mi chiamo {{PERSON_NAME|Giulia Bianchi}}."}
+{"id":"hard-099","shape":"user_message","lang":"pt","text":"Olá, meu nome é {{PERSON_NAME|João Silva}}."}
+{"id":"hard-100","shape":"user_message","lang":"de","text":"Guten Tag, ich heiße {{PERSON_NAME|Jonas Weber}}."}
+{"id":"hard-101","shape":"user_message","lang":"fr","text":"Bonjour, je m'appelle {{PERSON_NAME|Jean-Luc Dupont}}."}
+{"id":"hard-102","shape":"user_message","lang":"en","text":"Please call me back tomorrow, my name is not important."}
+{"id":"hard-103","shape":"user_message","lang":"en","text":"Call me Monday about the order."}
+{"id":"hard-104","shape":"user_message","lang":"fr","text":"Je suis Content du service."}
+{"id":"hard-105","shape":"user_message","lang":"en","text":"Hi, I am {{PERSON_NAME~|Ana Rios}}, I am writing about my order."}

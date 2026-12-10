@@ -23,6 +23,21 @@ test("project settings tabs are URLs, with General matching its path exactly", (
   assert.equal(projectSettingsRoot("p 1"), "/project/p%201/settings");
 });
 
+test("Privacy is a tab only where PII Redaction is available, after API keys", () => {
+  assert.deepEqual(
+    projectSettingsTabs("p1", { privacy: true }).map((tab) => [tab.label, tab.href]),
+    [
+      ["General", "/project/p1/settings"],
+      ["API keys", "/project/p1/settings/api-keys"],
+      ["Privacy", "/project/p1/settings/privacy"],
+      ["Notifications", "/project/p1/settings/notifications"],
+      ["Developer", "/project/p1/settings/developer"],
+      ["Danger zone", "/project/p1/settings/danger"],
+    ],
+  );
+  assert.ok(!projectSettingsTabs("p1", { privacy: false }).some((tab) => tab.label === "Privacy"));
+});
+
 test("organization settings show Danger zone only to the admins who can use it", () => {
   assert.deepEqual(
     organizationSettingsTabs("acme", { danger: true }).map((tab) => [tab.label, tab.href]),

@@ -45,7 +45,7 @@ export const CONFIG_DEFAULTS = {
   },
   selfTelemetry: {},
   telemetry: {
-    clickhouse: { database: "ratel", requestTimeoutMs: 30_000, reads: "clickhouse" },
+    clickhouse: { database: "ratel", requestTimeoutMs: 30_000, reads: "clickhouse", rqlUser: "ratel_rql" },
   },
   ingest: {
     queue: "direct",
@@ -65,6 +65,7 @@ export const CONFIG_DEFAULTS = {
     persistPerProject: 1,
     persistConcurrency: 2,
     batchMaxAttempts: 5,
+    maxIndexedPropertiesPerProject: 20,
   },
   anthropic: {},
   openai: {},

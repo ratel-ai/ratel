@@ -13,6 +13,19 @@ GitHub has its own guide: [GitHub repositories](../github-repositories.md).
 | [Sandboxes](#sandboxes) | `SANDBOX_PROVIDER`, `BOAT_API_KEY` or `RATEL_CLOUD_API_KEY`, `SANDBOX_SECRETS_KEY`, `SANDBOX_CALLBACK_URL` | Only with `local-docker` (development) |
 | [Ratel Cloud services](#ratel-cloud-services) | `RATEL_CLOUD_API_KEY`, `RATEL_CLOUD_URL` | Yes: the install calls Ratel Cloud, never the other way |
 
+## Turn the features on
+
+Slack alerts and the Slack app work with no switch. The rest is behind experimental switches,
+off by default. Set them in the install's `.env`, then run `docker compose up -d --wait`:
+
+| Feature | Switch |
+|---|---|
+| The agents: cards and their Slack buttons, the chat with the bot in Slack | `FF_AGENTS=1`, plus Claude: `ANTHROPIC_API_KEY`, or `ANTHROPIC_BACKEND=bedrock` |
+| Sandboxes and Evals | `FF_EVALS=1` |
+| GitHub repositories | `FF_GITHUB_REPOSITORIES=1` |
+
+`RATEL_EXPERIMENTAL_FEATURES=1` turns them all on at once. With a switch off, its pages answer 404.
+
 ## Before you start: `RATEL_SECRET_KEY`
 
 Ratel seals the secrets it must read back (a Slack webhook URL, the Slack app's client secret, a
@@ -38,7 +51,8 @@ never calls the install. This works on `localhost`.
 1. In Slack, create an incoming webhook for the channel
    ([Slack's guide](https://api.slack.com/messaging/webhooks)). Its URL starts with
    `https://hooks.slack.com/`.
-2. In Ratel, open the project, then **Alerts**, click **Add destination** and paste the URL.
+2. In Ratel, open the project, then **Settings › Notifications**. Open **Other ways to connect ›
+   Webhook URL**, paste the URL and click **Add destination**.
 3. Pick the destination on each alert that must post there.
 
 Ratel accepts only a `https://hooks.slack.com/` URL. It stores the URL sealed and shows only its
@@ -47,7 +61,8 @@ last characters.
 ## The Slack app
 
 The Slack app lets an alert post to any channel you pick from a list, without one webhook per
-channel. With the agents on, it also adds the buttons on Ratel's cards and the chat with the bot.
+channel. With the agents on (`FF_AGENTS=1`, see [Turn the features on](#turn-the-features-on)), it
+also adds the buttons on Ratel's cards and the chat with the bot.
 
 **Needs:** `RATEL_SECRET_KEY`, and an https address that Slack can reach. Slack refuses an `http`
 redirect URL, so the Slack app does not work on a `localhost` install. Use an incoming webhook
@@ -67,7 +82,10 @@ copy into it. Keep Socket Mode off: Ratel receives Slack's requests over https o
 
 The app's requests from Slack (buttons and messages to the bot) come to
 `/api/integrations/slack/interactions` and `/api/integrations/slack/events`. A proxy in front of
-the install must let them through without a login.
+the install must let them through without a login. Slack signs each request with the signing
+secret, and Ratel refuses a request whose signature does not match. `install.sh --access public`
+(and `deploy.sh`) open these two routes in Caddy. The other Slack routes (install, sign-in) are
+pages that a person opens in the browser, so they keep the login.
 
 **Limits on open source:**
 
@@ -78,8 +96,9 @@ the install must let them through without a login.
 
 ## Sandboxes
 
-A sandbox runs a version of your agent in a VM, for evals and before/after checks. Ratel needs a
-VM service for it. Choose one with `SANDBOX_PROVIDER`:
+A sandbox runs a version of your agent in a VM, for evals and before/after checks. Sandboxes and
+Evals are behind `FF_EVALS=1` (or `RATEL_EXPERIMENTAL_FEATURES=1`). With it off, their pages answer
+404. Ratel needs a VM service for them. Choose one with `SANDBOX_PROVIDER`:
 
 | `SANDBOX_PROVIDER` | Needs | Use |
 |---|---|---|
@@ -93,7 +112,8 @@ When `SANDBOX_PROVIDER` is unset, Ratel uses `boat` when `BOAT_API_KEY` is set, 
 Also set:
 
 - `SANDBOX_SECRETS_KEY`: seals the secrets that you give to a sandbox (an API key that your agent
-  needs). Make it with `openssl rand -base64 32`. Without it, sandboxes cannot hold secrets.
+  needs). Make it with `openssl rand -base64 32` and put it in the install's `.env`. Without it,
+  sandboxes cannot hold secrets.
 - `SANDBOX_BUNDLE_DIR`: where Ratel keeps the pushed bundles. Unset, it uses a folder in the
   system's temporary folder, which a restart can empty. Set a persistent folder in production.
 
@@ -106,6 +126,8 @@ An agent that runs in a sandbox VM sends its traces and results back to Ratel. I
 - The VM runs somewhere else (`boat` or `ratel`), so that address must reach your install from the
   internet. A `localhost` address does not: the run starts, but its traces and results never come
   back.
+- The VM calls only `/api/v1`, with a project API key, so a proxy that lets `/api/v1` through
+  needs no other rule.
 - Set `SANDBOX_CALLBACK_URL` when the VMs reach the install at another address than people do, for
   example a private network address, or a tunnel while you test on a laptop.
 - With `local-docker`, each VM is a Docker container on the same machine, and `localhost` inside it
@@ -149,6 +171,7 @@ A self-hosted install can use some services of Ratel Cloud over HTTPS with a Rat
 
 | Setting | Part |
 |---|---|
+| `FF_AGENTS`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `RATEL_EXPERIMENTAL_FEATURES` | Turn the features on |
 | `RATEL_SECRET_KEY` | Slack alerts, Slack app, GitHub App |
 | `APP_PUBLIC_URL`, `BASE_URL` | Slack app, sandbox callback |
 | `SLACK_URL` | Slack app (GovSlack only) |

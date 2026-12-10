@@ -11,7 +11,7 @@ import {
  * disagree. Traces without a model call say there is no message in them, never "not captured";
  * model calls without their words say capture is off. Pure; no em dashes.
  *
- * A null profile (`runSteps` off, or nothing read yet) returns null everywhere: the caller keeps the
+ * A null profile (nothing read yet) returns null everywhere: the caller keeps the
  * words it had before #571.
  */
 
@@ -49,7 +49,7 @@ const PARTLY: AskCopy = {
 };
 
 /**
- * What to say where the message would be, or null when nothing is known (`runSteps` off) or the
+ * What to say where the message would be, or null when nothing is known yet or the
  * words are simply there. With text sent and still no message on a turn, the caller says what it
  * said before.
  */

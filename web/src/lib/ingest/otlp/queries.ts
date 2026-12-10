@@ -30,6 +30,7 @@ import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse
 import { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
+import { storableRow } from "@/lib/platform/storable";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { NON_ROUND_TRIP_OPERATIONS } from "./constants";
 
@@ -115,7 +116,7 @@ export async function insertEventsWithMetrics(
   }
   const unique = [...byHash.values()];
 
-  // The stored calls go to ClickHouse once the transaction commits (ADR-0024).
+  // The stored calls go to ClickHouse once the transaction commits (ADR-0025).
   return withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
       let count = 0;
@@ -146,7 +147,7 @@ export async function insertEventsWithMetrics(
             .values(metricRows)
             .onConflictDoNothing({ target: eventMetrics.eventId });
         }
-        // The stored calls and the late metric rows, to ClickHouse (ADR-0024).
+        // The stored calls and the late metric rows, to ClickHouse (ADR-0025).
         await writeClickHouse(
           tx,
           modelCallsReader,
@@ -395,11 +396,13 @@ export async function insertOtelSpans(
 
   const byId = new Map<string, NewOtelSpan>();
   for (const row of rows) {
-    if (!byId.has(row.id)) byId.set(row.id, { ...row, projectId });
+    // A NUL or half of a surrogate pair in a span's text (a prompt cut in the middle of an emoji)
+    // makes Postgres refuse the statement, and with it every span of the export.
+    if (!byId.has(row.id)) byId.set(row.id, storableRow({ ...row, projectId }));
   }
 
   const uniqueRows = [...byId.values()];
-  // The stored spans go to ClickHouse once the transaction commits (ADR-0024).
+  // The stored spans go to ClickHouse once the transaction commits (ADR-0025).
   return withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
       let accepted = 0;
@@ -508,7 +511,7 @@ export async function insertOtelLogs(
   }
 
   const uniqueRows = [...byId.values()];
-  // The stored logs go to ClickHouse once the transaction commits (ADR-0024).
+  // The stored logs go to ClickHouse once the transaction commits (ADR-0025).
   const result = await withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
       let accepted = 0;

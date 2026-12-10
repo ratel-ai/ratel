@@ -1,6 +1,6 @@
 /**
  * What an organization may have and use. The open-source edition has no plans and answers
- * "unlimited"; the Cloud edition answers from its billing tables. Pure and synchronous on
+ * "unlimited", except where the deployment sets a limit; the Cloud edition answers from its billing tables. Pure and synchronous on
  * purpose, except the event counter: callers hold the organization row already and decide
  * inline (a creation path, a page slice), and the Cloud side keeps the plan columns on the row
  * it is handed. The two event-quota operations are async because the counting edition reads
@@ -18,9 +18,9 @@ export interface PlanLimits {
   agentHealthWindowDays: number;
   toolPickerMonthlyAllowanceUsd: number;
   /**
-   * How many trace properties of its own (not standard ones) a project may index (RTL-395). Zero:
-   * indexing is not on the plan. Optional so an edition built against an older core still
-   * type-checks; absent, it reads as zero. Core caps it at 20 whatever the plan answers.
+   * How many trace properties of its own (not standard ones) a project may index (RTL-395). The
+   * only cap: core adds none. Zero: none can be indexed. Optional so an edition built against an
+   * older core still type-checks; absent, it reads as zero.
    */
   maxIndexedPropertiesPerProject?: number;
 }
@@ -48,6 +48,12 @@ export type FeatureAccess =
   | { ok: true; limit: number; used: number; remaining: number }
   | { ok: false; reason: "not_on_plan"; plan: string; message: string }
   | { ok: false; reason: "exhausted"; plan: string; limit: number; message: string };
+
+/** A limit whose notice the edition writes. */
+export type LimitNoticeKey = "maxIndexedPropertiesPerProject";
+
+/** What a person is told when a limit stops them: what they can do next, and the link to it. */
+export type LimitNotice = { message: string; action: { label: string; href: string } | null };
 
 /**
  * The answer to "may this organization accept more events this period?", asked before an ingest
@@ -139,6 +145,17 @@ export type EntitlementsPort = {
     noun: string,
   ): FeatureAccess;
   /**
+   * The notice of a limit that is reached, passed (it was lowered) or 0. Core shows it wherever the
+   * limit stops a person, before and after the try, and adds nothing about plans or settings.
+   * Optional so an edition built against an older core still type-checks; absent, core says only
+   * the count and the limit.
+   */
+  limitNotice?(
+    org: OrgLimitView,
+    key: LimitNoticeKey,
+    state: { limit: number; used: number },
+  ): LimitNotice;
+  /**
    * Before an ingest write: whether the organization may accept more events in the current
    * period. Async, unlike the operations above, because an edition that counts keeps the counter
    * in a table (and resets an elapsed period here). The open-source edition has no cap.
@@ -160,3 +177,25 @@ export type EntitlementsPort = {
    */
   checkAgentBudget?(request: AgentBudgetRequest): Promise<AgentBudgetAnswer>;
 };
+
+/**
+ * The count and the limit of a reached limit above 0, and what makes room: to stop some, or
+ * `otherWay` ("ask ..."). Past the limit (it was lowered) it says that the indexed ones keep working.
+ */
+export function indexedLimitMessage(
+  { limit, used }: { limit: number; used: number },
+  otherWay?: string,
+): string {
+  const over = used > limit;
+  const properties = used === 1 ? "trace property" : "trace properties";
+  return [
+    `This project indexes ${used} ${properties} of its own, and the limit is ${limit}.`,
+    ...(over ? ["They keep working."] : []),
+    `Stop ${over ? used - limit + 1 : "one"} to index another${otherWay ? `, or ${otherWay}` : ""}.`,
+  ].join(" ");
+}
+
+/** What a limit of 0 leaves as it is; nothing to say when none is indexed. */
+export function indexedKeepWorking(used: number): string {
+  return used > 0 ? " The ones already indexed keep working." : "";
+}

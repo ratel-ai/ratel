@@ -107,6 +107,64 @@ test("every alerting rule, the newest change first", async () => {
   assert.equal((await listAlertingRules(PROJECT, db, 2)).length, 2);
 });
 
+test("with the setup, the rules added this week that do not fire stay listed, under the firing ones", async () => {
+  const firing = await rule({ name: "Firing", createdMinutesAgo: 30 });
+  const fresh = await rule({ name: "Cost spike", state: "no_data", createdMinutesAgo: 3 });
+  const quiet = await rule({ name: "Slow tools", state: "ok", createdMinutesAgo: 3 * 60 });
+  await rule({ name: "Old", state: "ok", createdMinutesAgo: 8 * 24 * 60 });
+  await rule({ name: "Paused", state: "no_data", enabled: false, createdMinutesAgo: 5 });
+  await rule({ name: "Elsewhere", state: "no_data", projectId: OTHER, createdMinutesAgo: 5 });
+  const { alerts } = await load(undefined, { recentAlerts: true });
+  assert.ok(alerts && alerts !== "failed");
+  assert.deepEqual(
+    alerts.items.map(({ id }) => id),
+    [firing],
+  );
+  assert.deepEqual(alerts.added, [
+    {
+      id: fresh,
+      name: "Cost spike",
+      status: "Added 3m ago · no data yet",
+      href: `/project/${PROJECT}/alerts/${fresh}`,
+    },
+    {
+      id: quiet,
+      name: "Slow tools",
+      status: "Added 3h ago · quiet",
+      href: `/project/${PROJECT}/alerts/${quiet}`,
+    },
+  ]);
+  const html = drawn(alerts);
+  assert.match(html, new RegExp(`data-entity="alert:${fresh}"`));
+  assert.match(html.replace(/<[^>]*>/g, " "), /Cost spike\s+Added 3m ago · no data yet/);
+  assert.deepEqual(WIDGET_DATA.alerts({ alerts } as never), {
+    count: 1,
+    rows: alerts.items,
+    added: alerts.added,
+    href: alerts.href,
+    rules: null,
+  });
+});
+
+test("with the setup, a rule just added is listed even when none fires", async () => {
+  const fresh = await rule({ name: "Cost spike", state: "no_data", createdMinutesAgo: 1 });
+  const { alerts } = await load(undefined, { recentAlerts: true });
+  assert.ok(alerts && alerts !== "failed");
+  assert.deepEqual(alerts.items, []);
+  assert.deepEqual(
+    alerts.added?.map(({ id }) => id),
+    [fresh],
+  );
+  assert.doesNotMatch(drawn(alerts), /No data to check yet|No alert fires now/);
+});
+
+test("without the setup, the widget lists only the rules that fire", async () => {
+  await rule({ name: "Cost spike", state: "no_data", createdMinutesAgo: 1 });
+  const { alerts } = await load();
+  assert.ok(alerts && alerts !== "failed");
+  assert.equal("added" in alerts, false);
+});
+
 test("a removed widget reads nothing", async () => {
   await rule({});
   const removed = changeLayout(defaultLayout(WIDGET_CATALOG), { kind: "remove", widget: "alerts" });
@@ -141,12 +199,16 @@ test("an agent reads the rows that the page shows", async () => {
   });
 });
 
-async function load(layout: OverviewLayout = defaultLayout(WIDGET_CATALOG)) {
+async function load(
+  layout: OverviewLayout = defaultLayout(WIDGET_CATALOG),
+  options: { recentAlerts?: boolean } = {},
+) {
   queries = [];
   const data = await loadFocusedOverview({
     ...INPUT,
     layout,
     db: db as ReturnType<typeof getDb>,
+    ...options,
   });
   return { ...data, reads: queries.filter((query) => query.includes("alert_rules")).length };
 }
@@ -163,11 +225,13 @@ async function rule(over: {
   projectId?: string;
   query?: unknown;
   minutesAgo?: number;
+  /** How long ago it was created; a day by default. */
+  createdMinutesAgo?: number;
 }): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
     `insert into alert_rules (project_id, name, query, operator, threshold, window_minutes,
-       enabled, state, last_value, state_changed_at, created_by, updated_by)
-     values ($1, $2, $3, 'above', 0.5, 5, $4, $5, 0.6667, $6, 'u', 'u') returning id`,
+       enabled, state, last_value, state_changed_at, created_by, updated_by, created_at)
+     values ($1, $2, $3, 'above', 0.5, 5, $4, $5, 0.6667, $6, 'u', 'u', $7) returning id`,
     [
       over.projectId ?? PROJECT,
       over.name ?? "Too many errors",
@@ -175,6 +239,7 @@ async function rule(over: {
       over.enabled ?? true,
       over.state ?? "alerting",
       new Date(NOW.getTime() - (over.minutesAgo ?? 1) * 60_000),
+      new Date(NOW.getTime() - (over.createdMinutesAgo ?? 24 * 60) * 60_000),
     ],
   );
   return rows[0]!.id;

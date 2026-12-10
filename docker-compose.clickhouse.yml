@@ -1,4 +1,4 @@
-# Adds ClickHouse, the store of the telemetry tables (ADR-0024), next to Postgres.
+# Adds ClickHouse, the store of the telemetry tables (ADR-0025), next to Postgres.
 #   docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait
 #   docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d clickhouse
 #                                       ClickHouse only, for `pnpm --filter @ratel/platform dev`
@@ -34,6 +34,8 @@ services:
       CLICKHOUSE_USER: ratel
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-ratel}
       CLICKHOUSE_DATABASE: ratel
+      # The user of RQL on ClickHouse: `web` creates it at boot with this password.
+      CLICKHOUSE_RQL_PASSWORD: ${CLICKHOUSE_RQL_PASSWORD:-ratel_rql}
 
   worker:
     depends_on:

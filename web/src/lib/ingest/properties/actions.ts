@@ -1,14 +1,14 @@
 import { z } from "zod";
-import type { OrgLimitView } from "@/lib/contracts/entitlements";
+import type { LimitNotice, OrgLimitView } from "@/lib/contracts/entitlements";
+import type { IndexAllowance } from "./limit";
 import type { PropertyState } from "./schema";
 import type { TraceProperty } from "./store";
 
 /**
  * Index a trace property, stop it, or erase its stored values: what Settings > General > Trace
  * properties and `change_trace_property` both call. An organization admin, outside a support
- * session. Indexing a key of the user's own is a plan feature
- * (`maxIndexedPropertiesPerProject`), capped at {@link MAX_USER_INDEXED}; a standard property is
- * indexed on every plan.
+ * session. A key of the user's own is indexed while the project has room (`limit.ts`); a standard
+ * property has no limit.
  */
 
 export type TracePropertyChange =
@@ -17,7 +17,7 @@ export type TracePropertyChange =
   | { action: "erase"; name: string };
 
 /** Why a change was refused: the MCP tool maps it to its error code. */
-export type TracePropertyRefusal = "forbidden" | "not_found" | "not_on_plan" | "limit" | "invalid";
+export type TracePropertyRefusal = "forbidden" | "not_found" | "limit" | "invalid";
 
 export type TracePropertyResult =
   | {
@@ -28,7 +28,9 @@ export type TracePropertyResult =
       /** The stored traces of the raw store's window are being filled. */
       filling?: boolean;
     }
-  | { ok: false; reason: TracePropertyRefusal; error: string };
+  | { ok: false; reason: Exclude<TracePropertyRefusal, "limit">; error: string }
+  /** No room for one more: the notice of the edition, and its action. */
+  | { ok: false; reason: "limit"; error: string; action: LimitNotice["action"] };
 
 export interface TracePropertyActionDeps {
   findProjectScope(projectId: string): Promise<{
@@ -38,10 +40,9 @@ export interface TracePropertyActionDeps {
   } | null>;
   /** An admin support session may look but not change. */
   isRestricted(): Promise<boolean>;
-  /** The entitlement: how many properties of its own a project of this organization may index. */
-  indexLimit(organization: OrgLimitView): number;
+  /** Whether the project has room for one more property of its own, and the notice when not. */
+  allowance(projectId: string, organization: OrgLimitView): Promise<IndexAllowance>;
   find(projectId: string, name: string): Promise<TraceProperty | null>;
-  countUserIndexed(projectId: string): Promise<number>;
   setState(projectId: string, name: string, state: PropertyState): Promise<TraceProperty | null>;
   /** Remove the property's values from the project's spans and trace summaries. */
   erase(projectId: string, name: string): Promise<{ spans: number; traces: number }>;
@@ -54,9 +55,6 @@ export interface TracePropertyActionDeps {
     action: TracePropertyChange["action"];
   }): Promise<void>;
 }
-
-/** The most properties of its own a project indexes, whatever the plan answers. */
-export const MAX_USER_INDEXED = 20;
 
 const name = z.string().trim().min(1, "Name the property.").max(200);
 const changeSchema = z.discriminatedUnion("action", [
@@ -105,8 +103,9 @@ async function apply(
   if (change.action === "index") {
     if (property.state === "indexed") return { ok: true, property };
     if (property.source === "user") {
-      const refused = await indexRefusal(projectId, organization, deps);
-      if (refused) return refused;
+      const { notice } = await deps.allowance(projectId, organization);
+      if (notice)
+        return { ok: false, reason: "limit", error: notice.message, action: notice.action };
     }
     const indexed = await deps.setState(projectId, property.name, "indexed");
     if (!indexed)
@@ -134,32 +133,9 @@ async function apply(
   return { ok: true, property: { ...stopped, indexedAt: null }, erased };
 }
 
-/** Null when the plan and the hard cap leave room for one more property of the user's own. */
-async function indexRefusal(
-  projectId: string,
-  organization: OrgLimitView,
-  deps: TracePropertyActionDeps,
-): Promise<TracePropertyResult | null> {
-  const limit = deps.indexLimit(organization) ?? 0;
-  if (!(limit > 0))
-    return refuse(
-      "not_on_plan",
-      "Indexing your own trace properties needs a paid plan: this plan indexes 0 of them per project. Standard properties are indexed on every plan.",
-    );
-  const count = await deps.countUserIndexed(projectId);
-  if (count >= MAX_USER_INDEXED)
-    return refuse(
-      "limit",
-      `A project can index at most ${MAX_USER_INDEXED} trace properties of its own. Stop one to index another.`,
-    );
-  if (count >= limit)
-    return refuse(
-      "limit",
-      `This project indexes ${count} trace properties of its own, and its plan allows ${limit}. Indexing more of your own properties needs a larger paid plan.`,
-    );
-  return null;
-}
-
-function refuse(reason: TracePropertyRefusal, error: string): TracePropertyResult {
+function refuse(
+  reason: Exclude<TracePropertyRefusal, "limit">,
+  error: string,
+): TracePropertyResult {
   return { ok: false, reason, error };
 }
