@@ -203,7 +203,9 @@ function useAgentLayoutChanges(projectId: string, active: boolean) {
     });
   }, [read]);
 
-  const pull = useCallback(async () => {
+  // One read at a time: two at once would find the same entries, and Undo would undo them twice.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const pullOnce = useCallback(async () => {
     if (seen.current === null) return;
     const since = seen.current;
     const history = await read();
@@ -219,11 +221,17 @@ function useAgentLayoutChanges(projectId: string, active: boolean) {
         entry.source.kind === "mcp" &&
         entry.source.client === AGENT_LAYOUT_CLIENT,
     );
-    if (fresh.length === 0) return;
-    made.current = [...made.current, ...fresh.reverse()];
+    const known = new Set(made.current.map((entry) => entry.id));
+    const added = fresh.filter((entry) => !known.has(entry.id)).reverse();
+    if (added.length === 0) return;
+    made.current = [...made.current, ...added];
     router.refresh();
     if (before) flashWidgets(touchedItems(before, history.snapshot.layout));
   }, [read, router]);
+  const pull = useCallback(() => {
+    queue.current = queue.current.then(pullOnce, pullOnce);
+    return queue.current;
+  }, [pullOnce]);
 
   useEffect(() => {
     if (!active) return;

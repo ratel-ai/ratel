@@ -22,10 +22,17 @@ export type InViewCard = {
 export const MAX_OVERVIEW_CARDS = 3;
 
 export function overviewPrompt(input: { cards: readonly InViewCard[]; replace?: string }): string {
-  const replaced = input.replace
-    ? input.cards.find((card) => card.id === input.replace)
-    : undefined;
-  return replaced ? replyPrompt(replaced) : boxPrompt(input.cards);
+  if (!input.replace) return boxPrompt(input.cards);
+  const replaced = input.cards.find((card) => card.id === input.replace);
+  return replaced ? replyPrompt(replaced) : gonePrompt();
+}
+
+/** An edit of a card that was accepted, dismissed or replaced before the run started. */
+function gonePrompt(): string {
+  return `
+## An edit of a card
+
+The member asked to edit a card on the Overview, but that card is no longer open: it was accepted, dismissed or replaced meanwhile. Change nothing. Make exactly one notify_team card that says the card is no longer open, so there is nothing to edit. Do not answer in prose: the member sees only cards.`;
 }
 
 function replyPrompt(card: InViewCard): string {

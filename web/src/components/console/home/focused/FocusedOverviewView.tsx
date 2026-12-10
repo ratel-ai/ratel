@@ -202,7 +202,17 @@ export function OverviewBody({
   /** The agent's panel for the grid's agent cell (`agentInGrid`). */
   agentBlock?: ReactNode;
 }) {
-  if (!data.hasTelemetry) return setup;
+  // Before the first event there is no grid: the agent's panel stays, above the setup guide.
+  if (!data.hasTelemetry) {
+    return agentBlock !== undefined ? (
+      <div className="flex flex-col gap-6">
+        {agentBlock}
+        {setup}
+      </div>
+    ) : (
+      setup
+    );
+  }
   return (
     <>
       {notice}

@@ -62,3 +62,13 @@ test("a card another member keeps private is never in view", async () => {
   const run = await overviewRunOf({ cards: [B] }, { ...thread, privateTo: "user_2" }, store);
   assert.deepEqual([...(run?.replaceable ?? [])], []);
 });
+
+test("an edit of a card closed meanwhile stays an edit: one card that says so, no layout, nothing replaced", async () => {
+  const run = await overviewRunOf({ cards: [A, C], replace: C }, thread, store);
+  assert.ok(run);
+  assert.deepEqual([...run.replaceable], []);
+  assert.equal(run.maxCards, 1);
+  assert.equal(run.layout, false);
+  assert.match(run.prompt, /no longer open/);
+  assert.doesNotMatch(run.prompt, /An ask on the Overview/);
+});

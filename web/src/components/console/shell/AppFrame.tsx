@@ -230,8 +230,15 @@ export function AppFrame({
         <FloatingAgent away={onAgentPage(pathname, shell.scope.project.id)} />
       ) : null}
       {statics.overlays}
-      {/* Docked on the floating agent: centred over it, at its width. */}
-      <ConsoleToaster />
+      {/* Docked on the floating agent where it shows (centred over it, at its width); elsewhere,
+          and for everyone without `agents`, in their corner as before. */}
+      <ConsoleToaster
+        docked={Boolean(
+          shell?.scope.project &&
+            shell.rail.agentPage &&
+            !onAgentPage(pathname, shell.scope.project.id),
+        )}
+      />
     </TooltipProvider>
   );
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page

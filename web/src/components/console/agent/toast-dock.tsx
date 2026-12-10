@@ -38,13 +38,14 @@ function subscribe(listener: () => void) {
 }
 
 /** The console's toaster: docked on the agent, or in the HUD's strip when it has one. */
-export function ConsoleToaster() {
+export function ConsoleToaster({ docked }: { docked: boolean }) {
   const container = useSyncExternalStore(
     subscribe,
     () => slot,
     () => null,
   );
-  return <Toaster placement="docked" container={container} />;
+  // Without the floating agent (no `agents`, or the Agent page) the toasts stay in their corner.
+  return docked ? <Toaster placement="docked" container={container} /> : <Toaster />;
 }
 
 /**

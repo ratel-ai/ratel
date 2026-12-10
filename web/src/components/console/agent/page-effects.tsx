@@ -1,6 +1,7 @@
 "use client";
 
 import { BellPlus } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { type ReactNode, useSyncExternalStore } from "react";
 import type { PageEffect } from "@/lib/views/home/effects";
 
@@ -13,14 +14,21 @@ import type { PageEffect } from "@/lib/views/home/effects";
  */
 
 const FLASH_MS = 2_400;
-const NONE: readonly PageEffect[] = [];
-let created: readonly PageEffect[] = NONE;
+/** A thing created on this visit, with the project it belongs to (`/project/<id>`). */
+type Created = PageEffect & { project: string | null };
+const NONE: readonly Created[] = [];
+let created: readonly Created[] = NONE;
+
+function projectOf(pathname: string | null): string | null {
+  return pathname?.match(/^\/project\/[^/]+/)?.[0] ?? null;
+}
 const listeners = new Set<() => void>();
 
 export function lightUp(effects: readonly PageEffect[]): void {
   const added = effects.filter((effect) => effect.change === "created" && effect.label);
   if (added.length > 0) {
-    created = [...added, ...created];
+    const project = projectOf(window.location.pathname);
+    created = [...added.map((effect) => ({ ...effect, project })), ...created];
     for (const listener of listeners) listener();
   }
   // After the new rows are drawn.
@@ -76,8 +84,13 @@ export function JustCreated({
     () => created,
     () => NONE,
   );
+  // Only this project's: the list outlives a move to another project.
+  const project = projectOf(usePathname());
   const mine = all.filter(
-    (effect) => effect.entity.startsWith(`${kind}:`) && !listed.includes(effect.entity),
+    (effect) =>
+      effect.project === project &&
+      effect.entity.startsWith(`${kind}:`) &&
+      !listed.includes(effect.entity),
   );
   if (mine.length === 0) return <>{children}</>;
   return (

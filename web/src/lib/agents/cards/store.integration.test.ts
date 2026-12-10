@@ -128,6 +128,17 @@ test("a card that is applying is left as it is; a resolved one no longer dedupes
   assert.equal(fresh.outcome, "created");
 });
 
+test("a member's private answers do not use up the routines' daily cap", async () => {
+  for (let i = 0; i < 5; i += 1) {
+    const asked = await store.recordFinding(finding({ privateTo: "user_ana" }), {
+      ...limits,
+      dailyCap: Number.MAX_SAFE_INTEGER,
+    });
+    assert.equal(asked.outcome, "created");
+  }
+  assert.equal((await store.recordFinding(finding(), limits)).outcome, "created");
+});
+
 test("the project's daily cap and minimum severity refuse a new card", async () => {
   for (let i = 0; i < 3; i += 1) {
     assert.equal((await store.recordFinding(finding(), limits)).outcome, "created");

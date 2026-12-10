@@ -28,11 +28,13 @@ export async function overviewRunOf(
       card.status === "open" &&
       (card.privateTo === null || card.privateTo === thread.privateTo),
   );
+  // An edit stays an edit when its card closed meanwhile: it replaces nothing then.
+  const edit = Boolean(ask.replace);
   const replace =
     ask.replace && inView.some((card) => card.id === ask.replace) ? ask.replace : null;
   const replaceable = new Map(
     inView
-      .filter((card) => !replace || card.id === replace)
+      .filter((card) => !edit || card.id === replace)
       .map((card) => [card.id, card.privateTo] as const),
   );
   const cards: InViewCard[] = inView.map((card) => ({
@@ -44,9 +46,9 @@ export async function overviewRunOf(
     action: card.action,
   }));
   return {
-    prompt: overviewPrompt({ cards, ...(replace ? { replace } : {}) }),
+    prompt: overviewPrompt({ cards, ...(ask.replace ? { replace: ask.replace } : {}) }),
     replaceable,
-    maxCards: replace ? 1 : MAX_OVERVIEW_CARDS,
-    layout: !replace,
+    maxCards: edit ? 1 : MAX_OVERVIEW_CARDS,
+    layout: !edit,
   };
 }

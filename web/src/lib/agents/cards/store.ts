@@ -429,6 +429,8 @@ async function recordFinding(
           and(
             eq(agentCards.projectId, input.projectId),
             gte(agentCards.createdAt, limits.dayStart),
+            // The cap is the routines': a member's private answers do not use it up.
+            isNull(agentCards.privateTo),
           ),
         );
 
