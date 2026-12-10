@@ -212,7 +212,8 @@ CI runs the suite as `test:ci`, in six shards (`TEST_SHARD=<index>/6`). The code
   the globals, Node's own modules, the process listeners, OpenTelemetry, the working directory and the
   open servers. If it does not, the run names the file and the state. Put the state back in the test,
   or add the file to `isolated.json`. The check does not see the state inside a module of this repo,
-  for example a registry or a cache. Isolate a test that depends on the first load of a module.
+  for example a registry or a cache. Isolate a test that depends on the first load of a module, and a
+  test with a time limit below about half a second: the memory of the other files slows it down.
 - **Equal shards.** `timings.json` has the time of each file. The slowest file goes first, to the shard
   with the least time. A file without a time gets the median of its kind. `test:timings` writes the
   file from the logs of green CI runs. The hosted runners differ by up to half, so it finds the speed
