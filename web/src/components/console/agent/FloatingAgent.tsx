@@ -1,12 +1,12 @@
 "use client";
 
 import { Badge } from "@ratel/design-system/badge";
+import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
-import { Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -315,9 +315,12 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           </>
         ) : (
           <>
-            <Sparkles
-              aria-hidden
-              className={cn("size-4", phase === "cards" ? "text-accent-mark" : "text-fg-subtle")}
+            {/* Ratel's mark: whose agent it is. In the accent while cards wait. */}
+            <BadgerMark
+              className={cn(
+                "h-[0.6875rem] w-auto shrink-0",
+                phase === "cards" ? "text-accent-mark" : "text-fg-muted",
+              )}
             />
             <span>{state.session ? "Ask the agent · open the chat" : "Ask the agent"}</span>
             {phase === "cards" && state.view !== "cards" && !asks.overviewSetup ? (
