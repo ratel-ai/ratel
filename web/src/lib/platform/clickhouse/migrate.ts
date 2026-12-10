@@ -105,8 +105,29 @@ export function pendingClickHouseMigrations(
 export type ClickHouseMigrateOptions = {
   settings: ClickHouseSettings;
   migrationsFolder?: string;
+  /**
+   * The journal of the folder, in the telemetry database: each folder of migrations has its own
+   * (`ratel_migrations` for the telemetry tables), so the numbers of two folders never meet.
+   */
+  journalTable?: string;
+  /**
+   * Names a file writes as `{name}`, filled in before it runs: for example the database of the
+   * telemetry tables. The checksum is of the file as written.
+   */
+  replacements?: Readonly<Record<string, string>>;
   log?: (line: string) => void;
 };
+
+/** A file with each `{name}` of `replacements` filled in. */
+export function fillClickHouseSql(
+  sql: string,
+  replacements: Readonly<Record<string, string>> = {},
+): string {
+  return Object.entries(replacements).reduce(
+    (text, [name, value]) => text.replaceAll(`{${name}}`, value),
+    sql,
+  );
+}
 
 /**
  * Create the database, then apply each pending file once and record it in the journal. Every
@@ -117,8 +138,11 @@ export type ClickHouseMigrateOptions = {
 export async function runClickHouseMigrations({
   settings,
   migrationsFolder = CLICKHOUSE_MIGRATIONS_DIR,
+  journalTable = JOURNAL_TABLE,
+  replacements,
   log = (line) => getLogger("clickhouse").info(line),
 }: ClickHouseMigrateOptions): Promise<string[]> {
+  const journal = quoteIdentifier(journalTable);
   const files = readClickHouseMigrations(migrationsFolder);
   const cluster = settings.cluster;
   const server = await openClickHouse(settings, { database: null });
@@ -136,7 +160,7 @@ export async function runClickHouseMigrations({
   try {
     await client.command({
       query: renderClickHouseSql(
-        `CREATE TABLE IF NOT EXISTS ${JOURNAL_TABLE} {on_cluster} (
+        `CREATE TABLE IF NOT EXISTS ${journal} {on_cluster} (
           name String,
           checksum String,
           applied_at DateTime64(3, 'UTC') DEFAULT now64(3)
@@ -144,14 +168,15 @@ export async function runClickHouseMigrations({
         cluster,
       ),
     });
-    const applied = await readJournal(client);
+    const applied = await readJournal(client, journal);
     const pending = pendingClickHouseMigrations(files, applied);
     for (const migration of pending) {
-      for (const statement of splitStatements(renderClickHouseSql(migration.sql, cluster))) {
+      const sql = renderClickHouseSql(fillClickHouseSql(migration.sql, replacements), cluster);
+      for (const statement of splitStatements(sql)) {
         await client.command({ query: statement });
       }
       await client.insert({
-        table: JOURNAL_TABLE,
+        table: journalTable,
         values: [{ name: migration.name, checksum: migration.checksum }],
         format: "JSONEachRow",
       });
@@ -163,9 +188,12 @@ export async function runClickHouseMigrations({
   }
 }
 
-async function readJournal(client: ClickHouseClient): Promise<AppliedClickHouseMigration[]> {
+async function readJournal(
+  client: ClickHouseClient,
+  journal: string,
+): Promise<AppliedClickHouseMigration[]> {
   const result = await client.query({
-    query: `SELECT name, argMax(checksum, applied_at) AS checksum FROM ${JOURNAL_TABLE} GROUP BY name ORDER BY name`,
+    query: `SELECT name, argMax(checksum, applied_at) AS checksum FROM ${journal} GROUP BY name ORDER BY name`,
     format: "JSONEachRow",
   });
   return result.json<AppliedClickHouseMigration>();

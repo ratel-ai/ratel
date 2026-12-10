@@ -40,9 +40,18 @@ HTTP.
 5. **One engine family.** Each table is a `ReplacingMergeTree(version, is_deleted)` with
    `project_id` first in its key. A change writes a new row with a higher `version`; a delete writes
    a row with `is_deleted = 1`. A read that must see one row per key uses `FINAL`.
-6. **Isolation by project.** RQL will run as a read-only ClickHouse user with a row policy on
-   `project_id`, set per query. The proof (a query without the project setting fails; a query
-   cannot read another project) moves to stage 2, with the tests.
+6. **Isolation by project.** RQL runs as a read-only ClickHouse user (`CLICKHOUSE_RQL_USER`) with a
+   row policy on `project_id`, set per query. The user can SELECT the views of the database `rql`
+   and the telemetry tables they read, and nothing else; its profile fixes `readonly = 1`, the
+   timeout, the result cap and the settings of the RQL printer. The policy reads two custom
+   settings, `SQL_rql_project_id` and `SQL_rql_project_key`, the only ones the user can change. The
+   key is needed because a read-only user that may change a setting may also change it in the
+   query's own `SETTINGS` clause: the policy also asks that the key is the hash of a secret and the
+   project, and the secret (derived from `CLICKHOUSE_RQL_PASSWORD`) is in the policy, which the user
+   cannot read, and in the executor. The key test reads settings only, so it runs once per query.
+   A query without the settings fails (`UNKNOWN_SETTING`); a query that names another project in
+   its own `SETTINGS` reads no row. The proof is `web/src/lib/synthesis/rql/tests/clickhouse-isolation.integration.test.ts`
+   (RTL-2167).
 
 ### Settings
 
@@ -56,6 +65,8 @@ HTTP.
 | `database` | `CLICKHOUSE_DATABASE` | `ratel` | The database of the telemetry tables. The runner creates it. |
 | `cluster` | `CLICKHOUSE_CLUSTER` | unset | Set: tables are `Replicated*` and DDL runs `ON CLUSTER`. |
 | `requestTimeoutMs` | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `30000` | The timeout of one request. |
+| `rqlUser` | `CLICKHOUSE_RQL_USER` | `ratel_rql` | The user of RQL: the migration creates it, read-only, one project per query. |
+| `rqlPassword` | `CLICKHOUSE_RQL_PASSWORD` | unset | Its password; the project keys of the row policies come from it. Unset: RQL never runs on ClickHouse. |
 
 ### Code
 

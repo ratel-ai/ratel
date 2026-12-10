@@ -223,6 +223,8 @@ test("each flag has its own env var and file key", () => {
     FF_HEALTH_FIXED_WINDOW: "1",
     FF_RUN_STEPS: "1",
     FF_AGENT_CONFIG: "1",
+    FF_RQL_CLICKHOUSE: "1",
+    FF_RQL_CLICKHOUSE_SHADOW: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -256,6 +258,8 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "healthFixedWindow",
       "runSteps",
       "agentConfig",
+      "rqlClickhouse",
+      "rqlClickhouseShadow",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());
@@ -336,6 +340,8 @@ test("ClickHouse is off by default and reads its settings from the environment o
   assert.equal(off.cluster, undefined);
   assert.equal(off.database, "ratel");
   assert.equal(off.requestTimeoutMs, 30_000);
+  assert.equal(off.rqlUser, "ratel_rql");
+  assert.equal(off.rqlPassword, undefined);
 
   const on = resolveConfig({
     env: {
@@ -344,8 +350,10 @@ test("ClickHouse is off by default and reads its settings from the environment o
       CLICKHOUSE_DATABASE: "telemetry",
       CLICKHOUSE_CLUSTER: "ratel",
       CLICKHOUSE_REQUEST_TIMEOUT_MS: "5000",
+      CLICKHOUSE_RQL_USER: "rql",
     },
   }).telemetry.clickhouse;
+  assert.equal(on.rqlUser, "rql");
   assert.equal(on.url, "http://localhost:8123");
   assert.equal(on.user, "ratel");
   assert.equal(on.database, "telemetry");
