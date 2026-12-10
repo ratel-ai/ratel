@@ -1263,7 +1263,8 @@ export function locationAttributes(prefix = "", copies = 1) {
   };
 }
 
-export function traceProperties(count: number) {
+/** `limit`: how many of the project's own may be indexed; at it, the list carries the notice. */
+export function traceProperties(count: number, limit = 20) {
   const standard = [
     { name: "organization", column: null },
     { name: "release", column: null },
@@ -1287,10 +1288,17 @@ export function traceProperties(count: number) {
     };
   });
   const used = rows.filter((row) => row.source === "user" && row.state === "indexed").length;
+  const notice =
+    used < limit
+      ? null
+      : {
+          message: `This project indexes ${used} trace properties of its own, and the limit is ${limit}. Stop one to index another, or ask an admin of the deployment to raise MAX_INDEXED_PROPERTIES_PER_PROJECT.`,
+          action: null,
+        };
   return {
-    summary: `${rows.length} trace properties. Of the project's own, ${used} are indexed and the limit is 20.`,
+    summary: `${rows.length} trace properties. ${notice?.message ?? `Of the project's own, ${used} are indexed and the limit is ${limit}.`}`,
     count: rows.length,
-    indexing: { used, limit: 20, notice: null },
+    indexing: { used, limit, notice },
     rows,
     href: "/project/p1/settings",
   };

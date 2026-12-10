@@ -12,8 +12,10 @@ import {
   fillTemplate,
   getPath,
   initialSort,
+  type ListAllowance,
   type ListConfig,
   type ListOrder,
+  listAllowance,
   listSource,
   parseDetailConfig,
   parseListConfig,
@@ -162,6 +164,8 @@ function List({ result, ratel }: { result: ToolSuccess; ratel: RatelView<unknown
   const cursor = pages.length > 0 ? pages[pages.length - 1].cursor : firstCursor;
   const withheld = Boolean((result.data as { contentWithheld?: boolean } | null)?.contentWithheld);
 
+  const allowance = listAllowance(config, result.data);
+
   const visible = allRows.filter((row) => matches(row, config, query, active));
   if (sort && !order.serverOrder) {
     const column = config.columns.find((item) => item.key === sort.id);
@@ -234,6 +238,14 @@ function List({ result, ratel }: { result: ToolSuccess; ratel: RatelView<unknown
 
   return (
     <div className={openRow ? "flex min-h-[34rem] flex-col gap-3" : "flex flex-col gap-3"}>
+      {allowance ? (
+        <p className="text-ui text-fg-muted">
+          {config.allowance?.label}: <span className="font-medium text-fg">{allowance.count}</span>
+        </p>
+      ) : null}
+      {allowance?.notice ? (
+        <AllowanceNotice notice={allowance.notice} onOpen={ratel.openInConsole} />
+      ) : null}
       <FilterBar
         search={
           <SearchInput
@@ -365,6 +377,30 @@ function List({ result, ratel }: { result: ToolSuccess; ratel: RatelView<unknown
         }}
       />
     </div>
+  );
+}
+
+/** What a person can do when there is no room for one more: the words and the link of the server. */
+function AllowanceNotice({
+  notice: { message, action },
+  onOpen,
+}: {
+  notice: NonNullable<ListAllowance["notice"]>;
+  onOpen: (path: string) => void;
+}) {
+  return (
+    <Callout
+      tone="warning"
+      action={
+        action ? (
+          <Button variant="secondary" size="sm" onClick={() => onOpen(action.href)}>
+            {action.label}
+          </Button>
+        ) : undefined
+      }
+    >
+      {message}
+    </Callout>
   );
 }
 
