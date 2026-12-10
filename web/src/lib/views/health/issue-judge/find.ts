@@ -17,6 +17,7 @@ import {
   saveOutcomeVerdicts,
 } from "@/lib/readings/trace-signals/outcomes/ask-queries";
 import { CHECK_USD_PER_INPUT_TOKEN } from "./check";
+import { FOUND_ISSUE_KIND } from "./found-rows";
 import type { InvestigationAgent } from "./investigate";
 import { readPasses } from "./read-questions";
 import { listReadRuns, loadReadRuns, READ_MAX_ASKS, READ_MAX_RUNS, READ_MAX_TOKENS } from "./reads";
@@ -38,7 +39,7 @@ import { reserveJudgeCall, settleJudgeCall } from "./store";
 const logger = getLogger("issue-judge/find");
 
 /** The kind an issue the agent found is stored under; its subject is the proposal's id. */
-export const AGENT_FOUND_KIND = "agent_found" as const;
+export const AGENT_FOUND_KIND = FOUND_ISSUE_KIND;
 /** Runs one sweep names for the agent to read. */
 export const SWEEP_MAX_RUNS = 20;
 /** Proposals one sweep may make. */

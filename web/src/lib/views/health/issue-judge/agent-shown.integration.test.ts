@@ -309,3 +309,20 @@ test("a checked agent fix is on Fixes with its investigation, archives and comes
   assert.equal(back.ok, true);
   assert.ok((await fixesOf(db, true)).some((one) => one.id === fix.id));
 });
+
+test("a rule's signal run never misses or resolves an issue Ratel's agent found", async () => {
+  const { db } = await seeded();
+  const { rowId } = await foundIssue(db);
+  for (const hours of [2, 3, 4])
+    await computeProjectTraceSignals(
+      PROJECT_ID,
+      { trigger: "scheduled" },
+      jobDeps(db, new Date(ANCHOR_MS + hours * HOUR), [], {
+        storeSessionIssues: (_organization, input) =>
+          storeSessionIssues({ ...input, thresholds: SHOW_ALL, requireEvidence: false }, db),
+      }),
+    );
+  const [row] = await db.select().from(traceSessionIssues).where(eq(traceSessionIssues.id, rowId));
+  assert.equal(row?.status, "open");
+  assert.equal(row?.missedRuns, 0);
+});

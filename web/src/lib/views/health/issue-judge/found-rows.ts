@@ -28,6 +28,9 @@ export interface FoundIssueRow {
   finding: ShownFinding | null;
 }
 
+/** The stored kind of an issue Ratel's agent found (`find.ts`): no rule's to miss or resolve. */
+export const FOUND_ISSUE_KIND = "agent_found" as const;
+
 /** "Found by Ratel's agent in 7 of 40 runs". */
 export const foundByAgent = (yes: number, asked: number): string =>
   `Found by Ratel's agent in ${yes} of ${asked} ${asked === 1 ? "run" : "runs"}`;

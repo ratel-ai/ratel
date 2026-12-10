@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { type BoundReadDb, withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import type { Organization } from "@/lib/platform/organizations";
@@ -31,6 +31,7 @@ import {
   parseFixBaseline,
   type StoredWaste,
 } from "@/lib/views/fixes/session-effect";
+import { FOUND_ISSUE_KIND } from "../issue-judge/found-rows";
 import { MODEL_READ_KIND } from "../issue-judge/read-questions";
 import { sessionIssueCoverageEnabled, sessionIssueWaitsEnabled } from "./gate";
 import { readRunSummaries } from "./run-summaries";
@@ -246,8 +247,9 @@ export async function writeSessionIssues(
             inArray(traceSessionIssues.status, ["open"]),
             // An archived row is neither counted nor resolved.
             isNull(traceSessionIssues.archivedAt),
-            // A row a model read is no rule's to miss: the reads keep it (`issue-judge/reads.ts`).
-            ne(traceSessionIssues.kind, MODEL_READ_KIND),
+            // A row a model read, or one Ratel's agent found, is no rule's to miss: the reads and
+            // the agent's sweep keep them (`issue-judge/reads.ts`, `issue-judge/find.ts`).
+            notInArray(traceSessionIssues.kind, [MODEL_READ_KIND, FOUND_ISSUE_KIND]),
             or(isNull(traceSessionIssues.lastRunId), ne(traceSessionIssues.lastRunId, input.runId)),
           ),
         )
