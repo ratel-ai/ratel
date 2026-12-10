@@ -115,15 +115,16 @@ test("the shards together run each file one time", (t) => {
   );
 });
 
-test("a long report is complete, up to its last file", (t) => {
+test("a long report is complete, up to its last test", (t) => {
   const many = `import { describe, test } from "node:test";
     for (let i = 0; i < 150; i++) describe("s" + i, () => {
       for (let j = 0; j < 15; j++) test("case " + j, () => {});
     });`;
   const files = Object.fromEntries([..."abcdefgh"].map((name) => [`src/${name}.test.mjs`, many]));
+  files["src/isolated.test.mjs"] = `import "node:http";\n${many}`;
   const { status, stdout, stderr } = shard(t, files);
   assert.equal(status, 0, stderr);
-  assert.equal(stdout.match(/✔ case \d+/g).length, 8 * 150 * 15);
+  assert.equal(stdout.match(/✔ case \d+/g).length, 9 * 150 * 15);
 });
 
 // A logger writes to the file descriptor. It must not write into a report line that is half written.

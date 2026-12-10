@@ -16,10 +16,6 @@ import { captureGlobalState, restoreLeaks } from "./global-state.mjs";
 const files = JSON.parse(readFileSync(process.env.TEST_SHARDS_UNIT_FILES, "utf8"));
 delete process.env.TEST_SHARDS_UNIT_FILES;
 
-// The report goes to the parent through stdout. Without this, a write ends later, so a logger that
-// writes to the file descriptor damages the report, and `--test-force-exit` drops its end.
-process.stdout._handle?.setBlocking?.(true);
-
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier.startsWith("@electric-sql/pglite")) {

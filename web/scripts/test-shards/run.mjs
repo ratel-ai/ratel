@@ -13,9 +13,11 @@ import { finished } from "node:stream/promises";
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
 import { fileURLToPath } from "node:url";
+import "./blocking-stdout.mjs";
 import { classifyFiles, parseShard, planShards, testFiles, testGlobs } from "./plan.mjs";
 
 const UNIT_PROCESS = fileURLToPath(new URL("./unit-process.mjs", import.meta.url));
+const BLOCKING_STDOUT = new URL("./blocking-stdout.mjs", import.meta.url).href;
 const DATA = "scripts/test-shards";
 const cwd = process.cwd();
 
@@ -61,7 +63,7 @@ async function runShard({ unit, isolated }) {
       ],
       concurrency: Number(process.env.TEST_CONCURRENCY || 4),
       // Only for the test processes. `forceExit: true` also stops this one, before its report ends.
-      execArgv: ["--test-force-exit"],
+      execArgv: ["--test-force-exit", "--import", BLOCKING_STDOUT],
     });
 
     const times = new Map();
@@ -98,9 +100,6 @@ function readJson(file) {
 function log(line) {
   console.log(`[test-shards] ${line}`);
 }
-
-// Without this, a write ends later, and the exit drops the end of the report.
-process.stdout._handle?.setBlocking?.(true);
 
 let ok = false;
 try {
