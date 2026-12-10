@@ -11,9 +11,11 @@ import {
 } from "@/app/(console)/project/[projectId]/overview-actions";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
 import { agentRecap } from "@/lib/views/home/agent-recap";
+import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/views/home/recent-work";
 import { useAgentAsks } from "./AgentAsks";
+import { AgentDoneLine } from "./AgentDoneLine";
 import { AgentRecap } from "./AgentRecap";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
@@ -52,6 +54,24 @@ export function OverviewSetupPanel({
   }, [setSetup]);
 
   const revisions = useRevisions(asks?.projectId ?? "", asks?.refresh);
+  // What the last Accept or Ok came to, and how many cards were finished on this visit.
+  const [note, setNote] = useState<DoneNote | null>(null);
+  const [doneHere, setDoneHere] = useState(0);
+  const closeNote = useCallback(() => setNote(null), []);
+  const act = asks?.act;
+  const actAndSay = useCallback<NonNullable<typeof act>>(
+    async (cardId, input) => {
+      if (!act) return { ok: false, error: "The agent is not here." };
+      const result = await act(cardId, input);
+      const said = result.ok ? doneNote(result.card) : null;
+      if (said) {
+        setNote(said);
+        if (said.kind !== "applying") setDoneHere((count) => count + 1);
+      }
+      return result;
+    },
+    [act],
+  );
   useAgentLayoutChanges(asks?.projectId ?? "", asks?.state.asks.length ?? 0);
 
   if (!asks) return null;
@@ -71,7 +91,7 @@ export function OverviewSetupPanel({
       parts={agentRecap({
         waiting: cards.length,
         working: asks.state.asks.length + Object.keys(revisions.working).length,
-        done: recent.length,
+        done: recent.length + doneHere,
         doneCapped: recent.length >= RECENT_LIMIT,
       })}
     />
@@ -86,6 +106,11 @@ export function OverviewSetupPanel({
     >
       {notice ? <div className="mb-4">{notice}</div> : null}
       {cards.length === 0 ? <div className="mb-2">{recap}</div> : null}
+      {note ? (
+        <div className="mb-3">
+          <AgentDoneLine key={note.title + note.word} note={note} onClose={closeNote} />
+        </div>
+      ) : null}
       {/* With no card the stack says so: an empty space here reads as a page that did not load. */}
       <div className="mb-6">
         <NeedsYouCards
@@ -93,7 +118,7 @@ export function OverviewSetupPanel({
           key={revisions.pinned ?? asks.state.arrived ?? "stack"}
           projectId={asks.projectId}
           cards={cards}
-          onAct={asks.act}
+          onAct={actAndSay}
           onDismiss={asks.dismiss}
           linkedId={null}
           dismissErrors={asks.dismissErrors}

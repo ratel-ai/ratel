@@ -181,14 +181,20 @@ export function AgentCard({
       <header className="flex min-w-0 items-center gap-2">
         <TopicTag topic={topic} />
         <OriginLine card={card} />
-        <StateWord linked={linked} label={linkedLabel} badge={face.badge} />
+        {revision?.revising ? (
+          <p className="agent-shimmer ml-auto shrink-0 text-xs font-medium" role="status">
+            Updating…
+          </p>
+        ) : (
+          <StateWord linked={linked} label={linkedLabel} badge={face.badge} />
+        )}
       </header>
       {revision?.replaced ? <VersionLine /> : null}
       <h3
         id={`${summaryId}-title`}
         className={cn("font-semibold text-fg", large ? "text-base" : "text-sm")}
       >
-        {card.title}
+        <span data-card-words>{card.title}</span>
       </h3>
       <div className="flex flex-col items-start gap-1">
         <p
@@ -196,7 +202,7 @@ export function AgentCard({
           id={summaryId}
           className={cn("max-w-3xl text-ui text-fg", !expanded && "line-clamp-3")}
         >
-          {card.summary}
+          <span data-card-words>{card.summary}</span>
         </p>
         {details || clamped ? (
           <button

@@ -5,8 +5,8 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import type { PageEffect } from "@/lib/views/home/effects";
 
 /**
- * The Overview's setup (`overviewSetup`): what an accepted card touched lights up in the side
- * column. Every row there names what it shows (`data-entity="alert:<id> tool:<name>"`); an effect
+ * The Overview's setup (`overviewSetup`): what an accepted card touched lights up where the
+ * Overview shows it. Every row there names what it shows (`data-entity="alert:<id> tool:<name>"`); an effect
  * finds its rows, scrolls the first into view and flashes them. A thing the column does not list
  * yet (an alert just created, with no data) gets its own row for this visit (`JustCreated`).
  */
@@ -27,12 +27,8 @@ export function lightUp(effects: readonly PageEffect[]): void {
 }
 
 function flash(effects: readonly PageEffect[]) {
-  const side = document.querySelector("[data-overview-side]");
-  if (!side) return;
   const rows = effects.flatMap((effect) =>
-    [...side.querySelectorAll<HTMLElement>(`[data-entity~="${CSS.escape(effect.entity)}"]`)].map(
-      (row) => ({ row, change: effect.change }),
-    ),
+    entityRows(effect.entity).map((row) => ({ row, change: effect.change })),
   );
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   rows[0]?.row.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
@@ -44,6 +40,13 @@ function flash(effects: readonly PageEffect[]) {
       if (row.dataset.flash === change) delete row.dataset.flash;
     }, FLASH_MS);
   }
+}
+
+/** The page's rows that show a thing, wherever the Overview draws them; never the agent's own block. */
+export function entityRows(entity: string): HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(`[data-entity~="${CSS.escape(entity)}"]`),
+  ].filter((row) => !row.closest("[data-overview-agent]"));
 }
 
 function subscribe(listener: () => void) {
