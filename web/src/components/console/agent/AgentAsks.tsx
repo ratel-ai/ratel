@@ -9,6 +9,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -152,12 +153,46 @@ export function useAgentAsks(): AgentAsks | null {
 export function AgentAsksProvider({
   projectId,
   userId,
+  enabled,
   children,
 }: {
   projectId: string;
   /** The member: a dismiss kept for the next page is theirs alone. Null: nothing is kept. */
   userId: string | null;
+  /**
+   * The `agents` switch for the project's organization. The shell learns it after the page has
+   * started, so the provider is always mounted around the page and only its engine, a sibling of
+   * the page, comes and goes: turning it on never mounts the page again.
+   */
+  enabled: boolean;
   children: ReactNode;
+}) {
+  const [value, setValue] = useState<AgentAsks | null>(null);
+  return (
+    <Context.Provider value={enabled ? value : null}>
+      {children}
+      {enabled ? (
+        <AgentAsksEngine
+          // Another project or member: its own cards, work and dismissals, from the start.
+          key={`${projectId}:${userId ?? ""}`}
+          projectId={projectId}
+          userId={userId}
+          onValue={setValue}
+        />
+      ) : null}
+    </Context.Provider>
+  );
+}
+
+/** The provider's state and reads. It hands its value up before the browser paints. */
+function AgentAsksEngine({
+  projectId,
+  userId,
+  onValue,
+}: {
+  projectId: string;
+  userId: string | null;
+  onValue: (value: AgentAsks | null) => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -609,9 +644,10 @@ export function AgentAsksProvider({
       overviewComposer,
     ],
   );
+  useLayoutEffect(() => onValue(value), [value, onValue]);
+  useLayoutEffect(() => () => onValue(null), [onValue]);
   return (
-    <Context.Provider value={value}>
-      {children}
+    <>
       {leaving ? (
         <AgentCardMinimize key={leaving.card.id} path={leaving} onDone={minimized} />
       ) : null}
@@ -622,7 +658,7 @@ export function AgentAsksProvider({
           onDone={() => setComeback(null)}
         />
       ) : null}
-    </Context.Provider>
+    </>
   );
 }
 
