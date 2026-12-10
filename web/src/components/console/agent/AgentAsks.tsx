@@ -385,27 +385,29 @@ export function AgentAsksProvider({
 
   // The interactive session: its thread while it works or its chat shows, and the agent's page
   // commands run on this page while it works.
+  // Background work the small chat shows (`peek`) is read the same way, while it shows.
   const sessionId = state.session?.threadId ?? null;
+  const shownId = (state.view === "chat" ? state.peek?.threadId : null) ?? sessionId;
   const sessionWorking = state.session?.working === true;
   const watching = sessionWorking || state.view === "chat";
   const readSession = useCallback(async () => {
-    if (!sessionId) return;
-    const read = await readAgentThreadAction({ projectId, threadId: sessionId });
+    if (!shownId) return;
+    const read = await readAgentThreadAction({ projectId, threadId: shownId });
     if (!read.ok) return;
     setSession({
-      threadId: sessionId,
+      threadId: shownId,
       messages: read.messages,
       approvals: read.approvals,
       open: read.thread.open,
       failure: read.thread.lastError,
     });
-    dispatch({ type: "session", threadId: sessionId, working: read.thread.open });
-  }, [projectId, sessionId]);
+    dispatch({ type: "session", threadId: shownId, working: read.thread.open });
+  }, [projectId, shownId]);
   useEffect(() => {
-    if (!sessionId || !watching) return;
+    if (!shownId || !watching) return;
     void readSession();
     return whileVisible(() => void readSession(), SESSION_POLL_MS);
-  }, [sessionId, watching, readSession]);
+  }, [shownId, watching, readSession]);
   // While the run waits for the member's approval it sends no page command: the page asks for
   // none then.
   const awaitingApproval =
@@ -418,7 +420,7 @@ export function AgentAsksProvider({
       setSending(true);
       setError(null);
       // A follow-up from the small chat goes on in the session's thread.
-      const followUp = how === "interactive" && state.view === "chat" ? sessionId : null;
+      const followUp = how === "interactive" && state.view === "chat" ? shownId : null;
       const sent =
         how === "background" && overviewSetup
           ? await askOverviewAction({
@@ -442,13 +444,13 @@ export function AgentAsksProvider({
       dispatch({ type: "sent", how, threadId: sent.threadId, question: text });
       return true;
     },
-    [projectId, pageContext, state.view, sessionId, overviewSetup, cards],
+    [projectId, pageContext, state.view, shownId, overviewSetup, cards],
   );
 
   const decide = useCallback(
     async (approvalId: string, decision: "approve" | "deny") => {
-      if (!sessionId) return "No session.";
-      const input = { projectId, threadId: sessionId, approvalId };
+      if (!shownId) return "No session.";
+      const input = { projectId, threadId: shownId, approvalId };
       const decided =
         decision === "approve"
           ? await approveAgentActionAction(input)
@@ -458,7 +460,7 @@ export function AgentAsksProvider({
       if (decided.ok && decision === "approve") router.refresh();
       return decided.ok ? null : decided.error;
     },
-    [projectId, sessionId, readSession, router],
+    [projectId, shownId, readSession, router],
   );
 
   const act = useCallback(
@@ -633,7 +635,7 @@ export function AgentAsksProvider({
       sending,
       error,
       ask,
-      session: session && session.threadId === sessionId ? session : null,
+      session: session && session.threadId === shownId ? session : null,
       decide,
       act,
       dismiss,
@@ -665,7 +667,7 @@ export function AgentAsksProvider({
       error,
       ask,
       session,
-      sessionId,
+      shownId,
       decide,
       act,
       dismiss,

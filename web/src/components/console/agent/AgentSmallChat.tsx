@@ -33,6 +33,7 @@ export function AgentSmallChat({
   onDecide,
   onClose,
   onNew,
+  background = false,
 }: {
   projectId: string;
   /** The thread as last read; null before the first read. */
@@ -46,6 +47,11 @@ export function AgentSmallChat({
   onClose(): void;
   /** Leaves this session, which goes on, for a new ask in the box. */
   onNew?(): void;
+  /**
+   * Background work to look at: while it works its answer comes as a card, so there is nothing to
+   * add; once it is done a follow-up goes on here, as a session.
+   */
+  background?: boolean;
 }) {
   const mod = useModKey();
   const newKey = mod ? `${mod === "⌘" ? "⌘⇧" : "Ctrl+Shift+"}O` : null;
@@ -77,7 +83,15 @@ export function AgentSmallChat({
               working ? "animate-pulse bg-accent" : "bg-fg-subtle",
             )}
           />
-          <span className="truncate">{working ? "Working on this page" : "On this page"}</span>
+          <span className="truncate">
+            {background
+              ? working
+                ? "Working in the background"
+                : "Done in the background"
+              : working
+                ? "Working on this page"
+                : "On this page"}
+          </span>
         </p>
         {onNew ? (
           <Button
@@ -134,15 +148,21 @@ export function AgentSmallChat({
           <InlineApproval key={approval.id} approval={approval} onDecide={onDecide} />
         ))}
       </div>
-      <AgentComposer
-        size="compact"
-        empty={false}
-        working={working}
-        sending={sending}
-        error={error}
-        placeholder={working ? "Add to the work…" : "Ask a follow-up…"}
-        onSend={onSend}
-      />
+      {background && working ? (
+        <p className="px-3 pb-3 text-xs text-fg-muted">
+          Its answer comes as a card. You can follow up once it is done.
+        </p>
+      ) : (
+        <AgentComposer
+          size="compact"
+          empty={false}
+          working={working}
+          sending={sending}
+          error={error}
+          placeholder={working ? "Add to the work…" : "Ask a follow-up…"}
+          onSend={onSend}
+        />
+      )}
     </section>
   );
 }

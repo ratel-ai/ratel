@@ -6,11 +6,9 @@ import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pageIdentity } from "@/lib/agents/page/context";
-import { agentHref } from "@/lib/agents/paths";
 import { pageExamples } from "@/lib/views/agent-chat/examples";
 import {
   type Ask,
@@ -272,8 +270,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           {state.asks.length > 0 ? (
             <WorkRow
               asks={state.asks}
-              projectId={projectId}
               onReopen={(threadId) => asks.dispatch({ type: "reopen", threadId })}
+              onPeek={(threadId) => asks.dispatch({ type: "peek", threadId })}
             />
           ) : null}
           <AgentComposer
@@ -285,10 +283,29 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         </section>
       ) : null}
       {/* On the Overview the session is the page's own conversation: the small chat waits. */}
-      {state.view === "chat" && state.session && asks.overviewComposer !== true ? (
+      {/* Background work opened from its chip shows here too, on any page. */}
+      {state.view === "chat" && state.peek ? (
+        <AgentSmallChat
+          background
+          projectId={projectId}
+          session={asks.session?.threadId === state.peek.threadId ? asks.session : null}
+          question={state.peek.question}
+          working={
+            asks.session?.threadId === state.peek.threadId
+              ? asks.session.open
+              : state.asks.some((item) => item.threadId === state.peek?.threadId)
+          }
+          sending={sending}
+          error={error}
+          onSend={(text) => asks.ask(text, "interactive")}
+          onDecide={asks.decide}
+          onClose={() => asks.dispatch({ type: "escape" })}
+          onNew={() => asks.dispatch({ type: "new", cards: stackCards })}
+        />
+      ) : state.view === "chat" && state.session && asks.overviewComposer !== true ? (
         <AgentSmallChat
           projectId={projectId}
-          session={asks.session}
+          session={asks.session?.threadId === state.session.threadId ? asks.session : null}
           question={state.session.question}
           working={state.session.working}
           sending={sending}
@@ -347,12 +364,13 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
  */
 function WorkRow({
   asks,
-  projectId,
   onReopen,
+  onPeek,
 }: {
   asks: readonly Ask[];
-  projectId: string;
   onReopen: (threadId: string) => void;
+  /** Background work: its thread in the small chat, where Open thread leads on. */
+  onPeek: (threadId: string) => void;
 }) {
   const chip =
     "surface-glass flex h-8 max-w-full min-w-0 items-center gap-2 rounded-full px-3 text-xs outline-none transition-[translate] duration-150 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none";
@@ -370,24 +388,14 @@ function WorkRow({
         );
         return (
           <li key={item.threadId} className="min-w-0" {...{ [HUD_WORK]: item.threadId }}>
-            {item.here ? (
-              <button
-                type="button"
-                className={chip}
-                title="Open the chat"
-                onClick={() => onReopen(item.threadId)}
-              >
-                {content}
-              </button>
-            ) : (
-              <Link
-                href={agentHref(projectId, item.threadId)}
-                className={chip}
-                title="Open the thread"
-              >
-                {content}
-              </Link>
-            )}
+            <button
+              type="button"
+              className={chip}
+              title="Open the chat"
+              onClick={() => (item.here ? onReopen(item.threadId) : onPeek(item.threadId))}
+            >
+              {content}
+            </button>
           </li>
         );
       })}

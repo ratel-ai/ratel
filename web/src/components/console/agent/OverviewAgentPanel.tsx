@@ -123,9 +123,11 @@ export function OverviewAgentPanel({
   const waits = cards.length > 0;
   // The member's own conversation on this page (work with me here), under the cards.
   const session = asks.state.session;
-  const sessionMessages = asks.session?.messages ?? [];
-  const pending = (asks.session?.approvals ?? []).filter((a) => a.status === "pending");
-  const shown = currentApprovals(asks.session?.approvals ?? [], sessionMessages);
+  // The thread as read is the session's, unless the HUD shows background work.
+  const read = asks.session && asks.session.threadId === session?.threadId ? asks.session : null;
+  const sessionMessages = read?.messages ?? [];
+  const pending = (read?.approvals ?? []).filter((a) => a.status === "pending");
+  const shown = currentApprovals(read?.approvals ?? [], sessionMessages);
   const animate = arrive === true;
 
   const composerBlock = (
@@ -216,7 +218,7 @@ export function OverviewAgentPanel({
                 messages={sessionMessages}
                 viewerId={asks.viewerId ?? ""}
                 working={session.working && pending.length === 0}
-                failure={session.working ? null : (asks.session?.failure ?? null)}
+                failure={session.working ? null : (read?.failure ?? null)}
               />
             ) : (
               <p className="text-ui text-fg-muted">Starting…</p>

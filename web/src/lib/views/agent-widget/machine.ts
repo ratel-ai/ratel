@@ -34,6 +34,11 @@ export type WidgetState = {
   /** The card that a finished ask brought forward, until the member moves on. */
   arrived: string | null;
   session: Session | null;
+  /**
+   * Background work the small chat shows to look at (a click on its chip over the box): it stays
+   * background work, and the member's own session stays as it is.
+   */
+  peek: { threadId: string; question: string } | null;
 };
 
 export type WidgetEvent =
@@ -43,6 +48,8 @@ export type WidgetEvent =
   | { type: "new"; cards: number }
   /** A click on a chat the member left: it is the session again, in the small chat. */
   | { type: "reopen"; threadId: string }
+  /** A click on background work: its thread in the small chat. */
+  | { type: "peek"; threadId: string }
   | { type: "escape" }
   | {
       type: "sent";
@@ -66,7 +73,13 @@ export type WidgetEvent =
 /** What the pill shows while the widget is closed. */
 export type PillPhase = "idle" | "cards" | "working";
 
-export const CLOSED: WidgetState = { view: "closed", asks: [], arrived: null, session: null };
+export const CLOSED: WidgetState = {
+  view: "closed",
+  asks: [],
+  arrived: null,
+  session: null,
+  peek: null,
+};
 
 const THINKING = "Thinking…";
 const STATUS_LENGTH = 60;
@@ -76,8 +89,16 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
     // A click on the pill and Cmd+E are one gesture: open, or close what is open.
     case "toggle":
     case "click":
-      return { ...state, view: state.view === "closed" ? opened(state, event.cards) : "closed" };
+      return {
+        ...state,
+        view: state.view === "closed" ? opened(state, event.cards) : "closed",
+        peek: null,
+      };
     case "new": {
+      // Looking at background work: back to the box, all else as it is.
+      if (state.peek) {
+        return { ...state, peek: null, view: event.cards > 0 ? "cards" : "composer" };
+      }
       // A chat that still works stays in sight, as work over the box.
       const left = state.session?.working
         ? [
@@ -106,15 +127,31 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
         view: "chat",
       };
     }
+    case "peek": {
+      const ask = state.asks.find((item) => item.threadId === event.threadId);
+      if (!ask) return state;
+      return { ...state, peek: { threadId: ask.threadId, question: ask.question }, view: "chat" };
+    }
     case "escape":
-      return { ...state, view: "closed", arrived: null };
+      return { ...state, view: "closed", arrived: null, peek: null };
     case "sent":
       if (event.how === "interactive") {
         // Working here opens the small chat at once, so the member sees the run start; a
         // follow-up from it stays in it.
         const same = state.session?.threadId === event.threadId;
+        // A follow-up from background work's chat: that thread is the session from now on.
+        if (state.peek?.threadId === event.threadId) {
+          return {
+            ...state,
+            view: "chat",
+            peek: null,
+            asks: state.asks.filter((item) => item.threadId !== event.threadId),
+            session: { threadId: event.threadId, question: state.peek.question, working: true },
+          };
+        }
         return {
           ...state,
+          peek: null,
           view: "chat",
           session:
             same && state.session
@@ -125,6 +162,7 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       return {
         ...state,
         view: "closed",
+        peek: null,
         asks: withAsk(state.asks, event),
       };
     case "session":
@@ -145,6 +183,10 @@ export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetSta
       const ended = state.asks.find((ask) => ask.threadId === event.threadId);
       if (!ended) return state;
       const asks = state.asks.filter((ask) => ask !== ended);
+      // Its chat shows: it stays, with the answer, and the card waits for the next open.
+      if (state.peek?.threadId === ended.threadId) {
+        return { ...state, asks, arrived: event.cardId };
+      }
       // A chat the member left has its answer in the chat, not in a card: the next open shows it.
       if (ended.here) {
         const session = state.session ?? {

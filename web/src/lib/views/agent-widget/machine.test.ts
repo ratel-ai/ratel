@@ -418,6 +418,51 @@ test("a chat left with New while it works stays in sight as work, and opens agai
   assert.equal(widgetReducer(asked, { type: "reopen", threadId: "t2" }), asked);
 });
 
+test("a question at work in the background opens in the small chat to look at, and stays background work", () => {
+  const work = { threadId: "t2", question: "Which tool fails most?", status: "Listing tools" };
+  const session = { threadId: "t1", question: "Compact my widgets", working: false };
+  const box = at("composer", { asks: [work], session });
+  const peeked = widgetReducer(box, { type: "peek", threadId: "t2" });
+  assert.equal(peeked.view, "chat");
+  assert.deepEqual(peeked.peek, { threadId: "t2", question: "Which tool fails most?" });
+  // The work and the member's own session stay as they are.
+  assert.deepEqual(peeked.asks, [work]);
+  assert.deepEqual(peeked.session, session);
+  // Unknown work: nothing opens.
+  assert.equal(widgetReducer(box, { type: "peek", threadId: "t9" }), box);
+  // Its run ends while it shows: the chat stays on it, with the card ready for later.
+  const ended = widgetReducer(peeked, { type: "finished", threadId: "t2", cardId: "c1" });
+  assert.equal(ended.view, "chat");
+  assert.deepEqual(ended.peek, peeked.peek);
+  assert.deepEqual(ended.asks, []);
+  assert.equal(ended.arrived, "c1");
+  // Escape, Cmd+E and New leave it; the next open is as before.
+  assert.equal(widgetReducer(peeked, { type: "escape" }).peek, null);
+  const closed = widgetReducer(peeked, { type: "toggle", cards: 0 });
+  assert.equal(closed.view, "closed");
+  assert.equal(closed.peek, null);
+  const fresh = widgetReducer(peeked, { type: "new", cards: 2 });
+  assert.equal(fresh.view, "cards");
+  assert.equal(fresh.peek, null);
+  assert.deepEqual(fresh.session, session);
+  assert.deepEqual(fresh.asks, [work]);
+  // A follow-up from its chat makes it the member's session, here.
+  const done = widgetReducer(peeked, { type: "finished", threadId: "t2", cardId: null });
+  const followed = widgetReducer(done, {
+    type: "sent",
+    how: "interactive",
+    threadId: "t2",
+    question: "And the second?",
+  });
+  assert.equal(followed.peek, null);
+  assert.equal(followed.view, "chat");
+  assert.deepEqual(followed.session, {
+    threadId: "t2",
+    question: "Which tool fails most?",
+    working: true,
+  });
+});
+
 test("a chat that was done when the member left it is not work", () => {
   const chat = at("chat", { session: { threadId: "t1", question: "q", working: false } });
   assert.deepEqual(widgetReducer(chat, { type: "new", cards: 0 }).asks, []);
