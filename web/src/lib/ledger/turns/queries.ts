@@ -32,6 +32,7 @@ import { isRunTrigger, type RunTrigger } from "../run-trigger";
 import {
   type NewTraceTurnRow,
   type NewTraceTurnStepRow,
+  type TraceTurnRow,
   type TraceTurnStepRow,
   traceTurnSteps,
   traceTurns,
@@ -50,6 +51,7 @@ import type {
   TurnSource,
 } from "../types";
 import type { ReloadReach } from "./build-turn";
+import { otlpTurnKey } from "./run-traces";
 
 /**
  * The database layer of the turn ledger. Every function takes an injectable `db` so the
@@ -271,15 +273,7 @@ export async function loadReloadableTurns(
   for (const sessions of chunked(sessionIds, ID_CHUNK)) {
     const reachable = reach ? reachPredicate(projectId, sessions, reach, db) : undefined;
     const rows = await db
-      .select({
-        id: traceTurns.id,
-        sessionId: traceTurns.sessionId,
-        sourceId: traceTurns.sourceId,
-        turnKey: traceTurns.turnKey,
-        turnSource: traceTurns.turnSource,
-        lane: traceTurns.lane,
-        endUserKey: traceTurns.endUserKey,
-      })
+      .select(STORED_TURN)
       .from(traceTurns)
       .where(
         and(
@@ -294,15 +288,69 @@ export async function loadReloadableTurns(
         ),
       )
       .orderBy(asc(traceTurns.startedAt), asc(traceTurns.id));
-    for (const row of rows) {
-      turns.push({
-        ...row,
-        turnSource: row.turnSource as TurnSource,
-        lane: row.lane as TurnLane,
-        steps: [],
-      });
-    }
+    turns.push(...rows.map(toStoredTurn));
   }
+  return withSteps(turns, db);
+}
+
+/**
+ * The stored turns of the page's OTLP traces, whatever session holds them: every turn of a trace
+ * whose run is in the page (`runTraceIds`), and of the other traces the turn that already holds the
+ * run. One run is one turn (`run-traces.ts`), so a run can move what its trace's tool calls built
+ * before it, and a late tool call must find the turn of its run. Reads on
+ * `trace_turns_project_turn_key_idx`.
+ */
+export async function loadRunTraceTurns(
+  projectId: string,
+  traceIds: readonly string[],
+  runTraceIds: ReadonlySet<string>,
+  db: TraceTurnsDb = getDb(),
+): Promise<StoredTurn[]> {
+  const turns: StoredTurn[] = [];
+  for (const ids of chunked(traceIds, ID_CHUNK)) {
+    const runKeys = ids.filter((id) => runTraceIds.has(id)).map(otlpTurnKey);
+    const holdsRun = exists(
+      db
+        .select({ one: sql`1` })
+        .from(traceTurnSteps)
+        .where(and(eq(traceTurnSteps.turnId, traceTurns.id), eq(traceTurnSteps.kind, "agent"))),
+    );
+    const rows = await db
+      .select(STORED_TURN)
+      .from(traceTurns)
+      .where(
+        and(
+          eq(traceTurns.projectId, projectId),
+          inArray(traceTurns.turnKey, ids.map(otlpTurnKey)),
+          or(runKeys.length > 0 ? inArray(traceTurns.turnKey, runKeys) : undefined, holdsRun),
+        ),
+      )
+      .orderBy(asc(traceTurns.startedAt), asc(traceTurns.id));
+    turns.push(...rows.map(toStoredTurn));
+  }
+  return withSteps(turns, db);
+}
+
+const STORED_TURN = {
+  id: traceTurns.id,
+  sessionId: traceTurns.sessionId,
+  sourceId: traceTurns.sourceId,
+  turnKey: traceTurns.turnKey,
+  turnSource: traceTurns.turnSource,
+  lane: traceTurns.lane,
+  endUserKey: traceTurns.endUserKey,
+};
+
+function toStoredTurn(row: Pick<TraceTurnRow, keyof typeof STORED_TURN>): StoredTurn {
+  return {
+    ...row,
+    turnSource: row.turnSource as TurnSource,
+    lane: row.lane as TurnLane,
+    steps: [],
+  };
+}
+
+async function withSteps(turns: StoredTurn[], db: TraceTurnsDb): Promise<StoredTurn[]> {
   if (turns.length === 0) return turns;
   const steps = await loadSteps(
     turns.map((t) => t.id),

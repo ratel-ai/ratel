@@ -5,10 +5,9 @@ import {
   ancestorsOf,
   firstString,
   indexSpans,
-  MCP_SESSION_KEYS,
   parsedValue,
   resolveUp,
-  SESSION_KEYS,
+  sessionOfSpan,
   USER_KEYS,
 } from "./attr-resolve";
 import { GEN_AI } from "./constants";
@@ -230,14 +229,6 @@ function insideAnotherToolSpan(span: DecodedSpan, byId: ReadonlyMap<string, Deco
   return ancestorsOf(span, byId).some((a) => toolSpanDialect(a) !== null);
 }
 
-/** The conversation id up the span, else the MCP transport session. */
-export function sessionOf(
-  span: DecodedSpan,
-  byId: ReadonlyMap<string, DecodedSpan>,
-): string | undefined {
-  return resolveUp(span, byId, SESSION_KEYS) ?? resolveUp(span, byId, MCP_SESSION_KEYS);
-}
-
 const isMcpCall = (span: DecodedSpan, kind: number): boolean =>
   span.kind === kind && toolSpanDialect(span) === "mcp";
 
@@ -351,7 +342,7 @@ function toolRow(
   // A call can fail without saying so on the span: its result says it instead.
   const errorType = toolErrorType(span) ?? resultFailure(span);
   const type = errorType ? "invoke_error" : "invoke_end";
-  const session = sessionOf(span, byId);
+  const session = sessionOfSpan(span, byId);
   // The trace's root is this tool call: the trace holds no other one (a
   // nested tool span is the same call). An MCP server that receives no trace
   // context exports every call this way.
@@ -376,7 +367,7 @@ function toolRow(
     spanId: span.spanId,
     type,
     schemaVersion: 1,
-    sessionId: (session ?? span.traceId).slice(0, MAX_ID),
+    sessionId: session ?? span.traceId.slice(0, MAX_ID),
     occurredAt: startOk ?? receivedAt ?? new Date(),
     toolId,
     skillId: null,

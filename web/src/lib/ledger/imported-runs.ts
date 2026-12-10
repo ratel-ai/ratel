@@ -2,6 +2,7 @@ import type { ImportedRunsPort } from "@/lib/contracts/imported-runs";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { type PersistSpansContext, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
+import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { propertyIngest } from "@/lib/ingest/properties/ingest";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
@@ -68,6 +69,7 @@ export function createImportedRuns(deps: ImportedRunsDeps = defaultDeps): Import
             scheduleProjectDrain: () => {},
           },
           findRuntimeInvokes: (id, probe) => findRuntimeInvokes(id, probe),
+          settleRunSessions: (id, traceIds) => settleRunSessions(id, traceIds),
           // No dedupe: an imported run's `invoke_agent` root carries no model or
           // usage, so it is never a call to dedupe.
           agentSpanDedupe: null,

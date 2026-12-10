@@ -25,6 +25,7 @@ import {
   listTurnEventHits,
   listTurnEventsPage,
   loadReloadableTurns,
+  loadRunTraceTurns,
   parseBuildJobRequest,
   writeTurnPage,
 } from "./queries";
@@ -132,6 +133,7 @@ function deps(
     listEvents: (p, since, _db, limit) => listTurnEventsPage(p, since, db, limit),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
+    loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),
     writePage: (input) => writeTurnPage(input, db),
     closeIdle: (p, before, now) => closeIdleTraceTurns(p, before, now, db),
     enqueueBuild: (p, request) => enqueueBuildTraceTurnsJob(p, db, request),

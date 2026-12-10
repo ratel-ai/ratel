@@ -144,6 +144,8 @@ export interface TracesHandlerDeps extends IngestObservabilityDeps, IntentGraphF
   traceTurns?: TraceTurnsIngestDeps;
   /** The project's SDK invokes near a batch's tool spans, so a call both send is counted once. */
   findRuntimeInvokes?: FindRuntimeInvokes;
+  /** Gives a run the session of its trace (`run-sessions.ts`); absent, it keeps the one of its span. */
+  settleRunSessions?: PersistSpansDeps["settleRunSessions"];
   /** The agent-span dedupe's storage lookup: live ingest always dedupes. */
   agentSpanDedupe: AgentSpanDedupeDeps;
   /** Stored `gen_ai` log records join their spans; absent, none are read. */

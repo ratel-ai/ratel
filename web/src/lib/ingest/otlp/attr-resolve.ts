@@ -97,6 +97,33 @@ export const SESSION_KEYS = [
  */
 export const MCP_SESSION_KEYS = ["mcp.session.id"] as const;
 
+/**
+ * Where a session id is read from: groups of keys, best group first. A group is looked for on the
+ * span, its ancestors and its resource before the next group is.
+ */
+export type SessionKeyGroups = readonly (readonly string[])[];
+export const SESSION_KEY_GROUPS: SessionKeyGroups = [SESSION_KEYS, MCP_SESSION_KEYS];
+
+/** The bound of a stored session id. */
+const MAX_SESSION_ID = 256;
+
+/**
+ * The session id of a span: the one answer for `otel_spans.session_id` and for every
+ * `trace_events` row made of a span. Undefined when the export names none; the caller decides
+ * about a stand-in. The session of a whole run is `run-sessions.ts`, which reads the stored answers.
+ */
+export function sessionOfSpan(
+  span: DecodedSpan,
+  byId: ReadonlyMap<string, DecodedSpan>,
+  keyGroups: SessionKeyGroups = SESSION_KEY_GROUPS,
+): string | undefined {
+  for (const keys of keyGroups) {
+    const found = resolveUp(span, byId, keys);
+    if (found) return found.slice(0, MAX_SESSION_ID);
+  }
+  return undefined;
+}
+
 /** End-user id keys, in priority order. Mastra's resource id is its user. */
 export const USER_KEYS = [
   "user.id",

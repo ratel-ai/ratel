@@ -48,6 +48,9 @@ export const GEN_AI = {
   responseModel: "gen_ai.response.model",
   responseId: "gen_ai.response.id",
   conversationId: "gen_ai.conversation.id",
+  agentInvocationRoot: "gen_ai.agent.invocation.root",
+  /** The older name of a workflow; `gen_ai.agent.name` replaced it. */
+  workflowName: "gen_ai.workflow.name",
   finishReasons: "gen_ai.response.finish_reasons",
   usageInputTokens: "gen_ai.usage.input_tokens",
   usageOutputTokens: "gen_ai.usage.output_tokens",

@@ -1,5 +1,6 @@
 import { DEFAULT_TURN_CONFIG, isImportedSourceId, type TurnConfig } from "@/lib/ledger/constants";
 import { matchPendingStart, type PendingStart } from "@/lib/ledger/turns/attribute";
+import { otlpTurnKey } from "@/lib/ledger/turns/run-traces";
 import type {
   InvocationPair,
   NormalizedEvent,
@@ -31,9 +32,11 @@ import type {
  *    groups like an inferred turn instead: consecutive such calls of the
  *    session form one run (`otlp-run:<first event id>`) until a gap over
  *    `gapMs` or a cap. Without a session each call stays its own turn.
- *    An agent run (`agent_run`, an `invoke_agent` root span, RC-742) is an
- *    OTLP row like any other: its trace's turn, which it makes on its own
- *    when the run called no tool.
+ *    An agent run (`agent_run`: an `invoke_*` root span, or a span marked as
+ *    the outermost invocation, RC-742) is an OTLP row like any other: its
+ *    trace's turn, which it makes on its own when the run called no tool. The
+ *    builder first puts every event of its trace in its session
+ *    (`run-traces.ts`), so the trace is one turn.
  * 5. Every turn but the one holding the session's latest event is closed
  *    (`next_turn`, `gap`, `cap`); that one closes as `idle` once nothing was
  *    received for `idleCloseMs`, or at once when every event of it came from
@@ -273,7 +276,7 @@ function segmentSession(
   const choose = (event: NormalizedEvent, gap: number | null): number => {
     if (event.lane === "otlp" && isRunEvent(event)) return chooseRun(event);
     if (event.lane === "otlp") {
-      const key = `otlp:${event.traceId ?? event.sessionId}`;
+      const key = otlpTurnKey(event.traceId ?? event.sessionId);
       const existing = byKey.get(key);
       if (existing !== undefined) return resume(existing);
       return open(key, "otlp", event, "next_turn");

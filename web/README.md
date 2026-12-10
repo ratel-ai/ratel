@@ -158,8 +158,8 @@ explicitly rather than leaning on the SDK's hosted default
 edition: the eval gate, adaptive ranking's catalog drift (the gone-tool warning only for tools a
 published catalog dropped, closable warnings, gone tools pruned on rebuild), MCP Apps, the MCP
 server's interactive `ui://` views ([`lib/mcp/apps`](src/lib/mcp/apps/README.md)), and tool-run
-insights (tasks from small projects, a derived ask for a tool-only run, an OTel `invoke_agent` root
-as an agent run with its own turn and task, and an Agent health reading from 10 turns marked low
+insights (tasks from small projects, a derived ask for a tool-only run, an OTel agent or workflow
+run, an `invoke_*` root, as an agent run with its own turn and task, and an Agent health reading from 10 turns marked low
 confidence), and Sentiment analysis (the page under Traces, task completion on Agent health with
 its Root cause analysis, a turn's User / Agent chat; read by rules and the sentiment lexicon, and
 by the decision vendor's closed questions where `DECISION_PROVIDER` names one), and Hallucination detection (the Hallucinations page under

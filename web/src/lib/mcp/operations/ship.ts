@@ -144,7 +144,7 @@ export interface ShipOperationDeps {
    * an unreadable profile. Optional, so a caller without it reads as before.
    */
   loadProfile?: (projectId: string, organizationId: string) => Promise<ReadProfile | null>;
-  /** An agent host's or a tool server's conversation as its runs, as the replay page reads it. */
+  /** A conversation as its stored runs, as the replay page reads it: an agent host's or a tool server's, or one with no turn. */
   loadSessionRuns?: (projectId: string, sessionId: string) => Promise<SessionRuns>;
   now: () => Date;
 }
@@ -317,11 +317,16 @@ function sessionRunsData(runs: SessionRuns) {
 
 /** The one line that says how the session reads, from the step types its traces show (ADR-0020). */
 function profileHint(profile: ReadProfile | null, runs: SessionRuns | null): string | undefined {
-  if (!profile) return undefined;
   const note = askCopy(profile);
-  if (runs)
-    return `${runs.runs.length + runs.hiddenRuns} runs, ${runs.failedRuns} failed. ${note?.detail ?? ""} get_trace opens a run.`.trim();
-  return note?.detail;
+  if (!runs) return note?.detail;
+  const total = runs.runs.length + runs.hiddenRuns;
+  return [
+    `${total} ${total === 1 ? "run" : "runs"}, ${runs.failedRuns} failed.`,
+    note?.detail,
+    "get_trace opens a run.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 async function requireOrganization(
@@ -548,7 +553,7 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
       domain: "observability",
       title: "Get session replay",
       description:
-        "One session step by step: turns, model calls, searches and tool calls, what the context held at each model call, notes on unused or missing tools and why each tool choice was good or bad, with totals. Message text only with the content opt-in. Also What-if options and past runs, read only.",
+        "One session step by step: turns, model calls, searches and tool calls, what the context held at each model call, notes on unused or missing tools and why each tool choice was good or bad, with totals. Message text only with the content opt-in. Also What-if options and past runs, read only. A session with no recorded turn answers with its stored runs.",
       keywords: ["session replay", "session timeline", "context at each model call", "tool choice"],
       scope: "project",
       mutates: false,
@@ -575,10 +580,9 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
         const credentialText = credentialMayReadContent(ctx.auth);
         // ADR-0020: what content the traces hold, as the page reads it; null when unreadable.
         const profile = (await deps.loadProfile?.(ctx.projectId, organization.id)) ?? null;
-        const runs =
-          readsAsRuns(profile) && deps.loadSessionRuns
-            ? await deps.loadSessionRuns(ctx.projectId, params.sessionId)
-            : null;
+        const loadRuns = async () =>
+          (await deps.loadSessionRuns?.(ctx.projectId, params.sessionId)) ?? null;
+        let runs = readsAsRuns(profile) ? await loadRuns() : null;
         const loaded = await deps.loadSession(
           ctx.projectId,
           params.sessionId,
@@ -586,6 +590,8 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
             ? { offset: params.offset, steps: params.steps }
             : null,
         );
+        // No turn holds the session: its stored runs, as the page shows them.
+        if (!loaded) runs ??= await loadRuns();
         if (!loaded && runs && runs.runs.length > 0) {
           return {
             data: {
