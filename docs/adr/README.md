@@ -28,6 +28,7 @@ history holds the earlier records and how they changed.
 | [0021](0021-one-tools-hook-and-lifting-the-agent.md) | Tools and evals: each framework package exports `serve(agent, { fakes })` (the eval entry), `withRatel(agent)` (the agent's catalog from production) and `fake(tool, fn)`; the catalog is per agent; the recipe to lift an agent out of its app |
 | [0022](0022-edition-folder.md) | An edition is a folder that `RATEL_EDITION_DIR` names: one generic extension point for the build |
 | [0023](0023-streamed-not-found.md) | A streamed not-found answers 200 with noindex: no route group, second shell or proxy only for a status |
+| [0024](0024-project-attribute-mappings.md) | A project can name the attribute keys of a concept: its own keys first, then the OpenTelemetry key, then the known framework keys |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

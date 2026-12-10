@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { OrgLimitView } from "@/lib/contracts/entitlements";
+import type { AttributeMappings } from "@/lib/ingest/attribute-mappings/concepts";
+import { loadAttributeMappings } from "@/lib/ingest/attribute-mappings/store";
 import { changeTraceProperty, type TracePropertyRefusal } from "@/lib/ingest/properties/actions";
 import { listTraceProperties, type TraceProperty } from "@/lib/ingest/properties/store";
 import { forbidden, invalidParams, McpOperationError } from "@/lib/mcp/errors";
@@ -41,17 +43,20 @@ export function propertyReadOperations(
       domain: "observability",
       title: "List the trace properties",
       description:
-        "The attribute keys a project's traces carry, each with its state (indexed: Ratel stores its value on every trace, for filters and group-bys; detected: only the key name is known) and its source (standard: indexed on every plan; user: the project's own key, indexed by a person). change_trace_property indexes, stops or erases one.",
+        "The attribute keys a project's traces carry, each with its state (indexed: Ratel stores its value on every trace, for filters and group-bys; detected: only the key name is known) and its source (standard: indexed on every plan; user: the project's own key). mappings lists the keys the project uses as its session id. change_trace_property indexes, stops or erases a key.",
       keywords: ["trace properties", "custom properties", "attributes", "indexed keys"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const { projectId } = ctx;
-        const properties = await listTraceProperties(projectId, deps.db());
+        const [properties, mappings] = await Promise.all([
+          listTraceProperties(projectId, deps.db()),
+          loadAttributeMappings(projectId, deps.db()),
+        ]);
         return {
-          data: shown(projectId, properties),
-          hint: "An organization admin indexes a detected key, or stops or erases one, with change_trace_property.",
+          data: shown(projectId, properties, mappings),
+          hint: "An organization admin indexes a detected key, or stops or erases one, with change_trace_property. get_attribute_mapping shows and previews the keys of the session id.",
         };
       },
     }),
@@ -130,15 +135,25 @@ function refusalOf(reason: TracePropertyRefusal, message: string): McpOperationE
   return invalidParams(message);
 }
 
-function shown(projectId: string, properties: readonly TraceProperty[]) {
+function shown(
+  projectId: string,
+  properties: readonly TraceProperty[],
+  mappings: AttributeMappings,
+) {
+  const mapped = Object.entries(mappings).map(([concept, keys]) => ({ concept, keys }));
+  const active = mapped.map(
+    ({ concept, keys }) => ` The ${concept} id comes from ${keys.join(", then ")} first.`,
+  );
   const indexed = properties.filter((property) => property.state === "indexed");
   return {
-    summary:
+    summary: `${
       properties.length === 0
         ? "No trace property yet: keys show up once traces arrive."
-        : `${properties.length} trace properties, ${indexed.length} indexed: ${indexed.map((property) => property.name).join(", ") || "none"}.`,
+        : `${properties.length} trace properties, ${indexed.length} indexed: ${indexed.map((property) => property.name).join(", ") || "none"}.`
+    }${active.join("")}`,
     count: properties.length,
     rows: properties.map(row),
+    mappings: mapped,
     href: projectSettingsRoot(projectId),
   };
 }

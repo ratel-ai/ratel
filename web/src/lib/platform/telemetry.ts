@@ -231,9 +231,16 @@ export type ProductEventProperties = {
   organization_deleted: { organization_slug: string };
   project_created: { project_slug: string };
   project_settings_updated: {
-    field: "name" | "geo_attributes" | "trace_properties" | "project_profile";
-    // trace_properties: index, stop or erase (RTL-395).
-    action?: "index" | "stop" | "erase";
+    field:
+      | "name"
+      | "geo_attributes"
+      | "trace_properties"
+      | "attribute_mappings"
+      | "project_profile";
+    // trace_properties: index, stop or erase (RTL-395). attribute_mappings: set or remove (ADR-0024).
+    action?: "index" | "stop" | "erase" | "set" | "remove";
+    // attribute_mappings: what the keys are for.
+    concept?: "session";
   };
   project_deleted: { project_slug: string };
   api_key_created: { key_prefix: string; named: boolean; expires_in: string; access?: string };

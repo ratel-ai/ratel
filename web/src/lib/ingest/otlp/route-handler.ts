@@ -154,6 +154,8 @@ export interface TracesHandlerDeps extends IngestObservabilityDeps, IntentGraphF
   locate?: PersistSpansDeps["locate"];
   /** The trace properties (`lib/ingest/properties`); absent, no key is recorded and no value stored. */
   properties?: PersistSpansDeps["properties"];
+  /** The project's own attribute keys (ADR-0024); absent, only the standard ones are read. */
+  attributeMappings?: PersistSpansDeps["attributeMappings"];
   /** The same for an export that is queued: what must not be stored, taken out of its body. */
   redact?: (
     projectId: string,

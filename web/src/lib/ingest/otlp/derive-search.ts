@@ -2,6 +2,7 @@ import type { CloudEvent } from "@/lib/ingest/cloud-schema";
 import { SEARCH_CAPABILITIES_ID, SEARCH_TOOLS_ID } from "@/lib/ingest/gateway-tools";
 import { MAX_QUERY, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import { attrNumber, attrString } from "./anyvalue";
+import { indexSpans, sessionOfSpan } from "./attr-resolve";
 import { RATEL, RATEL_SEARCH } from "./constants";
 import { plausibleOccurredAt } from "./reconstruct";
 import type { DecodedSpan } from "./types";
@@ -139,7 +140,13 @@ function intCol(v: number | undefined): number | null {
  * BatchSpanProcessor retries reuse, so re-exports collide on the deterministic
  * trace-event id and never double-count.
  */
-export function deriveRatelSearches(spans: DecodedSpan[], receivedAt?: Date): ParsedTraceEvent[] {
+export function deriveRatelSearches(
+  spans: DecodedSpan[],
+  receivedAt?: Date,
+  /** The project's own session id keys (`sessionOfSpan`). */
+  sessionKeys: readonly string[] = [],
+): ParsedTraceEvent[] {
+  const byId = indexSpans(spans);
   const out: ParsedTraceEvent[] = [];
   for (const s of spans) {
     // An id-less span (the decoder tolerates them) would collapse every such
@@ -166,8 +173,9 @@ export function deriveRatelSearches(spans: DecodedSpan[], receivedAt?: Date): Pa
       turnId: null,
       type,
       schemaVersion: 1,
-      // Spans carry no session id; the trace id is a stable, non-empty stand-in.
-      sessionId: s.traceId,
+      // The project's own session key, when the trace carries it (ADR-0024). Else the trace id: a
+      // stable, non-empty stand-in.
+      sessionId: sessionOfSpan(s, byId, sessionKeys, [])?.id ?? s.traceId,
       occurredAt: startOk ?? receivedAt ?? new Date(),
       toolId: null,
       skillId: null,

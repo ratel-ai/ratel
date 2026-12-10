@@ -1263,6 +1263,20 @@ export function locationAttributes(prefix = "", copies = 1) {
   };
 }
 
+export function attributeMapping(keys: string[], preview = false) {
+  return {
+    summary: `Active session mapping: ${keys.join(", then ") || "none"}`,
+    concept: "session",
+    keys: preview ? [] : keys,
+    rows: keys.map((key, index) => ({
+      key,
+      order: index + 1,
+      state: preview ? "preview" : "active",
+      ...(preview ? { traces: 480 - index * 300, share: 0.96 - index * 0.6 } : {}),
+    })),
+  };
+}
+
 export function traceProperties(count: number) {
   const standard = [
     { name: "organization", column: null },

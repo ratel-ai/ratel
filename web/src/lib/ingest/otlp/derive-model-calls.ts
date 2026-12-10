@@ -113,6 +113,8 @@ function nearest<T>(
 export function deriveModelCalls(
   spans: readonly DecodedSpan[],
   receivedAt?: Date,
+  /** The project's own session id keys (`sessionOfSpan`). */
+  sessionKeys: readonly string[] = [],
 ): ParsedTraceEvent[] {
   const byId = indexSpans(spans);
   const models = spans.filter((span) => span.spanId && span.traceId && isModelRoundTrip(span));
@@ -120,8 +122,8 @@ export function deriveModelCalls(
   const out: ParsedTraceEvent[] = [];
   for (const span of models) {
     if (wrappers.has(span.spanId)) continue;
-    // A conversation id only: an MCP transport session groups tool calls.
-    const session = sessionOfSpan(span, byId, [SESSION_KEYS]);
+    // The project's own keys, then a conversation id only: an MCP transport session groups tool calls.
+    const session = sessionOfSpan(span, byId, sessionKeys, [SESSION_KEYS])?.id;
     const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
     const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
     // Some frameworks (Mastra) put the menu and the messages on the agent or

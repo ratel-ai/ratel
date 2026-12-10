@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
-import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
+import { type SettleRequest, settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
@@ -134,8 +134,7 @@ async function send(
       _db: unknown,
       options?: Parameters<typeof insertOtelSpans>[3],
     ) => insertOtelSpans(id, rows, db, options),
-    settleRunSessions: (id: string, traceIds: readonly string[]) =>
-      settleRunSessions(id, traceIds, db),
+    settleRunSessions: (id: string, request: SettleRequest) => settleRunSessions(id, request, db),
     traceTurns: {
       enqueueBuild: async () => {
         builds += 1;

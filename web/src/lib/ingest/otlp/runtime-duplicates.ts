@@ -9,7 +9,9 @@ import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
  * SDK recorded an invoke of the same tool in the same session within
  * {@link RUNTIME_DUPLICATE_WINDOW_MS} of it; only those are dropped. Tool rows
  * of another agent (other sessions), and every model-call row (the SDK never
- * sends those), are kept.
+ * sends those), are kept. The SDK sends its own session id, so a row whose session
+ * a key of the project's mapping gave (ADR-0024) is compared under both ids
+ * ({@link SessionsOf}).
  *
  * Pure: the read lives in `runtime-facts-query.ts`.
  */
@@ -38,6 +40,11 @@ export type FindRuntimeInvokes = (
   probe: RuntimeInvokeProbe,
 ) => Promise<readonly RuntimeInvoke[]>;
 
+/** Every session id the SDK may know a tool row's call under. */
+export type SessionsOf = (row: ParsedTraceEvent) => readonly string[];
+
+const ownSession: SessionsOf = (row) => [row.sessionId];
+
 export function isOtelToolRow(
   row: Pick<ParsedTraceEvent, "type" | "toolId" | "sessionId">,
 ): boolean {
@@ -50,12 +57,13 @@ const keyOf = (sessionId: string, toolId: string): string => `${sessionId}\u0000
 export function runtimeInvokeProbe(
   rows: readonly ParsedTraceEvent[],
   windowMs: number = RUNTIME_DUPLICATE_WINDOW_MS,
+  sessionsOf: SessionsOf = ownSession,
 ): RuntimeInvokeProbe | null {
   const tools = rows.filter(isOtelToolRow);
   if (tools.length === 0) return null;
   const times = tools.map((row) => row.occurredAt.getTime());
   return {
-    sessionIds: [...new Set(tools.map((row) => row.sessionId!))].sort(),
+    sessionIds: [...new Set(tools.flatMap(sessionsOf))].sort(),
     toolIds: [...new Set(tools.map((row) => row.toolId!))].sort(),
     from: new Date(Math.min(...times) - windowMs),
     to: new Date(Math.max(...times) + windowMs),
@@ -67,6 +75,7 @@ export function withoutRuntimeDuplicates(
   rows: readonly ParsedTraceEvent[],
   invokes: readonly RuntimeInvoke[],
   windowMs: number = RUNTIME_DUPLICATE_WINDOW_MS,
+  sessionsOf: SessionsOf = ownSession,
 ): ParsedTraceEvent[] {
   if (invokes.length === 0) return [...rows];
   const times = new Map<string, number[]>();
@@ -77,7 +86,7 @@ export function withoutRuntimeDuplicates(
   return rows.filter((row) => {
     if (!isOtelToolRow(row)) return true;
     const at = row.occurredAt.getTime();
-    const near = times.get(keyOf(row.sessionId!, row.toolId!)) ?? [];
+    const near = sessionsOf(row).flatMap((id) => times.get(keyOf(id, row.toolId!)) ?? []);
     return !near.some((t) => Math.abs(t - at) <= windowMs);
   });
 }

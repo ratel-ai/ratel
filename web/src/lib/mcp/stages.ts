@@ -132,6 +132,8 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   change_location_attributes: "monitor",
   list_trace_properties: "monitor",
   change_trace_property: "monitor",
+  get_attribute_mapping: "monitor",
+  change_attribute_mapping: "monitor",
   describe_monitoring_schema: null,
   query_monitoring: "monitor",
   list_dashboards: "monitor",

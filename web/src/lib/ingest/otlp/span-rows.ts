@@ -75,6 +75,8 @@ export interface OtelSpanRow {
   mcpSessionId: string | null;
   /** The conversation and the end user (RTL-321), with the `trace_events` values; null when the export has none. */
   sessionId: string | null;
+  /** The place in the project's own mapping of the key that gave `sessionId` (ADR-0024); null for another key. */
+  sessionKeyRank: number | null;
   endUserId: string | null;
   /** The span's events and links (AOBS-7); null when it has none or they are not stored. */
   events: StoredSpanEvent[] | null;
@@ -123,6 +125,8 @@ export interface OtelSpanRowOptions {
   dimensions?: SpanDimensionsById;
   /** Each span's trace property values, by span id (`lib/ingest/properties`). Absent, none. */
   properties?: ReadonlyMap<string, Readonly<Record<string, string>>>;
+  /** The project's own session id keys (`sessionOfSpan`). Absent, none. */
+  sessionKeys?: readonly string[];
 }
 
 export function toOtelSpanRows(
@@ -251,7 +255,7 @@ export function toOtelSpanRows(
       mcpServerSource: entity.mcpServerSource,
       mcpRole: entity.mcpRole,
       mcpSessionId: entity.mcpSessionId,
-      ...sessionAndUser(span, byId),
+      ...sessionAndUser(span, byId, options.sessionKeys),
       events: events.value,
       links: links.value,
       properties: propertiesOf(options.properties, span.spanId),
@@ -261,15 +265,19 @@ export function toOtelSpanRows(
 
 /**
  * The span's session and end user, read as the `trace_events` rows read them:
- * a conversation id, else the MCP transport session, up the span's ancestors
- * and resource. No trace id stand-in: null when none.
+ * a key of the project's own mapping, else a conversation id, else the MCP
+ * transport session, up the span's ancestors and resource. No trace id
+ * stand-in: null when none.
  */
 function sessionAndUser(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
-): Pick<OtelSpanRow, "sessionId" | "endUserId"> {
+  sessionKeys?: readonly string[],
+): Pick<OtelSpanRow, "sessionId" | "sessionKeyRank" | "endUserId"> {
+  const session = sessionOfSpan(span, byId, sessionKeys);
   return {
-    sessionId: sessionOfSpan(span, byId) ?? null,
+    sessionId: session?.id ?? null,
+    sessionKeyRank: session?.keyRank ?? null,
     endUserId: resolveUp(span, byId, USER_KEYS)?.slice(0, MAX_ID) ?? null,
   };
 }

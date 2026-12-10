@@ -35,6 +35,7 @@ export const ACTION_FILES = {
     "lib/agents/user-agent/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
+  attributeMappings: ["lib/ingest/attribute-mappings/actions.ts"],
   // The Datasets and Evals pages call session routes, and `/api/v1/evals` the key routes; these
   // are their handlers.
   evals: [
@@ -317,6 +318,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
+  "lib/ingest/attribute-mappings/actions.ts#changeAttributeMapping": "change_attribute_mapping",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
@@ -371,6 +373,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
  */
 export const MCP_ONLY: Readonly<Record<string, string>> = {
   describe_rql_schema: "the console has no RQL page yet",
+  get_attribute_mapping: "an attribute mapping is for agents only: the console has no page for it",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
   run_rql: "the console has no RQL page yet",
@@ -397,6 +400,10 @@ export const CHANGES: Readonly<
   "lib/ingest/properties/actions.ts": {
     operation: "change_trace_property",
     actions: { index: "index", stop: "stop", erase: "erase" },
+  },
+  "lib/ingest/attribute-mappings/actions.ts": {
+    operation: "change_attribute_mapping",
+    actions: { set: "set", remove: "remove" },
   },
   "lib/views/alerts/actions.ts": {
     operation: "change_alert",

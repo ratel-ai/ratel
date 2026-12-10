@@ -196,6 +196,7 @@ test("the server loads the built views and links the generic views' tools", () =
     "list_alert_destinations",
     "list_slack_channels",
     "get_location_attributes",
+    "get_attribute_mapping",
     "list_dashboards",
   ])
     assert.equal(catalog.boundTool(tool)?.uri, "ui://ratel/list");

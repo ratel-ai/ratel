@@ -32,6 +32,10 @@ import { mcpServersOperations } from "@/lib/mcp/operations/mcp-servers";
 import { alertReadOperations, alertWriteOperations } from "@/lib/mcp/operations/monitoring/alerts";
 import { askOperations } from "@/lib/mcp/operations/monitoring/ask";
 import {
+  attributeMappingReadOperations,
+  attributeMappingWriteOperations,
+} from "@/lib/mcp/operations/monitoring/attribute-mappings";
+import {
   dashboardReadOperations,
   dashboardTemplateOperations,
   dashboardWriteOperations,
@@ -162,6 +166,7 @@ export function assembleOperations(
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...propertyReadOperations(),
+    ...attributeMappingReadOperations(),
     ...writeOperations(),
     ...overviewWriteOperations(),
     ...runtimeWriteOperations(),
@@ -174,6 +179,7 @@ export function assembleOperations(
     ...dashboardWriteOperations(),
     ...locationWriteOperations(),
     ...propertyWriteOperations(),
+    ...attributeMappingWriteOperations(),
   ];
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);

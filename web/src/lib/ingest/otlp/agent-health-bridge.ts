@@ -9,6 +9,7 @@ import type { SpanDimensionsById } from "./dimensions";
 import {
   type FindRuntimeInvokes,
   runtimeInvokeProbe,
+  type SessionsOf,
   withoutRuntimeDuplicates,
 } from "./runtime-duplicates";
 import type { DecodedSpan } from "./types";
@@ -49,17 +50,24 @@ export async function agentHealthToolRows(
   dimensions?: SpanDimensionsById,
   /** The clock of a queued export (ADR-0010). Absent, now. */
   receivedAt?: Date,
+  /** The project's own session id keys (`sessionOfSpan`). */
+  sessionKeys: readonly string[] = [],
 ): Promise<ParsedTraceEvent[]> {
   if (!deps.traceTurns) return [];
   try {
     const agentRuns = await (deps.agentRunsEnabled ?? readAgentRunsSwitch)(projectId);
     const rows = [
-      ...deriveToolInvocations(spans, dimensions, receivedAt),
-      ...deriveModelCalls(spans, receivedAt),
-      ...(agentRuns ? deriveAgentRuns(spans, receivedAt) : []),
+      ...deriveToolInvocations(spans, dimensions, receivedAt, sessionKeys),
+      ...deriveModelCalls(spans, receivedAt, sessionKeys),
+      ...(agentRuns ? deriveAgentRuns(spans, receivedAt, sessionKeys) : []),
     ];
     if (rows.length === 0) return [];
-    return await withoutSdkDuplicates(rows, projectId, deps);
+    return await withoutSdkDuplicates(
+      rows,
+      projectId,
+      deps,
+      sessionKeys.length > 0 ? bothSessions(spans, receivedAt) : undefined,
+    );
   } catch (err) {
     // Fail open to "no rows": the export's established result must not change.
     deps.logError("agent health tool derivation failed", err, { project_id: projectId });
@@ -76,15 +84,28 @@ async function withoutSdkDuplicates(
   rows: ParsedTraceEvent[],
   projectId: string,
   deps: AgentHealthBridgeDeps,
+  sessionsOf?: SessionsOf,
 ): Promise<ParsedTraceEvent[]> {
-  const probe = runtimeInvokeProbe(rows);
+  const probe = runtimeInvokeProbe(rows, undefined, sessionsOf);
   if (!probe || !deps.findRuntimeInvokes) return rows;
   try {
-    return withoutRuntimeDuplicates(rows, await deps.findRuntimeInvokes(projectId, probe));
+    const invokes = await deps.findRuntimeInvokes(projectId, probe);
+    return withoutRuntimeDuplicates(rows, invokes, undefined, sessionsOf);
   } catch (err) {
     deps.logError("agent health sdk duplicate check failed", err, { project_id: projectId });
     return rows;
   }
+}
+
+/** A tool row's session, and the one it has without the project's mapping: the SDK sends the second. */
+function bothSessions(spans: readonly DecodedSpan[], receivedAt: Date | undefined): SessionsOf {
+  const standard = new Map(
+    deriveToolInvocations(spans, undefined, receivedAt).map((row) => [
+      row.clientEventId,
+      row.sessionId,
+    ]),
+  );
+  return (row) => [...new Set([row.sessionId, standard.get(row.clientEventId) ?? row.sessionId])];
 }
 
 export function readAgentRunsSwitch(projectId: string): Promise<boolean> {

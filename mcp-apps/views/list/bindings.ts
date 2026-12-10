@@ -985,6 +985,33 @@ export const listBindings: ListBinding[] = [
     },
   },
   {
+    tool: "get_attribute_mapping",
+    config: {
+      rows: "rows",
+      rowKey: "key",
+      title: "key",
+      noun: { one: "session id key", many: "session id keys" },
+      columns: [
+        { key: "order", label: "Order", format: "number", width: "5rem" },
+        { key: "key", label: "Span attribute" },
+        {
+          key: "state",
+          label: "State",
+          format: "badge",
+          width: "7rem",
+          labels: { active: "Active", preview: "Preview" },
+          tones: { active: "success", preview: "info" },
+        },
+        { key: "traces", label: "Traces", format: "number", width: "6rem", optional: true },
+        { key: "share", label: "Share", format: "percent", width: "6rem", optional: true },
+      ],
+      empty: {
+        title: "No attribute mapping",
+        description: "Ratel reads the session id from the standard keys.",
+      },
+    },
+  },
+  {
     tool: "list_trace_properties",
     config: {
       rows: "rows",

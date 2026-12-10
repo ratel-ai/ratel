@@ -25,6 +25,8 @@ import type { DecodedSpan } from "./types";
  * `payload.has_session` says whether the span itself (its ancestors and
  * resource included) names the session. When it does not, the row starts with
  * the trace id, and `run-sessions.ts` gives it the session of its trace.
+ * `payload.session_key_rank` is there only when a key of the project's own
+ * mapping gave the session: its place in the mapping.
  *
  * The row carries the run's ask (`prompt`, the root's last user message) and
  * the agent's name; the turn's ask is read from it (`label-queries.ts`).
@@ -41,17 +43,20 @@ const STATUS_ERROR = 2;
 export function deriveAgentRuns(
   spans: readonly DecodedSpan[],
   receivedAt?: Date,
+  /** The project's own session id keys (`sessionOfSpan`). */
+  sessionKeys: readonly string[] = [],
 ): ParsedTraceEvent[] {
   const byId = indexSpans(spans);
   return spans
     .filter((span) => span.spanId && span.traceId && isAgentRunSpan(span))
-    .map((span) => agentRunRow(span, byId, receivedAt));
+    .map((span) => agentRunRow(span, byId, receivedAt, sessionKeys));
 }
 
 function agentRunRow(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
   receivedAt: Date | undefined,
+  sessionKeys: readonly string[],
 ): ParsedTraceEvent {
   const startOk = plausibleOccurredAt(span.startUnixMs, receivedAt);
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
@@ -59,7 +64,7 @@ function agentRunRow(
   const errorType = runErrorType(span, reported);
   const ask = promptOf(span.attributes);
   const agent = agentRunName(span)?.slice(0, MAX_ID);
-  const session = sessionOfSpan(span, byId);
+  const session = sessionOfSpan(span, byId, sessionKeys);
   return {
     ingestSource: "otlp",
     clientEventId: `otlp:agent:${span.traceId}:${span.spanId}`,
@@ -71,7 +76,7 @@ function agentRunRow(
     spanId: span.spanId,
     type: AGENT_RUN_EVENT_TYPE,
     schemaVersion: 1,
-    sessionId: session ?? span.traceId.slice(0, MAX_ID),
+    sessionId: session?.id ?? span.traceId.slice(0, MAX_ID),
     occurredAt: startOk ?? receivedAt ?? new Date(),
     toolId: null,
     skillId: null,
@@ -95,6 +100,8 @@ function agentRunRow(
       type: AGENT_RUN_EVENT_TYPE,
       derived_from: "otlp",
       has_session: session !== undefined,
+      // `run-sessions.ts` reads it: a key of the mapping on another span can come before this one.
+      ...(session && session.keyRank !== null ? { session_key_rank: session.keyRank } : {}),
       ...(agent ? { agent } : {}),
       ...(ask ? { prompt: ask } : {}),
       ...(errorType ? { error_type: errorType } : {}),
