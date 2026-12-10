@@ -128,6 +128,11 @@ export function AgentCard({
   const [replyOpen, setReplyOpen] = useState(false);
   const [replyText, setReplyText] = useState("");
   const [actError, setActError] = useState<string | null>(null);
+  // The row of actions fades only when it changes places with Not now or Edit: a card that
+  // arrives (the next one of a pile) shows its row at once.
+  const barSwapped = useRef(false);
+  if (deferOpen || replyOpen) barSwapped.current = true;
+  const barIn = barSwapped.current ? "card-bar-in " : "";
   const summaryId = useId();
   const detailsId = useId();
   const summary = useRef<HTMLParagraphElement>(null);
@@ -237,7 +242,7 @@ export function AgentCard({
       {revision && replyOpen ? (
         <form
           key="edit"
-          className="card-bar-in flex min-w-0 items-center gap-1.5"
+          className={`${barIn}flex min-w-0 items-center gap-1.5`}
           aria-label={`Change ${card.title}`}
           onSubmit={(event) => {
             event.preventDefault();
@@ -284,7 +289,7 @@ export function AgentCard({
         <fieldset
           key="defer"
           // One row: the presets, or the field for a time of one's own in their place.
-          className="card-bar-in flex min-w-0 items-center justify-end gap-1.5"
+          className={`${barIn}flex min-w-0 items-center justify-end gap-1.5`}
           aria-label="Not now, until"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -347,7 +352,7 @@ export function AgentCard({
           )}
         </fieldset>
       ) : (
-        <footer key="actions" className="card-bar-in flex flex-wrap items-center justify-end gap-2">
+        <footer key="actions" className={`${barIn}flex flex-wrap items-center justify-end gap-2`}>
           {face.dismiss ? (
             <Button
               size="sm"

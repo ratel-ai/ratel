@@ -209,6 +209,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           className="hud-rise pointer-events-auto flex w-full max-w-xl flex-col gap-2"
           // The Overview's cards, with their look and their drag: one pile, no bar of badges.
           data-agent-hud=""
+          // The pile unfolds once, when the HUD opens: a card that joins it later does not.
+          onAnimationEnd={(event) => {
+            if (event.animationName === "hud-pile-unfold") event.currentTarget.dataset.risen = "";
+          }}
         >
           <NeedsYouCards
             key={state.arrived ?? "stack"}
