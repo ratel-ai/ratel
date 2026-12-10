@@ -153,6 +153,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
 
   const { words, more } = usePillWords(asks, pathname);
   useCardsFlight(root, view === "cards", reducedMotion);
+  // Only a change moves them: the pill coming back into view does not replay it.
+  const wordsBox = useRef<HTMLSpanElement>(null);
+  const moreBox = useRef<HTMLSpanElement>(null);
+  useChangeMotion(wordsBox, words, WORDS_IN, 200, reducedMotion);
+  useChangeMotion(moreBox, more, COUNT_POP, 320, reducedMotion);
 
   // Closing hands the focus back to the pill when it was inside the widget.
   const wasOpen = useRef(false);
@@ -287,7 +292,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
         {...{ [WORK_TARGET]: "" }}
         className={cn(
           // Nearly one width, so it does not jump at each change of its words.
-          "pill-in surface-glass pointer-events-auto flex h-9 w-72 max-w-full items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus",
+          "pill-in surface-glass pointer-events-auto flex h-9 w-80 max-w-full items-center gap-2 rounded-full px-3 text-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus",
           // It answers the pointer: up a little under it, down a little when pressed.
           "transition-[translate,scale] duration-150 ease-out hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
         )}
@@ -298,19 +303,15 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           // Ratel's mark, in its own cream: whose agent it is, never a state.
           <BadgerMark className="h-[0.6875rem] w-auto shrink-0 text-brand-cream" />
         )}
-        {/* One thing at a time, the most pressing; a new one fades in. */}
-        <span
-          key={words}
-          className="pill-words min-w-0 flex-1 truncate text-left"
-          aria-live="polite"
-        >
+        {/* One thing at a time, the most pressing; a new one fades in (`useChangeMotion`). */}
+        <span ref={wordsBox} className="min-w-0 flex-1 truncate text-left" aria-live="polite">
           {words}
         </span>
         {more > 0 ? (
-          // The other cards that wait, after the one the pill names.
-          <Badge tone="accent" key={more} className="count-pop shrink-0">
-            +{more}
-          </Badge>
+          // The other cards that wait, after the one the pill names; a new count pops.
+          <span ref={moreBox} className="inline-flex shrink-0">
+            <Badge tone="accent">+{more}</Badge>
+          </span>
         ) : null}
         <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}E</Kbd>
       </button>
@@ -494,6 +495,37 @@ function inView(rect: DOMRect): boolean {
   return rect.height > 0
     ? rect.bottom > 0 && rect.top < window.innerHeight
     : rect.top > 0 && rect.top < window.innerHeight;
+}
+
+const WORDS_IN: Keyframe[] = [
+  { opacity: 0, translate: "0 3px" },
+  { opacity: 1, translate: "0 0" },
+];
+const COUNT_POP: Keyframe[] = [
+  { scale: 1, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
+  { scale: 1.2, offset: 0.4 },
+  { scale: 1 },
+];
+
+/**
+ * A short motion when `value` changes while the element shows. Not on its first draw, and not
+ * when it shows again (a CSS animation would replay then, when the pill comes back).
+ */
+function useChangeMotion(
+  box: RefObject<HTMLElement | null>,
+  value: unknown,
+  keyframes: Keyframe[],
+  ms: number,
+  reducedMotion: boolean,
+) {
+  const before = useRef(value);
+  useEffect(() => {
+    if (Object.is(before.current, value)) return;
+    before.current = value;
+    const element = box.current;
+    if (reducedMotion || !element || element.getClientRects().length === 0) return;
+    element.animate(keyframes, { duration: ms, easing: "ease-out" });
+  }, [box, value, keyframes, ms, reducedMotion]);
 }
 
 /** The least time a pill's words stay, unless the agent waits for the member. */
