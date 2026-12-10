@@ -267,6 +267,8 @@ the login. Both need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse`); without it
 - A compile result without its checked query (written by hand) stays on Postgres.
 - Both switches are off when the deployment has no `CLICKHOUSE_URL` or no
   `CLICKHOUSE_RQL_PASSWORD`, also with `RATEL_EXPERIMENTAL_FEATURES=1`, which turns every switch on.
+  `featureEnabled` applies this gate (`platform/experimental-features.ts`), so `get_flag_status`
+  reports what the engine does.
 - A caller that passes its own `executor` (a test) gets it for every run, with no shadow.
 
 The switch `rqlClickhouseShadow` (`FF_RQL_CLICKHOUSE_SHADOW`) runs a sample of the runs

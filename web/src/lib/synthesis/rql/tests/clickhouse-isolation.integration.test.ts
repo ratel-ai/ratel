@@ -250,7 +250,10 @@ test("the user of RQL reads nothing but the views and their tables", skip, async
   for (const sql of [
     `SELECT count() FROM ${ch.telemetry.database}.logs`,
     `SELECT count() FROM ${ch.telemetry.database}.ratel_migrations`,
-    "SELECT count() FROM system.query_log",
+    // System tables a fresh server always has: `system.query_log` exists only after the first
+    // flush of the log, so a fresh container answers UNKNOWN_TABLE and not a denial.
+    "SELECT count() FROM system.users",
+    "SELECT count() FROM system.settings_profiles",
     "SELECT count() FROM system.processes",
   ]) {
     await assert.rejects(raw(sql, projectSettings(A)), (error: unknown) => {
