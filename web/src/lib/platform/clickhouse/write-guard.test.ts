@@ -100,6 +100,7 @@ test("the guard finds a write without the ClickHouse write", () => {
     writeFileSync(
       file,
       "await db.update(otelTraceSummaries).set({ properties: {} });\n" +
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: the source text the guard reads
         "await tx.execute(sql`delete from trace_events where id = ${id}`);\n",
     );
     assert.equal(unwrittenWrites([file]).missing.length, 2);
