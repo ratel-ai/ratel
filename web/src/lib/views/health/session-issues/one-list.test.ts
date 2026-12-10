@@ -248,7 +248,7 @@ test("the shares of the rows counted in calls add up to 100%, and the sentence c
   );
   assert.equal(
     paretoSentence(pareto),
-    "2 of 5 issues cause 88% of the calls that go wrong. Fix these first.",
+    "Of the 5 issues counted in calls, 2 cause 88% of the failed calls. Fix these first. 2 more are not counted in calls.",
   );
 });
 
@@ -261,7 +261,10 @@ test("with one issue, or none, the sentence still reads", () => {
       })) as unknown as IssueRow[],
     );
   assert.equal(paretoSentence(one([])), null);
-  assert.equal(paretoSentence(one([0])), null);
+  assert.equal(
+    paretoSentence(one([0])),
+    "This issue is not counted in calls, so it is not marked Fix first.",
+  );
   assert.equal(
     paretoSentence(one([7])),
     "1 issue causes all the calls that go wrong. Fix it first.",
@@ -274,4 +277,50 @@ test("with one issue, or none, the sentence still reads", () => {
     paretoSentence(one([50, 50])),
     "These 2 issues cause all the calls that go wrong. Fix these first.",
   );
+});
+
+/** The count a sentence names: the number of Fix first rows it asks for. */
+function sentenceCount(line: string): number {
+  if (/^None of|^This issue is not counted/.test(line)) return 0;
+  const of = /^Of the \d+ issues counted in calls, (\d+) /.exec(line);
+  if (of) return Number(of[1]);
+  if (/^Only 1 issue|^1 issue causes all/.test(line)) return 1;
+  return Number(/^(?:These )?(\d+)/.exec(line)?.[1]);
+}
+
+test("the sentence names its scope when some rows count no calls, and says all only when every row is counted", () => {
+  const rowsOf = (calls: (number | null)[]) =>
+    calls.map((wastedCalls, index) => ({
+      id: `s${index}`,
+      waste: wastedCalls === null ? null : { wastedCalls },
+    })) as unknown as IssueRow[];
+  const cases: [string, (number | null)[], string][] = [
+    [
+      "all counted",
+      [60, 30, 10],
+      "2 of 3 issues cause 90% of the calls that go wrong. Fix these first.",
+    ],
+    [
+      "some not counted",
+      [60, 30, 10, 5, null, null],
+      "Of the 4 issues counted in calls, 2 cause 86% of the failed calls. Fix these first. 2 more are not counted in calls.",
+    ],
+    [
+      "one counted",
+      [12, ...Array.from({ length: 17 }, () => null)],
+      "Only 1 issue here is counted in calls: it causes 100% of the failed calls counted. Fix it first. 17 more are not counted in calls.",
+    ],
+    [
+      "none counted",
+      [null, null, null],
+      "None of the 3 issues here is counted in calls, so none is marked Fix first.",
+    ],
+  ];
+  for (const [name, calls, words] of cases) {
+    const pareto = oneListPareto(rowsOf(calls));
+    const line = paretoSentence(pareto)!;
+    assert.equal(line, words, name);
+    assert.equal(sentenceCount(line), pareto.fixFirst.size, name);
+    if (calls.includes(null)) assert.doesNotMatch(line, /\ball\b/, name);
+  }
 });

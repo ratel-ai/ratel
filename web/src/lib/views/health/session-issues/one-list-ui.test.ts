@@ -26,6 +26,15 @@ import { DEFAULT_PROBLEMS_QUERY } from "./paths";
 const attributeValues = (html: string, name: string): string[] =>
   [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, "g"))].map((match) => match[1]!);
 
+/** The count a sentence names: the number of Fix first rows it asks for. */
+function sentenceCount(line: string): number {
+  if (/^None of|^This issue is not counted/.test(line)) return 0;
+  const of = /^Of the \d+ issues counted in calls, (\d+) /.exec(line);
+  if (of) return Number(of[1]);
+  if (/^Only 1 issue|^1 issue causes all/.test(line)) return 1;
+  return Number(/^(?:These )?(\d+)/.exec(line)?.[1]);
+}
+
 const PROJECT = "22222222-2222-4222-8222-222222222222";
 const PAGE = `/project/${PROJECT}/health/session-issues`;
 const HEALTH = `/project/${PROJECT}/health`;
@@ -112,11 +121,8 @@ test("?peek=<id> opens the Panel on a session issue and on one of Agent health's
 test("one line above the list says the Pareto; its count is the Fix first badges; no chart on either page", () => {
   for (const html of [sessionPage(), healthPage()]) {
     const line = /data-one-list-pareto="">([^<]*)</.exec(html)?.[1] ?? "";
-    assert.match(
-      line,
-      /^(\d+) of (\d+) issues? causes? \d+% of the calls that go wrong\. Fix (these|it) first\.$|^These \d+ issues cause all|^1 issue causes all/,
-    );
-    const count = Number(/^(?:These )?(\d+)/.exec(line)?.[1]);
+    assert.ok(line.length > 0, "a sentence above the list");
+    const count = sentenceCount(line);
     assert.equal(attributeValues(html, "data-issue-fix-first").length, count);
     // The line comes before the list.
     assert.ok(html.indexOf("data-one-list-pareto") < html.indexOf("<table"));

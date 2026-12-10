@@ -47,6 +47,8 @@ export interface OneListPareto {
   fixFirst: ReadonlyMap<string, number>;
   /** How many rows are counted in calls. */
   counted: number;
+  /** How many rows the list holds, counted in calls or not. */
+  listed: number;
   /** The few's part of the calls, in [0, 1]. */
   share: number;
 }
@@ -66,23 +68,44 @@ export function oneListPareto(rows: readonly OneListRow<IssueRow>[]): OneListPar
     fixFirst.set(one.id, fixFirst.size + 1);
     share += shares.get(one.id) ?? 0;
   }
-  return { shares, fixFirst, counted: counted.length, share: Math.min(1, share) };
+  return {
+    shares,
+    fixFirst,
+    counted: counted.length,
+    listed: rows.length,
+    share: Math.min(1, share),
+  };
 }
+
+const issues = (count: number) => `${count} ${count === 1 ? "issue" : "issues"}`;
 
 /**
  * The Pareto as one sentence: "3 of 16 issues cause 80% of the calls that go wrong. Fix these
- * first." Its count is the number of Fix first rows. Null when no row is counted in calls.
+ * first." Its count is the number of Fix first rows. When some listed rows count no calls, it says
+ * how many it covers and how many it leaves out, and never says "all". Null with no row listed.
  */
-export function paretoSentence({ fixFirst, counted, share }: OneListPareto): string | null {
+export function paretoSentence({ fixFirst, counted, listed, share }: OneListPareto): string | null {
   const few = fixFirst.size;
-  if (few === 0) return null;
+  const left = Math.max(0, listed - counted);
+  if (listed === 0) return null;
+  if (few === 0)
+    return listed === 1
+      ? "This issue is not counted in calls, so it is not marked Fix first."
+      : `None of the ${issues(listed)} here is counted in calls, so none is marked Fix first.`;
   const them = few === 1 ? "it" : "these";
-  if (few === counted)
-    return few === 1
-      ? "1 issue causes all the calls that go wrong. Fix it first."
-      : `These ${few} issues cause all the calls that go wrong. Fix ${them} first.`;
   const percent = `${Math.round(share * 100)}%`;
-  return `${few} of ${counted} issues ${few === 1 ? "causes" : "cause"} ${percent} of the calls that go wrong. Fix ${them} first.`;
+  const verb = few === 1 ? "causes" : "cause";
+  if (left === 0) {
+    if (few === counted)
+      return few === 1
+        ? "1 issue causes all the calls that go wrong. Fix it first."
+        : `These ${few} issues cause all the calls that go wrong. Fix ${them} first.`;
+    return `${few} of ${issues(counted)} ${verb} ${percent} of the calls that go wrong. Fix ${them} first.`;
+  }
+  const rest = `${left} more ${left === 1 ? "is" : "are"} not counted in calls.`;
+  if (counted === 1)
+    return `Only 1 issue here is counted in calls: it causes ${percent} of the failed calls counted. Fix it first. ${rest}`;
+  return `Of the ${issues(counted)} counted in calls, ${few} ${verb} ${percent} of the failed calls. Fix ${them} first. ${rest}`;
 }
 
 /** The page's rows and Agent health's in one order, the query's. Empty when the page has no list. */
