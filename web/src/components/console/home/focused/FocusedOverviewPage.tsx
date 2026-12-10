@@ -130,7 +130,6 @@ export async function FocusedOverviewPage({
         agent?.setup ? (
           <OverviewSetupPanel
             initial={data.needs_you && data.needs_you !== "failed" ? data.needs_you.cards : []}
-            briefing={briefing}
             recent={recent}
             notice={agentBudgetNotice(agent.limit, Upsell, organization.id)}
           />

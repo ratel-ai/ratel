@@ -295,3 +295,23 @@ function withPlaces(
     offered,
   );
 }
+
+/**
+ * Outside editing, the agent's block on top and as wide as the grid takes its content's height:
+ * it leads, drawn above the grid, and the widgets under it move up by its rows. Elsewhere it keeps
+ * its cell like any widget.
+ */
+export function leadBlock<C extends GridItem & { id: string }>(
+  cards: readonly C[],
+): { lead: C | null; rest: C[] } {
+  const lead = cards.find(
+    ({ id, x, y, w }) => id === AGENT_WIDGET.id && x === 0 && y === 0 && w === GRID_COLUMNS,
+  );
+  if (!lead) return { lead: null, rest: [...cards] };
+  return {
+    lead,
+    rest: cards
+      .filter((card) => card !== lead)
+      .map((card) => ({ ...card, y: Math.max(0, card.y - lead.h) })),
+  };
+}

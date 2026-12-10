@@ -38,7 +38,7 @@ export interface RecentWorkRow {
 
 /** How far back the list goes, and how long it gets. */
 const RECENT_MS = 7 * 24 * 60 * 60 * 1_000;
-const RECENT_LIMIT = 5;
+export const RECENT_LIMIT = 5;
 
 export function recentWork(
   cards: readonly FinishedCard[],

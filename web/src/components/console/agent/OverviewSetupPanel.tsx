@@ -10,14 +10,16 @@ import {
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
+import { agentRecap } from "@/lib/views/home/agent-recap";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import type { RecentWorkRow } from "@/lib/views/home/recent-work";
+import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/views/home/recent-work";
 import { useAgentAsks } from "./AgentAsks";
+import { AgentRecap } from "./AgentRecap";
 import { NeedsYouCards } from "./NeedsYouCards";
-import { OverviewBriefing, RecentWork } from "./OverviewBriefing";
+import { RecentWork } from "./OverviewBriefing";
 
 /**
- * The Overview's agent as a setup, not a chat (`overviewSetup`): the briefing and the cards. The
+ * The Overview's agent as a setup, not a chat (`overviewSetup`): a recap and the cards. The
  * page has no text box: the member talks to the agent in the HUD (the floating agent, Cmd+E),
  * whose asks on this page know the cards in view and come back as cards, new ones or new
  * versions of these. Edit on a card writes in the card itself: it shimmers while the agent makes
@@ -32,13 +34,10 @@ const REVISE_POLL_MS = 1_500;
 export function OverviewSetupPanel({
   initial,
   notice,
-  briefing = null,
   recent = [],
 }: {
   /** The cards the server read, shown until the page reads them itself. */
   initial: NeedsYouCard[];
-  /** The agent's briefing above the cards: one sentence on the window's runs. */
-  briefing?: string | null;
   /** What the agent's cards came to lately, under the stack. */
   recent?: readonly RecentWorkRow[];
   /** The agent's limit state, when a cap warns or refused. */
@@ -66,6 +65,17 @@ export function OverviewSetupPanel({
         ...listed.filter((card) => card.id !== revisions.pinned),
       ]
     : listed;
+  // What waits, what the agent works on now (asks and next versions), and what it finished.
+  const recap = (
+    <AgentRecap
+      parts={agentRecap({
+        waiting: cards.length,
+        working: asks.state.asks.length + Object.keys(revisions.working).length,
+        done: recent.length,
+        doneCapped: recent.length >= RECENT_LIMIT,
+      })}
+    />
+  );
 
   return (
     <section
@@ -75,7 +85,7 @@ export function OverviewSetupPanel({
       data-overview-setup
     >
       {notice ? <div className="mb-4">{notice}</div> : null}
-      {briefing ? <OverviewBriefing briefing={briefing} className="mb-8" /> : null}
+      {cards.length === 0 ? <div className="mb-2">{recap}</div> : null}
       {/* With no card the stack says so: an empty space here reads as a page that did not load. */}
       <div className="mb-6">
         <NeedsYouCards
@@ -88,6 +98,7 @@ export function OverviewSetupPanel({
           linkedId={null}
           dismissErrors={asks.dismissErrors}
           title="Waiting for you"
+          leading={recap}
           revisionFor={(card) => ({
             revising: card.id in revisions.working,
             replaced: revisions.replaced.includes(card.id),

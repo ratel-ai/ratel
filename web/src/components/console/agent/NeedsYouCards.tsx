@@ -130,6 +130,13 @@ export function NeedsYouCards({
     v: number;
     on: boolean;
   } | null>(null);
+  // Ends the deck's move at once, when a new drag starts before it is over.
+  const finishNow = useRef<(() => void) | null>(null);
+  // This render's moves, for a drag that outlives the render it started in.
+  const latest = useRef<{
+    away: (side: -1 | 1, fromY?: number, speed?: number) => void;
+    lift: (p: number, ms: number | null) => void;
+  } | null>(null);
   if (cards.length === 0) {
     return (
       <div
@@ -218,10 +225,17 @@ export function NeedsYouCards({
       ],
       { duration: ms, easing: speed > 0 ? FLICK_EASE : DECK_EASE, fill: "forwards" },
     );
-    motion.onfinish = () => {
+    const done = () => {
+      finishNow.current = null;
       flushSync(() => go(at + 1));
       lift(0, null);
       leaving.current = false;
+    };
+    motion.onfinish = done;
+    finishNow.current = () => {
+      motion.onfinish = null;
+      motion.cancel();
+      done();
     };
   };
   /** The last card of the pile comes out from under it to the front. */
@@ -251,16 +265,31 @@ export function NeedsYouCards({
       ],
       { duration: 380, easing: DECK_EASE },
     );
-    if (motion) motion.onfinish = () => (leaving.current = false);
-    else leaving.current = false;
+    const done = () => {
+      finishNow.current = null;
+      leaving.current = false;
+    };
+    if (!motion) return done();
+    motion.onfinish = done;
+    finishNow.current = () => {
+      motion.onfinish = null;
+      motion.cancel();
+      done();
+    };
   };
   const next = () => away(1);
   const previous = back;
+  latest.current = { away, lift };
+  // The press is followed on the window: a fast drag leaves the card before the first move, and a
+  // drag that starts while the deck still moves ends that move first, so drags can follow at once.
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     dragged.current = false;
-    if (!swipeable || count < 2 || event.button !== 0 || leaving.current) return;
-    if ((event.target as Element).closest(CONTROLS)) return;
-    drag.current = {
+    if (!swipeable || count < 2 || event.button !== 0) return;
+    // A press on the pile counts too: while the deck moves, the next card is where the open one was.
+    const target = event.target as Element;
+    if (!target.closest("[data-pile]") && target.closest(CONTROLS)) return;
+    finishNow.current?.();
+    const press = {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
@@ -269,52 +298,63 @@ export function NeedsYouCards({
       v: 0,
       on: false,
     };
-  };
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const press = drag.current;
-    if (!press || press.id !== event.pointerId) return;
-    const dy = event.clientY - press.y;
-    if (!press.on) {
-      if (Math.abs(dy) < DRAG_START) return;
-      // Across is a selection: not a drag.
-      if (Math.abs(event.clientX - press.x) > Math.abs(dy)) {
-        drag.current = null;
+    drag.current = press;
+    const move = (moved: globalThis.PointerEvent) => {
+      const node = top.current;
+      if (drag.current !== press || moved.pointerId !== press.id || !node) return;
+      const dy = moved.clientY - press.y;
+      if (!press.on) {
+        if (Math.abs(dy) < DRAG_START) return;
+        // Across is a selection: not a drag.
+        if (Math.abs(moved.clientX - press.x) > Math.abs(dy)) {
+          stop();
+          return;
+        }
+        press.on = true;
+        node.dataset.dragging = "";
+        deck.current?.setAttribute("data-instant", "");
+        window.getSelection()?.removeAllRanges();
+      }
+      const elapsed = moved.timeStamp - press.t;
+      if (elapsed > 0) press.v = 0.6 * ((dy - press.dy) / elapsed) + 0.4 * press.v;
+      press.dy = dy;
+      press.t = moved.timeStamp;
+      node.style.transform = drawn(dy);
+      deck.current?.style.setProperty(
+        "--p",
+        String(Math.min(1, Math.abs(dy) / (node.offsetHeight * 0.6))),
+      );
+    };
+    const end = (ended: globalThis.PointerEvent) => {
+      if (ended.pointerId !== press.id) return;
+      stop();
+      const node = top.current;
+      if (!press.on || !node) return;
+      dragged.current = true;
+      delete node.dataset.dragging;
+      deck.current?.removeAttribute("data-instant");
+      const far = Math.abs(press.dy) > Math.min(DRAG_AWAY, node.offsetHeight * 0.3);
+      // The speed of the last moves, if they were recent: a drag held still is not a flick.
+      const speed = ended.timeStamp - press.t < 80 ? press.v : 0;
+      const flick = Math.abs(speed) > FLICK_SPEED && Math.sign(speed) === Math.sign(press.dy);
+      node.style.transform = "";
+      if (ended.type === "pointerup" && (far || flick)) {
+        latest.current?.away(press.dy < 0 ? -1 : 1, press.dy, Math.abs(speed));
         return;
       }
-      press.on = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.currentTarget.dataset.dragging = "";
-      deck.current?.setAttribute("data-instant", "");
-      window.getSelection()?.removeAllRanges();
+      // Let go too soon: the card and the deck go back.
+      latest.current?.lift(0, 260);
+      node.animate([{ transform: drawn(press.dy) }, { transform: "none" }], SETTLE);
+    };
+    function stop() {
+      if (drag.current === press) drag.current = null;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
     }
-    const elapsed = event.timeStamp - press.t;
-    if (elapsed > 0) press.v = 0.6 * ((dy - press.dy) / elapsed) + 0.4 * press.v;
-    press.dy = dy;
-    press.t = event.timeStamp;
-    event.currentTarget.style.transform = drawn(dy);
-    deck.current?.style.setProperty(
-      "--p",
-      String(Math.min(1, Math.abs(dy) / (event.currentTarget.offsetHeight * 0.6))),
-    );
-  };
-  const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
-    const press = drag.current;
-    drag.current = null;
-    if (!press?.on) return;
-    dragged.current = true;
-    const node = event.currentTarget;
-    delete node.dataset.dragging;
-    deck.current?.removeAttribute("data-instant");
-    const far = Math.abs(press.dy) > Math.min(DRAG_AWAY, node.offsetHeight * 0.3);
-    const flick = Math.abs(press.v) > FLICK_SPEED && Math.sign(press.v) === Math.sign(press.dy);
-    node.style.transform = "";
-    if (event.type === "pointerup" && (far || flick)) {
-      away(press.dy < 0 ? -1 : 1, press.dy, Math.abs(press.v));
-      return;
-    }
-    // Let go too soon: the card and the deck go back.
-    lift(0, 260);
-    node.animate([{ transform: drawn(press.dy) }, { transform: "none" }], SETTLE);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
   };
   // A drag ends on a click: it must not press what it ended on.
   const onClickCapture = (event: MouseEvent<HTMLDivElement>) => {
@@ -419,19 +459,16 @@ export function NeedsYouCards({
       {condensed ? null : (
         <div
           ref={deck}
-          className="relative isolate"
+          className={cn("relative isolate", swipeable && "touch-pan-x")}
           style={{ marginBottom: behind.length * stepPx }}
           data-deck={swipeable ? "" : undefined}
+          onPointerDown={onPointerDown}
+          onClickCapture={onClickCapture}
         >
           <div
             key={open.id}
             ref={top}
             className={cn("relative", swipeable ? "touch-pan-x" : "card-stack-enter")}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerEnd}
-            onPointerCancel={onPointerEnd}
-            onClickCapture={onClickCapture}
             data-swipe={swipeable && count > 1 ? "" : undefined}
           >
             <AgentCard
@@ -484,7 +521,17 @@ export function NeedsYouCards({
                 // The next card's words, there already as the open card goes off: they show as the
                 // deck lifts. Only a picture of it: the card itself takes the open place.
                 <div inert aria-hidden data-pile-face>
-                  <AgentCard projectId={projectId} card={card} size={size} />
+                  {/* With the open card's own actions, so nothing changes when it takes its place. */}
+                  <AgentCard
+                    projectId={projectId}
+                    card={card}
+                    size={size}
+                    onAct={onAct}
+                    onDismiss={onDismiss}
+                    onReply={onReply}
+                    dismissError={dismissErrors?.[card.id]}
+                    revision={revisionFor?.(card)}
+                  />
                 </div>
               ) : null}
               <button
