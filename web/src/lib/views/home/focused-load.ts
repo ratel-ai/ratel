@@ -1,5 +1,6 @@
 import { projectRoot } from "@/lib/console/navigation";
 import type { DailyAggregateRow } from "@/lib/ingest/otlp/queries";
+import { getDb } from "@/lib/platform/db/client";
 import {
   supplementaryReadTimeoutMs,
   withStatementTimeout,
@@ -99,6 +100,7 @@ import {
   visibleWidgets,
 } from "@/lib/views/overview-layout/domain/layout";
 import { readTopology, type Topology } from "@/lib/views/project-entities/topology";
+import { readCachedTopology, topologyCacheKey } from "@/lib/views/project-entities/topology-cache";
 
 /**
  * The recap Overview's reads: when telemetry last arrived, and what the widgets
@@ -686,15 +688,21 @@ export const FOCUSED_READS: FocusedReads = {
         ? LOW_CONFIDENCE_FLOOR
         : undefined,
     ),
-  topology: (at) =>
-    withStatementTimeout(
-      (db) => readTopology(at.projectId, at.current, { agents: createDrizzleAgentStore(db), db }),
-      {
-        operation: "overview_focused_topology",
-        timeoutMs: supplementaryReadTimeoutMs(),
-        db: at.db,
-      },
-    ),
+  // Across requests (ADR-0027): the overrides are a small read and key the cached map. A caller's
+  // own database (a test's) is read directly: the shared cache cannot hold it.
+  topology: async (at) => {
+    if (at.db)
+      return withStatementTimeout(
+        (db) => readTopology(at.projectId, at.current, { agents: createDrizzleAgentStore(db), db }),
+        {
+          operation: "overview_focused_topology",
+          timeoutMs: supplementaryReadTimeoutMs(),
+          db: at.db,
+        },
+      );
+    const overrides = await createDrizzleAgentStore(getDb()).listOverrides(at.projectId);
+    return readCachedTopology(topologyCacheKey(at.projectId, at.current, overrides));
+  },
   fixes: readFixes,
   pendingRewrites: readPendingRewrites,
   intents: readIntentsGlance,
