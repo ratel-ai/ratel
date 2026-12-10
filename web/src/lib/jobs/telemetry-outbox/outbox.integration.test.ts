@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
@@ -7,6 +8,7 @@ import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import {
   clearChanged,
   markChanged,
+  markChangedRows,
   outboxLagMs,
   readChanged,
   readCopyCursor,
@@ -71,4 +73,41 @@ test("a copy cursor starts at the epoch and only moves forward", async () => {
   const now = await readCopyCursor(db, "spans");
   assert.equal(now.rowId, later.rowId);
   assert.match(now.receivedAt, /10:00:00\.000002/);
+});
+
+test("markChangedRows marks the rows an update or a delete changed, in the same statement", async () => {
+  const db = await setup();
+  await db.execute(sql`create table t (project_id uuid, id text, v int)`);
+  await db.execute(sql`insert into t values (${P}::uuid, 'a', 1), (${P}::uuid, 'b', 1)`);
+  const updated = await db.execute(
+    markChangedRows(
+      "spans",
+      sql`update t set v = 2 where id = 'a' returning project_id, id as row_key`,
+      undefined,
+      true,
+    ),
+  );
+  assert.equal((updated as unknown as { rows: unknown[] }).rows.length, 1);
+  await db.execute(
+    markChangedRows(
+      "spans",
+      sql`delete from t where id in (select id from picked) returning project_id, id as row_key`,
+      sql`picked as (select 'b' as id)`,
+      true,
+    ),
+  );
+  assert.deepEqual(
+    (await readChanged(db, "spans", 10)).map((entry) => entry.key),
+    ["a", "b"],
+  );
+  // Without a ClickHouse URL the statement still changes the rows, and marks none.
+  await db.execute(
+    markChangedRows(
+      "spans",
+      sql`update t set v = 3 returning project_id, id as row_key`,
+      undefined,
+      false,
+    ),
+  );
+  assert.equal((await readChanged(db, "spans", 10)).length, 2);
 });

@@ -139,7 +139,7 @@ export async function createScorer(
       })
       .returning({ id: traceScorers.id });
     if (!row) throw new Error("the scorer insert returned no row");
-    await markScorer(tx, projectId, row.id);
+    await markScorerChanged(tx, projectId, row.id);
     await replaceTasks(projectId, row.id, tasks, tx);
     return row.id;
   });
@@ -173,7 +173,7 @@ export async function updateScorer(
       )
       .returning({ id: traceScorers.id });
     if (rows.length === 0) return false;
-    await markScorer(tx, projectId, scorerId);
+    await markScorerChanged(tx, projectId, scorerId);
     await replaceTasks(projectId, scorerId, tasks, tx);
     return true;
   });
@@ -197,7 +197,7 @@ export async function attachScorer(
       .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
       .returning({ id: traceScorers.id });
     if (rows.length === 0) return false;
-    await markScorer(tx, projectId, scorerId);
+    await markScorerChanged(tx, projectId, scorerId);
     await tx.insert(traceScorerTasks).values({ projectId, scorerId, taskId }).onConflictDoNothing();
     return true;
   });
@@ -230,7 +230,7 @@ export async function detachScorer(
       .update(traceScorers)
       .set({ updatedBy: actor, updatedAt: new Date() })
       .where(eq(traceScorers.id, scorerId));
-    await markScorer(tx, projectId, scorerId);
+    await markScorerChanged(tx, projectId, scorerId);
     return true;
   });
 }
@@ -250,7 +250,7 @@ export async function setScorerEnabled(
       .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
       .returning({ id: traceScorers.id });
     if (rows.length === 0) return false;
-    await markScorer(tx, projectId, scorerId);
+    await markScorerChanged(tx, projectId, scorerId);
     return true;
   });
 }
@@ -268,7 +268,7 @@ export async function deleteScorer(
       .returning({ id: traceScorers.id });
     if (rows.length === 0) return false;
     // Its copy deletes the scorer and, as the cascade here, its scores in ClickHouse.
-    await markScorer(tx, projectId, scorerId);
+    await markScorerChanged(tx, projectId, scorerId);
     return true;
   });
 }
@@ -499,6 +499,6 @@ function enabledChange(enabled: boolean) {
 }
 
 /** The ClickHouse copy reads the scorer again (ADR-0024). */
-function markScorer(db: ScorerDb, projectId: string, scorerId: string): Promise<void> {
+function markScorerChanged(db: ScorerDb, projectId: string, scorerId: string): Promise<void> {
   return markChanged(db, "scorers", [{ projectId, key: scorerId }]);
 }
