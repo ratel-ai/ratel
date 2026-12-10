@@ -448,7 +448,6 @@
 [data-agent-small-chat] {
   --small-chat-radius: 1.5rem;
   --small-chat-pad: 0.75rem;
-  --pill-grow-radius: var(--small-chat-radius);
   border-radius: var(--small-chat-radius);
   padding: var(--small-chat-pad);
 }
@@ -485,11 +484,13 @@
  * same way, small, when the box closes.
  */
 @keyframes pill-grow {
+  /*
+   * Scale and opacity only: the compositor runs them, so the box still grows while the page is
+   * busy drawing it (a clip-path ran on the main thread and was skipped then).
+   */
   from {
-    clip-path: inset(calc(100% - 2.25rem) calc(50% - 5.5rem) 0 round 999px);
-  }
-  to {
-    clip-path: inset(0 round var(--pill-grow-radius, 1rem));
+    opacity: 0.4;
+    scale: 0.38 0.3;
   }
 }
 @keyframes pill-grow-content {
@@ -506,6 +507,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .pill-grow {
+    transform-origin: 50% 100%;
     animation: pill-grow 170ms cubic-bezier(0.32, 0.72, 0, 1);
   }
   .pill-grow > * > * {
