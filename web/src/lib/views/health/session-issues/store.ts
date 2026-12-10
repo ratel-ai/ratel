@@ -31,6 +31,7 @@ import {
   parseFixBaseline,
   type StoredWaste,
 } from "@/lib/views/fixes/session-effect";
+import { MODEL_READ_KIND } from "../issue-judge/read-questions";
 import { sessionIssueCoverageEnabled, sessionIssueWaitsEnabled } from "./gate";
 import { readRunSummaries } from "./run-summaries";
 import { WAITS } from "./waits";
@@ -245,6 +246,8 @@ export async function writeSessionIssues(
             inArray(traceSessionIssues.status, ["open"]),
             // An archived row is neither counted nor resolved.
             isNull(traceSessionIssues.archivedAt),
+            // A row a model read is no rule's to miss: the reads keep it (`issue-judge/reads.ts`).
+            ne(traceSessionIssues.kind, MODEL_READ_KIND),
             or(isNull(traceSessionIssues.lastRunId), ne(traceSessionIssues.lastRunId, input.runId)),
           ),
         )

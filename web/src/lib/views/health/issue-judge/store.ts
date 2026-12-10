@@ -1,12 +1,18 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
+import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { projects } from "@/lib/platform/projects/schema";
 import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import { lockOrganizationSpend, organizationModelSpendSince } from "@/lib/views/eval-gate/store";
 import { sessionIssueInput } from "@/lib/views/health/session-issues/stored";
 import { factsHash, issueKey, type JudgeAnswer, type JudgeCandidate } from "./judge";
-import { sessionIssueFindings, sessionIssueJudgeCalls } from "./schema";
+import { MODEL_READ_KIND, type ReadIssueRow, readQuestion } from "./read-questions";
+import {
+  type SessionIssueFindingRow,
+  sessionIssueFindings,
+  sessionIssueJudgeCalls,
+} from "./schema";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -227,7 +233,11 @@ export async function readIssueFinding(
       ),
     )
     .limit(1);
-  if (!row) return null;
+  return row ? findingOf(row) : null;
+}
+
+/** A stored finding as the page reads it. */
+function findingOf(row: SessionIssueFindingRow): IssueFinding {
   const verdict = row.verdict === "real" || row.verdict === "normal" ? row.verdict : "unclear";
   const tier = row.tier === "supported" ? "supported" : "hypothesis";
   return {
@@ -243,4 +253,77 @@ export async function readIssueFinding(
     showCause: verdict === "real" && tier === "supported" && row.cause !== null,
     normal: verdict === "normal",
   };
+}
+
+/**
+ * The findings of the listed issues (`kind:subject`), in one query, by key. Read only with
+ * `sessionIssueJudge` on: the page asks for them then and never otherwise.
+ */
+export async function readIssueFindings(
+  projectId: string,
+  keys: readonly string[],
+  db: BoundReadDb = getDb(),
+): Promise<Map<string, IssueFinding>> {
+  if (keys.length === 0) return new Map();
+  const rows = await db
+    .select()
+    .from(sessionIssueFindings)
+    .where(
+      and(
+        eq(sessionIssueFindings.projectId, projectId),
+        inArray(
+          sql<string>`${sessionIssueFindings.issueKind} || ':' || ${sessionIssueFindings.subjectKey}`,
+          [...new Set(keys)],
+        ),
+      ),
+    );
+  return new Map(rows.map((row) => [issueKey(row.issueKind, row.subjectKey), findingOf(row)]));
+}
+
+/**
+ * The questions a model read that are stored as open issues (`reads.ts`), archived ones included
+ * (the page splits them), the widest first. Read only with `sessionIssueReads` on.
+ */
+export async function readModelReadRows(
+  projectId: string,
+  db: BoundReadDb = getDb(),
+): Promise<ReadIssueRow[]> {
+  const rows = await db
+    .select({
+      subjectKey: traceSessionIssues.subjectKey,
+      sessions: traceSessionIssues.sessions,
+      metrics: traceSessionIssues.metrics,
+      exampleSessionIds: traceSessionIssues.exampleSessionIds,
+      lastSeenAt: traceSessionIssues.lastSeenAt,
+      archivedAt: traceSessionIssues.archivedAt,
+    })
+    .from(traceSessionIssues)
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        eq(traceSessionIssues.kind, MODEL_READ_KIND),
+        eq(traceSessionIssues.status, "open"),
+      ),
+    )
+    .orderBy(desc(traceSessionIssues.sessions), traceSessionIssues.subjectKey);
+  return rows.flatMap((row): ReadIssueRow[] => {
+    const question = readQuestion(row.subjectKey);
+    if (!question) return [];
+    const yes = typeof row.metrics.readYes === "number" ? row.metrics.readYes : row.sessions;
+    const asked = typeof row.metrics.readAsked === "number" ? row.metrics.readAsked : yes;
+    return [
+      {
+        id: issueKey(MODEL_READ_KIND, row.subjectKey),
+        kind: MODEL_READ_KIND,
+        subjectKey: row.subjectKey,
+        statement: question.statement,
+        group: question.group,
+        yes,
+        asked,
+        sessionIds: row.exampleSessionIds,
+        lastSeenAt: row.lastSeenAt.toISOString(),
+        archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
+      },
+    ];
+  });
 }

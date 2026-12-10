@@ -23,3 +23,26 @@ export async function sessionIssueJudgeEnabled(
     return false;
   }
 }
+
+/**
+ * Whether a model reads runs with the four fixed questions (`sessionIssueReads`,
+ * `FF_SESSION_ISSUE_READS`), for the PROJECT's organization. Off by default, and off when the
+ * switch cannot be read: no question is asked and no row is stored then.
+ */
+export const SESSION_ISSUE_READS_FLAG = "sessionIssueReads" as const;
+
+export async function sessionIssueReadsEnabled(
+  organization: Pick<Organization, "id"> | null | undefined,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  if (!organization?.id) return false;
+  try {
+    return await featureEnabled(
+      SESSION_ISSUE_READS_FLAG,
+      { organizationId: organization.id },
+      deps,
+    );
+  } catch {
+    return false;
+  }
+}

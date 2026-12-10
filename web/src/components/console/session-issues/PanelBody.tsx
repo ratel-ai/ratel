@@ -5,6 +5,7 @@ import { ToolPin } from "@ratel/design-system/entity";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AskAboutIssue } from "@/components/console/agent/AskAboutIssue";
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import {
   causeSentence,
@@ -38,6 +39,15 @@ import {
   shortId,
 } from "@/lib/synthesis/traces/v2/format";
 import { targetValue } from "@/lib/views/fixes/target-format";
+import {
+  type CheckCounts,
+  checkSentence,
+  clipWords,
+  FINDING_MARK,
+  type ShownFinding,
+  wordCount,
+} from "@/lib/views/health/issue-judge/shown";
+import { askAboutIssueText } from "@/lib/views/health/session-issues/ask-agent";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
 import { investigatePrompt } from "@/lib/views/health/session-issues/investigate-prompt";
 import type { BurstRow, IssueRow } from "@/lib/views/health/session-issues/page-model";
@@ -387,6 +397,53 @@ function Evidence({ evidence, proof }: { evidence: IssueEvidence; proof: string 
   );
 }
 
+/** The sentence's first letter in capitals. */
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Who wrote the words above it: a model, whose cause was checked on the project's own traces. */
+function FindingMark() {
+  return (
+    <p className="text-xs text-fg-subtle" data-finding-mark="">
+      {FINDING_MARK}
+    </p>
+  );
+}
+
+/**
+ * What the issue judge found and proved, in full: the problem, the cause with the counts of its
+ * check, and the fix with its steps, marked as written by Ratel's agent. In "Details".
+ */
+function FindingBlock({ finding }: { finding: ShownFinding }) {
+  return (
+    <Block title="Ratel's agent">
+      <div className="flex flex-col gap-1.5" data-finding="">
+        <p className="text-sm text-fg" data-finding-problem="">
+          {finding.problem}
+        </p>
+        <p className="text-sm text-fg" data-finding-cause="">
+          {finding.cause}
+        </p>
+        <p className="text-ui text-fg-muted tabular-nums" data-finding-counts="">
+          {capital(checkSentence(finding.counts))}.
+        </p>
+        {finding.fix ? (
+          <div className="flex flex-col gap-1" data-finding-fix="">
+            <p className="text-sm text-fg">{finding.fix.what}</p>
+            {finding.fix.steps.length > 0 ? (
+              <ol className="list-decimal pl-5 text-ui text-fg">
+                {finding.fix.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            ) : null}
+          </div>
+        ) : null}
+        <FindingMark />
+      </div>
+    </Block>
+  );
+}
+
 /** The issue's fix, when its whole change is known from what the project sent; otherwise its evidence, ready for an agent that can read the code. */
 function NextStepBlock({
   issue,
@@ -466,6 +523,7 @@ export function IssuePanelBody({
         <p className="text-sm text-fg">{problemSummary(issue)}</p>
       </Block>
       <CauseBlock issue={issue} working={fix?.working === true} />
+      {issue.finding ? <FindingBlock finding={issue.finding} /> : null}
       {issue.evidence ? <Evidence evidence={issue.evidence} proof={proof} /> : null}
       <NextStepBlock issue={issue} fix={fix} proof={proof} />
       {also.length > 0 ? (
@@ -521,28 +579,120 @@ export function IssuePanelBody({
       />
     </>
   );
+  // Shown only where the `agents` flag shows the agent: it renders nothing elsewhere.
+  const ask = <AskAboutIssue text={askAboutIssueText(issue)} />;
   if (!short) {
     return (
       <div className="flex flex-col gap-5" data-issue-panel={issue.kind}>
         {details}
+        {ask}
       </div>
     );
   }
+  const importance = importanceParts(
+    short.share,
+    plural(issue.sessions, "session"),
+    short.fixFirst ? "Fix first" : `${SEVERITY_LABELS[issue.severity]} severity`,
+  );
+  // A rule's own cause and fix come first: the finding then shows in "Details" only.
+  const finding = issue.finding && !ruleNextStep(issue, fix) ? issue.finding : null;
+  const top = finding ? findingTop(finding, wordCount(importance.join(" · "))) : null;
   return (
     <ShortPanel
       kind={issue.kind}
-      problem={problemSummary(issue)}
-      importance={
-        <ImportanceLine
-          share={short.share}
-          second={plural(issue.sessions, "session")}
-          third={short.fixFirst ? "Fix first" : `${SEVERITY_LABELS[issue.severity]} severity`}
-        />
+      problem={top ? top.problem : problemSummary(issue)}
+      importance={<ImportanceText parts={importance} />}
+      next={
+        top ? (
+          <FindingNext top={top} />
+        ) : (
+          <IssueNextUp projectId={projectId} issue={issue} fix={fix} proof={proof} days={days} />
+        )
       }
-      next={<IssueNextUp projectId={projectId} issue={issue} fix={fix} proof={proof} days={days} />}
+      after={ask}
     >
       {details}
     </ShortPanel>
+  );
+}
+
+/** Whether the rules give the issue its own next step: its fix, or a cause the traces hold. */
+function ruleNextStep(issue: IssueRow, fix: IssueFixLink | null): boolean {
+  if (fix?.working) return true;
+  if (issue.tier === "hypothesis") return false;
+  return fix !== null || (issue.tier !== undefined && Boolean(issue.cause?.cause));
+}
+
+/** The words before the fold, the headings and the mark included: 60, less a margin for the fold's own markup. */
+const PANEL_TOP_WORDS = 58;
+
+/** "17 of 20 sessions with it, 2 of 20 without": the check's counts, short, for above the fold. */
+const shortCounts = (counts: CheckCounts): string =>
+  `${counts.withYes} of ${counts.withAnswered} sessions with it, ${counts.withoutYes} of ${counts.withoutAnswered} without`;
+
+interface FindingTop {
+  title: string;
+  problem: string;
+  cause: string;
+  counts: string;
+  fix: string | null;
+}
+
+/**
+ * A proven finding above the fold, within the Panel's 60 words: the counts and the mark whole,
+ * the model's problem, cause and fix cut to share what is left (whole in "Details").
+ */
+function findingTop(finding: ShownFinding, importanceWords: number): FindingTop {
+  const title = finding.fix ? "Cause and fix" : "Cause";
+  const counts = `(${shortCounts(finding.counts)})`;
+  const fixed =
+    wordCount("Problem Importance") +
+    importanceWords +
+    wordCount(title) +
+    wordCount(counts) +
+    wordCount(FINDING_MARK) +
+    (finding.fix ? 1 : 0); // "Fix:"
+  const texts = [finding.problem, finding.cause, finding.fix?.what ?? ""];
+  const [problem, cause, fix] = shareWords(
+    texts.map(wordCount),
+    Math.max(PANEL_TOP_WORDS - fixed, 3),
+  );
+  return {
+    title,
+    problem: clipWords(finding.problem, problem!),
+    cause: clipWords(finding.cause, cause!),
+    counts,
+    fix: finding.fix ? clipWords(finding.fix.what, fix!) : null,
+  };
+}
+
+/** Words for each text out of a budget: each its own count when they fit, else an even share. */
+function shareWords(needs: readonly number[], budget: number): number[] {
+  const out = needs.map(() => 0);
+  let left = budget;
+  const order = needs.map((need, index) => ({ need, index })).sort((a, b) => a.need - b.need);
+  order.forEach(({ need, index }, rank) => {
+    const share = Math.floor(left / (order.length - rank));
+    out[index] = Math.min(need, Math.max(share, need > 0 ? 1 : 0));
+    left -= out[index]!;
+  });
+  return out;
+}
+
+/** The finding as the next step: its cause with the check's counts, its fix, and who wrote them. */
+function FindingNext({ top }: { top: FindingTop }) {
+  return (
+    <Block title={top.title}>
+      <p className="text-sm text-fg" data-panel-next="finding">
+        {top.cause} <span className="text-fg-muted tabular-nums">{top.counts}</span>
+      </p>
+      {top.fix ? (
+        <p className="text-sm text-fg" data-finding-top-fix="">
+          Fix: {top.fix}
+        </p>
+      ) : null}
+      <FindingMark />
+    </Block>
   );
 }
 
@@ -569,6 +719,7 @@ function ShortPanel({
   importance,
   next,
   health = false,
+  after = null,
   children,
 }: {
   kind: string;
@@ -576,6 +727,8 @@ function ShortPanel({
   importance: ReactNode;
   next: ReactNode;
   health?: boolean;
+  /** Under the fold, outside it: one more way on (asking the agent). */
+  after?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -596,8 +749,18 @@ function ShortPanel({
           {children}
         </div>
       </Disclosure>
+      {after}
     </div>
   );
+}
+
+/** The Importance line's three figures. */
+function importanceParts(share: number | null, second: string, third: string | null): string[] {
+  return [
+    share === null ? "Not counted in calls" : `${formatPercent(share)} of the calls that go wrong`,
+    second,
+    ...(third ? [third] : []),
+  ];
 }
 
 /** Three figures in one line: the share of the calls that go wrong, how widespread, and how urgent. */
@@ -610,11 +773,10 @@ function ImportanceLine({
   second: string;
   third: string | null;
 }) {
-  const parts = [
-    share === null ? "Not counted in calls" : `${formatPercent(share)} of the calls that go wrong`,
-    second,
-    ...(third ? [third] : []),
-  ];
+  return <ImportanceText parts={importanceParts(share, second, third)} />;
+}
+
+function ImportanceText({ parts }: { parts: readonly string[] }) {
   return (
     <p className="text-sm text-fg tabular-nums" data-panel-importance="">
       {parts.join(" · ")}

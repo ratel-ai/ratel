@@ -5,6 +5,7 @@ import { dismissProposal } from "@/lib/synthesis/match-quality/apply";
 import { liveApplyDeps } from "@/lib/synthesis/match-quality/apply-deps";
 import { restoreDismissedProposal } from "@/lib/synthesis/match-quality/queries";
 import { dismissCraftProposal, restoreCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
+import { MODEL_READ_KIND, readQuestion } from "@/lib/views/health/issue-judge/read-questions";
 import {
   decideSessionIssues,
   MAX_SUBJECT_KEY,
@@ -126,8 +127,12 @@ export async function setIssueArchived(
   const now = input.now ?? new Date();
   const { ref } = input;
   if (ref.kind === "session_issue" && "issueKind" in ref) {
+    // A rule's kind, or a question a model read (`issue-judge/reads.ts`), by its id.
+    const known =
+      PROBLEM_KINDS.some((kind) => kind === ref.issueKind) ||
+      (ref.issueKind === MODEL_READ_KIND && readQuestion(String(ref.subjectKey)) !== null);
     if (
-      !PROBLEM_KINDS.some((kind) => kind === ref.issueKind) ||
+      !known ||
       typeof ref.subjectKey !== "string" ||
       ref.subjectKey.length === 0 ||
       ref.subjectKey.length > MAX_SUBJECT_KEY

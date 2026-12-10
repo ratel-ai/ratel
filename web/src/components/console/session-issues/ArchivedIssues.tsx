@@ -31,7 +31,16 @@ export function archivedIssueItems(archived: Archived): Item[] {
       archivedAt: issue.archivedAt,
     }),
   );
-  return [...session, ...health].sort((a, b) =>
+  const reads = (archived.reads ?? []).map(
+    (row): Item => ({
+      id: row.id,
+      ref: { kind: "session_issue", issueKind: row.kind, subjectKey: row.subjectKey },
+      title: row.statement,
+      label: `${PROBLEM_GROUP_LABELS[row.group]} · read by a model`,
+      archivedAt: row.archivedAt,
+    }),
+  );
+  return [...session, ...health, ...reads].sort((a, b) =>
     (b.archivedAt ?? "").localeCompare(a.archivedAt ?? ""),
   );
 }

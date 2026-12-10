@@ -8,6 +8,10 @@ import { windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
 import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
+import {
+  sessionIssueJudgeEnabled,
+  sessionIssueReadsEnabled,
+} from "@/lib/views/health/issue-judge/gate";
 import { loadArchivedHealthIssues } from "@/lib/views/health/session-issues/archived";
 import { type IssueFixLink, issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import {
@@ -66,6 +70,10 @@ export default async function SessionIssuesPage({
   const coverage = await sessionIssueCoverageEnabled(organization);
   // Fail closed: off, nothing of archiving is read or shown.
   const archive = await issueArchiveEnabled(organization);
+  // Fail closed: off, no finding of the issue judge is read and nothing a model wrote shows.
+  const findings = await sessionIssueJudgeEnabled(organization);
+  // Fail closed: off, no question a model read is listed.
+  const reads = await sessionIssueReadsEnabled(organization);
   const loadModel = () =>
     loadOrFallback({
       operation: "session_issues_page",
@@ -78,6 +86,8 @@ export default async function SessionIssuesPage({
           skipWaits,
           coverage,
           ...(archive ? { archive } : {}),
+          ...(findings ? { findings } : {}),
+          ...(reads ? { reads } : {}),
         }),
     });
 

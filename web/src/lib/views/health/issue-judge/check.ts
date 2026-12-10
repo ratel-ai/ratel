@@ -22,7 +22,10 @@ import {
 import { readSessionStory, type StoryStep } from "@/lib/views/health/session-issues/session-story";
 import { issueKey, toJudgeStep } from "./judge";
 import { sessionIssueFindings } from "./schema";
+import type { CheckCounts } from "./shown";
 import { reserveJudgeCall, settleJudgeCall } from "./store";
+
+export { type CheckCounts, checkSentence } from "./shown";
 
 /**
  * The check of a model's cause on the traces (RC-2063). A model can be wrong with confidence, so
@@ -96,13 +99,6 @@ export function checkContent(
     .join("\n");
 }
 
-export interface CheckCounts {
-  withAnswered: number;
-  withYes: number;
-  withoutAnswered: number;
-  withoutYes: number;
-}
-
 /**
  * The pass rule (decision model-proof): yes in at least 70% of the answered sessions with the
  * issue, and at most a third of that rate without it, with at least 10 answered on each side.
@@ -113,11 +109,6 @@ export function checkPasses(counts: CheckCounts): boolean {
   const withRate = counts.withYes / counts.withAnswered;
   const withoutRate = counts.withoutYes / counts.withoutAnswered;
   return withRate >= CHECK_PASS_RATE && withoutRate <= withRate / 3;
-}
-
-/** "true in 17 of 20 sessions with the issue, 2 of 20 without". */
-export function checkSentence(counts: CheckCounts): string {
-  return `true in ${counts.withYes} of ${counts.withAnswered} sessions with the issue, ${counts.withoutYes} of ${counts.withoutAnswered} without`;
 }
 
 /** One session read for the check: its steps, and whether the issue is in it. */

@@ -47,6 +47,7 @@ import {
   loadHallucinationRateCard,
 } from "@/lib/views/health/hallucinations/rate-card";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
+import { sessionIssueJudgeEnabled } from "@/lib/views/health/issue-judge/gate";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
 import { healthReportHref } from "@/lib/views/health/report-href";
@@ -238,6 +239,7 @@ export default async function AgentHealthPage({
               skipWaits: await sessionIssueWaitsEnabled(organization),
               coverage: await sessionIssueCoverageEnabled(organization),
               archive: await issueArchiveEnabled(organization),
+              findings: await sessionIssueJudgeEnabled(organization),
             })
           : null,
     }),

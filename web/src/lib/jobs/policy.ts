@@ -45,7 +45,7 @@ export const JOB_TIER: Record<JobKind, 0 | 1 | 2> = {
   // A build of a simulated sandbox: many minutes, nobody waits on the page.
   repository_sandbox_build: 2,
   explore_tool_usage: 2,
-  // A model reads the stored session issues: nothing shows yet, nobody waits.
+  // A model reads runs and the stored session issues: what it proves shows later, nobody waits.
   judge_session_issues: 2,
   craft_tools: 2,
   categorize_queries: 2,

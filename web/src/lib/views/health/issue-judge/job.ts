@@ -21,7 +21,7 @@ import {
 } from "@/lib/views/health/session-issues/session-marks";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { CHECK_FEATURE, checkFinding, pendingChecks } from "./check";
-import { sessionIssueJudgeEnabled } from "./gate";
+import { sessionIssueJudgeEnabled, sessionIssueReadsEnabled } from "./gate";
 import {
   checkAnswer,
   issueKey,
@@ -35,6 +35,7 @@ import {
   judgeSteps,
   pickIssues,
 } from "./judge";
+import { READ_FEATURE, type ReadResult, readRuns } from "./reads";
 import {
   judgedHashes,
   listJudgeCandidates,
@@ -73,14 +74,29 @@ export interface JudgeDeps {
   /** The question engine the check asks through; null, none. Unset: the deployment's, when configured. */
   questions?: ClosedQuestionClient | null;
   dailyBudgetUsd?: number;
+  /** Whether the reads run (`sessionIssueReads`). Unset: the switch, for the project's organization. */
+  readsEnabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
+  /** The engine the reads ask through; null, none. Unset: the deployment's, when configured. */
+  readQuestions?: ClosedQuestionClient | null;
 }
+
+/** The days of runs the reads look at. */
+const READ_WINDOW_DAYS = 7;
 
 /** Findings checked at most in one run. */
 const CHECKS_PER_RUN = 10;
 
-function questionClient(projectId: string): ClosedQuestionClient | null {
+function questionClient(
+  projectId: string,
+  feature: string = CHECK_FEATURE,
+): ClosedQuestionClient | null {
   const port = closedQuestionsPort(composition.closedQuestions);
-  return port.configured() ? port.client({ feature: CHECK_FEATURE, projectId }) : null;
+  return port.configured() ? port.client({ feature, projectId }) : null;
+}
+
+/** Whether the deployment has a question engine at all: without one, the reads have nothing to ask. */
+function questionsConfigured(): boolean {
+  return closedQuestionsPort(composition.closedQuestions).configured();
 }
 
 async function organizationOf(projectId: string): Promise<Pick<Organization, "id"> | null> {
@@ -97,6 +113,8 @@ export interface JudgeRunResult {
   /** Causes checked on the traces in this run, and how many passed. */
   checked: number;
   supported: number;
+  /** The reads of runs (`sessionIssueReads`), when they ran. */
+  reads?: Pick<ReadResult, "status" | "runs" | "flagged" | "fresh" | "cached" | "stored">;
 }
 
 /**
@@ -120,6 +138,9 @@ export async function judgeSessionIssuesJob(
   const db = deps.db ?? getDb();
   const config = deps.config ?? getConfig();
   const organization = await (deps.organization ?? organizationOf)(projectId);
+  // First the reads, behind their own switch: they store rows the judge then reads.
+  const reads = await readStep(projectId, organization, db, deps, config);
+  if (reads) result.reads = reads;
   const enabled = deps.enabled ?? ((org) => sessionIssueJudgeEnabled(org, { config }));
   if (!(await enabled(organization))) return { ...result, status: "gate_off" };
   const model = deps.model !== undefined ? deps.model : judgeModel(config, deps.environment);
@@ -241,6 +262,45 @@ export async function judgeSessionIssuesJob(
 }
 
 /**
+ * The reads of runs (`reads.ts`): only with `sessionIssueReads` on and on a project that allows
+ * content; else nothing is read, asked or stored. Best-effort: a failure is logged and the judge
+ * goes on.
+ */
+async function readStep(
+  projectId: string,
+  organization: Pick<Organization, "id"> | null,
+  db: Db,
+  deps: JudgeDeps,
+  config: Config,
+): Promise<JudgeRunResult["reads"] | null> {
+  const enabled = deps.readsEnabled ?? ((org) => sessionIssueReadsEnabled(org, { config }));
+  if (!(await enabled(organization))) return null;
+  const allowContent = await (deps.allowContent ?? ((id) => contentOptIn(id, db)))(projectId);
+  if (!allowContent) return null;
+  try {
+    const read = await readRuns(projectId, {
+      db,
+      client:
+        deps.readQuestions !== undefined
+          ? deps.readQuestions
+          : questionClient(projectId, READ_FEATURE),
+      now: (deps.now ?? (() => new Date()))(),
+      windowDays: READ_WINDOW_DAYS,
+      dailyBudgetUsd: deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
+    });
+    const { status, runs, flagged, fresh, cached, stored } = read;
+    logger.info(
+      { project_id: projectId, status, runs, flagged, fresh, cached, stored },
+      "session runs read",
+    );
+    return { status, runs, flagged, fresh, cached, stored };
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "session runs read failed");
+    return null;
+  }
+}
+
+/**
  * Check the causes that wait for it (`check.ts`), this run's and those a budget or a missing engine
  * left over. Best-effort: a failed check leaves its finding a Hypothesis and is tried again.
  */
@@ -329,6 +389,9 @@ export interface EnqueueJudgeDeps {
   environment?: string;
   enabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
   modelAvailable?: () => boolean;
+  /** Whether the reads are on (`sessionIssueReads`), and whether a question engine is configured. */
+  readsEnabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
+  questionsAvailable?: () => boolean;
 }
 
 /**
@@ -342,9 +405,15 @@ export async function enqueueIssueJudge(
 ): Promise<boolean> {
   const config = deps.config ?? getConfig();
   const enabled = deps.enabled ?? ((org) => sessionIssueJudgeEnabled(org, { config }));
-  if (!(await enabled(organization))) return false;
   const available = deps.modelAvailable ?? (() => judgeModel(config, deps.environment) !== null);
-  if (!available()) return false;
+  const judging = (await enabled(organization)) && available();
+  // The reads run in the same job: queued for them alone when the judge is off.
+  const readsEnabled = deps.readsEnabled ?? ((org) => sessionIssueReadsEnabled(org, { config }));
+  const reading =
+    !judging &&
+    (await readsEnabled(organization)) &&
+    (deps.questionsAvailable ?? questionsConfigured)();
+  if (!judging && !reading) return false;
   const db = deps.db ?? getDb();
   const [pending] = await db
     .select({ id: jobs.id })
