@@ -7,6 +7,7 @@ import {
   alertDestinations,
   alertDetail,
   alerts,
+  attributeMapping,
   dashboards,
   declaredTools,
   declaredToolsResult,
@@ -503,6 +504,25 @@ const fixtures: ViewFixtures = {
       result: okResult(locationAttributes("app.request.", 4)),
     },
     { tool: "get_location_attributes", input, result: okResult({ attributes: {}, rows: [] }) },
+  ),
+  ...scenarios(
+    "get_attribute_mapping",
+    {
+      tool: "get_attribute_mapping",
+      input,
+      result: okResult(attributeMapping(["order_ref", "mastra.metadata.threadId"], true)),
+    },
+    {
+      tool: "get_attribute_mapping",
+      input,
+      // More keys than a mapping can have: the layout of a full table.
+      result: okResult(
+        attributeMapping(
+          Array.from({ length: 20 }, (_, index) => `app.checkout.session_ref_${index}`),
+        ),
+      ),
+    },
+    { tool: "get_attribute_mapping", input, result: okResult(attributeMapping([])) },
   ),
   ...scenarios(
     "list_trace_properties",

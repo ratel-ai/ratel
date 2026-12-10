@@ -1,6 +1,7 @@
+import { attributeMappingIngest } from "@/lib/ingest/attribute-mappings/ingest";
 import { geoIngest } from "@/lib/ingest/geo/ingest";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
-import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
+import { type SettleRequest, settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
 import { piiIngest } from "@/lib/ingest/pii/ingest";
@@ -33,11 +34,13 @@ export function spanEnrichment(db: Db = getDb()) {
       redaction: piiIngest,
       // The trace property keys of the batch, and the values of the indexed ones.
       properties: propertyIngest.capture,
+      // The project's own attribute keys, read before the standard ones (ADR-0026).
+      attributeMappings: attributeMappingIngest.mappings,
       // The project's own prices, read once per batch (RC-482).
       modelPricing,
       // A run whose own span names no session takes the one of its trace, in either order.
-      settleRunSessions: (projectId: string, traceIds: readonly string[]) =>
-        settleRunSessions(projectId, traceIds, db),
+      settleRunSessions: (projectId: string, request: SettleRequest) =>
+        settleRunSessions(projectId, request, db),
     },
     logs: {
       otlpRawCapture,

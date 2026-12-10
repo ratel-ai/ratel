@@ -133,7 +133,7 @@ function storeDeps({ client, db }: Deployment) {
     },
     findRuntimeInvokes: (projectId, probe) => findRuntimeInvokes(projectId, probe, db),
     agentRunsEnabled: async () => true,
-    settleRunSessions: (projectId, traceIds) => settleRunSessions(projectId, traceIds, db),
+    settleRunSessions: (projectId, request) => settleRunSessions(projectId, request, db),
     agentSpanDedupe: {
       findTracesWithModelCalls: (projectId, traceIds) =>
         findTracesWithModelCalls(projectId, traceIds, db),

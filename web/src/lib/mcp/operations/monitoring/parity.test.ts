@@ -39,6 +39,7 @@ test("each operation without a console action exists, says why, and is no action
   assert.deepEqual(Object.keys(MCP_ONLY).sort(), [
     "backfill_project_telemetry",
     "describe_rql_schema",
+    "get_attribute_mapping",
     "get_clickhouse_sync_status",
     "github_commit_get",
     "run_rql",

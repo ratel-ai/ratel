@@ -276,7 +276,10 @@ export interface ListTracesOptions extends TraceFacetFilters, RunRuleOptions {
   spanName?: string;
   model?: string;
   tool?: string;
-  /** Keep the runs of one conversation: a span of the run carries this exact `gen_ai.conversation.id` (AOBS-3). */
+  /**
+   * Keep the runs of one conversation: a span of the run carries this exact `gen_ai.conversation.id`
+   * (AOBS-3), or this id under a key of the project's own mapping (ADR-0026).
+   */
   conversation?: string;
   errorOnly?: boolean;
   experiment?: string;
@@ -1547,7 +1550,9 @@ function traceMembershipSubqueries(
             eq(otelSpans.projectId, projectId),
             options.since ? gte(otelSpans.startedAt, options.since) : undefined,
             options.until ? lt(otelSpans.startedAt, options.until) : undefined,
-            sql`${otelSpans.attributes} ->> ${GEN_AI.conversationId} = ${options.conversation}`,
+            // Or the id that a key of the project's own mapping gave (ADR-0026).
+            sql`(${otelSpans.attributes} ->> ${GEN_AI.conversationId} = ${options.conversation}
+              or (${otelSpans.sessionKeyRank} is not null and ${otelSpans.sessionId} = ${options.conversation}))`,
           ),
         )
         .groupBy(otelSpans.traceId)

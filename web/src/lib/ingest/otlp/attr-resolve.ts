@@ -1,4 +1,4 @@
-import { attrString } from "./anyvalue";
+import { attrScalarText, attrString } from "./anyvalue";
 import type { AttrMap, AttrValue, DecodedSpan } from "./types";
 
 /**
@@ -6,6 +6,9 @@ import type { AttrMap, AttrValue, DecodedSpan } from "./types";
  * may emit (GenAI semconv, OpenInference, OpenLLMetry, LangSmith, the Vercel AI
  * SDK, MCP). One concept, such as "the conversation this span belongs to", has a
  * different key in each; these helpers read the first key that is present.
+ *
+ * A project can name its own keys of a concept, which come first (ADR-0026,
+ * `lib/ingest/attribute-mappings`).
  *
  * Session and user ids are often set once, on the root span or the resource,
  * so {@link resolveUp} walks span, then its ancestors in the same export, then
@@ -52,13 +55,22 @@ export function resolveUp(
   byId: ReadonlyMap<string, DecodedSpan>,
   keys: readonly string[],
 ): string | undefined {
-  const own = firstString(span.attributes, keys);
+  return readUp(span, byId, (map) => firstString(map, keys));
+}
+
+/** The first reading of the span's attributes, then its ancestors', then its resource's. */
+function readUp(
+  span: DecodedSpan,
+  byId: ReadonlyMap<string, DecodedSpan>,
+  read: (map: AttrMap) => string | undefined,
+): string | undefined {
+  const own = read(span.attributes);
   if (own) return own;
   for (const ancestor of ancestorsOf(span, byId)) {
-    const found = firstString(ancestor.attributes, keys);
+    const found = read(ancestor.attributes);
     if (found) return found;
   }
-  return firstString(span.resourceAttributes, keys);
+  return read(span.resourceAttributes);
 }
 
 /** A JSON-encoded string attribute parsed, or the structured value as-is. */
@@ -107,19 +119,32 @@ export const SESSION_KEY_GROUPS: SessionKeyGroups = [SESSION_KEYS, MCP_SESSION_K
 /** The bound of a stored session id. */
 const MAX_SESSION_ID = 256;
 
+/** The session id of a span, and where it comes from. */
+export interface SpanSession {
+  id: string;
+  /** The place in the project's own keys of the key that gave it; null for a key Ratel knows. */
+  keyRank: number | null;
+}
+
 /**
  * The session id of a span: the one answer for `otel_spans.session_id` and for every
- * `trace_events` row made of a span. Undefined when the export names none; the caller decides
- * about a stand-in. The session of a whole run is `run-sessions.ts`, which reads the stored answers.
+ * `trace_events` row made of a span. The project's own keys first (ADR-0026), each one in its
+ * order, then `keyGroups`. Undefined when the export names none; the caller decides about a
+ * stand-in. The session of a whole run is `run-sessions.ts`, which reads the stored answers.
  */
 export function sessionOfSpan(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
+  projectKeys: readonly string[] = [],
   keyGroups: SessionKeyGroups = SESSION_KEY_GROUPS,
-): string | undefined {
+): SpanSession | undefined {
+  for (const [keyRank, key] of projectKeys.entries()) {
+    const found = readUp(span, byId, (map) => attrScalarText(map, key));
+    if (found) return { id: found.slice(0, MAX_SESSION_ID), keyRank };
+  }
   for (const keys of keyGroups) {
     const found = resolveUp(span, byId, keys);
-    if (found) return found.slice(0, MAX_SESSION_ID);
+    if (found) return { id: found.slice(0, MAX_SESSION_ID), keyRank: null };
   }
   return undefined;
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
-import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
+import { type SettleRequest, settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { insertTraceEvents } from "@/lib/ingest/trace-events/queries";
 import { type BuildJobDeps, buildProjectTraceTurns } from "@/lib/ledger/turns/build-job";
@@ -95,13 +95,15 @@ export interface SendOptions {
   projectId?: string;
   /** PII Redaction of the export; absent, nothing is redacted. */
   redaction?: PersistSpansDeps["redaction"];
+  /** The project's own session id keys (ADR-0026). */
+  sessionKeys?: readonly string[];
 }
 
 /** One export, stored as the traces route stores it. Returns how many builds it asked for. */
 export async function send(
   db: Db,
   spans: DecodedSpan[],
-  { flag = true, projectId = PROJECT_ID, redaction }: SendOptions = {},
+  { flag = true, projectId = PROJECT_ID, redaction, sessionKeys }: SendOptions = {},
 ): Promise<number> {
   let builds = 0;
   const deps = {
@@ -114,8 +116,7 @@ export async function send(
       _db: unknown,
       options?: Parameters<typeof insertOtelSpans>[3],
     ) => insertOtelSpans(id, rows, db, options),
-    settleRunSessions: (id: string, traceIds: readonly string[]) =>
-      settleRunSessions(id, traceIds, db),
+    settleRunSessions: (id: string, request: SettleRequest) => settleRunSessions(id, request, db),
     traceTurns: {
       enqueueBuild: async () => {
         builds += 1;
@@ -126,6 +127,7 @@ export async function send(
     agentRunsEnabled: async () => flag,
     agentSpanDedupe: null,
     redaction,
+    attributeMappings: async () => (sessionKeys ? { session: sessionKeys } : {}),
     logError: (message: string, error: unknown) => assert.fail(`${message}: ${String(error)}`),
     captureFailure: () => {},
   } as unknown as PersistSpansDeps;

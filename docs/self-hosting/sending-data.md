@@ -244,7 +244,7 @@ project, which of these it receives and how to send the ones that are missing.
 | --- | --- | --- |
 | A model call: `gen_ai.operation.name` = `chat` (or another model operation), with `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` | One span per model call | Model calls, tokens and cost. Without it the Overview says that spans arrived but none is a model call |
 | A tool call: `gen_ai.operation.name` = `execute_tool`, with `gen_ai.tool.name` | One span per tool call, under the model call | Agent health, tasks and issues: everything there starts from tool calls |
-| Session: `gen_ai.conversation.id` (also read: `session.id`, `langfuse.session.id`, AI SDK and Mastra metadata `sessionId`, Traceloop `session_id`) | Any span of the run, or the resource. The root is best: its id wins. Else the first span of the trace that has one gives the run its session, in whichever order the spans arrive | Which runs belong to one conversation, and sessions in Traces |
+| Session: `gen_ai.conversation.id` (also read: `session.id`, `langfuse.session.id`, AI SDK and Mastra metadata `sessionId`, Traceloop `session_id`). Your own key, for example `order_ref`, works too: see [Use your own session key](#use-your-own-session-key) | Any span of the run, or the resource. The root is best: its id wins. Else the first span of the trace that has one gives the run its session, in whichever order the spans arrive | Which runs belong to one conversation, and sessions in Traces |
 | End user: `user.id` (also read: `enduser.id`, `langfuse.user.id`, AI SDK and Mastra metadata `userId`, Mastra `resourceId`, Traceloop `user_id`) | Any span of the run, or the resource | Patterns per user, and the user filter |
 | Content capture: `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_AND_EVENT` (or `true`). AI SDK: `recordInputs` and `recordOutputs`. OpenInference: leave `OPENINFERENCE_HIDE_INPUTS` and `OPENINFERENCE_HIDE_OUTPUTS` unset | The instrumentation sets it on model and tool spans | Intents, empty tool results, and the user's ask behind task names and missing tools |
 | Tool definitions: `gen_ai.tool.definitions` (the tools offered, as JSON) | Each model call span | Tools offered to the model but never used |
@@ -254,6 +254,24 @@ project, which of these it receives and how to send the ones that are missing.
 | Argument hash: `ratel.tool.arg_hash` (or send `gen_ai.tool.call.arguments`: Ratel hashes them at ingest and does not store them) | Each tool span | Repeated identical calls |
 
 Location on the map widget comes from other attributes: see [Geography](../geography.md).
+
+### Use your own session key
+
+When your spans carry the session id under an attribute of your own, tell an agent that is connected
+to the Ratel MCP server, or the Ratel agent: "use `order_ref` as the session id". The agent previews
+the key on your stored traces (`get_attribute_mapping`), then sets it (`change_attribute_mapping`).
+Only an organization admin can set it. On a self-hosted install, a project API key with full access
+acts as the admin. The Ratel agent asks for your approval first.
+
+- Your key wins over `gen_ai.conversation.id` and the other keys in the table, on the whole trace.
+  Traces without your key keep the standard ones. You can name up to three keys, in priority order.
+- The key can be on any span of the run, or on the resource. A number or a boolean is read as text.
+  Send an id of more than 15 digits as text.
+- A change applies to the traces that arrive after it, and can take one minute. Stored traces do not
+  change.
+- Events that the Ratel SDK sends keep the session id of the SDK.
+- With [PII Redaction](../pii-redaction.md) on, a value that holds personal data becomes one token for
+  each value. Each session stays its own session.
 
 ## Filter and group by your own attributes
 

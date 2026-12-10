@@ -1,4 +1,5 @@
 import type { ImportedRunsPort } from "@/lib/contracts/imported-runs";
+import { attributeMappingIngest } from "@/lib/ingest/attribute-mappings/ingest";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { type PersistSpansContext, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
@@ -70,7 +71,7 @@ export function createImportedRuns(deps: ImportedRunsDeps = defaultDeps): Import
             scheduleProjectDrain: () => {},
           },
           findRuntimeInvokes: (id, probe) => findRuntimeInvokes(id, probe),
-          settleRunSessions: (id, traceIds) => settleRunSessions(id, traceIds),
+          settleRunSessions: (id, request) => settleRunSessions(id, request),
           // No dedupe: an imported run's `invoke_agent` root carries no model or
           // usage, so it is never a call to dedupe.
           agentSpanDedupe: null,
@@ -81,6 +82,8 @@ export function createImportedRuns(deps: ImportedRunsDeps = defaultDeps): Import
           // An imported trace is the project's own: its keys are listed and its indexed values
           // stored, as live ingest does (RTL-1774). A rewrite only adds counts to the same keys.
           properties: propertyIngest.capture,
+          // The project's own attribute keys (ADR-0026), as live ingest reads them.
+          attributeMappings: attributeMappingIngest.mappings,
           logError: report.logError,
           captureFailure: report.captureFailure,
         },

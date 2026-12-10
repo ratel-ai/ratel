@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { agentHref } from "@/lib/agents/paths";
 import type { ApprovalDto } from "@/lib/agents/threads/dto";
 import { currentApprovals } from "@/lib/views/agent-chat/turns";
-import { operationLabel } from "@/lib/views/home/card-buttons";
+import { callText } from "@/lib/views/home/card-buttons";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { SessionThread } from "./AgentAsks";
 import {
@@ -208,12 +208,12 @@ export function InlineApproval({
 }) {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const { label, effect } = callText(approval);
   const decide = async (decision: "approve" | "deny") => {
     setBusy(true);
     setRefused(await onDecide(approval.id, decision));
     setBusy(false);
   };
-  const label = operationLabel(approval.operationId);
   // Once decided, the request stays where it was asked, as one line that says how it ended.
   if (approval.status !== "pending") {
     const by = approval.decidedName ? ` by ${approval.decidedName}` : "";
@@ -250,8 +250,9 @@ export function InlineApproval({
       className="mt-3 flex flex-col gap-3 rounded-xl border border-line-strong bg-raised p-3"
     >
       <p className="text-ui text-fg">
-        The agent wants to <span className="font-medium">{label.toLowerCase()}</span>.
+        The agent wants to <span className="font-medium">{lowerFirst(label)}</span>.
       </p>
+      {effect ? <p className="text-ui text-fg-muted">{effect}</p> : null}
       <dl
         className="grid max-h-32 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 overflow-auto rounded-md bg-app p-2 text-xs"
         title={approval.operationId}
@@ -280,4 +281,9 @@ export function InlineApproval({
       </div>
     </div>
   );
+}
+
+/** Only the first letter: the rest can hold an attribute key, whose case counts. */
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }

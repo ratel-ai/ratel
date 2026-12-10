@@ -297,6 +297,8 @@ export function deriveToolInvocations(
   spans: readonly DecodedSpan[],
   dimensions: SpanDimensionsById = NO_SPAN_DIMENSIONS,
   receivedAt?: Date,
+  /** The project's own session id keys (`sessionOfSpan`). */
+  sessionKeys: readonly string[] = [],
 ): ParsedTraceEvent[] {
   const byId = indexSpans(spans);
   const childrenOf = childrenIndex(spans);
@@ -319,6 +321,7 @@ export function deriveToolInvocations(
       namedAgentOf(span, byId)?.name ?? null,
       server,
       receivedAt,
+      sessionKeys,
     );
     out.push({
       ...row,
@@ -338,11 +341,12 @@ function toolRow(
   agent: string | null,
   server: string | null,
   receivedAt: Date | undefined,
+  sessionKeys: readonly string[],
 ): ParsedTraceEvent {
   // A call can fail without saying so on the span: its result says it instead.
   const errorType = toolErrorType(span) ?? resultFailure(span);
   const type = errorType ? "invoke_error" : "invoke_end";
-  const session = sessionOfSpan(span, byId);
+  const session = sessionOfSpan(span, byId, sessionKeys)?.id;
   // The trace's root is this tool call: the trace holds no other one (a
   // nested tool span is the same call). An MCP server that receives no trace
   // context exports every call this way.

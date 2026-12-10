@@ -121,7 +121,13 @@ export async function storeTraceExport(
   );
   if (!persisted.ok)
     return { ok: false, stage: persisted.stage === "refused" ? "refused" : "storage" };
-  await logTracesIngested(context.projectId, spans, persisted.rows, deps.ingestLog);
+  await logTracesIngested(
+    context.projectId,
+    spans,
+    persisted.rows,
+    deps.ingestLog,
+    persisted.sessionKeys,
+  );
   if (!persisted.refused)
     await captureOtlpRawExport(
       {

@@ -1,4 +1,5 @@
 import type { TraceMeteringPort } from "@/lib/contracts/trace-metering";
+import type { AttributeMappings } from "@/lib/ingest/attribute-mappings/concepts";
 import type {
   EventWithMetric,
   findStoredOtelSpans as findStoredOtelSpansFn,
@@ -37,7 +38,7 @@ import { deriveSpanDimensions, NO_SPAN_DIMENSIONS, type SpanDimensionsById } fro
 import { groupSpans } from "./group";
 import { normalizeAiSdkSpans } from "./normalize-ai-sdk";
 import { toRows } from "./reconstruct";
-import type { settleRunSessions as settleRunSessionsFn } from "./run-sessions";
+import type { SettleRequest, settleRunSessions as settleRunSessionsFn } from "./run-sessions";
 import type { FindRuntimeInvokes } from "./runtime-duplicates";
 import { normalizeSemconvAliases } from "./semconv/aliases";
 import { rejoinStoredModelCalls } from "./semconv/gen-ai-log-join";
@@ -148,13 +149,23 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
    */
   redaction?: {
     enabled(projectId: string): Promise<boolean>;
-    spans(projectId: string, spans: readonly DecodedSpan[]): Promise<void>;
+    spans(
+      projectId: string,
+      spans: readonly DecodedSpan[],
+      /** The project's own session id keys: their values are ids, as under the standard keys. */
+      sessionKeys?: readonly string[],
+    ): Promise<void>;
   };
   /**
    * The trace properties (`lib/ingest/properties`): records the key names of the batch, and
    * returns the values of the project's indexed properties for each span. Absent, none.
    */
   properties?: (projectId: string, spans: readonly DecodedSpan[]) => Promise<SpanPropertyValues>;
+  /**
+   * The project's own attribute keys of each concept (`lib/ingest/attribute-mappings`, ADR-0026),
+   * read before the standard ones. Absent, or when it throws (no mapping known), the standard keys only.
+   */
+  attributeMappings?: (projectId: string) => Promise<AttributeMappings>;
   logError: LogError;
   /** Report a processing failure that did not stop the batch (or did). */
   captureFailure: (error: unknown) => void;
@@ -177,6 +188,8 @@ export type PersistSpansResult =
       addressed: boolean;
       /** The project redacts personal data: its raw body must not be kept. */
       redacted: boolean;
+      /** The project's own session id keys that the rows were made with. */
+      sessionKeys?: readonly string[];
       refused?: number;
       dropped?: number;
     }
@@ -368,12 +381,15 @@ async function storeDecodedSpans(
     deps.captureFailure(err);
   }
 
+  // The project's own session id keys, the same for the redaction and for every row builder below.
+  const sessionKeys = await mappedSessionKeys(projectId, deps);
+
   // Personal data out, before any row is built: every key is there now (the canonical ones and
   // the vendor ones they were copied from, and the content that arrived as log records). Fail
   // closed: a throw fails the batch, and the caller sends it again.
   if (redacted) {
     try {
-      await deps.redaction?.spans(projectId, spans);
+      await deps.redaction?.spans(projectId, spans, sessionKeys);
     } catch (err) {
       logError("pii redaction failed", err, { project_id: projectId });
       deps.captureFailure(err);
@@ -441,7 +457,7 @@ async function storeDecodedSpans(
   // SDK funnel's anchor-less `ratel.search` spans into native search events (those
   // batches carry no LLM calls at all, so this must not hide behind rows.length).
   // Idempotent: every derived row's id is deterministic.
-  const ratelDerived = deriveRatelSearches(analyzedSpans, receivedAt);
+  const ratelDerived = deriveRatelSearches(analyzedSpans, receivedAt, sessionKeys);
   // When the SDK's spans ride the same trace as the host's LLM call (capture on
   // for both), the same search appears twice in one batch: as a captured
   // search_capabilities tool_call AND as a ratel.search span. Keep the span row
@@ -474,6 +490,7 @@ async function storeDecodedSpans(
       },
       dimensions,
       receivedAt,
+      sessionKeys,
     )),
   ];
   if (derived.length > 0) {
@@ -520,7 +537,12 @@ async function storeDecodedSpans(
   const properties = await spanProperties(spans, projectId, deps);
   let spanRows: OtelSpanRow[] = [];
   try {
-    spanRows = toOtelSpanRows(projectId, spans, dedupe, { prices, dimensions, properties });
+    spanRows = toOtelSpanRows(projectId, spans, dedupe, {
+      prices,
+      dimensions,
+      properties,
+      sessionKeys,
+    });
     if (spanRows.length > 0) {
       if (spanConflict === "update") {
         await deps.insertOtelSpans(projectId, spanRows, undefined, { onConflict: "update" });
@@ -540,7 +562,10 @@ async function storeDecodedSpans(
   }
 
   const settled = await settleSessions(
-    tracesToSettle(analyzedSpans, derived, spanRows),
+    {
+      traceIds: tracesToSettle(analyzedSpans, derived, spanRows, sessionKeys.length > 0),
+      mapped: sessionKeys.length > 0,
+    },
     { projectId, organization, endpoint },
     { ...deps, agentRunsEnabled },
   );
@@ -563,6 +588,7 @@ async function storeDecodedSpans(
     rows,
     addressed,
     redacted,
+    sessionKeys,
     ...(refused > 0 ? { refused } : {}),
     ...(dropped > 0 ? { dropped } : {}),
   };
@@ -571,19 +597,22 @@ async function storeDecodedSpans(
 /**
  * The traces whose run may take its session from another span (`run-sessions.ts`): those with a
  * session id in this export, or with a run that names none. Left out, the common case: the root of
- * the trace is here and names its session, which no other span changes.
+ * the trace is here and names its session, which no other span changes. With a mapping only the
+ * first key of the mapping is so final: that key on another span comes before any other id.
  */
 function tracesToSettle(
   analyzed: readonly DecodedSpan[],
   derived: readonly ParsedTraceEvent[],
   rows: readonly OtelSpanRow[],
+  mapped: boolean,
 ): string[] {
   const roots = new Set(analyzed.filter((span) => !span.parentSpanId).map((span) => span.spanId));
   const named = new Set<string>();
   const traces = new Set<string>();
   for (const { type, traceId, spanId, payload } of derived) {
     if (type !== AGENT_RUN_EVENT_TYPE || !traceId) continue;
-    if (payload.has_session !== true) traces.add(traceId);
+    const final = mapped ? payload.session_key_rank === 0 : payload.has_session === true;
+    if (!final) traces.add(traceId);
     else if (spanId && roots.has(spanId)) named.add(traceId);
   }
   const analyzedTraces = new Set(analyzed.map((span) => span.traceId));
@@ -598,14 +627,14 @@ function tracesToSettle(
  * keep the session they have.
  */
 async function settleSessions(
-  traceIds: readonly string[],
+  request: SettleRequest,
   context: Pick<PersistSpansContext, "projectId" | "organization" | "endpoint">,
   deps: PersistSpansDeps & Required<Pick<PersistSpansDeps, "agentRunsEnabled">>,
 ): Promise<boolean> {
-  if (traceIds.length === 0 || !deps.traceTurns || !deps.settleRunSessions) return true;
+  if (request.traceIds.length === 0 || !deps.traceTurns || !deps.settleRunSessions) return true;
   try {
     if (!(await deps.agentRunsEnabled(context.projectId))) return true;
-    const changed = await deps.settleRunSessions(context.projectId, traceIds);
+    const changed = await deps.settleRunSessions(context.projectId, request);
     await scheduleTraceTurnBuild(deps.traceTurns, {
       ...context,
       eventTypes: [AGENT_RUN_EVENT_TYPE],
@@ -617,6 +646,25 @@ async function settleSessions(
     deps.logError("run session lookup failed", err, { project_id: context.projectId });
     deps.captureFailure(err);
     return false;
+  }
+}
+
+/**
+ * The session id keys of the project's own mapping. A failed read keeps the last known mapping
+ * (`attribute-mappings/ingest.ts`), and throws only when there is none. Then it fails open: the
+ * spans are stored with the standard keys. The log names no key and no value.
+ */
+async function mappedSessionKeys(
+  projectId: string,
+  deps: PersistSpansDeps,
+): Promise<readonly string[]> {
+  if (!deps.attributeMappings) return [];
+  try {
+    return (await deps.attributeMappings(projectId)).session ?? [];
+  } catch (err) {
+    deps.logError("attribute mapping read failed", err, { project_id: projectId });
+    deps.captureFailure(err);
+    return [];
   }
 }
 

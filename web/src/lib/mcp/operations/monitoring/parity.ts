@@ -36,6 +36,7 @@ export const ACTION_FILES = {
     "lib/agents/overview/actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
+  attributeMappings: ["lib/ingest/attribute-mappings/actions.ts"],
   privacy: ["lib/ingest/pii/actions.ts"],
   // The Datasets and Evals pages call session routes, and `/api/v1/evals` the key routes; these
   // are their handlers.
@@ -328,6 +329,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
 
   "lib/ingest/geo/actions.ts#changeGeoAttributes": "change_location_attributes",
   "lib/ingest/properties/actions.ts#changeTraceProperty": "change_trace_property",
+  "lib/ingest/attribute-mappings/actions.ts#changeAttributeMapping": "change_attribute_mapping",
 
   "app/(console)/project/[projectId]/settings/geo-actions.ts#saveGeoAttributesAction":
     "change_location_attributes",
@@ -384,6 +386,7 @@ export const MCP_ONLY: Readonly<Record<string, string>> = {
   backfill_project_telemetry:
     "an operator's repair of the ClickHouse copy; the console has no page for the telemetry store",
   describe_rql_schema: "the console has no RQL page yet",
+  get_attribute_mapping: "an attribute mapping is for agents only: the console has no page for it",
   get_clickhouse_sync_status:
     "an operator's view of the ClickHouse copy; the console has no page for the telemetry store",
   github_commit_get:
@@ -412,6 +415,10 @@ export const CHANGES: Readonly<
   "lib/ingest/properties/actions.ts": {
     operation: "change_trace_property",
     actions: { index: "index", stop: "stop", erase: "erase" },
+  },
+  "lib/ingest/attribute-mappings/actions.ts": {
+    operation: "change_attribute_mapping",
+    actions: { set: "set", remove: "remove" },
   },
   "lib/views/alerts/actions.ts": {
     operation: "change_alert",
