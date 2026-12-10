@@ -1,4 +1,4 @@
-import { asc, eq, inArray, min, sql } from "drizzle-orm";
+import { asc, eq, inArray, min, type SQL, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
 import type { getDb } from "@/lib/platform/db/client";
 import { telemetryCopyCursors, telemetryOutbox } from "./schema";
@@ -149,4 +149,23 @@ export async function writeCopyCursor(
       // Two ticks at once: the cursor only moves forward.
       setWhere: sql`(${telemetryCopyCursors.receivedAt}, ${telemetryCopyCursors.rowId}) < (excluded.received_at, excluded.row_id)`,
     });
+}
+
+/**
+ * A data-changing statement that marks the rows it changed in the same statement: `change` is an
+ * insert, update or delete that returns `(project_id, row_key)` (the key as text), and `ctes` are
+ * the common table expressions it reads, if any. The statement returns the changed rows. Without
+ * a ClickHouse URL it marks nothing.
+ */
+export function markChangedRows(
+  table: CopiedTable,
+  change: SQL,
+  ctes?: SQL,
+  enabled: boolean = copyEnabled(),
+): SQL {
+  return sql`with ${ctes ? sql`${ctes}, ` : sql``}changed_rows as (${change}),
+    marked as (
+      insert into telemetry_outbox (table_name, project_id, row_key)
+      select ${table}, c.project_id, c.row_key from changed_rows c where ${enabled})
+    select * from changed_rows`;
 }

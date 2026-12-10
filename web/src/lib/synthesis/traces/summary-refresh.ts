@@ -383,6 +383,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
     ),
     ${TRACE_PROPERTIES},
     ${RUN_GAPS}
+    -- clickhouse-copy: recomputeTraceSummaries, the only caller, marks the traces.
     insert into otel_trace_summaries (
       project_id, trace_id, started_at, duration_ms, has_error,
       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at,

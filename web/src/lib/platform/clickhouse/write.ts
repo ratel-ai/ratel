@@ -101,6 +101,37 @@ export async function deleteClickHouseRows(
   });
 }
 
+/**
+ * Deletes the older rows of these keys that sit under another sorting key: a row whose
+ * `column` (a time in the sorting key, such as a span's start) moved in Postgres is a new row in
+ * ClickHouse, and the one under its old time must go.
+ */
+export async function deleteMovedClickHouseRows(
+  client: ClickHouseClient,
+  table: string,
+  projectId: string,
+  keyExpr: string,
+  column: string,
+  rows: readonly CopyRow[],
+  version: number,
+): Promise<void> {
+  if (rows.length === 0) return;
+  const name = quoteIdentifier(table);
+  await client.command({
+    query: `INSERT INTO ${name}
+      SELECT * REPLACE ({version:UInt64} AS version, toUInt8(1) AS is_deleted)
+      FROM ${name} FINAL
+      WHERE project_id = {projectId:String} AND (${keyExpr}) IN {keys:Array(String)}
+        AND concat(${keyExpr}, '|', toString(${quoteIdentifier(column)})) NOT IN {current:Array(String)}`,
+    query_params: {
+      version,
+      projectId,
+      keys: rows.map((row) => row._key),
+      current: rows.map((row) => `${row._key}|${String(row[column])}`),
+    },
+  });
+}
+
 /** A copy step's result, on the drain tick's log line: rows written, rows deleted, and its lag. */
 export type CopyResult = { copied: number; deleted: number; lagMs: number; caughtUp: boolean };
 
@@ -122,6 +153,11 @@ export type OutboxCopy = {
   keyExpr: string;
   /** The rows of these keys that Postgres has, with `_key` set. */
   read(db: CopyDb, projectId: string, keys: readonly string[], version: number): Promise<CopyRow[]>;
+  /**
+   * A time of the sorting key that can change in Postgres (a span's start): a row that moved is
+   * deleted under its old time.
+   */
+  movedColumn?: string;
   /** Tables whose rows go with a deleted row (a scorer's scores): `column` holds the deleted key. */
   cascade?: ReadonlyArray<{ table: string; column: string }>;
 };
@@ -168,6 +204,17 @@ export async function copyOutbox(
       const keys = [...keySet];
       const rows = await copy.read(db, projectId, keys, version);
       await insertClickHouseRows(client, copy.table, rows);
+      if (copy.movedColumn) {
+        await deleteMovedClickHouseRows(
+          client,
+          copy.table,
+          projectId,
+          copy.keyExpr,
+          copy.movedColumn,
+          rows,
+          version,
+        );
+      }
       const found = new Set(rows.map((row) => row._key));
       const gone = keys.filter((key) => !found.has(key));
       await deleteClickHouseRows(client, copy.table, projectId, copy.keyExpr, gone, version);

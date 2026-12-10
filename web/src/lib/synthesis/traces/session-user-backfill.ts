@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { markChangedRows } from "@/lib/jobs/telemetry-outbox/outbox";
 import type { getDb } from "@/lib/platform/db/client";
 import {
   type ChangedTrace,
@@ -136,13 +137,16 @@ async function fillSpans(
         or (s.end_user_id is null and v.end_user_id is not null))`;
   const result = await db.execute(
     apply
-      ? sql`with ${traced(batch)}
-          update otel_spans as s set
+      ? markChangedRows(
+          "spans",
+          sql`update otel_spans as s set
             session_id = coalesce(s.session_id, v.session_id),
             end_user_id = coalesce(s.end_user_id, v.end_user_id)
           from traced v
           ${match}
-          returning 1`
+          returning s.project_id, s.id::text as row_key`,
+          traced(batch),
+        )
       : sql`with ${traced(batch)} select 1 from otel_spans s, traced v ${match}`,
   );
   return rowsOf(result).length;
@@ -173,13 +177,16 @@ async function fillSummaries(
         or (t.end_user_id is null and f.end_user_id is not null))`;
   const result = await db.execute(
     apply
-      ? sql`with ${traced(batch)}, ${values}
-          update otel_trace_summaries as t set
+      ? markChangedRows(
+          "traces",
+          sql`update otel_trace_summaries as t set
             session_id = coalesce(t.session_id, f.session_id),
             end_user_id = coalesce(t.end_user_id, f.end_user_id)
           from filled f
           ${match}
-          returning 1`
+          returning t.project_id, t.trace_id as row_key`,
+          sql`${traced(batch)}, ${values}`,
+        )
       : sql`with ${traced(batch)}, ${values}
           select 1 from otel_trace_summaries t, filled f ${match}`,
   );

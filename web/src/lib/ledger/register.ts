@@ -1,5 +1,7 @@
 import type { Registration } from "@/lib/contracts/registry";
+import { clickHouseCopyStep, runOutboxCopy } from "@/lib/platform/clickhouse/write";
 import { buildProjectTraceTurns, enqueueDueTraceTurnBuilds } from "./turns/build-job";
+import { traceTasksOutboxCopy } from "./turns/clickhouse-write";
 import { parseBuildJobRequest } from "./turns/queries";
 
 /**
@@ -19,5 +21,9 @@ export const ledgerRegistration: Registration = {
       phase: "before",
       run: async () => ({ traceTurnBuildsEnqueued: (await enqueueDueTraceTurnBuilds()).enqueued }),
     },
+    // The task lists of the traces whose turns changed, to ClickHouse (ADR-0024).
+    clickHouseCopyStep("clickhouse_copy_trace_tasks", "traceTasks", [
+      runOutboxCopy(traceTasksOutboxCopy),
+    ]),
   ],
 };

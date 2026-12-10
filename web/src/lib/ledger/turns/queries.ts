@@ -50,6 +50,7 @@ import type {
   TurnSource,
 } from "../types";
 import type { ReloadReach } from "./build-turn";
+import { markTurnTracesChanged } from "./clickhouse-write";
 
 /**
  * The database layer of the turn ledger. Every function takes an injectable `db` so the
@@ -420,6 +421,7 @@ export async function writeTurnPage(
   return db.transaction(async (tx) => {
     if (input.orphanedTurnIds.length > 0) {
       for (const ids of chunked(input.orphanedTurnIds, ID_CHUNK)) {
+        await markTurnTracesChanged(tx, input.projectId, ids);
         await tx.delete(traceTurns).where(inArray(traceTurns.id, [...ids]));
       }
     }
@@ -460,6 +462,8 @@ export async function writeTurnPage(
         });
       const idByKey = new Map(written.map((w) => [`${w.sessionId}\u0000${w.turnKey}`, w.id]));
       const turnIds = [...idByKey.values()];
+      // The traces of the old steps and of the new ones get their task list again (ADR-0024).
+      await markTurnTracesChanged(tx, input.projectId, turnIds);
       await tx.delete(traceTurnSteps).where(inArray(traceTurnSteps.turnId, turnIds));
       const steps = chunk.flatMap((turn) => {
         const turnId = idByKey.get(`${turn.sessionId}\u0000${turn.turnKey}`);
@@ -469,6 +473,7 @@ export async function writeTurnPage(
       for (const rows of chunked(steps, STEP_INSERT_CHUNK)) {
         await tx.insert(traceTurnSteps).values(rows);
       }
+      await markTurnTracesChanged(tx, input.projectId, turnIds);
       stepsWritten += steps.length;
     }
     await tx
@@ -523,6 +528,7 @@ export async function closeIdleTraceTurns(
   now: Date,
   db: TraceTurnsDb = getDb(),
 ): Promise<number> {
+  // clickhouse-copy: closing a turn changes no task, so no trace's task list.
   const closed = await db
     .update(traceTurns)
     .set({ status: "closed", endedBy: "idle", updatedAt: now })

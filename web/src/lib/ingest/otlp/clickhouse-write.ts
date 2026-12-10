@@ -71,6 +71,7 @@ export const spansCursorCopy: CursorCopy = {
 export const spansOutboxCopy: OutboxCopy = {
   table: "spans",
   keyExpr: "id",
+  movedColumn: "started_at",
   read: (db: CopyDb, projectId, keys, version) =>
     selectRows<CopyRow>(
       db,
@@ -96,10 +97,49 @@ export const logsCursorCopy: CursorCopy = {
 export const logsOutboxCopy: OutboxCopy = {
   table: "logs",
   keyExpr: "id",
+  movedColumn: "occurred_at",
   read: (db: CopyDb, projectId, keys, version) =>
     selectRows<CopyRow>(
       db,
       sql`select ${logColumns(version)} from otel_logs l
         where l.project_id = ${projectId}::uuid and l.id in ${keyList(keys, "uuid")}`,
+    ),
+};
+
+/** A context source's tokens of the `event_metrics` row aliased `m`, 0 when it has none. */
+function categoryTokens(name: string): SQL {
+  return sql`coalesce((m.tokens_by_category ->> ${name})::float8, 0)`;
+}
+
+/**
+ * Model calls (to `model_calls`): the `events` row joined to its `event_metrics` row, by
+ * `events.id`. Ingest marks each event it stores and each late metric row; a change of either
+ * marks the event. `dedupe_hash` is the call's identity, the event id when it has none.
+ */
+export const modelCallsOutboxCopy: OutboxCopy = {
+  table: "model_calls",
+  keyExpr: "id",
+  read: (db: CopyDb, projectId, keys, version) =>
+    selectRows<CopyRow>(
+      db,
+      sql`select e.project_id::text as project_id, coalesce(e.dedupe_hash, e.id::text) as dedupe_hash,
+          e.id::text as id, e.trace_id, e.span_id,
+          ${chTime(sql`coalesce(m.event_time, e.occurred_at, e.received_at)`)} as occurred_at,
+          ${chTime(sql`e.received_at`)} as received_at, e.provider, e.model, e.stream,
+          e.finish_reason, coalesce(m.latency_ms, e.latency_ms) as latency_ms,
+          coalesce(m.input_tokens, e.input_tokens) as input_tokens,
+          coalesce(m.output_tokens, e.output_tokens) as output_tokens, e.cached_tokens,
+          e.cache_write_tokens, e.reasoning_tokens,
+          coalesce(m.cost_usd, e.cost_usd)::text as cost_usd,
+          ${categoryTokens("skills")} as skills_tokens, ${categoryTokens("tools")} as tools_tokens,
+          ${categoryTokens("history")} as history_tokens,
+          ${categoryTokens("memory")} as memory_tokens,
+          ${categoryTokens("user_input")} as user_input_tokens,
+          coalesce(m.tools_total_count, 0) as tools_total_count,
+          coalesce(m.tools_used_count, 0) as tools_used_count,
+          ${version}::int8 as version, 0 as is_deleted, e.id::text as _key
+        from events e
+        left join event_metrics m on m.event_id = e.id
+        where e.project_id = ${projectId}::uuid and e.id in ${keyList(keys, "uuid")}`,
     ),
 };
