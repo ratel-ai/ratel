@@ -243,7 +243,7 @@ export type ProductEventProperties = {
     // trace_properties: index, stop or erase (RTL-395). attribute_mappings: set or remove (ADR-0026).
     action?: "index" | "stop" | "erase" | "set" | "remove";
     // attribute_mappings: what the keys are for.
-    concept?: "session";
+    concept?: "session" | "decision";
   };
   project_deleted: { project_slug: string };
   api_key_created: { key_prefix: string; named: boolean; expires_in: string; access?: string };

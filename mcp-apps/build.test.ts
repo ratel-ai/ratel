@@ -54,9 +54,10 @@ test("every view is built", () => {
  * are copied, so the allowance lives here. The design system's `scroll-fade-x` (shadcn's scroll
  * fade on the code block's sample switch) adds about 2.5 KB of CSS to every view: dashboard and
  * replay were within 2 KB of their limits. With the eval views' shell config and formats
- * next to main's later pages, both went about 0.6 KB over: 4 KB leaves room.
+ * next to main's later pages, both went about 0.6 KB over: 4 KB leaves room. The replay's
+ * Decision step (its inspector and its words) is about 5 KB more.
  */
-const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 4 };
+const EDITION_EXTRA_KB: Readonly<Record<string, number>> = { list: 35, dashboard: 4, replay: 9 };
 
 /**
  * globals.css carries the Overview agent's conversation.css (about 15 KB of plain CSS), which

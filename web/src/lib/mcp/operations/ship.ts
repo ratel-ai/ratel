@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { decisionResult } from "@/lib/ingest/decisions/words";
 import { invalidParams, notFound } from "@/lib/mcp/errors";
 import {
   CONTENT_WITHHELD_HINT,
@@ -49,6 +50,7 @@ import type { SessionChat } from "@/lib/views/session-chat/model";
 import { loadSessionRuns } from "@/lib/views/session-chat/runs-load";
 import type { SessionRuns } from "@/lib/views/session-chat/runs-model";
 import { loadSessionLens } from "@/lib/views/session-replay/annotations-load";
+import { DECISION_NOTE_TEXT, decisionWhen } from "@/lib/views/session-replay/decision-words";
 import { loadSessionTimeline } from "@/lib/views/session-replay/load";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { loadStepTexts, type StepText } from "@/lib/views/session-replay/settings";
@@ -57,6 +59,7 @@ import {
   buildSessionView,
   type SessionView,
   sessionReplayHref,
+  type ViewRow,
 } from "@/lib/views/session-replay/view";
 import {
   forkTargets,
@@ -391,7 +394,21 @@ function sessionRow(
       : null,
     notes: row.markers.map((marker) => marker.text),
     toolChoice: row.chips.map((chip) => ({ verdict: chip.tone, text: chip.text })),
+    ...(row.decision ? { decision: decisionView(row.decision) } : {}),
     ...(text ? { text: textView(text, tracker) } : {}),
+  };
+}
+
+/** A decision as the replay's inspector shows it: counts, ids and codes, never an item's text. */
+function decisionView({ decision, timing, placed }: NonNullable<ViewRow["decision"]>) {
+  const { notes, ...facts } = decision;
+  return {
+    ...facts,
+    result: decisionResult(decision),
+    tookMs: timing.durationMs,
+    startReported: timing.reported,
+    position: decisionWhen(timing, placed),
+    notes: notes.map((note) => DECISION_NOTE_TEXT[note]),
   };
 }
 
@@ -553,7 +570,7 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
       domain: "observability",
       title: "Get session replay",
       description:
-        "One session step by step: turns, model calls, searches and tool calls, what the context held at each model call, notes on unused or missing tools and why each tool choice was good or bad, with totals. Message text only with the content opt-in. Also What-if options and past runs, read only. A session with no recorded turn answers with its stored runs.",
+        "One session step by step: turns, model calls, searches, tool calls and decisions (what a filter removed and kept), what the context held at each model call, notes on unused or missing tools and why each tool choice was good or bad, with totals. Message text only with the content opt-in. Also What-if options and past runs, read only. A session with no recorded turn answers with its stored runs.",
       keywords: ["session replay", "session timeline", "context at each model call", "tool choice"],
       scope: "project",
       mutates: false,

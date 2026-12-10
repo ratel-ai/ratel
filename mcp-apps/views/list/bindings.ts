@@ -988,12 +988,13 @@ export const listBindings: ListBinding[] = [
     tool: "get_attribute_mapping",
     config: {
       rows: "rows",
-      rowKey: "key",
+      rowKey: "id",
       title: "key",
-      noun: { one: "session id key", many: "session id keys" },
+      noun: { one: "attribute key", many: "attribute keys" },
       columns: [
         { key: "order", label: "Order", format: "number", width: "5rem" },
         { key: "key", label: "Span attribute" },
+        { key: "holds", label: "Holds" },
         {
           key: "state",
           label: "State",
@@ -1007,7 +1008,7 @@ export const listBindings: ListBinding[] = [
       ],
       empty: {
         title: "No attribute mapping",
-        description: "Ratel reads the session id from the standard keys.",
+        description: "Ratel reads the standard keys.",
       },
     },
   },

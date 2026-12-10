@@ -3781,7 +3781,7 @@
   {
     "name": "get_session",
     "title": "Get session replay",
-    "description": "One session step by step: turns, model calls, searches and tool calls, what the context held at each model call, notes on unused or missing tools and why each tool choice was good or bad, with totals. Message text only with the content opt-in. Also What-if options and past runs, read only. A session with no recorded turn answers with its stored runs.",
+    "description": "One session step by step: turns, model calls, searches, tool calls and decisions (what a filter removed and kept), what the context held at each model call, notes on unused or missing tools and why each tool choice was good or bad, with totals. Message text only with the content opt-in. Also What-if options and past runs, read only. A session with no recorded turn answers with its stored runs.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5008,7 +5008,7 @@
   {
     "name": "get_attribute_mapping",
     "title": "Get or preview an attribute mapping",
-    "description": "The attribute keys that this project uses as the session id. Ratel reads them before gen_ai.conversation.id. With keys, the tool also previews them on stored traces of the last 7 days: the share of traces that have them, the number of sessions, the traces per session, the current sessions and warnings. It changes nothing. change_attribute_mapping sets the keys.",
+    "description": "The project's own attribute keys of a concept. session: the session id, read before gen_ai.conversation.id. decision: what a filter of the agent removed and kept, when the spans have no ratel.decision.*. With keys (session) or decision, it previews them on the stored traces of the last 7 days, with warnings. It changes nothing. change_attribute_mapping sets them.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5022,18 +5022,83 @@
         "concept": {
           "type": "string",
           "enum": [
-            "session"
+            "session",
+            "decision"
           ],
-          "description": "What the keys hold. session: the session id of a trace."
+          "description": "What the keys hold. session: the session id of a trace. decision: what a filter, a rerank or a guardrail of the agent removed and kept, which the session replay shows as a step."
         },
         "keys": {
-          "description": "The attribute keys to preview, the first key first. At most 3. Omit them to read the active mapping only.",
+          "description": "With session: the attribute keys to preview, the first key first. At most 3. Omit them to read the active mapping only.",
           "maxItems": 20,
           "type": "array",
           "items": {
             "type": "string",
             "maxLength": 200
           }
+        },
+        "decision": {
+          "description": "With decision: the mapping to preview, with the attribute key of each field that the spans have. Omit it to read the active mappings only.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "What the surfaces call the decision, for example Book relevance. A set with the name of an existing mapping replaces it."
+            },
+            "input": {
+              "description": "The key of how many items came in.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "kept": {
+              "description": "The key of how many items stayed.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "removed": {
+              "description": "The key of how many items were taken out.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "unsure": {
+              "description": "The key of how many kept items the check was not sure about.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "threshold": {
+              "description": "The key of the cut-off.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "duration_ms": {
+              "description": "The key of how long it took, in milliseconds.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "skipped": {
+              "description": "The key of a count or a boolean: the decision did not run.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "timeout": {
+              "description": "The key of a count or a boolean: the decision ran out of time.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "error": {
+              "description": "The key of a count or a boolean: the decision failed.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "after_tool": {
+              "description": "The tool whose results it filters. Keys on the root span have no start, so the step goes after the call of this tool.",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "name"
+          ]
         }
       },
       "required": [
@@ -7561,7 +7626,7 @@
   {
     "name": "change_attribute_mapping",
     "title": "Change an attribute mapping",
-    "description": "Set or remove the attribute keys that this project uses as the session id (organization admins only). Ratel reads them before gen_ai.conversation.id and the other known keys. A set replaces all the keys. The change applies to the traces that arrive after it, and can take 1 minute. Stored traces do not change. First preview the keys with get_attribute_mapping.",
+    "description": "Set or remove the project's own attribute keys of a concept (organization admins only). session: the session id. A set replaces all the keys, for the traces that arrive after it (up to 1 minute). decision: what a filter of the agent removed and kept. A set adds it or replaces the one of the same name, at once and for stored traces too. First preview with get_attribute_mapping.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -7575,9 +7640,10 @@
         "concept": {
           "type": "string",
           "enum": [
-            "session"
+            "session",
+            "decision"
           ],
-          "description": "What the keys hold. session: the session id of a trace."
+          "description": "What the keys hold. session: the session id of a trace. decision: what a filter, a rerank or a guardrail of the agent removed and kept, which the session replay shows as a step."
         },
         "action": {
           "type": "string",
@@ -7587,13 +7653,82 @@
           ]
         },
         "keys": {
-          "description": "With set: the span or resource attribute keys, the first key first. At most 3. Example: [\"order_ref\"].",
+          "description": "With session and set: the span or resource attribute keys, the first key first. At most 3. Example: [\"order_ref\"].",
           "maxItems": 20,
           "type": "array",
           "items": {
             "type": "string",
             "maxLength": 200
           }
+        },
+        "decision": {
+          "description": "With decision and set: the attribute key of each field that the spans have. Map only the fields that they have.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "What the surfaces call the decision, for example Book relevance. A set with the name of an existing mapping replaces it."
+            },
+            "input": {
+              "description": "The key of how many items came in.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "kept": {
+              "description": "The key of how many items stayed.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "removed": {
+              "description": "The key of how many items were taken out.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "unsure": {
+              "description": "The key of how many kept items the check was not sure about.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "threshold": {
+              "description": "The key of the cut-off.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "duration_ms": {
+              "description": "The key of how long it took, in milliseconds.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "skipped": {
+              "description": "The key of a count or a boolean: the decision did not run.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "timeout": {
+              "description": "The key of a count or a boolean: the decision ran out of time.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "error": {
+              "description": "The key of a count or a boolean: the decision failed.",
+              "type": "string",
+              "maxLength": 200
+            },
+            "after_tool": {
+              "description": "The tool whose results it filters. Keys on the root span have no start, so the step goes after the call of this tool.",
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "name": {
+          "description": "With decision and remove: the name of the mapping to remove.",
+          "type": "string",
+          "maxLength": 200
         }
       },
       "required": [

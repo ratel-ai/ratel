@@ -116,6 +116,32 @@ test("a session id change says in plain words what it does", () => {
   assert.match(removed.effect ?? "", /gen_ai\.conversation\.id.*stored traces do not change/i);
 });
 
+test("a decision mapping says in plain words what it does", () => {
+  const set = callText({
+    operationId: "change_attribute_mapping",
+    params: {
+      concept: "decision",
+      action: "set",
+      decision: {
+        name: "Book relevance",
+        input: "branch.seen",
+        removed: "branch.out",
+        after_tool: "search_books",
+      },
+    },
+  });
+  assert.equal(set.label, "Show the decision Book relevance in the session replay");
+  assert.match(
+    set.effect ?? "",
+    /as a step, after the call to search_books\. It reads branch\.seen, branch\.out\..*stored traces too/,
+  );
+  const removed = callText({
+    operationId: "change_attribute_mapping",
+    params: { concept: "decision", action: "remove", name: "Book relevance" },
+  });
+  assert.equal(removed.label, "Stop showing the decision Book relevance");
+});
+
 test("a call with no words of its own, or with params it cannot read, keeps its operation label", () => {
   assert.deepEqual(callText({ operationId: "create_alert", params: { name: "x" } }), {
     label: "Create alert",
@@ -126,6 +152,8 @@ test("a call with no words of its own, or with params it cannot read, keeps its 
     { concept: "session", action: "set", keys: [] },
     { concept: "session", action: "set", keys: [1] },
     { concept: "user", action: "set", keys: ["order_ref"] },
+    { concept: "decision", action: "set", decision: { name: "x" } },
+    { concept: "decision", action: "remove" },
   ])
     assert.deepEqual(callText({ operationId: "change_attribute_mapping", params }), {
       label: "Change attribute mapping",

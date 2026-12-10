@@ -29,13 +29,13 @@ CI (`.github/workflows/ci.yml`) runs all of the above on every PR through the si
 
 ## Backend before frontend
 
-For features that aren't frontend-only, implement on the backend first, with the tests that [Tests](#tests) asks for. Then surface in the console, without a second test of the same behavior.
+For features that aren't frontend-only, implement on the backend first (with tests), then surface in the console.
 
 ## Web and MCP parity
 
 What a person can do in the console, an agent can do through MCP, and it sees the same views.
 
-- **Build:** each console feature has MCP operations (`web/src/lib/mcp/operations/`) that call the same actions as the console's server actions, behind the same flag and access check. Its main views have MCP App views (`mcp-apps/views/`). The parity test (`web/src/lib/mcp/operations/monitoring/parity.test.ts`, with its map in `parity.ts` beside it) covers the feature's module: it fails for a console action without an operation. Write one test of the shared operation, not one per surface.
+- **Build:** each console feature has MCP operations (`web/src/lib/mcp/operations/`) that call the same actions as the console's server actions, behind the same flag and access check. Its main views have MCP App views (`mcp-apps/views/`). The parity test (`web/src/lib/mcp/operations/monitoring/parity.test.ts`, with its map in `parity.ts` beside it) covers the feature's module: it fails for a console action without an operation.
 - **Proof:** a PR shows the MCP path next to the web path: a recording or transcript of an agent using the operations, and a screenshot of each MCP App view.
 - **Review:** a missing operation, a missing view, a module the parity test does not cover, or a proof without the MCP path is a finding.
 
@@ -43,35 +43,9 @@ What a person can do in the console, an agent can do through MCP, and it sees th
 
 The SDKs (Rust core, TypeScript and Python SDKs, adapters, rankers, telemetry, protocol and examples) live in [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk). Contribute to them there.
 
-## Tests
+## TDD
 
-TDD is mandatory for backend, business-logic and library code: write the failing test first, make it pass, then refactor. Frontend changes need TDD only when they contain business logic. TDD sets the order of work, not the number of test files.
-
-**Add a test**
-
-1. Test one behavior one time, at its public entry: a route, an MCP operation or a job. Do not repeat the test at each layer.
-2. Write a unit test only for pure logic with branches.
-3. Use a database test only when the SQL is the behavior.
-4. Do not assert on source text, or on markup with a regex. The only exceptions are the [allowed source scans](AGENTS.md#allowed-source-scans).
-5. For a bug fix, extend an existing test first. Do not add a file or a case for one review finding.
-6. Test both states of a feature flag only while the flag exists.
-7. Keep a case below 2 s and a file below 10 s. Fix a slower test, or move it to the nightly lane.
-
-**Remove a test** when one of these statements is true:
-
-1. Its code is unreachable, or its code is removed.
-   - A test of a schema migration stays while the migration is in the journal. A self-hosted install can run that migration at any time.
-   - A test of a one-time backfill or a one-time script goes when the backfill or the script is removed from the repo.
-2. Its flag is gone.
-3. A test at a higher level fails for the same broken behavior.
-
-**Remove tests safely**
-
-1. Move a batch of tests to the nightly lane for two weeks.
-2. Remove the batch only if it caught nothing that the main suite missed and the coverage of the high-risk areas did not decrease.
-3. Never remove tests in batches in the high-risk areas: ingest correctness, tenant isolation, billing, auth, migrations and RQL.
-
-The nightly lane and the coverage tool are planned. Until they exist, fix a slow test and do not remove a batch. [Tests in AGENTS.md](AGENTS.md#tests) has the full rules.
+Backend / business-logic / library code: TDD is the default — write the failing test first, make it pass, refactor. Frontend changes don't require TDD unless they encode business logic.
 
 ## Additive, non-breaking evolution
 

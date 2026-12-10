@@ -66,9 +66,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-        with:
-          # The runner is deleted after the job: do not spend time to remove the builder.
-          cleanup: false
       - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -103,10 +100,7 @@ jobs:
           outputs: type=image,push=true,push-by-digest=true,name-canonical=true
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
-          # No type check here: the CI job platform-build checks the types of each pull request.
-          build-args: |
-            NEXT_DEPLOYMENT_ID=${{ steps.deployment.outputs.id }}
-            SKIP_TYPECHECK=1
+          build-args: NEXT_DEPLOYMENT_ID=${{ steps.deployment.outputs.id }}
           provenance: mode=max
           sbom: true
       # A file named after the digest: matrix jobs cannot have one job output each.
@@ -124,8 +118,7 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # Joins the two platforms of an image, with their attestations, under its tags. `imagetools` works
-  # in the registry, so this job sets up no builder.
+  # Joins the two platforms of an image, with their attestations, under its tags.
   merge:
     needs: build
     runs-on: ubuntu-24.04
@@ -145,6 +138,7 @@ jobs:
           pattern: digests-${{ matrix.target }}-*
           path: digests
           merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}

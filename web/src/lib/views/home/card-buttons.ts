@@ -72,7 +72,7 @@ export type CallText = {
 
 export function callText(call: { operationId: string; params: Record<string, unknown> }): CallText {
   return (
-    (call.operationId === "change_attribute_mapping" ? sessionMappingText(call.params) : null) ?? {
+    (call.operationId === "change_attribute_mapping" ? mappingText(call.params) : null) ?? {
       label: operationLabel(call.operationId),
       effect: null,
     }
@@ -80,8 +80,39 @@ export function callText(call: { operationId: string; params: Record<string, unk
 }
 
 /** `change_attribute_mapping` (ADR-0026); null for params that it would refuse. */
-function sessionMappingText({ concept, action, keys }: Record<string, unknown>): CallText | null {
-  if (concept !== "session") return null;
+function mappingText(params: Record<string, unknown>): CallText | null {
+  return params.concept === "session"
+    ? sessionMappingText(params)
+    : params.concept === "decision"
+      ? decisionMappingText(params)
+      : null;
+}
+
+function decisionMappingText({
+  action,
+  name: removed,
+  decision,
+}: Record<string, unknown>): CallText | null {
+  const applies = "It applies at once, to the stored traces too. No trace changes.";
+  if (action === "remove") {
+    if (typeof removed !== "string" || !removed.trim()) return null;
+    return {
+      label: `Stop showing the decision ${removed.trim()}`,
+      effect: `The session replay no longer shows ${removed.trim()} as a step. ${applies}`,
+    };
+  }
+  if (action !== "set" || typeof decision !== "object" || decision === null) return null;
+  const { name, after_tool: tool, ...fields } = decision as Record<string, unknown>;
+  const keys = Object.values(fields).filter((key) => typeof key === "string");
+  if (typeof name !== "string" || !name.trim() || keys.length === 0) return null;
+  const place = typeof tool === "string" && tool.trim() ? `, after the call to ${tool.trim()}` : "";
+  return {
+    label: `Show the decision ${name.trim()} in the session replay`,
+    effect: `The session replay shows ${name.trim()} as a step${place}. It reads ${keys.join(", ")}. This choice replaces an earlier one with the same name. ${applies}`,
+  };
+}
+
+function sessionMappingText({ action, keys }: Record<string, unknown>): CallText | null {
   const applies = "It can take 1 minute to apply. The stored traces do not change.";
   if (action === "remove") {
     return {

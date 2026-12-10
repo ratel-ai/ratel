@@ -49,7 +49,7 @@ export interface RunSpan {
 export interface RunStep {
   id: string;
   kind: StepKind;
-  /** "Model call", "Tool call", "Search", "Agent step", "Step". */
+  /** "Model call", "Tool call", "Search", "Decision", "Agent step", "Step". */
   label: string;
   /** The model, the tool, the query or the agent. */
   title: string;
@@ -103,7 +103,7 @@ export const MAX_SUMMARY_STEPS = 100;
 /** The ask and the answer are previews; the Conversation tab has the rest. */
 export const MAX_SUMMARY_TEXT = 600;
 
-const STEP_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search"]);
+const STEP_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search", "decision"]);
 
 export interface RunSummaryOptions {
   /** The `unifiedRunStatus` switch: the status follows the shared failed-run rule ({@link summaryStatus}). */
@@ -131,7 +131,7 @@ export function buildRunSummary(
   const allSteps = ordered.flatMap((span): RunStep[] => {
     const kind = stepKind(span);
     const failed = span.statusCode === 2;
-    // Model calls, tool calls and searches are the story. Anything else shows
+    // Model calls, tool calls, searches and decisions are the story. Anything else shows
     // up only when it failed, and the root's failure is the run's own.
     if (!STEP_KINDS.has(kind) && (!failed || span === root)) return [];
     return [
