@@ -7,17 +7,21 @@ import {
   RQL_WARMUP_TEXTS,
   reportParserEvents,
 } from "../adapters/pgsql-ast-parser";
-import { RQL_LIMITS } from "../compile";
 import { compileQuery } from "../domain/compile";
 
 /**
  * The root cause of valid short queries refused at `parseTimeoutMs`: a new worker loaded the
  * grammar but never ran it, so its first parse ran on cold code, 10 to 20 times slower than a warm
  * one, and the deadline counted it. A worker now parses `warmup` texts before it says it is ready.
+ *
+ * The tests count what a worker parsed. They give a parse no deadline (`NO_DEADLINE_MS`): a deadline
+ * is wall time, so a thread that the machine holds passes it. `parse-bound.test.ts` tests it.
  */
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
-const COLD = fileURLToPath(new URL("./fixtures/cold-parser.cjs", import.meta.url));
+const COUNTING = fileURLToPath(new URL("./fixtures/counting-parser.cjs", import.meta.url));
+/** The longest time a timer takes. */
+const NO_DEADLINE_MS = 2 ** 31 - 1;
 
 /** A query of a real investigation: per-run counts with count_if, kept by HAVING. */
 const PER_RUN_COUNTS_QUERY =
@@ -25,26 +29,26 @@ const PER_RUN_COUNTS_QUERY =
   "count_if(status = 'error') as errors from events group by trace_id " +
   "having count_if(status = 'error') > 0 order by errors desc limit 50";
 
-test("a cold worker with no warm-up passes the deadline on its first parse", async () => {
-  const worker = new ParseWorker<number>({ module: COLD, entry: "parse" });
+test("a worker with no warm-up is ready with a cold grammar: the first parse is the first it runs", async () => {
+  const worker = new ParseWorker<number>({ module: COUNTING, entry: "parse" });
   try {
     await worker.warm();
-    assert.deepEqual(await worker.parse("abc", RQL_LIMITS.parseTimeoutMs), {
-      ok: false,
-      timedOut: true,
-    });
+    const parsed = await worker.parse("abc", NO_DEADLINE_MS);
+    assert.ok(parsed.ok, JSON.stringify(parsed));
+    assert.equal(parsed.value, 0, "texts the grammar ran on before");
   } finally {
     worker.close();
   }
 });
 
 test("a worker parses its warm-up texts before it is ready: the first parse is warm", async () => {
-  const worker = new ParseWorker<number>({ module: COLD, entry: "parse", warmup: ["select 1"] });
+  const warmup = ["select 1", "select 2"];
+  const worker = new ParseWorker<number>({ module: COUNTING, entry: "parse", warmup });
   try {
     await worker.warm();
-    const parsed = await worker.parse("abc", RQL_LIMITS.parseTimeoutMs);
+    const parsed = await worker.parse("abc", NO_DEADLINE_MS);
     assert.ok(parsed.ok, JSON.stringify(parsed));
-    assert.equal(parsed.value, 3);
+    assert.equal(parsed.value, warmup.length, "texts the grammar ran on before");
   } finally {
     worker.close();
   }
@@ -58,7 +62,7 @@ test("a warm-up text that does not parse does not stop the worker", async () => 
   });
   try {
     assert.equal(await worker.warm(), true);
-    const parsed = await worker.parse("abc", RQL_LIMITS.parseTimeoutMs);
+    const parsed = await worker.parse("abc", NO_DEADLINE_MS);
     assert.ok(parsed.ok && parsed.value === 3);
   } finally {
     worker.close();
@@ -93,9 +97,7 @@ test("a worker says how many warm-up texts it parsed before it was ready", async
   assert.equal((await started(["abc", "fail", "abcd"]))?.warmedTexts, 3);
 });
 
-test("the RQL worker parses the per-run counts query in the limit, after it parsed its warm-up texts", async () => {
-  // No limit on the time of the parse here: `parseMs` is the wall time of the worker's thread, so
-  // a thread that the machine holds counts as parse time. The worker says what it parsed instead.
+test("the RQL worker parses the per-run counts query after it parsed its warm-up texts", async () => {
   const events: ParserEvent[] = [];
   reportParserEvents((event) => events.push(event));
   const worker = makeRqlParseWorker();
@@ -107,7 +109,7 @@ test("the RQL worker parses the per-run counts query in the limit, after it pars
       ready.warmedTexts >= RQL_WARMUP_TEXTS.length,
       `${ready.warmedTexts} warm-up texts parsed before ready`,
     );
-    const parsed = await worker.parse(PER_RUN_COUNTS_QUERY, RQL_LIMITS.parseTimeoutMs);
+    const parsed = await worker.parse(PER_RUN_COUNTS_QUERY, NO_DEADLINE_MS);
     assert.ok(parsed.ok, JSON.stringify(parsed));
   } finally {
     worker.close();
