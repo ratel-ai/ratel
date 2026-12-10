@@ -2156,6 +2156,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "includeArchived": {
+          "default": false,
+          "description": "Also list the archived issues (issueArchive), apart from the list. They are left out of it either way.",
+          "type": "boolean"
         }
       }
     },
@@ -2168,6 +2173,92 @@
     },
     "_meta": {
       "sh.ratel/stage": "insights"
+    }
+  },
+  {
+    "name": "set_issue_archived",
+    "title": "Archive or put back an issue",
+    "description": "Changes something: archive an issue (archived: true) so it leaves the issue list and its Pareto, is kept, and no reading brings it back; or put an archived one back (archived: false). Takes a session issue's id from get_session_issues (kind:subject) or an Agent health issue's (health:<id>). get_session_issues with includeArchived lists the archived ones.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "issueId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 1100,
+          "description": "The issue id: kind:subject from get_session_issues, or health:<id>."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "true archives the issue; false puts it back."
+        }
+      },
+      "required": [
+        "issueId",
+        "archived"
+      ]
+    },
+    "annotations": {
+      "title": "Archive or put back an issue",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "insights"
+    }
+  },
+  {
+    "name": "set_fix_archived",
+    "title": "Archive or put back a fix",
+    "description": "Changes something: archive a fix (archived: true) so it leaves the Fixes list and is kept, or put an archived one back (archived: false). Takes a fix id from list_fixes: session:, craft: or rewrite:. A drafted change or a rewrite a newer reading replaced cannot be put back. list_fixes with includeArchived lists the archived ones.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "description": "Project id. Optional with a project API key, which implies it.",
+          "type": "string",
+          "minLength": 36,
+          "maxLength": 36
+        },
+        "fixId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "A fix id from list_fixes (open or archived): session:<id>, craft:<id> or rewrite:<id>."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "true archives the fix; false puts it back."
+        }
+      },
+      "required": [
+        "fixId",
+        "archived"
+      ]
+    },
+    "annotations": {
+      "title": "Archive or put back a fix",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    },
+    "_meta": {
+      "sh.ratel/stage": "improve"
     }
   },
   {
@@ -4022,6 +4113,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "includeArchived": {
+          "default": false,
+          "description": "Also list the archived fixes of every kind (issueArchive), apart from the list, each with the id set_fix_archived puts back.",
+          "type": "boolean"
         }
       }
     },

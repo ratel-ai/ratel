@@ -82,6 +82,11 @@ import {
 import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-corrections/page-model";
 import { selfCorrectionsHref } from "@/lib/views/health/self-corrections/paths";
 import {
+  type ArchivedHealthIssue,
+  loadArchivedHealthIssues,
+} from "@/lib/views/health/session-issues/archived";
+import {
+  issueArchiveEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
@@ -170,6 +175,10 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   sessionIssueCoverageEnabled?: (organization: Organization) => Promise<boolean>;
   /** The Session issues page's own read; it throws when the window could not be read. */
   loadSessionIssues: (request: ProblemsPageRequest) => Promise<ProblemsPageModel>;
+  /** Whether archiving is on (`issueArchive`): archived issues leave the list. Not asked when left out (off). */
+  issueArchiveEnabled?: (organization: Organization) => Promise<boolean>;
+  /** Agent health's archived issues, for get_session_issues with includeArchived. */
+  loadArchivedHealthIssues?: (projectId: string) => Promise<ArchivedHealthIssue[]>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
 }
@@ -229,6 +238,11 @@ export const defaultHealthDeps: HealthOperationDeps = {
   sessionIssueWaitsEnabled: (organization) => sessionIssueWaitsEnabled(organization),
   sessionIssueCoverageEnabled: (organization) => sessionIssueCoverageEnabled(organization),
   loadSessionIssues: (request) => loadProblemsPage(request),
+  issueArchiveEnabled: (organization) => issueArchiveEnabled(organization),
+  loadArchivedHealthIssues: (projectId) =>
+    withStatementTimeout((db) => loadArchivedHealthIssues(projectId, db), {
+      operation: "mcp_archived_health_issues",
+    }),
   trackServerEvent,
   now: () => new Date(),
   contentOptIn: readContentOptIn,
@@ -1247,9 +1261,25 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
           .optional()
           .describe("Only the issues of this group (the result's groups)."),
         limit: limitParam,
+        includeArchived: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Also list the archived issues (issueArchive), apart from the list. They are left out of it either way.",
+          ),
       }),
       async execute(ctx, params) {
         const organization = await requireSessionIssues(deps, ctx.projectId);
+        // Off, nothing of archiving is read and the answer is as before.
+        const archive = (await deps.issueArchiveEnabled?.(organization)) ?? false;
+        if (params.includeArchived && !archive)
+          throw new McpOperationError(
+            "forbidden",
+            "Archiving is not on for this project (issueArchive).",
+            {
+              reason: "issue_archive_off",
+            },
+          );
         const limits = getAgentHealthLimits(organization);
         const windowDays = parseWindowDays(String(params.windowDays), limits.agentHealthWindowDays);
         const query = { ...DEFAULT_PROBLEMS_QUERY, days: windowDays, group: params.group ?? null };
@@ -1262,9 +1292,14 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             now: deps.now(),
             ...(skipWaits ? { skipWaits } : {}),
             ...(coverage ? { coverage } : {}),
+            ...(archive ? { archive } : {}),
           }),
           mayReadContent(ctx, deps),
         ]);
+        const archivedHealth =
+          params.includeArchived && deps.loadArchivedHealthIssues
+            ? await deps.loadArchivedHealthIssues(ctx.projectId)
+            : [];
         const tracker = new TruncationTracker();
         const rows = tracker.take(capRows(page.list.rows, params.limit));
         return {
@@ -1296,6 +1331,23 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
                 }
               : {}),
             href: problemsHref(ctx.projectId, query),
+            ...(archive ? { archivedCount: page.archived?.length ?? 0 } : {}),
+            ...(params.includeArchived
+              ? {
+                  archived: {
+                    issues: (page.archived ?? []).map((issue) => ({
+                      ...sessionIssueView(issue, content),
+                      archivedAt: issue.archivedAt,
+                    })),
+                    healthIssues: archivedHealth.map(({ id, title, subject, archivedAt }) => ({
+                      id,
+                      title,
+                      subject,
+                      archivedAt,
+                    })),
+                  },
+                }
+              : {}),
             ...withheldMarker(content),
           },
           truncated: tracker.value || page.capped !== null,
