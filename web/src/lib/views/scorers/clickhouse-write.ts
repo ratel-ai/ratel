@@ -10,7 +10,7 @@ import {
 
 /**
  * The ClickHouse copies of `trace_scorers` (to `scorers`) and `trace_scores` (to `scores`),
- * ADR-0024. The store writes each scorer it changes and each score it adds. A deleted scorer
+ * ADR-0025. The store writes each scorer it changes and each score it adds. A deleted scorer
  * takes its scores with it in Postgres (on delete cascade), so its write deletes them in ClickHouse
  * too.
  */

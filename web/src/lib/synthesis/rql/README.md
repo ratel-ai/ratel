@@ -230,7 +230,7 @@ and trace columns of `scores`) comes from a lookup view (`lookup_*`), and the pr
 only when the query names one of its columns (`CLICKHOUSE_LOOKUPS`).
 
 The database is the second wall, as the role `ratel_rql` is on Postgres (`clickhouse/access.ts`,
-ADR-0024 decision 6). With `CLICKHOUSE_RQL_PASSWORD` set, each migrate creates or updates:
+ADR-0025 decision 6). With `CLICKHOUSE_RQL_PASSWORD` set, each migrate creates or updates:
 
 - the role `<user>_reader`: SELECT on the database `rql` and on the seven telemetry tables it
   reads, nothing else (not `logs`, not the journals, not `system.query_log`);

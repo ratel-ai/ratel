@@ -37,7 +37,7 @@ export async function linkRunTasks(db: Db, now: Date): Promise<number> {
       and r.requested_by not like ${`${EVAL_TRIAL_PREFIX}%`}
     returning t.id, t.project_id, substr(t.turn_key, 6) as trace_id
   `);
-      // The trace's task list, to ClickHouse (ADR-0024).
+      // The trace's task list, to ClickHouse (ADR-0025).
       await writeClickHouse(
         tx,
         traceTasksReader,

@@ -93,7 +93,7 @@ export async function resetSiteQuality(projectId: string, db: Db): Promise<SiteQ
       ),
     )
     .returning({ id: otelSpans.id });
-  // The seed's changes, to ClickHouse (ADR-0024).
+  // The seed's changes, to ClickHouse (ADR-0025).
   await writeClickHouse(
     db,
     spansReader,

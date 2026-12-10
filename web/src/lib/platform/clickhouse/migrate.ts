@@ -6,7 +6,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { type ClickHouseSettings, openClickHouse } from "@/lib/platform/clickhouse/client";
 import { getLogger } from "@/lib/platform/logger";
 
-/** The numbered SQL files of the telemetry tables (ADR-0024). */
+/** The numbered SQL files of the telemetry tables (ADR-0025). */
 export const CLICKHOUSE_MIGRATIONS_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
   "migrations",

@@ -11,7 +11,7 @@ import {
 } from "@/lib/platform/clickhouse/write";
 
 /**
- * The ClickHouse copy of each trace's task list (to `trace_tasks`), ADR-0024. Turns and steps are
+ * The ClickHouse copy of each trace's task list (to `trace_tasks`), ADR-0025. Turns and steps are
  * not copied: a change of a trace's turns or steps writes the trace, and the reader computes its
  * tasks with the SQL of the RQL column `tasks` (migration 0123). A trace with no task left is
  * deleted.

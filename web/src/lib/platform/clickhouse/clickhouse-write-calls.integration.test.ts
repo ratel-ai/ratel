@@ -20,7 +20,7 @@ import {
 import { selectRows } from "./write";
 
 /**
- * The three tables RQL joins (ADR-0024): model calls, tool calls and task lists, written through
+ * The three tables RQL joins (ADR-0025): model calls, tool calls and task lists, written through
  * their write sites to Postgres (PGlite) and at once to ClickHouse, also after a change in place
  * and a delete. Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */

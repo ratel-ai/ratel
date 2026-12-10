@@ -1,4 +1,4 @@
-# Adds ClickHouse, the store of the telemetry tables (ADR-0024), next to Postgres.
+# Adds ClickHouse, the store of the telemetry tables (ADR-0025), next to Postgres.
 #   docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait
 #   docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d clickhouse
 #                                       ClickHouse only, for `pnpm --filter @ratel/platform dev`

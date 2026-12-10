@@ -464,7 +464,7 @@ export async function writeTurnPage(
           });
         const idByKey = new Map(written.map((w) => [`${w.sessionId}\u0000${w.turnKey}`, w.id]));
         const turnIds = [...idByKey.values()];
-        // The traces of the old steps and of the new ones get their task list again (ADR-0024).
+        // The traces of the old steps and of the new ones get their task list again (ADR-0025).
         await writeTurnTracesToClickHouse(tx, input.projectId, turnIds);
         await tx.delete(traceTurnSteps).where(inArray(traceTurnSteps.turnId, turnIds));
         const steps = chunk.flatMap((turn) => {

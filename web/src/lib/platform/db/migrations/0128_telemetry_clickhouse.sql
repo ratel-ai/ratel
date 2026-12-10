@@ -1,4 +1,4 @@
--- RTL-2192: the bookkeeping of the telemetry store in ClickHouse (ADR-0024). Each telemetry write
+-- RTL-2192: the bookkeeping of the telemetry store in ClickHouse (ADR-0025). Each telemetry write
 -- goes to Postgres and then at once to ClickHouse. telemetry_backfills is each project's backfill and
 -- the day it does next; telemetry_project_deletes the deleted projects whose ClickHouse rows are
 -- still to delete; telemetry_copy_runs when the reconciles and the ClickHouse retention last ran;

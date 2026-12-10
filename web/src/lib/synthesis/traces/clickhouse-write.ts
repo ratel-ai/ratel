@@ -11,7 +11,7 @@ import {
 } from "@/lib/platform/clickhouse/write";
 
 /**
- * The ClickHouse reader of `otel_trace_summaries` (to `traces`), ADR-0024. Each recompute of a
+ * The ClickHouse reader of `otel_trace_summaries` (to `traces`), ADR-0025. Each recompute of a
  * summary writes its trace (`recomputeTraceSummaries`). `updated_at` is
  * the Postgres value, to the microsecond: alerts read it as `known_at`.
  */

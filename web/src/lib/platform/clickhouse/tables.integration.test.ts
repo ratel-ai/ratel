@@ -4,7 +4,7 @@ import { readClickHouseMigrations, renderClickHouseSql } from "./migrate";
 import { CLICKHOUSE_SKIP, createTestClickHouse, type TestClickHouse } from "./test-support";
 
 /**
- * The eight telemetry tables (ADR-0024, "The tables"), on a database migrated with the real files.
+ * The eight telemetry tables (ADR-0025, "The tables"), on a database migrated with the real files.
  * Against `TEST_CLICKHOUSE_URL`; without it, nothing runs here.
  */
 type Table = { sortingKey: string; partitionKey: string; row: Record<string, unknown> };

@@ -2,7 +2,7 @@ import { bigint, date, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm
 import { projects } from "@/lib/platform/projects/schema";
 
 /**
- * The Postgres side of the telemetry store in ClickHouse (ADR-0024): the backfill, the deleted
+ * The Postgres side of the telemetry store in ClickHouse (ADR-0025): the backfill, the deleted
  * projects, the periodic jobs and the failed writes. Each telemetry write goes to Postgres and then
  * at once to ClickHouse (`write.ts`); these tables are only the bookkeeping around it.
  */

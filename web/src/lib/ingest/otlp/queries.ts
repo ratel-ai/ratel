@@ -116,7 +116,7 @@ export async function insertEventsWithMetrics(
   }
   const unique = [...byHash.values()];
 
-  // The stored calls go to ClickHouse once the transaction commits (ADR-0024).
+  // The stored calls go to ClickHouse once the transaction commits (ADR-0025).
   return withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
       let count = 0;
@@ -147,7 +147,7 @@ export async function insertEventsWithMetrics(
             .values(metricRows)
             .onConflictDoNothing({ target: eventMetrics.eventId });
         }
-        // The stored calls and the late metric rows, to ClickHouse (ADR-0024).
+        // The stored calls and the late metric rows, to ClickHouse (ADR-0025).
         await writeClickHouse(
           tx,
           modelCallsReader,
@@ -402,7 +402,7 @@ export async function insertOtelSpans(
   }
 
   const uniqueRows = [...byId.values()];
-  // The stored spans go to ClickHouse once the transaction commits (ADR-0024).
+  // The stored spans go to ClickHouse once the transaction commits (ADR-0025).
   return withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
       let accepted = 0;
@@ -511,7 +511,7 @@ export async function insertOtelLogs(
   }
 
   const uniqueRows = [...byId.values()];
-  // The stored logs go to ClickHouse once the transaction commits (ADR-0024).
+  // The stored logs go to ClickHouse once the transaction commits (ADR-0025).
   const result = await withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
       let accepted = 0;

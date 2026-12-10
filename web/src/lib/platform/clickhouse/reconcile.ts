@@ -9,7 +9,7 @@ import { addDays, backfillDay, dayOf, type TelemetryTable, telemetryTables } fro
 import { type CopyDb, selectRows } from "./write";
 
 /**
- * The checks and deletes that keep ClickHouse equal to Postgres beside the dual write (ADR-0024):
+ * The checks and deletes that keep ClickHouse equal to Postgres beside the dual write (ADR-0025):
  * the reconcile compares counts per project and day and backfills a day that differs; the
  * retention repeats the Postgres prunes; a deleted project's rows are deleted.
  */

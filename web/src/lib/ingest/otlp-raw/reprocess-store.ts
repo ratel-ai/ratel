@@ -94,7 +94,7 @@ export async function applyReprocessPlan(
           .values({ ...update.metric, eventId: update.eventId, projectId })
           .onConflictDoUpdate({ target: eventMetrics.eventId, set: metric });
       }
-      // The restated calls, to ClickHouse (ADR-0024); the inserts write their own.
+      // The restated calls, to ClickHouse (ADR-0025); the inserts write their own.
       await writeClickHouse(
         tx,
         modelCallsReader,

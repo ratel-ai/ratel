@@ -257,7 +257,7 @@ export async function recomputeTraceSummaries(
       changed.slice(offset, offset + TRACE_SUMMARY_RECOMPUTE_CHUNK_SIZE),
     );
   }
-  // These summaries, to ClickHouse (ADR-0024): after the commit inside `withClickHouseWrites`.
+  // These summaries, to ClickHouse (ADR-0025): after the commit inside `withClickHouseWrites`.
   await writeClickHouse(
     db,
     tracesReader,

@@ -13,7 +13,7 @@ import {
 import { RUNTIME_EVENT_RETENTION_DAYS } from "./maintenance";
 
 /**
- * The ClickHouse copy of tool calls (to `tool_calls`), ADR-0024: the `trace_events` rows of type
+ * The ClickHouse copy of tool calls (to `tool_calls`), ADR-0025: the `trace_events` rows of type
  * `invoke_end` and `invoke_error` that name a tool, as the RQL view `tool_calls` gives them
  * (migration 0123). Consolidation writes each tool call it stores, rewrites or deletes.
  */

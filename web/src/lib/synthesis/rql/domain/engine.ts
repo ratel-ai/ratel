@@ -1,7 +1,7 @@
 import type { RqlTableName } from "./catalog";
 
 /**
- * Which engine runs an RQL query (ADR-0024, stage 4). Pure: the caller reads the switch. The
+ * Which engine runs an RQL query (ADR-0025, stage 4). Pure: the caller reads the switch. The
  * tables move in two steps: first those of `RQL_CLICKHOUSE_TABLES`, then `prompts` and
  * `tool_calls` (`RQL_CLICKHOUSE_LATER`), once their copy is checked in the shadow mode.
  */

@@ -518,7 +518,7 @@ function enabledChange(enabled: boolean) {
   };
 }
 
-/** The ClickHouse copy reads the scorer again (ADR-0024). */
+/** The ClickHouse copy reads the scorer again (ADR-0025). */
 function writeScorerToClickHouse(db: ScorerDb, projectId: string, scorerId: string): Promise<void> {
   return writeClickHouse(db, scorersReader, [{ projectId, key: scorerId }]);
 }

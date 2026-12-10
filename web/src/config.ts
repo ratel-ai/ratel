@@ -287,7 +287,7 @@ const CONFIG_SCHEMA = schema({
     /** The project those calls write to, whose own analysis is not exported. */
     projectId: optional("RATEL_SELF_TELEMETRY_PROJECT_ID", configured),
   },
-  /** Where telemetry is stored besides Postgres (ADR-0024). */
+  /** Where telemetry is stored besides Postgres (ADR-0025). */
   telemetry: {
     /**
      * The ClickHouse server of the telemetry tables. Unset `url`: no ClickHouse, the app runs on

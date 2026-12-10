@@ -32,7 +32,7 @@ import {
 import { selectRows } from "./write";
 
 /**
- * The backfill, the reconcile and the deletes beside the dual write to ClickHouse (ADR-0024), with
+ * The backfill, the reconcile and the deletes beside the dual write to ClickHouse (ADR-0025), with
  * every one of the eight tables, on Postgres (PGlite) and the ClickHouse of `TEST_CLICKHOUSE_URL`;
  * without it, nothing runs here. The seeds stand for history from before the dual write: they are
  * written with no ClickHouse URL, so only the backfill brings them to ClickHouse.

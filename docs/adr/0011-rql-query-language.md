@@ -8,7 +8,7 @@ compiler, the views, the role, the runner (`web/src/lib/synthesis/rql`) and the 
 Explore on RQL (the metric form writes the text) and RQL alert rules. RQL has no flag: it is on for
 every deployment, as the rest of custom monitoring.
 
-Amended 2026-12-10: [ADR-0024](0024-telemetry-in-clickhouse.md) moves RQL to ClickHouse, behind a
+Amended 2026-12-10: [ADR-0025](0025-telemetry-in-clickhouse.md) moves RQL to ClickHouse, behind a
 switch per deployment (stage 4). The language does not change. The second wall becomes a read-only
 ClickHouse user with a row policy on `project_id`, in place of the Postgres role and views.
 
