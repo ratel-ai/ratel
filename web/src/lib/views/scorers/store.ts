@@ -12,7 +12,9 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import { getDb } from "@/lib/platform/db/client";
+import { scoreKey } from "./clickhouse-write";
 import { parseDefinition, parseFilter, TASK_SCORERS_ACTOR } from "./config";
 import { type ScorerRow, traceScorers, traceScorerTasks, traceScores } from "./schema";
 import { taskTraces } from "./traces";
@@ -137,6 +139,7 @@ export async function createScorer(
       })
       .returning({ id: traceScorers.id });
     if (!row) throw new Error("the scorer insert returned no row");
+    await markScorer(tx, projectId, row.id);
     await replaceTasks(projectId, row.id, tasks, tx);
     return row.id;
   });
@@ -170,6 +173,7 @@ export async function updateScorer(
       )
       .returning({ id: traceScorers.id });
     if (rows.length === 0) return false;
+    await markScorer(tx, projectId, scorerId);
     await replaceTasks(projectId, scorerId, tasks, tx);
     return true;
   });
@@ -193,6 +197,7 @@ export async function attachScorer(
       .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
       .returning({ id: traceScorers.id });
     if (rows.length === 0) return false;
+    await markScorer(tx, projectId, scorerId);
     await tx.insert(traceScorerTasks).values({ projectId, scorerId, taskId }).onConflictDoNothing();
     return true;
   });
@@ -225,6 +230,7 @@ export async function detachScorer(
       .update(traceScorers)
       .set({ updatedBy: actor, updatedAt: new Date() })
       .where(eq(traceScorers.id, scorerId));
+    await markScorer(tx, projectId, scorerId);
     return true;
   });
 }
@@ -237,12 +243,16 @@ export async function setScorerEnabled(
   actor: string,
   db: ScorerDb = getDb(),
 ): Promise<boolean> {
-  const rows = await db
-    .update(traceScorers)
-    .set({ ...enabledChange(enabled), updatedBy: actor, updatedAt: new Date() })
-    .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
-    .returning({ id: traceScorers.id });
-  return rows.length > 0;
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(traceScorers)
+      .set({ ...enabledChange(enabled), updatedBy: actor, updatedAt: new Date() })
+      .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
+      .returning({ id: traceScorers.id });
+    if (rows.length === 0) return false;
+    await markScorer(tx, projectId, scorerId);
+    return true;
+  });
 }
 
 /** Delete a scorer and every result it stored. */
@@ -251,11 +261,16 @@ export async function deleteScorer(
   scorerId: string,
   db: ScorerDb = getDb(),
 ): Promise<boolean> {
-  const rows = await db
-    .delete(traceScorers)
-    .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
-    .returning({ id: traceScorers.id });
-  return rows.length > 0;
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .delete(traceScorers)
+      .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
+      .returning({ id: traceScorers.id });
+    if (rows.length === 0) return false;
+    // Its copy deletes the scorer and, as the cascade here, its scores in ClickHouse.
+    await markScorer(tx, projectId, scorerId);
+    return true;
+  });
 }
 
 /** Store results; a trace the scorer already scored keeps its first one. Returns the rows added. */
@@ -264,12 +279,23 @@ export async function insertTraceScores(
   db: ScorerDb = getDb(),
 ): Promise<number> {
   if (scores.length === 0) return 0;
-  const added = await db
-    .insert(traceScores)
-    .values([...scores])
-    .onConflictDoNothing()
-    .returning({ traceId: traceScores.traceId });
-  return added.length;
+  return db.transaction(async (tx) => {
+    const added = await tx
+      .insert(traceScores)
+      .values([...scores])
+      .onConflictDoNothing()
+      .returning({
+        projectId: traceScores.projectId,
+        scorerId: traceScores.scorerId,
+        traceId: traceScores.traceId,
+      });
+    await markChanged(
+      tx,
+      "scores",
+      added.map((row) => ({ projectId: row.projectId, key: scoreKey(row.scorerId, row.traceId) })),
+    );
+    return added.length;
+  });
 }
 
 /** Per scorer id, its results of traces that started at or after `since`; with a task, only of its traces. */
@@ -470,4 +496,9 @@ function enabledChange(enabled: boolean) {
     cursorAt: sql`case when ${enabled} and not ${traceScorers.enabled} then now() else ${traceScorers.cursorAt} end`,
     cursorTraceId: sql`case when ${enabled} and not ${traceScorers.enabled} then '' else ${traceScorers.cursorTraceId} end`,
   };
+}
+
+/** The ClickHouse copy reads the scorer again (ADR-0024). */
+function markScorer(db: ScorerDb, projectId: string, scorerId: string): Promise<void> {
+  return markChanged(db, "scorers", [{ projectId, key: scorerId }]);
 }

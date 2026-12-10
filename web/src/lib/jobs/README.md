@@ -22,6 +22,7 @@ handlers and drain steps through its own `register.ts`, collected by `lib/compos
 | `scheduler.ts` | the in-process timer an all-in-one process runs the tick with (`RATEL_CRON=inprocess`, the OSS default); Cloud uses an external caller |
 | `worker.ts` | the worker's loop: one step at a time, the tick every 60 s, a drain otherwise, a 3 s wait when nothing is queued; plus the registrations' lanes (`Registration.workerLanes`, the ingest queue's persist lane), `concurrency` copies each; `analysis: false` runs only those |
 | `worker-start.ts` | the loop wired to `drainProjectJobs` (an analysis lane and an import lane), the registrations' lanes and `runDrainTick` (observed, `workerTick`), started once per process (`lanesOnly` for `APP_ROLE=persist`); once a day `reportTopQueries` logs the database's most expensive statements as `db_top_query` and resets the counts; on SIGTERM it finishes the step in flight, flushes the self-telemetry when that is on, then exits What runs `beside` the loop (the Kafka consumer) is stopped with it, before that flush |
+| `telemetry-outbox/` | the ClickHouse copy's Postgres side (ADR-0024): `telemetry_outbox`, the keys of telemetry rows a writer changed, and `telemetry_copy_cursors`, where the cursor copies of `otel_spans` and `otel_logs` are. `markChanged(tx, table, rows)` marks rows on the writer's own transaction (nothing without `CLICKHOUSE_URL`); the copy steps read, clear and report the lag (`outboxLagMs`) |
 
 ## Roles
 
