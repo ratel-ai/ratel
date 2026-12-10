@@ -461,15 +461,18 @@ function useCardsFlight(
         width: `${last.width}px`,
         zIndex,
         pointerEvents: "none",
-        transformOrigin: "top left",
       });
       ghost.append(target.cloneNode(true));
       document.body.append(ghost);
-      const back = ghost.animate([{ transform: "none" }, { transform: flight(last, home) }], {
-        duration: ms,
-        easing: FLIGHT_EASE,
-        fill: "forwards",
-      });
+      // Its place and its width change, not its scale: the words keep their size and wrap as
+      // they will on the page, so the copy lands as the page's pile and gives way to it unseen.
+      const back = ghost.animate(
+        [
+          { left: `${last.left}px`, top: `${last.top}px`, width: `${last.width}px` },
+          { left: `${home.left}px`, top: `${home.top}px`, width: `${home.width}px` },
+        ],
+        { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
+      );
       const done = () => {
         settle();
         ghost.remove();
