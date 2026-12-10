@@ -22,8 +22,25 @@ test("the pane comes from the URL and survives a reload", () => {
   assert.equal(paneQuery({ kind: "connection" }), "?view=connection");
 });
 
+test("connected with nothing linked, the pane is the link step", () => {
+  assert.deepEqual(selectedPane({}, [], [4242]), { kind: "link" });
+  assert.deepEqual(selectedPane({ view: "link" }, [5], [4242]), { kind: "link" });
+  assert.deepEqual(
+    selectedPane({ view: "link" }, [5], []),
+    { kind: "repository", repositoryId: 5 },
+    "no repository left to link falls back",
+  );
+  assert.deepEqual(selectedPane({}, [5], [4242]), { kind: "repository", repositoryId: 5 });
+  assert.deepEqual(selectedPane({ view: "connection" }, [], [4242]), { kind: "connection" });
+  assert.deepEqual(selectedPane({}, [], []), { kind: "connection" });
+  assert.equal(paneQuery({ kind: "link" }), "?view=link");
+});
+
 test("the scan status line counts the agents and names the newest commit", () => {
-  assert.equal(agentsFoundLine([]), "No agents found yet.");
+  assert.equal(
+    agentsFoundLine([]),
+    "No agents found yet. Ratel reads the code after a link: reload in a minute or two.",
+  );
   assert.equal(
     agentsFoundLine([
       { detectedAtSha: "aaaaaaa111", detectedAt: "2026-11-01T00:00:00Z" },

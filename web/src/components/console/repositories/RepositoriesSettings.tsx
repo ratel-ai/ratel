@@ -8,8 +8,9 @@ import { ConfirmDialog } from "@ratel/design-system/dialog";
 import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { Callout } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
-import { ExternalLink, FolderGit2, GitFork, Plus, RefreshCw } from "lucide-react";
+import { Check, ExternalLink, FolderGit2, GitFork, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   linkRepositoryAction,
@@ -174,16 +175,25 @@ function TwoPanes({
   restricted: boolean;
   firstBuild: FirstBuild;
 }) {
+  const router = useRouter();
   const [linking, setLinking] = useState<number | null>(null);
 
   async function link(repository: AvailableRepository) {
     setLinking(repository.repositoryId);
     try {
       const result = await linkRepositoryAction(projectId, repository.repositoryId);
-      toast(
-        result.ok
-          ? { title: "Repository linked", description: repository.fullName, tone: "success" }
-          : { title: "Couldn't link the repository", description: result.error, tone: "danger" },
+      if (!result.ok) {
+        toast({ title: "Couldn't link the repository", description: result.error, tone: "danger" });
+        return;
+      }
+      toast({
+        title: "Repository linked",
+        description: `Ratel is finding the agents in ${repository.fullName}.`,
+        tone: "success",
+      });
+      // Open the linked repository: its agents show there once Ratel has read the code.
+      router.push(
+        `${root}${paneQuery({ kind: "repository", repositoryId: repository.repositoryId })}`,
       );
     } finally {
       setLinking(null);
@@ -221,6 +231,12 @@ function TwoPanes({
             </span>
           </Link>
         ))}
+        {repositories.available.length > 0 ? (
+          <Link {...leftLink({ kind: "link" }, pane.kind === "link")}>
+            <Plus aria-hidden strokeWidth={1.5} />
+            Link repositories
+          </Link>
+        ) : null}
         {repositories.available.map((repository) => (
           <div
             key={repository.repositoryId}
@@ -244,13 +260,26 @@ function TwoPanes({
           </div>
         ))}
         <hr className="my-2 border-line" />
-        <Link {...leftLink({ kind: "connection" }, pane.kind === "connection" || !selected)}>
+        <Link
+          {...leftLink(
+            { kind: "connection" },
+            pane.kind === "connection" || (!selected && pane.kind !== "link"),
+          )}
+        >
           <GitFork aria-hidden strokeWidth={1.5} />
           GitHub connection
         </Link>
       </nav>
       <div className="min-w-0">
-        {selected ? (
+        {pane.kind === "link" && !selected ? (
+          <LinkStep
+            root={root}
+            available={repositories.available}
+            linking={linking}
+            restricted={restricted}
+            onLink={link}
+          />
+        ) : selected ? (
           <RepositoryDetail
             projectId={projectId}
             repository={selected}
@@ -266,6 +295,97 @@ function TwoPanes({
           />
         )}
       </div>
+    </div>
+  );
+}
+
+const LINK_STEPS = ["Connect GitHub", "Link repositories", "Ratel finds the agents"] as const;
+
+/**
+ * The step after Connect GitHub: the repositories of the installations, each with `Link`. Linking
+ * stays a choice per repository: an installation can cover a whole organization, and each link
+ * reads the code with a model.
+ */
+function LinkStep({
+  root,
+  available,
+  linking,
+  restricted,
+  onLink,
+}: {
+  root: string;
+  available: readonly AvailableRepository[];
+  linking: number | null;
+  restricted: boolean;
+  onLink: (repository: AvailableRepository) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-5">
+      <ol aria-label="Steps" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-ui">
+        {LINK_STEPS.map((step, index) => (
+          <li
+            key={step}
+            aria-current={index === 1 ? "step" : undefined}
+            className={cn(
+              "flex items-center gap-2",
+              index === 0 ? "text-fg-muted" : index === 1 ? "font-medium text-fg" : "text-fg-faint",
+            )}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-5 items-center justify-center rounded-full border text-xs",
+                index === 1 ? "border-fg text-fg" : "border-line",
+              )}
+            >
+              {index === 0 ? <Check className="size-3" /> : index + 1}
+            </span>
+            {step}
+          </li>
+        ))}
+      </ol>
+      <div>
+        <h3 className="text-sm font-semibold text-fg">Link your repositories</h3>
+        <p className="mt-1 text-ui text-fg-muted">
+          GitHub is connected. Now link the repositories that hold this project&apos;s agents. Ratel
+          reads each one you link, finds its agents and matches them with your traces.
+        </p>
+      </div>
+      <ul className="divide-y divide-line rounded-lg border border-line">
+        {available.map((repository) => (
+          <li
+            key={repository.repositoryId}
+            className="flex items-center justify-between gap-3 px-4 py-3"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <FolderGit2 aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
+              <span translate="no" className="truncate text-ui font-medium text-fg">
+                {repository.fullName}
+              </span>
+              {repository.private ? <Badge>Private</Badge> : null}
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={restricted || linking !== null}
+              onClick={() => onLink(repository)}
+              aria-label={`Link ${repository.fullName}`}
+            >
+              {linking === repository.repositoryId ? "Linking…" : "Link"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-ui text-fg-muted">
+        Missing a repository? Add it to the installation on GitHub, from{" "}
+        <Link
+          href={`${root}${paneQuery({ kind: "connection" })}`}
+          className="text-fg underline underline-offset-2"
+        >
+          GitHub connection
+        </Link>
+        .
+      </p>
     </div>
   );
 }

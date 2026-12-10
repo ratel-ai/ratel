@@ -3,44 +3,51 @@
  * an agent scan, the tool counts and when the page offers the first simulated agent build.
  */
 
-/** What the right pane shows: one repository, or the GitHub connection. */
+/** What the right pane shows: one repository, the step that links repositories, or the GitHub connection. */
 export type RepositoriesPane =
   | { kind: "repository"; repositoryId: number }
+  | { kind: "link" }
   | { kind: "connection" };
 
 /** Query keys of the selected pane, so a reload or a shared link opens the same view. */
 export const PANE_PARAMS = { repository: "repo", view: "view" } as const;
 
 /**
- * The pane from the URL: `?repo=<id>` of a linked repository, `?view=connection`, else the first
- * linked repository, else the connection.
+ * The pane from the URL: `?view=connection`, `?view=link` while a repository is left to link,
+ * `?repo=<id>` of a linked repository, else the first linked repository, else the link step while
+ * GitHub is connected and a repository can be linked, else the connection.
  */
 export function selectedPane(
   search: { repo?: string | readonly string[]; view?: string | readonly string[] },
   linked: readonly number[],
+  available: readonly number[] = [],
 ): RepositoriesPane {
   const first = (value: string | readonly string[] | undefined) =>
     typeof value === "string" ? value : value?.[0];
-  if (first(search.view) === "connection") return { kind: "connection" };
+  const view = first(search.view);
+  if (view === "connection") return { kind: "connection" };
+  if (view === "link" && available.length > 0) return { kind: "link" };
   const id = Number(first(search.repo));
   if (Number.isSafeInteger(id) && linked.includes(id))
     return { kind: "repository", repositoryId: id };
   const head = linked[0];
-  return head === undefined ? { kind: "connection" } : { kind: "repository", repositoryId: head };
+  if (head !== undefined) return { kind: "repository", repositoryId: head };
+  return available.length > 0 ? { kind: "link" } : { kind: "connection" };
 }
 
 /** The query string that opens a pane. */
 export function paneQuery(pane: RepositoriesPane): string {
-  return pane.kind === "connection"
-    ? `?${PANE_PARAMS.view}=connection`
-    : `?${PANE_PARAMS.repository}=${pane.repositoryId}`;
+  if (pane.kind === "repository") return `?${PANE_PARAMS.repository}=${pane.repositoryId}`;
+  return `?${PANE_PARAMS.view}=${pane.kind}`;
 }
 
 /** "2 agents found at 76e27c1": the agents of one repository and the newest commit read. */
 export function agentsFoundLine(
   agents: readonly { detectedAtSha: string; detectedAt: string }[],
 ): string {
-  if (agents.length === 0) return "No agents found yet.";
+  if (agents.length === 0) {
+    return "No agents found yet. Ratel reads the code after a link: reload in a minute or two.";
+  }
   const newest = [...agents].sort((a, b) => b.detectedAt.localeCompare(a.detectedAt))[0];
   return `${plural(agents.length, "agent")} found at ${newest?.detectedAtSha.slice(0, 7)}.`;
 }

@@ -81,6 +81,7 @@ async function RepositoriesSettingsPageContent({
   const pane = selectedPane(
     { repo: search.repo, view: search.view },
     repositories.linked.map((repository) => repository.repositoryId),
+    repositories.available.map((repository) => repository.repositoryId),
   );
   const firstBuild = offerFirstBuild({
     linkedRepositories: repositories.linked.length,
