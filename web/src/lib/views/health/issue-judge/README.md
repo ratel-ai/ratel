@@ -79,3 +79,15 @@ in at least 5 sessions and 5% of the runs answered (`readPasses`), it is stored 
 `agent_found` issue (subject the proposal's id, to look at), which the next run investigates first;
 below either bound it is `rejected`. An `agent_found` cause is checked on the sessions its question
 was true of. The four fixed questions keep running beside it.
+
+RC-2082 shows the agent's work, behind `sessionIssueAgent` (`agentWork` on the page and
+`get_session_issues`; nothing is read with it off, and the judge's own read stays judge-only). A
+finding whose cause passed its check shows in the Panel as the judge's does, marked "Found by
+Ratel's agent, checked on your traces" with "See the investigation" opening its thread; the mark
+and the link count in the Panel's 60 words. An `agent_found` issue is listed under "Found by
+Ratel's agent" (`readAgentFoundRows`, `FoundIssues`) with "in N of M runs", not counted in calls,
+a Hypothesis with no cause or fix until its investigation passes; it archives like any stored issue.
+A passed agent fix is on Fixes as kind `agent_fix` (`readAgentFixes`), with its counts, its cause,
+its check and the investigation link. It is the stored issue's session fix (`session:<row id>`), so
+it archives and comes back through `fix_archived_at`, and a rule's own fix for the same issue comes
+first. Agent health issues (signals) get no agent fix on Fixes yet.

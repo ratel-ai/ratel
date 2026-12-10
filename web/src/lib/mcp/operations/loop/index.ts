@@ -55,6 +55,7 @@ import type { FixExperimentRow, FixShipmentRow } from "@/lib/views/fixes/schema"
 import { filterFixes, findFix } from "@/lib/views/fixes/select";
 import { type FixShipped, shippedByFix, shippedFor } from "@/lib/views/fixes/shipped";
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
+import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
 import {
   experimentRef,
@@ -182,10 +183,15 @@ export const defaultLoopDeps: LoopOperationDeps = {
     const organization = await getOrganizationByProjectId(projectId);
     return organization ? issueArchiveEnabled(organization) : false;
   },
-  loadArchivedFixes: (projectId) =>
-    withStatementTimeout((db) => loadArchivedFixes(projectId, db), {
-      operation: "mcp_archived_fixes",
-    }),
+  loadArchivedFixes: async (projectId) => {
+    const organization = await getOrganizationByProjectId(projectId);
+    // Fail closed: off, no fix of the Project Agent is read.
+    const agentFixes = organization ? await sessionIssueAgentEnabled(organization) : false;
+    return withStatementTimeout(
+      (db) => loadArchivedFixes(projectId, db, agentFixes ? { agentFixes } : {}),
+      { operation: "mcp_archived_fixes" },
+    );
+  },
   recordLineage,
   createFixExperiment,
   getFixExperiment,
@@ -354,7 +360,20 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
     case "issue":
     case "intent":
     case "session":
-      return { type: "agent_change", steps: detail.changes, caveat: detail.caveat };
+      return {
+        type: "agent_change",
+        steps: detail.changes,
+        caveat: detail.caveat,
+        // A Project Agent's fix (`sessionIssueAgent`): the cause it proved and its investigation.
+        ...(detail.source === "session" && detail.agent
+          ? {
+              writtenBy: detail.agent.mark,
+              cause: detail.agent.cause,
+              check: detail.agent.check,
+              investigation: detail.agent.investigation,
+            }
+          : {}),
+      };
   }
 }
 

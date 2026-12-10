@@ -235,6 +235,18 @@ export interface SessionIssueDetail {
   suggestions?: SessionSuggestion[];
   /** Set once the fix is marked applied: how often the issue happened before, how often since, and the verdict. */
   measured?: FixMeasured;
+  /** Set for a Project Agent's fix (`agent_fix`): the cause it found, its check, and its investigation. */
+  agent?: AgentFixFinding;
+}
+
+/** What a Project Agent investigation found behind its fix, checked on the project's traces. */
+export interface AgentFixFinding {
+  cause: string;
+  /** "true in 9 of 10 sessions with the issue, 0 of 12 without". */
+  check: string;
+  /** "Found by Ratel's agent, checked on your traces". */
+  mark: string;
+  investigation: { label: string; threadId: string; href: string };
 }
 
 /**

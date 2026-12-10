@@ -7,6 +7,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AskAboutIssue } from "@/components/console/agent/AskAboutIssue";
 import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
+import { agentHref } from "@/lib/agents/paths";
 import {
   causeSentence,
   ruledOutSentence,
@@ -43,7 +44,9 @@ import {
   type CheckCounts,
   checkSentence,
   clipWords,
-  FINDING_MARK,
+  findingMark,
+  findingMarkWords,
+  INVESTIGATION_LINK,
   type ShownFinding,
   wordCount,
 } from "@/lib/views/health/issue-judge/shown";
@@ -400,11 +403,27 @@ function Evidence({ evidence, proof }: { evidence: IssueEvidence; proof: string 
 /** The sentence's first letter in capitals. */
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Who wrote the words above it: a model, whose cause was checked on the project's own traces. */
-function FindingMark() {
+/**
+ * Who wrote the words above it: a model, whose cause was checked on the project's own traces.
+ * A Project Agent finding (`sessionIssueAgent`) links to the investigation that found it.
+ */
+function FindingMark({ projectId, finding }: { projectId: string; finding: ShownFinding }) {
   return (
     <p className="text-xs text-fg-subtle" data-finding-mark="">
-      {FINDING_MARK}
+      {findingMark(finding)}
+      {finding.agentThreadId ? (
+        <>
+          {" · "}
+          <Link
+            href={agentHref(projectId, finding.agentThreadId)}
+            prefetch={false}
+            className="rounded-sm text-fg-muted underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            data-finding-investigation={finding.agentThreadId}
+          >
+            {INVESTIGATION_LINK}
+          </Link>
+        </>
+      ) : null}
     </p>
   );
 }
@@ -413,7 +432,7 @@ function FindingMark() {
  * What the issue judge found and proved, in full: the problem, the cause with the counts of its
  * check, and the fix with its steps, marked as written by Ratel's agent. In "Details".
  */
-function FindingBlock({ finding }: { finding: ShownFinding }) {
+function FindingBlock({ projectId, finding }: { projectId: string; finding: ShownFinding }) {
   return (
     <Block title="Ratel's agent">
       <div className="flex flex-col gap-1.5" data-finding="">
@@ -438,7 +457,7 @@ function FindingBlock({ finding }: { finding: ShownFinding }) {
             ) : null}
           </div>
         ) : null}
-        <FindingMark />
+        <FindingMark projectId={projectId} finding={finding} />
       </div>
     </Block>
   );
@@ -523,7 +542,7 @@ export function IssuePanelBody({
         <p className="text-sm text-fg">{problemSummary(issue)}</p>
       </Block>
       <CauseBlock issue={issue} working={fix?.working === true} />
-      {issue.finding ? <FindingBlock finding={issue.finding} /> : null}
+      {issue.finding ? <FindingBlock projectId={projectId} finding={issue.finding} /> : null}
       {issue.evidence ? <Evidence evidence={issue.evidence} proof={proof} /> : null}
       <NextStepBlock issue={issue} fix={fix} proof={proof} />
       {also.length > 0 ? (
@@ -603,8 +622,8 @@ export function IssuePanelBody({
       problem={top ? top.problem : problemSummary(issue)}
       importance={<ImportanceText parts={importance} />}
       next={
-        top ? (
-          <FindingNext top={top} />
+        top && finding ? (
+          <FindingNext projectId={projectId} finding={finding} top={top} />
         ) : (
           <IssueNextUp projectId={projectId} issue={issue} fix={fix} proof={proof} days={days} />
         )
@@ -650,7 +669,7 @@ function findingTop(finding: ShownFinding, importanceWords: number): FindingTop 
     importanceWords +
     wordCount(title) +
     wordCount(counts) +
-    wordCount(FINDING_MARK) +
+    findingMarkWords(finding) +
     (finding.fix ? 1 : 0); // "Fix:"
   const texts = [finding.problem, finding.cause, finding.fix?.what ?? ""];
   const [problem, cause, fix] = shareWords(
@@ -680,7 +699,15 @@ function shareWords(needs: readonly number[], budget: number): number[] {
 }
 
 /** The finding as the next step: its cause with the check's counts, its fix, and who wrote them. */
-function FindingNext({ top }: { top: FindingTop }) {
+function FindingNext({
+  projectId,
+  finding,
+  top,
+}: {
+  projectId: string;
+  finding: ShownFinding;
+  top: FindingTop;
+}) {
   return (
     <Block title={top.title}>
       <p className="text-sm text-fg" data-panel-next="finding">
@@ -691,7 +718,7 @@ function FindingNext({ top }: { top: FindingTop }) {
           Fix: {top.fix}
         </p>
       ) : null}
-      <FindingMark />
+      <FindingMark projectId={projectId} finding={finding} />
     </Block>
   );
 }

@@ -35,6 +35,7 @@ import {
 } from "@/lib/views/health/session-issues/signal-rows";
 import { ArchivedIssues } from "./ArchivedIssues";
 import { plural, SESSION_ISSUES_DESCRIPTION, SESSION_ISSUES_TITLE } from "./copy";
+import { FoundIssues } from "./FoundIssues";
 import { IssuesTable } from "./IssueTables";
 import { ReadIssues } from "./ReadIssues";
 import { WithheldNote } from "./WithheldNote";
@@ -104,6 +105,7 @@ export function SessionIssuesView({
                   session: model.archived,
                   health: archivedHealth ?? [],
                   ...(model.archivedReads ? { reads: model.archivedReads } : {}),
+                  ...(model.archivedFound ? { found: model.archivedFound } : {}),
                 }
               : null
           }
@@ -222,6 +224,14 @@ function Body({
           <ReadIssues
             projectId={projectId}
             rows={model.reads}
+            days={query.days}
+            archive={archived !== null}
+          />
+        ) : null}
+        {list.view === "issues" && model.found && model.found.length > 0 ? (
+          <FoundIssues
+            projectId={projectId}
+            rows={model.found}
             days={query.days}
             archive={archived !== null}
           />

@@ -9,6 +9,7 @@ import { sessionFixesEnabled } from "@/lib/views/fixes/gate";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import {
+  sessionIssueAgentEnabled,
   sessionIssueJudgeEnabled,
   sessionIssueReadsEnabled,
 } from "@/lib/views/health/issue-judge/gate";
@@ -74,6 +75,8 @@ export default async function SessionIssuesPage({
   const findings = await sessionIssueJudgeEnabled(organization);
   // Fail closed: off, no question a model read is listed.
   const reads = await sessionIssueReadsEnabled(organization);
+  // Fail closed: off, nothing the Project Agent found or checked is read or shown.
+  const agentWork = await sessionIssueAgentEnabled(organization);
   const loadModel = () =>
     loadOrFallback({
       operation: "session_issues_page",
@@ -88,6 +91,7 @@ export default async function SessionIssuesPage({
           ...(archive ? { archive } : {}),
           ...(findings ? { findings } : {}),
           ...(reads ? { reads } : {}),
+          ...(agentWork ? { agentWork } : {}),
         }),
     });
 

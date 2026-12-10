@@ -40,7 +40,16 @@ export function archivedIssueItems(archived: Archived): Item[] {
       archivedAt: row.archivedAt,
     }),
   );
-  return [...session, ...health, ...reads].sort((a, b) =>
+  const found = (archived.found ?? []).map(
+    (row): Item => ({
+      id: row.id,
+      ref: { kind: "session_issue", issueKind: row.kind, subjectKey: row.subjectKey },
+      title: row.title,
+      label: `${PROBLEM_GROUP_LABELS[row.group]} · found by Ratel's agent`,
+      archivedAt: row.archivedAt,
+    }),
+  );
+  return [...session, ...health, ...reads, ...found].sort((a, b) =>
     (b.archivedAt ?? "").localeCompare(a.archivedAt ?? ""),
   );
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentHref } from "@/lib/agents/paths";
 import { composition } from "@/lib/composition/ports";
 import { scheduleProjectDrain } from "@/lib/jobs/route-helpers";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
@@ -64,8 +65,18 @@ import {
   readIssueExamples,
   turnsPerIssue,
 } from "@/lib/views/health/issue-examples";
-import { sessionIssueJudgeEnabled } from "@/lib/views/health/issue-judge/gate";
-import { checkSentence, FINDING_MARK } from "@/lib/views/health/issue-judge/shown";
+import type { FoundIssueRow } from "@/lib/views/health/issue-judge/found-rows";
+import { foundByAgent } from "@/lib/views/health/issue-judge/found-rows";
+import {
+  sessionIssueAgentEnabled,
+  sessionIssueJudgeEnabled,
+} from "@/lib/views/health/issue-judge/gate";
+import {
+  checkSentence,
+  findingMark,
+  INVESTIGATION_LINK,
+  type ShownFinding,
+} from "@/lib/views/health/issue-judge/shown";
 import { type IssueRow, issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { type HealthPageState, READING_REQUEST_COOLDOWN_MS } from "@/lib/views/health/page-state";
@@ -181,6 +192,8 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   issueArchiveEnabled?: (organization: Organization) => Promise<boolean>;
   /** Whether the issue judge's findings show (`sessionIssueJudge`). Not asked when left out (off). */
   sessionIssueJudgeEnabled?: (organization: Organization) => Promise<boolean>;
+  /** Whether the Project Agent's work shows (`sessionIssueAgent`). Not asked when left out (off). */
+  sessionIssueAgentEnabled?: (organization: Organization) => Promise<boolean>;
   /** Agent health's archived issues, for get_session_issues with includeArchived. */
   loadArchivedHealthIssues?: (projectId: string) => Promise<ArchivedHealthIssue[]>;
   trackServerEvent: typeof trackServerEvent;
@@ -243,6 +256,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
   sessionIssueCoverageEnabled: (organization) => sessionIssueCoverageEnabled(organization),
   loadSessionIssues: (request) => loadProblemsPage(request),
   sessionIssueJudgeEnabled: (organization) => sessionIssueJudgeEnabled(organization),
+  sessionIssueAgentEnabled: (organization) => sessionIssueAgentEnabled(organization),
   issueArchiveEnabled: (organization) => issueArchiveEnabled(organization),
   loadArchivedHealthIssues: (projectId) =>
     withStatementTimeout((db) => loadArchivedHealthIssues(projectId, db), {
@@ -323,7 +337,50 @@ async function requireSessionIssues(
  * from the calls and can quote an error's message, so they follow the captured
  * content rule; the name, the counts and the waste are figures.
  */
-function sessionIssueView(issue: SessionIssueRow, content: boolean) {
+/** A shown finding, marked as a model's words; a Project Agent's links to its investigation. */
+function findingView(finding: ShownFinding, projectId: string) {
+  return {
+    writtenBy: findingMark(finding),
+    problem: finding.problem,
+    cause: finding.cause,
+    check: checkSentence(finding.counts),
+    counts: finding.counts,
+    fix: finding.fix,
+    ...(finding.agentThreadId
+      ? {
+          investigation: {
+            label: INVESTIGATION_LINK,
+            threadId: finding.agentThreadId,
+            href: agentHref(projectId, finding.agentThreadId),
+          },
+        }
+      : {}),
+  };
+}
+
+/** An issue Ratel's agent found (`sessionIssueAgent`): not counted in calls; its words only with content allowed. */
+function foundIssueView(row: FoundIssueRow, content: boolean, projectId: string) {
+  return {
+    id: row.id,
+    group: row.group,
+    foundBy: foundByAgent(row.yes, row.asked),
+    runsYes: row.yes,
+    runsAsked: row.asked,
+    countedInCalls: false,
+    tier: row.finding ? "supported" : "hypothesis",
+    sessionIds: row.sessionIds,
+    lastSeenAt: row.lastSeenAt,
+    ...(content
+      ? {
+          title: row.title,
+          problem: row.problem,
+          ...(row.finding ? { finding: findingView(row.finding, projectId) } : {}),
+        }
+      : {}),
+  };
+}
+
+function sessionIssueView(issue: SessionIssueRow, content: boolean, projectId: string) {
   return {
     id: issue.id,
     kind: issue.kind,
@@ -350,18 +407,7 @@ function sessionIssueView(issue: SessionIssueRow, content: boolean) {
               }
             : {}),
           // What the issue judge found and proved (sessionIssueJudge), marked as a model's words.
-          ...(issue.finding
-            ? {
-                finding: {
-                  writtenBy: FINDING_MARK,
-                  problem: issue.finding.problem,
-                  cause: issue.finding.cause,
-                  check: checkSentence(issue.finding.counts),
-                  counts: issue.finding.counts,
-                  fix: issue.finding.fix,
-                },
-              }
-            : {}),
+          ...(issue.finding ? { finding: findingView(issue.finding, projectId) } : {}),
           ...(issue.evidence
             ? {
                 evidence: {
@@ -1305,6 +1351,8 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const coverage = (await deps.sessionIssueCoverageEnabled?.(organization)) ?? false;
         // Off, no finding is read and the answer carries nothing a model wrote.
         const findings = (await deps.sessionIssueJudgeEnabled?.(organization)) ?? false;
+        // Off, nothing the Project Agent found or checked is read.
+        const agentWork = (await deps.sessionIssueAgentEnabled?.(organization)) ?? false;
         const [page, content] = await Promise.all([
           deps.loadSessionIssues({
             projectId: ctx.projectId,
@@ -1314,6 +1362,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             ...(coverage ? { coverage } : {}),
             ...(archive ? { archive } : {}),
             ...(findings ? { findings } : {}),
+            ...(agentWork ? { agentWork } : {}),
           }),
           mayReadContent(ctx, deps),
         ]);
@@ -1340,7 +1389,14 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               label: PROBLEM_GROUP_LABELS[group],
               count,
             })),
-            issues: rows.map((issue) => sessionIssueView(issue, content)),
+            issues: rows.map((issue) => sessionIssueView(issue, content, ctx.projectId)),
+            ...(page.found
+              ? {
+                  foundByAgent: page.found.map((row) =>
+                    foundIssueView(row, content, ctx.projectId),
+                  ),
+                }
+              : {}),
             // What the telemetry lacks for a rule to judge it, and what was left out for want of evidence.
             gaps: page.gaps.map(({ key, missing, send }) => ({ key, missing, send })),
             withheld: page.withheld,
@@ -1357,7 +1413,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               ? {
                   archived: {
                     issues: (page.archived ?? []).map((issue) => ({
-                      ...sessionIssueView(issue, content),
+                      ...sessionIssueView(issue, content, ctx.projectId),
                       archivedAt: issue.archivedAt,
                     })),
                     healthIssues: archivedHealth.map(({ id, title, subject, archivedAt }) => ({

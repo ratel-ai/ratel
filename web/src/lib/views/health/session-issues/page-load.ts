@@ -6,7 +6,7 @@ import {
 } from "@/lib/readings/session-issues/queries";
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import type { ProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
-import { readIssueFindings, readModelReadRows } from "../issue-judge/store";
+import { readAgentFoundRows, readIssueFindings, readModelReadRows } from "../issue-judge/store";
 import { buildProblemsPage, EMPTY_PROBLEM_ANALYSIS, type ProblemsPageModel } from "./page-model";
 import type { ProblemsQuery } from "./paths";
 import { readRunSummaries } from "./run-summaries";
@@ -41,6 +41,8 @@ export interface ProblemsPageRequest {
   findings?: boolean;
   /** List the questions a model read, from storage (`sessionIssueReads`). Off unless a caller turns it on. */
   reads?: boolean;
+  /** Show the Project Agent's work (`sessionIssueAgent`): its checked findings and the issues it found. Off unless a caller turns it on. */
+  agentWork?: boolean;
 }
 
 /** The window's events read and analyzed, against any database a bounded read runs on. */
@@ -72,14 +74,17 @@ export async function readProblemsPage(
     ...(request.coverage ? { coverage: true } : {}),
   });
   // The findings of the issues read, in one query; with the switch off nothing is read.
-  const findings = request.findings
-    ? await readIssueFindings(
-        projectId,
-        analysis.problems.map((problem) => problem.id),
-        db,
-      )
-    : undefined;
+  const findings =
+    request.findings || request.agentWork
+      ? await readIssueFindings(
+          projectId,
+          analysis.problems.map((problem) => problem.id),
+          db,
+          { judge: request.findings === true, agent: request.agentWork === true },
+        )
+      : undefined;
   const reads = request.reads ? await readModelReadRows(projectId, db) : undefined;
+  const found = request.agentWork ? await readAgentFoundRows(projectId, db) : undefined;
   return buildProblemsPage({
     projectId,
     query,
@@ -88,6 +93,7 @@ export async function readProblemsPage(
     ...(archived ? { archived } : {}),
     ...(findings ? { findings } : {}),
     ...(reads ? { reads } : {}),
+    ...(found ? { found } : {}),
   });
 }
 

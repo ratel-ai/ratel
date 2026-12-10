@@ -5,6 +5,7 @@ import { matchQualityProposals } from "@/lib/synthesis/match-quality/schema";
 import { KIND_LABELS } from "@/lib/synthesis/tool-crafter/kinds";
 import { toolCraftProposals } from "@/lib/synthesis/tool-crafter/schema";
 import type { CraftKind } from "@/lib/synthesis/tool-crafter/types";
+import { readAgentFixes } from "@/lib/views/health/issue-judge/store";
 import { listArchivedSessionIssues } from "@/lib/views/health/session-issues/stored";
 import type { ArchiveFixKind, FixRef } from "./archive";
 import { FIX_KIND_LABELS } from "./kinds";
@@ -41,8 +42,9 @@ const iso = (value: unknown): string | null => {
 export async function loadArchivedFixes(
   projectId: string,
   db: BoundReadDb = getDb(),
+  options: { agentFixes?: boolean } = {},
 ): Promise<ArchivedFix[]> {
-  const [sessions, drafts, rewrites] = await Promise.all([
+  const [sessions, drafts, rewrites, agentFixes] = await Promise.all([
     listArchivedSessionIssues(projectId, db),
     // The newest run's archived drafts, one per change (kind and tools).
     db.execute(sql`
@@ -66,6 +68,8 @@ export async function loadArchivedFixes(
       order by p.updated_at desc
       limit ${ARCHIVED_FIXES_READ}
     `),
+    // The Project Agent's archived fixes (`sessionIssueAgent`): asked only with the switch on.
+    options.agentFixes ? readAgentFixes(projectId, db, { archived: true }) : Promise.resolve([]),
   ]);
   const fixes: ArchivedFix[] = [];
   for (const archived of sessions) {
@@ -79,6 +83,19 @@ export async function loadArchivedFixes(
       title: sessionFixTitles(archived.issue, kind, archived.issue.toolIds).title,
       label: FIX_KIND_LABELS[kind],
       archivedAt: new Date(archived.fixArchivedAt).toISOString(),
+    });
+  }
+  for (const row of agentFixes) {
+    const id = `session:${row.rowId}`;
+    // A rule's own fix for the same issue is the one archived.
+    if (fixes.some((fix) => fix.id === id)) continue;
+    fixes.push({
+      id,
+      kind: "session_fix",
+      ref: { kind: "session_fix", issueIds: [row.rowId] },
+      title: row.finding.fix.what,
+      label: FIX_KIND_LABELS.agent_fix,
+      archivedAt: row.fixArchivedAt,
     });
   }
   for (const row of drafts.rows as {

@@ -39,6 +39,8 @@ export const FIX_KIND_GROUP: Readonly<Record<FixKind, FixGroup>> = {
   direct: "tools",
   // The model a task runs on: set where the agent is configured.
   model: "tools",
+  // A change the agent wrote from the traces: made in the agent or its tools.
+  agent_fix: "tools",
   skill: "skills",
   "fewer-results": "ranking",
 };

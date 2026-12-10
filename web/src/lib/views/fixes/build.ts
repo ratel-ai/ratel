@@ -3,10 +3,18 @@ import { editionServiceName } from "@/lib/platform/app-config";
 import { TOPIC_WINDOW_DAYS } from "@/lib/readings/topics/types";
 import { isImportant } from "@/lib/readings/trace-problems/importance";
 import { DEFAULT_PROBLEM_THRESHOLDS } from "@/lib/readings/trace-problems/thresholds";
+import type { ProblemSeverity } from "@/lib/readings/trace-problems/types";
 import {
   catalogIdentities,
   unknownToolStanding,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
+import {
+  checkSentence,
+  findingMark,
+  INVESTIGATION_LINK,
+  investigationHref,
+} from "@/lib/views/health/issue-judge/shown";
+import type { AgentFixRow } from "@/lib/views/health/issue-judge/store";
 import { problemPeekHref, problemsHref } from "@/lib/views/health/session-issues/paths";
 import { causeFix } from "./cause-fixes";
 import { type CatalogTool, catalogIndex, codeFreeFix } from "./code-free";
@@ -233,6 +241,11 @@ export interface FixesInput {
    * with its before and since already read; absent or null lists none.
    */
   sessionApplied?: readonly AppliedSessionFixInput[] | null;
+  /**
+   * Open issues whose Project Agent finding passed its check and names a fix (`sessionIssueAgent`),
+   * the widest first; absent or null reads none. A rule's own fix for the same issue comes first.
+   */
+  agentFixes?: readonly AgentFixRow[] | null;
 }
 
 /** A session issue whose fix was marked applied, measured. */
@@ -575,6 +588,13 @@ export function buildFixes(raw: FixesInput): FixesModel {
     sessionFixes.set(key, seed);
   }
   seeds.push(...sessionFixes.values());
+
+  // 2d. The Project Agent's checked fixes: one per issue, unless a rule's own fix already covers it.
+  for (const row of input.agentFixes ?? []) {
+    const id = `session:${row.rowId}`;
+    if (seeds.some((seed) => seed.id === id || seed.aliases.includes(id))) continue;
+    seeds.push(agentFixSeed(input.projectId, row));
+  }
 
   // 3. Finish every fix and order the lists.
   const colors = taskColors(input.tasks.map((task) => ({ id: task.id, runs: task.runs })));
@@ -969,6 +989,63 @@ function sessionIssueSeed(
     appliedAt: null,
     issues: [],
     issueRefs: [ref],
+  };
+}
+
+const AGENT_FIX_SEVERITIES: readonly ProblemSeverity[] = ["high", "medium", "low"];
+
+/** A Project Agent's fix (`agent_fix`): its change and steps, the cause it proved, and its investigation. */
+function agentFixSeed(projectId: string, row: AgentFixRow): Seed {
+  const { finding } = row;
+  const severity = AGENT_FIX_SEVERITIES.find((value) => value === row.severity) ?? ("low" as const);
+  const rank = sessionFixRank({ severity, sessions: row.sessions });
+  const check = checkSentence(finding.counts);
+  return {
+    id: `session:${row.rowId}`,
+    source: "session",
+    sourceId: row.rowId,
+    aliases: [],
+    kind: "agent_fix",
+    status: "open",
+    toolIds: [...row.toolIds],
+    taskIds: [],
+    topicIds: [],
+    intentId: null,
+    intentName: null,
+    title: {},
+    titles: { title: finding.fix.what, short: finding.fix.what },
+    why: `${finding.cause} (${check}).`,
+    effect: null,
+    gain: null,
+    evidence: sessionFixEvidence(row),
+    copy: null,
+    apply: false,
+    dismiss: true,
+    revert: false,
+    detail: {
+      source: "session",
+      changes: [finding.fix.what, ...finding.fix.steps],
+      caveat: null,
+      figures: [
+        { label: "Sessions", value: row.sessions.toLocaleString("en-US") },
+        ...(row.calls > 0 ? [{ label: "Calls", value: row.calls.toLocaleString("en-US") }] : []),
+      ],
+      agent: {
+        cause: finding.cause,
+        check,
+        mark: findingMark(finding),
+        investigation: {
+          label: INVESTIGATION_LINK,
+          threadId: finding.agentThreadId,
+          href: investigationHref(projectId, finding.agentThreadId),
+        },
+      },
+    },
+    measured: false,
+    score: rank.score,
+    count: rank.count,
+    appliedAt: null,
+    issues: [],
   };
 }
 

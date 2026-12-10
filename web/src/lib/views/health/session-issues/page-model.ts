@@ -23,6 +23,7 @@ import {
   vitalFew,
   type WasteTokens,
 } from "@/lib/readings/trace-problems/waste";
+import type { FoundIssueRow } from "../issue-judge/found-rows";
 import type { ReadIssueRow } from "../issue-judge/read-questions";
 import { isLookAtRow, type ShownFinding, shownFinding } from "../issue-judge/shown";
 import type { IssueFinding } from "../issue-judge/store";
@@ -193,6 +194,13 @@ export interface ProblemsPageModel {
   reads?: readonly ReadIssueRow[];
   /** Of those, the archived ones (`issueArchive`), for "Archived (N)". */
   archivedReads?: readonly ReadIssueRow[];
+  /**
+   * Issues Ratel's agent found and a count over the runs proved (`sessionIssueAgent`), from
+   * storage: not counted in calls, outside the Pareto. Absent with the switch off.
+   */
+  found?: readonly FoundIssueRow[];
+  /** Of those, the archived ones (`issueArchive`). */
+  archivedFound?: readonly FoundIssueRow[];
 }
 
 const EMPTY_TOTALS: ProblemTotals = {
@@ -440,6 +448,24 @@ export interface ProblemsPageInput {
   findings?: ReadonlyMap<string, IssueFinding>;
   /** The stored questions a model read (`sessionIssueReads`); left out with the switch off. */
   reads?: readonly ReadIssueRow[];
+  /** The issues Ratel's agent found (`sessionIssueAgent`); left out with the switch off. */
+  found?: readonly FoundIssueRow[];
+}
+
+/** The found rows the query lists, the archived ones apart when archiving is on. */
+function foundOf(
+  found: readonly FoundIssueRow[],
+  query: ProblemsQuery,
+  archive: boolean,
+): { found: FoundIssueRow[]; archivedFound?: FoundIssueRow[] } {
+  const shown = found.filter(
+    (row) => query.kind === null && (query.group === null || row.group === query.group),
+  );
+  if (!archive) return { found: shown };
+  return {
+    found: shown.filter((row) => row.archivedAt === null),
+    archivedFound: found.filter((row) => row.archivedAt !== null),
+  };
 }
 
 /** The read rows the query lists, the archived ones apart when archiving is on. */
@@ -505,6 +531,7 @@ export function buildProblemsPage({
   archived: archivedKeys,
   findings,
   reads,
+  found,
 }: ProblemsPageInput): ProblemsPageModel {
   const split = archivedKeys ? withoutArchived(read, archivedKeys) : null;
   const unarchived = split ? split.analysis : read;
@@ -563,6 +590,7 @@ export function buildProblemsPage({
         }
       : {}),
     ...(reads ? readsOf(reads, query, archivedKeys !== undefined) : {}),
+    ...(found ? foundOf(found, query, archivedKeys !== undefined) : {}),
     ...(normal
       ? { judgedNormal: normal.archived.map((problem) => issueRow(problem, wasteById(read))) }
       : {}),

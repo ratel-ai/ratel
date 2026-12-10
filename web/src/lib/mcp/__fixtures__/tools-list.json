@@ -4294,7 +4294,8 @@
             "connect",
             "limit",
             "direct",
-            "model"
+            "model",
+            "agent_fix"
           ]
         },
         "tool": {

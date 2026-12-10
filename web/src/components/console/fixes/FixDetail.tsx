@@ -11,6 +11,7 @@ import { type FixMeasured, type FixVerdict, weekly } from "@/lib/views/fixes/ses
 import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
 import { type FixShipped, shippedLabel } from "@/lib/views/fixes/shipped";
 import type {
+  AgentFixFinding,
   CraftDetail,
   Fix,
   FixSessionEvidence,
@@ -65,6 +66,7 @@ export function FixDetail({
       ) : null}
       <IssuesSection fix={fix} />
       {detail.source === "session" ? <SessionFigures figures={detail.figures} /> : null}
+      {detail.source === "session" && detail.agent ? <AgentFinding agent={detail.agent} /> : null}
       {detail.source === "craft" ? <CraftChange fix={fix} detail={detail} /> : null}
       {detail.source === "session" && detail.suggestions && detail.suggestions.length > 0 ? (
         <SuggestedChange suggestions={detail.suggestions} caveat={detail.caveat} />
@@ -520,6 +522,32 @@ function SessionEvidence({ session }: { session: FixSessionEvidence }) {
 }
 
 /** A fix an issue asks for, or an intent's own: the change it names, made in your agent, tool server or skills. */
+/** What Ratel's agent found behind its fix: the cause, its check, who wrote it, and its investigation. */
+function AgentFinding({ agent }: { agent: AgentFixFinding }) {
+  return (
+    <DetailSection title="Cause">
+      <div className="flex flex-col gap-1.5" data-agent-fix-finding="">
+        <p className="text-ui text-fg">{agent.cause}</p>
+        <p className="text-xs text-fg-muted tabular-nums">
+          {agent.check.charAt(0).toUpperCase() + agent.check.slice(1)}.
+        </p>
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-fg-subtle">
+          <span data-finding-mark="">{agent.mark}</span>
+          <Link
+            href={agent.investigation.href}
+            prefetch={false}
+            className={LINK}
+            data-finding-investigation={agent.investigation.threadId}
+          >
+            {agent.investigation.label}
+            <ArrowUpRight aria-hidden className="size-3" />
+          </Link>
+        </p>
+      </div>
+    </DetailSection>
+  );
+}
+
 function IssueChange({ detail }: { detail: Pick<IssueDetail, "changes" | "caveat"> }) {
   return (
     <DetailSection title="The change">
