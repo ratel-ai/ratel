@@ -387,19 +387,34 @@ function useCardsFlight(
   open: boolean,
   reducedMotion: boolean,
 ) {
+  // The flight back still on its way, if any: opened again, it stops where it is, so one copy of
+  // the cards shows at a time and the page's pile is not given back while the HUD has it.
+  const flyingBack = useRef<(() => DOMRect | null) | null>(null);
   useLayoutEffect(() => {
     if (!open) return;
     const source = document.querySelector<HTMLElement>("[data-overview-agent] [data-deck]");
     const target = root.current?.querySelector<HTMLElement>("[data-agent-hud] [data-deck]");
-    if (!source || !target) return;
+    // Its room as it is now (it may be opening again), before the flight back stops.
+    const roomNow = source ? [source.offsetHeight, getComputedStyle(source).marginBottom] : null;
+    const midway = flyingBack.current?.() ?? null;
+    flyingBack.current = null;
+    if (!source || !target || !roomNow) {
+      // Nothing takes the pile: a stopped flight back gives it to the page now.
+      if (source) {
+        source.style.overflow = "";
+        delete source.dataset.lent;
+      }
+      return;
+    }
     const ms = reducedMotion ? 0 : FLIGHT_MS;
-    const from = source.getBoundingClientRect();
+    // The cards come from where they are: the copy on its way back, or the page's pile.
+    const from = midway ?? source.getBoundingClientRect();
     const margin = getComputedStyle(source).marginBottom;
     source.dataset.lent = "";
     source.style.overflow = "hidden";
     const room = source.animate(
       [
-        { height: `${source.offsetHeight}px`, marginBottom: margin },
+        { height: `${roomNow[0]}px`, marginBottom: roomNow[1] },
         { height: "0px", marginBottom: "0px" },
       ],
       { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
@@ -441,7 +456,18 @@ function useCardsFlight(
         ],
         { duration: ms, easing: FLIGHT_EASE },
       );
+      let stopped = false;
+      let ghost: HTMLElement | null = null;
+      flyingBack.current = () => {
+        stopped = true;
+        const at = ghost?.isConnected ? ghost.getBoundingClientRect() : null;
+        ghost?.remove();
+        reopen.cancel();
+        return at;
+      };
       const settle = () => {
+        if (stopped) return;
+        flyingBack.current = null;
         source.style.overflow = "";
         // The copy and the page's pile look the same: one gives way to the other at once.
         source.style.transition = "none";
@@ -454,7 +480,7 @@ function useCardsFlight(
         return;
       }
       // A copy of the HUD's cards (React has taken them away) flies back to the page.
-      const ghost = document.createElement("div");
+      ghost = document.createElement("div");
       ghost.dataset.agentHud = "";
       ghost.setAttribute("aria-hidden", "true");
       Object.assign(ghost.style, {
@@ -478,7 +504,7 @@ function useCardsFlight(
       );
       const done = () => {
         settle();
-        ghost.remove();
+        ghost?.remove();
       };
       back.finished.then(done, done);
     };
