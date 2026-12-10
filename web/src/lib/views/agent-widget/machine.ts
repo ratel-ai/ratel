@@ -3,7 +3,9 @@
  * or the small chat. Questions sent in the background (Enter) work while the pill is closed; a
  * finished one brings its private card forward. Cmd+Enter works with the member here: one
  * interactive session, whose small chat opens from the pill; Escape closes it and the work goes
- * on. A page load restores the session from the member's open interactive thread. Cmd+E (Ctrl+E outside macOS) opens the stack when cards wait, then the composer, then closes.
+ * on. A page load restores the session from the member's open interactive thread. A click on the
+ * pill and Cmd+E (Ctrl+E outside macOS) do the same: each opens the next of the small chat, the
+ * background work, the cards and the composer that has something, then closes.
  */
 
 export type WidgetView = "closed" | "cards" | "composer" | "expanded" | "chat";
@@ -64,13 +66,10 @@ const STATUS_LENGTH = 60;
 
 export function widgetReducer(state: WidgetState, event: WidgetEvent): WidgetState {
   switch (event.type) {
+    // A click on the pill and Cmd+E are one gesture: the next step, in one order.
     case "toggle":
-      return { ...state, view: toggled(state.view, event.cards) };
     case "click":
-      if (state.view === "closed" && state.session) return { ...state, view: "chat" };
-      if (state.view === "closed" && state.asks.length > 0) return { ...state, view: "expanded" };
-      if (state.view === "expanded" || state.view === "chat") return { ...state, view: "closed" };
-      return { ...state, view: toggled(state.view, event.cards) };
+      return { ...state, view: nextView(state, event.cards) };
     case "escape":
       return { ...state, view: "closed", arrived: null };
     case "sent":
@@ -223,17 +222,20 @@ function withAsk(
   ];
 }
 
-function toggled(view: WidgetView, cards: number): WidgetView {
-  switch (view) {
-    case "closed":
-    case "expanded":
-    case "chat":
-      return cards > 0 ? "cards" : "composer";
-    case "cards":
-      return "composer";
-    case "composer":
-      return "closed";
-  }
+/**
+ * What the pill or Cmd+E opens next: the small chat of the session, the background work, the
+ * waiting cards, the box, then closed. A step with nothing in it is skipped.
+ */
+function nextView(state: WidgetState, cards: number): WidgetView {
+  const steps: WidgetView[] = [
+    ...(state.session ? (["chat"] as const) : []),
+    ...(state.asks.length > 0 ? (["expanded"] as const) : []),
+    ...(cards > 0 ? (["cards"] as const) : []),
+    "composer",
+  ];
+  if (state.view === "closed") return steps[0] ?? "composer";
+  const at = steps.indexOf(state.view);
+  return at === -1 ? (steps[0] ?? "composer") : (steps[at + 1] ?? "closed");
 }
 
 function typeOf(part: unknown): unknown {

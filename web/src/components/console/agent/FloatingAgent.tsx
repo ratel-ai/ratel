@@ -29,12 +29,13 @@ import { NeedsYouCards } from "./NeedsYouCards";
 
 /**
  * The floating agent (plan decision floating-agent): a small pill at the bottom of each project
- * page. Cmd+E (Ctrl+E outside macOS) opens the waiting cards as a compact stack, a second press
- * the compact composer (the stack also has an "Ask the agent" button for it). Enter works with the
+ * page. A click on it and Cmd+E (Ctrl+E outside macOS) are one gesture: each opens the next of
+ * the small chat, the background work, the waiting cards and the composer that has something,
+ * then closes (`widgetReducer`). Enter works with the
  * member here: the composer closes, the route stays, the agent works on this page, and the small
  * chat opens at once with its steps and its answer. Cmd+Enter asks in the background: the pill shows
- * the run's latest step, and the answer arrives as a private card on top of the stack. Escape or
- * a click outside closes what is open. Reply on a card of the stack opens the composer under the
+ * the run's latest step, and the answer arrives as a private card on top of the stack. Escape
+ * closes what is open; a click outside closes all but the small chat. Reply on a card of the stack opens the composer under the
  * stack, linked to the card: a send goes to the card's thread and the card becomes the pill, which
  * then shows the work, and comes back from it when the agent is done; Escape in the linked composer removes only the link. On the Overview the
  * pill fades out while the page's own composer is on screen: the panel's working area shows the

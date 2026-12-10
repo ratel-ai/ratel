@@ -76,7 +76,8 @@ test("a click on the pill of a session opens the small chat; Escape closes it, t
   const closed = widgetReducer(chat, { type: "escape" });
   assert.equal(closed.view, "closed");
   assert.equal(closed.session?.working, true);
-  assert.equal(widgetReducer(chat, { type: "click", cards: 2 }).view, "closed");
+  // The next step, as with Cmd+E: the background work, then the cards.
+  assert.equal(widgetReducer(chat, { type: "click", cards: 2 }).view, "expanded");
 });
 
 test("a follow-up in the small chat keeps it open and works again in the same thread", () => {
@@ -111,19 +112,27 @@ test("the session's end leaves the chat to open; a new Cmd+Enter starts a new se
   assert.equal(next.session?.threadId, "t2");
 });
 
-test("Cmd+E with a session still opens the cards, then the composer, as before", () => {
+test("a click and Cmd+E open the same things, in one order: the chat, the work, the cards, the box", () => {
   const session = { threadId: "t1", question: "q", working: true };
-  const cards = widgetReducer(at("closed", { session }), { type: "toggle", cards: 1 });
-  assert.equal(cards.view, "cards");
-  assert.equal(widgetReducer(cards, { type: "toggle", cards: 1 }).view, "composer");
+  const asks = [{ threadId: "t2", question: "Q", status: "Reading" }];
+  for (const type of ["click", "toggle"] as const) {
+    const views: string[] = [];
+    let state = at("closed", { session, asks });
+    for (let press = 0; press < 5; press++) {
+      state = widgetReducer(state, { type, cards: 1 });
+      views.push(state.view);
+    }
+    assert.deepEqual(views, ["chat", "expanded", "cards", "composer", "closed"], type);
+  }
 });
 
-test("a click on the working pill expands it; a second click closes it", () => {
+test("a step with nothing in it is skipped", () => {
   const working = at("closed", { asks: [{ threadId: "t1", question: "Q", status: "Reading" }] });
-  const expanded = widgetReducer(working, { type: "click", cards: 0 });
+  const expanded = widgetReducer(working, { type: "toggle", cards: 0 });
   assert.equal(expanded.view, "expanded");
   assert.equal(pillPhase(expanded, 0), "working");
-  assert.equal(widgetReducer(expanded, { type: "click", cards: 0 }).view, "closed");
+  assert.equal(widgetReducer(expanded, { type: "click", cards: 0 }).view, "composer");
+  assert.equal(widgetReducer(CLOSED, { type: "toggle", cards: 0 }).view, "composer");
 });
 
 test("a click on the idle pill opens what Cmd+E opens", () => {
