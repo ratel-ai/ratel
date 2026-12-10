@@ -43,7 +43,7 @@ export const CORE_FLAGS = [
   // text box, asks in the HUD come back as cards or rearrange the member's own layout (Undo),
   // Edit on a card makes a card that replaces it, Accept applies the card as read. Needs `agents`. Remove once on for every organization.
   "overviewSetup",
-  // Owner: berca (RTL-2168, ADR-0024 stage 4). RQL runs on ClickHouse for the tables of
+  // Owner: berca (RTL-2168, ADR-0025 stage 4). RQL runs on ClickHouse for the tables of
   // `synthesis/rql/domain/engine.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
   // password. Remove with the Postgres side of RQL (stage 6).
   "rqlClickhouse",

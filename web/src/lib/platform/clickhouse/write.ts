@@ -7,7 +7,7 @@ import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 
 /**
- * The dual write of telemetry (ADR-0024): each write goes to Postgres, the record, and then at once
+ * The dual write of telemetry (ADR-0025): each write goes to Postgres, the record, and then at once
  * to ClickHouse. Each ClickHouse table is a `ReplacingMergeTree(version, is_deleted)`, so a row
  * written again with a higher `version` replaces the old one, and one with `is_deleted = 1`
  * deletes it.

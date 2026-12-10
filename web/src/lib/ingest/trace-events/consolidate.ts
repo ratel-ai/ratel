@@ -169,7 +169,7 @@ export async function consolidateTraceEvents(
       appendOnly,
     );
     const inserted = [...byId.values()].filter(({ row }) => insertedIds.has(row.id));
-    // New and rewritten tool calls, to ClickHouse (ADR-0024).
+    // New and rewritten tool calls, to ClickHouse (ADR-0025).
     await writeToolCallsToClickHouse(
       tx,
       projectId,
@@ -193,7 +193,7 @@ export async function consolidateTraceEvents(
     return { accepted: insertedIds.size };
   };
 
-  // The tool calls and logs it wrote go to ClickHouse once the transaction commits (ADR-0024).
+  // The tool calls and logs it wrote go to ClickHouse once the transaction commits (ADR-0025).
   const { transaction, execute } = db;
   if (!transaction) return run(db as TraceTransaction);
   const inTransaction = (): Promise<{ accepted: number }> =>
@@ -222,7 +222,7 @@ async function deleteSupersededOtlpOverlaps(
       ),
     )
     .returning({ id: traceEvents.id, type: traceEvents.type, toolId: traceEvents.toolId });
-  // The superseded tool calls are deleted in ClickHouse too (ADR-0024).
+  // The superseded tool calls are deleted in ClickHouse too (ADR-0025).
   await writeToolCallsToClickHouse(db, projectId, deleted);
 }
 
@@ -483,7 +483,7 @@ async function upsertExperimentLogs(
     // keys and correlations it does not carry are preserved. An append-only
     // batch adds its rows and leaves a stored one alone.
     const chunk = rows.slice(offset, offset + EXPERIMENT_INSERT_CHUNK_SIZE);
-    // The new and the merged rows, to ClickHouse (ADR-0024).
+    // The new and the merged rows, to ClickHouse (ADR-0025).
     const written = chunk.map((row) => ({ projectId, key: row.id }));
     if (appendOnly) {
       await db.insert(otelLogs).values(chunk).onConflictDoNothing();

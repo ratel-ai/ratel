@@ -338,7 +338,7 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
       console.error(error instanceof Error ? error.message : error);
       process.exit(1);
     }
-    // The telemetry tables in ClickHouse (ADR-0024), only with `telemetry.clickhouse.url`: the
+    // The telemetry tables in ClickHouse (ADR-0025), only with `telemetry.clickhouse.url`: the
     // driver loads in here, never without one.
     const { clickHouseMigratesOnBoot } = await import("@/lib/jobs/boot-plan");
     if (clickHouseMigratesOnBoot()) {

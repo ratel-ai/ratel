@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 /**
  * RTL-2192: each telemetry write goes to Postgres, the record, and then at once to ClickHouse
- * (ADR-0024). Every write of a source of a ClickHouse table therefore calls the direct write
+ * (ADR-0025). Every write of a source of a ClickHouse table therefore calls the direct write
  * (`writeClickHouse`, `writeClickHouseWhere`, `executeAndWrite` or a module's
  * `write...ToClickHouse`), or says why it needs not with a `// clickhouse-write: <why>` comment
  * right above it (a retention prune, which the ClickHouse retention job repeats; columns

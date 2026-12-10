@@ -91,7 +91,7 @@ export async function writeTaskPlacement(
           .set({ workflowId: null })
           .where(and(eq(traceTurns.projectId, projectId), inArray(traceTurns.id, chunk)));
       }
-      // A turn's task is its trace's task list in ClickHouse (ADR-0024).
+      // A turn's task is its trace's task list in ClickHouse (ADR-0025).
       await writeTurnTracesToClickHouse(tx, projectId, [
         ...sets.map(([runId]) => runId),
         ...clears,

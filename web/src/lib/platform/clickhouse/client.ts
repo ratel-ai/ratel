@@ -1,7 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { type Config, getConfig } from "@/config";
 
-/** The ClickHouse settings (`telemetry.clickhouse`, ADR-0024). */
+/** The ClickHouse settings (`telemetry.clickhouse`, ADR-0025). */
 export type ClickHouseSettings = Config["telemetry"]["clickhouse"];
 
 /** Whether this deployment has a ClickHouse server: `telemetry.clickhouse.url` (CLICKHOUSE_URL). */
