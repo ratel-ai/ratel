@@ -48,7 +48,7 @@ export function propertyReadOperations(
       domain: "observability",
       title: "List the trace properties",
       description:
-        "The attribute keys a project's traces carry, each with its state (indexed: Ratel stores its value on every trace, for filters and group-bys; detected: only the key name is known) and its source (standard: Ratel indexes it by itself; user: the project's own key, indexed by a person). indexing gives how many of the project's own keys are indexed, their limit, and a notice with what to do when there is no room for one more. change_trace_property indexes, stops or erases one.",
+        "The attribute keys a project's traces carry, each with its state (indexed: its value is on every trace, for filters and group-bys; detected: only the name is known) and source (standard: Ratel indexes it; user: the project's own, indexed by a person). indexing: how many of its own are indexed, their limit, and what to do when it is full. change_trace_property changes one.",
       keywords: ["trace properties", "custom properties", "attributes", "indexed keys"],
       scope: "project",
       mutates: false,
@@ -79,7 +79,7 @@ export function propertyWriteOperations(
       domain: "writes",
       title: "Change a trace property",
       description:
-        "Index, stop or erase a trace property (organization admins only). index: new traces keep its value and stored ones are filled; a key of the project's own needs room under the project's limit (list_trace_properties gives it in indexing), a standard one does not. stop: no new values (erase: true removes the stored ones too). erase: removes the stored values of a stopped one. List them with list_trace_properties.",
+        "Index, stop or erase a trace property (organization admins only). index: new traces keep its value and stored ones are filled; one of the project's own needs room under its limit (see indexing in list_trace_properties), a standard one does not. stop: no new values (erase: true removes the stored ones too). erase: removes the stored values of a stopped one.",
       keywords: ["index property", "stop indexing", "erase property values", "custom property"],
       scope: "project",
       mutates: true,
