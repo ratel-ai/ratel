@@ -199,6 +199,8 @@ export interface OneIssueListRequest {
   fixLinks?: Readonly<Record<string, IssueFixLink>> | null;
   /** Leave archived issues out and list them apart (`issueArchive`). */
   archive?: boolean;
+  /** Read the issue judge's findings (`sessionIssueJudge`). */
+  findings?: boolean;
 }
 
 /** Agent health's read of the list: the page's own read, and Agent health's open issues. Throws on failure. */
@@ -215,6 +217,7 @@ export async function loadOneIssueList(
         ...(request.skipWaits ? { skipWaits: true } : {}),
         ...(request.coverage ? { coverage: true } : {}),
         ...(request.archive ? { archive: true } : {}),
+        ...(request.findings ? { findings: true } : {}),
       },
       db,
     ),

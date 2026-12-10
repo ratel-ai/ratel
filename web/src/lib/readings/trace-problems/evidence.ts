@@ -57,6 +57,8 @@ export const WITHHELD_REASONS = [
   "name_resolves",
   /** The change would be to a tool the project's catalog does not hold: it comes with the harness. */
   "not_owned",
+  /** A pattern to look at that the issue judge read as the agent's usual way of working (`sessionIssueJudge`). */
+  "judged_normal",
 ] as const;
 export type WithheldReason = (typeof WITHHELD_REASONS)[number];
 
@@ -841,4 +843,6 @@ export const WITHHELD_REASON_TEXT: Readonly<Record<WithheldReason, string>> = {
     "Tool names the agent asked for that are not its own, but whose calls worked: the name already resolves.",
   not_owned:
     "Issues of tools the project's catalog does not hold: they come with the agent itself, so there is nothing of the project's to change.",
+  judged_normal:
+    "Patterns to look at that Ratel's agent read as the agent's usual way of working, not a failure.",
 };

@@ -23,6 +23,8 @@ import {
   vitalFew,
   type WasteTokens,
 } from "@/lib/readings/trace-problems/waste";
+import { isLookAtRow, type ShownFinding, shownFinding } from "../issue-judge/shown";
+import type { IssueFinding } from "../issue-judge/store";
 import type { ProblemSort, ProblemSortDirection, ProblemsQuery } from "./paths";
 
 /**
@@ -55,6 +57,11 @@ export type IssueRow = Omit<Problem, "incidents"> & {
    * none went to waste (a guessed name that still ran a tool).
    */
   waste: IssueWaste | null;
+  /**
+   * What the issue judge found and proved (`sessionIssueJudge`): set only on a real issue whose
+   * cause passed its check on the traces. Absent with the switch off, and on any other finding.
+   */
+  finding?: ShownFinding;
 };
 
 /** One issue's part of the waste, as Fix these first counts it. */
@@ -172,6 +179,12 @@ export interface ProblemsPageModel {
   minor: readonly MinorCount[];
   /** Archived issues the window holds (`issueArchive`), left out of everything above; absent with the switch off. */
   archived?: readonly ArchivedIssueRow[];
+  /**
+   * Rows "To look at" the issue judge read as the agent's usual way of working (`sessionIssueJudge`):
+   * out of the list and the Pareto, counted with the held-back patterns (`withheld`, reason
+   * `judged_normal`) and listed there. Absent with the switch off.
+   */
+  judgedNormal?: readonly IssueRow[];
 }
 
 const EMPTY_TOTALS: ProblemTotals = {
@@ -250,13 +263,17 @@ function issueWaste(cause: CauseWaste | undefined): IssueWaste | null {
 function issueRow(
   { incidents, ...problem }: Problem,
   waste: ReadonlyMap<string, CauseWaste>,
+  findings?: ReadonlyMap<string, IssueFinding>,
 ): IssueRow {
+  const found = findings?.get(problem.id);
+  const finding = found ? shownFinding(found) : null;
   return {
     ...problem,
     bursts: burstRows(incidents),
     group: problemGroup(problem),
     also: problemAlso(problem),
     waste: issueWaste(waste.get(problem.id)),
+    ...(finding ? { finding } : {}),
   };
 }
 
@@ -264,7 +281,11 @@ function issueRow(
 const wasteById = (analysis: ProblemAnalysis): ReadonlyMap<string, CauseWaste> =>
   new Map(analysis.waste.causes.map((cause) => [cause.problemId, cause]));
 
-function listOf(analysis: ProblemAnalysis, query: ProblemsQuery): ProblemsList {
+function listOf(
+  analysis: ProblemAnalysis,
+  query: ProblemsQuery,
+  findings?: ReadonlyMap<string, IssueFinding>,
+): ProblemsList {
   const { sort, dir } = query;
   const kept = analysis.problems.filter(
     (problem) =>
@@ -274,7 +295,7 @@ function listOf(analysis: ProblemAnalysis, query: ProblemsQuery): ProblemsList {
   const waste = wasteById(analysis);
   const rows = kept
     .sort(byFigure(figureOf(issueFigures(waste), sort), dir, compareProblems))
-    .map((problem) => issueRow(problem, waste));
+    .map((problem) => issueRow(problem, waste, findings));
   return { view: "issues", rows };
 }
 
@@ -407,6 +428,20 @@ export interface ProblemsPageInput {
   capped?: ProblemsCap | null;
   /** The archived issues' ids (`kind:subject`) with when each was archived (`issueArchive`): left out of the page and listed apart. */
   archived?: ReadonlyMap<string, string>;
+  /** The issue judge's findings by issue id (`sessionIssueJudge`); left out with the switch off. */
+  findings?: ReadonlyMap<string, IssueFinding>;
+}
+
+/** The ids of the rows "To look at" the judge read as the agent's usual way of working. */
+function normalIds(
+  analysis: ProblemAnalysis,
+  findings: ReadonlyMap<string, IssueFinding>,
+): Map<string, string> {
+  return new Map(
+    analysis.problems
+      .filter((problem) => isLookAtRow(problem) && findings.get(problem.id)?.normal === true)
+      .map((problem) => [problem.id, ""]),
+  );
 }
 
 /**
@@ -442,9 +477,14 @@ export function buildProblemsPage({
   analysis: read,
   capped = null,
   archived: archivedKeys,
+  findings,
 }: ProblemsPageInput): ProblemsPageModel {
   const split = archivedKeys ? withoutArchived(read, archivedKeys) : null;
-  const analysis = split ? split.analysis : read;
+  const unarchived = split ? split.analysis : read;
+  // A row "To look at" the judge read as usual leaves the list, as an archived one does.
+  const normal = findings ? withoutArchived(unarchived, normalIds(unarchived, findings)) : null;
+  const analysis = normal ? normal.analysis : unarchived;
+  const withheld = analysis.withheld ?? [];
   const perKind = new Map<ProblemKind, number>();
   const perGroup = new Map<ProblemGroup, number>();
   for (const problem of analysis.problems) {
@@ -471,9 +511,19 @@ export function buildProblemsPage({
       perGroup.has(group) ? [{ group, count: perGroup.get(group)! }] : [],
     ),
     focus: focusOf(analysis),
-    list: listOf(analysis, query),
+    list: listOf(analysis, query, findings),
     gaps: analysis.gaps ?? [],
-    withheld: analysis.withheld ?? [],
+    withheld:
+      normal && normal.archived.length > 0
+        ? [
+            ...withheld,
+            {
+              reason: "judged_normal" as const,
+              issues: normal.archived.length,
+              sessions: normal.archived.reduce((total, problem) => total + problem.sessions, 0),
+            },
+          ]
+        : withheld,
     minor: analysis.minor ?? [],
     ...(split && archivedKeys
       ? {
@@ -484,6 +534,9 @@ export function buildProblemsPage({
             }),
           ),
         }
+      : {}),
+    ...(normal
+      ? { judgedNormal: normal.archived.map((problem) => issueRow(problem, wasteById(read))) }
       : {}),
   };
 }

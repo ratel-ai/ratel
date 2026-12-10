@@ -6,6 +6,7 @@ import {
 } from "@/lib/readings/session-issues/queries";
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import type { ProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
+import { readIssueFindings } from "../issue-judge/store";
 import { buildProblemsPage, EMPTY_PROBLEM_ANALYSIS, type ProblemsPageModel } from "./page-model";
 import type { ProblemsQuery } from "./paths";
 import { readRunSummaries } from "./run-summaries";
@@ -36,6 +37,8 @@ export interface ProblemsPageRequest {
   coverage?: boolean;
   /** Leave the archived issues out and list them apart (`issueArchive`). Off unless a caller turns it on. */
   archive?: boolean;
+  /** Read the issue judge's findings of the listed issues (`sessionIssueJudge`). Off unless a caller turns it on: then none is read. */
+  findings?: boolean;
 }
 
 /** The window's events read and analyzed, against any database a bounded read runs on. */
@@ -66,12 +69,21 @@ export async function readProblemsPage(
     ...(request.skipWaits || request.coverage ? { waits: WAITS } : {}),
     ...(request.coverage ? { coverage: true } : {}),
   });
+  // The findings of the issues read, in one query; with the switch off nothing is read.
+  const findings = request.findings
+    ? await readIssueFindings(
+        projectId,
+        analysis.problems.map((problem) => problem.id),
+        db,
+      )
+    : undefined;
   return buildProblemsPage({
     projectId,
     query,
     analysis,
     capped: truncated ? { rowLimit, since } : null,
     ...(archived ? { archived } : {}),
+    ...(findings ? { findings } : {}),
   });
 }
 

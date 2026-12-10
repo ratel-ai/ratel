@@ -1,5 +1,5 @@
 import { Disclosure } from "@ratel/design-system/disclosure";
-import { PROBLEM_KIND_LABELS } from "@/lib/readings/trace-problems/copy";
+import { PROBLEM_KIND_LABELS, problemLabel } from "@/lib/readings/trace-problems/copy";
 import { WITHHELD_REASON_TEXT } from "@/lib/readings/trace-problems/evidence";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import type { ProblemsPageModel } from "@/lib/views/health/session-issues/page-model";
@@ -12,7 +12,8 @@ import type { ProblemsPageModel } from "@/lib/views/health/session-issues/page-m
 export function WithheldNote({
   model,
 }: {
-  model: Pick<ProblemsPageModel, "gaps" | "withheld"> & Partial<Pick<ProblemsPageModel, "minor">>;
+  model: Pick<ProblemsPageModel, "gaps" | "withheld"> &
+    Partial<Pick<ProblemsPageModel, "minor" | "judgedNormal">>;
 }) {
   const withheld = model.withheld.reduce((total, entry) => total + entry.issues, 0);
   const minor = model.minor ?? [];
@@ -66,7 +67,21 @@ export function WithheldNote({
                   <span className="w-8 shrink-0 text-right font-medium text-fg tabular-nums">
                     {formatInteger(entry.issues)}
                   </span>
-                  <span className="text-fg-muted">{WITHHELD_REASON_TEXT[entry.reason]}</span>
+                  <span className="flex flex-col gap-1 text-fg-muted">
+                    {WITHHELD_REASON_TEXT[entry.reason]}
+                    {entry.reason === "judged_normal" && model.judgedNormal?.length ? (
+                      <ul
+                        className="flex flex-col gap-0.5"
+                        data-judged-normal={model.judgedNormal.length}
+                      >
+                        {model.judgedNormal.map((row) => (
+                          <li key={row.id} className="text-fg" data-judged-normal-issue={row.id}>
+                            {problemLabel(row)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </span>
                 </li>
               ))}
             </ul>

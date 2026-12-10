@@ -64,6 +64,8 @@ import {
   readIssueExamples,
   turnsPerIssue,
 } from "@/lib/views/health/issue-examples";
+import { sessionIssueJudgeEnabled } from "@/lib/views/health/issue-judge/gate";
+import { checkSentence, FINDING_MARK } from "@/lib/views/health/issue-judge/shown";
 import { type IssueRow, issueRows, issuesLine } from "@/lib/views/health/issue-rows";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import { type HealthPageState, READING_REQUEST_COOLDOWN_MS } from "@/lib/views/health/page-state";
@@ -177,6 +179,8 @@ export interface HealthOperationDeps extends ContentAccessDeps {
   loadSessionIssues: (request: ProblemsPageRequest) => Promise<ProblemsPageModel>;
   /** Whether archiving is on (`issueArchive`): archived issues leave the list. Not asked when left out (off). */
   issueArchiveEnabled?: (organization: Organization) => Promise<boolean>;
+  /** Whether the issue judge's findings show (`sessionIssueJudge`). Not asked when left out (off). */
+  sessionIssueJudgeEnabled?: (organization: Organization) => Promise<boolean>;
   /** Agent health's archived issues, for get_session_issues with includeArchived. */
   loadArchivedHealthIssues?: (projectId: string) => Promise<ArchivedHealthIssue[]>;
   trackServerEvent: typeof trackServerEvent;
@@ -238,6 +242,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
   sessionIssueWaitsEnabled: (organization) => sessionIssueWaitsEnabled(organization),
   sessionIssueCoverageEnabled: (organization) => sessionIssueCoverageEnabled(organization),
   loadSessionIssues: (request) => loadProblemsPage(request),
+  sessionIssueJudgeEnabled: (organization) => sessionIssueJudgeEnabled(organization),
   issueArchiveEnabled: (organization) => issueArchiveEnabled(organization),
   loadArchivedHealthIssues: (projectId) =>
     withStatementTimeout((db) => loadArchivedHealthIssues(projectId, db), {
@@ -342,6 +347,19 @@ function sessionIssueView(issue: SessionIssueRow, content: boolean) {
             ? {
                 ...(issue.cause.cause ? { cause: causeSentence(issue, issue.cause.cause) } : {}),
                 ruledOut: issue.cause.ruledOut.map((entry) => ruledOutSentence(issue, entry)),
+              }
+            : {}),
+          // What the issue judge found and proved (sessionIssueJudge), marked as a model's words.
+          ...(issue.finding
+            ? {
+                finding: {
+                  writtenBy: FINDING_MARK,
+                  problem: issue.finding.problem,
+                  cause: issue.finding.cause,
+                  check: checkSentence(issue.finding.counts),
+                  counts: issue.finding.counts,
+                  fix: issue.finding.fix,
+                },
               }
             : {}),
           ...(issue.evidence
@@ -1285,6 +1303,8 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
         const query = { ...DEFAULT_PROBLEMS_QUERY, days: windowDays, group: params.group ?? null };
         const skipWaits = (await deps.sessionIssueWaitsEnabled?.(organization)) ?? false;
         const coverage = (await deps.sessionIssueCoverageEnabled?.(organization)) ?? false;
+        // Off, no finding is read and the answer carries nothing a model wrote.
+        const findings = (await deps.sessionIssueJudgeEnabled?.(organization)) ?? false;
         const [page, content] = await Promise.all([
           deps.loadSessionIssues({
             projectId: ctx.projectId,
@@ -1293,6 +1313,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             ...(skipWaits ? { skipWaits } : {}),
             ...(coverage ? { coverage } : {}),
             ...(archive ? { archive } : {}),
+            ...(findings ? { findings } : {}),
           }),
           mayReadContent(ctx, deps),
         ]);
