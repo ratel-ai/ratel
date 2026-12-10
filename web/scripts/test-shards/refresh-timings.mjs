@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 import { median } from "./plan.mjs";
 
 const TIMINGS = fileURLToPath(new URL("./timings.json", import.meta.url));
-const API = "repos/{owner}/{repo}/actions";
 
 function main(runs) {
   if (runs.length === 0 || runs.some((run) => !/^\d+$/.test(run))) {
@@ -41,21 +40,23 @@ export function mergeTimes(runs) {
 }
 
 function timesOfRun(run) {
-  const { jobs } = JSON.parse(gh(`${API}/runs/${run}/jobs?per_page=100`));
+  const { jobs } = JSON.parse(
+    gh("api", `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`),
+  );
   const shards = jobs.filter(({ name }) => name.startsWith("platform-test ("));
   const unfinished = shards.filter(({ conclusion }) => conclusion !== "success");
   if (shards.length === 0 || unfinished.length > 0) {
     throw new Error(`run ${run} has no times for each shard: every platform-test job must pass`);
   }
-  const times = shards.map(({ id }) => parseTimes(gh(`${API}/jobs/${id}/logs`)));
+  const times = shards.map(({ id }) => parseTimes(gh("run", "view", "--job", id, "--log")));
   if (times.some((shard) => Object.keys(shard).length === 0)) {
     throw new Error(`run ${run} has a shard without times: its commit is older than this runner`);
   }
   return Object.assign({}, ...times);
 }
 
-function gh(path) {
-  return execFileSync("gh", ["api", path], { encoding: "utf8", maxBuffer: 2 ** 28 });
+function gh(...args) {
+  return execFileSync("gh", args.map(String), { encoding: "utf8", maxBuffer: 2 ** 28 });
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -34,6 +34,7 @@ test("a file that can boot a database, a server or a process is isolated", (t) =
     "src/spawn.test.ts": 'import { spawnSync } from "node:child_process";',
     "src/server.test.ts": 'import { createServer } from "node:http";',
     "src/tests/fake-server.ts": 'import { createServer } from "node:http";',
+    "src/driver.test.ts": 'import { drizzle } from "drizzle-orm/pglite";',
     "src/fake.test.ts": 'import { start } from "./tests/fake-server";',
     "src/type.test.ts": 'import type { PGlite } from "@electric-sql/pglite";\nimport "./pure";',
     "src/pure.ts": 'import { execFile } from "node:child_process";',
@@ -43,6 +44,7 @@ test("a file that can boot a database, a server or a process is isolated", (t) =
   const reasons = classifyFiles(cwd, files, { "src/listed.test.ts": "sets a global" });
   assert.deepEqual(Object.fromEntries(reasons), {
     "src/direct.test.ts": "database",
+    "src/driver.test.ts": "database",
     "src/fake.test.ts": "node:http",
     "src/lazy.test.ts": "database",
     "src/listed.test.ts": "listed: sets a global",

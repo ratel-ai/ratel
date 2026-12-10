@@ -3,6 +3,7 @@
   "src/lib/contracts/feature-spans.wiring.test.ts": "registers OpenTelemetry for the process",
   "src/lib/ledger/constants.test.ts": "adds to the set of imported source ids of the process",
   "src/lib/platform/self-telemetry-boot.worker.test.ts": "registers OpenTelemetry for the process",
+  "src/lib/readings/tool-explorer/register.test.ts": "checks what one import registers",
   "src/lib/readings/topics/register.test.ts": "checks what one import registers",
   "src/lib/synthesis/rql/tests/": "starts the pool of RQL parser threads",
   "src/lib/views/alerts/domain.test.ts": "starts the pool of RQL parser threads",

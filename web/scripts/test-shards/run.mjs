@@ -105,4 +105,5 @@ try {
 } catch (error) {
   console.error(`[test-shards] ${error.message}`);
 }
-process.exit(ok ? 0 : 1);
+// An exit drops what stdout did not write yet, so a slow reader of the log would lose its end.
+process.stdout.write("", () => process.exit(ok ? 0 : 1));

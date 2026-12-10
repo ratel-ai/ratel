@@ -13,7 +13,8 @@
 import { globSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-const DATABASE = "@electric-sql/pglite";
+/** The embedded Postgres, and the driver of drizzle that loads it. */
+const DATABASE = /^(@electric-sql|drizzle-orm)\/pglite(\/|$)/;
 const ISOLATING_MODULES = new Set(
   ["child_process", "cluster", "http", "http2", "https", "net", "worker_threads"].flatMap(
     (name) => [name, `node:${name}`],
@@ -119,7 +120,7 @@ function isolatingImport(start, cwd, modules) {
   let other;
   for (const path of seen) {
     const imports = importsOf(path, cwd, modules);
-    if (imports.packages.some((name) => name === DATABASE || name.startsWith(`${DATABASE}/`))) {
+    if (imports.packages.some((name) => DATABASE.test(name))) {
       return "database";
     }
     if (imports.hooks && path !== start) other ??= `hooks of ${relative(cwd, path)}`;
