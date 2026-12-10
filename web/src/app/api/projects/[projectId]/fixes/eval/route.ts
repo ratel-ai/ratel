@@ -7,9 +7,6 @@ import { evalGateEnabledFor } from "@/lib/views/eval-gate/gate";
 import { badgeOf } from "@/lib/views/eval-gate/service";
 import { getEvalSet, listEvalRuns, liveRun } from "@/lib/views/eval-gate/store";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 const logger = getLogger("eval-gate/status-route");
 const FIX_ID = /^(rewrite|craft|issue|intent):[^\s]{1,200}$/;
 

@@ -5,8 +5,6 @@ import { checkQuota } from "@/lib/platform/entitlements";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 
-export const runtime = "nodejs";
-
 /**
  * The account-authed skills-catalog collection route (Phase 2 human CRUD — distinct
  * from the Bearer-authed /api/v1/catalog sync the SDK pulls).

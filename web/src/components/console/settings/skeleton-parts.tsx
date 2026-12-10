@@ -9,57 +9,16 @@ import type { ReactNode } from "react";
  */
 
 /**
- * The root of a skeleton. `page` marks a full page (header included) that
- * owns its edges.
+ * The root of a page body's skeleton, under a header already drawn (the headers themselves are the
+ * pages' real ones, never grey bars).
  */
-export function SkeletonRoot({
-  label,
-  page = false,
-  children,
-}: {
-  label: string;
-  page?: boolean;
-  children: ReactNode;
-}) {
+export function SkeletonRoot({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div
-      data-page={page ? "v2" : undefined}
-      role="status"
-      aria-busy="true"
-      className="flex min-h-full flex-col"
-    >
+    <div role="status" aria-busy="true" className="flex min-h-full flex-col">
       <span className="sr-only">{label}</span>
       <div aria-hidden className="flex flex-col">
         {children}
       </div>
-    </div>
-  );
-}
-
-/** A PageHeader: the title, optional actions on the right, optional tabs below. */
-export function SkeletonHeader({
-  action = false,
-  description = false,
-  tabs = 0,
-}: {
-  action?: boolean;
-  description?: boolean;
-  tabs?: number;
-}) {
-  return (
-    <div className="border-b border-line px-6 lg:px-8">
-      <div className="flex min-h-13 items-center gap-4 py-2">
-        <Skeleton className="h-5 w-32" />
-        {action ? <Skeleton className="ml-auto h-8 w-32" /> : null}
-      </div>
-      {description ? <Skeleton className="-mt-1 mb-3 h-4 w-80 max-w-full" /> : null}
-      {tabs > 0 ? (
-        <div className="flex gap-1 pb-2">
-          {Array.from({ length: tabs }, (_, index) => (
-            <Skeleton key={index} className="h-7 w-20" />
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }

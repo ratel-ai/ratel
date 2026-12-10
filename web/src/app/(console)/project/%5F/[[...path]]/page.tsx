@@ -2,8 +2,13 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { LAST_PROJECT_COOKIE } from "@/lib/console/scope/cookie";
 import { type RouteSearchParams, sentinelDestination } from "@/lib/console/scope/sentinel";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { getSessionContext } from "@/lib/platform/session";
+
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 export default async function ProjectSentinelPage({
   params,
@@ -12,7 +17,7 @@ export default async function ProjectSentinelPage({
   params: Promise<{ path?: string[] }>;
   searchParams: Promise<RouteSearchParams>;
 }) {
-  if (!isDbConfigured()) redirect("/organizations");
+  if (!(await dbConfigured())) redirect("/organizations");
 
   const [cookieStore, { path }, query, context] = await Promise.all([
     cookies(),

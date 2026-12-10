@@ -6,8 +6,6 @@ import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { v1MutationErrorResponse } from "@/lib/platform/v1-errors";
 
-export const runtime = "nodejs";
-
 /**
  * Bearer-authed single-skill route (S2), scoped to the key's own project —
  * `getSkillById(projectId, id)` doubles as the ownership check, so a foreign

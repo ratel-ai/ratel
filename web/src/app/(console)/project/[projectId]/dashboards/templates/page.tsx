@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { TemplatesSkeleton } from "@/components/console/dashboards/DashboardsSkeletons";
 import { TemplatesPage } from "@/components/console/dashboards/TemplatesPage";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { getDb } from "@/lib/platform/db/client";
@@ -8,17 +10,29 @@ import { dashboardsScope } from "../context";
 
 export const metadata = { title: "Dashboard templates" };
 
+type DashboardTemplatesPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
 /**
  * The dashboard templates of the project (decision `templates-page`): search, category, page size
  * and page come from the URL, so a reload and Back keep them.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function DashboardTemplatesPage({
+export default function DashboardTemplatesPage(props: DashboardTemplatesPageProps) {
+  return (
+    <Suspense fallback={<TemplatesSkeleton />}>
+      <DashboardTemplatesPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function DashboardTemplatesPageContent({
   params,
   searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+}: DashboardTemplatesPageProps) {
   const { projectId } = await params;
   const scope = await dashboardsScope(projectId);
   if (!scope)

@@ -25,9 +25,35 @@ src/              the app's code (Next.js src folder)
 public/           static files
 scripts/          dev, seed, migration and build scripts
 Dockerfile        targets `oss` and `cloud`; build context is the repository root
-next.config.ts    the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, standalone output
+next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, standalone output
 config.example.json  a sample config file (see Configuration)
 ```
+
+## Pages under Cache Components
+
+`next.config.ts` turns on Cache Components, with Partial Prefetching off. A link prefetches one
+App Shell per route: what a page renders before its first read of request data. For a new page, layout or
+route handler:
+
+- Export no `dynamic`, `runtime`, `revalidate` or `fetchCache`: the build rejects them, and
+  `src/app/cache-components.test.ts` fails on them (in `ee/src` too). Node is the runtime.
+- Read request data (cookies, headers, the session, `dbConfigured()`, runtime config) inside a
+  `<Suspense>` whose fallback renders without reads. Every console page renders its own skeleton
+  that way, so a click shows its header at once; there is no `loading.tsx`.
+- A page or layout that still exports `instant = false` is not converted yet: Next skips its
+  instant-navigation check. Remove the export once the page reads request data inside `<Suspense>`.
+- `notFound()` and `redirect()` at request time answer HTTP 200: the not-found page with a
+  `noindex` robots tag, or a redirect in the browser. An unknown report or share link and a
+  signed-in `/` answer this way, and that is accepted ([ADR 0023](../docs/adr/0023-streamed-not-found.md)).
+  `src/app/streamed-status.test.ts` checks the tags Next writes.
+- A console page goes under `app/(console)`, which renders the console shell once. A gated area
+  is a nested route group there, such as `(evals-gate)`, `(sandbox-gate)` or `(repositories-gate)`,
+  whose layout calls `notFound()` when its flag is off. No other layout renders `ConsoleLayout` or
+  `ConsoleFrame`: a second copy remounts the shell on each navigation in or out of it, so the
+  shell skeleton shows and the sidebar loses its scroll. `src/lib/console/wiring.test.ts` checks it.
+- A GET route handler that reads nothing from the request is prerendered at build: await
+  `requestRead()` (`src/lib/contracts/request-read.ts`) first when it must answer per request, as
+  `/api/health` does.
 
 ## Commands
 
@@ -43,6 +69,34 @@ pnpm --filter @ratel/platform seed:quality # Quality: its searches, answer key, 
 pnpm --filter @ratel/platform load-test:ingest -- --mode queued  # ADR-0009's load test, local database only
 pnpm check:boundary && pnpm check:layers   # from the repository root: the structural rules
 ```
+
+### Performance
+
+```sh
+pnpm perf:seed               # a local database, ratel_perf, with the sample project and a dashboard
+pnpm perf:seed --cloud       # the same in the Cloud edition dev user's organization
+pnpm perf:baseline           # time Overview, a dashboard, Traces and Agent health on a production build (Cloud with ee/src; --oss)
+pnpm perf:compare main HEAD  # the same on two refs (Cloud edition; --oss for open source), as a table for a pull request
+pnpm perf:compare main HEAD --rebuild  # the same, with both refs built again
+pnpm perf:analyze            # first-load JS (gzip) of the same four pages
+pnpm perf:analyze --reuse    # the same from the last analysis, without compiling again
+```
+
+How they measure, and main's recorded baseline: [`docs/perf/`](../docs/perf/README.md).
+`perf:compare` builds each ref in a git worktree under `.perf/builds/<ratel sha>-<ratel-platform sha|oss>`
+and keeps it. A later run that asks for the same pair of commits reuses that build and prints
+`perf: reusing the build of …`. `perf:baseline` on a clean checkout does the same with the
+checked-out commit. `--rebuild` builds again. The scripts keep at most three builds and remove the
+least recently used. Their builds set `RATEL_PERF_BUILD=1`, which skips Next's type check
+(`next.config.ts`): `pnpm typecheck` checks the same code, and every other build still checks types.
+`perf:analyze` runs Turbopack's bundle analyzer (`next analyze --output`), which compiles its own
+production bundle under `.next/diagnostics/analyze` and leaves `next build` and `next.config.ts`
+as they are. For each baseline page it counts the client chunks of the route's non-async chunk
+groups (what the browser loads before the page is interactive), prints a table and the modules that
+weigh most, and writes `.perf/analyze.json` with the commit it measured. `next analyze` without
+`--output` opens the analyzer's own view. The scripts are in `scripts/perf/`. The server marks each
+step of these pages with a timing span (`src/lib/contracts/timing-spans.ts`), and `next dev` prints one
+`[perf]` line per span.
 
 Local development uses Postgres from the root `docker-compose.yml`. From the repository root, with Node 24+, pnpm 10.28+ and Docker:
 
@@ -118,8 +172,9 @@ with every signal run, except one kind that stands on the outcome reading's mode
 shown as not checked without them). Cloud ignores it and reads each flag (`evalGate`,
 `rankingCatalogDrift`, `mcpApps`, `toolRunInsights`, `sentimentAnalysis`, `hallucinationDetection`,
 `healthFixedWindow`, `runSteps`) on its own. The eval gate's pages live in the
-route group `app/(console)/(eval-gate)`, whose layout answers a real 404 with the feature off, above
-the project's loading boundary. Everything else is on for everyone:
+route group `app/(console)/(eval-gate)`, whose layout calls `notFound()` with the feature off. Evals and Datasets live in `(console)/(evals-gate)`, Sandboxes in
+`(console)/(sandbox-gate)` and Settings › Repositories in `(console)/(repositories-gate)`, each
+gated the same way under the console shell. Everything else is on for everyone, as upstream retired its flags:
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on

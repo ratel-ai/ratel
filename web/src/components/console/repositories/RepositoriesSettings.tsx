@@ -15,7 +15,7 @@ import {
   linkRepositoryAction,
   redetectCodeAgentsAction,
   unlinkRepositoryAction,
-} from "@/app/(repositories)/project/[projectId]/settings/repositories/actions";
+} from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import {
   agentsFoundLine,
   paneQuery,

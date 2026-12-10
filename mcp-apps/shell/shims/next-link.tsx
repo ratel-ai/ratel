@@ -77,3 +77,8 @@ const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(
 });
 
 export default Link;
+
+/** A view's link never navigates its own frame, so it is never pending (DS `LinkPending`). */
+export function useLinkStatus(): { pending: boolean } {
+  return { pending: false };
+}

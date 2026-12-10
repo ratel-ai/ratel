@@ -40,6 +40,7 @@ The rules for using them, and for any UI in the platform, are in [`DESIGN.md`](D
 | `src/cn.ts` | `clsx` plus a `tailwind-merge` that knows the custom scale |
 | `src/components/*.tsx` | primitives |
 | `src/components/*.ts` | pure logic: keyboard, sorting, tree, peek URL state, the task colors (`task-colors.ts`), the reduced-motion hook |
+| `src/components/link-selection.ts`, `link-pending.tsx` | a nav whose selection moves on click: `LinkPending` marks a link while its page loads (Next's `useLinkStatus`), and the classes (`selectionLink`, `selectionMark`, the `SELECTION_SCOPE` and `SELECTION_BRANCH` groups) give the clicked link the selected look and make the current one let go. `TabNav`, `SideNav` and the console rail use them |
 | `src/components/toast.tsx` | `toast()`, `closeToast(id)` and `<Toaster />`, one stack for the app. `action` is the Undo of a reversible change: it runs once, then the toast closes, also when it throws. `onClose` runs when the toast closes for any reason (its time ended, the reader closed it, `closeToast`, or its action ran, then after the action), so a change that waits for Undo is sent from there. The viewport carries `data-toaster`: a surface that closes on a press outside leaves a press on a toast alone |
 | `src/components/entity.tsx` | the product's nouns as pins and icons (`NounIcon`, `ToolPin`, `TaskPin`, `IntentPin`) |
 | `test/` | `node:test` suites, run with `pnpm test` |

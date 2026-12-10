@@ -23,6 +23,7 @@ import type { IntentGraphClusterSummaryRow } from "@/lib/readings/intent-graph/q
 import type { IntentGraphEdgeRow } from "@/lib/readings/intent-graph/schema";
 import { askGroupLabel } from "@/lib/views/intents/map/labels";
 import { buildIntentMapModel } from "@/lib/views/intents/map/map-model";
+import { renderLoaded } from "@/lib/views/intents/map/render-loaded";
 import { buildToolNetwork, linkReasons, type ToolStep } from "@/lib/views/intents/map/tool-network";
 import { linkShape } from "@/lib/views/intents/map/tool-network-layout";
 
@@ -143,9 +144,9 @@ function model() {
 }
 
 /** The map with its controls at `?view=`, as Intents › Map renders it. */
-function renderMap(search: string, steps: readonly ToolStep[] | undefined): string {
+function renderMap(search: string, steps: readonly ToolStep[] | undefined): Promise<string> {
   const view = new URLSearchParams(search).get("view");
-  return renderToStaticMarkup(
+  return renderLoaded(
     inApp(
       `/project/${PROJECT}/intents/map`,
       search,
@@ -164,8 +165,8 @@ function renderMap(search: string, steps: readonly ToolStep[] | undefined): stri
 
 const svg = (children: ReactNode) => renderToStaticMarkup(createElement("svg", null, children));
 
-test("?view=tools opens the Tools view: a third choice beside Map and Flow, with its own find and zoom", () => {
-  const html = renderMap("view=tools", STEPS);
+test("?view=tools opens the Tools view: a third choice beside Map and Flow, with its own find and zoom", async () => {
+  const html = await renderMap("view=tools", STEPS);
   assert.match(html, /data-intent-map-view="tools"/);
   assert.match(html, /aria-label="View"/);
   for (const name of ["Map", "Flow", "Tools"]) assert.match(html, new RegExp(`>${name}</button>`));
@@ -197,10 +198,10 @@ test("?view=tools opens the Tools view: a third choice beside Map and Flow, with
   assertNoLabelInAttributes(html);
 });
 
-test("without a step reading, the legend has no arrow and the map view is unchanged", () => {
-  const html = renderMap("view=tools", undefined);
+test("without a step reading, the legend has no arrow and the map view is unchanged", async () => {
+  const html = await renderMap("view=tools", undefined);
   assert.doesNotMatch(html, />Came next</);
-  const map = renderMap("", undefined);
+  const map = await renderMap("", undefined);
   assert.match(map, /data-intent-map-view="map"/);
   assert.match(map, /data-intent-map="" data-state="measuring"/);
 });

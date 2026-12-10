@@ -26,6 +26,12 @@ const tsconfigPath =
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Cache Components: a page renders its static shell at build and streams what reads the request
+  // or the database behind <Suspense>. Routes not converted yet export `instant = false`.
+  cacheComponents: true,
+  // Partial Prefetching stays off: it renders every request a second time and puts that copy in the
+  // page's HTML (17-29 kB a page). Links still prefetch each route's static shell without it.
+  partialPrefetching: false,
   // `next dev` would write web/AGENTS.md (Next 16.3+); the repo's AGENTS.md is the source.
   agentRules: false,
   // `next dev` would print each server action's arguments, secrets (a webhook URL) included.
@@ -56,7 +62,10 @@ const nextConfig: NextConfig = {
   // Next holds that much of each request body in memory before any route checks a key. A bundle
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   experimental: { useTypeScriptCli: false },
-  typescript: { tsconfigPath },
+  // The perf scripts' builds (web/scripts/perf, RATEL_PERF_BUILD=1) skip the type check: on a
+  // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. Every
+  // other build checks types as before.
+  typescript: { tsconfigPath, ignoreBuildErrors: process.env.RATEL_PERF_BUILD === "1" },
   // A self-contained server bundle for the image: `node web/server.js`, no pnpm at runtime.
   // The tracing root is the monorepo root so the workspace packages and the native
   // `@ratel-ai/sdk` addon are copied into .next/standalone. With an edition folder outside this

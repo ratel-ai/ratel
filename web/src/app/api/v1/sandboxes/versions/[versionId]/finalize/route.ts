@@ -3,8 +3,6 @@ import { withRequestLog } from "@/lib/platform/request-log";
 import { handleFinalizeVersion } from "@/lib/views/sandboxes/push-api";
 import { pushApiDeps } from "@/lib/views/sandboxes/push-api-deps";
 
-export const runtime = "nodejs";
-
 /** POST /api/v1/sandboxes/versions/[versionId]/finalize: step 3 of a push: queues the preparation. */
 export const POST = withRequestLog(handle);
 

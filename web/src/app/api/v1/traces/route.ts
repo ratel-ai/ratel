@@ -27,10 +27,6 @@ import { enqueueFoldIntentGraphJob } from "@/lib/readings/intent-graph/queries";
 
 import { withRunTokens } from "@/lib/views/sandboxes/run-token";
 
-// OTLP protobuf decode (protobufjs) + node:crypto (key hashing + dedup) — keep off
-// the edge runtime.
-export const runtime = "nodejs";
-
 /**
  * POST /api/v1/traces — OTLP trace ingest. Accepts a stock
  * `ExportTraceServiceRequest` (application/x-protobuf or application/json) from any

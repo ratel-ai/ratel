@@ -3,8 +3,6 @@ import { statusTransitionInput } from "@/lib/catalog/manage";
 import { setSkillStatus } from "@/lib/catalog/queries";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 /**
  * POST /api/skills-catalog/[id]/publish { expectedVersion? } — publish a skill into
  * the project's live catalog (account-authed). Bumps the version, stamps

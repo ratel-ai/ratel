@@ -1,10 +1,12 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { EntityDetailSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import {
   type McpServerDetailModel,
   McpServerDetailView,
 } from "@/components/console/mcp-servers/McpServerDetailView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { afterOutsideSupportSession } from "@/lib/platform/support-session";
@@ -39,7 +41,6 @@ import {
 } from "@/lib/views/project-entities/queries";
 import { type McpSearchParams, resolveMcpPageContext } from "../context";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "MCP server" };
 
 type Loaded = {
@@ -50,22 +51,31 @@ type Loaded = {
   handoffs: AgentHandoff[];
 } | null;
 
+type McpServerPageProps = {
+  params: Promise<{ projectId: string; server: string }>;
+  searchParams: Promise<McpSearchParams>;
+};
+
 /**
  * One MCP server (RC-777): the key is the URL segment, the side `?role=`. The approved RP-25
  * design adds the p50 (or the sample size), each tool's top error and callers, the calling
  * agents' roles and the recent errors. Upstream's Clients link is not here: this edition has no
  * Clients page.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function McpServerPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string; server: string }>;
-  searchParams: Promise<McpSearchParams>;
-}) {
+export default function McpServerPage(props: McpServerPageProps) {
+  return (
+    <Suspense fallback={<EntityDetailSkeleton list="MCP servers" />}>
+      <McpServerPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function McpServerPageContent({ params, searchParams }: McpServerPageProps) {
   const { projectId, server: segment } = await params;
   if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="MCP server">
         MCP servers become available once setup finishes.

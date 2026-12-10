@@ -13,6 +13,7 @@ import { type EvalListRow, type EvalsPageModel, filterEvals } from "@/lib/views/
 import type { DialogData } from "@/lib/views/evals/pages-load";
 import { percent } from "@/lib/views/evals/score-chart";
 import { EvalDialog } from "./EvalDialog";
+import { EVALS_DESCRIPTION } from "./EvalsSkeletons";
 import { ScoreChart } from "./ScoreChart";
 import { SlotMark } from "./SlotMark";
 
@@ -83,7 +84,7 @@ export function EvalsList({
     <Page>
       <PageHeader
         title="Evals"
-        description="How each eval scores over its runs."
+        description={EVALS_DESCRIPTION}
         actions={
           canEdit ? (
             <Button variant="primary" onClick={() => setOpen(true)}>

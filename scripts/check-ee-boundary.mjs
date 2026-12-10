@@ -32,10 +32,13 @@ export const allowsInward = (file) => file === EE_PROXY || file.startsWith(EE_RO
 export const IMPORT_RE =
   /(?:import|export)\s+(?:type\s+)?(?:[^"'`]*?\s+from\s+)?["']([^"']+)["']|require\s*\(\s*["']([^"']+)["']\s*\)|import\s*\(\s*["']([^"']+)["']\s*\)/g;
 
+// web/.perf holds the perf scripts' kept builds: whole checkouts of other commits, not this tree.
+const SKIPPED = new Set(["node_modules", ".next", ".perf"]);
+
 export function walk(dir, visit) {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir)) {
-    if (entry === "node_modules" || entry === ".next") continue;
+    if (SKIPPED.has(entry)) continue;
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) walk(full, visit);
     else if (/\.tsx?$/.test(entry)) visit(full);

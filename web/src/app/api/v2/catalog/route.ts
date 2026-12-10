@@ -13,8 +13,6 @@ import { isDbConfigured } from "@/lib/platform/db/client";
 import { findActiveApiKeyByHash, touchApiKey } from "@/lib/platform/projects/queries";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 
-export const runtime = "nodejs";
-
 export const GET = withRequestLog(handleGet);
 
 async function handleGet(req: Request): Promise<Response> {

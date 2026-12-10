@@ -13,9 +13,6 @@ import { chainOf, sourceOf } from "@/lib/views/lineage/resolve";
 import { lineageResponse } from "@/lib/views/lineage/route";
 import type { LineageRef } from "@/lib/views/lineage/types";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-
 const logger = getLogger("lineage/route");
 
 /**

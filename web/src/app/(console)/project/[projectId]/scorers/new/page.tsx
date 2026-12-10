@@ -4,7 +4,10 @@ import { dashboardsHref } from "@/lib/views/dashboards/links";
 import { topLevelTasksHref } from "@/lib/views/tasks/paths";
 import { resolveScorersPage } from "../context";
 
-export const dynamic = "force-dynamic";
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
 
 /**
  * A scorer is created where it is used. An old link from a task (`?task=`) opens that task, whose

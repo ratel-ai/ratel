@@ -6,6 +6,7 @@ Project documentation that doesn't belong in a code folder.
 
 ```
 adr/                              Architecture decision records
+perf/                             How the console's speed is measured, and main's local baseline
 assets/                           Images and other static assets
 schemas/                          JSON Schemas of the platform's documents
 self-hosting/sending-data.md      Sending traces, logs, events and catalogs to a self-hosted install
@@ -33,6 +34,8 @@ github-repositories.md            Guide: connect a project to its GitHub reposit
 [Baseline capture in a distributed host](baseline-capture-distributed.md) — how to collect the evidence for [adaptive usage ranking](https://github.com/ratel-ai/ratel/blob/97282f939824622e652322b31e10a865fa6c6764/docs/adr/0014-adaptive-usage-ranking.md) (an SDK decision; the record is in this repository's history) when the search and the invocation that follows land in different processes. The single-process path is [`examples/configurable-adaptive-ranking-ts`](https://github.com/ratel-ai/ratel-sdk/blob/main/examples/configurable-adaptive-ranking-ts/README.md) in the [ratel-sdk](https://github.com/ratel-ai/ratel-sdk) repository.
 
 [Connect your GitHub repositories](github-repositories.md) — create your GitHub App (one click, or by hand with the `GITHUB_*` settings), install it, link repositories, turn commits into versions, the before/after on pull requests, and webhooks on a `localhost` install (smee.io or ngrok). Behind `FF_GITHUB_REPOSITORIES`.
+
+[Console performance](perf/README.md): how to time the console's pages locally (`pnpm perf:seed`, `perf:baseline`, `perf:compare`, `perf:analyze`), what each number means, and [main's baseline](perf/console-baseline.md).
 
 ## `schemas/` — JSON Schemas
 

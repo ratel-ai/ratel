@@ -5,14 +5,10 @@ import { IconButton } from "@ratel/design-system/button";
 import { SegmentedControl } from "@ratel/design-system/tabs";
 import { Maximize2, Minus, Plus } from "lucide-react";
 import { useMemo, useRef } from "react";
-import {
-  AsksPack,
-  type AsksPackHandle,
-  type AsksRead,
-} from "@/components/console/intent-map/AsksPack";
-import { IntentFlow } from "@/components/console/intent-map/IntentFlow";
-import { IntentMap, type IntentMapHandle } from "@/components/console/intent-map/IntentMap";
-import { ToolNetwork, type ToolNetworkHandle } from "@/components/console/intent-map/ToolNetwork";
+import type { AsksPackHandle, AsksRead } from "@/components/console/intent-map/AsksPack";
+import type { IntentMapHandle } from "@/components/console/intent-map/IntentMap";
+import { AsksPack, IntentFlow, IntentMap, ToolNetwork } from "@/components/console/intent-map/lazy";
+import type { ToolNetworkHandle } from "@/components/console/intent-map/ToolNetwork";
 import { intentKey } from "@/lib/views/intents/map/asks-pack";
 import type { IntentMapModel } from "@/lib/views/intents/map/map-model";
 import type { ToolStep } from "@/lib/views/intents/map/tool-network";

@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
 import { McpServersView } from "@/components/console/mcp-servers/McpServersView";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { afterOutsideSupportSession } from "@/lib/platform/support-session";
@@ -24,7 +26,6 @@ import {
 } from "@/lib/views/project-entities/queries";
 import { type McpSearchParams, resolveMcpPageContext } from "./context";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "MCP servers" };
 
 type Loaded = {
@@ -33,21 +34,30 @@ type Loaded = {
   overrides: AgentOverride[];
 } | null;
 
+type McpServersPageProps = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<McpSearchParams>;
+};
+
 /**
  * The project's MCP servers (RC-777), behind `agentsPages`, in the approved RP-25 design:
  * each server side with its calls per day, tools, calling agents (by their override names) and
  * last error.
+ *
+ * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
  */
-export default async function McpServersPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<McpSearchParams>;
-}) {
+export default function McpServersPage(props: McpServersPageProps) {
+  return (
+    <Suspense fallback={<EntityListSkeleton title="MCP servers" />}>
+      <McpServersPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function McpServersPageContent({ params, searchParams }: McpServersPageProps) {
   const { projectId } = await params;
   if (!(await projectEntitiesEnabledForProject(projectId))) notFound();
-  if (!isDbConfigured()) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="MCP servers">
         MCP servers become available once setup finishes.

@@ -1,6 +1,11 @@
 import { BadgerMark } from "@ratel/design-system/badger-mark";
 import type { ReactNode } from "react";
 
+// @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
+// Remove this opt-out after verifying the segment passes validation without it.
+// See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
+export const instant = false;
+
 /**
  * The public frame for shared Agent health pages: no sidebar, no session, no
  * project switcher. Everything under `/share` is read-only and gates on its own

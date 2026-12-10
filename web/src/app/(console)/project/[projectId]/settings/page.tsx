@@ -1,16 +1,27 @@
+import { Suspense } from "react";
 import { GeneralSettings } from "@/components/console/settings/GeneralSettings";
+import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { composition } from "@/lib/composition";
-import { isDbConfigured } from "@/lib/platform/db/client";
+import { dbConfigured } from "@/lib/platform/db/request";
 
 export const metadata = { title: "Project settings" };
 
-export default async function ProjectSettingsPage({
-  params,
-}: {
+type ProjectSettingsPageProps = {
   params: Promise<{ projectId: string }>;
-}) {
-  if (!isDbConfigured()) {
+};
+
+/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
+export default function ProjectSettingsPage(props: ProjectSettingsPageProps) {
+  return (
+    <Suspense fallback={<SettingsSkeleton variant="general" />}>
+      <ProjectSettingsPageContent {...props} />
+    </Suspense>
+  );
+}
+
+async function ProjectSettingsPageContent({ params }: ProjectSettingsPageProps) {
+  if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Settings">
         Settings become available once setup finishes.
