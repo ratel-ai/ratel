@@ -446,8 +446,8 @@
  * padding. The header and the thread start where the box's text starts (`px-3` in the chat).
  */
 [data-agent-small-chat] {
-  --small-chat-radius: 1.25rem;
-  --small-chat-pad: 0.5rem;
+  --small-chat-radius: 1.5rem;
+  --small-chat-pad: 0.75rem;
   --pill-grow-radius: var(--small-chat-radius);
   border-radius: var(--small-chat-radius);
   padding: var(--small-chat-pad);

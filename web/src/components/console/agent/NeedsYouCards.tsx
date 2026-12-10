@@ -196,6 +196,21 @@ export function NeedsYouCards({
     node.style.setProperty("--deck-ms", `${ms}ms`);
     node.style.setProperty("--p", String(p));
   };
+  /**
+   * The deck goes from one card's height to another's while the cards move, instead of jumping
+   * when the new open card takes its place: the cards of the pile fill the deck, so they follow.
+   * Returns the end, which gives the deck back its own height.
+   */
+  const resize = (from: number, to: number, ms: number) => {
+    const node = deck.current;
+    if (!node || Math.abs(from - to) < 1) return () => {};
+    const motion = node.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+      duration: ms,
+      easing: DECK_EASE,
+      fill: "forwards",
+    });
+    return () => motion.cancel();
+  };
   // How the card it moves stands in the pile: further down, smaller and darker.
   const slot = (step: number) => `translateY(${step * stepPx}px) scale(${1 - step * 0.045})`;
   /** The open card goes to the back of the pile, the last one: out its way, then under the others. */
@@ -214,6 +229,9 @@ export function NeedsYouCards({
     const last = Math.min(EDGES_BEHIND, count - 1);
     const shows = count - 1 <= EDGES_BEHIND;
     lift(1, ms * 0.5);
+    // The next card's height, from its words in the pile, where nothing cuts them.
+    const face = deck.current?.querySelector<HTMLElement>("[data-pile-face]");
+    const settle = resize(node.offsetHeight, face?.offsetHeight ?? node.offsetHeight, ms * 0.7);
     const motion = node.animate(
       [
         { transform: drawn(fromY), zIndex: 1, filter: "brightness(1)", opacity: 1 },
@@ -231,6 +249,7 @@ export function NeedsYouCards({
     const done = () => {
       finishNow.current = null;
       flushSync(() => go(at + 1));
+      settle();
       lift(0, null);
       leaving.current = false;
     };
@@ -249,11 +268,13 @@ export function NeedsYouCards({
       return;
     }
     leaving.current = true;
+    const before = top.current?.offsetHeight ?? 0;
     flushSync(() => go(at - 1));
     // The card that was open is now the first under it: it starts where it was and steps down.
     lift(1, null);
     lift(0, 240);
     const node = top.current;
+    const settle = resize(before, node?.offsetHeight ?? before, 300);
     const out = -((node?.offsetHeight ?? 0) * 0.35 + 24);
     const motion = node?.animate(
       [
@@ -270,6 +291,7 @@ export function NeedsYouCards({
     );
     const done = () => {
       finishNow.current = null;
+      settle();
       leaving.current = false;
     };
     if (!motion) return done();
