@@ -1,12 +1,12 @@
 import type { ParseResult } from "./ast";
 import type { RqlTableName, RqlType } from "./catalog";
-import { checkQuery, type ParamValue } from "./check";
+import { type CheckedSelect, checkQuery, type ParamValue } from "./check";
+import { rewriteSelect } from "./dialect/postgres";
 import { RqlCompileError, type RqlError } from "./errors";
 import { guardText } from "./guard";
 import { RQL_LIMITS } from "./limits";
 import type { RqlPageFilter } from "./page-filter";
 import type { RqlPropertyCheck } from "./properties";
-import { rewriteSelect } from "./rewrite";
 import { type RqlWindow, resolveWindow } from "./window";
 
 export interface RqlCompileOptions {
@@ -34,9 +34,25 @@ export interface RqlCompileOptions {
   project?: string;
 }
 
+/**
+ * The checked query, before any engine prints it: an executor that reads another engine prints its
+ * own SQL from it (`dialect/`). The Postgres print of it is the `sql` of the compile result.
+ */
+export interface RqlCheckedQuery {
+  select: CheckedSelect;
+  /** The window the query runs in, resolved. */
+  window: RqlWindow;
+  filter: RqlPageFilter;
+}
+
 export type RqlCompileResult =
   | {
       ok: true;
+      /**
+       * The checked query, for an executor that prints its own SQL. Every compile gives it; a
+       * result written by hand (a test) can leave it out, and then runs on Postgres only.
+       */
+      query?: RqlCheckedQuery;
       /** Postgres SQL over the views of the `rql` schema. The output columns are `c1`, `c2`... */
       sql: string;
       /** The values of `$1`, `$2`...: `$1` and `$2` are the window bounds. */
@@ -92,6 +108,7 @@ export async function compileQuery(
     const { sql, params, limitParam } = rewriteSelect(select, window, limit, options.filter);
     return {
       ok: true,
+      query: { select, window, filter: options.filter ?? {} },
       sql,
       params,
       limitParam,

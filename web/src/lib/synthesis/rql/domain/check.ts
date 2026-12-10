@@ -16,7 +16,7 @@ import { customAttributeRefusal, propertyRefusal, type RqlPropertyCheck } from "
 
 /**
  * The check: the parsed tree of one query to a typed tree that holds only catalog names and
- * literal values, or an error. `rewrite.ts` prints SQL from this tree alone.
+ * literal values, or an error. `dialect/` prints SQL from this tree alone.
  */
 
 export type ValueType = RqlType | "interval";
@@ -58,7 +58,7 @@ export type CheckedNode =
       orderBy: CheckedOrder[];
     }
   | { kind: "coalesce"; args: CheckedExpr[] }
-  /** One value of a list column per row: `rewrite.ts` reads the list once per value. */
+  /** One value of a list column per row: the printers of `dialect/` read the list once per value. */
   | { kind: "each"; column: string }
   | { kind: "attribute"; target: CheckedExpr; key: CheckedExpr }
   /** One indexed trace property: `key` is a text parameter. */
