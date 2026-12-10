@@ -1,5 +1,5 @@
 import type { Registration } from "@/lib/contracts/registry";
-import { jobAskFor, type NoPayload } from "@/lib/jobs/job-ask";
+import { jobAskFor } from "@/lib/jobs/job-ask";
 import { inProjectLogContext } from "@/lib/jobs/project-context";
 import { computeSeams } from "@/lib/readings/trace-signals/signals/compute-job";
 import { evalGateSeams } from "@/lib/views/eval-gate/seams";
@@ -30,8 +30,18 @@ export const issueJudgeRegistration: Registration = {
   // In the project's log context, so `model_call` lines carry the project and organization.
   jobs: {
     judge_session_issues: inProjectLogContext(
-      jobAskFor<NoPayload>({ words: "Judge session issues", allow: {} }),
-      (job) => judgeSessionIssuesJob(job.projectId),
+      jobAskFor<{ checksOnly?: boolean }>({
+        words: "Judge session issues",
+        allow: { checksOnly: false },
+      }),
+      // `checksOnly`: only the causes that wait for their check (a finding the agent recorded).
+      (job) =>
+        judgeSessionIssuesJob(
+          job.projectId,
+          (job.payload as { checksOnly?: unknown } | null)?.checksOnly === true
+            ? { checksOnly: true }
+            : {},
+        ),
     ),
   },
 };

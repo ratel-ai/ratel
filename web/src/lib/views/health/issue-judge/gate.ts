@@ -46,3 +46,26 @@ export async function sessionIssueReadsEnabled(
     return false;
   }
 }
+
+/**
+ * Whether Ratel's Project Agent investigates the stored issues (`sessionIssueAgent`,
+ * `FF_SESSION_ISSUE_AGENT`), for the PROJECT's organization. Off by default, and off when the
+ * switch cannot be read. It works only where `agents` is on too: the agents layer answers that.
+ */
+export const SESSION_ISSUE_AGENT_FLAG = "sessionIssueAgent" as const;
+
+export async function sessionIssueAgentEnabled(
+  organization: Pick<Organization, "id"> | null | undefined,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<boolean> {
+  if (!organization?.id) return false;
+  try {
+    return await featureEnabled(
+      SESSION_ISSUE_AGENT_FLAG,
+      { organizationId: organization.id },
+      deps,
+    );
+  } catch {
+    return false;
+  }
+}

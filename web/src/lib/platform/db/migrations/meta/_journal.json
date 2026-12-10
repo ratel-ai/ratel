@@ -855,6 +855,13 @@
       "when": 1796887644287,
       "tag": "0121_session_issue_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1796924387029,
+      "tag": "0122_session_issue_agent",
+      "breakpoints": true
     }
   ]
 }

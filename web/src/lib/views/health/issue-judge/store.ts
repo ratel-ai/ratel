@@ -71,7 +71,7 @@ export async function reserveJudgeCall(
     projectId: string;
     issueKind: string;
     subjectKey: string;
-    purpose?: "judge" | "check";
+    purpose?: "judge" | "check" | "investigate";
     model: string;
     worstUsd: number;
     dailyBudgetUsd: number;
@@ -131,12 +131,24 @@ export async function saveFinding(
     /** The sessions the judge was shown, by id. */
     readSessionIds: readonly string[];
     model: string;
-    spend: { usd: number; inputTokens: number; outputTokens: number };
+    spend: { usd: number; inputTokens: number; outputTokens: number } | null;
     now: Date;
+    /** For a Project Agent investigation's finding: its thread, the groups, and the Agent health issue. */
+    agent?: {
+      threadId: string;
+      agentGroup: string | null;
+      fixedGroup: string | null;
+      signalId: string | null;
+    };
   },
   db: EvalDb,
 ): Promise<string> {
   const values = {
+    source: input.agent ? "agent" : "judge",
+    threadId: input.agent?.threadId ?? null,
+    agentGroup: input.agent?.agentGroup ?? null,
+    fixedGroup: input.agent?.fixedGroup ?? null,
+    signalId: input.agent?.signalId ?? null,
     factsHash: input.factsHash,
     readSessionIds: [...input.readSessionIds],
     verdict: input.answer.verdict,

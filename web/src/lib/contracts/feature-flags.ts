@@ -57,6 +57,10 @@ export const CORE_FLAGS = [
   // of a model, on projects that allow content. Owner: bercaakbayir. Remove once it is on for every
   // organization.
   "sessionIssueReads",
+  // Ratel's Project Agent investigates the stored issues after the signal run, in place of the
+  // judge's one model call, and records a finding that is checked on the traces. Works only where
+  // `agents` is on. Owner: bercaakbayir. Remove once it is on for every organization.
+  "sessionIssueAgent",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

@@ -49,3 +49,21 @@ fields, under the content rule. A fix a model wrote is shown in the Panel only, 
 model in N of M runs", "Not counted in calls", Hypothesis, and its sessions. They are outside the
 Pareto sentence and the list's counts, and are archived and put back as any stored issue. The judge
 does not read them yet: its input (`SessionIssueInput`) holds a rule's kind only.
+
+**The Project Agent investigates (`sessionIssueAgent`, RC-2080).** Where the flag and `agents` are
+on and the agent has a model, the job opens Project Agent investigations in place of the judge's one
+call (`investigate.ts`); otherwise the judge runs as before. At most 5 a run, unchanged facts
+skipped, the weak cases first: rows to look at and rows withheld for no cause, then Agent health
+issues (`trace_signals`) with no fix, then session issues with a cause and no fix, then the rest.
+Each run checks the agent's usage limit and reserves its budget under the organization's daily
+budget (`session_issue_judge_calls`, purpose `investigate`); a refusal stops the run's new
+investigations. The agents layer fills `investigationSeams` (`agents/routines/system/investigate.ts`)
+and opens one thread per issue (`session_issue_investigations`); its first message holds the facts,
+never message text. The agent ends with `record_issue_finding` (`agent-finding.ts`): only the Project
+Agent, in an open investigation thread, once. The answer goes through `checkAnswer` (a citation
+outside the issue is dropped; none left is `unclear`), and is stored with `source = 'agent'`, its
+thread, the agent's group and the fixed map's group. An Agent health finding is keyed
+`agent_health` / `<kind>:<subject>` with its `signal_id`, and its cause check asks the sessions the
+signal names against others (`CheckIssue.issueSessionIds`). A run that ends without a valid call
+stores `unclear` with its thread. A group that differs from the fixed map is a disagreement
+(`listGroupDisagreements`) and never moves the row.
