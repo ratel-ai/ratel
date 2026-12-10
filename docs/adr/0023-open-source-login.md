@@ -67,6 +67,12 @@ signature.
    stops working. With more than one web process, only the last printed token works, so use the
    headless settings there.
 
+**A lost password** is reset by the operator, not by email: `scripts/reset-password.sh <email>`, run
+in the install directory, makes a new password, stores its hash, ends the account's sessions and
+prints the password once. It needs shell access to the host, which already gives full access to
+the data. The runtime image has no script runner, so the hash is made by `node` in the `web`
+container and written by `psql` in the `db` container; a test holds the hash to `verifyPassword`.
+
 A laptop install works the same way: there is no mode that opens the console without a login, on
 127.0.0.1 or anywhere else.
 

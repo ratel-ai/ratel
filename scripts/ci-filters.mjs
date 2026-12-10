@@ -43,6 +43,8 @@ export const SCRIPT_OWNERS = {
   "scripts/link-ee.test.mjs": "platform",
   "scripts/quick-start.test.mjs": "platform",
   "scripts/install.test.mjs": "platform",
+  "scripts/reset-password.sh": "platform",
+  "scripts/reset-password.test.mjs": "platform",
   "scripts/deploy.test.mjs": "platform",
   "scripts/deploy-buttons.mjs": "platform",
   "scripts/deploy-buttons.test.mjs": "platform",

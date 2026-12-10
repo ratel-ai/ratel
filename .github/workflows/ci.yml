@@ -177,10 +177,11 @@ jobs:
           scripts/link-ee.test.mjs
           scripts/quick-start.test.mjs
           scripts/install.test.mjs
+          scripts/reset-password.test.mjs
           scripts/deploy.test.mjs
           scripts/deploy-buttons.test.mjs
-      - name: Shellcheck install.sh
-        run: shellcheck -s sh install.sh
+      - name: Shellcheck install.sh and reset-password.sh
+        run: shellcheck -s sh install.sh scripts/reset-password.sh
 
   # @ratel/platform tests (PGlite), sharded like private platform-tests. A WASM crash
   # then hits one shard. Shard names stay off the ruleset; ci-gate needs this job id.

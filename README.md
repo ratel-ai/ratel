@@ -138,6 +138,14 @@ Both are used only while the install has no account. The SDKs, MCP clients and w
 
 To add people, an admin opens **Organization › Members** and makes an invite link, for a member or an admin. No email is sent: copy the link and send it yourself. It works once, within 7 days; the new person chooses their name, email and password. On the same page an admin changes a person's role or removes them. The last admin always stays. A project API key is never an admin over MCP.
 
+**A lost password.** No email is sent, so the console has no "forgot password" link. The operator gives the account a new password from the install directory (with `sudo` when Docker needs it):
+
+```sh
+cd ~/ratel && sh scripts/reset-password.sh ada@example.com
+```
+
+It prints a new password once, stores only its hash, and ends that account's sessions. It works for any account, an admin too, and needs only the running `web` and `db` containers.
+
 To sign in with your identity provider (Google, Okta, Microsoft Entra ID, Keycloak, Authentik, or any OpenID Connect issuer), register the console as a web app client at the provider, with the redirect URL `<APP_PUBLIC_URL or BASE_URL>/login/oidc/callback`. Then set these in `.env` and restart:
 
 | Setting | What it is |

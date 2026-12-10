@@ -709,6 +709,7 @@ print_summary() {
   info "Upgrade:  rerun the installer with the same --dir"
   info "Backup:   cd $INSTALL_DIR && ${SUDO}docker compose exec -T db pg_dump -U ratel ratel > ratel.sql"
   info "Logs:     cd $INSTALL_DIR && ${SUDO}docker compose logs -f web worker"
+  info "Lost password: cd $INSTALL_DIR && ${SUDO}sh scripts/reset-password.sh <email>"
   info "Stop:     cd $INSTALL_DIR && ${SUDO}docker compose down"
 }
 

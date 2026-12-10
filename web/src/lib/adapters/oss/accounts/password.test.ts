@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { createGate } from "./password";
+import { fileURLToPath } from "node:url";
+import { createGate, verifyPassword } from "./password";
 
 describe("createGate", () => {
   it("runs at most `max` jobs at once and runs every job", async () => {
@@ -53,5 +56,22 @@ describe("createGate", () => {
     const gate = createGate(1);
     await assert.rejects(gate(() => Promise.reject(new Error("boom"))));
     assert.equal(await gate(async () => "next"), "next");
+  });
+});
+
+describe("scripts/reset-password.sh", () => {
+  it("makes a hash that verifyPassword accepts for the password it prints", async () => {
+    const script = readFileSync(
+      fileURLToPath(new URL("../../../../../../scripts/reset-password.sh", import.meta.url)),
+      "utf8",
+    );
+    const [, js] = /# --- hash:start\nHASH_JS='([^']+)'\n# --- hash:end/.exec(script) ?? [];
+    assert.ok(js, "the hash block is between its two markers");
+    const [password, hash] = execFileSync(process.execPath, ["-"], { input: js })
+      .toString()
+      .trim()
+      .split("\n");
+    assert.equal(await verifyPassword(password, hash), true);
+    assert.equal(await verifyPassword(`${password}x`, hash), false);
   });
 });
