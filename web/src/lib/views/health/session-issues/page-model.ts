@@ -23,6 +23,7 @@ import {
   vitalFew,
   type WasteTokens,
 } from "@/lib/readings/trace-problems/waste";
+import type { ReadIssueRow } from "../issue-judge/read-questions";
 import { isLookAtRow, type ShownFinding, shownFinding } from "../issue-judge/shown";
 import type { IssueFinding } from "../issue-judge/store";
 import type { ProblemSort, ProblemSortDirection, ProblemsQuery } from "./paths";
@@ -185,6 +186,13 @@ export interface ProblemsPageModel {
    * `judged_normal`) and listed there. Absent with the switch off.
    */
   judgedNormal?: readonly IssueRow[];
+  /**
+   * Questions a model read in enough runs (`sessionIssueReads`), from storage: at tier Hypothesis,
+   * not counted in calls, outside the Pareto. The group and kind filters apply. Absent with the switch off.
+   */
+  reads?: readonly ReadIssueRow[];
+  /** Of those, the archived ones (`issueArchive`), for "Archived (N)". */
+  archivedReads?: readonly ReadIssueRow[];
 }
 
 const EMPTY_TOTALS: ProblemTotals = {
@@ -430,6 +438,24 @@ export interface ProblemsPageInput {
   archived?: ReadonlyMap<string, string>;
   /** The issue judge's findings by issue id (`sessionIssueJudge`); left out with the switch off. */
   findings?: ReadonlyMap<string, IssueFinding>;
+  /** The stored questions a model read (`sessionIssueReads`); left out with the switch off. */
+  reads?: readonly ReadIssueRow[];
+}
+
+/** The read rows the query lists, the archived ones apart when archiving is on. */
+function readsOf(
+  reads: readonly ReadIssueRow[],
+  query: ProblemsQuery,
+  archive: boolean,
+): { reads: ReadIssueRow[]; archivedReads?: ReadIssueRow[] } {
+  const shown = reads.filter(
+    (row) => query.kind === null && (query.group === null || row.group === query.group),
+  );
+  if (!archive) return { reads: shown };
+  return {
+    reads: shown.filter((row) => row.archivedAt === null),
+    archivedReads: reads.filter((row) => row.archivedAt !== null),
+  };
 }
 
 /** The ids of the rows "To look at" the judge read as the agent's usual way of working. */
@@ -478,6 +504,7 @@ export function buildProblemsPage({
   capped = null,
   archived: archivedKeys,
   findings,
+  reads,
 }: ProblemsPageInput): ProblemsPageModel {
   const split = archivedKeys ? withoutArchived(read, archivedKeys) : null;
   const unarchived = split ? split.analysis : read;
@@ -535,6 +562,7 @@ export function buildProblemsPage({
           ),
         }
       : {}),
+    ...(reads ? readsOf(reads, query, archivedKeys !== undefined) : {}),
     ...(normal
       ? { judgedNormal: normal.archived.map((problem) => issueRow(problem, wasteById(read))) }
       : {}),

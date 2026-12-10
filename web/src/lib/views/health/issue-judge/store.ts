@@ -7,6 +7,7 @@ import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import { lockOrganizationSpend, organizationModelSpendSince } from "@/lib/views/eval-gate/store";
 import { sessionIssueInput } from "@/lib/views/health/session-issues/stored";
 import { factsHash, issueKey, type JudgeAnswer, type JudgeCandidate } from "./judge";
+import { MODEL_READ_KIND, type ReadIssueRow, readQuestion } from "./read-questions";
 import {
   type SessionIssueFindingRow,
   sessionIssueFindings,
@@ -277,4 +278,52 @@ export async function readIssueFindings(
       ),
     );
   return new Map(rows.map((row) => [issueKey(row.issueKind, row.subjectKey), findingOf(row)]));
+}
+
+/**
+ * The questions a model read that are stored as open issues (`reads.ts`), archived ones included
+ * (the page splits them), the widest first. Read only with `sessionIssueReads` on.
+ */
+export async function readModelReadRows(
+  projectId: string,
+  db: BoundReadDb = getDb(),
+): Promise<ReadIssueRow[]> {
+  const rows = await db
+    .select({
+      subjectKey: traceSessionIssues.subjectKey,
+      sessions: traceSessionIssues.sessions,
+      metrics: traceSessionIssues.metrics,
+      exampleSessionIds: traceSessionIssues.exampleSessionIds,
+      lastSeenAt: traceSessionIssues.lastSeenAt,
+      archivedAt: traceSessionIssues.archivedAt,
+    })
+    .from(traceSessionIssues)
+    .where(
+      and(
+        eq(traceSessionIssues.projectId, projectId),
+        eq(traceSessionIssues.kind, MODEL_READ_KIND),
+        eq(traceSessionIssues.status, "open"),
+      ),
+    )
+    .orderBy(desc(traceSessionIssues.sessions), traceSessionIssues.subjectKey);
+  return rows.flatMap((row): ReadIssueRow[] => {
+    const question = readQuestion(row.subjectKey);
+    if (!question) return [];
+    const yes = typeof row.metrics.readYes === "number" ? row.metrics.readYes : row.sessions;
+    const asked = typeof row.metrics.readAsked === "number" ? row.metrics.readAsked : yes;
+    return [
+      {
+        id: issueKey(MODEL_READ_KIND, row.subjectKey),
+        kind: MODEL_READ_KIND,
+        subjectKey: row.subjectKey,
+        statement: question.statement,
+        group: question.group,
+        yes,
+        asked,
+        sessionIds: row.exampleSessionIds,
+        lastSeenAt: row.lastSeenAt.toISOString(),
+        archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
+      },
+    ];
+  });
 }

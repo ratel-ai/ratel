@@ -36,6 +36,7 @@ import {
 import { ArchivedIssues } from "./ArchivedIssues";
 import { plural, SESSION_ISSUES_DESCRIPTION, SESSION_ISSUES_TITLE } from "./copy";
 import { IssuesTable } from "./IssueTables";
+import { ReadIssues } from "./ReadIssues";
 import { WithheldNote } from "./WithheldNote";
 
 /**
@@ -99,7 +100,11 @@ export function SessionIssuesView({
           oneList={oneList}
           archived={
             model.archived !== undefined
-              ? { session: model.archived, health: archivedHealth ?? [] }
+              ? {
+                  session: model.archived,
+                  health: archivedHealth ?? [],
+                  ...(model.archivedReads ? { reads: model.archivedReads } : {}),
+                }
               : null
           }
         />
@@ -210,6 +215,14 @@ function Body({
             matched={health?.matched}
             applied={applied}
             {...(joined && pareto ? { oneList: joined, shares: pareto.shares } : {})}
+            archive={archived !== null}
+          />
+        ) : null}
+        {list.view === "issues" && model.reads && model.reads.length > 0 ? (
+          <ReadIssues
+            projectId={projectId}
+            rows={model.reads}
+            days={query.days}
             archive={archived !== null}
           />
         ) : null}

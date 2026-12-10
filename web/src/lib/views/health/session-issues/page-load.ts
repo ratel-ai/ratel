@@ -6,7 +6,7 @@ import {
 } from "@/lib/readings/session-issues/queries";
 import { analyzeProblems } from "@/lib/readings/trace-problems/analyze";
 import type { ProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
-import { readIssueFindings } from "../issue-judge/store";
+import { readIssueFindings, readModelReadRows } from "../issue-judge/store";
 import { buildProblemsPage, EMPTY_PROBLEM_ANALYSIS, type ProblemsPageModel } from "./page-model";
 import type { ProblemsQuery } from "./paths";
 import { readRunSummaries } from "./run-summaries";
@@ -39,6 +39,8 @@ export interface ProblemsPageRequest {
   archive?: boolean;
   /** Read the issue judge's findings of the listed issues (`sessionIssueJudge`). Off unless a caller turns it on: then none is read. */
   findings?: boolean;
+  /** List the questions a model read, from storage (`sessionIssueReads`). Off unless a caller turns it on. */
+  reads?: boolean;
 }
 
 /** The window's events read and analyzed, against any database a bounded read runs on. */
@@ -77,6 +79,7 @@ export async function readProblemsPage(
         db,
       )
     : undefined;
+  const reads = request.reads ? await readModelReadRows(projectId, db) : undefined;
   return buildProblemsPage({
     projectId,
     query,
@@ -84,6 +87,7 @@ export async function readProblemsPage(
     capped: truncated ? { rowLimit, since } : null,
     ...(archived ? { archived } : {}),
     ...(findings ? { findings } : {}),
+    ...(reads ? { reads } : {}),
   });
 }
 
