@@ -15,7 +15,7 @@ import "@/lib/synthesis/traces/clickhouse-write";
 import "@/lib/views/scorers/clickhouse-write";
 
 /**
- * The operator's view of the telemetry in ClickHouse (ADR-0024): the writes that failed, the
+ * The operator's view of the telemetry in ClickHouse (ADR-0025): the writes that failed, the
  * backfill and the last reconcile, and a backfill of a project. Assembled only with a ClickHouse
  * URL.
  */

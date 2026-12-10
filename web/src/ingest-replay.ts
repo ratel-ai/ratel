@@ -155,7 +155,7 @@ export async function keepPartialTraces(db: ReplayDb, range: ReplayRange): Promi
  * again. Readings that jobs make over the whole window (intents, health) follow when those jobs run.
  */
 export async function removeRange(db: ReplayDb, range: ReplayRange): Promise<void> {
-  // ClickHouse (ADR-0024): each removed row, and the task lists of the traces, once all is removed.
+  // ClickHouse (ADR-0025): each removed row, and the task lists of the traces, once all is removed.
   await withClickHouseWrites(db, () => removeRangeRows(db, range));
 }
 
@@ -225,7 +225,7 @@ async function removeRuntimeEvents(
   eventIds: string[],
 ): Promise<void> {
   const list = uuidArray(eventIds);
-  // ClickHouse (ADR-0024): the task lists of the events' traces, and the removed tool calls. Their
+  // ClickHouse (ADR-0025): the task lists of the events' traces, and the removed tool calls. Their
   // keys are found before the delete; `removeRange` writes them once all is removed.
   await writeClickHouseWhere(
     db,
@@ -296,7 +296,7 @@ export async function rebuildRange(
     const tried = { ...range, traceIds: copyIds(range.traceIds) };
     try {
       let keptTraces = 0;
-      // The ClickHouse deletes follow the commit (ADR-0024).
+      // The ClickHouse deletes follow the commit (ADR-0025).
       const { execute } = db;
       const reader = execute ? { execute: execute.bind(db) } : undefined;
       const remove = () =>

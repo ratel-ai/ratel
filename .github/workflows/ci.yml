@@ -255,7 +255,7 @@ jobs:
           --test-concurrency=1 "src/lib/ingest/queue/kafka/*.integration.test.ts"
           src/lib/ingest/queue/ingest-replay-race.test.ts
 
-  # The ClickHouse telemetry store (ADR-0024): the migration runner, the test helper and the read
+  # The ClickHouse telemetry store (ADR-0025): the migration runner, the test helper and the read
   # side of RQL (views, the user of RQL and its row policies, the executor) against a real server.
   # The other suites skip their ClickHouse tests without TEST_CLICKHOUSE_URL.
   clickhouse:

@@ -13,7 +13,7 @@ import {
 
 /**
  * The ClickHouse readers of `otel_spans` (to `spans`), `otel_logs` (to `logs`) and model calls (to
- * `model_calls`), ADR-0024: ingest writes each row it stores with `writeClickHouse`, and so does
+ * `model_calls`), ADR-0025: ingest writes each row it stores with `writeClickHouse`, and so does
  * each change in place.
  */
 

@@ -5,7 +5,7 @@
 Accepted. On for every deployment. Amended: spans store the values of the
 scalar keys the sender set, instrumentation and content-named keys included; indexing adds the trace-level rollup that filters and group-bys need.
 
-Amended 2026-12-10: in ClickHouse ([ADR-0024](0024-telemetry-in-clickhouse.md)) the values are a
+Amended 2026-12-10: in ClickHouse ([ADR-0025](0025-telemetry-in-clickhouse.md)) the values are a
 `Map(String, String)` column (`attributes`, `properties`); `spans` also keeps the attributes as JSON
 text, because a string map loses the value types. The key names per project stay in Postgres.
 

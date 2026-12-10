@@ -29,7 +29,7 @@ function step(
 }
 
 /**
- * The periodic work beside the dual write to ClickHouse (ADR-0024): the rows of deleted projects,
+ * The periodic work beside the dual write to ClickHouse (ADR-0025): the rows of deleted projects,
  * the backfills that are not done, the reconciles that are due, and once a day the retention.
  * Nothing runs without a ClickHouse URL.
  */

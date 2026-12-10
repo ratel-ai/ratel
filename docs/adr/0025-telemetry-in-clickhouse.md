@@ -1,4 +1,4 @@
-# 24. Telemetry is stored in ClickHouse, and RQL runs there
+# 25. Telemetry is stored in ClickHouse, and RQL runs there
 
 ## Status
 

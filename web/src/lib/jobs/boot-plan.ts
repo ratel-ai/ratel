@@ -39,7 +39,7 @@ export function bootPlan(config: Config = getConfig()): BootPlan {
 }
 
 /**
- * Whether this process migrates ClickHouse at boot (ADR-0024): the process that migrates Postgres
+ * Whether this process migrates ClickHouse at boot (ADR-0025): the process that migrates Postgres
  * does, when `telemetry.clickhouse.url` is set. No URL, no ClickHouse and no driver loaded.
  */
 export function clickHouseMigratesOnBoot(config: Config = getConfig()): boolean {
