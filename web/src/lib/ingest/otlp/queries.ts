@@ -25,6 +25,7 @@ import {
 } from "@/lib/ingest/otlp/schema";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import type { NewRuntimeCatalogEntry } from "@/lib/ingest/runtime-catalog/schema";
+import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
@@ -139,6 +140,12 @@ export async function insertEventsWithMetrics(
           .values(metricRows)
           .onConflictDoNothing({ target: eventMetrics.eventId });
       }
+      // The stored calls and the late metric rows, to ClickHouse (ADR-0024).
+      await markChanged(
+        tx,
+        "model_calls",
+        [...inserted, ...bare].map((e) => ({ projectId, key: e.id })),
+      );
       count += inserted.length;
     }
     return count;
@@ -394,6 +401,7 @@ export async function insertOtelSpans(
         .insert(otelSpans)
         .values(uniqueRows.slice(offset, offset + OTEL_SPAN_INSERT_CHUNK_SIZE));
       if (onConflict === "ignore") {
+        // clickhouse-copy: new rows only; the cursor copy of otel_spans reads them.
         const inserted = await insert
           .onConflictDoNothing()
           .returning({ id: otelSpans.id, traceId: otelSpans.traceId });
@@ -411,11 +419,18 @@ export async function insertOtelSpans(
           setWhere: sql`${otelSpans.projectId} = excluded."project_id"`,
         })
         // `xmax = 0` only on a row this statement inserted; an updated row has the updating transaction's id.
-        .returning({ inserted: sql<boolean>`(xmax = 0)` });
+        .returning({ id: otelSpans.id, inserted: sql<boolean>`(xmax = 0)` });
       for (const row of written) {
         if (row.inserted) accepted += 1;
         else updated += 1;
       }
+      // A rewritten span gets a new received_at, so the cursor copy writes it again; the mark lets
+      // the outbox copy delete its old ClickHouse row when its start moved (ADR-0024).
+      await markChanged(
+        tx,
+        "spans",
+        written.filter((row) => !row.inserted).map((row) => ({ projectId, key: row.id })),
+      );
     }
     if (onConflict === "update") return { accepted, updated };
     return countByTrace ? { accepted, acceptedByTrace } : { accepted };
@@ -483,6 +498,7 @@ export async function insertOtelLogs(
   const result = await db.transaction(async (tx) => {
     let accepted = 0;
     for (let offset = 0; offset < uniqueRows.length; offset += OTEL_LOG_INSERT_CHUNK_SIZE) {
+      // clickhouse-copy: new rows only; the cursor copy of otel_logs reads them.
       const inserted = await tx
         .insert(otelLogs)
         .values(uniqueRows.slice(offset, offset + OTEL_LOG_INSERT_CHUNK_SIZE))

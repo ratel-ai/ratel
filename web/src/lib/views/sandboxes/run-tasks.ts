@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
+import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import { traceTurns } from "@/lib/ledger/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import { SANDBOX_TASK_PREFIX } from "@/lib/readings/trace-signals/workflows/sandbox-tasks";
 import { EVAL_TRIAL_PREFIX } from "./domain/run";
 import { sandboxes, sandboxRuns, sandboxVersions } from "./schema";
 
-type Db = Pick<ReturnType<typeof getDb>, "execute">;
+type Db = Pick<ReturnType<typeof getDb>, "execute" | "transaction">;
 
 /** The runs that a sweep links: the turn of a run is built some time after its end. */
 export const RUN_TASKS_WINDOW_MS = 24 * 60 * 60_000;
@@ -19,7 +20,8 @@ export const RUN_TASKS_WINDOW_MS = 24 * 60 * 60_000;
  */
 export async function linkRunTasks(db: Db, now: Date): Promise<number> {
   const since = new Date(now.getTime() - RUN_TASKS_WINDOW_MS);
-  const result = await db.execute<{ id: string }>(sql`
+  return db.transaction(async (tx) => {
+    const result = await tx.execute<{ id: string; project_id: string; trace_id: string }>(sql`
     update ${traceTurns} as t
     set workflow_id = ${SANDBOX_TASK_PREFIX} || s.name
     from ${sandboxRuns} as r
@@ -31,7 +33,14 @@ export async function linkRunTasks(db: Db, now: Date): Promise<number> {
       and r.trace_id is not null
       and r.created_at >= ${since.toISOString()}::timestamptz
       and r.requested_by not like ${`${EVAL_TRIAL_PREFIX}%`}
-    returning t.id
+    returning t.id, t.project_id, substr(t.turn_key, 6) as trace_id
   `);
-  return result.rows.length;
+    // The trace's task list, to ClickHouse (ADR-0024).
+    await markChanged(
+      tx,
+      "trace_tasks",
+      result.rows.map((row) => ({ projectId: row.project_id, key: row.trace_id })),
+    );
+    return result.rows.length;
+  });
 }

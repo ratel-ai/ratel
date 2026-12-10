@@ -26,6 +26,7 @@ const operations = new Map(
     repositories: true,
     agents: true,
     agentConfig: true,
+    clickhouse: true,
   }).map((operation) => [operation.id, operation]),
 );
 
@@ -35,7 +36,9 @@ test("each console action of these modules has an MCP operation", () => {
 
 test("each operation without a console action exists, says why, and is no action's operation", () => {
   assert.deepEqual(Object.keys(MCP_ONLY).sort(), [
+    "backfill_project_telemetry",
     "describe_rql_schema",
+    "get_clickhouse_sync_status",
     "github_commit_get",
     "run_rql",
   ]);

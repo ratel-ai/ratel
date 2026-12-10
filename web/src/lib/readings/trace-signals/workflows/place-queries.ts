@@ -1,5 +1,6 @@
 import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { traceTurns } from "@/lib/ledger/schema";
+import { markTurnTracesChanged } from "@/lib/ledger/turns/clickhouse-write";
 import { getDb } from "@/lib/platform/db/client";
 import { isSandboxTaskId } from "@/lib/readings/trace-signals/workflows/sandbox-tasks";
 
@@ -88,6 +89,8 @@ export async function writeTaskPlacement(
         .set({ workflowId: null })
         .where(and(eq(traceTurns.projectId, projectId), inArray(traceTurns.id, chunk)));
     }
+    // A turn's task is its trace's task list in ClickHouse (ADR-0024).
+    await markTurnTracesChanged(tx, projectId, [...sets.map(([runId]) => runId), ...clears]);
     return { placed, set: sets.length, cleared: clears.length };
   });
 }

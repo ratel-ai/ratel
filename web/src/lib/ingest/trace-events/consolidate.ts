@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { type NewOtelLog, otelLogs } from "@/lib/ingest/otlp/schema";
 import { runtimeEventSources } from "@/lib/ingest/runtime-events/schema";
+import { markToolCallsChanged } from "@/lib/ingest/trace-events/clickhouse-write";
 import { deterministicEventId, type ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import {
   intentGraphRuntimeStatus,
@@ -11,6 +12,7 @@ import {
   traceEventHits,
   traceEvents,
 } from "@/lib/ingest/trace-events/schema";
+import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import type { getDb } from "@/lib/platform/db/client";
 
 export type TraceEventIngestDb = Pick<ReturnType<typeof getDb>, "select" | "insert"> &
@@ -166,6 +168,12 @@ export async function consolidateTraceEvents(
       appendOnly,
     );
     const inserted = [...byId.values()].filter(({ row }) => insertedIds.has(row.id));
+    // New and rewritten tool calls, to ClickHouse (ADR-0024).
+    await markToolCallsChanged(
+      tx,
+      projectId,
+      inserted.map(({ row }) => ({ id: row.id, type: row.type, toolId: row.toolId ?? null })),
+    );
     const insertedFacts = inserted.filter(({ event }) => event.ingestSource === "runtime");
 
     await insertHits(projectId, inserted, tx);
@@ -196,7 +204,7 @@ async function deleteSupersededOtlpOverlaps(
     events.filter((event) => event.ingestSource === "runtime").map((event) => event.eventId),
   );
   if (eventIds.length === 0 || !db.delete) return;
-  await db
+  const deleted = await db
     .delete(traceEvents)
     .where(
       and(
@@ -204,7 +212,10 @@ async function deleteSupersededOtlpOverlaps(
         eq(traceEvents.ingestSource, "otlp"),
         inArray(traceEvents.eventId, eventIds),
       ),
-    );
+    )
+    .returning({ id: traceEvents.id, type: traceEvents.type, toolId: traceEvents.toolId });
+  // The superseded tool calls are deleted in ClickHouse too (ADR-0024).
+  await markToolCallsChanged(db, projectId, deleted);
 }
 
 /** `otlp_model_call` (`lib/otlp/derive-model-calls.ts`): Agent health's model round trips. */
@@ -262,6 +273,7 @@ async function withoutSupersededOtlpEvents(
   });
 }
 
+// clickhouse-copy: the caller marks the tool calls this inserts or rewrites (markToolCallsChanged).
 async function insertParents(
   rows: NewTraceEvent[],
   db: TraceTransaction,
@@ -463,9 +475,16 @@ async function upsertExperimentLogs(
     // batch adds its rows and leaves a stored one alone.
     const chunk = rows.slice(offset, offset + EXPERIMENT_INSERT_CHUNK_SIZE);
     if (appendOnly) {
+      // clickhouse-copy: new rows only; the cursor copy of otel_logs reads them.
       await db.insert(otelLogs).values(chunk).onConflictDoNothing();
       continue;
     }
+    // A merged row keeps its received_at, so the cursor copy would not see it (ADR-0024).
+    await markChanged(
+      db,
+      "logs",
+      chunk.map((row) => ({ projectId, key: row.id })),
+    );
     await db
       .insert(otelLogs)
       .values(chunk)

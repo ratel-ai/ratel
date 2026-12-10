@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { EventWithMetric } from "@/lib/ingest/otlp/queries";
 import { eventMetrics, events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
+import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
 import { getDb } from "@/lib/platform/db/client";
 import { GEN_AI_LOG_EVENT_NAMES } from "../log-rows";
 import type { SpanKey, StoredGenAiLog } from "./gen-ai-logs";
@@ -127,6 +128,8 @@ async function restateCalls(
         .insert(eventMetrics)
         .values({ ...metric, costUsd, eventId: stored.id, projectId })
         .onConflictDoUpdate({ target: eventMetrics.eventId, set: { ...metric, costUsd } });
+      // The restated call, to ClickHouse (ADR-0024).
+      await markChanged(tx, "model_calls", [{ projectId, key: stored.id }]);
       restated += 1;
     }
     return restated;
