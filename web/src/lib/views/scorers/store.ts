@@ -11,8 +11,10 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
+import { scorersReader, scoresReader } from "@/lib/views/scorers/clickhouse-write";
+import { scoreKey } from "./clickhouse-write";
 import { parseDefinition, parseFilter, TASK_SCORERS_ACTOR } from "./config";
 import { type ScorerRow, traceScorers, traceScorerTasks, traceScores } from "./schema";
 import { taskTraces } from "./traces";
@@ -125,21 +127,24 @@ export async function createScorer(
   db: ScorerDb = getDb(),
 ): Promise<string> {
   const { tasks, ...settings } = draft;
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(traceScorers)
-      .values({
-        projectId,
-        ...settings,
-        scope: scopeOf(tasks),
-        createdBy: actor,
-        updatedBy: actor,
-      })
-      .returning({ id: traceScorers.id });
-    if (!row) throw new Error("the scorer insert returned no row");
-    await replaceTasks(projectId, row.id, tasks, tx);
-    return row.id;
-  });
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(traceScorers)
+        .values({
+          projectId,
+          ...settings,
+          scope: scopeOf(tasks),
+          createdBy: actor,
+          updatedBy: actor,
+        })
+        .returning({ id: traceScorers.id });
+      if (!row) throw new Error("the scorer insert returned no row");
+      await writeScorerToClickHouse(tx, projectId, row.id);
+      await replaceTasks(projectId, row.id, tasks, tx);
+      return row.id;
+    }),
+  );
 }
 
 /** Replace a scorer's settings, except its kind. Stored results stay. False when there is none. */
@@ -151,28 +156,31 @@ export async function updateScorer(
   db: ScorerDb = getDb(),
 ): Promise<boolean> {
   const { kind, enabled, tasks, ...settings } = draft;
-  return db.transaction(async (tx) => {
-    const rows = await tx
-      .update(traceScorers)
-      .set({
-        ...settings,
-        ...enabledChange(enabled),
-        scope: scopeOf(tasks),
-        updatedBy: actor,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(traceScorers.projectId, projectId),
-          eq(traceScorers.id, scorerId),
-          eq(traceScorers.kind, kind),
-        ),
-      )
-      .returning({ id: traceScorers.id });
-    if (rows.length === 0) return false;
-    await replaceTasks(projectId, scorerId, tasks, tx);
-    return true;
-  });
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const rows = await tx
+        .update(traceScorers)
+        .set({
+          ...settings,
+          ...enabledChange(enabled),
+          scope: scopeOf(tasks),
+          updatedBy: actor,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(traceScorers.projectId, projectId),
+            eq(traceScorers.id, scorerId),
+            eq(traceScorers.kind, kind),
+          ),
+        )
+        .returning({ id: traceScorers.id });
+      if (rows.length === 0) return false;
+      await writeScorerToClickHouse(tx, projectId, scorerId);
+      await replaceTasks(projectId, scorerId, tasks, tx);
+      return true;
+    }),
+  );
 }
 
 /**
@@ -186,16 +194,22 @@ export async function attachScorer(
   actor: string,
   db: ScorerDb = getDb(),
 ): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const rows = await tx
-      .update(traceScorers)
-      .set({ scope: "tasks", updatedBy: actor, updatedAt: new Date() })
-      .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
-      .returning({ id: traceScorers.id });
-    if (rows.length === 0) return false;
-    await tx.insert(traceScorerTasks).values({ projectId, scorerId, taskId }).onConflictDoNothing();
-    return true;
-  });
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const rows = await tx
+        .update(traceScorers)
+        .set({ scope: "tasks", updatedBy: actor, updatedAt: new Date() })
+        .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
+        .returning({ id: traceScorers.id });
+      if (rows.length === 0) return false;
+      await writeScorerToClickHouse(tx, projectId, scorerId);
+      await tx
+        .insert(traceScorerTasks)
+        .values({ projectId, scorerId, taskId })
+        .onConflictDoNothing();
+      return true;
+    }),
+  );
 }
 
 /**
@@ -209,24 +223,27 @@ export async function detachScorer(
   actor: string,
   db: ScorerDb = getDb(),
 ): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const rows = await tx
-      .delete(traceScorerTasks)
-      .where(
-        and(
-          eq(traceScorerTasks.projectId, projectId),
-          eq(traceScorerTasks.scorerId, scorerId),
-          eq(traceScorerTasks.taskId, taskId),
-        ),
-      )
-      .returning({ scorerId: traceScorerTasks.scorerId });
-    if (rows.length === 0) return false;
-    await tx
-      .update(traceScorers)
-      .set({ updatedBy: actor, updatedAt: new Date() })
-      .where(eq(traceScorers.id, scorerId));
-    return true;
-  });
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const rows = await tx
+        .delete(traceScorerTasks)
+        .where(
+          and(
+            eq(traceScorerTasks.projectId, projectId),
+            eq(traceScorerTasks.scorerId, scorerId),
+            eq(traceScorerTasks.taskId, taskId),
+          ),
+        )
+        .returning({ scorerId: traceScorerTasks.scorerId });
+      if (rows.length === 0) return false;
+      await tx
+        .update(traceScorers)
+        .set({ updatedBy: actor, updatedAt: new Date() })
+        .where(eq(traceScorers.id, scorerId));
+      await writeScorerToClickHouse(tx, projectId, scorerId);
+      return true;
+    }),
+  );
 }
 
 /** Switch a scorer. On again, it starts at now: it does not score the time it was off. */
@@ -237,12 +254,18 @@ export async function setScorerEnabled(
   actor: string,
   db: ScorerDb = getDb(),
 ): Promise<boolean> {
-  const rows = await db
-    .update(traceScorers)
-    .set({ ...enabledChange(enabled), updatedBy: actor, updatedAt: new Date() })
-    .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
-    .returning({ id: traceScorers.id });
-  return rows.length > 0;
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const rows = await tx
+        .update(traceScorers)
+        .set({ ...enabledChange(enabled), updatedBy: actor, updatedAt: new Date() })
+        .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
+        .returning({ id: traceScorers.id });
+      if (rows.length === 0) return false;
+      await writeScorerToClickHouse(tx, projectId, scorerId);
+      return true;
+    }),
+  );
 }
 
 /** Delete a scorer and every result it stored. */
@@ -251,11 +274,18 @@ export async function deleteScorer(
   scorerId: string,
   db: ScorerDb = getDb(),
 ): Promise<boolean> {
-  const rows = await db
-    .delete(traceScorers)
-    .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
-    .returning({ id: traceScorers.id });
-  return rows.length > 0;
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const rows = await tx
+        .delete(traceScorers)
+        .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
+        .returning({ id: traceScorers.id });
+      if (rows.length === 0) return false;
+      // Its copy deletes the scorer and, as the cascade here, its scores in ClickHouse.
+      await writeScorerToClickHouse(tx, projectId, scorerId);
+      return true;
+    }),
+  );
 }
 
 /** Store results; a trace the scorer already scored keeps its first one. Returns the rows added. */
@@ -264,12 +294,28 @@ export async function insertTraceScores(
   db: ScorerDb = getDb(),
 ): Promise<number> {
   if (scores.length === 0) return 0;
-  const added = await db
-    .insert(traceScores)
-    .values([...scores])
-    .onConflictDoNothing()
-    .returning({ traceId: traceScores.traceId });
-  return added.length;
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      const added = await tx
+        .insert(traceScores)
+        .values([...scores])
+        .onConflictDoNothing()
+        .returning({
+          projectId: traceScores.projectId,
+          scorerId: traceScores.scorerId,
+          traceId: traceScores.traceId,
+        });
+      await writeClickHouse(
+        tx,
+        scoresReader,
+        added.map((row) => ({
+          projectId: row.projectId,
+          key: scoreKey(row.scorerId, row.traceId),
+        })),
+      );
+      return added.length;
+    }),
+  );
 }
 
 /** Per scorer id, its results of traces that started at or after `since`; with a task, only of its traces. */
@@ -470,4 +516,9 @@ function enabledChange(enabled: boolean) {
     cursorAt: sql`case when ${enabled} and not ${traceScorers.enabled} then now() else ${traceScorers.cursorAt} end`,
     cursorTraceId: sql`case when ${enabled} and not ${traceScorers.enabled} then '' else ${traceScorers.cursorTraceId} end`,
   };
+}
+
+/** The ClickHouse copy reads the scorer again (ADR-0025). */
+function writeScorerToClickHouse(db: ScorerDb, projectId: string, scorerId: string): Promise<void> {
+  return writeClickHouse(db, scorersReader, [{ projectId, key: scorerId }]);
 }

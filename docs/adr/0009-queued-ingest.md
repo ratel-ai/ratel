@@ -9,6 +9,9 @@ Amended 2026-12-09: this queue stays. It is a supported choice next to the Kafka
 each project and accepts while Postgres is down. The switch keeps its name. A self-hoster chooses with
 `docs/self-hosting/ingest-queue.md`.
 
+Amended 2026-12-10: with [ADR-0025](0025-telemetry-in-clickhouse.md), the persist step also writes
+telemetry to ClickHouse (stage 2, dual write), and later only there. The queue itself does not change.
+
 ## Context
 
 `POST /api/v1/traces`, `/logs` and `/events` decoded, normalized and wrote every derived table

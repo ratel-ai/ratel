@@ -1,0 +1,47 @@
+# Adds ClickHouse, the store of the telemetry tables (ADR-0025), next to Postgres.
+#   docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d --wait
+#   docker compose -f docker-compose.yml -f docker-compose.clickhouse.yml up -d clickhouse
+#                                       ClickHouse only, for `pnpm --filter @ratel/platform dev`
+#                                       with CLICKHOUSE_URL=http://localhost:8123 in web/.env
+# `web` migrates it at boot, as it migrates Postgres; `worker` never does. Nothing reads or writes
+# the tables yet. ClickHouse becomes required in a later release: then this service moves into
+# docker-compose.yml. The HTTP port stays on 127.0.0.1, like Postgres.
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-25.8-alpine}
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: ratel
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-ratel}
+      CLICKHOUSE_DB: ratel
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    ports: ["127.0.0.1:${RATEL_CLICKHOUSE_PORT:-8123}:8123"]
+    volumes: ["chdata:/var/lib/clickhouse"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping > /dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  web:
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment: &clickhouse-env
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: ratel
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-ratel}
+      CLICKHOUSE_DATABASE: ratel
+      # The user of RQL on ClickHouse: `web` creates it at boot with this password.
+      CLICKHOUSE_RQL_PASSWORD: ${CLICKHOUSE_RQL_PASSWORD:-ratel_rql}
+
+  worker:
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment: *clickhouse-env
+
+volumes:
+  chdata:

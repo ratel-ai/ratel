@@ -605,7 +605,7 @@ export const RQL_TABLES: readonly RqlTable[] = [
   },
 ];
 
-/** The functions of RQL. Each one maps to Postgres in `rewrite.ts`; no other function exists. */
+/** The functions of RQL. Each one maps to Postgres in `dialect/postgres.ts` and to ClickHouse in `dialect/clickhouse.ts`; no other function exists. */
 export const RQL_FUNCTIONS: readonly RqlFunction[] = [
   {
     name: "count",

@@ -5,6 +5,8 @@ import {
   type ApiKeyExpiredReporter,
   reportApiKeyExpired,
 } from "@/lib/platform/api-keys-observability";
+import { telemetryProjectDeletes } from "@/lib/platform/clickhouse/schema";
+import { clickHouseWritesEnabled } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type ApiKey,
@@ -101,9 +103,17 @@ export async function listProjectsForOrganizations(
     .orderBy(asc(projects.createdAt));
 }
 
-/** Permanently delete a project; its keys and telemetry cascade. */
+/**
+ * Permanently delete a project; its keys and telemetry cascade. With a ClickHouse URL its
+ * ClickHouse rows are queued for deletion in the same transaction (ADR-0025).
+ */
 export async function deleteProject(id: string): Promise<void> {
-  await getDb().delete(projects).where(eq(projects.id, id));
+  await getDb().transaction(async (tx) => {
+    if (clickHouseWritesEnabled()) {
+      await tx.insert(telemetryProjectDeletes).values({ projectId: id }).onConflictDoNothing();
+    }
+    await tx.delete(projects).where(eq(projects.id, id));
+  });
 }
 
 /* API keys */

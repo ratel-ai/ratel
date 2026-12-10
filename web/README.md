@@ -130,11 +130,15 @@ stay outside it (listed at the top of `config.ts`).
 
 Feature flags have semantic keys (`evalGate`, `rankingCatalogDrift`, `mcpApps`, `agentsPages`,
 `toolRunInsights`, `piiRedaction`, `evals`, `githubRepositories`, `agents`, `sentimentAnalysis`, `hallucinationDetection`,
-`unifiedRunStatus`, `healthFixedWindow`, `agentConfig`, `overviewSetup`): in the file
+`unifiedRunStatus`, `healthFixedWindow`, `agentConfig`, `overviewSetup`, `rqlClickhouse`,
+`rqlClickhouseShadow`): in the file
 `flags.<key>`, in the environment `FF_EVAL_GATE`, `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_AGENTS_PAGES`, `FF_TOOL_RUN_INSIGHTS`, `FF_PII_REDACTION`, `FF_EVALS`, `FF_GITHUB_REPOSITORIES`, `FF_AGENTS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`, `FF_HEALTH_FIXED_WINDOW`,
-`FF_AGENT_CONFIG` and `FF_OVERVIEW_SETUP`. `overviewSetup` (with `agents`) takes the
+`FF_AGENT_CONFIG`, `FF_OVERVIEW_SETUP`, `FF_RQL_CLICKHOUSE` and `FF_RQL_CLICKHOUSE_SHADOW`.
+`rqlClickhouse` runs RQL on ClickHouse and `rqlClickhouseShadow` compares the engines on a sample
+(the RQL README, "Which engine runs a query"); both are off without `CLICKHOUSE_URL` and
+`CLICKHOUSE_RQL_PASSWORD`. `overviewSetup` (with `agents`) takes the
 chat out of the Overview: the page shows the agent's cards and no text box, an ask in the agent's HUD
 comes back as cards or rearranges your own Overview (with Undo), Reply on a card makes a card that replaces it, and Accept applies the card as it
 was read. `agentConfig` gates Prompts and Models in the
