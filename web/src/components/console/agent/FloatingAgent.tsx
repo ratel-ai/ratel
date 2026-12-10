@@ -455,12 +455,20 @@ function useCardsFlight(
       ],
       { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
     );
+    // A widget that came up stands over the agent's cell, whose rows it now covers: over its
+    // hover and focus too (`hover:z-1` of the grid's cells).
     const lifted = lifts.map(({ cell, by }) =>
-      cell.animate([{ translate: "0 0" }, { translate: `0 ${-by}px` }], {
-        duration: ms,
-        easing: FLIGHT_EASE,
-        fill: "forwards",
-      }),
+      cell.animate(
+        [
+          { translate: "0 0", zIndex: 2 },
+          { translate: `0 ${-by}px`, zIndex: 2 },
+        ],
+        {
+          duration: ms,
+          easing: FLIGHT_EASE,
+          fill: "forwards",
+        },
+      ),
     );
     // Where the HUD's cards are, for the flight back: their place once they have landed.
     let last = target.getBoundingClientRect();
@@ -502,10 +510,16 @@ function useCardsFlight(
           { duration: ms, easing: FLIGHT_EASE },
         ),
         ...lifts.map(({ cell, by }) =>
-          cell.animate([{ translate: `0 ${-by}px` }, { translate: "0 0" }], {
-            duration: ms,
-            easing: FLIGHT_EASE,
-          }),
+          cell.animate(
+            [
+              { translate: `0 ${-by}px`, zIndex: 2 },
+              { translate: "0 0", zIndex: 2 },
+            ],
+            {
+              duration: ms,
+              easing: FLIGHT_EASE,
+            },
+          ),
         ),
       ];
       let stopped = false;
