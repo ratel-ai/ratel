@@ -65,11 +65,15 @@ export function FocusedOverviewView({
   setup: ReactNode;
   /** The `?peek=context` panel, rendered by the page. */
   contextPanel?: ReactNode;
-  /** The project agent's panel above the widgets (the `agents` flag): its cards, then its composer. */
+  /**
+   * The project agent's panel (the `agents` flag): above the widgets, or in the grid's agent cell
+   * when the layout has one (`overviewSetup`).
+   */
   agentPanel?: ReactNode;
   /** Shown above the widgets once data is in, e.g. spans that carry no model call. */
   notice?: ReactNode;
 }) {
+  const inGrid = agentInGrid(data.layout);
   return (
     <OverviewFrame
       project={data.project}
@@ -79,8 +83,16 @@ export function FocusedOverviewView({
       startEditing={startEditing}
       status={<OverviewStatus data={data} now={now} />}
       actions={actions}
-      agentPanel={agentPanel}
-      body={<OverviewBody data={data} linked={linked} setup={setup} notice={notice} />}
+      agentPanel={inGrid ? undefined : agentPanel}
+      body={
+        <OverviewBody
+          data={data}
+          linked={linked}
+          setup={setup}
+          notice={notice}
+          {...(inGrid ? { agentBlock: agentPanel } : {})}
+        />
+      }
       contextPanel={contextPanel}
     />
   );
@@ -170,27 +182,40 @@ export function OverviewStatus({ data, now }: { data: FocusedOverviewBase; now: 
   );
 }
 
+/**
+ * Whether the layout holds the agent's block (`overviewSetup`): the agent's panel is then a cell
+ * of the grid, which the member and the agent arrange like any widget.
+ */
+export function agentInGrid(layout: FocusedOverviewData["layout"]): boolean {
+  return layout.some(({ id }) => id === "agent");
+}
+
 /** The widgets in their places, or the setup guide until the first event arrives. */
 export function OverviewBody({
   data,
   linked,
   setup,
   notice,
+  agentBlock,
 }: {
   data: FocusedOverviewData;
   linked: boolean;
   setup: ReactNode;
   /** Above the widgets once data is in, e.g. spans that carry no model call. */
   notice?: ReactNode;
+  /** The agent's panel for the grid's agent cell (`agentInGrid`). */
+  agentBlock?: ReactNode;
 }) {
-  if (!data.hasTelemetry) return setup;
+  // Without telemetry nothing was read: the bodies are not drawn, only the setup guide.
+  const read = data.hasTelemetry;
   return (
     <OverviewWidgets
-      hasTelemetry
-      bodies={{ ...widgetBodies(data, linked), ...itemBodies(data) }}
-      items={itemFrames(data)}
+      hasTelemetry={read}
+      bodies={read ? { ...widgetBodies(data, linked), ...itemBodies(data) } : ({} as WidgetBodies)}
+      items={read ? itemFrames(data) : {}}
       setup={setup}
       notice={notice}
+      {...(agentBlock !== undefined ? { agentBlock } : {})}
     />
   );
 }
@@ -202,20 +227,45 @@ export function OverviewWidgets({
   items,
   setup,
   notice,
+  agentBlock,
 }: {
   hasTelemetry: boolean;
   bodies: WidgetBodies;
   items: ItemFrames;
   setup: ReactNode;
   notice?: ReactNode;
+  /** The agent's panel for the grid's agent cell (`agentInGrid`). */
+  agentBlock?: ReactNode;
 }) {
-  if (!hasTelemetry) return setup;
+  // Before the first event there is no grid: the agent's panel stays, above the setup guide.
+  if (!hasTelemetry) {
+    return agentBlock !== undefined ? (
+      <div className="flex flex-col gap-6">
+        {agentBlock}
+        {setup}
+      </div>
+    ) : (
+      setup
+    );
+  }
   return (
     <>
       {notice}
-      <OverviewGrid bodies={bodies} items={items} />
+      <OverviewGrid
+        bodies={
+          agentBlock !== undefined
+            ? { ...bodies, agent: <AgentBlock>{agentBlock}</AgentBlock> }
+            : bodies
+        }
+        items={items}
+      />
     </>
   );
+}
+
+/** The agent's block in the grid: its cell has a height, and what is taller scrolls inside it. */
+function AgentBlock({ children }: { children: ReactNode }) {
+  return <div className="flex h-full min-h-0 flex-col overflow-y-auto">{children}</div>;
 }
 
 /* - Header ------------------------------------------------------------------- */

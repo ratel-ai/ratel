@@ -7,11 +7,14 @@ import {
   saveOverviewLayout,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
+import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
 import { LimitState } from "@/components/console/agent/AgentUsage";
 import { OverviewAgentPanel } from "@/components/console/agent/OverviewAgentPanel";
+import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
 import {
+  agentInGrid,
   OverviewFrame,
   OverviewStatus,
   OverviewWidgets,
@@ -29,8 +32,10 @@ import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
+import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
+import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
@@ -40,6 +45,7 @@ import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { overviewBriefing } from "@/lib/views/home/briefing";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { hasModelCall } from "@/lib/views/home/first-data";
 import {
@@ -55,7 +61,9 @@ import {
   getOverviewContext,
   getOverviewDashboards,
   getOverviewLayout,
+  getOverviewMetrics,
   preloadOverview,
+  type ReadWidgetId,
   requestNow,
   WIDGET_READS,
 } from "@/lib/views/home/overview-page-reads";
@@ -67,6 +75,7 @@ import {
   placementTitle,
   visibleWidgets,
 } from "@/lib/views/overview-layout/domain/layout";
+import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 
 type AgentLimitUpsellComponent = NonNullable<
@@ -112,9 +121,22 @@ export async function FocusedOverviewPage({
     window,
     visibleWidgets(layout)
       .map(({ id }) => id)
-      .filter(isOverviewWidget),
+      .filter(hasOwnRead),
     { context: contextOpen },
   );
+  // No skeleton: the panel shows only with the `agents` flag, and most people have none.
+  const agentPanel = (
+    <Suspense fallback={null}>
+      <AgentPanelSection
+        agent={agentRead}
+        projectId={project.id}
+        organizationId={organization.id}
+        window={window}
+      />
+    </Suspense>
+  );
+  // With the setup (`overviewSetup`) the agent's panel is a cell of the grid.
+  const inGrid = agentInGrid(layout);
   return (
     <OverviewFrame
       project={project}
@@ -148,20 +170,17 @@ export async function FocusedOverviewPage({
           />
         </span>
       }
-      agentPanel={
-        // No skeleton: the panel shows only with the `agents` flag, and most people have none.
-        <Suspense fallback={null}>
-          <AgentPanelSection
-            agent={agentRead}
-            projectId={project.id}
-            organizationId={organization.id}
-          />
-        </Suspense>
-      }
+      agentPanel={inGrid ? undefined : agentPanel}
       body={
         // The person's widgets in their frames, each a skeleton until its own data lands.
         <Suspense fallback={<OverviewGrid bodies={LOADING} items={{}} />}>
-          <BodySection {...at} project={project} layout={layout} linked={linkedRead} />
+          <BodySection
+            {...at}
+            project={project}
+            layout={layout}
+            linked={linkedRead}
+            {...(inGrid ? { agentBlock: agentPanel } : {})}
+          />
         </Suspense>
       }
       contextPanel={
@@ -192,6 +211,11 @@ function isOverviewWidget(id: OverviewItemId): id is OverviewWidgetId {
   return (OVERVIEW_WIDGETS as readonly string[]).includes(id);
 }
 
+/** A widget with a read of its own: not the agent's block, which is the agent's panel. */
+function hasOwnRead(id: OverviewItemId): id is ReadWidgetId {
+  return isOverviewWidget(id) && id !== "agent";
+}
+
 /** The project agent for this member, and the edition's UI for its limit. */
 function readAgent(projectId: string, now: Date) {
   return Promise.all([
@@ -208,18 +232,49 @@ async function AgentPanelSection({
   agent,
   projectId,
   organizationId,
+  window,
 }: {
   agent: AgentRead;
   projectId: string;
   organizationId: string;
+  window: OverviewWindow;
 }) {
   const [loaded, ui] = await agent;
   if (!loaded) return null;
-  const needsYou = await readNeedsYou(projectId, loaded.load);
+  const Upsell = ui?.AgentLimitUpsell;
+  const [needsYou, recent] = await Promise.all([
+    readNeedsYou(projectId, loaded.load),
+    loadOrFallback({
+      operation: "overview_recent_work",
+      distinctId: `project:${projectId}`,
+      fallback: [] as RecentWorkRow[],
+      load: loaded.recent,
+    }),
+  ]);
+  const initial = needsYou !== "failed" ? needsYou.cards : [];
+  if (loaded.setup) {
+    return (
+      <OverviewSetupPanel
+        initial={initial}
+        recent={recent}
+        notice={agentBudgetNotice(loaded.limit, Upsell, organizationId)}
+      />
+    );
+  }
+  // The agent's briefing above its cards: one sentence on the window's runs.
+  const metrics = await getOverviewMetrics(projectId, window).catch(() => null);
+  const read = metrics && metrics !== "failed" ? metrics : null;
+  const briefing = overviewBriefing({
+    window,
+    traces: read?.traces ?? null,
+    previous: read?.previous ?? null,
+  });
   return (
     <OverviewAgentPanel
-      initial={needsYou !== "failed" ? needsYou.cards : []}
-      notice={agentLimitNotice(loaded.limit, ui?.AgentLimitUpsell, organizationId)}
+      initial={initial}
+      briefing={briefing}
+      recent={recent}
+      notice={agentLimitNotice(loaded.limit, Upsell, organizationId)}
     />
   );
 }
@@ -234,10 +289,13 @@ async function BodySection({
   project,
   layout,
   linked,
+  agentBlock,
 }: At & {
   project: OverviewProject;
   layout: OverviewLayout;
   linked: Promise<boolean>;
+  /** The agent's panel, for the grid's agent cell (`overviewSetup`). */
+  agentBlock?: ReactNode;
 }) {
   const base = await getOverviewBase(projectId, window);
   // The setup guide shows until the first event, and points at the key onboarding made.
@@ -253,7 +311,8 @@ async function BodySection({
       const card = visible.get(id);
       return [
         id,
-        card ? (
+        // The agent's block is its panel, given by the page.
+        card && id !== "agent" ? (
           <Suspense
             key={id}
             fallback={<WidgetSkeleton label={`Loading ${placementTitle(card)}`} />}
@@ -271,6 +330,7 @@ async function BodySection({
       bodies={{ ...widgets, ...itemBodies(items) }}
       items={itemFrames(items)}
       notice={noModelCalls ? <NoModelCallsNotice /> : null}
+      {...(agentBlock !== undefined ? { agentBlock } : {})}
       setup={
         <SetupGuide
           projectId={project.id}
@@ -289,7 +349,7 @@ async function WidgetSection({
   projectId,
   window,
   linked,
-}: At & { id: OverviewWidgetId; linked: Promise<boolean> }) {
+}: At & { id: ReadWidgetId; linked: Promise<boolean> }) {
   const [base, data, isLinked] = await Promise.all([
     getOverviewBase(projectId, window),
     WIDGET_READS[id](projectId, window),
@@ -347,12 +407,21 @@ async function spansCarryNoModelCall(
 
 /**
  * The project agent on the Overview, with the `agents` flag on for the signed-in member: their
- * cards and their limit state (the Free budget). Undefined otherwise.
+ * cards and their limit state (the Free budget), and whether it works as a setup
+ * (`overviewSetup`). Undefined otherwise.
  */
 async function agentOnOverview(
   projectId: string,
   now: Date,
-): Promise<{ load: NeedsYouLoader; limit: AgentBudgetAnswer } | undefined> {
+): Promise<
+  | {
+      load: NeedsYouLoader;
+      limit: AgentBudgetAnswer;
+      recent: () => Promise<RecentWorkRow[]>;
+      setup: boolean;
+    }
+  | undefined
+> {
   const scope = await findProjectScope(projectId);
   if (!scope) return undefined;
   const actor = scope.user.externalId;
@@ -362,14 +431,51 @@ async function agentOnOverview(
     actor,
   }).catch(() => false);
   if (!on) return undefined;
-  const limit = await checkAgentBudget({ organizationId: scope.organization.id, userId: actor });
+  const subject = { projectId: scope.project.id, organizationId: scope.organization.id, actor };
+  const [limit, setup] = await Promise.all([
+    checkAgentBudget({ organizationId: scope.organization.id, userId: actor }),
+    overviewSetupEnabled(subject).catch(() => false),
+  ]);
+  const store = createDrizzleCardStore(getDb());
   return {
     limit,
+    setup,
+    // What the agent's cards came to lately: the finished ones the member can see.
+    recent: async () =>
+      recentWork(
+        await store.listCards(projectId, {
+          statuses: ["resolved", "acknowledged", "failed"],
+          limit: 20,
+          viewer: actor,
+        }),
+        { viewer: actor, now },
+      ),
     load: async () => {
-      const listed = await memberCards(createDrizzleCardStore(getDb()), projectId, actor, now);
+      const listed = await memberCards(store, projectId, actor, now);
       return { cards: listed.cards.map(cardDto), settings: listed.settings, limit };
     },
   };
+}
+
+/** The setup Overview's limit state: a budget meter, with the edition's upsell; null when fine. */
+function agentBudgetNotice(
+  limit: AgentBudgetAnswer,
+  Upsell: AgentLimitUpsellComponent | undefined,
+  organizationId: string,
+) {
+  const meter = budgetMeter(limit);
+  if (!meter) return null;
+  const cap = limit.allowed ? limit.warning?.cap : limit.cap;
+  return (
+    <AgentBudgetMeter
+      meter={meter}
+      upsell={
+        Upsell && cap ? (
+          <Upsell cap={cap} refused={!limit.allowed} organizationId={organizationId} />
+        ) : null
+      }
+    />
+  );
 }
 
 /** Above the agent panel: the limit state (spec 9.1) and the edition's upsell; null when fine. */

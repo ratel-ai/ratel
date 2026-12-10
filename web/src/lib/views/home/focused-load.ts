@@ -30,7 +30,7 @@ import type {
 } from "@/lib/synthesis/traces/queries";
 import { resolveTraceListView } from "@/lib/synthesis/traces/view";
 import { createDrizzleAgentStore } from "@/lib/views/agents/adapters/drizzle-store";
-import type { AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
+import type { AddedAlertRule, AlertingRule, AlertRuleCounts } from "@/lib/views/alerts/types";
 import { pageGap } from "@/lib/views/health/data-gaps-model";
 import { type IssueCategory, issueCategories } from "@/lib/views/health/issue-categories";
 import { alertsWidget, type FocusedAlerts } from "@/lib/views/home/alerting";
@@ -71,6 +71,7 @@ import {
   latestEventAt,
   newest,
   type OverviewReadScope,
+  readAddedAlerts,
   readAlerting,
   readAlertRuleCounts,
   readDailyAggregates,
@@ -239,6 +240,8 @@ export interface FocusedReads {
   tasks: (at: OverviewReadScope) => Promise<TasksRead | null>;
   dailyAggregates: (at: OverviewReadScope) => Promise<DailyAggregateRow[]>;
   alerting: (at: OverviewReadScope) => Promise<AlertingRule[]>;
+  /** The rules added since `since` that do not alert now (`overviewSetup`). */
+  addedAlerts: (at: OverviewReadScope, since: Date) => Promise<AddedAlertRule[]>;
   /** Read only when no rule alerts. */
   alertRules: (at: OverviewReadScope) => Promise<AlertRuleCounts>;
   dashboards: (
@@ -248,6 +251,9 @@ export interface FocusedReads {
   ) => Promise<DashboardItems>;
   context: (at: OverviewReadScope, days: readonly string[]) => Promise<FocusedOverviewContext>;
 }
+
+/** How far back the Alerts widget keeps a rule just added in view (`recentAlerts`). */
+const ADDED_ALERTS_DAYS = 7;
 
 /** A failed read, which is never the same as an empty one. */
 const FAILED = Symbol("failed");
@@ -281,6 +287,11 @@ export type FocusedOverviewParams = {
   db?: OverviewReadScope["db"];
   /** The viewer's cards, with the `agents` flag on for them; absent, Needs you reads nothing. */
   needsYou?: NeedsYouLoader;
+  /**
+   * `overviewSetup`: the Alerts widget also lists the rules added this week that do not fire, so a
+   * rule an accepted card made stays in view.
+   */
+  recentAlerts?: boolean;
 };
 
 /** Where the Overview reads: the project, its window and the reads to use. One per request. */
@@ -303,7 +314,10 @@ export function overviewAt({
   reads = FOCUSED_READS,
   limits = getAgentHealthLimits(organization),
   db,
-}: Omit<FocusedOverviewParams, "layout" | "contextOpen" | "needsYou">): OverviewAt {
+}: Omit<
+  FocusedOverviewParams,
+  "layout" | "contextOpen" | "needsYou" | "recentAlerts"
+>): OverviewAt {
   const { range } = resolveTraceListView({ range: overviewRangeParam(window) }, now);
   return {
     project,
@@ -379,6 +393,7 @@ export async function loadFocusedOverview({
   layout = DEFAULT_LAYOUT,
   contextOpen = false,
   needsYou,
+  recentAlerts = false,
   ...params
 }: FocusedOverviewParams): Promise<FocusedOverviewData> {
   const at = overviewAt(params);
@@ -394,7 +409,7 @@ export async function loadFocusedOverview({
       ifVisible("topology", () => loadTopology(at)),
       ifVisible("health", () => loadHealth(at, shared)),
       ifVisible("attention", () => loadAttention(at, shared)),
-      ifVisible("alerts", () => loadAlerts(at)),
+      ifVisible("alerts", () => loadAlerts(at, { recentAlerts })),
       // The cards are no widget: the panel above the grid shows them (plan decision overview-agent-panel).
       needsYou ? readNeedsYou(at.project.id, needsYou) : null,
       loadDashboards(at, layout),
@@ -494,11 +509,20 @@ export async function loadHealth(at: OverviewAt, shared: SharedReads): Promise<F
   };
 }
 
-export async function loadAlerts(at: OverviewAt): Promise<FocusedAlerts | Failed> {
-  const rules = await read(at, "alerting", (run) => run(at.scope));
+export async function loadAlerts(
+  at: OverviewAt,
+  { recentAlerts = false }: { recentAlerts?: boolean } = {},
+): Promise<FocusedAlerts | Failed> {
+  const since = new Date(at.scope.now.getTime() - ADDED_ALERTS_DAYS * 86_400_000);
+  const [rules, added] = await Promise.all([
+    read(at, "alerting", (run) => run(at.scope)),
+    recentAlerts ? read(at, "addedAlerts", (run) => run(at.scope, since)) : null,
+  ]);
   if (rules === FAILED) return "failed";
   const counts = rules.length > 0 ? null : await read(at, "alertRules", (run) => run(at.scope));
-  return alertsWidget(at.project.id, rules, counts === FAILED ? null : counts, at.scope.now);
+  // A failed read of the added rules leaves them out: the firing ones are what the widget is for.
+  const shown = added === null ? undefined : added === FAILED ? [] : added;
+  return alertsWidget(at.project.id, rules, counts === FAILED ? null : counts, at.scope.now, shown);
 }
 
 export async function loadAttention(
@@ -674,6 +698,7 @@ export const FOCUSED_READS: FocusedReads = {
   tasks: readTasksGlance,
   dailyAggregates: readDailyAggregates,
   alerting: readAlerting,
+  addedAlerts: readAddedAlerts,
   alertRules: readAlertRuleCounts,
   dashboards: readDashboardItems,
   context: async (at, days) => {

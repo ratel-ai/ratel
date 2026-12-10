@@ -18,7 +18,7 @@ import {
 } from "@/lib/views/home/focused-load";
 import type { OverviewWindow } from "@/lib/views/home/overview-model";
 import type { OverviewWidgetId } from "@/lib/views/overview-layout/domain/layout";
-import { pageLayout } from "@/lib/views/overview-layout/readers";
+import { pageLayout, setupFor } from "@/lib/views/overview-layout/readers";
 
 /**
  * The Overview page's reads, each once per request (`cache`, keyed by the project id and the
@@ -33,6 +33,9 @@ export const requestNow = cache(() => new Date());
 export const getOverviewLayout = cache((projectId: string) =>
   timed("overview.layout", () => pageLayout(projectId)),
 );
+
+/** The signed-in person has the Overview's setup on (`overviewSetup`). */
+export const getOverviewSetup = cache((projectId: string) => setupFor(projectId));
 
 /** Where the page reads: one object per request, which keys the shared reads below. */
 const atFor = cache(async (projectId: string, window: OverviewWindow): Promise<OverviewAt> => {
@@ -61,11 +64,17 @@ export const getOverviewHealth = perRequest("health", (at) => loadHealth(at, sha
 export const getOverviewAttention = perRequest("attention", (at) =>
   loadAttention(at, sharedFor(at)),
 );
-export const getOverviewAlerts = perRequest("alerts", loadAlerts);
+// With the setup, the rules added this week stay in view under the firing ones.
+export const getOverviewAlerts = perRequest("alerts", async (at, projectId) =>
+  loadAlerts(at, { recentAlerts: await getOverviewSetup(projectId) }),
+);
 export const getOverviewDashboards = perRequest("dashboards", async (at, projectId) =>
   loadDashboards(at, (await getOverviewLayout(projectId)).layout),
 );
 export const getOverviewContext = perRequest("context", loadContext);
+
+/** The widgets with a read of their own: the agent's block (`overviewSetup`) is the agent's panel. */
+export type ReadWidgetId = Exclude<OverviewWidgetId, "agent">;
 
 /** Each widget's own read. */
 export const WIDGET_READS = {
@@ -74,7 +83,7 @@ export const WIDGET_READS = {
   health: getOverviewHealth,
   attention: getOverviewAttention,
   alerts: getOverviewAlerts,
-} satisfies Record<OverviewWidgetId, unknown>;
+} satisfies Record<ReadWidgetId, unknown>;
 
 /**
  * Starts the reads of the widgets the layout shows, so none waits for the section above it to
@@ -83,7 +92,7 @@ export const WIDGET_READS = {
 export function preloadOverview(
   projectId: string,
   window: OverviewWindow,
-  widgets: readonly OverviewWidgetId[],
+  widgets: readonly ReadWidgetId[],
   { context }: { context: boolean },
 ): void {
   const reads: Promise<unknown>[] = [

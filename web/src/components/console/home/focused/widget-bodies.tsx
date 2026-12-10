@@ -35,7 +35,9 @@ export type WidgetBodies = Readonly<Record<OverviewWidgetId, ReactNode>> &
 type PeekHref = (peek: string) => string;
 
 /** What one widget's body is drawn from: the page's base and that widget's own data. */
-export type WidgetData = FocusedOverviewBase & Partial<Pick<FocusedOverviewData, OverviewWidgetId>>;
+export type WidgetData = FocusedOverviewBase &
+  // The agent's block (`overviewSetup`) has no data of its own: the page gives its panel.
+  Partial<Pick<FocusedOverviewData, Exclude<OverviewWidgetId, "agent">>>;
 
 /** What each widget holds, drawn on the server. Null for a widget the loader did not read. */
 export function widgetBodies(
@@ -109,6 +111,9 @@ export function widgetBody(
         alerts && <AlertsWidget alerts={alerts} />
       );
     }
+    // The agent's block is its panel, which the page gives (`overviewSetup`).
+    case "agent":
+      return null;
   }
 }
 
@@ -184,6 +189,7 @@ function NeedsAttention({
       {moreIssues > 0 ? (
         <Link
           href={healthHref}
+          data-attention-more
           className="flex min-h-11 items-center gap-1 border-t border-line px-4 text-ui text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
         >
           {fmtCount(moreIssues)} more in Agent health

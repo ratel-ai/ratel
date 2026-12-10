@@ -1,4 +1,5 @@
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
+import type { PageEffect } from "./effects";
 
 /**
  * The Overview's Needs you widget: the agent's cards for one member, in the order of spec 8.6.
@@ -63,6 +64,13 @@ export type NeedsYouCard = {
   origin: NeedsYouOrigin | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * What the member reads, as a key (`contentKey`): Accept sends it back, and a card rewritten
+   * since then is refused instead of applied.
+   */
+  seen: string;
+  /** What the card touched once accepted, for the Overview's side column (`effects.ts`). */
+  effects: PageEffect[];
 };
 
 export type NeedsYou = {

@@ -16,7 +16,9 @@ import {
   isDashboardItem,
   type OverviewPlacement,
   placementTitle,
+  settled,
   visibleWidgets,
+  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import Link from "../../shell/shims/next-link";
 import { ClustersTable } from "../dashboard/clusters-table";
@@ -51,7 +53,14 @@ export function OverviewBody({
   const href = consoleHref(view);
   const bodies = drawn(view);
   const frames = itemFrames(overview);
-  const cards = visibleWidgets(overview.layout).map((card) => ({
+  // The agent's block (`overviewSetup`) is the console's own; the widgets below it move up.
+  const placed = overview.layout.some((card) => card.id === "agent")
+    ? settled(
+        overview.layout.filter((card) => card.id !== "agent"),
+        WIDGET_CATALOG,
+      )
+    : overview.layout;
+  const cards = visibleWidgets(placed).map((card) => ({
     ...card,
     ownHeight: isDashboardItem(card.id),
   }));
