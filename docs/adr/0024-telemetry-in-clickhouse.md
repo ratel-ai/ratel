@@ -56,6 +56,7 @@ HTTP.
 | `database` | `CLICKHOUSE_DATABASE` | `ratel` | The database of the telemetry tables. The runner creates it. |
 | `cluster` | `CLICKHOUSE_CLUSTER` | unset | Set: tables are `Replicated*` and DDL runs `ON CLUSTER`. |
 | `requestTimeoutMs` | `CLICKHOUSE_REQUEST_TIMEOUT_MS` | `30000` | The timeout of one request. |
+| `reads` | `CLICKHOUSE_READS` | `clickhouse` | Where the trace reads take telemetry when `url` is set: `clickhouse`, or `postgres` to go back while Postgres is the record. |
 
 ### Code
 
@@ -76,6 +77,20 @@ HTTP.
 The process that migrates Postgres at boot (`lib/jobs/boot-plan.ts`) also migrates ClickHouse,
 when a URL is set. A failure exits, as for Postgres. `pnpm --filter @ratel/platform migrate` does
 the same for operators who migrate as a separate step.
+
+### The trace reads (stage 5)
+
+The trace list, the trace page, the span list, the facets, the aggregates and the KPIs
+(`web/src/lib/synthesis/traces/queries.ts`) keep their functions and their MCP operations. With a
+ClickHouse URL and `reads` = `clickhouse`, each one runs its twin in `synthesis/traces/clickhouse/`
+on `spans`, `logs` and `traces` (with `FINAL`); otherwise it reads Postgres as before.
+
+- A trace page that finds no span (or no lifecycle log) in ClickHouse reads Postgres: a write the
+  reconcile has not repaired yet.
+- The task filter of the trace filters reads `trace_tasks`, so no read joins back to Postgres. The
+  ingest diagnostics read the newest event from Postgres and the newest span from ClickHouse.
+- `withTelemetryReads(store, work)` picks the store for the reads inside `work`. The test
+  `clickhouse/queries.integration.test.ts` runs each read on both stores and compares them.
 
 ### Local and CI
 

@@ -304,6 +304,15 @@ const CONFIG_SCHEMA = schema({
         positiveInt,
         D.telemetry.clickhouse.requestTimeoutMs,
       ),
+      /**
+       * Where the trace pages read telemetry when `url` is set: `clickhouse` (the default) or
+       * `postgres`, to go back while Postgres is still the record. Without `url`: Postgres.
+       */
+      reads: setting(
+        "CLICKHOUSE_READS",
+        z.preprocess(lower, z.enum(["clickhouse", "postgres"])),
+        D.telemetry.clickhouse.reads,
+      ),
     },
   },
   /** Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404. */
