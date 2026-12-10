@@ -122,7 +122,7 @@ export function AgentComposer({
         className={cn(
           "agent-composer flex flex-col",
           linked && tint,
-          compact ? "gap-1 px-3 pt-2 pb-1.5" : "gap-2 px-4 pt-3.5 pb-2.5",
+          compact ? "gap-1 pt-2.5 pr-2.5 pb-2.5 pl-3" : "gap-2 px-4 pt-3.5 pb-2.5",
         )}
         data-compact={compact ? "" : undefined}
         data-inset={inset ? "" : undefined}
