@@ -9,6 +9,7 @@ import {
   listTurnEventHits,
   listTurnEventsPage,
   loadReloadableTurns,
+  loadRunTraceTurns,
   writeTurnPage,
 } from "@/lib/ledger/turns/queries";
 import { HEALTH_SCORE_VERSION, healthScore } from "@/lib/readings/trace-signals/health-score";
@@ -212,6 +213,7 @@ function buildDeps(db: Db): Partial<BuildJobDeps> {
     listEvents: (p, since, _db, limit, types) => listTurnEventsPage(p, since, db, limit, types),
     listHits: (ids) => listTurnEventHits(ids, db),
     loadTurns: (p, sessions, keys, reach) => loadReloadableTurns(p, sessions, keys, reach, db),
+    loadRunTurns: (p, traceIds, runIds) => loadRunTraceTurns(p, traceIds, runIds, db),
     writePage: (input) => writeTurnPage(input, db),
     closeIdle: (p, before, now) => closeIdleTraceTurns(p, before, now, db),
     enqueueBuild: async () => null,
