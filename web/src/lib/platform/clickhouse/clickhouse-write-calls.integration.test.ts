@@ -14,8 +14,8 @@ import { writeTaskPlacement } from "@/lib/readings/trace-signals/workflows/place
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
+  setClickHouseForWrites,
   type TestClickHouse,
-  useClickHouseForWrites,
 } from "./test-support";
 import { selectRows } from "./write";
 
@@ -35,7 +35,7 @@ let restore: () => Promise<void>;
 before(async () => {
   if (CLICKHOUSE_SKIP) return;
   ch = await createTestClickHouse();
-  restore = await useClickHouseForWrites(ch.settings);
+  restore = await setClickHouseForWrites(ch.settings);
 });
 
 after(async () => {

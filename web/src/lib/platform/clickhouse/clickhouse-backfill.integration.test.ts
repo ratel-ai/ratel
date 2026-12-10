@@ -26,8 +26,8 @@ import { deleteExpired, deleteRemovedProjects, reconcile } from "./reconcile";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
+  setClickHouseForWrites,
   type TestClickHouse,
-  useClickHouseForWrites,
 } from "./test-support";
 import { selectRows } from "./write";
 
@@ -51,7 +51,7 @@ let restore: () => Promise<void>;
 before(async () => {
   if (CLICKHOUSE_SKIP) return;
   ch = await createTestClickHouse();
-  restore = await useClickHouseForWrites(ch.settings, null);
+  restore = await setClickHouseForWrites(ch.settings, null);
 });
 
 after(async () => {
@@ -140,7 +140,7 @@ test("a stopped backfill goes on from the day where it stopped, while new writes
   assert.equal((await backfillState(db, P))?.nextDay, "2026-12-03");
 
   // New spans arrive while it runs, and the dual write stores them in both.
-  const back = await useClickHouseForWrites(ch.settings);
+  const back = await setClickHouseForWrites(ch.settings);
   try {
     await insertOtelSpans(P, [span(9, "t9", "2026-12-02T08:00:00Z")], db);
   } finally {

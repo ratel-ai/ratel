@@ -35,8 +35,8 @@ import { reconcile } from "./reconcile";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
+  setClickHouseForWrites,
   type TestClickHouse,
-  useClickHouseForWrites,
 } from "./test-support";
 import { executeAndWrite, selectRows, withClickHouseWrites } from "./write";
 
@@ -60,7 +60,7 @@ const skip = CLICKHOUSE_SKIP;
 before(async () => {
   if (skip) return;
   ch = await createTestClickHouse();
-  restore = await useClickHouseForWrites(ch.settings);
+  restore = await setClickHouseForWrites(ch.settings);
 });
 
 after(async () => {
@@ -206,14 +206,14 @@ test("with ClickHouse stopped, Postgres stores, the failure is counted, and the 
   skip,
 }, async () => {
   const db = await setup();
-  const back = await useClickHouseForWrites(ch.settings, "http://127.0.0.1:9");
+  const back = await setClickHouseForWrites(ch.settings, "http://127.0.0.1:9");
   try {
     await insertOtelSpans(P, [span(1, "t1"), span(2, "t1")], db);
     await insertOtelLogs(P, [log(1, "t1")], db);
   } finally {
     await back();
     await restore();
-    restore = await useClickHouseForWrites(ch.settings);
+    restore = await setClickHouseForWrites(ch.settings);
   }
   const [stored] = await selectRows<{ n: number }>(
     db,
@@ -245,14 +245,14 @@ test("with ClickHouse stopped, Postgres stores, the failure is counted, and the 
 
 test("without a ClickHouse URL, no ClickHouse write runs", { skip }, async () => {
   const db = await setup();
-  const back = await useClickHouseForWrites(ch.settings, null);
+  const back = await setClickHouseForWrites(ch.settings, null);
   try {
     await insertOtelSpans(P, [span(1, "t1")], db);
     await createScorer(P, checkDraft({ name: "Fast" }), "u1", db);
   } finally {
     await back();
     await restore();
-    restore = await useClickHouseForWrites(ch.settings);
+    restore = await setClickHouseForWrites(ch.settings);
   }
   assert.equal(await chCount("spans"), 0);
   assert.equal(await chCount("scorers"), 0);

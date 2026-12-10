@@ -32,6 +32,14 @@ fresh `clickhouse-server:25.8-alpine`); without it they skip.
   the reconcile, and no URL.
 - `clickhouse-write-calls.integration.test.ts`: model calls, tool calls and task lists through their
   ingest and ledger writes, a replay delete and the consolidation of tool calls.
+- `clickhouse-write-sites.integration.test.ts`: each write site that changes telemetry in place, run
+  through its own function (reprice, the gen-ai log restate, the reprocess, the property, span
+  attribute, session-user and entity-dimension backfills, the property erase, the Site Copilot
+  quality seed, the task placement, the sandbox run tasks, the ledger rewrites), with the changed
+  columns compared in both stores right after the call. Nothing writes to ClickHouse by hand: rows
+  seeded with raw SQL (old rows) are loaded by the backfill. It also covers ClickHouse stopped
+  during ingest and the repair by the reconcile, and an update on a day that a running backfill has
+  done already.
 - `clickhouse-backfill.integration.test.ts`: the backfill, the reconcile, the retention and project
   deletes.
 - `write-guard.test.ts`: fails when code writes a written table's Postgres source without a
