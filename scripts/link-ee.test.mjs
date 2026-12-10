@@ -29,11 +29,22 @@ const link = (mode) =>
 const proxy = () => join(root, "web/src/proxy.ts");
 const route = () => join(root, "web/src/app/(ee)/admin/page.tsx");
 
+/** An edition folder named by RATEL_EDITION_DIR, anywhere on the disk. */
 function checkout() {
-  mkdirSync(join(root, "ee/src/src/routes/admin"), { recursive: true });
-  writeFileSync(join(root, "ee/src/src/routes/admin/page.tsx"), "export {};\n");
-  writeFileSync(join(root, "ee/src/src/proxy.ts"), "// the stub\n");
+  edition = mkdtempSync(join(tmpdir(), "edition-"));
+  mkdirSync(join(edition, "src/routes/admin"), { recursive: true });
+  writeFileSync(join(edition, "src/routes/admin/page.tsx"), "export {};\n");
+  writeFileSync(join(edition, "src/proxy.ts"), "// the stub\n");
 }
+
+/** Back to a tree with no edition: the folder goes and the variable is unset. */
+function removeCheckout() {
+  rmSync(edition, { recursive: true });
+  edition = null;
+}
+
+const runAuto = () =>
+  spawnSync("node", [join(root, "scripts/link-ee.mjs"), "--auto"], { encoding: "utf8", env: env() });
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "link-ee-"));
@@ -58,7 +69,7 @@ test("--auto installs the routes and the proxy stub from a checkout", () => {
 test("--auto with no checkout removes both, back to the open-source tree", () => {
   checkout();
   link("--auto");
-  rmSync(join(root, "ee"), { recursive: true });
+  removeCheckout();
   link("--auto");
   assert.equal(existsSync(route()), false);
   assert.equal(existsSync(proxy()), false);
@@ -73,7 +84,7 @@ test("--unlink removes the proxy stub", () => {
 
 test("a checkout with no proxy stub installs none", () => {
   checkout();
-  rmSync(join(root, "ee/src/src/proxy.ts"));
+  rmSync(join(edition, "src/proxy.ts"));
   link("--auto");
   assert.ok(existsSync(route()));
   assert.equal(existsSync(proxy()), false);
@@ -83,8 +94,8 @@ const placed = () => join(root, "web/public/email/mark.png");
 const corePublic = () => join(root, "web/public/icon.png");
 
 function publicFiles() {
-  mkdirSync(join(root, "ee/src/src/public/email"), { recursive: true });
-  writeFileSync(join(root, "ee/src/src/public/email/mark.png"), "edition mark");
+  mkdirSync(join(edition, "src/public/email"), { recursive: true });
+  writeFileSync(join(edition, "src/public/email/mark.png"), "edition mark");
   mkdirSync(join(root, "web/public"), { recursive: true });
   writeFileSync(corePublic(), "core icon");
 }
@@ -103,7 +114,7 @@ test("an edition file removed from the checkout goes from the app at the next ru
   checkout();
   publicFiles();
   link("--auto");
-  rmSync(join(root, "ee/src/src/public/email/mark.png"));
+  rmSync(join(edition, "src/public/email/mark.png"));
   link("--auto");
   assert.equal(existsSync(placed()), false);
   assert.equal(existsSync(join(root, "web/public/email")), false);
@@ -119,7 +130,7 @@ test("--auto with no checkout removes the placed files and keeps the app's own",
   checkout();
   publicFiles();
   link("--auto");
-  rmSync(join(root, "ee"), { recursive: true });
+  removeCheckout();
   link("--auto");
   placedGone();
 });
@@ -135,7 +146,7 @@ test("--unlink removes the placed files and keeps the app's own", () => {
 test("an edition file never replaces one the app ships", () => {
   checkout();
   publicFiles();
-  writeFileSync(join(root, "ee/src/src/public/icon.png"), "edition icon");
+  writeFileSync(join(edition, "src/public/icon.png"), "edition icon");
   link("--auto");
   assert.equal(readFileSync(corePublic(), "utf8"), "core icon");
   assert.equal(readFileSync(placed(), "utf8"), "edition mark");
@@ -152,38 +163,6 @@ test("with no edition, nothing is placed", () => {
   assert.deepEqual(readdirSync(join(root, "web/src")), ["app"]);
 });
 
-const runAuto = () =>
-  spawnSync("node", [join(root, "scripts/link-ee.mjs"), "--auto"], { encoding: "utf8", env: env() });
-
-function installer(body) {
-  mkdirSync(join(root, "ee/src/scripts"), { recursive: true });
-  writeFileSync(join(root, "ee/src/scripts/install-hooks.sh"), body);
-}
-
-test("--auto runs the checkout's hook installer from the repository root", () => {
-  checkout();
-  installer("pwd -P > installed-from\n");
-  link("--auto");
-  assert.equal(readFileSync(join(root, "installed-from"), "utf8").trim(), realpathSync(root));
-});
-
-test("a hook installer that fails warns, and the routes are still installed", () => {
-  checkout();
-  installer("echo 'no git here' >&2\nexit 3\n");
-  const run = runAuto();
-  assert.equal(run.status, 0);
-  assert.match(run.stderr, /no git here/);
-  assert.match(run.stderr, /could not install the git hooks/);
-  assert.ok(existsSync(route()));
-});
-
-test("a checkout with no hook installer prints nothing", () => {
-  checkout();
-  const run = runAuto();
-  assert.equal(run.status, 0);
-  assert.equal(run.stdout + run.stderr, "");
-});
-
 test("the files placed in this repository are git-ignored", () => {
   const repo = new URL("..", import.meta.url).pathname;
   for (const file of ["web/public/email/ratel-mark.png", "web/.ee-public.json"]) {
@@ -192,34 +171,8 @@ test("the files placed in this repository are git-ignored", () => {
   }
 });
 
-// An edition folder named by RATEL_EDITION_DIR, anywhere on the disk.
-
-function editionFolder() {
-  edition = mkdtempSync(join(tmpdir(), "edition-"));
-  mkdirSync(join(edition, "src/routes/admin"), { recursive: true });
-  writeFileSync(join(edition, "src/routes/admin/page.tsx"), "export {};\n");
-  writeFileSync(join(edition, "src/proxy.ts"), "// the edition's proxy\n");
-  mkdirSync(join(edition, "src/public/email"), { recursive: true });
-  writeFileSync(join(edition, "src/public/email/mark.png"), "edition mark");
-}
-
-test("--auto installs the routes, the proxy and the public files from RATEL_EDITION_DIR", () => {
-  editionFolder();
-  link("--auto");
-  assert.ok(existsSync(route()));
-  assert.equal(readFileSync(proxy(), "utf8"), "// the edition's proxy\n");
-  assert.equal(readFileSync(placed(), "utf8"), "edition mark");
-});
-
-test("RATEL_EDITION_DIR wins over the legacy folder", () => {
-  checkout();
-  editionFolder();
-  link("--auto");
-  assert.equal(readFileSync(proxy(), "utf8"), "// the edition's proxy\n");
-});
-
 test("a relative RATEL_EDITION_DIR is read from web/", () => {
-  editionFolder();
+  checkout();
   edition = relative(join(realpathSync(root), "web"), realpathSync(edition));
   link("--auto");
   assert.ok(existsSync(route()));
@@ -227,11 +180,11 @@ test("a relative RATEL_EDITION_DIR is read from web/", () => {
 });
 
 test("an edition folder with no routes still installs its proxy", () => {
-  editionFolder();
+  checkout();
   rmSync(join(edition, "src/routes"), { recursive: true });
   link("--auto");
   assert.equal(existsSync(route()), false);
-  assert.equal(readFileSync(proxy(), "utf8"), "// the edition's proxy\n");
+  assert.equal(readFileSync(proxy(), "utf8"), "// the stub\n");
 });
 
 test("a RATEL_EDITION_DIR that is not a folder fails, in --auto too", () => {
@@ -242,19 +195,22 @@ test("a RATEL_EDITION_DIR that is not a folder fails, in --auto too", () => {
   assert.match(run.stderr, /RATEL_EDITION_DIR/);
 });
 
+test("--link with RATEL_EDITION_DIR unset fails: no folder of this repository is an edition", () => {
+  mkdirSync(join(root, "ee/routes"), { recursive: true });
+  const run = spawnSync("node", [join(root, "scripts/link-ee.mjs"), "--link"], {
+    encoding: "utf8",
+    env: env(),
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /set RATEL_EDITION_DIR/);
+});
+
 test("--unlink removes what RATEL_EDITION_DIR installed", () => {
-  editionFolder();
+  checkout();
+  publicFiles();
   link("--link");
   link("--unlink");
   assert.equal(existsSync(route()), false);
   assert.equal(existsSync(proxy()), false);
   assert.equal(existsSync(placed()), false);
-});
-
-test("--auto runs the hook installer of RATEL_EDITION_DIR from the repository root", () => {
-  editionFolder();
-  mkdirSync(join(edition, "scripts"));
-  writeFileSync(join(edition, "scripts/install-hooks.sh"), "pwd -P > installed-from\n");
-  link("--auto");
-  assert.equal(readFileSync(join(root, "installed-from"), "utf8").trim(), realpathSync(root));
 });

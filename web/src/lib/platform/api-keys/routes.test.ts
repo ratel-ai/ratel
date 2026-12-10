@@ -113,7 +113,7 @@ test("every route that authenticates with an API key declares a scope for every 
 });
 
 /**
- * The routes the edition serves (app/(ee), from ratel-platform): declared in the shared table so
+ * The routes the managed edition serves (app/(ee)): declared in the shared table so
  * a key's scopes mean the same in both editions, with no route file in this repository to scan.
  */
 const EDITION_ROUTES = new Set([

@@ -347,13 +347,6 @@ test("the console scans the modules of the folder RATEL_EDITION_DIR names", asyn
   }
 });
 
-test("the console scans the whole legacy folder when the variable is unset", async (t) => {
-  const root = emptyRepository(t);
-  mkdirSync(path.join(root, "ee", "src"), { recursive: true });
-  const rules = await consoleSourceRules(path.join(root, "web"), undefined);
-  assert.deepEqual(rules, ['not "../mcp-apps"', '"../../../ee/src"']);
-});
-
 // In a process of its own: Tailwind keeps one compiler per stylesheet in a process, and another
 // test here compiles the same stylesheet with no edition.
 test("a class that only the edition folder names is in the console's CSS", (t) => {

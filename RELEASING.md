@@ -81,7 +81,7 @@ access token with Read & Write on the `ratelai` namespace. The repositories `rat
 ### SDK versions
 
 The platform uses the published SDK packages from npm: to take a new SDK version, bump
-`@ratel-ai/sdk` and `@ratel-ai/telemetry` in `web/package.json` and `ee/package.json`.
+`@ratel-ai/sdk` and `@ratel-ai/telemetry` in `web/package.json`.
 
 Every change to `main` goes through the required `ci-gate` check in `.github/workflows/ci.yml` and
 the `pr-title` check in `.github/workflows/pr-title.yml` ([ADR-0008](docs/adr/0008-single-ci-gate.md)).

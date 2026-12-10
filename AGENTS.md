@@ -37,6 +37,7 @@ Don't skip biome — CI (`.github/workflows/ci.yml`) runs all of the above on ev
 - **ADRs are kept minimal and current.** New cross-cutting choices go in `docs/adr/`, next number, Nygard format, listed in `docs/adr/README.md`. Each ADR states the current decision: amend it in place for small drift, rewrite or delete it when the decision changes (no superseded chains; git history is the archive). See [ADR 0001](docs/adr/0001-record-architecture-decisions.md).
 - **Folder READMEs are kept current.** Every package folder, plus `docs/`, has a `README.md` describing only what's *in that folder* — purpose, layout, and any folder-specific commands. If you add or move things, update the README in the same commit.
 - **Commit messages** are concise and imperative; sacrifice grammar for brevity. **MUST NOT** add AI-attribution lines (`Co-Authored-By: Claude`, etc.).
+- **An edition brings its own manifest.** This repository builds the open-source edition on its own. An edition lives outside it and is read only through `RATEL_EDITION_DIR` ([ADR 0022](docs/adr/0022-edition-folder.md)): it brings its own manifest, lockfile, image build and CI. **MUST NOT** describe private work in a public PR: no private path, file, repository or customer name in code, comments, commit messages, PR titles, PR bodies or branch names. Say `the edition` or `the managed edition`, with no path. The `denied-strings` check of CI fails a PR that does (`scripts/denied-strings/`).
 - **PR titles MUST be conventional commits**: `type(scope)!: description`, with an optional scope and `!`. Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`. A PR merges as a squash commit with this title, and the `pr-title` check fails any other title. Put a task key in the scope or the PR body, never as the prefix.
   - Good: `feat(core): rank skills alongside tools in search_capabilities`
   - Good: `fix(RP-123): keep the session open`
@@ -157,9 +158,8 @@ Answer these questions in this order. The first "yes" decides.
 **Ratel Cloud**
 
 Ratel Cloud maps each core switch to its own flag, with a rollout per environment (off, the team,
-or everyone). That code is private, in `ee/src`. A new switch needs that Cloud flag too, or Ratel
-Cloud reads it as off. When `ee/src` is checked out, read `ee/src/src/access/AGENTS.md` before you
-add, roll out or retire a switch. Do not copy Cloud details into this repo.
+or everyone). That code is private, in the managed edition. A new switch needs that Cloud flag
+too, or Ratel Cloud reads it as off. Do not copy Cloud details into this repo.
 
 ## When in doubt
 

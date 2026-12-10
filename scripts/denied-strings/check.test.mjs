@@ -110,6 +110,63 @@ test("a run with no range checks the whole tree", () => {
   assert.match(run.output, /docs\/old\.md:1 matches/);
 });
 
+// The tracked list itself (patterns.txt). The private strings are joined here so that this file
+// does not hold one.
+const FOLDER = "ee";
+const EDITION = [FOLDER, "src"].join("/");
+const REPOSITORY = ["ratel", "platform"].join("-");
+
+for (const [name, files, place] of [
+  [
+    "a line of the app that names a path of an edition",
+    { "web/src/a.ts": `// see ${EDITION}/src/access\n` },
+    /web\/src\/a\.ts:1 matches the tracked list/,
+  ],
+  [
+    "a line of the app that names the manifest of an edition",
+    { "web/Dockerfile": `RUN pnpm install --filter ${["@ratel", "ee"].join("/")}...\n` },
+    /web\/Dockerfile:1 matches the tracked list/,
+  ],
+  [
+    "a line of the app that names a repository of an edition",
+    { "mcp-apps/a.ts": `// the importer lives in ${REPOSITORY}\n` },
+    /mcp-apps\/a\.ts:1 matches the tracked list/,
+  ],
+  [
+    "a file in the folder of an edition",
+    { [`${FOLDER}/package.json`]: "{}\n" },
+    /the path ee\/package\.json matches the tracked list/,
+  ],
+  [
+    "a tracked route stub of an edition",
+    { "web/src/app/(ee)/admin/page.tsx": "export {};\n" },
+    /the path web\/src\/app\/\(ee\)\/admin\/page\.tsx matches the tracked list/,
+  ],
+]) {
+  test(`the tracked list fails ${name}`, () => {
+    const run = check(repoWith(files), { secret: null });
+    assert.equal(run.status, 1, run.output);
+    assert.match(run.output, place);
+  });
+}
+
+test("the tracked list allows the default service name and other words that end the same", () => {
+  const repo = repoWith({
+    "web/src/config-defaults.ts": `serviceName: "${REPOSITORY}",\n`,
+    "web/.env.example": `# OTEL_SERVICE_NAME=${REPOSITORY}\n`,
+    "web/src/a.ts": `import "./tr${EDITION}/a";\n// thr${EDITION} and coff${FOLDER}/package.json\n`,
+  });
+  const run = check(repo, { secret: null });
+  assert.equal(run.status, 0, run.output);
+});
+
+test("the tree of this repository passes the tracked list", () => {
+  const repo = fileURLToPath(new URL("../..", import.meta.url));
+  const run = check(repo, { secret: null, eventName: "workflow_dispatch", event: {}, eventDir: tmp() });
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.output, /Reading the whole tree of HEAD/);
+});
+
 /** A repository with a base commit and one commit that adds `files`. */
 function repoWith(files, message = "add files") {
   const root = mkdtempSync(join(tmpdir(), "denied-strings-"));
@@ -132,7 +189,10 @@ function commit(repo, files, message) {
 }
 
 /** Runs the command as the workflow does. The default event is a pull request of the last commit. */
-function check(repo, { secret = SECRET, eventName = "pull_request", event, pull = {}, args = [] } = {}) {
+function check(
+  repo,
+  { secret = SECRET, eventName = "pull_request", event, pull = {}, args = [], eventDir = join(repo, "..") } = {},
+) {
   const payload = event ?? {
     pull_request: {
       title: "fix: a case",
@@ -142,12 +202,18 @@ function check(repo, { secret = SECRET, eventName = "pull_request", event, pull 
       head: { ref: "fix/a-case", ...pull.head, sha: git(repo, "rev-parse", "HEAD") },
     },
   };
-  const eventPath = join(repo, "..", "event.json");
+  const eventPath = join(eventDir, "event.json");
   writeFileSync(eventPath, JSON.stringify(payload));
   const env = { PATH: process.env.PATH, GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath };
   if (secret !== null) env.DENIED_STRINGS = secret;
   const run = spawnSync(process.execPath, [CHECK, ...args], { cwd: repo, env, encoding: "utf8" });
   return { status: run.status, output: run.stdout + run.stderr };
+}
+
+function tmp() {
+  const dir = mkdtempSync(join(tmpdir(), "denied-strings-"));
+  dirs.push(dir);
+  return dir;
 }
 
 function git(repo, ...args) {

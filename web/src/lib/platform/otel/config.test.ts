@@ -111,7 +111,7 @@ test("exporter origins are recognised so their own traffic is not re-traced", ()
   assert.equal(isTelemetryExportOrigin("not a url", config), false);
 });
 
-test("the service name is otel.serviceName when set, else ratel-platform", () => {
+test("the service name is otel.serviceName when set, else the default", () => {
   const named = (environment: Record<string, string>) =>
     resolveSelfTelemetryConfig({ ...BOTH, ...environment }, {})?.resourceAttributes["service.name"];
   assert.equal(named({}), "ratel-platform");

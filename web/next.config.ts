@@ -3,26 +3,29 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 // The edition folder (ADR-0022): RATEL_EDITION_DIR, absolute or relative to web/. With the variable
-// unset it is the legacy folder ee/src, which the open-source build never reads.
+// unset there is no edition: this is the open-source build.
 const webDir = process.cwd();
 const repoRoot = path.join(webDir, "..");
-const editionDir = path.resolve(webDir, process.env.RATEL_EDITION_DIR || "../ee/src");
+const editionDir = process.env.RATEL_EDITION_DIR
+  ? path.resolve(webDir, process.env.RATEL_EDITION_DIR)
+  : undefined;
+if (process.env.RATEL_COMPOSITION === "cloud" && !editionDir) {
+  throw new Error("RATEL_COMPOSITION=cloud needs an edition folder: set RATEL_EDITION_DIR");
+}
 // The edition's adapters are reached through one build-time alias. It resolves to the edition's
 // composition only when the Cloud edition is built.
 const eeCompositionTarget =
-  process.env.RATEL_COMPOSITION === "cloud"
+  editionDir && process.env.RATEL_COMPOSITION === "cloud"
     ? fromWeb(path.join(editionDir, "src", "composition.ts"))
     : "./src/lib/composition/ee-absent.ts";
 // Turbopack reads no file above its root, and the trace copies none: the root holds this
-// repository and the edition folder. Unset, it is this repository, as before.
-const buildRoot = process.env.RATEL_EDITION_DIR ? commonFolder(repoRoot, editionDir) : repoRoot;
-// An edition named by the variable may bring its own TypeScript project, which extends
-// web/tsconfig.json and adds its files and aliases. Next reads the path from web/.
-const editionTsconfig = path.join(editionDir, "tsconfig.json");
+// repository and the edition folder. With no edition, it is this repository.
+const buildRoot = editionDir ? commonFolder(repoRoot, editionDir) : repoRoot;
+// An edition may bring its own TypeScript project, which extends web/tsconfig.json and adds its
+// files and aliases. Next reads the path from web/.
+const editionTsconfig = editionDir && path.join(editionDir, "tsconfig.json");
 const tsconfigPath =
-  process.env.RATEL_EDITION_DIR && existsSync(editionTsconfig)
-    ? fromWeb(editionTsconfig)
-    : undefined;
+  editionTsconfig && existsSync(editionTsconfig) ? fromWeb(editionTsconfig) : undefined;
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -45,9 +48,9 @@ const nextConfig: NextConfig = {
   // `server_actions_key` (web/Dockerfile): one NEXT_SERVER_ACTIONS_ENCRYPTION_KEY for all builds
   // keeps the server action ids, and so the client chunks, the same for the same source.
   deploymentId: process.env.NEXT_DEPLOYMENT_ID || undefined,
-  // Browser source maps, for an edition's error tracking only: the image's cloud build sets
-  // BROWSER_SOURCEMAPS=1, and its last builder step hands the maps to the edition and then deletes
-  // them (web/Dockerfile), so they are never served. Plain builds emit none.
+  // Browser source maps, for an edition's error tracking only: the edition's image build sets
+  // BROWSER_SOURCEMAPS=1, uploads the maps and then deletes them, so they are never served. Plain
+  // builds emit none.
   productionBrowserSourceMaps: process.env.BROWSER_SOURCEMAPS === "1",
   transpilePackages: ["@ratel/brand", "@ratel/design-system"],
   // Next 16.3 type-checks the whole tsconfig project with `tsc`, tests included; the image has no

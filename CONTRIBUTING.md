@@ -72,6 +72,14 @@ For cross-cutting choices, write an ADR in `docs/adr/` — Nygard format (`Statu
 
 The SDK packages release from [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk); see [RELEASING.md](RELEASING.md). The platform (`web`) is not released as a package: it ships from `main`.
 
+## Editions
+
+This repository builds the open-source edition on its own. An edition is a folder of modules outside this repository that the build reads through `RATEL_EDITION_DIR` ([ADR 0022](docs/adr/0022-edition-folder.md)).
+
+- An edition brings its own manifest, lockfile, image build and CI. This repository holds none of them.
+- A pull request here never describes private work: no private path, file, repository or customer name in the code, the comments, the commit messages, the title, the body or the branch name. Say `the edition` or `the managed edition`, with no path.
+- The `denied-strings` check of CI enforces this (`scripts/denied-strings/`).
+
 ## Pull requests
 
 - Keep PRs focused — one logical change per PR

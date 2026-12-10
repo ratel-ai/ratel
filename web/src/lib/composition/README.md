@@ -26,8 +26,8 @@ port implementations is mounted; a missing port stops the process at startup
 
 An edition is a folder of modules that the build reads
 ([ADR-0022](../../../../docs/adr/0022-edition-folder.md)). `RATEL_EDITION_DIR` names it at build
-time: an absolute path, or a path relative to `web/`. Unset, the build is the open-source edition
-(or, during the move, the legacy checkout at `ee/src` when it is there). A value that is not a
+time: an absolute path, or a path relative to `web/`. Unset, the build is the open-source edition.
+A value that is not a
 folder stops the build. Only the folder is required; each path below is optional.
 
 | Path in the folder | Use |
@@ -36,9 +36,8 @@ folder stops the build. Only the folder is required; each path below is optional
 | `src/routes/` | An `app/` tree of route stubs. `scripts/link-ee.mjs` copies it to `src/app/(ee)/`. A stub re-exports a module of the edition. |
 | `src/proxy.ts` | The Next.js proxy. Copied to `src/proxy.ts`. |
 | `src/public/` | Static files. Copied into `public/` and listed in `.ee-public.json`. A file that the app ships is kept. |
-| `src/` | Scanned by Tailwind for the console's CSS: `postcss-console-sources.cjs` names it as a source. No file is generated. With the legacy checkout, the whole checkout folder is scanned. |
+| `src/` | Scanned by Tailwind for the console's CSS: `postcss-console-sources.cjs` names it as a source. No file is generated. |
 | `tsconfig.json` | The TypeScript project of the build, read through `typescript.tsconfigPath`. See below. |
-| `scripts/install-hooks.sh` | Run by `link-ee.mjs --auto` from the repository root. A failure only warns. |
 
 Rules for an edition:
 

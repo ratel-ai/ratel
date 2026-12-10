@@ -22,9 +22,8 @@ dist/
 # TypeScript
 *.tsbuildinfo
 
-# An edition's files, placed by scripts/link-ee.mjs from the folder RATEL_EDITION_DIR names
-# (or from the legacy checkout at ee/src): its route stubs...
-ee/src
+# An edition's files, placed by scripts/link-ee.mjs from the folder RATEL_EDITION_DIR names:
+# its route stubs...
 web/src/app/(ee)
 # ...its public/ files under web/public, listed in .ee-public.json...
 web/public/email/

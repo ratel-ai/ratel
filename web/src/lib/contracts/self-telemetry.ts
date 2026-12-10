@@ -1,9 +1,9 @@
 import { getConfig } from "@/config";
 
 /**
- * The names both editions share for Ratel's own model calls as telemetry (ratel-cloud #410): the
+ * The names both editions share for Ratel's own model calls as telemetry: the
  * tracer whose spans the self-telemetry export selects, and the project those calls must not be
- * traced for. A contract so the edition's model-call sites (`ee/`) and the core's export
+ * traced for. A contract so the edition's model-call sites and the core's export
  * (`lib/platform/otel/ratel-export.ts`) agree without importing each other.
  */
 

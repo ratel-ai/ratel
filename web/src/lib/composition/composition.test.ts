@@ -11,7 +11,7 @@ const { allowsInward, scanEeBoundary } = await import("../../../../scripts/check
 
 const Nothing = () => null;
 
-/** Stand-in commercial ports so tests do not reach into ee/ through the core tree. */
+/** Stand-in commercial ports so tests do not reach into an edition through the core tree. */
 const cloudPorts: CompositionPorts = {
   session: {
     async resolveSession() {

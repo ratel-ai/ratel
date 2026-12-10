@@ -25,8 +25,8 @@ import { handleIntentGraphPut } from "@/lib/readings/intent-graph/put-handler";
  * intent graph, embeddings, Tool Picker, MCP and captured content all refuse
  * it with 403, before any of them reads or spends anything.
  *
- * Owned (ADR-0004): the embeddings proxy and the Tool Picker are the edition's
- * (ratel-platform), which proves their refusal itself.
+ * Owned (ADR-0004): the embeddings proxy and the Tool Picker are the managed edition's,
+ * which proves their refusal itself.
  */
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";

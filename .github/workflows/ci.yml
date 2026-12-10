@@ -145,12 +145,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: web/.next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('web/**', 'mcp-apps/**', 'packages/brand/**', 'packages/design-system/**', 'ee/**') }}
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('web/**', 'mcp-apps/**', 'packages/brand/**', 'packages/design-system/**') }}
           restore-keys: |
             next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
             next-${{ runner.os }}-
       - name: Install
-        run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
+        run: pnpm install --frozen-lockfile --filter @ratel/platform...
       - name: Build
         run: pnpm --filter @ratel/platform... build
       - name: Typecheck
@@ -161,13 +161,10 @@ jobs:
         run: |
           pnpm --filter @ratel/platform lint
           pnpm --filter @ratel/mcp-apps lint
-          pnpm --filter @ratel/ee lint
-      - name: Check ee boundary and layers
+      - name: Check the edition boundary and the layers
         run: pnpm check:boundary && pnpm check:layers
       - name: Check platform migrations match the schema
         run: pnpm --filter @ratel/platform db:check
-      - name: Test ee
-        run: pnpm --filter @ratel/ee test
       - name: Test the MCP Apps views
         run: pnpm --filter @ratel/mcp-apps test
       - name: Test platform-owned scripts
@@ -201,7 +198,7 @@ jobs:
           node-version: '24'
           cache: pnpm
       - name: Install
-        run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
+        run: pnpm install --frozen-lockfile --filter @ratel/platform...
       - name: Test
         env:
           TEST_SHARD: ${{ matrix.shard }}/6
@@ -245,7 +242,7 @@ jobs:
           node-version: '24'
           cache: pnpm
       - name: Install
-        run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
+        run: pnpm install --frozen-lockfile --filter @ratel/platform...
       - name: Test
         env:
           TEST_KAFKA_BROKERS: localhost:9092

@@ -9,7 +9,7 @@ import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integr
 /**
  * The share of a window's tool calls inferred from span shape (`ratel.tool.inferred`), which
  * the Ready page reads to say what an import could not record. New here: upstream proves the
- * query inside its importer's end-to-end test, which lives with the importer (ratel-platform).
+ * query inside its importer's end-to-end test, which lives with the importer (the managed edition).
  */
 
 const NOW = new Date("2026-11-12T12:00:00.000Z");
