@@ -50,6 +50,7 @@ import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
 import { resolveProjectFromBearer } from "@/lib/platform/api-key-bearer";
 import type { getDb } from "@/lib/platform/db/client";
 import * as tables from "@/lib/platform/db/tables";
+import { USAGE_TABLE } from "@/lib/platform/db/test-migrations";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { touchApiKeyAt } from "@/lib/platform/projects/queries";
 import { apiKeys } from "@/lib/platform/projects/schema";
@@ -73,8 +74,6 @@ export const SHARED_KEY = "rtl_shared";
 
 export type Db = ReturnType<typeof getDb>;
 
-/** Stands for the edition's counter (`incrementEventUsage`), which the core does not store. */
-const USAGE_TABLE = "test_event_usage";
 const ORGANIZATION = { id: ORGANIZATION_ID, name: "Acme", slug: "acme" };
 export const FAST_POLICY: RetryPolicy = {
   waitsMs: [5, 5, 5, 5],
@@ -83,7 +82,6 @@ export const FAST_POLICY: RetryPolicy = {
 
 /** An organization with one project and its two keys, over a migrated database. */
 export const SEED_SQL = `
-    create table ${USAGE_TABLE} (n integer not null);
     insert into ${USAGE_TABLE} values (0);
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug)
@@ -100,8 +98,8 @@ export interface Deployment {
   logs: { message: string; fields?: Record<string, unknown> }[];
 }
 
-export async function setupDeployment(): Promise<Deployment> {
-  const client = await createMigratedPGlite();
+export async function setupDeployment(open = createMigratedPGlite): Promise<Deployment> {
+  const client = await open();
   await client.exec(SEED_SQL);
   return deploymentOver(client);
 }

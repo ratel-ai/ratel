@@ -178,7 +178,6 @@ before(async () => {
   ]);
   // `monitoring` uses the project and the organization of the queue's test support.
   await m.client.exec(`
-    create table test_event_usage (n integer not null);
     insert into test_event_usage values (0);
     insert into api_keys (id, project_id, key_hash, key_prefix, scopes) values
       (gen_random_uuid(), '${PROJECT}', 'hashed:${SECRET_KEY}', 'rtl_s', '{*}'),

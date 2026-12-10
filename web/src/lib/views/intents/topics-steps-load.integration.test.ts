@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { StoredTopicPattern } from "@/lib/readings/topics/types";
 import {
   type Db,
@@ -30,8 +31,8 @@ const PATTERN: StoredTopicPattern = {
   skills: { invoked: 0, offered: 0 },
 };
 
-async function seed(): Promise<{ client: PGlite; db: Db }> {
-  const { client, db } = await setupDb();
+async function seed(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
+  const { client, db } = await setupDb(open);
   const topics = [
     { id: "t_delivery", turns: 20, tasks: [{ id: "wf_po", turns: 14 }], pattern: PATTERN },
     { id: "t_small", turns: 3, tasks: [] },
@@ -108,7 +109,7 @@ test("an intent without a pattern, an unknown intent, or another project read as
 });
 
 test("a read that fails says so, for a Callout in place", async () => {
-  const { client, db } = await seed();
+  const { client, db } = await seed(createFreshPGlite);
   await client.exec("drop table trace_topic_insights cascade");
   assert.deepEqual(await loadIntentSteps(PROJECT_ID, "t_delivery", { db }), { status: "failed" });
   await client.close();

@@ -82,8 +82,8 @@ export const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 
 export type Db = ReturnType<typeof getDb>;
 
-export async function setupDb(): Promise<{ client: PGlite; db: Db }> {
-  const client = await createMigratedPGlite();
+export async function setupDb(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORGANIZATION_ID}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug)

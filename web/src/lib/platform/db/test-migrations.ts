@@ -14,7 +14,14 @@ const ORGANIZATIONS_FIXTURE_SQL = `create table organizations (
 )`;
 
 /**
- * What a test database runs: every migration, then the fixture. Apart from `test-support.ts`,
+ * The edition's monthly event counter, which the core does not store. The ingest queue tests count
+ * in this table. It is here because a database is not used again after a test that creates a table.
+ */
+export const USAGE_TABLE = "test_event_usage";
+export const USAGE_FIXTURE_SQL = `create table ${USAGE_TABLE} (n integer not null)`;
+
+/**
+ * What a test database runs: every migration, then the fixtures. Apart from `test-support.ts`,
  * which registers test hooks, so a script can read it too.
  */
 export function testDatabaseStatements(): string[] {
@@ -22,5 +29,5 @@ export function testDatabaseStatements(): string[] {
     .filter((file) => file.endsWith(".sql"))
     .sort()
     .map((file) => readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
-  return [...migrations, ORGANIZATIONS_FIXTURE_SQL];
+  return [...migrations, ORGANIZATIONS_FIXTURE_SQL, USAGE_FIXTURE_SQL];
 }
