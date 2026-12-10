@@ -1,7 +1,9 @@
 import type { DrainStep, Registration } from "@/lib/contracts/registry";
 import { FILL_TRACE_PROPERTIES_JOB, fillPayloadNames } from "@/lib/ingest/properties/fill";
 import { createBackgroundObservability } from "@/lib/jobs/observability";
+import { clickHouseCopyStep, runOutboxCopy } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
+import { tracesOutboxCopy } from "./clickhouse-write";
 import { backfillTraceProperties } from "./property-backfill";
 import {
   pruneExpiredOtelLogs,
@@ -114,6 +116,8 @@ export const tracesRegistration: Registration = {
     retention.spans,
     retention.logs,
     refreshStep(),
+    // The summaries the refresh wrote, to ClickHouse (ADR-0024).
+    clickHouseCopyStep("clickhouse_copy_traces", "traces", [runOutboxCopy(tracesOutboxCopy)]),
     retention.summaries,
   ],
 };
