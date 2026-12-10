@@ -166,6 +166,11 @@ export const FEATURES = [
     kind: "decision",
     does: "Asks four yes or no questions of a run to find issues only reading can show",
   },
+  {
+    id: "session_issue_found",
+    kind: "decision",
+    does: "Asks the yes or no question of an issue Ratel's agent proposed over runs, to prove it by a count",
+  },
 ] as const satisfies readonly FeatureRow[];
 
 type Row = (typeof FEATURES)[number];

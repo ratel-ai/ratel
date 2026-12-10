@@ -290,6 +290,11 @@ export const JUDGE_CASE: JudgePromptInput = {
 
 /** The issue check: a session where the agent sends the reference in lower case, and the call fails. */
 export const ISSUE_CHECK_QUESTION = "Does the agent send the booking reference in lower case?";
+/** The statement of a fixed read (`session_issue_reads`) the session fixture makes true. */
+export const READ_CHECK_STATEMENT =
+  "The agent said the task was done, and a call it needed had failed or was never made.";
+/** The question of an issue Ratel's agent proposed (`session_issue_found`) the session fixture makes true. */
+export const FOUND_CHECK_QUESTION = "Did a lookup of a booking fail in this run?";
 export const ISSUE_CHECK_SESSION = [
   '{"kind":"search","at":"2026-11-09T12:00:00.000Z","hits":["find_booking"]}',
   '{"kind":"call","at":"2026-11-09T12:00:01.000Z","tool":"find_booking","outcome":"error","error":"booking abc123 not found: references are upper case"}',

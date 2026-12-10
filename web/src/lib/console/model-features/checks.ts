@@ -457,6 +457,25 @@ const DECISION_CHECKS: Check[] = [
     ]),
     expected: "yes",
   })),
+  decision("session_issue_reads", "Decision: a fixed read of a run", () => ({
+    framing: {
+      about: CLOSED_QUESTION_ABOUT,
+      question: `Is this statement true of the run? ${F.READ_CHECK_STATEMENT}`,
+    },
+    options: [...ISSUE_CHECK_OPTIONS],
+    cases: askCases([
+      { hash: askHash({ ask: F.ISSUE_CHECK_SESSION }), text: F.ISSUE_CHECK_SESSION },
+    ]),
+    expected: "yes",
+  })),
+  decision("session_issue_found", "Decision: an issue the agent proposed", () => ({
+    framing: { about: CLOSED_QUESTION_ABOUT, question: F.FOUND_CHECK_QUESTION },
+    options: [...ISSUE_CHECK_OPTIONS],
+    cases: askCases([
+      { hash: askHash({ ask: F.ISSUE_CHECK_SESSION }), text: F.ISSUE_CHECK_SESSION },
+    ]),
+    expected: "yes",
+  })),
 ];
 
 export const CHECKS: readonly Check[] = [...TEXT_CHECKS, ...DECISION_CHECKS];
