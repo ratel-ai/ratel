@@ -32,8 +32,10 @@ that names a credential, message content or a location is refused, and so is a `
 with its keys. `session` is the only concept today.
 
 **The mapping is applied at ingest, and the answer is stored.** Every path that stores spans reads
-it through `ingest/span-enrichment.ts`, from a cache of one minute per process. When the read fails,
-ingest stores the spans with the standard keys. `otel_spans.session_key_rank` says which key of the
+it through `ingest/span-enrichment.ts`, from a cache of one minute per process. A failed read never
+stops an export. The process keeps the last mapping it knows, logs the failure and reads again after
+5 seconds, because a trace stored under the wrong session is never rebuilt. A process that knows no
+mapping of the project yet stores the spans with the standard keys. `otel_spans.session_key_rank` says which key of the
 mapping gave a span its session. So the trace summary and the session of a run choose the project's
 key over another span's standard id without the mapping, and in any order of the exports.
 

@@ -189,22 +189,26 @@ beforeEach(async () => {
   m.events.length = 0;
   failedReads.length = 0;
   readFails = false;
+  attributeMappings = newIngest();
   keyIsAdmin = false;
 });
 after(() => m.client.close());
 
-/** The store of the routes and the workers, with the mapping read as they read it. */
-const attributeMappings = createAttributeMappingIngest({
-  load: async (projectId) => {
-    if (readFails) throw new Error("the database is away");
-    return loadAttributeMappings(projectId, m.db);
-  },
-  // Each export comes an hour after the one before: nothing is cached.
-  now: () => {
-    clock += 3_600_000;
-    return clock;
-  },
-}).mappings;
+/** The mapping read of the routes and the workers. A new one is a new process: it knows nothing. */
+const newIngest = () =>
+  createAttributeMappingIngest({
+    load: async (projectId) => {
+      if (readFails) throw new Error("the database is away");
+      return loadAttributeMappings(projectId, m.db);
+    },
+    // Each export comes an hour after the one before: nothing is cached.
+    now: () => {
+      clock += 3_600_000;
+      return clock;
+    },
+    logError: (message) => failedReads.push(message),
+  }).mappings;
+let attributeMappings = newIngest();
 
 async function send(
   body: string,
@@ -419,7 +423,17 @@ test("the mapping of one project changes no other project", async () => {
   assert.deepEqual(await sessions(OTHER), ["conv-1"]);
 });
 
-test("a failed read of the mapping stores the spans with the standard key, and is logged", async () => {
+test("a failed read in a process that knows the mapping keeps the sessions right", async () => {
+  await mapKey();
+  const later = { trace: "b".repeat(32) };
+  await deliver(otlp([run({ ...standard("conv-1"), ...mapped("order-1001") })]));
+  readFails = true;
+  await deliver(otlp([run({ ...standard("conv-2"), ...mapped("order-1002") }, later)]));
+  assert.deepEqual((await sessions()).sort(), ["order-1001", "order-1002"]);
+  assert.deepEqual(failedReads, ["attribute mapping read failed: the last known mapping stays"]);
+});
+
+test("a failed first read stores the spans with the standard key, and is logged", async () => {
   await mapKey();
   readFails = true;
   await deliver(otlp([run({ ...standard("conv-1"), ...mapped("order-1001") }), tool()]));

@@ -148,7 +148,7 @@ export interface PersistSpansDeps extends IntentGraphFoldScheduleDeps {
   properties?: (projectId: string, spans: readonly DecodedSpan[]) => Promise<SpanPropertyValues>;
   /**
    * The project's own attribute keys of each concept (`lib/ingest/attribute-mappings`, ADR-0024),
-   * read before the standard ones. Absent, or when it throws, the standard keys only.
+   * read before the standard ones. Absent, or when it throws (no mapping known), the standard keys only.
    */
   attributeMappings?: (projectId: string) => Promise<AttributeMappings>;
   logError: LogError;
@@ -607,8 +607,9 @@ async function settleSessions(
 }
 
 /**
- * The session id keys of the project's own mapping. Fails open: the spans are stored with the
- * standard keys. The log names no key and no value.
+ * The session id keys of the project's own mapping. A failed read keeps the last known mapping
+ * (`attribute-mappings/ingest.ts`), and throws only when there is none. Then it fails open: the
+ * spans are stored with the standard keys. The log names no key and no value.
  */
 async function mappedSessionKeys(
   projectId: string,
