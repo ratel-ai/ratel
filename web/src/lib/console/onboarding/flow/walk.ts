@@ -1,0 +1,83 @@
+import { isOnboardingStep, type OnboardingFlow, type OnboardingStepId, skippable } from "./steps";
+
+/**
+ * How the console walks the flow: `/onboarding/<projectId>?step=<id>` shows one step at a time
+ * beside a stepper, and the Overview shows the steps left as a checklist. Pure: the page reads
+ * `readOnboardingFlow`, the model `onboarding_status` returns, and asks these.
+ */
+
+/** A step as the stepper and the checklist draw it. `next` is the flow's next step to do. */
+export type WalkState = "done" | "running" | "skipped" | "next" | "todo";
+
+export type WalkItem = { id: OnboardingStepId; state: WalkState; selected: boolean };
+
+function walkState(flow: OnboardingFlow, step: OnboardingFlow["steps"][number]): WalkState {
+  if (step.state === "todo" && step.id === flow.next) return "next";
+  return step.state;
+}
+
+/** The flow's steps in its order (hidden ones are not in it), the shown one marked. */
+export function stepperItems(flow: OnboardingFlow, selected: OnboardingStepId | null): WalkItem[] {
+  return flow.steps.map((step) => ({
+    id: step.id,
+    state: walkState(flow, step),
+    selected: step.id === selected,
+  }));
+}
+
+/**
+ * The step the page shows: the one asked for when the flow has it, else the next one to do, else
+ * one that is running, else the last.
+ */
+export function selectStep(
+  flow: OnboardingFlow,
+  requested: string | string[] | undefined,
+): OnboardingStepId {
+  const asked = Array.isArray(requested) ? requested[0] : requested;
+  if (isOnboardingStep(asked) && flow.steps.some((step) => step.id === asked)) return asked;
+  if (flow.next) return flow.next;
+  const running = flow.steps.find((step) => step.state === "running");
+  return running?.id ?? flow.steps[flow.steps.length - 1]?.id ?? "name";
+}
+
+/** The shown step after this one, whatever its state; null after the last. */
+export function stepAfter(flow: OnboardingFlow, step: OnboardingStepId): OnboardingStepId | null {
+  const index = flow.steps.findIndex((item) => item.id === step);
+  return index < 0 ? null : (flow.steps[index + 1]?.id ?? null);
+}
+
+/** The flow of a project: it opens on the next step to do. */
+export function flowHref(projectId: string): string {
+  return `/onboarding/${encodeURIComponent(projectId)}`;
+}
+
+/** A step's address in the console's flow. */
+export function flowStepHref(projectId: string, step: OnboardingStepId): string {
+  return `${flowHref(projectId)}?step=${step}`;
+}
+
+/** The Overview checklist: the steps left, to do or running. */
+export function checklistItems(flow: OnboardingFlow): WalkItem[] {
+  return stepperItems(flow, null).filter(
+    (item) => item.state !== "done" && item.state !== "skipped",
+  );
+}
+
+/**
+ * The checklist shows while a step is left for the person to do. Complete, dismissed, or waiting
+ * only on background work (a detection, a build), it hides.
+ */
+export function checklistVisible(flow: OnboardingFlow): boolean {
+  return flow.next !== null;
+}
+
+/**
+ * What dismissing the checklist stores: a skip of every step left, running ones too, so one that
+ * fails later reads as skipped and does not bring the checklist back. A step that gets its data
+ * still reads as done.
+ */
+export function dismissedSteps(flow: OnboardingFlow): OnboardingStepId[] {
+  return flow.steps
+    .filter((step) => step.state !== "done" && step.state !== "skipped" && skippable(step.id))
+    .map((step) => step.id);
+}

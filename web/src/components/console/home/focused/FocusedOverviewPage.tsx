@@ -21,6 +21,7 @@ import type { WidgetBodies } from "@/components/console/home/focused/widget-bodi
 import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
 import { OverviewStatusSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
+import { OnboardingChecklist } from "@/components/console/onboarding/flow/OnboardingChecklist";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDto } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
@@ -28,6 +29,7 @@ import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { agentsEnabled } from "@/lib/agents/gate";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { flowForMember } from "@/lib/console/onboarding/flow/member";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { timed } from "@/lib/contracts/timing-spans";
@@ -135,6 +137,18 @@ export async function FocusedOverviewPage({
           />
         </span>
       }
+      onboarding={
+        // No skeleton: the checklist shows only with `onboardingFlow` on and steps left.
+        project.isDemo ? null : (
+          <Suspense fallback={null}>
+            <OnboardingSection
+              project={project}
+              organizationId={organization.id}
+              canDismiss={!inSupportSession}
+            />
+          </Suspense>
+        )
+      }
       agentPanel={
         // No skeleton: the panel shows only with the `agents` flag, and most people have none.
         <Suspense fallback={null}>
@@ -180,6 +194,32 @@ function readAgent(projectId: string, now: Date) {
 
 async function StatusSection({ data, now }: { data: Promise<OverviewData>; now: Date }) {
   return <OverviewStatus data={await data} now={now} />;
+}
+
+/**
+ * The setup steps left, with `onboardingFlow` on for this member. A failed read shows nothing: the
+ * checklist is a reminder, the Overview works without it.
+ */
+async function OnboardingSection({
+  project,
+  organizationId,
+  canDismiss,
+}: {
+  project: OverviewProject;
+  organizationId: string;
+  canDismiss: boolean;
+}) {
+  const flow = await loadOrFallback({
+    operation: "overview_onboarding_checklist",
+    distinctId: `project:${project.id}`,
+    fallback: null,
+    load: async () => {
+      const scope = await findProjectScope(project.id);
+      return flowForMember({ id: project.id, organizationId }, scope?.user.externalId);
+    },
+  });
+  if (!flow) return null;
+  return <OnboardingChecklist projectId={project.id} flow={flow} canDismiss={canDismiss} />;
 }
 
 async function AgentPanelSection({

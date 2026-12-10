@@ -1,68 +1,23 @@
 "use client";
-import { IconButton } from "@ratel/design-system/button";
-import { buttonVariants } from "@ratel/design-system/button-variants";
-import { cn } from "@ratel/design-system/cn";
-import { CopyButton } from "@ratel/design-system/code";
-import { maskSecret } from "@ratel/design-system/mask";
-import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useActionState, useEffect, useRef, useState } from "react";
-import { createConnectCodeAction } from "@/app/(console)/project/[projectId]/settings/api-keys/connect-actions";
+import { type ReactNode, useActionState, useEffect } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
-import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
+import { OnboardingCard } from "@/components/console/onboarding/OnboardingCard";
 import { OnboardingEmblem } from "@/components/console/onboarding/OnboardingEmblem";
-import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
-import {
-  SetupPromptPanel,
-  type SetupView,
-  SetupViewControl,
-} from "@/components/console/sandboxes/SandboxPromptPanel";
-import type { MintConnectCodeState } from "@/lib/console/connect/console";
-import {
-  connectCodeRefreshIn,
-  liveConnectCode,
-  onboardingTracesTarget,
-} from "@/lib/console/connect/onboarding";
-import { navigateUnderVeil } from "@/lib/console/onboarding/arrival-veil";
-import { onboardingKeyNote } from "@/lib/console/onboarding/key-note";
-import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
-import {
-  LEAVE_VEIL_DELAY_MS,
-  LEAVE_VEIL_MS,
-  NAV_DELAY_MS,
-  ONBOARDING_LEAVE_EVENT,
-} from "@/lib/console/onboarding/transition";
-import { APP_NAME, BASE_URL } from "@/lib/platform/app-config";
+import { flowHref } from "@/lib/console/onboarding/flow/walk";
+import { freshKeys } from "@/lib/console/onboarding/fresh-key";
+import { APP_NAME } from "@/lib/platform/app-config";
 
 /**
- * Shared card chrome: the plain raised surface every onboarding step sits on,
- * a hairline border and one soft shadow, so the content reads the same over
- * any backdrop.
- *
- * `size="wide"` is for the key reveal: one column a little wider than the naming
- * step, so the prompt and the snippets read without wrapping every line.
+ * The naming step of the onboarding flow (`onboardingFlow` on): the project and its key in one
+ * step, then the flow's steps at `/onboarding/<projectId>`.
  */
-function Card({ children, size = "default" }: { children: ReactNode; size?: "default" | "wide" }) {
-  return (
-    <div
-      className={cn(
-        "card-enter w-full rounded-xl border border-line bg-raised p-6 shadow-[0_24px_60px_-32px_color-mix(in_srgb,var(--ds-shadow-ink,black)_90%,transparent)] sm:p-8",
-        size === "default" && "mx-auto max-w-lg",
-        size === "wide" && "mx-auto max-w-2xl",
-      )}
-    >
-      {children}
-    </div>
-  );
-}
-
 export function CreateProjectForm({
-  ingestUrl,
   emblem,
   organization,
 }: {
-  ingestUrl: string;
   /** The badge heading the naming step: the edition's (`EditionUi.OnboardingArt`), else the mark. */
   emblem?: ReactNode;
   organization?: {
@@ -72,27 +27,33 @@ export function CreateProjectForm({
     isFirstProject: boolean;
   };
 }) {
+  const router = useRouter();
   const [state, action, pending] = useActionState<CreateProjectState, FormData>(
     createProjectAction,
     null,
   );
 
-  if (state?.ok) {
+  // The project exists: the flow takes over, its next step first. The key goes with it in this
+  // tab's memory, for the traces step to show once more.
+  const created = state?.ok ? state : null;
+  useEffect(() => {
+    if (!created) return;
+    freshKeys.keep(created.id, { apiKey: created.apiKey, keyRevealable: created.keyRevealable });
+    router.replace(flowHref(created.id));
+  }, [created, router]);
+
+  if (created) {
     return (
-      <KeyReveal
-        id={state.id}
-        name={state.name}
-        slug={state.slug}
-        apiKey={state.apiKey}
-        keyRevealable={state.keyRevealable}
-        ingestUrl={ingestUrl}
-        showCaptureConsent={state.showCaptureConsent}
-      />
+      <OnboardingCard>
+        <p role="status" className="text-center text-sm text-fg-muted">
+          {created.name} is ready. Opening the setup…
+        </p>
+      </OnboardingCard>
     );
   }
 
   return (
-    <Card>
+    <OnboardingCard>
       {organization && (
         <Link
           href={`/org/${encodeURIComponent(organization.slug)}`}
@@ -152,202 +113,6 @@ export function CreateProjectForm({
           {pending ? "Creating…" : "Create project & get API key"}
         </button>
       </form>
-    </Card>
-  );
-}
-
-function KeyReveal({
-  id,
-  name,
-  slug,
-  apiKey,
-  keyRevealable,
-  ingestUrl,
-  showCaptureConsent,
-}: {
-  id: string;
-  name: string;
-  slug: string;
-  apiKey: string;
-  keyRevealable: boolean;
-  ingestUrl: string;
-  showCaptureConsent: boolean;
-}) {
-  const router = useRouter();
-  const [leaving, setLeaving] = useState(false);
-  const [captureContent, setCaptureContent] = useState(false);
-  const [view, setView] = useState<SetupView>("agent");
-  const capture = showCaptureConsent && captureContent;
-  const connectCode = useConnectCode(id, view === "agent");
-
-  const dashboardHref = `/project/${id}`;
-
-  // Warm the dashboard route so the handoff after the exit animation is instant.
-  useEffect(() => {
-    router.prefetch(dashboardHref);
-  }, [router, dashboardHref]);
-
-  // Settle + dissolve, then navigate, and the dashboard fades in. Reduced-motion
-  // users go straight there, no animation.
-  function goToDashboard() {
-    if (leaving) return;
-    const reduce =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) {
-      router.push(dashboardHref);
-      return;
-    }
-    // Tell the backdrop we are leaving (upstream's streak field drains on it;
-    // the core's static light has nothing to wind down).
-    window.dispatchEvent(new CustomEvent(ONBOARDING_LEAVE_EVENT));
-    setLeaving(true);
-    // Under a veil that outlives this page, so the dashboard fades in.
-    window.setTimeout(
-      () => navigateUnderVeil(dashboardHref, (href) => router.push(href)),
-      NAV_DELAY_MS,
-    );
-  }
-
-  return (
-    <>
-      <div className={leaving ? "onboarding-settle" : undefined}>
-        <Card size="wide">
-          <header className="space-y-1.5">
-            <h2 className="font-display text-xl font-semibold tracking-tight text-fg">
-              {name} is ready
-            </h2>
-            <p className="text-pretty text-sm text-fg-subtle">
-              {view === "agent"
-                ? "Give this prompt to your coding agent. It wires Ratel in and checks the first trace."
-                : "Add one of these where your agent runs, then send it a request."}
-            </p>
-          </header>
-
-          <ApiKeyRow apiKey={apiKey} keyRevealable={keyRevealable} />
-
-          <div className="mt-6 flex flex-col gap-4">
-            <SetupViewControl value={view} onValueChange={setView} className="self-start" />
-            {view === "agent" ? (
-              <SetupPromptPanel
-                target={onboardingTracesTarget({
-                  id,
-                  name,
-                  slug,
-                  ratelUrl: BASE_URL,
-                  ingestUrl,
-                  captureContent: capture,
-                  connectCode,
-                })}
-              />
-            ) : (
-              <SdkQuickstart
-                endpoint={ingestUrl}
-                serviceName={slug}
-                maxHeight={320}
-                captureContent={capture}
-              />
-            )}
-          </div>
-
-          {showCaptureConsent && (
-            <CaptureConsentPanel
-              className="mt-6 border-t border-line pt-5"
-              captureContent={captureContent}
-              onCaptureContentChange={setCaptureContent}
-            />
-          )}
-
-          <div className="mt-4 flex justify-end">
-            <button
-              type="button"
-              onClick={goToDashboard}
-              disabled={leaving}
-              className={cn(buttonVariants({ variant: "ghost" }), "-mr-2 text-sm")}
-            >
-              {leaving ? "Opening dashboard…" : "Go to dashboard →"}
-            </button>
-          </div>
-        </Card>
-      </div>
-
-      {/* Base-coloured veil that dissolves the whole first-run scene into the
-        canvas as we leave. Held OUTSIDE the settling wrapper: nested inside it,
-        this veil's fade-IN would be cancelled by the panel's own fade-OUT (a
-        fixed child still inherits an ancestor's opacity), so the scene never
-        actually dissolved. Out here it fades to base over the backdrop, then
-        navigation reveals the dashboard behind. */}
-      {leaving && (
-        <div
-          className="onboarding-dissolve fixed inset-0 z-50 bg-canvas"
-          style={{
-            animationDelay: `${LEAVE_VEIL_DELAY_MS}ms`,
-            animationDuration: `${LEAVE_VEIL_MS}ms`,
-          }}
-          aria-hidden
-        />
-      )}
-    </>
-  );
-}
-
-/**
- * A connect code for the Agent view's prompt (`agentConnect`): minted when the view shows, again a
- * minute before it expires. The agent trades it for a key that goes straight into `.env`. A refused
- * mint (the switch off, a support session) leaves the prompt without one.
- */
-function useConnectCode(projectId: string, active: boolean): string | undefined {
-  const [minted, setMinted] = useState<{ state: MintConnectCodeState; at: number } | null>(null);
-  const minting = useRef(false);
-
-  useEffect(() => {
-    if (!active || minted || minting.current) return;
-    minting.current = true;
-    createConnectCodeAction(projectId)
-      .catch((): MintConnectCodeState => ({ ok: false, error: "" }))
-      .then((state) => setMinted({ state, at: Date.now() }))
-      .finally(() => {
-        minting.current = false;
-      });
-  }, [active, minted, projectId]);
-
-  useEffect(() => {
-    if (!minted?.state.ok) return;
-    const timer = window.setTimeout(
-      () => setMinted(null),
-      connectCodeRefreshIn(minted.state, Date.now()),
-    );
-    return () => window.clearTimeout(timer);
-  }, [minted]);
-
-  return minted ? liveConnectCode(minted.state, minted.at) : undefined;
-}
-
-/**
- * The secret key, one row above both tabs: the person sets it as `RATEL_API_KEY` themselves, so
- * neither the prompt nor the snippets carry it. Masked until asked, copied in one click.
- */
-function ApiKeyRow({ apiKey, keyRevealable }: { apiKey: string; keyRevealable: boolean }) {
-  const [shown, setShown] = useState(false);
-  return (
-    <div className="mt-6">
-      <div className="flex h-10 items-center gap-1 rounded-lg border border-line bg-rail pr-1.5 pl-3">
-        <span className="mr-2 shrink-0 text-xs text-fg-subtle">API key</span>
-        <code translate="no" className="min-w-0 flex-1 truncate font-mono text-xs text-fg">
-          {shown ? apiKey : maskSecret(apiKey)}
-        </code>
-        <IconButton
-          label={shown ? "Hide key" : "Show key"}
-          size="icon-sm"
-          icon={shown ? <EyeOff /> : <Eye />}
-          onClick={() => setShown((current) => !current)}
-        />
-        <CopyButton text={apiKey} label="Copy key" />
-      </div>
-      <p className="mt-2 text-xs text-fg-subtle">
-        Set it as <code className="font-mono text-fg-muted">{QUICKSTART_KEY_ENV}</code> where your
-        agent runs. {onboardingKeyNote(keyRevealable)}
-      </p>
-    </div>
+    </OnboardingCard>
   );
 }
