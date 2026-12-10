@@ -1,3 +1,4 @@
+import { PROBLEM_KINDS } from "@/lib/readings/trace-problems/types";
 import { setSignalDismissed } from "@/lib/readings/trace-signals/signals/queries";
 import { SIGNAL_KINDS } from "@/lib/readings/trace-signals/view";
 import { dismissProposal } from "@/lib/synthesis/match-quality/apply";
@@ -6,7 +7,9 @@ import { restoreDismissedProposal } from "@/lib/synthesis/match-quality/queries"
 import { dismissCraftProposal, restoreCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
 import {
   decideSessionIssues,
+  MAX_SUBJECT_KEY,
   restoreSessionIssueFixes,
+  setSessionIssueArchivedBySubject,
   setSessionIssuesArchived,
 } from "@/lib/views/health/session-issues/stored";
 
@@ -28,9 +31,10 @@ export type ArchiveIssueKind = (typeof ISSUE_KINDS)[number];
 export const FIX_KINDS = ["session_fix", "drafted_fix", "rewrite"] as const;
 export type ArchiveFixKind = (typeof FIX_KINDS)[number];
 
-/** An issue: the stored session issues it stands for, or one Agent health signal. */
+/** An issue: the stored session issues it stands for, a session issue by its kind and subject (the page's id), or one Agent health signal. */
 export type IssueRef =
   | { kind: "session_issue"; issueIds: readonly string[] }
+  | { kind: "session_issue"; issueKind: string; subjectKey: string }
   | { kind: "health_issue"; signalId: string };
 
 /** A fix: the stored session issues it stands for, or one drafted change or rewrite. */
@@ -59,6 +63,7 @@ export interface ArchiveInput<R> {
 
 export interface ArchiveDeps {
   setSessionIssuesArchived: typeof setSessionIssuesArchived;
+  setSessionIssueArchivedBySubject: typeof setSessionIssueArchivedBySubject;
   setSignalDismissed: typeof setSignalDismissed;
   decideSessionIssues: typeof decideSessionIssues;
   restoreSessionIssueFixes: typeof restoreSessionIssueFixes;
@@ -70,6 +75,7 @@ export interface ArchiveDeps {
 
 export const liveArchiveDeps = (): ArchiveDeps => ({
   setSessionIssuesArchived,
+  setSessionIssueArchivedBySubject,
   setSignalDismissed,
   decideSessionIssues,
   restoreSessionIssueFixes,
@@ -119,6 +125,23 @@ export async function setIssueArchived(
   if (!input.enabled) return FORBIDDEN;
   const now = input.now ?? new Date();
   const { ref } = input;
+  if (ref.kind === "session_issue" && "issueKind" in ref) {
+    if (
+      !PROBLEM_KINDS.some((kind) => kind === ref.issueKind) ||
+      typeof ref.subjectKey !== "string" ||
+      ref.subjectKey.length === 0 ||
+      ref.subjectKey.length > MAX_SUBJECT_KEY
+    )
+      return INVALID;
+    const changed = await deps.setSessionIssueArchivedBySubject(
+      input.projectId,
+      { kind: ref.issueKind, subjectKey: ref.subjectKey },
+      input.archived,
+      input.by,
+      now,
+    );
+    return changed ? { ok: true, changed: 1 } : unchanged(input.archived, "issue");
+  }
   if (ref.kind === "session_issue") {
     if (!validIds(ref.issueIds)) return INVALID;
     const changed = await deps.setSessionIssuesArchived(

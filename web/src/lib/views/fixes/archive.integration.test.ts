@@ -19,15 +19,20 @@ import {
 } from "@/lib/synthesis/match-quality/queries";
 import { dismissCraftProposal, restoreCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
 import { listJudgeCandidates } from "@/lib/views/health/issue-judge/store";
+import { readProblemsPage } from "@/lib/views/health/session-issues/page-load";
+import { DEFAULT_PROBLEMS_QUERY } from "@/lib/views/health/session-issues/paths";
 import { storeSessionIssues } from "@/lib/views/health/session-issues/store";
 import {
   decideSessionIssues,
   listArchivedSessionIssues,
   listOpenSessionIssues,
+  readArchivedIssueKeys,
   restoreSessionIssueFixes,
+  setSessionIssueArchivedBySubject,
   setSessionIssuesArchived,
 } from "@/lib/views/health/session-issues/stored";
 import { type ArchiveDeps, REPLACED_MESSAGE, setFixArchived, setIssueArchived } from "./archive";
+import { loadArchivedFixes } from "./archived";
 import { sessionIssueFixKind } from "./session-issues";
 
 /**
@@ -79,6 +84,8 @@ function deps(db: Db): ArchiveDeps {
   return {
     setSessionIssuesArchived: (p, ids, archived, by, now) =>
       setSessionIssuesArchived(p, ids, archived, by, now, db),
+    setSessionIssueArchivedBySubject: (p, issue, archived, by, now) =>
+      setSessionIssueArchivedBySubject(p, issue, archived, by, now, db),
     setSignalDismissed: (input) => setSignalDismissed(input, db),
     decideSessionIssues: (p, ids, decision, now) => decideSessionIssues(p, ids, decision, now, db),
     restoreSessionIssueFixes: (p, ids, now) => restoreSessionIssueFixes(p, ids, now, db),
@@ -407,4 +414,107 @@ test("with the switch off, archiving and putting back are refused and change not
   assert.ok(!(await listOpenSessionIssues(PROJECT_ID, read)).some((one) => one.id === other.id));
   await run(db, runAt(1));
   assert.ok(!(await listOpenSessionIssues(PROJECT_ID, read)).some((one) => one.id === other.id));
+});
+
+test("an issue the page lists with no stored row is archived (a placeholder row is stored), kept by a signal run, and put back", async () => {
+  const { client, db } = await seeded();
+  const d = deps(db);
+  const base = { projectId: PROJECT_ID, enabled: true, by: USER, now: runAt(0) };
+  const ref = {
+    kind: "session_issue" as const,
+    issueKind: "error_group",
+    subjectKey: "never_stored|abc",
+  };
+  assert.deepEqual(await setIssueArchived({ ...base, archived: true, ref }, d), {
+    ok: true,
+    changed: 1,
+  });
+  assert.deepEqual(
+    [...(await readArchivedIssueKeys(PROJECT_ID, db as unknown as BoundReadDb)).keys()],
+    ["error_group:never_stored|abc"],
+  );
+  // The placeholder is not a fix and is not judged.
+  assert.ok(
+    !(await listOpenSessionIssues(PROJECT_ID, db as unknown as BoundReadDb)).some(
+      (one) => one.subjectKey === "never_stored|abc",
+    ),
+  );
+  await run(db, runAt(0));
+  assert.equal(
+    (await readArchivedIssueKeys(PROJECT_ID, db as unknown as BoundReadDb)).size,
+    1,
+    "a signal run keeps it archived",
+  );
+  assert.deepEqual(await setIssueArchived({ ...base, archived: false, ref }, d), {
+    ok: true,
+    changed: 1,
+  });
+  const left = await client.query(
+    `select 1 from trace_session_issues where subject_key = 'never_stored|abc'`,
+  );
+  assert.equal(left.rows.length, 0, "the placeholder goes with put back");
+  // A stored issue archived by its subject keeps its row on put back.
+  const [stored] = await listOpenSessionIssues(PROJECT_ID, db as unknown as BoundReadDb);
+  assert.ok(stored);
+  const byKey = {
+    kind: "session_issue" as const,
+    issueKind: stored.kind,
+    subjectKey: stored.subjectKey,
+  };
+  assert.equal((await setIssueArchived({ ...base, archived: true, ref: byKey }, d)).ok, true);
+  assert.equal((await setIssueArchived({ ...base, archived: false, ref: byKey }, d)).ok, true);
+  assert.equal((await row(client, "trace_session_issues", stored.id)).archived_at, null);
+  // A kind that does not exist is refused.
+  const bad = await setIssueArchived(
+    { ...base, archived: true, ref: { kind: "session_issue", issueKind: "nope", subjectKey: "x" } },
+    d,
+  );
+  assert.equal(bad.ok ? null : bad.reason, "invalid");
+});
+
+test("Fixes' Archived list reads each kind once; the page read leaves an archived issue out and lists it apart", async () => {
+  const { client, db } = await seeded();
+  await run(db, runAt(0));
+  const read = db as unknown as BoundReadDb;
+  const d = deps(db);
+  const base = { projectId: PROJECT_ID, enabled: true, by: USER, now: runAt(0), archived: true };
+  const [fixed] = (await listOpenSessionIssues(PROJECT_ID, read)).filter(
+    (issue) => sessionIssueFixKind(issue) !== null,
+  );
+  assert.ok(fixed);
+  const runId = await draftRun(client, "2026-11-01T00:00:00Z");
+  const drafted = await draft(client, runId, "2026-11-01T00:00:00Z", ["a", "b"]);
+  await draft(client, runId, "2026-11-01T00:00:00Z", ["b", "a"]);
+  const rewritten = await rewrite(client, "tool:search", "2026-11-01T00:00:00Z");
+  await setFixArchived({ ...base, ref: { kind: "session_fix", issueIds: [fixed.id] } }, d);
+  await setFixArchived({ ...base, ref: { kind: "drafted_fix", proposalId: drafted } }, d);
+  await setFixArchived({ ...base, ref: { kind: "rewrite", proposalId: rewritten } }, d);
+  const archived = await loadArchivedFixes(PROJECT_ID, read);
+  assert.deepEqual(archived.map((fix) => fix.kind).sort(), [
+    "drafted_fix",
+    "rewrite",
+    "session_fix",
+  ]);
+  assert.ok(archived.every((fix) => fix.title.length > 0 && fix.archivedAt));
+
+  const request = {
+    projectId: PROJECT_ID,
+    query: { ...DEFAULT_PROBLEMS_QUERY, days: 30 as const },
+    now: runAt(0),
+    requireEvidence: false,
+  };
+  const before = await readProblemsPage(read, request);
+  const row = before.state === "ready" ? before.list.rows[0] : undefined;
+  assert.ok(row);
+  assert.equal(before.archived, undefined, "off: nothing of archiving is read");
+  await setIssueArchived(
+    { ...base, ref: { kind: "session_issue", issueKind: row.kind, subjectKey: row.subjectKey } },
+    d,
+  );
+  const after = await readProblemsPage(read, { ...request, archive: true });
+  assert.ok(after.state === "ready" && !after.list.rows.some((one) => one.id === row.id));
+  assert.deepEqual(
+    after.archived?.map((one) => one.id),
+    [row.id],
+  );
 });

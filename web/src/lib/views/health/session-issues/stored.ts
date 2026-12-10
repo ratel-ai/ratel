@@ -325,6 +325,101 @@ export async function setSessionIssuesArchived(
   return rows.map((row) => row.id);
 }
 
+/** Subject keys longer than this are refused: the page's keys are tool ids and fingerprints. */
+export const MAX_SUBJECT_KEY = 1_000;
+
+/**
+ * Archive a session issue by its kind and subject, or put it back. The page recomputes its issues
+ * and stores nothing, so an issue it lists may have no stored row yet: archiving then stores a
+ * placeholder row first (no figures, `window_days` 0, no run), which a later signal run fills in
+ * and keeps archived. Put back clears the marks, and removes a placeholder no run has filled.
+ * Returns whether anything changed.
+ */
+export async function setSessionIssueArchivedBySubject(
+  projectId: string,
+  issue: { kind: string; subjectKey: string },
+  archived: boolean,
+  by: string,
+  now: Date,
+  db: Pick<ReturnType<typeof getDb>, "insert" | "update" | "delete"> = getDb(),
+): Promise<boolean> {
+  const where = and(
+    eq(traceSessionIssues.projectId, projectId),
+    eq(traceSessionIssues.kind, issue.kind),
+    eq(traceSessionIssues.subjectKey, issue.subjectKey),
+  );
+  if (archived) {
+    const rows = await db
+      .insert(traceSessionIssues)
+      .values({
+        projectId,
+        kind: issue.kind,
+        subjectKey: issue.subjectKey,
+        severity: "low",
+        occurrences: 0,
+        calls: 0,
+        sessions: 0,
+        toolMs: 0,
+        argsBytes: 0,
+        windowDays: 0,
+        firstSeenAt: now,
+        lastSeenAt: now,
+        archivedAt: now,
+        archivedBy: by,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [
+          traceSessionIssues.projectId,
+          traceSessionIssues.kind,
+          traceSessionIssues.subjectKey,
+        ],
+        set: { archivedAt: now, archivedBy: by, updatedAt: now },
+        setWhere: isNull(traceSessionIssues.archivedAt),
+      })
+      .returning({ id: traceSessionIssues.id });
+    return rows.length > 0;
+  }
+  const rows = await db
+    .update(traceSessionIssues)
+    .set({ archivedAt: null, archivedBy: null, updatedAt: now })
+    .where(and(where, isNotNull(traceSessionIssues.archivedAt)))
+    .returning({ id: traceSessionIssues.id });
+  if (rows.length === 0) return false;
+  // A placeholder only archiving wrote: nothing to keep once it is put back.
+  await db
+    .delete(traceSessionIssues)
+    .where(
+      and(
+        where,
+        isNull(traceSessionIssues.lastRunId),
+        eq(traceSessionIssues.windowDays, 0),
+        isNull(traceSessionIssues.archivedAt),
+      ),
+    );
+  return true;
+}
+
+/** The archived session issues' ids as the page knows them (`kind:subject`), with when each was archived. */
+export async function readArchivedIssueKeys(
+  projectId: string,
+  db: BoundReadDb = getDb(),
+): Promise<Map<string, string>> {
+  const rows = await db
+    .select({
+      kind: traceSessionIssues.kind,
+      subjectKey: traceSessionIssues.subjectKey,
+      archivedAt: traceSessionIssues.archivedAt,
+    })
+    .from(traceSessionIssues)
+    .where(
+      and(eq(traceSessionIssues.projectId, projectId), isNotNull(traceSessionIssues.archivedAt)),
+    );
+  return new Map(
+    rows.map((row) => [`${row.kind}:${row.subjectKey}`, (row.archivedAt as Date).toISOString()]),
+  );
+}
+
 /**
  * Put back a session issue's archived (dismissed) fix: `fix_archived_at` cleared on every stored
  * issue the fix stands for, so it shows on Fixes again. Returns how many rows changed.

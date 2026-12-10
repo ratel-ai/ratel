@@ -139,6 +139,12 @@ export const MAX_PARETO_BARS = 40;
 /** The share of all waste the few must reach: as many issues as it takes, however many that is. */
 export const FOCUS_TARGET = 0.8;
 
+/** An issue a person archived (`issueArchive`): out of the list and the Pareto, listed under "Archived". */
+export type ArchivedIssueRow = IssueRow & {
+  /** ISO time it was archived. */
+  archivedAt: string;
+};
+
 export interface ProblemsPageModel {
   projectId: string;
   state: ProblemsPageState;
@@ -164,6 +170,8 @@ export interface ProblemsPageModel {
   withheld: readonly WithheldCount[];
   /** Issues with evidence that are too small for a row, by kind; empty when there are none. */
   minor: readonly MinorCount[];
+  /** Archived issues the window holds (`issueArchive`), left out of everything above; absent with the switch off. */
+  archived?: readonly ArchivedIssueRow[];
 }
 
 const EMPTY_TOTALS: ProblemTotals = {
@@ -397,15 +405,46 @@ export interface ProblemsPageInput {
   query: ProblemsQuery;
   analysis: ProblemAnalysis;
   capped?: ProblemsCap | null;
+  /** The archived issues' ids (`kind:subject`) with when each was archived (`issueArchive`): left out of the page and listed apart. */
+  archived?: ReadonlyMap<string, string>;
+}
+
+/**
+ * The reading without the archived issues: out of the issues and of the waste, whose shares are
+ * those of what is left, so the Pareto counts only what is listed. Pure.
+ */
+export function withoutArchived(
+  analysis: ProblemAnalysis,
+  archived: ReadonlyMap<string, string>,
+): { analysis: ProblemAnalysis; archived: Problem[] } {
+  if (archived.size === 0) return { analysis, archived: [] };
+  const out = analysis.problems.filter((problem) => archived.has(problem.id));
+  if (out.length === 0) return { analysis, archived: [] };
+  const causes = analysis.waste.causes.filter((cause) => !archived.has(cause.problemId));
+  const total = causes.reduce((sum, cause) => sum + cause.share, 0);
+  return {
+    analysis: {
+      ...analysis,
+      problems: analysis.problems.filter((problem) => !archived.has(problem.id)),
+      waste: {
+        ...analysis.waste,
+        causes: causes.map((cause) => ({ ...cause, share: total > 0 ? cause.share / total : 0 })),
+      },
+    },
+    archived: out,
+  };
 }
 
 /** The page of a reading: empty when the window held no session. */
 export function buildProblemsPage({
   projectId,
   query,
-  analysis,
+  analysis: read,
   capped = null,
+  archived: archivedKeys,
 }: ProblemsPageInput): ProblemsPageModel {
+  const split = archivedKeys ? withoutArchived(read, archivedKeys) : null;
+  const analysis = split ? split.analysis : read;
   const perKind = new Map<ProblemKind, number>();
   const perGroup = new Map<ProblemGroup, number>();
   for (const problem of analysis.problems) {
@@ -436,5 +475,15 @@ export function buildProblemsPage({
     gaps: analysis.gaps ?? [],
     withheld: analysis.withheld ?? [],
     minor: analysis.minor ?? [],
+    ...(split && archivedKeys
+      ? {
+          archived: split.archived.map(
+            (problem): ArchivedIssueRow => ({
+              ...issueRow(problem, wasteById(read)),
+              archivedAt: archivedKeys.get(problem.id) ?? "",
+            }),
+          ),
+        }
+      : {}),
   };
 }

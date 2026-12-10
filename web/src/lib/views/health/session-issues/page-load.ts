@@ -9,6 +9,7 @@ import type { ProblemThresholds } from "@/lib/readings/trace-problems/thresholds
 import { buildProblemsPage, EMPTY_PROBLEM_ANALYSIS, type ProblemsPageModel } from "./page-model";
 import type { ProblemsQuery } from "./paths";
 import { readRunSummaries } from "./run-summaries";
+import { readArchivedIssueKeys } from "./stored";
 import { WAITS } from "./waits";
 
 /**
@@ -33,6 +34,8 @@ export interface ProblemsPageRequest {
   skipWaits?: boolean;
   /** Show more, each at the tier its traces hold (`sessionIssueCoverage`). Off unless a caller turns it on. */
   coverage?: boolean;
+  /** Leave the archived issues out and list them apart (`issueArchive`). Off unless a caller turns it on. */
+  archive?: boolean;
 }
 
 /** The window's events read and analyzed, against any database a bounded read runs on. */
@@ -49,6 +52,7 @@ export async function readProblemsPage(
   const ownedTools = requireEvidence ? await readOwnedTools(db, projectId) : undefined;
   // Runs that ended without an answer are read from the runs' summaries, with the evidence check only.
   const runs = requireEvidence ? await readRunSummaries(db, projectId, { from, to }) : undefined;
+  const archived = request.archive ? await readArchivedIssueKeys(projectId, db) : undefined;
   // Newest first: the last row is the oldest that was read.
   const since = rows.at(-1)?.at ?? from.getTime();
   // A burst is measured against the time the rows cover, not the window asked
@@ -67,6 +71,7 @@ export async function readProblemsPage(
     query,
     analysis,
     capped: truncated ? { rowLimit, since } : null,
+    ...(archived ? { archived } : {}),
   });
 }
 

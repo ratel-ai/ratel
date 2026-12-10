@@ -19,6 +19,7 @@ import {
   decideSessionIssueFixAction,
   dismissDraftedFixAction,
   reopenSessionIssueFixAction,
+  setFixArchivedAction,
 } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { EvalBadgeValue } from "@/components/console/eval-gate/EvalBadge";
 import { EvalGateSection } from "@/components/console/eval-gate/EvalGateSection";
@@ -28,6 +29,7 @@ import { nothingToSimulate } from "@/lib/views/eval-gate/method";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import { evalHref } from "@/lib/views/eval-gate/view";
 import { type Acted, withActed } from "@/lib/views/fixes/acted";
+import type { FixRef } from "@/lib/views/fixes/archive";
 import {
   FIX_GROUP_LINES,
   FIX_GROUP_TITLES,
@@ -86,6 +88,7 @@ export function FixesList({
   evalBadges = null,
   shipped = null,
   taskSimulations = false,
+  archive = false,
 }: {
   model: FixesModel;
   now: string;
@@ -94,6 +97,8 @@ export function FixesList({
   /** Each shipped fix's newest shipment, by fix id (RC-72); null when none. */
   shipped?: Readonly<Record<string, FixShipped>> | null;
   taskSimulations?: boolean;
+  /** `issueArchive`: "Dismiss" reads "Archive", and its toast offers Undo. Off, as before. */
+  archive?: boolean;
 }) {
   const router = useRouter();
   const peek = usePeek();
@@ -164,10 +169,35 @@ export function FixesList({
         toast({ title: "Couldn't dismiss the fix", description: outcome.message, tone: "danger" });
         return;
       }
-      toast({
-        title: "Fix dismissed",
-        description: "Later readings won't draft this change again.",
-      });
+      toast(
+        archive
+          ? {
+              title: "Fix archived",
+              description: "Find it under Archived to put it back.",
+              action: {
+                label: "Undo",
+                onClick: () =>
+                  undoArchive(fix, { kind: "drafted_fix", proposalId: fix.sourceId }, before),
+              },
+            }
+          : {
+              title: "Fix dismissed",
+              description: "Later readings won't draft this change again.",
+            },
+      );
+      router.refresh();
+    });
+  };
+
+  /** Undo of an archive: the fix is put back, and its row returns. */
+  const undoArchive = (fix: Fix, ref: FixRef, before: Acted | null) => {
+    startTransition(async () => {
+      const outcome = await settle(() => setFixArchivedAction(model.projectId, ref, false));
+      if (!outcome.ok) {
+        toast({ title: "Couldn't put the fix back", description: outcome.message, tone: "danger" });
+        return;
+      }
+      mark(fix.id, before);
       router.refresh();
     });
   };
@@ -212,10 +242,19 @@ export function FixesList({
               description:
                 "It moved to Applied, where later readings say how often the issue happens since.",
             }
-          : {
-              title: "Fix dismissed",
-              description: "Later readings won't bring this issue's fix back.",
-            },
+          : archive
+            ? {
+                title: "Fix archived",
+                description: "Find it under Archived to put it back.",
+                action: {
+                  label: "Undo",
+                  onClick: () => undoArchive(fix, { kind: "session_fix", issueIds: ids }, before),
+                },
+              }
+            : {
+                title: "Fix dismissed",
+                description: "Later readings won't bring this issue's fix back.",
+              },
       );
       router.refresh();
     });
@@ -346,7 +385,7 @@ export function FixesList({
               disabled={busy.has(fix.id)}
               onClick={() => decideSessionFix(fix, "dismissed")}
             >
-              Dismiss
+              {archive ? "Archive" : "Dismiss"}
             </Button>
           ) : null}
         </>
@@ -359,7 +398,7 @@ export function FixesList({
     );
     const dismissButton = dismissable ? (
       <Button size="md" variant="ghost" disabled={busy.has(fix.id)} onClick={() => dismiss(fix)}>
-        Dismiss
+        {archive ? "Archive" : "Dismiss"}
       </Button>
     ) : null;
     if (fix.group === "descriptions") {

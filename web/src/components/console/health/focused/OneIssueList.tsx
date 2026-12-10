@@ -3,11 +3,13 @@ import { Section } from "@ratel/design-system/section";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { Dismissed, Locked } from "@/components/console/health/v2/issue-list-parts";
+import { ArchivedIssues } from "@/components/console/session-issues/ArchivedIssues";
 import { IssuesTable } from "@/components/console/session-issues/IssueTables";
 import { ParetoLine } from "@/components/console/session-issues/SessionIssuesView";
 import type { DismissedSignal } from "@/lib/readings/trace-signals/dismiss";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import {
+  archivedCount,
   type OneIssueListModel,
   oneListPareto,
   paretoSentence,
@@ -39,7 +41,7 @@ export function OneIssueList({
   /** Issues hidden as slow by design, each with "Show again", as the issue categories listed them. */
   dismissed?: readonly DismissedSignal[];
 }) {
-  const { page, rows, health, fixLinks, href } = model;
+  const { page, rows, health, fixLinks, href, archived = null } = model;
   const pareto = oneListPareto(rows);
   return (
     <Section
@@ -56,7 +58,7 @@ export function OneIssueList({
       }
     >
       <div data-one-issue-list={rows.length} className="flex flex-col gap-3">
-        <ParetoLine sentence={paretoSentence(pareto)} />
+        <ParetoLine sentence={paretoSentence(pareto, archivedCount(archived))} />
         <IssuesTable
           projectId={page.projectId}
           query={page.query}
@@ -74,12 +76,17 @@ export function OneIssueList({
           points={Object.fromEntries(
             Object.entries(points).map(([signalId, value]) => [`health:${signalId}`, value]),
           )}
+          archive={archived !== null}
         />
         {lockedCount > 0 ? (
           <Locked count={lockedCount} upgradeHref={upgradeHref} plan={lockedPlan} />
         ) : null}
-        {dismissed.length > 0 ? (
+        {/* With archiving on, the issues hidden as slow by design are among the archived ones. */}
+        {archived === null && dismissed.length > 0 ? (
           <Dismissed projectId={page.projectId} dismissed={dismissed} />
+        ) : null}
+        {archived !== null ? (
+          <ArchivedIssues projectId={page.projectId} archived={archived} now={now} />
         ) : null}
       </div>
     </Section>
