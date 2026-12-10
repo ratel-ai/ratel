@@ -44,6 +44,9 @@ export const CONFIG_DEFAULTS = {
     serverTraces: {},
   },
   selfTelemetry: {},
+  telemetry: {
+    clickhouse: { database: "ratel", requestTimeoutMs: 30_000, rqlUser: "ratel_rql" },
+  },
   ingest: {
     queue: "direct",
     kafka: {
@@ -62,6 +65,7 @@ export const CONFIG_DEFAULTS = {
     persistPerProject: 1,
     persistConcurrency: 2,
     batchMaxAttempts: 5,
+    maxIndexedPropertiesPerProject: 20,
   },
   anthropic: {},
   openai: {},

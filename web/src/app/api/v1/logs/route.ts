@@ -4,6 +4,7 @@ import { handleLogsRequest } from "@/lib/ingest/otlp/logs-route-handler";
 import { insertOtelLogs } from "@/lib/ingest/otlp/queries";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
 import { ingestWriterRouteDeps } from "@/lib/ingest/queue/ingest-writer";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { BEARER_ROUTE_SCOPES } from "@/lib/platform/api-keys/routes";
@@ -28,6 +29,8 @@ async function handlePost(req: Request) {
     getOrganizationByProjectId,
     setRequestLogContext,
     otlpRawCapture: { store: createOtlpRawStore() },
+    // Personal data out before a row is stored, for a project that turned redaction on.
+    redaction: piiIngest,
     genAiLogJoin: {
       store: createGenAiLogStore(),
       // As span ingest reads them: a restated call keeps the project's prices (RC-482).

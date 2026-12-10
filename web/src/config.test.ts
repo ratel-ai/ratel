@@ -185,6 +185,20 @@ test("an invalid value in the file fails too", () => {
   assert.match(error.message, /DATABASE_POOL_MAX/);
 });
 
+test("MAX_INDEXED_PROPERTIES_PER_PROJECT is a whole number of 0 or more, 20 when unset", () => {
+  const limit = (value: string) =>
+    resolveConfig({ env: { MAX_INDEXED_PROPERTIES_PER_PROJECT: value } }).ingest
+      .maxIndexedPropertiesPerProject;
+  assert.equal(resolveConfig().ingest.maxIndexedPropertiesPerProject, 20);
+  assert.equal(limit(" "), 20);
+  assert.equal(limit("30"), 30);
+  assert.equal(limit("0"), 0);
+  for (const value of ["-1", "2.5", "many"])
+    assert.match(configErrorOf(() => limit(value)).message, /MAX_INDEXED_PROPERTIES_PER_PROJECT/);
+  const configPath = configFile("indexed.json", { ingest: { maxIndexedPropertiesPerProject: 7 } });
+  assert.equal(resolveConfig({ configPath }).ingest.maxIndexedPropertiesPerProject, 7);
+});
+
 test("a CONFIG_PATH that names no file fails", () => {
   configErrorOf(() => resolveConfig({ configPath: path.join(dir, "missing.json") }));
 });
@@ -214,6 +228,7 @@ test("each flag has its own env var and file key", () => {
     FF_MCP_APPS: "1",
     FF_AGENTS_PAGES: "1",
     FF_TOOL_RUN_INSIGHTS: "1",
+    FF_PII_REDACTION: "1",
     FF_SENTIMENT_ANALYSIS: "1",
     FF_EVALS: "1",
     FF_GITHUB_REPOSITORIES: "1",
@@ -222,6 +237,9 @@ test("each flag has its own env var and file key", () => {
     FF_UNIFIED_RUN_STATUS: "1",
     FF_HEALTH_FIXED_WINDOW: "1",
     FF_AGENT_CONFIG: "1",
+    FF_OVERVIEW_SETUP: "1",
+    FF_RQL_CLICKHOUSE: "1",
+    FF_RQL_CLICKHOUSE_SHADOW: "1",
   };
   const fromEnv = resolveConfig({ env }).flags;
   const fromFile = resolveConfig({
@@ -244,6 +262,7 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "mcpApps",
       "agentsPages",
       "toolRunInsights",
+      "piiRedaction",
       "evals",
       // Linked GitHub repositories (RTL-408): commits recorded on top of evals' versions, not a
       // switch for sandboxes or evals themselves.
@@ -254,6 +273,10 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "unifiedRunStatus",
       "healthFixedWindow",
       "agentConfig",
+      // The Overview's agent as a setup, not a chat: on top of `agents`.
+      "overviewSetup",
+      "rqlClickhouse",
+      "rqlClickhouseShadow",
     ],
   );
   assert.deepEqual(Object.keys(resolveConfig().flags).sort(), [...CORE_FLAGS].sort());
@@ -326,4 +349,43 @@ test("getConfig reads the process environment once, until a test resets it", () 
     else process.env.DATABASE_POOL_MAX = saved;
     resetConfigForTests();
   }
+});
+
+test("ClickHouse is off by default and reads its settings from the environment or the file", () => {
+  const off = resolveConfig().telemetry.clickhouse;
+  assert.equal(off.url, undefined);
+  assert.equal(off.cluster, undefined);
+  assert.equal(off.database, "ratel");
+  assert.equal(off.requestTimeoutMs, 30_000);
+  assert.equal(off.rqlUser, "ratel_rql");
+  assert.equal(off.rqlPassword, undefined);
+
+  const on = resolveConfig({
+    env: {
+      CLICKHOUSE_URL: " http://localhost:8123 ",
+      CLICKHOUSE_USER: "ratel",
+      CLICKHOUSE_DATABASE: "telemetry",
+      CLICKHOUSE_CLUSTER: "ratel",
+      CLICKHOUSE_REQUEST_TIMEOUT_MS: "5000",
+      CLICKHOUSE_RQL_USER: "rql",
+    },
+  }).telemetry.clickhouse;
+  assert.equal(on.rqlUser, "rql");
+  assert.equal(on.url, "http://localhost:8123");
+  assert.equal(on.user, "ratel");
+  assert.equal(on.database, "telemetry");
+  assert.equal(on.cluster, "ratel");
+  assert.equal(on.requestTimeoutMs, 5000);
+
+  const configPath = configFile("clickhouse.json", {
+    telemetry: { clickhouse: { url: "http://ch:8123", database: "t" } },
+  });
+  const fromFile = resolveConfig({ configPath }).telemetry.clickhouse;
+  assert.equal(fromFile.url, "http://ch:8123");
+  assert.equal(fromFile.database, "t");
+});
+
+test("a ClickHouse password left as REPLACE_ME reads as unset", () => {
+  const config = resolveConfig({ env: { CLICKHOUSE_PASSWORD: "REPLACE_ME" } });
+  assert.equal(config.telemetry.clickhouse.password, undefined);
 });

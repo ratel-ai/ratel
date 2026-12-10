@@ -51,6 +51,8 @@ export type ShellSwitches = {
   agentOrganizations?: readonly string[];
   /** The organizations with `agentConfig` on: their rail shows Prompts and Models under Catalog. */
   agentConfigOrganizations?: readonly string[];
+  /** `overviewSetup`: the organizations where a Reply on a card asks for its next version. */
+  overviewSetupOrganizations?: readonly string[];
 };
 
 /** The edition's pages in the rail: known before anything is read. */
@@ -106,6 +108,8 @@ export type ShellRail = {
   organizationItems: NavItem[];
   /** The `agents` switch for the shown organization: the Agent tab and the floating agent. */
   agentPage: boolean;
+  /** `overviewSetup` for the shown organization: a Reply on a card asks for its next version. */
+  cardVersions: boolean;
 };
 
 export function shellRail(
@@ -153,7 +157,13 @@ export function shellRail(
         organizationAdditions: organizationNav,
       })
     : [];
-  return { items, activeId: activeNavItemId(pathname, items), organizationItems, agentPage };
+  return {
+    items,
+    activeId: activeNavItemId(pathname, items),
+    organizationItems,
+    agentPage,
+    cardVersions: on(switches.overviewSetupOrganizations),
+  };
 }
 
 /** ⌘K's pages and projects for the rail being shown. */

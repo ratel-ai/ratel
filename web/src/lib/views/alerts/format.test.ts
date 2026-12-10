@@ -22,6 +22,13 @@ test("a condition reads as a sentence, in the metric's unit", () => {
   assert.equal(measuredText(0.667, "ratio"), "66.7%");
 });
 
+test("the number of an RQL query, with no unit, is rounded and grouped", () => {
+  assert.equal(measuredText(0.2559055118110236, null), "0.256");
+  assert.equal(measuredText(0.000412345, null), "0.000412");
+  assert.equal(measuredText(12345.678, null), "12,345.68");
+  assert.equal(measuredText(3, null), "3");
+});
+
 test("a ratio is typed as a percentage and stored as a share", () => {
   assert.equal(thresholdFrom("7", "ratio"), 0.07);
   assert.equal(thresholdInput(0.07, "ratio"), "7");

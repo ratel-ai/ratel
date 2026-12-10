@@ -254,3 +254,41 @@ test("each decision's span names its flag and its subject", async () => {
     /^\[perf\] flag\.enabled [0-9.]+ ms flag\.key=evalGate flag\.subject=organization:org-1$/,
   );
 });
+
+// RTL-2188: a switch that needs a part of the deployment is off without it, whatever forces it.
+test("the RQL switches are off without a ClickHouse URL and the RQL password", async () => {
+  const { deploymentCanRun, featureEnabled, featureOffForAll } = await import(
+    "@/lib/platform/experimental-features"
+  );
+  const subject = { projectId: "p-1" };
+  const forced = { flags: { rqlClickhouse: true, rqlClickhouseShadow: true } } as const;
+  const ready = { telemetry: { clickhouse: { url: "http://localhost:8123", rqlPassword: "x" } } };
+  for (const flag of ["rqlClickhouse", "rqlClickhouseShadow"] as const) {
+    for (const config of [
+      settings({ experimentalFeatures: true }),
+      settings({ ...forced }),
+      settings({ experimentalFeatures: true, telemetry: { clickhouse: { url: "http://x:8123" } } }),
+    ]) {
+      assert.equal(deploymentCanRun(flag, config), false);
+      assert.equal(experimentalFeatureEnabled(flag, config, OSS), false);
+      assert.equal(
+        await featureEnabled(flag, subject, { config, edition: OSS, port: undefined }),
+        false,
+      );
+      const port = { enabled: async () => true };
+      assert.equal(await featureEnabled(flag, subject, { config, edition: CLOUD, port }), false);
+      assert.equal(featureOffForAll(flag, { config, port }), true);
+    }
+    const on = settings({ ...forced, ...ready });
+    assert.equal(deploymentCanRun(flag, on), true);
+    assert.equal(
+      await featureEnabled(flag, subject, { config: on, edition: CLOUD, port: undefined }),
+      true,
+    );
+    assert.equal(
+      experimentalFeatureEnabled(flag, settings({ experimentalFeatures: true, ...ready }), OSS),
+      true,
+    );
+  }
+  assert.equal(deploymentCanRun("evalGate", settings()), true);
+});

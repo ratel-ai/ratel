@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  answeredNow,
   askStatus,
   CLOSED,
+  IDLE_LINES,
+  isNewChatKey,
   isToggleKey,
   ownsShortcut,
   pillHidden,
+  pillMore,
   pillPhase,
+  pillText,
   type WidgetState,
   widgetReducer,
 } from "./machine";
@@ -17,12 +22,13 @@ const at = (view: WidgetState["view"], over: Partial<WidgetState> = {}): WidgetS
   ...over,
 });
 
-test("the first Cmd+E with cards waiting opens the stack, the second the composer, the third closes", () => {
-  const cards = widgetReducer(CLOSED, { type: "toggle", cards: 2 });
-  assert.equal(cards.view, "cards");
-  const composer = widgetReducer(cards, { type: "toggle", cards: 2 });
-  assert.equal(composer.view, "composer");
-  assert.equal(widgetReducer(composer, { type: "toggle", cards: 2 }).view, "closed");
+test("Cmd+E opens and closes, nothing else: the cards with the box under them when cards wait", () => {
+  const open = widgetReducer(CLOSED, { type: "toggle", cards: 2 });
+  assert.equal(open.view, "cards");
+  assert.equal(widgetReducer(open, { type: "toggle", cards: 2 }).view, "closed");
+  for (const view of ["cards", "composer", "chat"] as const) {
+    assert.equal(widgetReducer(at(view), { type: "toggle", cards: 2 }).view, "closed", view);
+  }
 });
 
 test("the first Cmd+E with no card opens the composer", () => {
@@ -30,7 +36,7 @@ test("the first Cmd+E with no card opens the composer", () => {
 });
 
 test("Escape closes any open view", () => {
-  for (const view of ["cards", "composer", "expanded"] as const) {
+  for (const view of ["cards", "composer", "chat"] as const) {
     assert.equal(widgetReducer(at(view), { type: "escape" }).view, "closed");
   }
 });
@@ -79,6 +85,15 @@ test("a click on the pill of a session opens the small chat; Escape closes it, t
   assert.equal(widgetReducer(chat, { type: "click", cards: 2 }).view, "closed");
 });
 
+test("New in the small chat leaves the session for the box, and Cmd+E opens the box from then on", () => {
+  const chat = at("chat", { session: { threadId: "t1", question: "q", working: true } });
+  const fresh = widgetReducer(chat, { type: "new", cards: 2 });
+  assert.equal(fresh.view, "cards");
+  assert.equal(fresh.session, null);
+  const closed = widgetReducer(fresh, { type: "escape" });
+  assert.equal(widgetReducer(closed, { type: "toggle", cards: 0 }).view, "composer");
+});
+
 test("a follow-up in the small chat keeps it open and works again in the same thread", () => {
   const chat = at("chat", { session: { threadId: "t1", question: "q", working: false } });
   const sent = widgetReducer(chat, {
@@ -111,19 +126,18 @@ test("the session's end leaves the chat to open; a new Cmd+Enter starts a new se
   assert.equal(next.session?.threadId, "t2");
 });
 
-test("Cmd+E with a session still opens the cards, then the composer, as before", () => {
+test("a click and Cmd+E are one gesture: open where the member was, then close", () => {
   const session = { threadId: "t1", question: "q", working: true };
-  const cards = widgetReducer(at("closed", { session }), { type: "toggle", cards: 1 });
-  assert.equal(cards.view, "cards");
-  assert.equal(widgetReducer(cards, { type: "toggle", cards: 1 }).view, "composer");
-});
-
-test("a click on the working pill expands it; a second click closes it", () => {
-  const working = at("closed", { asks: [{ threadId: "t1", question: "Q", status: "Reading" }] });
-  const expanded = widgetReducer(working, { type: "click", cards: 0 });
-  assert.equal(expanded.view, "expanded");
-  assert.equal(pillPhase(expanded, 0), "working");
-  assert.equal(widgetReducer(expanded, { type: "click", cards: 0 }).view, "closed");
+  const asks = [{ threadId: "t2", question: "Q", status: "Reading" }];
+  for (const type of ["click", "toggle"] as const) {
+    const withSession = widgetReducer(at("closed", { session, asks }), { type, cards: 1 });
+    assert.equal(withSession.view, "chat", type);
+    assert.equal(widgetReducer(withSession, { type, cards: 1 }).view, "closed", type);
+    // Background work shows on the pill: opening goes to the box, not to a list of it.
+    const working = widgetReducer(at("closed", { asks }), { type, cards: 0 });
+    assert.equal(working.view, "composer", type);
+    assert.equal(pillPhase(working, 0), "working");
+  }
 });
 
 test("a click on the idle pill opens what Cmd+E opens", () => {
@@ -132,7 +146,7 @@ test("a click on the idle pill opens what Cmd+E opens", () => {
 });
 
 test("a finished ask brings its private card forward on the open stack", () => {
-  const working = at("expanded", {
+  const working = at("composer", {
     asks: [
       { threadId: "t1", question: "Q1", status: null },
       { threadId: "t2", question: "Q2", status: null },
@@ -181,6 +195,24 @@ test("Cmd+E on macOS and Ctrl+E elsewhere is the toggle; other keys are not", ()
   assert.equal(isToggleKey(key({ metaKey: true, key: "k" }), true), false);
 });
 
+test("Cmd+Shift+O on macOS and Ctrl+Shift+O elsewhere is New; Cmd+O and others are not", () => {
+  const key = (over: Partial<KeyboardEventInit & { key: string }>) => ({
+    key: "O",
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: true,
+    ...over,
+  });
+  assert.equal(isNewChatKey(key({ metaKey: true }), true), true);
+  assert.equal(isNewChatKey(key({ metaKey: true, key: "o" }), true), true);
+  assert.equal(isNewChatKey(key({ ctrlKey: true }), true), false);
+  assert.equal(isNewChatKey(key({ ctrlKey: true }), false), true);
+  assert.equal(isNewChatKey(key({ metaKey: true, shiftKey: false }), true), false);
+  assert.equal(isNewChatKey(key({ metaKey: true, altKey: true }), true), false);
+  assert.equal(isNewChatKey(key({ metaKey: true, key: "N" }), true), false);
+});
+
 test("the shortcut stays with a page's text field, but not with the widget's own composer", () => {
   const field = { tagName: "TEXTAREA", isContentEditable: false, inWidget: false };
   assert.equal(ownsShortcut(field), false);
@@ -205,7 +237,7 @@ test("a run's status is its latest step: a tool call, the start of its text, or 
       { author: "human", parts: [{ type: "text", text: "Q" }] },
       agent([{ type: "tool", name: "list_traces", status: "ok" }]),
     ]),
-    "Ran list_traces",
+    "Listing traces · step 1",
   );
   assert.equal(
     askStatus([
@@ -340,9 +372,9 @@ test("the pill hides on the Overview while the page's own composer is on the scr
   assert.equal(pillHidden(idle, { overviewComposer: false, workArea: false }), false);
   // The Overview at the top: its composer is the place to ask.
   assert.equal(pillHidden(idle, { overviewComposer: true, workArea: true }), true);
-  // An interactive session: its answer is in the small chat.
+  // An interactive session: the Overview shows it as its own conversation.
   const session = at("closed", { session: { threadId: "t2", question: "Q", working: false } });
-  assert.equal(pillHidden(session, { overviewComposer: true, workArea: true }), false);
+  assert.equal(pillHidden(session, { overviewComposer: true, workArea: true }), true);
 });
 
 test("background work shows in the panel's working area, and in the pill once that area is gone", () => {
@@ -353,4 +385,225 @@ test("background work shows in the panel's working area, and in the pill once th
   assert.equal(pillHidden(working, { overviewComposer: true, workArea: false }), false);
   // No work: the area's place says nothing.
   assert.equal(pillHidden(at("closed"), { overviewComposer: true, workArea: false }), true);
+});
+
+test("a step says what the agent does in words, and which step it is", () => {
+  const agent = (parts: unknown[]) => ({ author: "agent", parts });
+  const tools = (...names: string[]) =>
+    askStatus([agent(names.map((name) => ({ type: "tool", name, status: "ok" })))]);
+  assert.equal(tools("search_capabilities"), "Looking for tools · step 1");
+  assert.equal(
+    tools("search_capabilities", "get_trace_conversation"),
+    "Reading trace conversation · step 2",
+  );
+  assert.equal(tools("a", "b", "query_monitoring"), "Querying monitoring · step 3");
+  assert.equal(tools("change_my_overview"), "Changing my overview · step 1");
+  assert.equal(tools("evals_get_run"), "Using evals get run · step 1");
+});
+
+test("a chat left with New while it works stays in sight as work, and opens again in the small chat", () => {
+  const chat = at("chat", {
+    session: { threadId: "t1", question: "Compact my widgets", working: true },
+  });
+  const fresh = widgetReducer(chat, { type: "new", cards: 0 });
+  assert.equal(fresh.view, "composer");
+  assert.equal(fresh.session, null);
+  assert.deepEqual(fresh.asks, [
+    { threadId: "t1", question: "Compact my widgets", status: null, here: true },
+  ]);
+  const back = widgetReducer(fresh, { type: "reopen", threadId: "t1" });
+  assert.equal(back.view, "chat");
+  assert.deepEqual(back.session, { threadId: "t1", question: "Compact my widgets", working: true });
+  assert.deepEqual(back.asks, []);
+  // A question asked in the background has no small chat: nothing opens.
+  const asked = at("composer", { asks: [{ threadId: "t2", question: "Q", status: null }] });
+  assert.equal(widgetReducer(asked, { type: "reopen", threadId: "t2" }), asked);
+});
+
+test("a question at work in the background opens in the small chat to look at, and stays background work", () => {
+  const work = { threadId: "t2", question: "Which tool fails most?", status: "Listing tools" };
+  const session = { threadId: "t1", question: "Compact my widgets", working: false };
+  const box = at("composer", { asks: [work], session });
+  const peeked = widgetReducer(box, { type: "peek", threadId: "t2" });
+  assert.equal(peeked.view, "chat");
+  assert.deepEqual(peeked.peek, { threadId: "t2", question: "Which tool fails most?" });
+  // The work and the member's own session stay as they are.
+  assert.deepEqual(peeked.asks, [work]);
+  assert.deepEqual(peeked.session, session);
+  // Unknown work: nothing opens.
+  assert.equal(widgetReducer(box, { type: "peek", threadId: "t9" }), box);
+  // Its run ends while it shows: the chat stays on it, with the card ready for later.
+  const ended = widgetReducer(peeked, { type: "finished", threadId: "t2", cardId: "c1" });
+  assert.equal(ended.view, "chat");
+  assert.deepEqual(ended.peek, peeked.peek);
+  assert.deepEqual(ended.asks, []);
+  assert.equal(ended.arrived, "c1");
+  // Escape, Cmd+E and New leave it; the next open is as before.
+  assert.equal(widgetReducer(peeked, { type: "escape" }).peek, null);
+  const closed = widgetReducer(peeked, { type: "toggle", cards: 0 });
+  assert.equal(closed.view, "closed");
+  assert.equal(closed.peek, null);
+  const fresh = widgetReducer(peeked, { type: "new", cards: 2 });
+  assert.equal(fresh.view, "cards");
+  assert.equal(fresh.peek, null);
+  assert.deepEqual(fresh.session, session);
+  assert.deepEqual(fresh.asks, [work]);
+  // A follow-up from its chat makes it the member's session, here.
+  const done = widgetReducer(peeked, { type: "finished", threadId: "t2", cardId: null });
+  const followed = widgetReducer(done, {
+    type: "sent",
+    how: "interactive",
+    threadId: "t2",
+    question: "And the second?",
+  });
+  assert.equal(followed.peek, null);
+  assert.equal(followed.view, "chat");
+  assert.deepEqual(followed.session, {
+    threadId: "t2",
+    question: "Which tool fails most?",
+    working: true,
+  });
+});
+
+test("a chat that was done when the member left it is not work", () => {
+  const chat = at("chat", { session: { threadId: "t1", question: "q", working: false } });
+  assert.deepEqual(widgetReducer(chat, { type: "new", cards: 0 }).asks, []);
+});
+
+test("a page load does not bring back as the session a chat the member left", () => {
+  const left = at("composer", {
+    asks: [{ threadId: "t1", question: "q", status: null, here: true }],
+  });
+  const resumed = widgetReducer(left, {
+    type: "resume",
+    asks: [],
+    session: { threadId: "t1", question: "q", working: true },
+  });
+  assert.equal(resumed.session, null);
+});
+
+test("the step counts every step since the member's latest message, across the agent's messages", () => {
+  const tool = (name: string) => ({ type: "tool", name, status: "ok" });
+  assert.equal(
+    askStatus([
+      { author: "agent", parts: [tool("list_traces")] },
+      { author: "human", parts: [{ type: "text", text: "And yesterday?" }] },
+      { author: "agent", parts: [tool("search_capabilities"), tool("get_span_totals")] },
+      { author: "agent", parts: [tool("get_run_stats")] },
+    ]),
+    "Reading run stats · step 3",
+  );
+});
+
+test("a chat the member left that ends is the session again: its answer waits in the small chat", () => {
+  const left = at("composer", {
+    asks: [{ threadId: "t1", question: "q", status: "Thinking…", here: true }],
+  });
+  const done = widgetReducer(left, { type: "finished", threadId: "t1", cardId: null });
+  assert.deepEqual(done.asks, []);
+  assert.deepEqual(done.session, { threadId: "t1", question: "q", working: false });
+  assert.equal(done.view, "composer", "the open box stays");
+  assert.equal(
+    widgetReducer({ ...done, view: "closed" }, { type: "toggle", cards: 0 }).view,
+    "chat",
+  );
+});
+
+test("the pill says the one thing that matters most now, in this order", () => {
+  const idle = { approval: null, working: [], done: null, chat: false, cards: 0, idle: 0 };
+  assert.equal(
+    pillText({ ...idle, approval: "change_my_overview", working: ["Thinking…"], cards: 2 }),
+    "Waiting for your OK · Change my overview",
+  );
+  assert.equal(pillText({ ...idle, approval: "" }), "Waiting for your OK");
+  assert.equal(
+    pillText({ ...idle, working: ["Listing alerts · step 2"], cards: 2 }),
+    "Listing alerts · step 2",
+  );
+  assert.equal(pillText({ ...idle, working: [null] }), "Starting…");
+  assert.equal(pillText({ ...idle, working: ["a", "b"] }), "2 at work");
+  assert.equal(
+    pillText({ ...idle, done: "your answer is in the chat", chat: true }),
+    "Done · your answer is in the chat",
+  );
+  assert.equal(pillText({ ...idle, chat: true, cards: 1 }), "Back to the chat");
+  const card = { title: "Add a fast error-rate alert", decide: true };
+  assert.equal(pillText({ ...idle, cards: 3, card }), "Decide: Add a fast error-rate alert");
+  assert.equal(pillMore({ ...idle, cards: 3, card }), 2, "the two others show as +2");
+  assert.equal(pillMore({ ...idle, cards: 3, card, working: ["x"] }), 0);
+  assert.equal(
+    pillText({ ...idle, cards: 1, card: { title: "Weekly recap", decide: false } }),
+    "Read: Weekly recap",
+  );
+  assert.equal(pillText({ ...idle, cards: 2 }), "2 cards wait");
+  // Idle, it says so, and takes turns between a few ways of saying it.
+  assert.equal(pillText(idle), IDLE_LINES[0]);
+  assert.equal(pillText({ ...idle, idle: 1 }), IDLE_LINES[1]);
+  assert.equal(pillText({ ...idle, idle: IDLE_LINES.length }), IDLE_LINES[0]);
+  assert.ok(IDLE_LINES.length >= 2);
+  assert.ok(
+    IDLE_LINES.every((line) => !/^(Open|Show|Take)\b/.test(line)),
+    "no command",
+  );
+});
+
+test("a finished chat left with New stays answered for a while, and opens again in the small chat", () => {
+  const chat = at("chat", {
+    session: { threadId: "t1", question: "Propose alerts", working: false },
+  });
+  const fresh = widgetReducer(chat, { type: "new", cards: 0, at: 1_000 });
+  assert.equal(fresh.session, null);
+  assert.deepEqual(fresh.asks, [], "it is not work");
+  assert.deepEqual(fresh.answered, [{ threadId: "t1", question: "Propose alerts", at: 1_000 }]);
+  const back = widgetReducer(fresh, { type: "reopen", threadId: "t1" });
+  assert.equal(back.view, "chat");
+  assert.deepEqual(back.session, { threadId: "t1", question: "Propose alerts", working: false });
+  assert.deepEqual(back.answered, []);
+});
+
+test("a new question here keeps the finished chat it replaces as answered", () => {
+  const chat = at("chat", {
+    session: { threadId: "t1", question: "Propose alerts", working: false },
+  });
+  const next = widgetReducer(chat, {
+    type: "sent",
+    how: "interactive",
+    threadId: "t2",
+    question: "Compact my widgets",
+    at: 5_000,
+  });
+  assert.equal(next.session?.threadId, "t2");
+  assert.deepEqual(next.answered, [{ threadId: "t1", question: "Propose alerts", at: 5_000 }]);
+  // A follow-up in the same thread replaces nothing.
+  const same = widgetReducer(chat, {
+    type: "sent",
+    how: "interactive",
+    threadId: "t1",
+    question: "And for cost?",
+    at: 5_000,
+  });
+  assert.deepEqual(same.answered, []);
+});
+
+test("reopening an answered chat keeps the finished one it replaces as answered", () => {
+  const state = at("composer", {
+    session: { threadId: "t2", question: "Compact", working: false },
+    answered: [{ threadId: "t1", question: "Propose alerts", at: 1_000 }],
+  });
+  const back = widgetReducer(state, { type: "reopen", threadId: "t1", at: 9_000 });
+  assert.equal(back.session?.threadId, "t1");
+  assert.deepEqual(back.answered, [{ threadId: "t2", question: "Compact", at: 9_000 }]);
+});
+
+test("the answered chats shown: of the last ten minutes, the newest three", () => {
+  const minute = 60_000;
+  const answered = [5, 4, 3, 2, 12].map((ago, index) => ({
+    threadId: `t${index}`,
+    question: "q",
+    at: 100 * minute - ago * minute,
+  }));
+  assert.deepEqual(
+    answeredNow(answered, 100 * minute).map(({ threadId }) => threadId),
+    ["t3", "t2", "t1"],
+  );
 });
