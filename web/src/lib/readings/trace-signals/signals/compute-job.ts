@@ -203,6 +203,12 @@ export interface ComputeJobDeps {
     organization: { id: string } | null,
     input: SessionIssuesReading,
   ) => Promise<SessionIssuesStored | null>;
+  /**
+   * Queue the issue judge once the session issues are stored; a seam the issue judge's
+   * registration fills (`views/health/issue-judge/register.ts`). It checks `sessionIssueJudge` and
+   * whether a model is configured: with either missing, nothing is queued.
+   */
+  enqueueIssueJudge?: (projectId: string, organization: { id: string } | null) => Promise<unknown>;
   /** Whether an import is storing runs for the project right now. */
   importRunning: (projectId: string) => Promise<boolean>;
   /** Queue the full-window run that follows a quick first reading. */
@@ -255,6 +261,7 @@ export const computeSeams: Pick<
   | "enqueueFixDrafts"
   | "enqueueTaskScores"
   | "storeSessionIssues"
+  | "enqueueIssueJudge"
 > = {};
 
 /** The turn build's seed window: what a project's first build reads. */
@@ -938,7 +945,7 @@ async function sessionIssuesFor(
   organization: { id: string } | null | undefined,
   reading: { runId: string; window: { start: Date; end: Date }; windowDays: number },
   startedAt: Date,
-  deps: Pick<ComputeJobDeps, "storeSessionIssues" | "now" | "timeBudgetMs">,
+  deps: Pick<ComputeJobDeps, "storeSessionIssues" | "enqueueIssueJudge" | "now" | "timeBudgetMs">,
 ): Promise<void> {
   if (!deps.storeSessionIssues) return;
   const fields = {
@@ -946,13 +953,14 @@ async function sessionIssuesFor(
     run_id: reading.runId,
     window_days: reading.windowDays,
   };
+  let stored: SessionIssuesStored | null;
   try {
     const now = deps.now();
     if (now.getTime() - startedAt.getTime() >= deps.timeBudgetMs) {
       logger.warn(fields, "session issues store skipped over time budget");
       return;
     }
-    const stored = await deps.storeSessionIssues(organization ?? null, {
+    stored = await deps.storeSessionIssues(organization ?? null, {
       projectId,
       runId: reading.runId,
       window: reading.window,
@@ -975,6 +983,24 @@ async function sessionIssuesFor(
     logger.error({ err, ...fields }, "session issues store failed");
     reportServerException(err, `project:${projectId}`, {
       operation: "trace_signals_session_issues",
+    });
+    return;
+  }
+  if (stored) await queueIssueJudge(projectId, organization ?? null, deps);
+}
+
+/** Best-effort: the judge reads what the run stored, so a failed enqueue never fails the run. */
+async function queueIssueJudge(
+  projectId: string,
+  organization: { id: string } | null,
+  deps: Pick<ComputeJobDeps, "enqueueIssueJudge">,
+): Promise<void> {
+  try {
+    await deps.enqueueIssueJudge?.(projectId, organization);
+  } catch (err) {
+    logger.error({ err, project_id: projectId }, "session issue judge enqueue failed");
+    reportServerException(err, `project:${projectId}`, {
+      operation: "judge_session_issues_enqueue",
     });
   }
 }

@@ -1,0 +1,363 @@
+import { and, eq, sql } from "drizzle-orm";
+import { type Config, getConfig } from "@/config";
+import { composition } from "@/lib/composition/ports";
+import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
+import type { TextModel } from "@/lib/contracts/models";
+import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
+import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
+import { JUDGE_SESSION_ISSUES_JOB } from "@/lib/jobs/kinds";
+import { jobs } from "@/lib/jobs/schema";
+import { getDb } from "@/lib/platform/db/client";
+import { deploymentEnvironment } from "@/lib/platform/environment";
+import { getLogger } from "@/lib/platform/logger";
+import type { Organization } from "@/lib/platform/organizations";
+import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import { models } from "@/lib/readings/models";
+import { DAILY_ORG_BUDGET_USD } from "@/lib/views/eval-gate/models";
+import {
+  loadSessionIssue,
+  type SessionIssueMarks,
+  type SessionIssueRequest,
+} from "@/lib/views/health/session-issues/session-marks";
+import { contentOptIn } from "@/lib/views/session-replay/runs";
+import { CHECK_FEATURE, checkFinding, pendingChecks } from "./check";
+import { sessionIssueJudgeEnabled } from "./gate";
+import {
+  checkAnswer,
+  issueKey,
+  JUDGE_CALL_CAP_USD,
+  JUDGE_MAX_SESSIONS,
+  JUDGE_MAX_TOKENS,
+  JUDGE_SCHEMA,
+  type JudgeCandidate,
+  type JudgeSession,
+  judgePrompt,
+  judgeSteps,
+  pickIssues,
+} from "./judge";
+import {
+  judgedHashes,
+  listJudgeCandidates,
+  reserveJudgeCall,
+  saveFinding,
+  settleJudgeCall,
+} from "./store";
+
+export const JUDGE_JOB = JUDGE_SESSION_ISSUES_JOB;
+export const JUDGE_FEATURE = "session_issue_judge";
+
+const logger = getLogger("issue-judge/job");
+const DAY_MS = 86_400_000;
+
+type Db = ReturnType<typeof getDb>;
+
+/** The model the judge runs on here, or null: with none, nothing is queued, reserved or sent. */
+export function judgeModel(
+  config: Config = getConfig(),
+  environment: string = deploymentEnvironment(),
+): TextModel | null {
+  return models.text(JUDGE_FEATURE, { config, environment });
+}
+
+/** Owned (ADR-0004): every read and the model are injectable, so the job is testable without the rest. */
+export interface JudgeDeps {
+  db?: Db;
+  config?: Config;
+  environment?: string;
+  now?: () => Date;
+  model?: TextModel | null;
+  organization?: (projectId: string) => Promise<Pick<Organization, "id"> | null>;
+  enabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
+  allowContent?: (projectId: string) => Promise<boolean>;
+  readSession?: (request: SessionIssueRequest) => Promise<SessionIssueMarks>;
+  /** The question engine the check asks through; null, none. Unset: the deployment's, when configured. */
+  questions?: ClosedQuestionClient | null;
+  dailyBudgetUsd?: number;
+}
+
+/** Findings checked at most in one run. */
+const CHECKS_PER_RUN = 10;
+
+function questionClient(projectId: string): ClosedQuestionClient | null {
+  const port = closedQuestionsPort(composition.closedQuestions);
+  return port.configured() ? port.client({ feature: CHECK_FEATURE, projectId }) : null;
+}
+
+async function organizationOf(projectId: string): Promise<Pick<Organization, "id"> | null> {
+  const { getOrganizationByProjectId } = await import("@/lib/platform/organizations");
+  return getOrganizationByProjectId(projectId);
+}
+
+export interface JudgeRunResult {
+  status: "gate_off" | "no_model" | "done";
+  judged: number;
+  refused: number;
+  skipped: number;
+  failed: number;
+  /** Causes checked on the traces in this run, and how many passed. */
+  checked: number;
+  supported: number;
+}
+
+/**
+ * Judge the project's stored session issues: at most ten, in the stated order (`pickIssues`), each
+ * with one model call reserved under the organization's daily budget. A refused call is not made
+ * and nothing is stored for its issue, so a later run judges it. Behind `sessionIssueJudge`.
+ */
+export async function judgeSessionIssuesJob(
+  projectId: string,
+  deps: JudgeDeps = {},
+): Promise<JudgeRunResult> {
+  const result: JudgeRunResult = {
+    status: "done",
+    judged: 0,
+    refused: 0,
+    skipped: 0,
+    failed: 0,
+    checked: 0,
+    supported: 0,
+  };
+  const db = deps.db ?? getDb();
+  const config = deps.config ?? getConfig();
+  const organization = await (deps.organization ?? organizationOf)(projectId);
+  const enabled = deps.enabled ?? ((org) => sessionIssueJudgeEnabled(org, { config }));
+  if (!(await enabled(organization))) return { ...result, status: "gate_off" };
+  const model = deps.model !== undefined ? deps.model : judgeModel(config, deps.environment);
+  if (!model) return { ...result, status: "no_model" };
+  const picked = pickIssues(
+    await listJudgeCandidates(projectId, db),
+    await judgedHashes(projectId, db),
+  );
+  const allowContent = await (deps.allowContent ?? ((id) => contentOptIn(id, db)))(projectId);
+  const corpus = picked.length ? await loadToolCorpus(projectId, db) : [];
+  const now = (deps.now ?? (() => new Date()))();
+  const dailyBudgetUsd = deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD;
+  const readSession = deps.readSession ?? ((request) => loadSessionIssue(request, db));
+  for (const candidate of picked) {
+    const fields = {
+      project_id: projectId,
+      issue_kind: candidate.row.kind,
+      subject_key: candidate.row.subjectKey,
+    };
+    const sessions = await sessionsOf(projectId, candidate, now, allowContent, readSession);
+    if (!sessions.length) {
+      // Nothing to show the model and nothing it could cite: a later run tries again.
+      logger.info(fields, "session issue judge found no session to read");
+      result.skipped += 1;
+      continue;
+    }
+    const ids = new Set(candidate.row.toolIds);
+    const prompt = judgePrompt({
+      row: candidate.row,
+      input: candidate.input,
+      tools: corpus
+        .filter((tool) => ids.has(tool.entryId))
+        .map((tool) => ({ id: tool.entryId, name: tool.name, description: tool.searchable })),
+      sessions,
+    });
+    // UTF-8 bytes bound input tokens. The allowance covers message framing and the schema.
+    const inputBound = Buffer.byteLength(prompt.system + prompt.user, "utf8") + 2048;
+    const priced = ratelBudgetCostFor(model.model, {
+      input_tokens: inputBound,
+      output_tokens: JUDGE_MAX_TOKENS,
+    });
+    const worstUsd = priced ?? JUDGE_CALL_CAP_USD;
+    const reservation = await reserveJudgeCall(
+      {
+        projectId,
+        issueKind: candidate.row.kind,
+        subjectKey: candidate.row.subjectKey,
+        model: model.model,
+        worstUsd,
+        dailyBudgetUsd,
+        now,
+      },
+      db,
+    );
+    if (!reservation) {
+      logger.info({ ...fields, worst_usd: worstUsd }, "session issue judge call refused by budget");
+      result.refused += 1;
+      continue;
+    }
+    try {
+      const reply = await model.complete({
+        ...prompt,
+        schema: JUDGE_SCHEMA,
+        effort: "low",
+        maxTokens: JUDGE_MAX_TOKENS,
+        maxRetries: 0,
+      });
+      const usd =
+        ratelBudgetCostFor(model.model, {
+          input_tokens: reply.usage.inputTokens,
+          output_tokens: reply.usage.outputTokens,
+        }) ?? worstUsd;
+      await settleJudgeCall(reservation, { status: "spent", usd }, db);
+      const answer = reply.stop === "end" ? checkAnswer(reply.text, sessions) : null;
+      if (!answer) {
+        logger.warn({ ...fields, stop: reply.stop }, "session issue judge answer unusable");
+        result.failed += 1;
+        continue;
+      }
+      if (answer.dropped)
+        logger.info(
+          { ...fields, dropped: answer.dropped },
+          "session issue judge citations dropped",
+        );
+      await saveFinding(
+        {
+          projectId,
+          issueKind: candidate.row.kind,
+          subjectKey: candidate.row.subjectKey,
+          factsHash: candidate.hash,
+          answer,
+          readSessionIds: sessions.map((session) => session.sessionId),
+          model: model.model,
+          spend: {
+            usd,
+            inputTokens: reply.usage.inputTokens,
+            outputTokens: reply.usage.outputTokens,
+          },
+          now,
+        },
+        db,
+      );
+      result.judged += 1;
+    } catch (err) {
+      logger.error({ err, ...fields }, "session issue judge call failed");
+      await settleJudgeCall(reservation, { status: "failed" }, db);
+      result.failed += 1;
+    }
+  }
+  await checkCauses(projectId, result, {
+    db,
+    now,
+    allowContent,
+    dailyBudgetUsd,
+    client: deps.questions !== undefined ? deps.questions : questionClient(projectId),
+  });
+  logger.info({ project_id: projectId, ...result }, "session issues judged");
+  return result;
+}
+
+/**
+ * Check the causes that wait for it (`check.ts`), this run's and those a budget or a missing engine
+ * left over. Best-effort: a failed check leaves its finding a Hypothesis and is tried again.
+ */
+async function checkCauses(
+  projectId: string,
+  result: JudgeRunResult,
+  deps: {
+    db: Db;
+    now: Date;
+    allowContent: boolean;
+    dailyBudgetUsd: number;
+    client: ClosedQuestionClient | null;
+  },
+): Promise<void> {
+  if (!deps.client) return;
+  for (const pending of await pendingChecks(projectId, deps.db, CHECKS_PER_RUN)) {
+    if (!pending.checkQuestion) continue;
+    try {
+      const checked = await checkFinding(
+        projectId,
+        { id: pending.id, checkQuestion: pending.checkQuestion },
+        pending,
+        deps,
+      );
+      if (checked.status === "refused") {
+        logger.info(
+          { project_id: projectId, issue_kind: pending.kind },
+          "session issue check refused by budget",
+        );
+        break;
+      }
+      if (checked.status !== "checked") break;
+      result.checked += 1;
+      if (checked.tier === "supported") result.supported += 1;
+    } catch (err) {
+      logger.error(
+        { err, project_id: projectId, issue_kind: pending.kind, subject_key: pending.subjectKey },
+        "session issue check failed",
+      );
+    }
+  }
+}
+
+/** Up to six of the issue's example sessions, read again and marked; the ones the issue is not in are left out. */
+async function sessionsOf(
+  projectId: string,
+  candidate: JudgeCandidate,
+  now: Date,
+  allowContent: boolean,
+  readSession: (request: SessionIssueRequest) => Promise<SessionIssueMarks>,
+): Promise<JudgeSession[]> {
+  const window = {
+    from: new Date(now.getTime() - (candidate.row.windowDays + 1) * DAY_MS),
+    to: now,
+  };
+  const out: JudgeSession[] = [];
+  for (const sessionId of candidate.row.exampleSessionIds.slice(0, JUDGE_MAX_SESSIONS)) {
+    let marks: SessionIssueMarks;
+    try {
+      marks = await readSession({
+        projectId,
+        sessionId,
+        issueId: issueKey(candidate.row.kind, candidate.row.subjectKey),
+        window,
+        days: candidate.row.windowDays,
+        now,
+      });
+    } catch (err) {
+      logger.warn({ err, project_id: projectId }, "session issue judge session unreadable");
+      continue;
+    }
+    if (marks.state !== "found") continue;
+    out.push({
+      sessionId,
+      steps: judgeSteps(marks.steps, allowContent),
+      issueEventIds: marks.eventIds,
+    });
+  }
+  return out;
+}
+
+/** Owned (ADR-0004): the reads are injectable, so the queueing is testable. */
+export interface EnqueueJudgeDeps {
+  db?: Db;
+  config?: Config;
+  environment?: string;
+  enabled?: (organization: Pick<Organization, "id"> | null) => Promise<boolean>;
+  modelAvailable?: () => boolean;
+}
+
+/**
+ * Queue one judge run after a signal run stored the issues: only with `sessionIssueJudge` on and a
+ * model configured, and not while one is already waiting or running for the project.
+ */
+export async function enqueueIssueJudge(
+  projectId: string,
+  organization: Pick<Organization, "id"> | null,
+  deps: EnqueueJudgeDeps = {},
+): Promise<boolean> {
+  const config = deps.config ?? getConfig();
+  const enabled = deps.enabled ?? ((org) => sessionIssueJudgeEnabled(org, { config }));
+  if (!(await enabled(organization))) return false;
+  const available = deps.modelAvailable ?? (() => judgeModel(config, deps.environment) !== null);
+  if (!available()) return false;
+  const db = deps.db ?? getDb();
+  const [pending] = await db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.projectId, projectId),
+        eq(jobs.kind, JUDGE_JOB),
+        sql`${jobs.status} in ('queued', 'running')`,
+      ),
+    )
+    .limit(1);
+  if (pending) return false;
+  await db.insert(jobs).values({ projectId, kind: JUDGE_JOB, payload: {} });
+  return true;
+}

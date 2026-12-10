@@ -1,0 +1,238 @@
+import { and, desc, eq, sql } from "drizzle-orm";
+import { getDb } from "@/lib/platform/db/client";
+import { projects } from "@/lib/platform/projects/schema";
+import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
+import type { EvalDb } from "@/lib/views/eval-gate/runs";
+import { lockOrganizationSpend, organizationModelSpendSince } from "@/lib/views/eval-gate/store";
+import { sessionIssueInput } from "@/lib/views/health/session-issues/stored";
+import { factsHash, issueKey, type JudgeAnswer, type JudgeCandidate } from "./judge";
+import { sessionIssueFindings, sessionIssueJudgeCalls } from "./schema";
+
+type Db = ReturnType<typeof getDb>;
+
+/** Open issues read at most per run, the widest first: the run picks from these. */
+const CANDIDATES_READ = 200;
+const DAY_MS = 86_400_000;
+
+/** The project's open stored issues the judge can read, the widest first. */
+export async function listJudgeCandidates(
+  projectId: string,
+  db: EvalDb,
+): Promise<JudgeCandidate[]> {
+  const rows = await db
+    .select()
+    .from(traceSessionIssues)
+    .where(and(eq(traceSessionIssues.projectId, projectId), eq(traceSessionIssues.status, "open")))
+    .orderBy(
+      desc(traceSessionIssues.sessions),
+      desc(traceSessionIssues.calls),
+      traceSessionIssues.id,
+    )
+    .limit(CANDIDATES_READ);
+  return rows.flatMap((row) => {
+    const input = sessionIssueInput(row);
+    return input ? [{ row, input, hash: factsHash(row) }] : [];
+  });
+}
+
+/** Each judged issue's facts hash, by `kind:subject`. */
+export async function judgedHashes(projectId: string, db: EvalDb): Promise<Map<string, string>> {
+  const rows = await db
+    .select({
+      kind: sessionIssueFindings.issueKind,
+      subject: sessionIssueFindings.subjectKey,
+      hash: sessionIssueFindings.factsHash,
+    })
+    .from(sessionIssueFindings)
+    .where(eq(sessionIssueFindings.projectId, projectId));
+  return new Map(rows.map((row) => [issueKey(row.kind, row.subject), row.hash]));
+}
+
+/**
+ * Reserve one call's worst case under the organization's daily budget, in the organization lock
+ * every reservation takes. Null when the budget refuses it: nothing is written then.
+ */
+export async function reserveJudgeCall(
+  input: {
+    projectId: string;
+    issueKind: string;
+    subjectKey: string;
+    purpose?: "judge" | "check";
+    model: string;
+    worstUsd: number;
+    dailyBudgetUsd: number;
+    now: Date;
+  },
+  db: Db,
+): Promise<string | null> {
+  return db.transaction(async (tx) => {
+    if (!(await lockOrganizationSpend(input.projectId, tx))) return null;
+    const spent = await organizationModelSpendSince(
+      input.projectId,
+      new Date(input.now.getTime() - DAY_MS),
+      tx,
+    );
+    if (!(input.worstUsd > 0) || spent + input.worstUsd > input.dailyBudgetUsd) return null;
+    const [row] = await tx
+      .insert(sessionIssueJudgeCalls)
+      .values({
+        projectId: input.projectId,
+        purpose: input.purpose ?? "judge",
+        issueKind: input.issueKind,
+        subjectKey: input.subjectKey,
+        model: input.model,
+        usd: String(input.worstUsd),
+        status: "reserved",
+        createdAt: input.now,
+      })
+      .returning({ id: sessionIssueJudgeCalls.id });
+    return row?.id ?? null;
+  });
+}
+
+/** A reserved call made: what it cost, or failed (it keeps its reservation: the provider may have charged it). */
+export async function settleJudgeCall(
+  id: string,
+  outcome: { status: "spent"; usd: number } | { status: "failed" },
+  db: EvalDb,
+): Promise<void> {
+  await db
+    .update(sessionIssueJudgeCalls)
+    .set(
+      outcome.status === "spent"
+        ? { status: "spent", usd: String(outcome.usd) }
+        : { status: "failed" },
+    )
+    .where(eq(sessionIssueJudgeCalls.id, id));
+}
+
+/** Store one issue's finding; a new one replaces the old. Its tier starts at `hypothesis` until the check runs. */
+export async function saveFinding(
+  input: {
+    projectId: string;
+    issueKind: string;
+    subjectKey: string;
+    factsHash: string;
+    answer: JudgeAnswer;
+    /** The sessions the judge was shown, by id. */
+    readSessionIds: readonly string[];
+    model: string;
+    spend: { usd: number; inputTokens: number; outputTokens: number };
+    now: Date;
+  },
+  db: EvalDb,
+): Promise<string> {
+  const values = {
+    factsHash: input.factsHash,
+    readSessionIds: [...input.readSessionIds],
+    verdict: input.answer.verdict,
+    problem: input.answer.problem,
+    cause: input.answer.cause,
+    checkQuestion: input.answer.check,
+    fix: input.answer.fix,
+    citations: input.answer.citations,
+    model: input.model,
+    spend: input.spend,
+    tier: "hypothesis",
+    checkCounts: null,
+    judgedAt: input.now,
+    updatedAt: input.now,
+  };
+  const [row] = await db
+    .insert(sessionIssueFindings)
+    .values({
+      projectId: input.projectId,
+      issueKind: input.issueKind,
+      subjectKey: input.subjectKey,
+      createdAt: input.now,
+      ...values,
+    })
+    .onConflictDoUpdate({
+      target: [
+        sessionIssueFindings.projectId,
+        sessionIssueFindings.issueKind,
+        sessionIssueFindings.subjectKey,
+      ],
+      set: values,
+    })
+    .returning({ id: sessionIssueFindings.id });
+  if (!row) throw new Error("The session issue finding was not stored.");
+  return row.id;
+}
+
+/**
+ * What this organization's judge calls spent since `since`, reservations included, so they share
+ * the one daily budget (a reader on `evalGateSeams.spendSince`, which `register.ts` adds).
+ */
+export async function judgeSpendSince(
+  projectId: string,
+  since: Date,
+  db: EvalDb = getDb(),
+): Promise<number> {
+  const [row] = await db
+    .select({
+      usd: sql<string | number | null>`coalesce(sum(${sessionIssueJudgeCalls.usd}), 0)`,
+    })
+    .from(sessionIssueJudgeCalls)
+    .innerJoin(projects, eq(projects.id, sessionIssueJudgeCalls.projectId))
+    .where(
+      and(
+        sql`${projects.organizationId} = (select ${projects.organizationId} from ${projects} where ${projects.id} = ${projectId})`,
+        sql`${sessionIssueJudgeCalls.createdAt} >= ${since.toISOString()}::timestamptz`,
+      ),
+    );
+  return Number(row?.usd ?? 0);
+}
+
+/** An issue's finding as the next milestone reads it. */
+export interface IssueFinding {
+  verdict: "real" | "normal" | "unclear";
+  problem: string;
+  cause: string | null;
+  checkQuestion: string | null;
+  fix: { what: string; steps: string[] } | null;
+  citations: Array<{ sessionId: string; eventId: string }>;
+  tier: "supported" | "hypothesis";
+  checkCounts: Record<string, number> | null;
+  judgedAt: Date;
+  /** Whether its cause and fix may be shown: a real issue whose cause passed the check on the traces. */
+  showCause: boolean;
+  /** The model read it as the agent's usual way of working: a row to leave out and count with the held-back patterns. */
+  normal: boolean;
+}
+
+/** The finding of one issue, or null when none is stored. */
+export async function readIssueFinding(
+  projectId: string,
+  issueKind: string,
+  subjectKey: string,
+  db: EvalDb = getDb(),
+): Promise<IssueFinding | null> {
+  const [row] = await db
+    .select()
+    .from(sessionIssueFindings)
+    .where(
+      and(
+        eq(sessionIssueFindings.projectId, projectId),
+        eq(sessionIssueFindings.issueKind, issueKind),
+        eq(sessionIssueFindings.subjectKey, subjectKey),
+      ),
+    )
+    .limit(1);
+  if (!row) return null;
+  const verdict = row.verdict === "real" || row.verdict === "normal" ? row.verdict : "unclear";
+  const tier = row.tier === "supported" ? "supported" : "hypothesis";
+  return {
+    verdict,
+    problem: row.problem,
+    cause: row.cause,
+    checkQuestion: row.checkQuestion,
+    fix: row.fix ?? null,
+    citations: row.citations,
+    tier,
+    checkCounts: row.checkCounts ?? null,
+    judgedAt: row.judgedAt,
+    showCause: verdict === "real" && tier === "supported" && row.cause !== null,
+    normal: verdict === "normal",
+  };
+}

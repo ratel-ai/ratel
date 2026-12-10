@@ -38,6 +38,8 @@ graph's compaction; the graph never imports the engine.
 `trace-signals/register.ts` when the registry loads. `trace-signals/signals/compute-job.ts`
 exports `computeSeams`: `storeSessionIssues` (filled by `views/health/session-issues/register.ts`:
 the run's window written to `trace_session_issues`, behind `provenFixes` and `healthSessionIssues`),
+`enqueueIssueJudge` (filled by `views/health/issue-judge/register.ts`: once the issues are stored, a
+model reads each one, behind `sessionIssueJudge` and a configured model),
 `enqueueTopics` (filled by `topics/register.ts`) and
 `enqueueExplore` (filled by `tool-explorer/register.ts` with the signal run's id) and
 `enqueueFixDrafts` (filled by `views/fix-drafts/register.ts`: drafts for the new rewrite fixes,
