@@ -441,10 +441,14 @@
   }
 }
 
-/* The small chat and its text box share one curve: the inner radius is the outer one less the padding. */
+/*
+ * The small chat and its text box share one curve: the inner radius is the outer one less the
+ * padding. The header and the thread start where the box's text starts (`px-3` in the chat).
+ */
 [data-agent-small-chat] {
-  --small-chat-radius: 1.5rem;
-  --small-chat-pad: 0.75rem;
+  --small-chat-radius: 1.25rem;
+  --small-chat-pad: 0.5rem;
+  --pill-grow-radius: var(--small-chat-radius);
   border-radius: var(--small-chat-radius);
   padding: var(--small-chat-pad);
 }
@@ -485,7 +489,7 @@
     clip-path: inset(calc(100% - 2.25rem) calc(50% - 5.5rem) 0 round 999px);
   }
   to {
-    clip-path: inset(0 round 1rem);
+    clip-path: inset(0 round var(--pill-grow-radius, 1rem));
   }
 }
 @keyframes pill-grow-content {
@@ -509,5 +513,58 @@
   }
   .pill-in {
     animation: pill-in 160ms ease-out;
+  }
+}
+
+/* While a card is dragged, nothing on the page is selected. */
+html[data-card-drag],
+html[data-card-drag] * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  cursor: grabbing;
+}
+
+/*
+ * The HUD's motion, short and from below, where the pill is: the cards rise out of it and the pile
+ * under the first card unfolds just after; each new step of the small chat comes in; a new count
+ * on the pill pops.
+ */
+@keyframes hud-rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+    scale: 0.97;
+  }
+}
+@keyframes hud-pile-unfold {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+  }
+}
+@keyframes hud-step-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes count-pop {
+  40% {
+    scale: 1.25;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hud-rise {
+    transform-origin: 50% 100%;
+    animation: hud-rise 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hud-rise [data-pile] {
+    animation: hud-pile-unfold 300ms cubic-bezier(0.16, 1, 0.3, 1) 90ms backwards;
+  }
+  [data-agent-small-chat] ol > li {
+    animation: hud-step-in 220ms ease-out;
+  }
+  .count-pop {
+    animation: count-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 }

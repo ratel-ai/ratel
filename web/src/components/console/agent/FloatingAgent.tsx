@@ -131,6 +131,8 @@ export function FloatingAgent() {
     if (view === "closed") return;
     function onPointerDown(event: PointerEvent) {
       const target = event.target as Node | null;
+      // Read before the widget's own handlers: a press on a moving pile ends the move, and the card
+      // pressed may be drawn anew, no longer in the widget, by the time the press got here.
       if (!target || root.current?.contains(target)) return;
       // So does a toast: Undo of a dismissed card must not close the stack.
       if (
@@ -141,8 +143,8 @@ export function FloatingAgent() {
         return;
       dispatch?.({ type: "escape" });
     }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [view, dispatch]);
 
   // Closing hands the focus back to the pill when it was inside the widget.
@@ -199,7 +201,7 @@ export function FloatingAgent() {
       {state.view === "cards" ? (
         <section
           aria-label="Waiting cards"
-          className="pointer-events-auto flex w-full max-w-xl flex-col gap-2"
+          className="hud-rise pointer-events-auto flex w-full max-w-xl flex-col gap-2"
           // The Overview's cards, with their look and their drag: one pile, no bar of badges.
           data-agent-hud=""
         >
@@ -258,7 +260,7 @@ export function FloatingAgent() {
       {state.view === "expanded" ? (
         <section
           aria-label="Questions at work"
-          className="surface-glass pointer-events-auto flex w-full max-w-md flex-col gap-2 p-3"
+          className="hud-rise surface-glass pointer-events-auto flex w-full max-w-md flex-col gap-2 p-3"
         >
           {state.asks.map((item) => (
             <div key={item.threadId} className="flex flex-col gap-1">
@@ -288,7 +290,11 @@ export function FloatingAgent() {
         aria-label={pillLabel(phase, stackCards, state.asks.length)}
         // Where the background work shows: a reply's card lands here, from any surface.
         {...{ [WORK_TARGET]: "" }}
-        className="pill-in surface-glass pointer-events-auto flex h-9 max-w-md items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        className={cn(
+          "pill-in surface-glass pointer-events-auto flex h-9 max-w-md items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus",
+          // It answers the pointer: up a little under it, down a little when pressed.
+          "transition-[translate,scale] duration-150 ease-out hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
+        )}
       >
         {phase === "working" ? (
           <>
@@ -308,7 +314,10 @@ export function FloatingAgent() {
             />
             <span>{state.session ? "Ask the agent · open the chat" : "Ask the agent"}</span>
             {phase === "cards" && state.view !== "cards" && !asks.overviewSetup ? (
-              <Badge tone="accent">{waiting.length}</Badge>
+              // A new count pops, so a card that arrives is seen from anywhere.
+              <Badge key={waiting.length} tone="accent" className="count-pop">
+                {waiting.length}
+              </Badge>
             ) : null}
             <Kbd>{modKey}E</Kbd>
           </>

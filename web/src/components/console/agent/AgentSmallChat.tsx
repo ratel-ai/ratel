@@ -58,10 +58,11 @@ export function AgentSmallChat({
     <section
       aria-label="Work with the agent"
       data-agent-small-chat=""
-      className="surface-glass pointer-events-auto flex max-h-[min(36rem,70vh)] w-full max-w-md flex-col gap-2"
+      // It grows out of the pill, as the text box does.
+      className="pill-grow surface-glass pointer-events-auto flex max-h-[min(36rem,70vh)] w-full max-w-md flex-col gap-2"
     >
       {/* The question is the first bubble: the header only says where the work happens. */}
-      <header className="-mt-1 -mr-1 flex items-center gap-0.5 pl-1">
+      <header className="flex items-center gap-0.5 pl-3">
         <h2 className="sr-only">{question}</h2>
         <p className="flex min-w-0 flex-1 items-center gap-2 text-xs text-fg-muted" aria-hidden>
           <span
@@ -93,7 +94,7 @@ export function AgentSmallChat({
           <X aria-hidden className="size-3.5" />
         </Button>
       </header>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pr-1">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-1">
         {messages.length > 0 ? (
           <AgentChat
             messages={messages}

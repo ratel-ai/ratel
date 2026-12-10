@@ -3,17 +3,20 @@ import type { CardTopic, CardTopicTone } from "@/lib/views/home/card-topic";
 
 /**
  * A card's topic as the reader sees it (`cardTopic`): the small tag at the top of the card (a dot
- * in the topic's tone and its word), and the tint of the card's surface.
+ * in the topic's tone and its word).
  */
 
-/** The tint of a `surface-lifted` card, by tone; neutral is the surface's own ink. */
+/**
+ * The tint of a `surface-lifted` card, by tone: none. Every card has the surface's own ink, and
+ * its topic is said by the tag's dot; a tone mixed into the dark surface read as brown.
+ */
 export const TOPIC_TINT: Record<CardTopicTone, string> = {
   neutral: "",
-  violet: "tint-violet",
-  info: "tint-info",
-  success: "tint-success",
-  accent: "tint-accent",
-  warning: "tint-warning",
+  violet: "",
+  info: "",
+  success: "",
+  accent: "",
+  warning: "",
 };
 
 const TAG_TONE: Record<CardTopicTone, { dot: string }> = {

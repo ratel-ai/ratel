@@ -316,6 +316,8 @@ export function NeedsYouCards({
         press.on = true;
         node.dataset.dragging = "";
         deck.current?.setAttribute("data-instant", "");
+        // A drag selects nothing on the page, from its start to its end.
+        document.documentElement.dataset.cardDrag = "";
         window.getSelection()?.removeAllRanges();
       }
       const elapsed = moved.timeStamp - press.t;
@@ -351,6 +353,7 @@ export function NeedsYouCards({
     };
     function stop() {
       if (drag.current === press) drag.current = null;
+      delete document.documentElement.dataset.cardDrag;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
