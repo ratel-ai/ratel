@@ -72,6 +72,8 @@ const LEAF_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search"]);
 interface RunStep {
   key: string;
   failed: boolean;
+  /** The top-level span of its trace. */
+  root: boolean;
   ms: number;
   /** Its time less the steps inside it. */
   ownMs: number;
@@ -94,6 +96,7 @@ interface StepTally {
   calls: number;
   failed: number;
   retries: number;
+  roots: number;
   samples: number[];
   ownSamples: number[];
 }
@@ -227,6 +230,7 @@ function groupRuns(named: NamedSteps, keep: ReadonlySet<string>): Map<string, Ru
     run.steps.push({
       key: keep.has(key) ? key : OTHER_STEP,
       failed: span.statusCode === STATUS_ERROR,
+      root: !span.parentSpanId,
       ms: Math.max(0, span.durationMs),
       ownMs,
       endMs: end,
@@ -256,11 +260,13 @@ function tallySteps(
       calls: 0,
       failed: 0,
       retries: 0,
+      roots: 0,
       samples: [],
       ownSamples: [],
     };
     tally.calls += 1;
     if (step.failed) tally.failed += 1;
+    if (step.root) tally.roots += 1;
     if (isRetry(run.steps, i)) tally.retries += 1;
     if (tally.samples.length < maxSamples) tally.samples.push(step.ms);
     if (tally.ownSamples.length < maxSamples) tally.ownSamples.push(step.ownMs);
@@ -336,6 +342,7 @@ function tallyShape(
       calls: 0,
       failed: 0,
       retries: 0,
+      roots: 0,
       samples: [],
       ownSamples: [],
     })),
@@ -370,6 +377,7 @@ function storedStep(key: string, t: StepTally): StoredRunStep {
     retries: t.retries,
     medianMs: median(t.samples),
     medianOwnMs: median(t.ownSamples),
+    ...(t.roots > 0 ? { rootCalls: t.roots } : {}),
   };
 }
 

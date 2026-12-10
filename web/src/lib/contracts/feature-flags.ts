@@ -33,6 +33,10 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
+  // Owner: rstagi. Agent health reads the runs that call no tool: Completed and the Health score
+  // count them, the failed and the slow steps stand in for the empty tool figures, and the page
+  // asks for tool spans only where a run span would not do. Remove once on for every organization.
+  "toollessRunHealth",
   // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
   // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
   "agentConfig",

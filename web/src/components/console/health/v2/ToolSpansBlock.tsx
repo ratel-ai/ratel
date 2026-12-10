@@ -1,17 +1,17 @@
 "use client";
 
 import { Wrench } from "lucide-react";
-import { setupPill } from "@/components/console/health/setup-card-model";
+import { runSourcePill } from "@/components/console/health/setup-card-model";
 import { Guide } from "@/components/console/health/v2/SetupGuidePanel";
-
-const TOOL_SPANS = setupPill({ key: "otel_tool_spans", status: "off", share: 0 });
+import { toolSpansCopy } from "@/lib/views/health/page-state-copy";
 
 /**
- * Model calls arrive over OpenTelemetry, but no tool span ever does, so no
- * run can be built and the page would wait forever. Says so, with the tool
- * span guide in place.
+ * Model calls arrive over OpenTelemetry, but no tool span ever does (and, with `runSpans`, no run
+ * span either), so no run can be built and the page would wait forever. Says so, with the guide of
+ * the span to send in place.
  */
-export function ToolSpansBlock() {
+export function ToolSpansBlock({ runSpans = false }: { runSpans?: boolean }) {
+  const copy = toolSpansCopy(runSpans);
   return (
     <section
       aria-labelledby="tool-spans-title"
@@ -22,15 +22,12 @@ export function ToolSpansBlock() {
         <Wrench aria-hidden strokeWidth={1.5} className="mt-0.5 size-5 shrink-0 text-fg-subtle" />
         <div className="flex flex-col gap-1">
           <h2 id="tool-spans-title" className="text-sm font-semibold text-fg">
-            Model calls arrive, but no tool calls
+            {copy.title}
           </h2>
-          <p className="max-w-2xl text-sm text-fg-muted">
-            Every run on this page is built from the tools your agent calls. Send one span per tool
-            call and the first reading follows.
-          </p>
+          <p className="max-w-2xl text-sm text-fg-muted">{copy.body}</p>
         </div>
       </div>
-      <Guide pill={TOOL_SPANS} />
+      <Guide pill={runSourcePill(runSpans)} />
     </section>
   );
 }

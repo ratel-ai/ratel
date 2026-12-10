@@ -4,6 +4,7 @@ import { traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { projects } from "@/lib/platform/projects/schema";
+import type { StoredHealthScore } from "@/lib/readings/trace-signals/health-score";
 import {
   type NewTraceSignalRow,
   type TraceSignalRow,
@@ -177,7 +178,7 @@ export async function failSignalRun(
  */
 export async function setRunHealthScore(
   runId: string,
-  score: { version: number; value: number },
+  score: StoredHealthScore,
   db: Pick<SignalsQueryDb, "update"> = getDb(),
 ): Promise<void> {
   await db

@@ -88,6 +88,7 @@ const FLAG_ENV = {
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
+  toollessRunHealth: "FF_TOOLLESS_RUN_HEALTH",
   agentConfig: "FF_AGENT_CONFIG",
 } as const satisfies Record<CoreFlag, string>;
 

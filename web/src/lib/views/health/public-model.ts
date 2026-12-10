@@ -89,6 +89,11 @@ const MODEL_RULES: Rules<HealthPageModel> = {
   lowConfidence: same("lowConfidence"),
   // The window, a count and a time: nothing a run or a user wrote.
   figureBasis: same("figureBasis"),
+  // What the page waits for is how the project is wired: the member page's business.
+  runSpans: () => undefined,
+  // That no run calls a tool says which sections are not drawn. The steps stay out: a step is named
+  // by its span, free text that can hold an id.
+  noToolCalls: (m) => m.noToolCalls && { ...m.noToolCalls, steps: null },
 };
 
 const SIGNAL_RULES: Rules<SignalView> = {

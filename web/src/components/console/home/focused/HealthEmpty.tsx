@@ -82,6 +82,12 @@ function copy(
       description: "No tool calls are recorded. Send traces with tool calls to get a score.",
       traces: true,
     },
+    no_runs: {
+      title: "No score yet",
+      description:
+        "No run span or tool call is recorded. Send traces with one or the other to get a score.",
+      traces: true,
+    },
     mixed_runs: {
       title: "No score yet",
       description: "Runs are mixed together. Send traces with turn ids to get a score.",

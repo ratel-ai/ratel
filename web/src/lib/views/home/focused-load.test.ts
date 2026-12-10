@@ -334,6 +334,7 @@ test("without a score, the card says which reason it is and how many turns are m
   assert.deepEqual(of({ turns: 12 }), ["too_few", { turns: 12, floor: 50 }]);
   assert.deepEqual(of({ turns: 0 }), ["no_turns", { turns: 0, floor: 50 }]);
   assert.deepEqual(of({ turns: 0, waitingOn: "tool_spans" }), ["no_tool_calls", null]);
+  assert.deepEqual(of({ turns: 0, waitingOn: "tool_spans", runSpans: true }), ["no_runs", null]);
   assert.deepEqual(of({ computedAt: null }), ["first_reading", null]);
   assert.deepEqual(of({ emptyEarlyReading: true }), ["first_reading", null]);
   assert.deepEqual(of({ score: null }), ["no_score", null]);

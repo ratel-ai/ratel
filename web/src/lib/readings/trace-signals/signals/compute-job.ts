@@ -26,10 +26,15 @@ import {
   recordHallucinationsForRun,
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
 import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
-import { outcomePillars, type PillarReading } from "@/lib/readings/trace-signals/health-outcomes";
+import {
+  outcomePillars,
+  type PillarReading,
+  scoreBasisOf,
+} from "@/lib/readings/trace-signals/health-outcomes";
 import {
   HEALTH_SCORE_VERSION,
   healthScore,
+  type ScoreBasis,
   scoredIssues,
 } from "@/lib/readings/trace-signals/health-score";
 import { sentimentQuestionsEnabled } from "@/lib/readings/trace-signals/outcomes/questions-gate";
@@ -96,6 +101,7 @@ import {
 } from "@/lib/readings/trace-signals/signals/queries";
 import { withStoredToolStandings } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import { workflowMiningFor } from "@/lib/readings/trace-signals/tool-run-insights";
+import { dailyFor, toollessRunHealthOn } from "@/lib/readings/trace-signals/toolless-run-health";
 import {
   FIRST_READING_FLOOR,
   SIGNAL_KINDS,
@@ -211,6 +217,7 @@ export interface ComputeJobDeps {
     runId: string,
     turnsRead: number,
     pillars: readonly PillarReading[],
+    basis?: ScoreBasis,
   ) => Promise<unknown>;
   /**
    * Workflow mining tunables for the project (RC-725, `toolRunInsights`
@@ -222,6 +229,11 @@ export interface ComputeJobDeps {
   ) => Promise<Partial<WorkflowConfig> | null>;
   /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
   fixedWindow?: (projectId: string) => Promise<boolean>;
+  /**
+   * `toollessRunHealth` for the project: the stored Health score counts the runs that call no
+   * tool. Absent (a test's deps), off.
+   */
+  toollessRuns?: (projectId: string) => Promise<boolean>;
   /** The window's spans folded into step sequences (ADR-0020), stored as `summary.runSteps`. */
   readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
@@ -283,12 +295,14 @@ function defaultDeps(config: Config): ComputeJobDeps {
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
     unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
+    toollessRuns: (projectId) => toollessRunHealthOn({ projectId }),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
-    storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
+    storeHealthScore: async (projectId, runId, turnsRead, pillars, basis = {}) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
       await setRunHealthScoreFn(runId, {
         version: HEALTH_SCORE_VERSION,
         value: healthScore(scoredIssues(withStoredToolStandings(records)), turnsRead, pillars),
+        ...basis,
       });
     },
     now: () => new Date(),
@@ -544,16 +558,20 @@ export async function computeProjectTraceSignals(
     // An early reading's score is provisional: the change and the trend compare full readings only.
     if (!earlyReading) {
       // The measured half reads what this run stored, over its own window, as the page does.
+      const toolless = (await deps.toollessRuns?.(projectId)) ?? false;
+      const daily = dailyFor(result.summary.daily, toolless);
+      const scoreWindow = { end: window.end, days };
       const pillars = outcomePillars(
         {
-          daily: result.summary.daily,
+          daily,
           selfCorrections: corrections?.stored,
           workflows: result.summary.workflows,
         },
-        { end: window.end, days },
+        scoreWindow,
         { failedCallsOnly: fixedWindow },
       );
-      await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, deps);
+      const basis = scoreBasisOf({ daily }, scoreWindow);
+      await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, basis, deps);
     }
     // The full window follows a quick week at once; an early reading for a
     // backlog or an import waits for them instead (the build's drain hook).
@@ -916,10 +934,11 @@ async function storeHealthScoreFor(
   runId: string,
   turnsRead: number,
   pillars: readonly PillarReading[],
+  basis: ScoreBasis,
   deps: Pick<ComputeJobDeps, "storeHealthScore">,
 ): Promise<void> {
   try {
-    await deps.storeHealthScore(projectId, runId, turnsRead, pillars);
+    await deps.storeHealthScore(projectId, runId, turnsRead, pillars, basis);
   } catch (err) {
     logger.error({ err, project_id: projectId, run_id: runId }, "health score store failed");
     reportServerException(err, `project:${projectId}`, { operation: "trace_signals_health_score" });

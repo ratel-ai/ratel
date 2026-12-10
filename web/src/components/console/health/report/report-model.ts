@@ -166,7 +166,9 @@ function verdictOf(model: HealthPageModel, groups: readonly ProblemGroup[]): str
     return `No reading yet: ${formatCount(model.turns)} of the ${formatCount(model.floor)} runs a first reading needs have arrived.`;
   }
   if (groups.length === 0)
-    return "No issues in this window. The agent is finding and running its tools cleanly.";
+    return model.noToolCalls
+      ? "No issues in this window."
+      : "No issues in this window. The agent is finding and running its tools cleanly.";
   const urgent = groups.filter(
     (group) => signalTone(primaryOf(group).severity, false) === "coral",
   ).length;

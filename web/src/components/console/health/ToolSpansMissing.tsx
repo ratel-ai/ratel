@@ -3,17 +3,18 @@
 import { useState } from "react";
 import { SectionPreview, WorkflowPreviewRows } from "@/components/console/health/SectionPreview";
 import { SetupGuidePanel } from "@/components/console/health/SetupGuidePanel";
-import { setupPill } from "@/components/console/health/setup-card-model";
+import { runSourcePill } from "@/components/console/health/setup-card-model";
 import type { SetupStack } from "@/components/console/health/setup-guides";
-
-const PILL = setupPill({ key: "otel_tool_spans", status: "off", share: 0 });
+import { toolSpansCopy } from "@/lib/views/health/page-state-copy";
 
 /**
  * OpenTelemetry model calls arrive, but no tool span ever does, so no run can
  * be built and the page would wait forever. Says so, shows the tool span guide
- * in place, and an example of the workflows the spans would unlock.
+ * in place, and an example of the workflows the spans would unlock. With `runSpans`, a run span
+ * is enough and the guide is the run span's.
  */
-export function ToolSpansMissing() {
+export function ToolSpansMissing({ runSpans = false }: { runSpans?: boolean }) {
+  const copy = toolSpansCopy(runSpans);
   const [stack, setStack] = useState<SetupStack | null>(null);
   return (
     <section
@@ -28,18 +29,17 @@ export function ToolSpansMissing() {
         id="tool-spans-missing-title"
         className="mt-1.5 font-display text-lg font-semibold text-cream"
       >
-        Model calls arrive, but no tool calls
+        {copy.title}
       </h2>
-      <p className="mt-1 max-w-2xl text-sm leading-6 text-warm-muted">
-        Every run on this page is built from the tools your agent calls. Send one span per tool call
-        and the first reading follows.
-      </p>
+      <p className="mt-1 max-w-2xl text-sm leading-6 text-warm-muted">{copy.body}</p>
       <div className="mt-3">
-        <SetupGuidePanel pill={PILL} stack={stack} onStack={setStack} />
+        <SetupGuidePanel pill={runSourcePill(runSpans)} stack={stack} onStack={setStack} />
       </div>
-      <SectionPreview reason="no_tool_calls" lane="otel" showAction={false}>
-        <WorkflowPreviewRows />
-      </SectionPreview>
+      {runSpans ? null : (
+        <SectionPreview reason="no_tool_calls" lane="otel" showAction={false}>
+          <WorkflowPreviewRows />
+        </SectionPreview>
+      )}
     </section>
   );
 }
