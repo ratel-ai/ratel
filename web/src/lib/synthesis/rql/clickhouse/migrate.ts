@@ -1,0 +1,66 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type ClickHouseSettings, openClickHouse } from "@/lib/platform/clickhouse/client";
+import {
+  quoteIdentifier,
+  renderClickHouseSql,
+  runClickHouseMigrations,
+} from "@/lib/platform/clickhouse/migrate";
+import { getLogger } from "@/lib/platform/logger";
+import { rqlAccessStatements } from "./access";
+
+/**
+ * The read side of RQL in ClickHouse: the views of `migrations/` (their own journal), then the
+ * access of the user of RQL (`access.ts`) when its password is set. Runs after the telemetry
+ * migrations, in the process that migrates them.
+ */
+
+export const RQL_CLICKHOUSE_MIGRATIONS_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "migrations",
+);
+
+/** The journal of the RQL migrations, in the telemetry database. */
+export const RQL_JOURNAL_TABLE = "ratel_migrations_rql";
+
+/** The database of the RQL views. */
+export const RQL_CLICKHOUSE_DATABASE = "rql";
+
+export async function migrateRqlClickHouse({
+  settings,
+  rqlDatabase = RQL_CLICKHOUSE_DATABASE,
+  log = (line) => getLogger("clickhouse").info(line),
+}: {
+  settings: ClickHouseSettings;
+  rqlDatabase?: string;
+  log?: (line: string) => void;
+}): Promise<string[]> {
+  const applied = await runClickHouseMigrations({
+    settings,
+    migrationsFolder: RQL_CLICKHOUSE_MIGRATIONS_DIR,
+    journalTable: RQL_JOURNAL_TABLE,
+    replacements: {
+      rql_database: quoteIdentifier(rqlDatabase),
+      telemetry_database: quoteIdentifier(settings.database),
+    },
+    log,
+  });
+  if (!settings.rqlPassword) {
+    log("[clickhouse] CLICKHOUSE_RQL_PASSWORD is not set: RQL does not run on ClickHouse");
+    return applied;
+  }
+  const statements = rqlAccessStatements(
+    { rqlDatabase, telemetryDatabase: settings.database, user: settings.rqlUser },
+    settings.rqlPassword,
+  );
+  const client = await openClickHouse(settings, { database: null });
+  try {
+    for (const statement of statements) {
+      await client.command({ query: renderClickHouseSql(statement, settings.cluster) });
+    }
+  } finally {
+    await client.close();
+  }
+  log(`[clickhouse] the RQL user ${settings.rqlUser} can read ${rqlDatabase}`);
+  return applied;
+}

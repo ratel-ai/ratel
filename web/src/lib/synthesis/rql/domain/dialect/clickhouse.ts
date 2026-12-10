@@ -28,12 +28,15 @@ export interface ClickHouseSql {
 }
 
 /**
- * The settings each RQL query runs with. A select item `sum(x) as x` must not hide the column `x`
- * from WHERE, GROUP BY and the other items, as in Postgres: ClickHouse reads a name as an alias
- * first without `prefer_column_name_to_alias`.
+ * The settings each RQL query runs with: the profile of the user of RQL fixes them
+ * (`clickhouse/access.ts`). A select item `sum(x) as x` must not hide the column `x` from WHERE,
+ * GROUP BY and the other items, as in Postgres: ClickHouse reads a name as an alias first without
+ * `prefer_column_name_to_alias`. A lookup with no row gives null, as a Postgres subquery does,
+ * with `join_use_nulls` (a list gives an empty list: ClickHouse has no null list).
  */
 export const CLICKHOUSE_RQL_SETTINGS = {
   prefer_column_name_to_alias: 1,
+  join_use_nulls: 1,
 } as const;
 
 /** The query parameters of a ClickHouse print, by name: `p1`, `p2`... */
@@ -147,7 +150,9 @@ function printSelect(
     );
     where(scope);
   } else if (table.grain === "rows") {
-    parts.push(`from ${[view(table, params), ...lists.map(eachJoin)].join(" ")}`);
+    parts.push(
+      `from ${[source(table, columnsOf(select), params), ...lists.map(eachJoin)].join(" ")}`,
+    );
     where(scope);
   } else {
     parts.push(`from (${totalsQuery(table, params, scope.join(" and "))}) as ${quote(table.name)}`);
@@ -219,6 +224,110 @@ function pageFilterCondition(table: RqlTable, params: Params, filter: RqlQueryFi
   return [
     `"trace_id" in (select "trace_id" from ${quote(params.database)}.${quote("traces")} where ${conditions.join(" and ")})`,
   ];
+}
+
+/**
+ * A column Postgres reads from another table: in ClickHouse it comes from a lookup view of the
+ * RQL database (`clickhouse/migrations/`), joined by `on` only when a query names it. `when`
+ * keeps the value for some rows only, as the Postgres view does.
+ */
+interface Lookup {
+  view: string;
+  on: readonly string[];
+  columns: readonly string[];
+  when?: string;
+}
+
+const TRACE_TASKS: Lookup = { view: "lookup_trace_tasks", on: ["trace_id"], columns: ["tasks"] };
+
+/** The lookups of each table, by the columns they give. */
+export const CLICKHOUSE_LOOKUPS: Readonly<Partial<Record<string, readonly Lookup[]>>> = {
+  events: [
+    { view: "lookup_trace_tools", on: ["trace_id"], columns: ["tools"] },
+    TRACE_TASKS,
+    {
+      view: "lookup_llm_calls",
+      on: ["trace_id", "span_id"],
+      columns: ["cache_write_tokens", "finish_reason"],
+      when: `"base"."type" = 'llm_call'`,
+    },
+  ],
+  traces: [TRACE_TASKS],
+  scores: [
+    { view: "lookup_scorers", on: ["scorer_id"], columns: ["scorer", "scorer_kind"] },
+    {
+      view: "lookup_score_traces",
+      on: ["trace_id"],
+      columns: [
+        "session_id",
+        "user_id",
+        "service_name",
+        "environment",
+        "models",
+        "tools",
+        "agents",
+        "mcp_servers",
+        "trace_has_error",
+        "trace_input_tokens",
+        "trace_output_tokens",
+        "trace_cost_usd",
+        "properties",
+      ],
+    },
+    TRACE_TASKS,
+  ],
+};
+
+/**
+ * What a table read reads: its view, or, when the query names a column of a lookup, its view with
+ * each such lookup joined, under the table's name.
+ */
+function source(table: RqlTable, named: ReadonlySet<string>, params: Params): string {
+  const lookups = (CLICKHOUSE_LOOKUPS[table.name] ?? []).filter((lookup) =>
+    lookup.columns.some((column) => named.has(column)),
+  );
+  if (lookups.length === 0) return view(table, params);
+  const base = quote("base");
+  // Each column of the view by name: with a join, `base.*` would name them after the table.
+  const looked = new Set(
+    (CLICKHOUSE_LOOKUPS[table.name] ?? []).flatMap((lookup) => lookup.columns),
+  );
+  const columns = table.columns
+    .filter((column) => !looked.has(column.name))
+    .map((column) => `${base}.${quote(column.name)} as ${quote(column.name)}`);
+  const joins: string[] = [];
+  lookups.forEach((lookup, i) => {
+    const alias = quote(`lookup_${i + 1}`);
+    for (const column of lookup.columns.filter((name) => named.has(name))) {
+      const value = `${alias}.${quote(column)}`;
+      columns.push(
+        `${lookup.when ? `if(${lookup.when}, ${value}, NULL)` : value} as ${quote(column)}`,
+      );
+    }
+    const on = lookup.on.map((key) => `${alias}.${quote(key)} = ${base}.${quote(key)}`);
+    joins.push(
+      `left join ${quote(params.database)}.${quote(lookup.view)} as ${alias} on ${on.join(" and ")}`,
+    );
+  });
+  return `(select ${columns.join(", ")} from ${view(table, params)} as ${base} ${joins.join(" ")}) as ${quote(table.name)}`;
+}
+
+/** The columns of the table a select names, in any clause; a list `each` reads counts too. */
+function columnsOf(select: CheckedSelect): Set<string> {
+  const found = new Set<string>();
+  const visit = (expr: CheckedExpr | undefined): void => {
+    if (!expr) return;
+    if (expr.kind === "column") found.add(expr.name);
+    if (expr.kind === "each") found.add(expr.column);
+    if (expr.kind === "property") found.add("properties");
+    for (const child of childrenOf(expr)) visit(child);
+  };
+  for (const item of select.items) visit(item.expr);
+  visit(select.where);
+  for (const key of select.groupBy) visit(key);
+  visit(select.having);
+  for (const order of select.orderBy) visit(order.expr);
+  return found;
 }
 
 function eachLists(select: CheckedSelect): string[] {
@@ -514,11 +623,16 @@ const TIMEOUT_CODES: ReadonlySet<string> = new Set(["159", "394"]); // TIMEOUT_E
 const PERMISSION_CODES: ReadonlySet<string> = new Set(["497"]); // ACCESS_DENIED
 const READ_ONLY_CODES: ReadonlySet<string> = new Set(["164"]); // READONLY
 
-/** The RQL kind of a ClickHouse error (its `code` is the number as text), for `RqlQueryError`. */
+/**
+ * The RQL kind of a ClickHouse error, for `RqlQueryError`: by its `code` (the number as text), or
+ * by the `Code: NNN` of its message, which an error sent in the middle of the rows has.
+ */
 export function clickHouseErrorKind(
   error: unknown,
 ): "timeout" | "permission" | "read_only" | "failed" {
-  const code = String((error as { code?: unknown } | null)?.code ?? "");
+  const own = String((error as { code?: unknown } | null)?.code ?? "");
+  const message = error instanceof Error ? error.message : String(error);
+  const code = /^\d+$/.test(own) ? own : (/\bCode: (\d+)\b/.exec(message)?.[1] ?? "");
   if (TIMEOUT_CODES.has(code)) return "timeout";
   if (PERMISSION_CODES.has(code)) return "permission";
   if (READ_ONLY_CODES.has(code)) return "read_only";

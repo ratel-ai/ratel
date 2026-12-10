@@ -40,7 +40,9 @@ runRql(compiled, { projectId }, deps?):
 | `query.ts` | kind `sql` of the query object: fills `metricSeams.sql` on import (`sqlQueryRunner`), with the version check, the scope window, the project's properties (read with `loadStoredPropertyNames` only when the text names `properties` or `attributes`), and every error as a `QueryError` with its code and fix |
 | `run.ts` | the entry point of a run: `runRql` with the defaults (the RQL pool, the process gate, the places of the pool `rqlPlaces`, the organization of the project, the timeout of `RQL_LIMITS`), the `feature.rql.run` span and the `feature.rql.query_run` event |
 | `domain/run.ts`, `domain/gate.ts` | the gate first, then limit + 1 rows, the cell and byte caps, the `truncated` mark, the values as JSON, and the run errors; the in-process cap of parallel queries per project (`createRqlGate`) and the places of the pool, per organization and in turns (`createRqlPlaces`) |
-| `ports/executor.ts`, `adapters/pg-executor.ts` | the `RqlExecutor` port (`RqlSetupError`, `RqlBusyError`) and its node-postgres adapter: one transaction and one cursor per run, read in batches sized by the widest row |
+| `ports/executor.ts`, `adapters/pg-executor.ts` | the `RqlExecutor` port (`RqlSetupError`, `RqlBusyError`, `RqlQueryError` for an engine without SQLSTATE codes; `checked`: the checked query, for an executor that prints its own SQL) and its node-postgres adapter: one transaction and one cursor per run, read in batches sized by the widest row |
+| `adapters/clickhouse-executor.ts` | the ClickHouse adapter of the port (section "RQL on ClickHouse"): prints the checked query, cuts its cells in ClickHouse, runs it as the user of RQL with the project and its key, streams the rows and stops at the byte cap, aborts at the timeout. `openRqlClickHouse(settings)` logs in as that user |
+| `clickhouse/` | the read side in ClickHouse: `migrations/` (the views of the database `rql`, their own journal `ratel_migrations_rql`), `access.ts` (the role, grants, row policies, profile and user of RQL, and `rqlProjectKey`), `migrate.ts` (`migrateRqlClickHouse`, run at boot after the telemetry migrations) |
 
 ## The SQL
 
@@ -215,6 +217,41 @@ the superuser, not to the app, so it does not fix RQL. The fix is, as a superuse
 ratel_rql; GRANT SELECT ON ALL TABLES IN SCHEMA rql TO ratel_rql;`), then
 `GRANT ratel_rql TO <app user>;`, where `<app user>` is the user of `RQL_DATABASE_URL` (else of
 `DATABASE_URL`).
+
+## RQL on ClickHouse
+
+The same checked query runs on ClickHouse through `adapters/clickhouse-executor.ts`: the printer
+of `domain/dialect/clickhouse.ts` reads the views of the database `rql`, which have the names and
+the types of the Postgres views (`clickhouse/migrations/0001_rql_views.sql`, each telemetry table
+read with `FINAL`). A view joins nothing. A column Postgres reads from another table (`tools`,
+`tasks`, `cache_write_tokens` and `finish_reason` of `events`; `tasks` of `traces`; the scorer
+and trace columns of `scores`) comes from a lookup view (`lookup_*`), and the printer joins it
+only when the query names one of its columns (`CLICKHOUSE_LOOKUPS`).
+
+The database is the second wall, as the role `ratel_rql` is on Postgres (`clickhouse/access.ts`,
+ADR-0024 decision 6). With `CLICKHOUSE_RQL_PASSWORD` set, each migrate creates or updates:
+
+- the role `<user>_reader`: SELECT on the database `rql` and on the seven telemetry tables it
+  reads, nothing else (not `logs`, not the journals, not `system.query_log`);
+- the row policy `<user>_project` on each of those tables: a row is seen when its `project_id` is
+  the setting `SQL_rql_project_id` and `SQL_rql_project_key` is the key of that project. A query
+  without the setting fails (`UNKNOWN_SETTING`). The key stops a query that writes another project
+  in its own `SETTINGS` clause, which a read-only user that may change a setting could do: the
+  key is a hash of a secret and the project, and the secret (from the password) is in the policy,
+  which the user cannot read, and in the executor;
+- the profile `<user>_profile`: `readonly = 1`, `max_execution_time` (`RQL_LIMITS.timeoutMs`),
+  `max_result_bytes`, and `CLICKHOUSE_RQL_SETTINGS`; only the two settings above can change;
+- the user (`CLICKHOUSE_RQL_USER`, `ratel_rql`) with that password and that role alone.
+
+The user of `CLICKHOUSE_USER` needs access management to create them (`CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT`
+in the compose overlay and in CI). Without `CLICKHOUSE_RQL_PASSWORD` the views are made, the user
+is not, and RQL never runs on ClickHouse.
+
+`tests/clickhouse-isolation.integration.test.ts` proves the wall on the database alone (no setting,
+another project, a forged `SETTINGS`, a write, another setting, another table), runs every column
+of every table, and checks the lookups. `tests/executor-conformance.integration.test.ts` runs the
+same cases on both adapters: rows, the limit, the cell and byte caps, isolation, the timeout and
+the login. Both need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse`); without it they skip.
 
 ## The login of RQL
 

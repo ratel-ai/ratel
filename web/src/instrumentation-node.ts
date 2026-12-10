@@ -343,9 +343,11 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
     const { clickHouseMigratesOnBoot } = await import("@/lib/jobs/boot-plan");
     if (clickHouseMigratesOnBoot()) {
       const { runClickHouseMigrations } = await import("@/lib/platform/clickhouse/migrate");
+      const { migrateRqlClickHouse } = await import("@/lib/synthesis/rql/clickhouse/migrate");
       try {
         await runClickHouseMigrations({ settings: getConfig().telemetry.clickhouse });
-        console.log("[clickhouse] telemetry tables are up to date");
+        await migrateRqlClickHouse({ settings: getConfig().telemetry.clickhouse });
+        console.log("[clickhouse] telemetry tables and RQL views are up to date");
       } catch (error) {
         console.error(
           "[clickhouse] migration failed; refusing to serve against a mismatched schema",
