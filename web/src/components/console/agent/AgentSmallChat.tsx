@@ -58,7 +58,7 @@ export function AgentSmallChat({
     <section
       aria-label="Work with the agent"
       data-agent-small-chat=""
-      className="surface-glass pointer-events-auto flex max-h-[min(36rem,70vh)] w-full max-w-md flex-col gap-2 p-3"
+      className="surface-glass pointer-events-auto flex max-h-[min(36rem,70vh)] w-full max-w-md flex-col gap-2"
     >
       {/* The question is the first bubble: the header only says where the work happens. */}
       <header className="-mt-1 -mr-1 flex items-center gap-0.5 pl-1">

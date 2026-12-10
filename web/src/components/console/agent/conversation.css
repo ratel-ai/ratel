@@ -424,3 +424,14 @@
     animation: none;
   }
 }
+
+/* The small chat and its text box share one curve: the inner radius is the outer one less the padding. */
+[data-agent-small-chat] {
+  --small-chat-radius: 1.5rem;
+  --small-chat-pad: 0.75rem;
+  border-radius: var(--small-chat-radius);
+  padding: var(--small-chat-pad);
+}
+[data-agent-small-chat] .agent-composer {
+  border-radius: calc(var(--small-chat-radius) - var(--small-chat-pad));
+}

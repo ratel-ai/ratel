@@ -76,26 +76,26 @@ export function OverviewSetupPanel({
     >
       {notice ? <div className="mb-4">{notice}</div> : null}
       {briefing ? <OverviewBriefing briefing={briefing} className="mb-8" /> : null}
-      {cards.length > 0 ? (
-        <div className="mb-6">
-          <NeedsYouCards
-            // A card that arrives, or a card's next version, opens the stack again at the top.
-            key={revisions.pinned ?? asks.state.arrived ?? "stack"}
-            projectId={asks.projectId}
-            cards={cards}
-            onAct={asks.act}
-            onDismiss={asks.dismiss}
-            linkedId={null}
-            dismissErrors={asks.dismissErrors}
-            title="Waiting for you"
-            revisionFor={(card) => ({
-              revising: card.id in revisions.working,
-              replaced: revisions.replaced.includes(card.id),
-              onRevise: (text) => void revisions.revise(card, text),
-            })}
-          />
-        </div>
-      ) : null}
+      {/* With no card the stack says so: an empty space here reads as a page that did not load. */}
+      <div className="mb-6">
+        <NeedsYouCards
+          // A card that arrives, or a card's next version, opens the stack again at the top.
+          key={revisions.pinned ?? asks.state.arrived ?? "stack"}
+          projectId={asks.projectId}
+          cards={cards}
+          onAct={asks.act}
+          onDismiss={asks.dismiss}
+          linkedId={null}
+          dismissErrors={asks.dismissErrors}
+          title="Waiting for you"
+          revisionFor={(card) => ({
+            revising: card.id in revisions.working,
+            replaced: revisions.replaced.includes(card.id),
+            onRevise: (text) => void revisions.revise(card, text),
+          })}
+          emptyDescription="When the agent finds something for you to decide, it lands here. Ask it anything with Ask the agent, at the bottom of the page."
+        />
+      </div>
       <RecentWork rows={recent} className="mb-8" />
     </section>
   );

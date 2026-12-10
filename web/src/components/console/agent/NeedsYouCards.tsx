@@ -56,9 +56,9 @@ const EDGE_SHADE = ["", "brightness-[0.94]", "brightness-[0.86]"] as const;
 const HEADING = "data-card-stack-heading";
 /** How many frames the focus waits for a card to leave the stack after an action. */
 const FOCUS_FRAMES = 12;
-/** A drag starts after this many px across, and sends the card away past the distance or the speed. */
+/** A drag starts after this many px up or down, and sends the card to the back past the distance or the speed. */
 const DRAG_START = 6;
-const DRAG_AWAY = 96;
+const DRAG_AWAY = 72;
 const FLICK_SPEED = 0.5;
 /** What a drag never starts on: the card's own controls and its text fields. */
 const CONTROLS =
@@ -83,6 +83,7 @@ export function NeedsYouCards({
   condensed = false,
   onFold,
   revisionFor,
+  emptyDescription = "The agent puts its proposals and findings here. Ask it for one below.",
 }: {
   projectId: string;
   cards: readonly NeedsYouCard[];
@@ -108,6 +109,8 @@ export function NeedsYouCards({
   onFold?: (fold: boolean) => void;
   /** The Overview's setup: Edit makes the open card's next version in place. */
   revisionFor?: (card: NeedsYouCard) => CardRevision;
+  /** With no card: where the cards come from, and how to ask for one. */
+  emptyDescription?: string;
 }) {
   // The open card by id, and its place: when it leaves the list, its place holds the next one.
   const [shown, setShown] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
@@ -122,7 +125,7 @@ export function NeedsYouCards({
     id: number;
     x: number;
     y: number;
-    dx: number;
+    dy: number;
     t: number;
     v: number;
     on: boolean;
@@ -138,7 +141,7 @@ export function NeedsYouCards({
         <EmptyState
           icon={Inbox}
           title="Nothing needs you"
-          description="The agent puts its proposals and findings here. Ask it for one below."
+          description={emptyDescription}
           className="py-8"
         />
         {footer}
@@ -159,9 +162,9 @@ export function NeedsYouCards({
     const index = ((position % count) + count) % count;
     setShown({ id: (cards[index] as NeedsYouCard).id, index });
   };
-  // On the page the stack moves as one deck. The open card goes off to a side and the cards under
-  // it come up a step with it; the one before comes back in from the left and pushes the deck down.
-  // A drag moves the card and lifts the deck as far as it goes. In the floating agent and with
+  // On the page the stack moves as one deck. The open card goes to the back, the last of the pile,
+  // and the cards under it come up a step; the last one comes out from under the pile and pushes
+  // the deck down. A drag up or down moves the card and lifts the deck as far as it goes. In the floating agent and with
   // reduced motion the card just changes.
   const swipeable = size === "large";
   const still = () =>
@@ -183,7 +186,10 @@ export function NeedsYouCards({
     node.style.setProperty("--deck-ms", `${ms}ms`);
     node.style.setProperty("--p", String(p));
   };
-  const away = (side: -1 | 1, fromX = 0, speed = 0) => {
+  // How the card it moves stands in the pile: further down, smaller and darker.
+  const slot = (step: number) => `translateY(${step * stepPx}px) scale(${1 - step * 0.045})`;
+  /** The open card goes to the back of the pile, the last one: out its way, then under the others. */
+  const away = (side: -1 | 1, fromY = 0, speed = 0) => {
     if (leaving.current) return;
     if (still()) {
       go(at + 1);
@@ -191,15 +197,24 @@ export function NeedsYouCards({
     }
     const node = top.current as HTMLDivElement;
     leaving.current = true;
-    const to = side * (node.offsetWidth * 0.7 + 40);
+    const out = side * (node.offsetHeight * 0.35 + 24);
     // A flick keeps its own speed; a press of the arrows takes the usual time.
-    const ms = speed > 0 ? Math.min(240, Math.max(120, Math.abs(to - fromX) / speed)) : 220;
-    lift(1, ms);
+    const ms = speed > 0 ? Math.min(420, Math.max(300, Math.abs(out - fromY) / speed + 220)) : 380;
+    // Where it ends: the last card of the pile, there only when the pile shows it.
+    const last = Math.min(EDGES_BEHIND, count - 1);
+    const shows = count - 1 <= EDGES_BEHIND;
+    lift(1, ms * 0.5);
     const motion = node.animate(
       [
-        { transform: tilt(fromX), opacity: 1 },
-        { opacity: 1, offset: 0.45 },
-        { transform: tilt(to), opacity: 0 },
+        { transform: drawn(fromY), zIndex: 1, filter: "brightness(1)", opacity: 1 },
+        { transform: drawn(out), zIndex: 1, offset: 0.42 },
+        { zIndex: -EDGES_BEHIND - 1, offset: 0.43 },
+        {
+          transform: slot(last),
+          zIndex: -EDGES_BEHIND - 1,
+          filter: `brightness(${shows ? 0.86 : 0.7})`,
+          opacity: shows ? 1 : 0,
+        },
       ],
       { duration: ms, easing: speed > 0 ? FLICK_EASE : DECK_EASE, fill: "forwards" },
     );
@@ -209,6 +224,7 @@ export function NeedsYouCards({
       leaving.current = false;
     };
   };
+  /** The last card of the pile comes out from under it to the front. */
   const back = () => {
     if (leaving.current) return;
     if (still()) {
@@ -221,18 +237,24 @@ export function NeedsYouCards({
     lift(1, null);
     lift(0, 240);
     const node = top.current;
+    const out = -((node?.offsetHeight ?? 0) * 0.35 + 24);
     const motion = node?.animate(
       [
-        { transform: tilt(-(node.offsetWidth * 0.7 + 40)), opacity: 0 },
-        { opacity: 1, offset: 0.55 },
-        { transform: "none", opacity: 1 },
+        {
+          transform: slot(Math.min(EDGES_BEHIND, count - 1)),
+          zIndex: -EDGES_BEHIND - 1,
+          filter: "brightness(0.86)",
+        },
+        { transform: drawn(out), zIndex: -EDGES_BEHIND - 1, offset: 0.5 },
+        { zIndex: 1, offset: 0.51 },
+        { transform: "none", zIndex: 1, filter: "brightness(1)" },
       ],
-      { duration: 240, easing: DECK_EASE },
+      { duration: 380, easing: DECK_EASE },
     );
     if (motion) motion.onfinish = () => (leaving.current = false);
     else leaving.current = false;
   };
-  const next = () => away(-1);
+  const next = () => away(1);
   const previous = back;
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     dragged.current = false;
@@ -242,7 +264,7 @@ export function NeedsYouCards({
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      dx: 0,
+      dy: 0,
       t: event.timeStamp,
       v: 0,
       on: false,
@@ -251,11 +273,11 @@ export function NeedsYouCards({
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const press = drag.current;
     if (!press || press.id !== event.pointerId) return;
-    const dx = event.clientX - press.x;
+    const dy = event.clientY - press.y;
     if (!press.on) {
-      if (Math.abs(dx) < DRAG_START) return;
-      // Up or down is a scroll, or a selection: not a drag.
-      if (Math.abs(event.clientY - press.y) > Math.abs(dx)) {
+      if (Math.abs(dy) < DRAG_START) return;
+      // Across is a selection: not a drag.
+      if (Math.abs(event.clientX - press.x) > Math.abs(dy)) {
         drag.current = null;
         return;
       }
@@ -266,13 +288,13 @@ export function NeedsYouCards({
       window.getSelection()?.removeAllRanges();
     }
     const elapsed = event.timeStamp - press.t;
-    if (elapsed > 0) press.v = 0.6 * ((dx - press.dx) / elapsed) + 0.4 * press.v;
-    press.dx = dx;
+    if (elapsed > 0) press.v = 0.6 * ((dy - press.dy) / elapsed) + 0.4 * press.v;
+    press.dy = dy;
     press.t = event.timeStamp;
-    event.currentTarget.style.transform = tilt(dx);
+    event.currentTarget.style.transform = drawn(dy);
     deck.current?.style.setProperty(
       "--p",
-      String(Math.min(1, Math.abs(dx) / (event.currentTarget.offsetWidth * 0.6))),
+      String(Math.min(1, Math.abs(dy) / (event.currentTarget.offsetHeight * 0.6))),
     );
   };
   const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
@@ -283,16 +305,16 @@ export function NeedsYouCards({
     const node = event.currentTarget;
     delete node.dataset.dragging;
     deck.current?.removeAttribute("data-instant");
-    const far = Math.abs(press.dx) > Math.min(DRAG_AWAY, node.offsetWidth * 0.25);
-    const flick = Math.abs(press.v) > FLICK_SPEED && Math.sign(press.v) === Math.sign(press.dx);
+    const far = Math.abs(press.dy) > Math.min(DRAG_AWAY, node.offsetHeight * 0.3);
+    const flick = Math.abs(press.v) > FLICK_SPEED && Math.sign(press.v) === Math.sign(press.dy);
     node.style.transform = "";
     if (event.type === "pointerup" && (far || flick)) {
-      away(press.dx < 0 ? -1 : 1, press.dx, Math.abs(press.v));
+      away(press.dy < 0 ? -1 : 1, press.dy, Math.abs(press.v));
       return;
     }
     // Let go too soon: the card and the deck go back.
     lift(0, 260);
-    node.animate([{ transform: tilt(press.dx) }, { transform: "none" }], SETTLE);
+    node.animate([{ transform: drawn(press.dy) }, { transform: "none" }], SETTLE);
   };
   // A drag ends on a click: it must not press what it ended on.
   const onClickCapture = (event: MouseEvent<HTMLDivElement>) => {
@@ -404,7 +426,7 @@ export function NeedsYouCards({
           <div
             key={open.id}
             ref={top}
-            className={cn("relative", swipeable ? "touch-pan-y" : "card-stack-enter")}
+            className={cn("relative", swipeable ? "touch-pan-x" : "card-stack-enter")}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerEnd}
@@ -480,9 +502,9 @@ export function NeedsYouCards({
   );
 }
 
-/** The open card moved across by a drag, turned a little the way it goes. */
-function tilt(x: number): string {
-  return `translateX(${x}px) rotate(${x * 0.012}deg)`;
+/** The open card moved up or down by a drag, a little smaller the further it goes. */
+function drawn(y: number): string {
+  return `translateY(${y}px) scale(${1 - Math.min(0.06, Math.abs(y) / 4000)})`;
 }
 
 /**
