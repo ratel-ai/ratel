@@ -296,6 +296,8 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["healthFixedWindow", false],
       ["runSteps", false],
       ["agentConfig", false],
+      ["rqlClickhouse", false],
+      ["rqlClickhouseShadow", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -311,6 +313,8 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["healthFixedWindow", subject],
     ["runSteps", subject],
     ["agentConfig", subject],
+    ["rqlClickhouse", subject],
+    ["rqlClickhouseShadow", subject],
   ]);
 });
 

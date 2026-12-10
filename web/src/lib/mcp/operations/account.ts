@@ -88,6 +88,14 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "agentConfig",
     note: "Prompts and Models in the Catalog: list_prompts, create_prompt, list_models, create_model and their edit, publish and archive tools, and GET /v1/agent-config, where the SDK fetches the published ones",
   },
+  {
+    key: "rqlClickhouse",
+    note: "RQL (run_rql, dashboards, Explore) reads ClickHouse for traces, sessions, users, events and scores; prompts, tool_calls and alert runs stay on Postgres. Off without a ClickHouse URL and the RQL password.",
+  },
+  {
+    key: "rqlClickhouseShadow",
+    note: "A sample of RQL runs also runs on the other engine and logs a difference in rows; the answer never changes. Off without a ClickHouse URL and the RQL password.",
+  },
 ];
 
 export interface AccountOperationDeps {

@@ -40,6 +40,13 @@ export const CORE_FLAGS = [
   // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
   // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
   "agentConfig",
+  // Owner: berca (RTL-2168, ADR-0024 stage 4). RQL runs on ClickHouse for the tables of
+  // `synthesis/rql/domain/gate.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
+  // password. Remove with the Postgres side of RQL (stage 6).
+  "rqlClickhouse",
+  // Owner: berca (RTL-2168). A sample of RQL runs also runs on the other engine and logs a
+  // difference in rows; the answer never changes. Remove with `rqlClickhouse`.
+  "rqlClickhouseShadow",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];
