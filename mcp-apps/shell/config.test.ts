@@ -10,6 +10,7 @@ import {
   getPath,
   initialSort,
   type ListConfig,
+  listAllowance,
   listSource,
   parseDetailConfig,
   parseListConfig,
@@ -74,7 +75,31 @@ test("a list config names what is wrong and where", () => {
     () => parseListConfig("list_x", { ...list, detail: { tool: "get_x", args: { id: 3 } } }),
     /config\.detail\.args\.id/,
   );
+  assert.throws(
+    () => parseListConfig("list_x", { ...list, allowance: { key: "indexing" } }),
+    /config\.allowance\.label must be a non-empty string/,
+  );
   assert.throws(() => parseListConfig("list_x", null), BindingConfigError);
+});
+
+test("a list's allowance reads its count, and its notice only when there is no room", () => {
+  const config = parseListConfig("list_x", {
+    ...list,
+    allowance: { key: "indexing", label: "Indexed" },
+  });
+  const read = (indexing: unknown) => listAllowance(config, { indexing });
+  const notice = { message: "Stop one.", action: { label: "See more", href: "/org/o" } };
+  assert.deepEqual(read({ used: 12, limit: 20, notice: null }), {
+    count: "12 of 20",
+    notice: null,
+  });
+  assert.deepEqual(read({ used: 20, limit: 20, notice }), { count: "20 of 20", notice });
+  // Off, or no limit: the count alone.
+  assert.deepEqual(read({ used: 2, limit: 0, notice }), { count: "2", notice });
+  assert.deepEqual(read({ used: 2, limit: null, notice: null }), { count: "2", notice: null });
+  // A result of an older server, and a list with no allowance.
+  assert.equal(read(undefined), null);
+  assert.equal(listAllowance(parseListConfig("list_x", list), { indexing: { used: 1 } }), null);
 });
 
 test("a detail config needs a root, a title and fields; sections are checked by kind", () => {

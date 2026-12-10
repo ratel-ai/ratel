@@ -4981,7 +4981,7 @@
   {
     "name": "list_trace_properties",
     "title": "List the trace properties",
-    "description": "The attribute keys a project's traces carry, each with its state (indexed: Ratel stores its value on every trace, for filters and group-bys; detected: only the key name is known) and its source (standard: indexed on every plan; user: the project's own key, indexed by a person). change_trace_property indexes, stops or erases one.",
+    "description": "The attribute keys a project's traces carry, each with its state (indexed: its value is on every trace, for filters and group-bys; detected: only the name is known) and source (standard: Ratel indexes it; user: the project's own, indexed by a person). indexing: how many of its own are indexed, their limit, and what to do when it is full. change_trace_property changes one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -7463,7 +7463,7 @@
   {
     "name": "change_trace_property",
     "title": "Change a trace property",
-    "description": "Index, stop or erase a trace property (organization admins only). index: new traces keep its value and stored ones are filled; a key of the project's own needs a paid plan (at most 20), a standard one is on every plan. stop: no new values (erase: true removes the stored ones too). erase: removes the stored values of a stopped one. List them with list_trace_properties.",
+    "description": "Index, stop or erase a trace property (organization admins only). index: new traces keep its value and stored ones are filled; one of the project's own needs room under its limit (see indexing in list_trace_properties), a standard one does not. stop: no new values (erase: true removes the stored ones too). erase: removes the stored values of a stopped one.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
