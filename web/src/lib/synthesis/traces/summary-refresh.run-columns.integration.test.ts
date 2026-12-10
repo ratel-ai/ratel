@@ -118,7 +118,7 @@ test("a run with no model or tool span gets zero counts and no idle figures", as
   await client.close();
 });
 
-// RAT-2125: run_failed, the shared failed-run rule, so a session can read its last run.
+// RAT-2130: run_failed, the shared failed-run rule, so a session can read its last run.
 test("a failed tool step the run recovered from leaves run_failed false; has_error stays true", async () => {
   const { client, db } = await setup();
   await insertOtelSpans(

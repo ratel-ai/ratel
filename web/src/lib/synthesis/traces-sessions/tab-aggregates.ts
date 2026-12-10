@@ -24,7 +24,7 @@ import type { SessionsDb } from "./cursor";
  * closed, by its last turn's end. A trace in a session's turn (by its `otlp:`
  * key or by its steps' events, as an MCP `otlp-run:` turn holds one trace per
  * tool call) is part of that session and never a run of its own. A session is
- * failed when its last run failed (RAT-2125, `session-status-sql.ts`), as
+ * failed when its last run failed (RAT-2130, `session-status-sql.ts`), as
  * the list reads it. PRIVACY: ids, counts, times and costs only.
  */
 

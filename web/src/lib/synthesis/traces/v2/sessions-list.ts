@@ -36,7 +36,7 @@ import {
  *
  * Status (derived): Active when the session has an open turn or its last
  * activity is less than 5 minutes old; else Failed when its last run failed
- * by the shared failed-run rule (RAT-2125, `session-status-sql.ts`); else
+ * by the shared failed-run rule (RAT-2130, `session-status-sql.ts`); else
  * Completed. One failed step the agent recovered from does not fail it.
  *
  * PRIVACY: the text is read only through `listRunAsks`; every other read is ids, counts and times.
@@ -153,7 +153,7 @@ export function sessionListPageQuery(
   traces?: TraceFilter,
 ): SQL {
   const matches = traceFilterCondition(projectId, traces);
-  // Failed sessions are found once per page (RAT-2125: the sessions whose last
+  // Failed sessions are found once per page (RAT-2130: the sessions whose last
   // run failed), not one lookup per walked turn.
   const failedSessions = failedSessionsByLastRunCte(projectId, OTLP_KEY);
   return sql`

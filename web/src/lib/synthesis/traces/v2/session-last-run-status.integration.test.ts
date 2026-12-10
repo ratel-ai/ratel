@@ -8,7 +8,7 @@ import { getSessionsAggregate } from "@/lib/synthesis/traces-sessions/tab-aggreg
 import { listSessionList } from "./sessions-list";
 
 /**
- * RAT-2125: a session's failure follows its last run, not any error inside it. Seeded, all closed and quiet by NOW:
+ * RAT-2130: a session's failure follows its last run, not any error inside it. Seeded, all closed and quiet by NOW:
  * - recovered: run 1 failed, then run 2 completed (both have an error span): Completed.
  * - ends-failed: run 3 completed, then run 4 failed: Failed.
  * - legacy-root: its run's summary predates run_failed, its root span failed: Failed.

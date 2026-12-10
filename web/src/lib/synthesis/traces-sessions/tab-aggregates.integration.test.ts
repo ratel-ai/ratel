@@ -38,7 +38,7 @@ test("getSessionsAggregate counts sessions, open or closed, as the list shows th
     assert.deepEqual(
       { count: aggregate.count, failed: aggregate.failed, p50DurationMs: aggregate.p50DurationMs },
       { count: 3, failed: 1, p50DurationMs: 1_000 },
-      // RAT-2125: session-a's failed tool call did not fail its run, so session-a is not failed.
+      // RAT-2130: session-a's failed tool call did not fail its run, so session-a is not failed.
       "session-a, session-b and session-open; b failed (its last turn has an error step); durations 10 100, 1 000, 100 ms",
     );
     assert.ok(Math.abs(aggregate.costUsd - 0.02) < 1e-9, `cost ${aggregate.costUsd}`);
