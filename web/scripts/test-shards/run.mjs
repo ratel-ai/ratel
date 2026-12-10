@@ -99,11 +99,13 @@ function log(line) {
   console.log(`[test-shards] ${line}`);
 }
 
+// Without this, a write ends later, and the exit drops the end of the report.
+process.stdout._handle?.setBlocking?.(true);
+
 let ok = false;
 try {
   ok = await main(process.argv.slice(2));
 } catch (error) {
   console.error(`[test-shards] ${error.message}`);
 }
-// An exit drops what stdout did not write yet, so a slow reader of the log would lose its end.
-process.stdout.write("", () => process.exit(ok ? 0 : 1));
+process.exit(ok ? 0 : 1);

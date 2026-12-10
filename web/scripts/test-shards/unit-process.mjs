@@ -9,12 +9,16 @@
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { resolve } from "node:path";
-import { after, describe, test } from "node:test";
+import { describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { captureGlobalState, restoreLeaks } from "./global-state.mjs";
 
 const files = JSON.parse(readFileSync(process.env.TEST_SHARDS_UNIT_FILES, "utf8"));
 delete process.env.TEST_SHARDS_UNIT_FILES;
+
+// The report goes to the parent through stdout. Without this, a write ends later, so a logger that
+// writes to the file descriptor damages the report, and `--test-force-exit` drops its end.
+process.stdout._handle?.setBlocking?.(true);
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -37,13 +41,6 @@ for (const file of files) {
     });
   });
 }
-
-// `--test-force-exit` calls `process.exit` after the last test, although the end of a long report is
-// still in the buffer of stdout. The exit waits for the write of that buffer.
-after(() => {
-  const { exit } = process;
-  process.exit = (code) => process.stdout.write("", () => exit(code));
-});
 
 function failOnLeaks(file, leaks) {
   if (leaks.length === 0) return;

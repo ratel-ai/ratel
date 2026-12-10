@@ -126,6 +126,22 @@ test("a long report is complete, up to its last file", (t) => {
   assert.equal(stdout.match(/✔ case \d+/g).length, 8 * 150 * 15);
 });
 
+// A logger writes to the file descriptor. It must not write into a report line that is half written.
+test("a log line that skips the stream of stdout does not damage the report", (t) => {
+  const { status, stdout, stderr } = shard(t, {
+    "src/a.test.mjs": `import { writeSync } from "node:fs";
+      import { describe, test } from "node:test";
+      setInterval(() => { try { writeSync(1, "a log line\\n"); } catch {} }, 0).unref();
+      for (let i = 0; i < 40; i++) describe("s" + i, { concurrency: 50 }, () => {
+        for (let j = 0; j < 100; j++) test("case " + "x".repeat(3000), async () => {
+          await new Promise((done) => setTimeout(done, 1));
+        });
+      });`,
+  });
+  assert.equal(status, 0, stderr);
+  assert.equal(stdout.match(/✔ case/g).length, 4000);
+});
+
 function shard(t, files, shard = "1/1") {
   const cwd = mkdtempSync(join(tmpdir(), "test-shards-run-"));
   t.after(() => rmSync(cwd, { recursive: true }));
