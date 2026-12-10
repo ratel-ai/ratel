@@ -54,7 +54,7 @@ export function TracePropertiesTable({
         return;
       }
       const description = result.erased
-        ? `${result.erased.traces} traces and ${result.erased.spans} spans no longer hold it.`
+        ? `It is out of the index of ${result.erased.traces} traces and ${result.erased.spans} spans. The spans keep the attribute.`
         : result.filling
           ? "Traces from now on get its value. Stored traces are being filled."
           : undefined;
@@ -152,8 +152,9 @@ export function TracePropertiesTable({
   return (
     <div ref={here} className="flex flex-col gap-3">
       <p className="text-ui text-fg-muted">
-        Ratel stores the key names your traces carry. It stores the values of the standard
-        properties by itself, and the values of a property of your own only after you index it.
+        Ratel keeps the attributes your spans carry, except credentials and locations, and you can
+        read them on each span. Index a property of your own to filter and group by it. Ratel
+        indexes the standard properties by itself.
       </p>
       <TracePropertiesLimit allowance={allowance} />
       {focused && focused.state === "detected" ? (
@@ -212,9 +213,9 @@ export function TracePropertiesTable({
         onOpenChange={(open) => {
           if (!open) setErasing(null);
         }}
-        title={`Erase the values of ${erasing?.name ?? ""}?`}
-        description="Every stored trace of this project loses its value. The key name stays detected."
-        confirmLabel="Erase values"
+        title={`Erase the indexed values of ${erasing?.name ?? ""}?`}
+        description="Filters and group-bys no longer find it on the stored traces. The spans keep the attribute, so people can still read it there. The key name stays detected."
+        confirmLabel="Erase indexed values"
         pending={pending}
         onConfirm={() => {
           if (erasing) change({ action: "erase", name: erasing.name }, `${erasing.name} is erased`);
