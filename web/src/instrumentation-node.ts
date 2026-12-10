@@ -338,6 +338,22 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
       console.error(error instanceof Error ? error.message : error);
       process.exit(1);
     }
+    // The telemetry tables in ClickHouse (ADR-0024), only with `telemetry.clickhouse.url`: the
+    // driver loads in here, never without one.
+    const { clickHouseMigratesOnBoot } = await import("@/lib/jobs/boot-plan");
+    if (clickHouseMigratesOnBoot()) {
+      const { runClickHouseMigrations } = await import("@/lib/platform/clickhouse/migrate");
+      try {
+        await runClickHouseMigrations({ settings: getConfig().telemetry.clickhouse });
+        console.log("[clickhouse] telemetry tables are up to date");
+      } catch (error) {
+        console.error(
+          "[clickhouse] migration failed; refusing to serve against a mismatched schema",
+        );
+        console.error(error instanceof Error ? error.message : error);
+        process.exit(1);
+      }
+    }
   } else {
     const { skippedMigrationMessage } = await import("@/lib/jobs/boot-plan");
     const skipped = skippedMigrationMessage(plan.role);

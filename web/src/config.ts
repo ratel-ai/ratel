@@ -284,6 +284,28 @@ const CONFIG_SCHEMA = schema({
     /** The project those calls write to, whose own analysis is not exported. */
     projectId: optional("RATEL_SELF_TELEMETRY_PROJECT_ID", configured),
   },
+  /** Where telemetry is stored besides Postgres (ADR-0024). */
+  telemetry: {
+    /**
+     * The ClickHouse server of the telemetry tables. Unset `url`: no ClickHouse, the app runs on
+     * Postgres alone and never loads `@clickhouse/client`. Set, the process that migrates Postgres
+     * also migrates ClickHouse at boot (`lib/platform/clickhouse/migrate.ts`).
+     */
+    clickhouse: {
+      /** The HTTP interface, e.g. `http://localhost:8123`. */
+      url: optional("CLICKHOUSE_URL", trimmed, { sensitive: true }),
+      user: optional("CLICKHOUSE_USER", trimmed),
+      password: optional("CLICKHOUSE_PASSWORD", configured, { sensitive: true }),
+      database: setting("CLICKHOUSE_DATABASE", trimmed, D.telemetry.clickhouse.database),
+      /** Set: the tables are `Replicated*` and created `ON CLUSTER` this cluster. */
+      cluster: optional("CLICKHOUSE_CLUSTER", trimmed),
+      requestTimeoutMs: setting(
+        "CLICKHOUSE_REQUEST_TIMEOUT_MS",
+        positiveInt,
+        D.telemetry.clickhouse.requestTimeoutMs,
+      ),
+    },
+  },
   /** Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404. */
   internal: {
     secret: optional("RATEL_INTERNAL_SECRET", configured, { sensitive: true }),

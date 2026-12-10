@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveConfig } from "@/config";
-import { bootPlan, skippedMigrationMessage } from "./boot-plan";
+import { clickHouseEnabled } from "@/lib/platform/clickhouse/client";
+import { bootPlan, clickHouseMigratesOnBoot, skippedMigrationMessage } from "./boot-plan";
 
 /** The settings `env` resolves to (`web/src/config.ts`). */
 const config = (env: Record<string, string> = {}) => resolveConfig({ env });
@@ -66,4 +67,23 @@ test("a process that never migrates says so; the worker's words are the ones CI 
   assert.match(skippedMigrationMessage("persist") ?? "", /the persist process never migrates/);
   assert.equal(skippedMigrationMessage("all"), null);
   assert.equal(skippedMigrationMessage("api"), null);
+});
+
+test("ClickHouse is on only with a URL, and migrates with the process that migrates Postgres", () => {
+  const db = { DATABASE_URL: "postgres://localhost/ratel" };
+  const ch = { CLICKHOUSE_URL: "http://localhost:8123" };
+  assert.equal(clickHouseEnabled(resolveConfig({ env: db })), false);
+  assert.equal(clickHouseMigratesOnBoot(resolveConfig({ env: db })), false);
+  assert.equal(clickHouseEnabled(resolveConfig({ env: { ...db, ...ch } })), true);
+  assert.equal(clickHouseMigratesOnBoot(resolveConfig({ env: { ...db, ...ch } })), true);
+  assert.equal(
+    clickHouseMigratesOnBoot(resolveConfig({ env: { ...db, ...ch, APP_ROLE: "worker" } })),
+    false,
+  );
+  assert.equal(
+    clickHouseMigratesOnBoot(
+      resolveConfig({ env: { ...db, ...ch, DATABASE_MIGRATE_ON_BOOT: "0" } }),
+    ),
+    false,
+  );
 });
