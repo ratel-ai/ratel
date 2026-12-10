@@ -84,6 +84,17 @@ test("platform-test runs every shard of one total", () => {
   assert.match(body, /TEST_SHARD: \$\{\{ matrix\.shard \}\}\/6\n/);
 });
 
+// Without the preload, a test file can lose the end of its report, and its tests are in no count.
+test("each step that tests a package keeps the whole report of each test file", () => {
+  const steps = ciWorkflow
+    .split(/^ {6}- /m)
+    .filter((step) => /--test-force-exit|pnpm --filter \S+ test(:ci)?$/m.test(step.replace(/^ *#.*$/gm, "")));
+  assert.ok(steps.length > 0);
+  for (const step of steps) {
+    assert.match(step, /NODE_OPTIONS: --import=\$\{\{ github\.workspace \}\}\/web\/scripts\/report-before-exit\.mjs\n/);
+  }
+});
+
 test("platform-compose builds from source through the override", () => {
   assert.match(jobBody(ciWorkflow, "platform-compose"), /COMPOSE_FILE: docker-compose\.yml:docker-compose\.build\.yml/);
 });

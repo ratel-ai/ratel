@@ -191,6 +191,11 @@ git-ignored `mcp-apps/dist/`). The app reads that output only, through the packa
 (`src/lib/mcp/apps/load.ts`); `pnpm mcp-apps:dev` serves the views with their fixtures at
 `http://localhost:4180`.
 
+The tests run with `--test-force-exit`, which can drop the end of a test file's report: its last tests
+are then in no count, and the run is still green. CI preloads `scripts/report-before-exit.mjs` to
+prevent that. With it, a test file that ends before all its tests report fails the run. To have the
+same in a local run, set `NODE_OPTIONS=--import=$PWD/web/scripts/report-before-exit.mjs`.
+
 `pretest` runs before `test`. It applies the migrations to an embedded Postgres once and saves the
 result in `ratel-test-db/` of the system's temporary directory. Each test process loads that file
 once. The file name is a hash of the migrations, so a changed migration gives a
