@@ -1,6 +1,17 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import type { OtelSpan } from "@/lib/ingest/otlp/schema";
+import {
+  all,
+  and,
+  type ChSql,
+  ch,
+  chRows,
+  fromChDateTime,
+  join,
+  or,
+  raw,
+} from "@/lib/platform/clickhouse/read-sql";
 import { isAgentDimension } from "../agent-dimensions";
 import type {
   ListOperationsOptions,
@@ -35,14 +46,13 @@ import {
   runRoots,
   toolName,
 } from "./span-sql";
-import { all, and, type ChSql, ch, chRows, fromChDateTime, join, or, raw } from "./sql";
 import { traceFilterCondition } from "./trace-filter-sql";
 
 /**
  * The trace reads of `../queries.ts` on ClickHouse (ADR-0025, stage 5). Each function returns what
  * its Postgres twin returns, from the `spans`, `logs` and `traces` tables. A read uses `FINAL`, so
  * it sees one row per key and no deleted row. The Postgres functions call these when the switch
- * (`switch.ts`) says ClickHouse.
+ * (`platform/clickhouse/read-store.ts`) says ClickHouse.
  */
 
 type Db = ClickHouseClient;

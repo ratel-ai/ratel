@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { STEP_FLOW_LIMITS, type StepFlowQuery } from "@/lib/contracts/query";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import { firstAgentsCh } from "@/lib/synthesis/metrics/clickhouse";
 import { type MetricsDb, rowsOf } from "@/lib/synthesis/metrics/query";
 import {
   compare,
@@ -170,6 +172,15 @@ async function loadStarts(
   db: MetricsDb,
 ): Promise<Map<string, string>> {
   if (start === "none" || traces.length === 0) return new Map();
+  const client = start === "agent" ? await telemetryReadClient() : null;
+  if (client) {
+    const rows = await firstAgentsCh(
+      client,
+      projectId,
+      traces.map(({ traceId }) => traceId),
+    );
+    return new Map(rows.map(({ trace_id, name }) => [trace_id, name]));
+  }
   const wanted = sql`select jsonb_array_elements_text(
     ${JSON.stringify(traces.map(({ traceId }) => traceId))}::jsonb) as trace_id`;
   // A trace's intent is the one the topics job placed its first placed turn in. A turn's trace is

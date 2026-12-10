@@ -70,3 +70,5 @@ Dashboards and alerts both call it. Kind `sql` (RQL text) runs here too, through
 3. A new table is a new `MetricSource`: add it to `SOURCES`, or to `metricSeams` when a higher
    layer owns the table.
 4. Add its expected series to `metrics.integration.test.ts`, and its row above.
+
+On ClickHouse (ADR-0025, stage 5): `clickhouse.ts` holds the twin of each widget read over the telemetry tables: the metric form's aggregate (`aggregateCh`, for the traces and the scores; the context measures read `event_metrics`, which stays in Postgres), the newest traces and their span steps (`steps.ts`; a skill without a span still comes from `trace_events`), the first agent of a step flow, the values of a group-by and the located traces of the map. Each read takes `telemetryReadClient()` (`platform/clickhouse/read-store.ts`): with a client it reads ClickHouse, else Postgres. `views/dashboards/widget-reads-clickhouse.integration.test.ts` runs each kind on both stores.

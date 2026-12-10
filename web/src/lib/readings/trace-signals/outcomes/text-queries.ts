@@ -4,6 +4,8 @@ import { buildTraceContentView } from "@/lib/ingest/otlp/content-view";
 import { OTLP_MODEL_CALL } from "@/lib/ingest/otlp/derive-model-calls";
 import { events, otelSpans } from "@/lib/ingest/otlp/schema";
 import { traceEvents } from "@/lib/ingest/trace-events/schema";
+import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { replyTextOf } from "@/lib/readings/trace-signals/self-corrections/replies";
 
@@ -182,21 +184,35 @@ export async function loadReplies(
     }
     const missing = ids.filter((id) => !out.has(id));
     if (missing.length === 0) continue;
-    const rows = await db
-      .select({
-        traceId: otelSpans.traceId,
-        spanId: otelSpans.spanId,
-        output: sql<unknown>`${otelSpans.attributes} -> ${GEN_AI.outputMessages}`,
-      })
-      .from(otelSpans)
-      .where(
-        and(
-          eq(otelSpans.projectId, projectId),
-          inArray(otelSpans.traceId, missing),
-          sql`jsonb_exists(${otelSpans.attributes}, ${GEN_AI.outputMessages})`,
-        ),
-      )
-      .orderBy(asc(otelSpans.endedAt));
+    const client = await telemetryReadClient();
+    const rows = client
+      ? (
+          await chRows<{ traceId: string; spanId: string; output: string }>(
+            client,
+            // The raw JSON of the attribute, as `->` reads it.
+            ch`SELECT trace_id AS traceId, span_id AS spanId,
+                JSONExtractRaw(attributes_json, ${GEN_AI.outputMessages}) AS output
+              FROM spans FINAL
+              WHERE project_id = ${projectId} AND trace_id IN ${missing}
+                AND JSONHas(attributes_json, ${GEN_AI.outputMessages})
+              ORDER BY ended_at`,
+          )
+        ).map((row) => ({ ...row, output: JSON.parse(row.output) as unknown }))
+      : await db
+          .select({
+            traceId: otelSpans.traceId,
+            spanId: otelSpans.spanId,
+            output: sql<unknown>`${otelSpans.attributes} -> ${GEN_AI.outputMessages}`,
+          })
+          .from(otelSpans)
+          .where(
+            and(
+              eq(otelSpans.projectId, projectId),
+              inArray(otelSpans.traceId, missing),
+              sql`jsonb_exists(${otelSpans.attributes}, ${GEN_AI.outputMessages})`,
+            ),
+          )
+          .orderBy(asc(otelSpans.endedAt));
     for (const row of rows) {
       const view = buildTraceContentView([
         {

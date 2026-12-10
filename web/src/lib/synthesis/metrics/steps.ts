@@ -1,6 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { QueryFilters, StepFlowNode } from "@/lib/contracts/query";
+import { fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import { type ChStepRow, pickTracesCh, spanStepsCh } from "@/lib/synthesis/metrics/clickhouse";
 import { type MetricsDb, rowsOf } from "@/lib/synthesis/metrics/query";
 import { TOOL_NAME } from "@/lib/synthesis/traces/summary-refresh";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
@@ -51,7 +54,10 @@ export async function loadTraceSteps(
   db: MetricsDb,
   cap = TRACE_CAP,
 ): Promise<{ sample: TraceSample; traces: SteppedTrace[] }> {
-  const condition = traceFilterCondition(projectId, withClause<TraceFilter>(filters, scope.filter));
+  const filter = withClause<TraceFilter>(filters, scope.filter);
+  const client = await telemetryReadClient();
+  if (client) return loadTraceStepsCh(client, projectId, filter, scope, kinds, db, cap);
+  const condition = traceFilterCondition(projectId, filter);
   const steps = kinds.map((kind) => STEPS_OF[kind](projectId));
   const rows = rowsOf<Row>(
     await db.execute(sql`
@@ -94,6 +100,67 @@ export async function loadTraceSteps(
       })),
     })),
   };
+}
+
+/**
+ * The same on ClickHouse (ADR-0025, stage 5): the traces and the span steps from there, and a
+ * skill the SDK loaded without a span from `trace_events`, which stays in Postgres. Each trace's
+ * steps are put in order (by time, then id, then kind) as the Postgres read orders them.
+ */
+async function loadTraceStepsCh(
+  client: NonNullable<Awaited<ReturnType<typeof telemetryReadClient>>>,
+  projectId: string,
+  filter: TraceFilter,
+  scope: QueryScope,
+  kinds: readonly StepKind[],
+  db: MetricsDb,
+  cap: number,
+): Promise<{ sample: TraceSample; traces: SteppedTrace[] }> {
+  const picked = await pickTracesCh(client, projectId, filter, scope, cap);
+  const ids = picked.map(({ trace_id }) => trace_id);
+  const fromSpans = await spanStepsCh(client, projectId, ids, kinds, STEPS_PER_TRACE);
+  const fromEvents =
+    kinds.includes("skill") && ids.length > 0
+      ? rowsOf<ChStepRow>(
+          await db.execute(sql`
+            select e.trace_id,
+              to_char(coalesce(e.occurred_at, e.received_at) at time zone 'UTC',
+                'YYYY-MM-DD HH24:MI:SS.US') as at,
+              e.id::text as tie, 'skill' as kind, btrim(e.skill_id) as name, false as failed,
+              null::float8 as ms
+            from trace_events e
+            where e.project_id = ${projectId} and e.type = 'skill_invoke' and btrim(e.skill_id) <> ''
+              and e.trace_id in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`),
+        )
+      : [];
+  const byTrace = new Map<string, ChStepRow[]>();
+  for (const row of [...fromSpans, ...fromEvents]) {
+    const list = byTrace.get(row.trace_id) ?? [];
+    byTrace.set(row.trace_id, list);
+    list.push(row);
+  }
+  const order = (a: ChStepRow, b: ChStepRow) =>
+    compare(a.at, b.at) || compare(a.tie, b.tie) || compare(a.kind, b.kind);
+  return {
+    sample: { matched: Number(picked[0]?.matched ?? 0), read: picked.length },
+    traces: picked.map(({ trace_id, started_text }) => ({
+      traceId: trace_id,
+      startedAt: fromChDateTime(started_text),
+      steps: (byTrace.get(trace_id) ?? [])
+        .sort(order)
+        .slice(0, STEPS_PER_TRACE)
+        .map(({ kind, name, failed, ms }) => ({
+          kind: kind as StepKind,
+          name,
+          failed: Boolean(failed),
+          durationMs: ms === null ? null : Number(ms),
+        })),
+    })),
+  };
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 type Row = {

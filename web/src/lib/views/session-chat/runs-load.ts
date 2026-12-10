@@ -1,5 +1,7 @@
 import { and, asc, eq, isNull, or } from "drizzle-orm";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
+import { ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   MAX_SESSION_RUNS,
@@ -27,6 +29,37 @@ export async function loadSessionRuns(
   db: RunsDb = getDb(),
   maxSpans: number = MAX_SESSION_RUN_SPANS,
 ): Promise<SessionRuns> {
+  const client = await telemetryReadClient();
+  if (client) {
+    const rows = await chRows<
+      Omit<RunSpanRow, "attributes" | "startedAt" | "endedAt"> & {
+        attributes_json: string;
+        started: string;
+        ended: string;
+      }
+    >(
+      client,
+      ch`SELECT trace_id AS traceId, span_id AS spanId, parent_span_id AS parentSpanId, name,
+          operation_name AS operation, toString(started_at) AS started,
+          toString(ended_at) AS ended, duration_ms AS durationMs, status_code AS statusCode,
+          attributes_json, agent_key AS agentKey
+        FROM spans FINAL
+        WHERE project_id = ${projectId}
+          AND (session_id = ${sessionId} OR trace_id = ${sessionId})
+          AND (parent_span_id IS NULL OR operation_name = 'execute_tool')
+        ORDER BY started_at, span_id
+        LIMIT ${raw(String(Math.trunc(maxSpans)))}`,
+    );
+    return sessionRuns(
+      rows.map(({ attributes_json, started, ended, ...row }) => ({
+        ...row,
+        attributes: JSON.parse(attributes_json) as RunSpanRow["attributes"],
+        startedAt: fromChDateTime(started).toISOString(),
+        endedAt: fromChDateTime(ended).toISOString(),
+      })),
+      { maxRuns: MAX_SESSION_RUNS },
+    );
+  }
   const rows = await db
     .select({
       traceId: otelSpans.traceId,

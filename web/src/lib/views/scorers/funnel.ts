@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import type { FunnelCondition, FunnelQuery } from "@/lib/contracts/query";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import { traceScoresCh } from "@/lib/synthesis/metrics/clickhouse";
 import { type FunnelResult, funnelSteps, isUse } from "@/lib/synthesis/metrics/funnel";
 import { type MetricsDb, rowsOf } from "@/lib/synthesis/metrics/query";
 import { loadTraceSteps, TRACE_CAP } from "@/lib/synthesis/metrics/steps";
@@ -83,6 +85,19 @@ async function loadScores(
 ): Promise<Map<string, Map<string, Pick<TraceScore, "value" | "passed">>>> {
   const byTrace = new Map<string, Map<string, Pick<TraceScore, "value" | "passed">>>();
   if (traceIds.length === 0 || scorers.length === 0) return byTrace;
+  const client = await telemetryReadClient();
+  if (client) {
+    for (const { trace_id, scorer_id, value, passed } of await traceScoresCh(
+      client,
+      projectId,
+      traceIds,
+      scorers,
+    )) {
+      const scores = byTrace.get(trace_id) ?? new Map();
+      byTrace.set(trace_id, scores.set(scorer_id, { value: Number(value), passed }));
+    }
+    return byTrace;
+  }
   const list = (items: readonly string[]) =>
     sql.join(
       items.map((item) => sql`${item}`),
