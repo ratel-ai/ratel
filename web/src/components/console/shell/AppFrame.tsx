@@ -299,7 +299,9 @@ export function AppFrame({ data, children }: { data: ShellData; children: ReactN
         projectsInSwitcher={Boolean(data.scopeSwitcher)}
       />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
-      {project && agentPage && !onAgentPage(pathname, project.id) ? <FloatingAgent /> : null}
+      {/* Mounted once for the project, so it keeps its state from page to page; the Agent page is
+          the chat itself, so there it is out of view. */}
+      {project && agentPage ? <FloatingAgent away={onAgentPage(pathname, project.id)} /> : null}
       {data.overlays}
       <Toaster />
     </TooltipProvider>

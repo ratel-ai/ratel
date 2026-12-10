@@ -41,7 +41,7 @@ import { NeedsYouCards } from "./NeedsYouCards";
  * background work there, and the pill takes it over when the member scrolls that area away
  * (`pillHidden`, `useWorkDock`). While that composer is on screen Cmd+E goes to it. The state is `AgentAsks`'s.
  */
-export function FloatingAgent() {
+export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const mac = useIsMac();
   const pathname = usePathname();
   const asks = useAgentAsks();
@@ -67,12 +67,15 @@ export function FloatingAgent() {
   const count = asks?.overviewSetup ? 0 : (asks?.waiting.length ?? 0);
   // On the Overview the page's own composer takes the pill's place, and the panel's working area
   // shows the background work. The pill takes the work over once that area is scrolled away.
-  const hidden = asks
-    ? pillHidden(asks.state, {
-        overviewComposer: asks.overviewComposer,
-        workArea: asks.overviewWorkArea,
-      })
-    : false;
+  // On the Agent page the page is the chat: the widget stays mounted, with its state, out of view.
+  const hidden = away
+    ? true
+    : asks
+      ? pillHidden(asks.state, {
+          overviewComposer: asks.overviewComposer,
+          workArea: asks.overviewWorkArea,
+        })
+      : false;
 
   const pageComposer = asks?.overviewComposer === true && !asks.state.session;
 
@@ -94,6 +97,7 @@ export function FloatingAgent() {
   // Cmd+E toggles; Escape closes. A text field of the page keeps its own keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (away) return;
       const focus = document.activeElement as HTMLElement | null;
       const focusInfo = focus
         ? {
@@ -124,11 +128,13 @@ export function FloatingAgent() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mac, count, view, pageComposer, dispatch]);
+  }, [mac, count, view, pageComposer, dispatch, away]);
 
-  // A click outside closes what is open, as a popover does. A dialog of the page keeps its clicks.
+  // A click outside closes the cards and the box, as a popover does. A dialog of the page keeps its
+  // clicks. The small chat is work in progress: it stays across clicks and pages, until Hide or
+  // Escape.
   useEffect(() => {
-    if (view === "closed") return;
+    if (view === "closed" || view === "chat") return;
     function onPointerDown(event: PointerEvent) {
       const target = event.target as Node | null;
       // Read before the widget's own handlers: a press on a moving pile ends the move, and the card
