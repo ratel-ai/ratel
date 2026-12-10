@@ -38,6 +38,7 @@ runRql(compiled, { projectId }, deps?):
 | `ports/parser.ts`, `adapters/pgsql-ast-parser.ts` | the `RqlParser` port (asynchronous) and its one adapter. The library parses in a pool of `parseWorkers` (2) worker threads (`adapters/parse-pool.ts`, `adapters/parse-worker.ts`). The compile awaits the parse: the server's thread runs other work while a worker parses. A text that a worker does not read in `parseTimeoutMs` is a `syntax_error` (an answer that came in time still counts when the server's thread was held past the deadline), the worker is stopped, and the same text is refused at once for a minute, for every project. A spare worker takes the next parse. Each worker parses `RQL_WARMUP_TEXTS` (3 rounds) before it says it is ready: a grammar that never ran is 10 to 20 times slower on its first parse, and that cold parse sent valid short queries past the deadline on a loaded machine. The deadline counts only the time after ready. A query never fails because no worker is ready: the pool then parses the text in the server's process (`parseSqlInProcess`, after the guard), and the tree is the same (`tests/parse-start.test.ts`). The worker measures its own start. A parse waits at most `parseStartMs` (2 s) for a worker that starts; the worker is not stopped when it is late, and it takes the next parses once it is ready (it is stopped only after `parseStartGiveUpMs`, 60 s). A spare starts only once the first worker is ready. A failed start is tried again after `parseRestartFirstMs` (1 s), doubled on each failure in a row up to `parseRestartMaxMs` (30 s). The server starts the workers at boot (`startRqlParser` in `instrumentation-node.ts`, roles `all` and `api`), one after the other, and logs each event (`parser-log.ts`): `rql_parser_ready` (info), `rql_parser_slow_start`, `rql_parser_late` and `rql_parse_fallback` (warn, the last one at most once in 10 s with a count), `rql_parser_start_failed` (error). The pool and the reporter are on `globalThis`: Next loads the adapter once for the boot and once for the routes. Server only (Node `worker_threads`); `next.config.ts` keeps the package external, so the worker loads it from `node_modules`, and the image build checks it there (`scripts/check-rql-parser.mjs`) |
 | `domain/parse-budget.ts`, `adapters/parse-pool.ts` | the parse time of each project. A parse waits for a free worker in the queue of its project, and the free workers take the waiting projects in turns: the project that had a worker least recently goes first. The queue holds `parseQueueMax` (64) parses, at most `parseQueuePerProject` (16) of one project, each for at most `parseQueueWaitMs` (2 s). A project has `parseBudgetMsPerMinute` (15 s) of parse time in the last minute: the time its parses spent in the parser, as the worker measures it, and the whole deadline for a parse that reached it. Over its budget, or with no place in the queue, a compile is refused at once with no parse: `rql_busy`, with `retryAfterMs` and a fix that says when to try again. The count is of one process: a deployment of several processes gives each its own budget (`tests/parse-bound.test.ts`, `tests/parse-budget.test.ts`) |
 | `query.ts` | kind `sql` of the query object: fills `metricSeams.sql` on import (`sqlQueryRunner`), with the version check, the scope window, the project's properties (read with `loadStoredPropertyNames` only when the text names `properties` or `attributes`), and every error as a `QueryError` with its code and fix |
+| `engine.ts`, `domain/engine.ts` | the engine of a run: the switches `rqlClickhouse` and `rqlClickhouseShadow` (off without a ClickHouse URL and the RQL password), the tables each engine reads, the shadow comparison (section "Which engine runs a query") |
 | `run.ts` | the entry point of a run: `runRql` with the defaults (the RQL pool, the process gate, the places of the pool `rqlPlaces`, the organization of the project, the timeout of `RQL_LIMITS`), the `feature.rql.run` span and the `feature.rql.query_run` event |
 | `domain/run.ts`, `domain/gate.ts` | the gate first, then limit + 1 rows, the cell and byte caps, the `truncated` mark, the values as JSON, and the run errors; the in-process cap of parallel queries per project (`createRqlGate`) and the places of the pool, per organization and in turns (`createRqlPlaces`) |
 | `ports/executor.ts`, `adapters/pg-executor.ts` | the `RqlExecutor` port (`RqlSetupError`, `RqlBusyError`, `RqlQueryError` for an engine without SQLSTATE codes; `checked`: the checked query, for an executor that prints its own SQL) and its node-postgres adapter: one transaction and one cursor per run, read in batches sized by the widest row |
@@ -252,6 +253,30 @@ another project, a forged `SETTINGS`, a write, another setting, another table), 
 of every table, and checks the lookups. `tests/executor-conformance.integration.test.ts` runs the
 same cases on both adapters: rows, the limit, the cell and byte caps, isolation, the timeout and
 the login. Both need `TEST_CLICKHOUSE_URL` (the CI job `clickhouse`); without it they skip.
+
+## Which engine runs a query
+
+`run.ts` chooses the executor of each run (`engine.ts`, the rule in `domain/engine.ts`):
+
+- The switch `rqlClickhouse` (`FF_RQL_CLICKHOUSE`), read with `featureEnabled` for the organization
+  and the project, sends the tables of `RQL_CLICKHOUSE_TABLES` (`traces`, `sessions`, `users`,
+  `events`, `scores`) to ClickHouse. `prompts` and `tool_calls` (`RQL_CLICKHOUSE_LATER`) stay on
+  Postgres until their copy is checked in the shadow mode.
+- An alert rule's run (`purpose: "alert"`) stays on Postgres: it reads the newest minutes by known
+  time, and the copy trails by up to a minute. It never asks the switch.
+- A compile result without its checked query (written by hand) stays on Postgres.
+- Both switches are off when the deployment has no `CLICKHOUSE_URL` or no
+  `CLICKHOUSE_RQL_PASSWORD`, also with `RATEL_EXPERIMENTAL_FEATURES=1`, which turns every switch on.
+- A caller that passes its own `executor` (a test) gets it for every run, with no shadow.
+
+The switch `rqlClickhouseShadow` (`FF_RQL_CLICKHOUSE_SHADOW`) runs a sample of the runs
+(`RQL_SHADOW_SAMPLE`, 10 %) on the other engine too, after the answer is given and never awaited, on
+a gate and places of its own (one shadow per project, two in the process): it never takes a place of
+a real run and never changes the answer. The outcome is logged as `rql_shadow_diff` (warn) when the
+rows differ (in any order, numbers to 9 significant digits) or the shadow failed, and as
+`rql_shadow_same` (debug) otherwise. The log has the project, the table, the engine that answered,
+the row counts and an error code: never a row, a value or the query text. Each run's
+`feature.rql.query_run` event and span name the engine (`rql.engine`).
 
 ## The login of RQL
 

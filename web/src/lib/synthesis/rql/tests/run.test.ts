@@ -241,6 +241,7 @@ test("each run is observed with numbers and an outcome code, never the query or 
   assert.deepEqual(Object.keys(observation).sort(), [
     "columnCount",
     "durationMs",
+    "engine",
     "outcome",
     "projectId",
     "rowCount",
