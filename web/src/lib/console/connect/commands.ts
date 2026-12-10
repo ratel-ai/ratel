@@ -2,7 +2,7 @@
 export function connectCommands(origin: string, code: string): { cli: string; sh: string } {
   const base = origin.replace(/\/+$/, "");
   return {
-    cli: `npx @ratel-ai/cli connect ${code}`,
+    cli: `npx @ratel-ai/cli connect ${code} --url ${base}`,
     sh: `curl -fsSL ${base}/init.sh | sh -s -- ${code}`,
   };
 }

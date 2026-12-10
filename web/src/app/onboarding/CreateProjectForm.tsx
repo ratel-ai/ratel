@@ -7,7 +7,8 @@ import { maskSecret } from "@ratel/design-system/mask";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useActionState, useEffect, useState } from "react";
+import { type ReactNode, useActionState, useEffect, useRef, useState } from "react";
+import { createConnectCodeAction } from "@/app/(console)/project/[projectId]/settings/api-keys/connect-actions";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { OnboardingEmblem } from "@/components/console/onboarding/OnboardingEmblem";
@@ -17,6 +18,12 @@ import {
   type SetupView,
   SetupViewControl,
 } from "@/components/console/sandboxes/SandboxPromptPanel";
+import type { MintConnectCodeState } from "@/lib/console/connect/console";
+import {
+  connectCodeRefreshIn,
+  liveConnectCode,
+  onboardingTracesTarget,
+} from "@/lib/console/connect/onboarding";
 import { navigateUnderVeil } from "@/lib/console/onboarding/arrival-veil";
 import { onboardingKeyNote } from "@/lib/console/onboarding/key-note";
 import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
@@ -171,6 +178,7 @@ function KeyReveal({
   const [captureContent, setCaptureContent] = useState(false);
   const [view, setView] = useState<SetupView>("agent");
   const capture = showCaptureConsent && captureContent;
+  const connectCode = useConnectCode(id, view === "agent");
 
   const dashboardHref = `/project/${id}`;
 
@@ -222,15 +230,15 @@ function KeyReveal({
             <SetupViewControl value={view} onValueChange={setView} className="self-start" />
             {view === "agent" ? (
               <SetupPromptPanel
-                target={{
-                  variant: "traces",
-                  projectName: name,
-                  projectId: id,
+                target={onboardingTracesTarget({
+                  id,
+                  name,
+                  slug,
                   ratelUrl: BASE_URL,
-                  serviceName: slug,
-                  endpoint: ingestUrl,
+                  ingestUrl,
                   captureContent: capture,
-                }}
+                  connectCode,
+                })}
               />
             ) : (
               <SdkQuickstart
@@ -281,6 +289,38 @@ function KeyReveal({
       )}
     </>
   );
+}
+
+/**
+ * A connect code for the Agent view's prompt (`agentConnect`): minted when the view shows, again a
+ * minute before it expires. The agent trades it for a key that goes straight into `.env`. A refused
+ * mint (the switch off, a support session) leaves the prompt without one.
+ */
+function useConnectCode(projectId: string, active: boolean): string | undefined {
+  const [minted, setMinted] = useState<{ state: MintConnectCodeState; at: number } | null>(null);
+  const minting = useRef(false);
+
+  useEffect(() => {
+    if (!active || minted || minting.current) return;
+    minting.current = true;
+    createConnectCodeAction(projectId)
+      .catch((): MintConnectCodeState => ({ ok: false, error: "" }))
+      .then((state) => setMinted({ state, at: Date.now() }))
+      .finally(() => {
+        minting.current = false;
+      });
+  }, [active, minted, projectId]);
+
+  useEffect(() => {
+    if (!minted?.state.ok) return;
+    const timer = window.setTimeout(
+      () => setMinted(null),
+      connectCodeRefreshIn(minted.state, Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [minted]);
+
+  return minted ? liveConnectCode(minted.state, minted.at) : undefined;
 }
 
 /**
