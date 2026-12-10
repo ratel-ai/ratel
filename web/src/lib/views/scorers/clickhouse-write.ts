@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyRow,
   chTime,
@@ -51,3 +52,26 @@ export const scorersOutboxCopy: OutboxCopy = {
     ),
   cascade: [{ table: "scores", column: "scorer_id" }],
 };
+
+registerTelemetryTable({
+  copy: scoresOutboxCopy,
+  chDay: "trace_started_at",
+  pgDays: (projectId, from, to) =>
+    sql`select s.scorer_id::text || ':' || s.trace_id as row_key,
+        (s.trace_started_at at time zone 'UTC')::date as day
+      from trace_scores s
+      where s.project_id = ${projectId}::uuid
+        and s.trace_started_at >= ${from}::timestamptz and s.trace_started_at < ${to}::timestamptz`,
+  reconcile: true,
+});
+
+registerTelemetryTable({
+  copy: scorersOutboxCopy,
+  chDay: "created_at",
+  pgDays: (projectId, from, to) =>
+    sql`select c.id::text as row_key, (c.created_at at time zone 'UTC')::date as day
+      from trace_scorers c
+      where c.project_id = ${projectId}::uuid
+        and c.created_at >= ${from}::timestamptz and c.created_at < ${to}::timestamptz`,
+  reconcile: true,
+});

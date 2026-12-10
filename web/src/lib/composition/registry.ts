@@ -25,6 +25,7 @@ import { runsJobsAfterResponse } from "@/lib/jobs/role";
 import { drainProjectJobs } from "@/lib/jobs/store";
 import { ledgerRegistration } from "@/lib/ledger/register";
 import { enqueueBuildTraceTurnsJob } from "@/lib/ledger/turns/queries";
+import { clickHouseRegistration } from "@/lib/platform/clickhouse/register";
 import { incrementEventUsage } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
@@ -167,6 +168,8 @@ const CORE: Registration[] = [
   alertsRegistration,
   // After the sandboxes: their sweep ends the runs that a trial waits for.
   evalsRegistration,
+  // Last: the ClickHouse backfill, reconcile and deletes, after every module's copy step.
+  clickHouseRegistration,
 ];
 
 export function collectRegistrations(

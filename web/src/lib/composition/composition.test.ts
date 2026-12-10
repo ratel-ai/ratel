@@ -358,6 +358,10 @@ describe("registry root", () => {
         "after:scorers_sweep",
         "after:clickhouse_copy_scores",
         "after:alert_events_prune",
+        "after:clickhouse_project_deletes",
+        "after:clickhouse_backfill",
+        "after:clickhouse_reconcile",
+        "after:clickhouse_retention:retention",
       ],
     );
   });

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { type ChangedRow, type MarkDb, markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
+import { registerTelemetryTable } from "@/lib/platform/clickhouse/backfill";
 import {
   type CopyRow,
   chTime,
@@ -7,6 +8,7 @@ import {
   type OutboxCopy,
   selectRows,
 } from "@/lib/platform/clickhouse/write";
+import { RUNTIME_EVENT_RETENTION_DAYS } from "./maintenance";
 
 /**
  * The ClickHouse copy of tool calls (to `tool_calls`), ADR-0024: the `trace_events` rows of type
@@ -56,3 +58,23 @@ export const toolCallsOutboxCopy: OutboxCopy = {
           and e.type in ('invoke_end', 'invoke_error') and e.tool_id is not null`,
     ),
 };
+
+registerTelemetryTable({
+  copy: toolCallsOutboxCopy,
+  chDay: "occurred_at",
+  pgDays: (projectId, from, to) =>
+    sql`select e.id::text as row_key,
+        (coalesce(e.occurred_at, e.received_at) at time zone 'UTC')::date as day
+      from trace_events e
+      where e.project_id = ${projectId}::uuid and e.type in ('invoke_end', 'invoke_error')
+        and e.tool_id is not null
+        and coalesce(e.occurred_at, e.received_at) >= ${from}::timestamptz
+        and coalesce(e.occurred_at, e.received_at) < ${to}::timestamptz`,
+  reconcile: true,
+  // Postgres prunes only the SDK's own events (`pruneExpiredRuntimeEvents`).
+  retention: {
+    column: "received_at",
+    days: () => RUNTIME_EVENT_RETENTION_DAYS,
+    where: "source = 'sdk'",
+  },
+});

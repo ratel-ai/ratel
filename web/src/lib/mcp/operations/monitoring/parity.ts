@@ -370,7 +370,11 @@ export const PARITY: Readonly<Record<string, Covered>> = {
  * entry here goes.
  */
 export const MCP_ONLY: Readonly<Record<string, string>> = {
+  backfill_project_telemetry:
+    "an operator's repair of the ClickHouse copy; the console has no page for the telemetry store",
   describe_rql_schema: "the console has no RQL page yet",
+  get_clickhouse_sync_status:
+    "an operator's view of the ClickHouse copy; the console has no page for the telemetry store",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
   run_rql: "the console has no RQL page yet",
