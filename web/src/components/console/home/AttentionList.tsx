@@ -76,14 +76,13 @@ export function AttentionList({ items }: { items: readonly AttentionItem[] }) {
   );
 }
 
-/** What the row shows, for what lights it up (`data-entity`): itself and what it is about. */
+/**
+ * What the row shows, for what lights it up (`data-entity`): itself and the tools it is about. An
+ * intent's or a task's name is written from people's asks, so it never goes in an attribute.
+ */
 function entityTokens(item: AttentionItem): string {
   const subject = item.subject;
-  const about = !subject
-    ? []
-    : subject.kind === "tools"
-      ? subject.tools.map((tool) => `tool:${tool.name}`)
-      : [`${subject.kind}:${subject.name}`];
+  const about = subject?.kind === "tools" ? subject.tools.map((tool) => `tool:${tool.name}`) : [];
   return [`attention:${item.key}`, ...about].join(" ");
 }
 

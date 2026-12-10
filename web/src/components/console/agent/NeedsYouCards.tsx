@@ -83,6 +83,7 @@ export function NeedsYouCards({
   condensed = false,
   onFold,
   revisionFor,
+  bare = false,
   emptyDescription = "The agent puts its proposals and findings here. Ask it for one below.",
 }: {
   projectId: string;
@@ -109,6 +110,8 @@ export function NeedsYouCards({
   onFold?: (fold: boolean) => void;
   /** The Overview's setup: Edit makes the open card's next version in place. */
   revisionFor?: (card: NeedsYouCard) => CardRevision;
+  /** No heading row, for a reader only: the pile's edges say there are more (the HUD). */
+  bare?: boolean;
   /** With no card: where the cards come from, and how to ask for one. */
   emptyDescription?: string;
 }) {
@@ -392,6 +395,7 @@ export function NeedsYouCards({
           // agent stands on the bottom of the window, so its heading goes under the cards: there
           // it keeps its place when a card of another height comes forward.
           compact && "surface-glass order-last self-center rounded-full py-1 pr-1.5 pl-3",
+          bare && "sr-only",
           // Folded: the open card's topic and title in one line, over the conversation.
           condensed && "surface-lifted rounded-xl py-1.5 pr-1.5 pl-3.5",
         )}
@@ -425,7 +429,7 @@ export function NeedsYouCards({
             {count} waiting
           </Badge>
         ) : null}
-        {count > 1 ? (
+        {count > 1 && !bare ? (
           <nav className="ml-auto flex items-center gap-0.5" aria-label="Cards">
             <IconButton
               label="Previous card"

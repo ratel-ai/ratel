@@ -50,7 +50,7 @@
  * The cards in the conversation: the plain lifted surface, with no topic color and no milky
  * share of the ink, and a hairline so a card's edge reads on the page.
  */
-[data-overview-agent] {
+:is([data-overview-agent], [data-agent-hud]) {
   --ds-lift-tint: 0%;
   --ds-lift-tint-strong: 0%;
 }
@@ -58,7 +58,7 @@
  * The cards on the page: one quiet step above the page, a hairline and a low shadow, no sheen.
  * They stay where they are on hover; the hairline says it.
  */
-[data-overview-agent] .surface-lifted:not([data-mini]) {
+:is([data-overview-agent], [data-agent-hud]) .surface-lifted:not([data-mini]) {
   background-color: color-mix(in oklab, var(--ds-fg) 4%, var(--ds-app));
   background-image: none;
   box-shadow:
@@ -78,7 +78,7 @@
   }
 }
 /* The cards under the open one: the same surface, only their edges show, the lower one fainter. */
-[data-overview-agent] [data-pile] {
+:is([data-overview-agent], [data-agent-hud]) [data-pile] {
   filter: none;
   background-color: color-mix(in oklab, var(--ds-fg) 3%, var(--ds-app));
   box-shadow: none;
@@ -86,22 +86,22 @@
     transform var(--deck-ms, 220ms) cubic-bezier(0.32, 0.72, 0, 1),
     outline-color 150ms ease-out;
 }
-[data-overview-agent] [data-pile="2"] {
+:is([data-overview-agent], [data-agent-hud]) [data-pile="2"] {
   outline-color: color-mix(in oklab, var(--ds-fg) 5%, transparent);
 }
-[data-overview-agent] [data-pile]:hover {
+:is([data-overview-agent], [data-agent-hud]) [data-pile]:hover {
   outline-color: color-mix(in oklab, var(--ds-fg) 16%, transparent);
 }
 /*
  * The next card's words in the first card of the pile: hidden while it is only an edge, they show
  * as the deck lifts it to the open place. The card inside is only its words: the pile is its surface.
  */
-[data-overview-agent] [data-deck] [data-pile-face] {
+:is([data-overview-agent], [data-agent-hud]) [data-deck] [data-pile-face] {
   opacity: calc(var(--p, 0) * 2);
   transition: opacity var(--deck-ms, 220ms) ease-out;
   pointer-events: none;
 }
-[data-overview-agent] [data-deck] [data-pile-face] > [data-card] {
+:is([data-overview-agent], [data-agent-hud]) [data-deck] [data-pile-face] > [data-card] {
   background: none;
   box-shadow: none;
   outline: none;
@@ -350,7 +350,7 @@
   }
 }
 /* Each line of the card's words becomes a bar of the skeleton, the gaps between lines kept. */
-[data-overview-agent] [data-card][data-revising] [data-card-words] {
+:is([data-overview-agent], [data-agent-hud]) [data-card][data-revising] [data-card-words] {
   color: transparent;
   border-radius: 0.25rem;
   box-decoration-break: clone;
@@ -366,7 +366,7 @@
   user-select: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-overview-agent] [data-card][data-revising] [data-card-words] {
+  :is([data-overview-agent], [data-agent-hud]) [data-card][data-revising] [data-card-words] {
     animation: none;
   }
 }
@@ -377,7 +377,7 @@
     filter: blur(2px);
   }
 }
-[data-overview-agent] [data-card]:has([data-card-version]) [data-card-words] {
+:is([data-overview-agent], [data-agent-hud]) [data-card]:has([data-card-version]) [data-card-words] {
   animation: card-words-in 320ms ease-out;
 }
 @keyframes setup-note-in {
@@ -386,7 +386,7 @@
     translate: 0 4px;
   }
 }
-[data-overview-agent] [data-card-version] {
+:is([data-overview-agent], [data-agent-hud]) [data-card-version] {
   animation: setup-note-in 220ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
@@ -434,9 +434,9 @@
   background: color-mix(in oklab, var(--ds-fg) 8%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-overview-agent] [data-card][data-revising] :is(h3, p),
+  :is([data-overview-agent], [data-agent-hud]) [data-card][data-revising] :is(h3, p),
   [data-entity][data-flash],
-  [data-overview-agent] [data-card-version] {
+  :is([data-overview-agent], [data-agent-hud]) [data-card-version] {
     animation: none;
   }
 }
@@ -466,5 +466,48 @@
 @media (prefers-reduced-motion: reduce) {
   .done-line-in {
     animation: none;
+  }
+}
+
+/* In the HUD a card floats over the page: it never grows past the window, its own words scroll. */
+[data-agent-hud] [data-card] {
+  max-height: min(60vh, 32rem);
+  overflow-y: auto;
+}
+
+/*
+ * The pill grows into the text box: the box opens from the pill's shape and place (a pill at the
+ * bottom middle) to its own, and its contents come in as it gets there. The pill comes back the
+ * same way, small, when the box closes.
+ */
+@keyframes pill-grow {
+  from {
+    clip-path: inset(calc(100% - 2.25rem) calc(50% - 5.5rem) 0 round 999px);
+  }
+  to {
+    clip-path: inset(0 round 1rem);
+  }
+}
+@keyframes pill-grow-content {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes pill-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pill-grow {
+    animation: pill-grow 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .pill-grow > * > * {
+    animation: pill-grow-content 200ms ease-out 70ms backwards;
+  }
+  .pill-in {
+    animation: pill-in 160ms ease-out;
   }
 }

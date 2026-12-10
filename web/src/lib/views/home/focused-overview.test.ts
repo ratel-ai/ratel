@@ -239,7 +239,9 @@ test("the page is the person's layout: their order, and no removed widget", asyn
     "health",
     "alerts",
   ]);
-  for (const id of OVERVIEW_WIDGETS) {
+  // The agent's block is the setup's (`overviewSetup`): the page draws it only with its panel.
+  const widgets = OVERVIEW_WIDGETS.filter((id) => id !== "agent");
+  for (const id of widgets) {
     const others = OVERVIEW_WIDGETS.filter((other) => other !== id);
     assert.deepEqual(order(page(await load({}, { layout: removed(...others) }))), [id], "alone");
   }
@@ -383,7 +385,8 @@ test("each widget leads somewhere", async () => {
 test("the Add widget dialog lists what the server offers", () => {
   assert.deepEqual(
     offeredTo(DEFAULT_LAYOUT).map(({ id }) => id),
-    OVERVIEW_WIDGETS,
+    // Without the setup's switch the agent's block is not offered.
+    OVERVIEW_WIDGETS.filter((id) => id !== "agent"),
   );
   assert.deepEqual(
     offeredTo(DEFAULT_LAYOUT.filter(({ id }) => id !== "health")).map(({ id }) => id),

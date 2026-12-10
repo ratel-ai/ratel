@@ -200,6 +200,8 @@ export function FloatingAgent() {
         <section
           aria-label="Waiting cards"
           className="pointer-events-auto flex w-full max-w-xl flex-col gap-2"
+          // The Overview's cards, with their look and their drag: one pile, no bar of badges.
+          data-agent-hud=""
         >
           <NeedsYouCards
             key={state.arrived ?? "stack"}
@@ -215,12 +217,19 @@ export function FloatingAgent() {
             }}
             linkedId={asks.replyTo?.id ?? null}
             dismissErrors={asks.dismissErrors}
-            size="compact"
+            bare
           />
         </section>
       ) : null}
       {boxShown ? (
-        <section aria-label="Ask the agent" className="pointer-events-auto w-full max-w-xl">
+        <section
+          aria-label="Ask the agent"
+          className={cn(
+            "pointer-events-auto w-full max-w-xl",
+            // Opened from the pill, the box grows out of it, where it was.
+            state.view === "composer" && "pill-grow",
+          )}
+        >
           <AgentComposer
             {...composerProps}
             // The examples of the page wait while the stack shows above the box.
@@ -270,6 +279,8 @@ export function FloatingAgent() {
       <button
         ref={pill}
         type="button"
+        // The box takes the pill's place while it is open; the pill comes back when it closes.
+        hidden={state.view === "composer"}
         // The pill under the stack opens the box. On the Overview's setup the page shows the
         // cards itself, so the pill goes to the box at once.
         onClick={() => asks.dispatch({ type: "click", cards: stackCards })}
@@ -277,7 +288,7 @@ export function FloatingAgent() {
         aria-label={pillLabel(phase, stackCards, state.asks.length)}
         // Where the background work shows: a reply's card lands here, from any surface.
         {...{ [WORK_TARGET]: "" }}
-        className="surface-glass pointer-events-auto flex h-9 max-w-md items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        className="pill-in surface-glass pointer-events-auto flex h-9 max-w-md items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         {phase === "working" ? (
           <>
