@@ -1,0 +1,101 @@
+/*
+ * The Privacy preview: a masked value flashes softly between the reader's text and its mask.
+ * Both sides sit in one grid cell, so the line does not move; one fades out while the other
+ * fades in, and a soft orange haze (no box) brightens while the mask shows. Reduced motion shows the mask only.
+ * `syncPreviewAnimations` starts every `pii-*` animation at the page's zero, so all marks flash together.
+ */
+.pii-flip {
+  display: inline-grid;
+  justify-items: center;
+}
+.pii-flip > * {
+  grid-area: 1 / 1;
+}
+
+/* No box: a soft orange haze behind the value, feathered by a blur, that brightens with the mask. */
+.pii-mark {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  color: var(--color-accent-mark);
+  padding: 0 0.2em;
+}
+.pii-mark::before {
+  content: "";
+  position: absolute;
+  inset: -0.1em -0.25em;
+  z-index: -1;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-accent) 30%, transparent);
+  filter: blur(7px);
+  animation: pii-haze 3.2s ease-in-out infinite;
+}
+.pii-flip > [data-side="original"] {
+  animation: pii-fade-out 3.2s ease-in-out infinite;
+}
+.pii-flip > [data-side="masked"] {
+  animation: pii-fade-in 3.2s ease-in-out infinite;
+}
+
+@keyframes pii-fade-out {
+  0%,
+  30% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  50%,
+  80% {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@keyframes pii-fade-in {
+  0%,
+  30% {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+  50%,
+  80% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+}
+
+@keyframes pii-haze {
+  0%,
+  30% {
+    opacity: 0.45;
+  }
+  50%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.45;
+  }
+}
+
+/* The rule tester shows the result only: no fade. */
+.pii-mark.pii-still::before {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pii-mark::before,
+  .pii-flip > * {
+    animation: none;
+  }
+  .pii-flip > [data-side="original"] {
+    opacity: 0;
+  }
+}

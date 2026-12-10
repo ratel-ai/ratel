@@ -30,6 +30,7 @@ import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse
 import { getDb } from "@/lib/platform/db/client";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
+import { storableRow } from "@/lib/platform/storable";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { NON_ROUND_TRIP_OPERATIONS } from "./constants";
 
@@ -395,7 +396,9 @@ export async function insertOtelSpans(
 
   const byId = new Map<string, NewOtelSpan>();
   for (const row of rows) {
-    if (!byId.has(row.id)) byId.set(row.id, { ...row, projectId });
+    // A NUL or half of a surrogate pair in a span's text (a prompt cut in the middle of an emoji)
+    // makes Postgres refuse the statement, and with it every span of the export.
+    if (!byId.has(row.id)) byId.set(row.id, storableRow({ ...row, projectId }));
   }
 
   const uniqueRows = [...byId.values()];

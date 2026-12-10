@@ -72,6 +72,16 @@ export interface StoreLogsDeps {
   /** Restate a stored model call with its new `gen_ai` logs; absent, off. */
   genAiLogJoin?: GenAiLogJoinDeps;
   otlpRawCapture?: OtlpRawCaptureDeps;
+  /**
+   * PII Redaction (`lib/ingest/pii`, ADR-0024): masks the body and the attributes of the rows, in
+   * place, and says whether the project redacts. A failure fails the export. Absent, off.
+   */
+  redaction?: {
+    logs(
+      projectId: string,
+      rows: readonly { body: unknown; attributes: Record<string, unknown> }[],
+    ): Promise<boolean>;
+  };
   ingestLog?: IngestLogDeps;
   trackServerEvent?: typeof trackServerEventFn;
 }
@@ -89,6 +99,17 @@ export async function storeLogExport(
 ): Promise<StoreLogsResult> {
   const { projectId, organization, appendOnly, receivedAt, redelivers } = context;
   const { rows, dropped } = toOtelLogRows(projectId, records, receivedAt);
+  // Personal data out of what is stored. A row's id is made above from what was sent, so a record
+  // that is delivered again is still the same row.
+  // Fail closed: when it cannot run nothing is stored, and the caller retries.
+  let redacted = false;
+  try {
+    redacted = (await deps.redaction?.logs(projectId, rows)) ?? false;
+  } catch (error) {
+    observers.logError("pii redaction failed", error, { project_id: projectId });
+    observers.captureFailure(error);
+    return { ok: false, stage: "storage" };
+  }
   const stored = appendOnly ? rows.map(({ catalogDefinition: _definition, ...row }) => row) : rows;
   let accepted = 0;
   if (stored.length > 0) {
@@ -134,7 +155,8 @@ export async function storeLogExport(
       traceIds: [...new Set(records.flatMap((record) => (record.traceId ? [record.traceId] : [])))],
     },
     organization,
-    deps.otlpRawCapture,
+    // The body of a project that redacts holds what the rows no longer do: it is not kept.
+    redacted ? undefined : deps.otlpRawCapture,
     {
       logError: observers.logError,
       logWarn: observers.logWarn,

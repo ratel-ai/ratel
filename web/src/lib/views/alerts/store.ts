@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { lockProjectScope } from "@/lib/platform/db/project-lock";
 import { storedQuery } from "@/lib/views/alerts/parse-rule";
@@ -9,6 +9,7 @@ import {
   alertRules,
 } from "@/lib/views/alerts/schema";
 import {
+  type AddedAlertRule,
   type AlertDraft,
   type AlertingRule,
   type AlertRule,
@@ -86,6 +87,40 @@ export async function listAlertingRules(
     const { query } = storedQuery(row.query);
     return query ? [{ ...row, query }] : [];
   });
+}
+
+/**
+ * The rules added since `since` that are on and do not alert now, newest first: a rule just made
+ * has no data to fire on, and the Overview still shows it. A rule that needs attention is left out.
+ */
+export async function listAddedAlertRules(
+  projectId: string,
+  since: Date,
+  db: Pick<AlertsDb, "select"> = getDb(),
+  limit = 5,
+): Promise<AddedAlertRule[]> {
+  const rows = await db
+    .select({
+      id: alertRules.id,
+      name: alertRules.name,
+      query: alertRules.query,
+      state: alertRules.state,
+      createdAt: alertRules.createdAt,
+    })
+    .from(alertRules)
+    .where(
+      and(
+        eq(alertRules.projectId, projectId),
+        eq(alertRules.enabled, true),
+        ne(alertRules.state, "alerting"),
+        gte(alertRules.createdAt, since),
+      ),
+    )
+    .orderBy(desc(alertRules.createdAt), asc(alertRules.id))
+    .limit(limit);
+  return rows.flatMap(({ query, state, ...row }) =>
+    storedQuery(query).query && state !== "alerting" ? [{ ...row, state }] : [],
+  );
 }
 
 export async function getAlertRule(

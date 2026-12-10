@@ -39,7 +39,7 @@ import {
   recordOutcomesForRun,
 } from "@/lib/readings/trace-signals/outcomes/run-job";
 import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
-import { readRunSteps, runStepsEnabled } from "@/lib/readings/trace-signals/run-steps/read";
+import { readRunSteps } from "@/lib/readings/trace-signals/run-steps/read";
 import type { StoredRunSteps } from "@/lib/readings/trace-signals/run-steps/types";
 import type { TraceSignalRow } from "@/lib/readings/trace-signals/schema";
 import { foldFailureCards } from "@/lib/readings/trace-signals/self-corrections/fold";
@@ -222,12 +222,7 @@ export interface ComputeJobDeps {
   ) => Promise<Partial<WorkflowConfig> | null>;
   /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
   fixedWindow?: (projectId: string) => Promise<boolean>;
-  /**
-   * `runSteps` for the project (ADR-0020): on, the run stores `summary.runSteps` and raises the
-   * run-level issues. Absent, off: the run is the one before #571.
-   */
-  runStepsEnabled?: (projectId: string, organization: unknown) => Promise<boolean>;
-  /** The window's spans folded into step sequences. */
+  /** The window's spans folded into step sequences (ADR-0020), stored as `summary.runSteps`. */
   readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
   timeBudgetMs: number;
@@ -288,8 +283,6 @@ function defaultDeps(config: Config): ComputeJobDeps {
     workflowMining: (projectId, organization) => workflowMiningFor(projectId, organization, config),
     unifiedRunStatus: readUnifiedRunStatus,
     fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
-    runStepsEnabled: (projectId, organization) =>
-      runStepsEnabled(projectId, organizationIdOf(organization).organizationId, config),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     storeHealthScore: async (projectId, runId, turnsRead, pillars) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
@@ -438,16 +431,12 @@ export async function computeProjectTraceSignals(
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
     const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
-    // One switch for the whole fix (ADR-0020): step sequences, and the run-level issues read from the steps.
-    const stepsOn = (await deps.runStepsEnabled?.(projectId, organization)) ?? false;
-    const hostSignals = stepsOn;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(mining ? { workflowMining: mining } : {}),
       ...(unified ? { unifiedRunStatus: true } : {}),
       ...(fixedWindow ? { fixedWindow: true } : {}),
-      ...(hostSignals ? { hostSignals } : {}),
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -474,7 +463,7 @@ export async function computeProjectTraceSignals(
     );
     const outcomes = await outcomesFor(projectId, window, startedAt, deps);
     const hallucinations = await hallucinationsFor(projectId, window, startedAt, deps);
-    const runSteps = stepsOn ? await runStepsFor(projectId, window, deps) : null;
+    const runSteps = await runStepsFor(projectId, window, deps);
     const finishedAt = deps.now();
     const partial = missedBacklog(unbuiltAtStart, result.turnsScanned);
     const earlyReading =
@@ -762,8 +751,8 @@ async function writePlacementFor(
 }
 
 /**
- * Best-effort, behind `runSteps` (ADR-0020): the window's steps as step sequences. Off, or on a failed read,
- * none: the run stores what it stored before.
+ * Best-effort (ADR-0020): the window's steps as step sequences. On a failed read, none: the run
+ * stores the rest.
  */
 async function runStepsFor(
   projectId: string,
@@ -1099,12 +1088,4 @@ export async function enqueueEarlyFirstReading(
     });
     return false;
   }
-}
-
-/** The organization's id as a flag subject's part, when the record has one. */
-function organizationIdOf(organization: unknown): { organizationId?: string } {
-  if (typeof organization !== "object" || organization === null || !("id" in organization)) {
-    return {};
-  }
-  return typeof organization.id === "string" ? { organizationId: organization.id } : {};
 }

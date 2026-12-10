@@ -388,6 +388,49 @@ test("an import rewrite updates every decoded column of a stored span and counts
   assert.equal(await countRows(client), 2);
 });
 
+test("a span whose text holds a NUL or half of a surrogate pair is stored without it", async () => {
+  const { client, db } = await setup();
+  // A text cut in the middle of an emoji keeps one half of the pair.
+  const halfPair = "\ud83d";
+
+  const stored = await insertOtelSpans(
+    PROJECT_ID,
+    [
+      span({
+        name: "agent\0.run",
+        serviceName: `fixture${halfPair}`,
+        attributes: {
+          "gen_ai.prompt": `hello ${halfPair}`,
+          "key\0": "nul\0inside",
+          nested: { list: [`cut ${halfPair}`, "whole \ud83d\ude00"] },
+        },
+        experimentAttrs: { note: `a${halfPair}b` },
+      }),
+    ],
+    db,
+  );
+
+  assert.deepEqual(stored, { accepted: 1 });
+  const { rows } = await client.query<{
+    name: string;
+    service_name: string;
+    attributes: Record<string, unknown>;
+    experiment_attrs: Record<string, unknown>;
+    started_at: Date;
+  }>(`select name, service_name, attributes, experiment_attrs, started_at from otel_spans`);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].name, "agent.run");
+  assert.equal(rows[0].service_name, "fixture\ufffd");
+  assert.deepEqual(rows[0].attributes, {
+    "gen_ai.prompt": "hello \ufffd",
+    key: "nulinside",
+    nested: { list: ["cut \ufffd", "whole \ud83d\ude00"] },
+  });
+  assert.deepEqual(rows[0].experiment_attrs, { note: "a\ufffdb" });
+  // A date is not text: it is stored as it was given.
+  assert.deepEqual(rows[0].started_at, new Date("2026-07-29T12:00:00.000Z"));
+});
+
 async function countRows(client: PGlite): Promise<number> {
   const { rows } = await client.query<{ n: number }>(`select count(*)::int as n from otel_spans`);
   return rows[0].n;

@@ -197,7 +197,7 @@ function resultSaysNoSuchTool(span: DecodedSpan): boolean {
  * A hash the emitter computed itself (RTL-410): a host that never sends a
  * tool's arguments can still say two calls were the same call. Stored apart,
  * as `sent_arg_hash`: `arg_hash` stays the hash of the sent arguments, and
- * only the readings behind `runSteps` read the sent one (ADR-0020).
+ * only the run-level readings read the sent one (ADR-0020).
  */
 export const ARG_HASH_KEY = "ratel.tool.arg_hash";
 const MAX_ARG_HASH = 64;

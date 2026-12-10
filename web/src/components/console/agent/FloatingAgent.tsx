@@ -1,61 +1,64 @@
 "use client";
 
 import { Badge } from "@ratel/design-system/badge";
-import { buttonVariants } from "@ratel/design-system/button-variants";
+import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
 import { Spinner } from "@ratel/design-system/spinner";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
-import { Sparkles } from "lucide-react";
-import Link from "next/link";
+import { Check } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { pageIdentity } from "@/lib/agents/page/context";
-import { agentHref } from "@/lib/agents/paths";
-import { pageExamples } from "@/lib/views/agent-chat/examples";
+import { pageExamples, pagePlaceholder } from "@/lib/views/agent-chat/examples";
 import {
+  type Answered,
+  type Ask,
+  answeredNow,
   askStatus,
+  isNewChatKey,
   isToggleKey,
   ownsShortcut,
   pillHidden,
+  pillMore,
   pillPhase,
+  pillText,
 } from "@/lib/views/agent-widget/machine";
 import { cardTopic } from "@/lib/views/home/card-topic";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
-import { WORK_TARGET } from "./AgentCardMinimize";
-import { AgentComposer, useIsMac } from "./AgentComposer";
+import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
+import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentSmallChat } from "./AgentSmallChat";
 import { NeedsYouCards } from "./NeedsYouCards";
+import { setToastSlot, useToastDock } from "./toast-dock";
 
 /**
  * The floating agent (plan decision floating-agent): a small pill at the bottom of each project
- * page. Cmd+E (Ctrl+E outside macOS) opens the waiting cards as a compact stack, a second press
- * the compact composer (the stack also has an "Ask the agent" button for it). Enter works with the
+ * page. A click on it and Cmd+E (Ctrl+E outside macOS) are one gesture: open, or close what is
+ * open. Open is the small chat while the member has a session, else the box with the waiting
+ * cards over it; New in the small chat leaves the session for the box (`widgetReducer`). Enter works with the
  * member here: the composer closes, the route stays, the agent works on this page, and the small
  * chat opens at once with its steps and its answer. Cmd+Enter asks in the background: the pill shows
- * the run's latest step, and the answer arrives as a private card on top of the stack. Escape or
- * a click outside closes what is open. Reply on a card of the stack opens the composer under the
+ * the run's latest step, and the answer arrives as a private card on top of the stack. Escape
+ * closes what is open; a click outside closes all but the small chat. Reply on a card of the stack opens the composer under the
  * stack, linked to the card: a send goes to the card's thread and the card becomes the pill, which
  * then shows the work, and comes back from it when the agent is done; Escape in the linked composer removes only the link. On the Overview the
  * pill fades out while the page's own composer is on screen: the panel's working area shows the
  * background work there, and the pill takes it over when the member scrolls that area away
  * (`pillHidden`, `useWorkDock`). While that composer is on screen Cmd+E goes to it. The state is `AgentAsks`'s.
  */
-export function FloatingAgent() {
+export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const mac = useIsMac();
+  const modKey = useModKey();
   const pathname = usePathname();
   const asks = useAgentAsks();
   const root = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLButtonElement>(null);
   const view = asks?.state.view ?? "closed";
-  // The composer under the stack: Reply on a card opens it, and it stays while the stack shows.
-  // It is the composer of the `composer` view too, one instance: the next Cmd+E takes the stack
-  // away and the text and the link stay together in it.
-  const [replyBox, setReplyBox] = useState(false);
-  useEffect(() => {
-    if (view !== "cards") setReplyBox(false);
-  }, [view]);
-  const boxShown = view === "composer" || (view === "cards" && replyBox);
+  // Open, the widget is one place: the waiting cards, when there are some, over the box.
+  const boxShown = view === "composer" || view === "cards";
   // The widget's text box went away: what it answered goes with it.
   const boxWasShown = useRef(false);
   const unlinkReply = asks?.unlinkReply;
@@ -63,15 +66,19 @@ export function FloatingAgent() {
     if (boxWasShown.current && !boxShown) unlinkReply?.();
     boxWasShown.current = boxShown;
   }, [boxShown, unlinkReply]);
+  // The waiting cards open with the box on every page; on the Overview they fly from its pile.
   const count = asks?.waiting.length ?? 0;
   // On the Overview the page's own composer takes the pill's place, and the panel's working area
   // shows the background work. The pill takes the work over once that area is scrolled away.
-  const hidden = asks
-    ? pillHidden(asks.state, {
-        overviewComposer: asks.overviewComposer,
-        workArea: asks.overviewWorkArea,
-      })
-    : false;
+  // On the Agent page the page is the chat: the widget stays mounted, with its state, out of view.
+  const hidden = away
+    ? true
+    : asks
+      ? pillHidden(asks.state, {
+          overviewComposer: asks.overviewComposer,
+          workArea: asks.overviewWorkArea,
+        })
+      : false;
 
   const pageComposer = asks?.overviewComposer === true && !asks.state.session;
 
@@ -90,9 +97,11 @@ export function FloatingAgent() {
   }, [work, reducedMotion]);
   const dispatch = asks?.dispatch;
 
-  // Cmd+E toggles; Escape closes. A text field of the page keeps its own keys.
+  // Cmd+E toggles; Cmd+Shift+O is New in the small chat; Escape closes. A text field of the page
+  // keeps its own keys.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (away) return;
       const focus = document.activeElement as HTMLElement | null;
       const focusInfo = focus
         ? {
@@ -112,6 +121,11 @@ export function FloatingAgent() {
         dispatch?.({ type: "toggle", cards: count });
         return;
       }
+      if (view === "chat" && isNewChatKey(event, mac) && ownsShortcut(focusInfo)) {
+        event.preventDefault();
+        dispatch?.({ type: "new", cards: count, at: Date.now() });
+        return;
+      }
       // An open dialog of the page owns Escape.
       if (
         event.key === "Escape" &&
@@ -123,13 +137,17 @@ export function FloatingAgent() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mac, count, view, pageComposer, dispatch]);
+  }, [mac, count, view, pageComposer, dispatch, away]);
 
-  // A click outside closes what is open, as a popover does. A dialog of the page keeps its clicks.
+  // A click outside closes the cards and the box, as a popover does. A dialog of the page keeps its
+  // clicks. The small chat is work in progress: it stays across clicks and pages, until Hide or
+  // Escape.
   useEffect(() => {
-    if (view === "closed") return;
+    if (view === "closed" || view === "chat") return;
     function onPointerDown(event: PointerEvent) {
       const target = event.target as Node | null;
+      // Read before the widget's own handlers: a press on a moving pile ends the move, and the card
+      // pressed may be drawn anew, no longer in the widget, by the time the press got here.
       if (!target || root.current?.contains(target)) return;
       // So does a toast: Undo of a dismissed card must not close the stack.
       if (
@@ -140,9 +158,23 @@ export function FloatingAgent() {
         return;
       dispatch?.({ type: "escape" });
     }
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [view, dispatch]);
+
+  const { words, more } = usePillWords(asks);
+  // The pile is the HUD's only while it has cards: the last one gone, the page shows that
+  // nothing waits, in its own place, and the HUD keeps the box alone.
+  const hudCards = view === "cards" && count > 0;
+  useCardsFlight(root, hudCards, reducedMotion);
+  // The console's toasts sit on the widget, and follow it.
+  useToastDock(root, hidden || !asks);
+  // Only a change moves them: the pill coming back into view does not replay it.
+  const wordsBox = useRef<HTMLSpanElement>(null);
+  const moreBox = useRef<HTMLSpanElement>(null);
+  // New words come in: the system's ease-out. The count's pop has its own curve.
+  useChangeMotion(wordsBox, words, WORDS_IN, 200, reducedMotion, "cubic-bezier(0.22, 1, 0.36, 1)");
+  useChangeMotion(moreBox, more, COUNT_POP, 320, reducedMotion);
 
   // Closing hands the focus back to the pill when it was inside the widget.
   const wasOpen = useRef(false);
@@ -154,11 +186,14 @@ export function FloatingAgent() {
     wasOpen.current = open;
   }, [view]);
 
+  const answered = useAnswered(asks?.state.answered ?? NO_ANSWERED, asks?.waiting ?? NO_CARDS);
   if (!asks) return null;
   const { state, projectId, waiting, sending, error } = asks;
   const phase = pillPhase(state, waiting.length);
-  const modKey = mac ? "⌘" : "Ctrl+";
-  const latest = state.asks.at(-1);
+  const stackCards = waiting.length;
+  const pageId = pageIdentity(pathname, projectId)?.id ?? null;
+  // The examples of the page wait while cards show above the box.
+  const examples = state.view === "composer" ? pageExamples(pageId) : undefined;
   const replyProps = {
     replyTo: asks.replyTo ? { topic: cardTopic(asks.replyTo), title: asks.replyTo.title } : null,
     onReply: (text: string) =>
@@ -168,147 +203,640 @@ export function FloatingAgent() {
         root.current?.querySelector(`[data-card="${asks.replyTo?.id}"]`) ?? null,
       ),
     onClearReply: asks.unlinkReply,
+    // With the setup, a reply makes the card's next version, here, in its place.
+    ...(asks.cardVersions ? { replyHint: "reply, the agent makes a new version of the card" } : {}),
   };
   const composerProps = {
     size: "compact" as const,
     autoFocus: true,
     empty: false,
-    placeholder: "Ask, or tell it what to do on this page…",
+    // What the agent can do on this page, with a concrete verb.
+    placeholder: pagePlaceholder(pageId),
     sending,
     error,
     onSend: (text: string) => asks.ask(text, "background"),
     onSendHere: (text: string) => asks.ask(text, "interactive"),
     hint: { send: "ask in the background", here: "work with me here" },
-    className: "surface-glass p-2",
     ...replyProps,
   };
   return (
     <div
       ref={root}
       className={cn(
-        "pointer-events-none fixed inset-x-0 bottom-4 z-panel flex flex-col items-center gap-2 px-4",
-        "transition-[opacity,translate] duration-200 ease-enter motion-reduce:transition-none",
+        // Centered on the page, beside the rail: it moves with the rail as it folds.
+        "pointer-events-none fixed inset-x-0 bottom-4 z-panel flex flex-col items-center gap-2 px-4 md:left-60 md:[[data-rail=collapsed]_&]:left-12",
+        "transition-[left,opacity,translate] duration-200 ease-enter motion-reduce:transition-none",
         hidden && "translate-y-3 opacity-0",
       )}
       data-floating-agent={state.view}
       data-hidden={hidden || undefined}
       inert={hidden}
     >
-      {state.view === "cards" ? (
+      {hudCards ? (
         <section
           aria-label="Waiting cards"
-          className="pointer-events-auto flex w-full max-w-xl flex-col gap-2"
+          className="hud-rise pointer-events-auto flex w-full max-w-xl flex-col gap-2"
+          // The Overview's cards, with their look and their drag: one pile, no bar of badges.
+          data-agent-hud=""
+          // The pile unfolds once, when the HUD opens: a card that joins it later does not.
+          onAnimationEnd={(event) => {
+            if (event.animationName === "hud-pile-unfold") event.currentTarget.dataset.risen = "";
+          }}
         >
           <NeedsYouCards
-            key={state.arrived ?? "stack"}
+            // A card's next version opens the pile again, on top.
+            key={asks.revisions.pinned ?? state.arrived ?? "stack"}
             projectId={projectId}
             cards={waiting}
+            front={asks.pileFront}
+            onFront={asks.setPileFront}
             onAct={asks.act}
             onDismiss={asks.dismiss}
             onReply={(card) => {
               asks.linkReply(card);
-              setReplyBox(true);
-              // The box may be there already: the focus goes to it once it is drawn.
+              // The focus goes to the box under the cards.
               requestAnimationFrame(() => root.current?.querySelector("textarea")?.focus());
             }}
             linkedId={asks.replyTo?.id ?? null}
             dismissErrors={asks.dismissErrors}
-            size="compact"
+            revisionFor={
+              asks.cardVersions
+                ? (card) => ({
+                    revising: card.id in asks.revisions.working,
+                    replaced: asks.revisions.replaced.includes(card.id),
+                  })
+                : undefined
+            }
+            bare
           />
-          {replyBox ? null : (
-            <button
-              type="button"
-              onClick={() => asks.dispatch({ type: "toggle", cards: waiting.length })}
-              className="surface-glass flex items-center gap-2 self-center rounded-full px-3 py-1 text-xs text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <Sparkles aria-hidden className="size-3.5" /> Ask the agent
-              <Kbd>{modKey}E</Kbd>
-            </button>
-          )}
         </section>
       ) : null}
+      {hudCards ? (
+        // With the cards open, the toasts show here, between the cards and the box, in its glass.
+        <div
+          ref={setToastSlot}
+          data-toast-slot=""
+          className="pointer-events-auto w-full max-w-xl empty:hidden"
+        />
+      ) : null}
       {boxShown ? (
-        <section aria-label="Ask the agent" className="pointer-events-auto w-full max-w-xl">
+        <section
+          aria-label="Ask the agent"
+          className={cn(
+            "pointer-events-auto w-full max-w-xl",
+            // Opened from the pill, the box grows out of it, where it was.
+            "pill-grow",
+          )}
+          // A card answered from here goes to its chip over the box, and comes back from it.
+          {...{ [HUD_BOX]: "" }}
+        >
+          {state.asks.length > 0 || answered.length > 0 ? (
+            <WorkRow
+              asks={state.asks}
+              answered={answered}
+              onReopen={(threadId) => asks.dispatch({ type: "reopen", threadId, at: Date.now() })}
+              onPeek={(threadId) => asks.dispatch({ type: "peek", threadId })}
+            />
+          ) : null}
           <AgentComposer
             {...composerProps}
-            // The examples of the page wait while the stack shows above the box.
-            examples={
-              state.view === "composer"
-                ? pageExamples(pageIdentity(pathname, projectId)?.id ?? null)
-                : undefined
+            examples={examples}
+            // The glass holds the box and its examples; a box alone needs no second frame. Its
+            // corners are the box's, out by its padding (20 + 8), so the two curves run together.
+            className={
+              examples?.length && !asks.replyTo ? "surface-glass rounded-[1.75rem]! p-2" : undefined
             }
           />
         </section>
       ) : null}
-      {state.view === "chat" && state.session ? (
+      {/* On the Overview the session is the page's own conversation: the small chat waits. */}
+      {/* Background work opened from its chip shows here too, on any page. */}
+      {state.view === "chat" && state.peek ? (
+        <AgentSmallChat
+          background
+          projectId={projectId}
+          session={asks.session?.threadId === state.peek.threadId ? asks.session : null}
+          question={state.peek.question}
+          working={
+            asks.session?.threadId === state.peek.threadId
+              ? asks.session.open
+              : state.asks.some((item) => item.threadId === state.peek?.threadId)
+          }
+          sending={sending}
+          error={error}
+          onSend={(text) => asks.ask(text, "interactive")}
+          onDecide={asks.decide}
+          onClose={() => asks.dispatch({ type: "escape" })}
+          onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
+        />
+      ) : state.view === "chat" && state.session && asks.overviewComposer !== true ? (
         <AgentSmallChat
           projectId={projectId}
-          session={asks.session}
+          session={asks.session?.threadId === state.session.threadId ? asks.session : null}
           question={state.session.question}
           working={state.session.working}
           sending={sending}
           error={error}
           onSend={(text) => asks.ask(text, "interactive")}
           onDecide={asks.decide}
+          cards={waiting.filter((card) => card.threadId === state.session?.threadId)}
+          onAct={asks.act}
+          onDismiss={asks.dismiss}
           onClose={() => asks.dispatch({ type: "escape" })}
+          onNew={() => asks.dispatch({ type: "new", cards: stackCards, at: Date.now() })}
         />
-      ) : null}
-      {state.view === "expanded" ? (
-        <section
-          aria-label="Questions at work"
-          className="surface-glass pointer-events-auto flex w-full max-w-md flex-col gap-2 p-3"
-        >
-          {state.asks.map((item) => (
-            <div key={item.threadId} className="flex flex-col gap-1">
-              <p className="text-ui text-fg">{item.question}</p>
-              <p className="flex items-center gap-2 text-xs text-fg-muted">
-                <Spinner /> {item.status ?? "Starting…"}
-              </p>
-              <Link
-                href={agentHref(projectId, item.threadId)}
-                className={cn(buttonVariants({ size: "sm" }), "self-end rounded-full")}
-              >
-                Open thread
-              </Link>
-            </div>
-          ))}
-        </section>
       ) : null}
       <button
         ref={pill}
         type="button"
-        onClick={() => asks.dispatch({ type: "click", cards: waiting.length })}
+        // The box, or the small chat, takes the pill's place while it is open; the pill comes
+        // back when it closes.
+        hidden={boxShown || view === "chat"}
+        // The pill opens the waiting cards with the box under them, or the box alone.
+        onClick={() => asks.dispatch({ type: "click", cards: stackCards })}
         aria-expanded={state.view !== "closed"}
-        aria-label={pillLabel(phase, waiting.length, state.asks.length)}
+        aria-label={`${words}. Open the agent.`}
         // Where the background work shows: a reply's card lands here, from any surface.
         {...{ [WORK_TARGET]: "" }}
-        className="surface-glass pointer-events-auto flex h-9 max-w-md items-center gap-2 rounded-full px-3 text-ui text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        className={cn(
+          // As wide as its words, between two bounds, and it eases to a new width. The key sits
+          // as far from the right edge as from the top: the right padding is half the room left
+          // around it; the mark, lighter, gets a little more on the left.
+          "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-[min(22rem,100%)] min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus",
+          // It answers the pointer: up a little under it, down a little when pressed, on an
+          // ease-out. A new width is a change of shape on the screen: it eases in and out.
+          "[transition:translate_200ms_var(--ease-enter),scale_160ms_var(--ease-enter),width_220ms_cubic-bezier(0.77,0,0.175,1)] hover:-translate-y-px active:scale-[0.97] motion-reduce:transition-none",
+        )}
       >
         {phase === "working" ? (
-          <>
-            <Spinner />
-            <span className="truncate" aria-live="polite">
-              {state.session?.working
-                ? sessionStatus(asks.session)
-                : (latest?.status ?? "Starting…")}
-            </span>
-            {state.asks.length > 1 ? <Badge>{state.asks.length}</Badge> : null}
-          </>
+          <Spinner />
         ) : (
-          <>
-            <Sparkles
-              aria-hidden
-              className={cn("size-4", phase === "cards" ? "text-accent-mark" : "text-fg-subtle")}
-            />
-            <span>{state.session ? "Ask the agent · open the chat" : "Ask the agent"}</span>
-            {phase === "cards" ? <Badge tone="accent">{waiting.length}</Badge> : null}
-            <Kbd>{modKey}E</Kbd>
-          </>
+          // Ratel's mark, in its own cream: whose agent it is, never a state.
+          <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
         )}
+        {/* One thing at a time, the most pressing; a new one fades in (`useChangeMotion`). */}
+        <span ref={wordsBox} className="min-w-0 flex-1 truncate text-left" aria-live="polite">
+          {words}
+        </span>
+        {more > 0 ? (
+          // The other cards that wait, after the one the pill names; a new count pops.
+          <span ref={moreBox} className="inline-flex shrink-0">
+            <Badge tone="accent" className="rounded-full px-1.5">
+              +{more}
+            </Badge>
+          </span>
+        ) : null}
+        <Kbd
+          className={cn(
+            // Round as the pill, and quiet: a hint, not a second control.
+            "ml-auto shrink-0 rounded-full border-transparent bg-fg/[0.07] px-2 tracking-wide",
+            modKey ? undefined : "invisible",
+          )}
+        >
+          {modKey ?? "⌘"}E
+        </Kbd>
       </button>
     </div>
   );
 }
+
+/**
+ * What the agent works on while the box is open: one chip per work, with its question and its
+ * latest step. A chat the member left opens again in the small chat; a question asked in the
+ * background opens its thread.
+ */
+function WorkRow({
+  asks,
+  answered,
+  onReopen,
+  onPeek,
+}: {
+  asks: readonly Ask[];
+  /** Finished chats the member left, shown a while: a click opens one again. */
+  answered: readonly Answered[];
+  onReopen: (threadId: string) => void;
+  /** Background work: its thread in the small chat, where Open thread leads on. */
+  onPeek: (threadId: string) => void;
+}) {
+  const chip =
+    "surface-glass flex h-8 max-w-full min-w-0 items-center gap-2 rounded-full px-3 text-xs outline-none transition-[translate] duration-150 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none";
+  return (
+    <ul aria-label="The agent works on" className="mb-2 flex flex-wrap gap-1.5">
+      {asks.map((item) => {
+        const content = (
+          <>
+            <Spinner />
+            <span className="max-w-48 truncate text-fg">{item.question}</span>
+            <span className="max-w-48 truncate text-fg-muted" aria-live="polite">
+              {item.status ?? "Starting…"}
+            </span>
+          </>
+        );
+        return (
+          <li key={item.threadId} className="min-w-0" {...{ [HUD_WORK]: item.threadId }}>
+            <button
+              type="button"
+              className={chip}
+              title="Open the chat"
+              onClick={() => (item.here ? onReopen(item.threadId) : onPeek(item.threadId))}
+            >
+              {content}
+            </button>
+          </li>
+        );
+      })}
+      {answered.map((item) => (
+        <li key={item.threadId} className="min-w-0">
+          <button
+            type="button"
+            className={chip}
+            title="Open the chat"
+            onClick={() => onReopen(item.threadId)}
+          >
+            <Check aria-hidden className="size-3.5 shrink-0 text-success" />
+            <span className="max-w-48 truncate text-fg">{item.question}</span>
+            <span className="shrink-0 text-fg-muted" suppressHydrationWarning>
+              answered {relativeTimeLabel(new Date(item.at), new Date())}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The finished chats to show over the box (`answeredNow`): not those that made a card, which the
+ * card stands for. Read again every half minute, so one leaves after its ten minutes.
+ */
+function useAnswered(answered: readonly Answered[], waiting: readonly NeedsYouCard[]): Answered[] {
+  const [now, setNow] = useState(() => Date.now());
+  const any = answered.length > 0;
+  useEffect(() => {
+    if (!any) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [any]);
+  const carded = new Set(waiting.map((card) => card.threadId));
+  return answeredNow(answered, now).filter((item) => !carded.has(item.threadId));
+}
+
+const NO_ANSWERED: readonly Answered[] = [];
+const NO_CARDS: readonly NeedsYouCard[] = [];
+
+/**
+ * On the Overview the cards are on the page: opened, the HUD takes them from there. Its front card
+ * starts where the page's is and flies into place, while the page's pile steps back and its room
+ * closes, so the widgets under it move up. Closed, a copy of the HUD's cards flies back while the
+ * room opens again. Off screen, or with reduced motion, the HUD's cards rise as on other pages.
+ */
+function useCardsFlight(
+  root: RefObject<HTMLDivElement | null>,
+  open: boolean,
+  reducedMotion: boolean,
+) {
+  // The flight back still on its way, if any: opened again, it stops where it is, so one copy of
+  // the cards shows at a time and the page's pile is not given back while the HUD has it.
+  const flyingBack = useRef<(() => DOMRect | null) | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    // The page's pile (where the cards fly from and back to), and its room: the pile with its
+    // recap and arrows, all of which the HUD has while it is open.
+    const source = document.querySelector<HTMLElement>("[data-overview-agent] [data-deck]");
+    const room = source?.closest<HTMLElement>("[data-card-stack]") ?? source;
+    const target = root.current?.querySelector<HTMLElement>("[data-agent-hud] [data-deck]");
+    // Its room as it is now (it may be opening again), before the flight back stops.
+    const roomNow = room
+      ? ([room.offsetHeight, getComputedStyle(room).marginBottom] as const)
+      : null;
+    const midway = flyingBack.current?.() ?? null;
+    flyingBack.current = null;
+    if (!source || !room || !target || !roomNow) {
+      // Nothing takes the pile: a stopped flight back gives it to the page now.
+      if (room) {
+        room.style.overflow = "";
+        delete room.dataset.lent;
+      }
+      return;
+    }
+    const ms = reducedMotion ? 0 : FLIGHT_MS;
+    // The cards come from where they are: the copy on its way back, or the page's pile.
+    const from = midway ?? source.getBoundingClientRect();
+    const margin = getComputedStyle(room).marginBottom;
+    // In the Overview's grid the agent's cell keeps its rows: the widgets under it come up
+    // instead, as far as the room it gives.
+    const given = roomNow[0] + (Number.parseFloat(roomNow[1]) || 0);
+    const lifts = liftWidgetsUnder(room, given);
+    room.dataset.lent = "";
+    room.style.overflow = "hidden";
+    const closing = room.animate(
+      [
+        { height: `${roomNow[0]}px`, marginBottom: roomNow[1] },
+        { height: "0px", marginBottom: "0px" },
+      ],
+      { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
+    );
+    // A widget that came up stands over the agent's cell, whose rows it now covers: over its
+    // hover and focus too (`hover:z-1` of the grid's cells).
+    const lifted = lifts.map(({ cell, by }) =>
+      cell.animate(
+        [
+          { translate: "0 0", zIndex: 2 },
+          { translate: `0 ${-by}px`, zIndex: 2 },
+        ],
+        {
+          duration: ms,
+          easing: FLIGHT_EASE,
+          fill: "forwards",
+        },
+      ),
+    );
+    // Where the HUD's cards are, for the flight back: their place once they have landed.
+    let last = target.getBoundingClientRect();
+    // Measured only at rest: a box in flight is not where it lands.
+    const measure = () => {
+      if (target.isConnected && target.getAnimations().length === 0) {
+        last = target.getBoundingClientRect();
+      }
+    };
+    const watch = new ResizeObserver(measure);
+    watch.observe(target);
+    if (ms > 0 && inView(from)) {
+      // The HUD's own rise would fight the flight; the cards behind still unfold.
+      for (const motion of target.closest("section")?.getAnimations() ?? []) motion.cancel();
+      const arrive = target.animate(
+        [
+          { transformOrigin: "top left", transform: flight(last, from) },
+          { transformOrigin: "top left", transform: "none" },
+        ],
+        { duration: ms, easing: FLIGHT_EASE },
+      );
+      arrive.finished.then(measure, () => {});
+    }
+    const zIndex = root.current ? getComputedStyle(root.current).zIndex : "50";
+
+    return () => {
+      watch.disconnect();
+      // Its room comes back: the widgets move down to give it.
+      closing.cancel();
+      for (const motion of lifted) motion.cancel();
+      const home = source.getBoundingClientRect();
+      const height = room.offsetHeight;
+      const reopen = [
+        room.animate(
+          [
+            { height: "0px", marginBottom: "0px" },
+            { height: `${height}px`, marginBottom: margin },
+          ],
+          { duration: ms, easing: FLIGHT_EASE },
+        ),
+        ...lifts.map(({ cell, by }) =>
+          cell.animate(
+            [
+              { translate: `0 ${-by}px`, zIndex: 2 },
+              { translate: "0 0", zIndex: 2 },
+            ],
+            {
+              duration: ms,
+              easing: FLIGHT_EASE,
+            },
+          ),
+        ),
+      ];
+      let stopped = false;
+      let ghost: HTMLElement | null = null;
+      flyingBack.current = () => {
+        stopped = true;
+        const at = ghost?.isConnected ? ghost.getBoundingClientRect() : null;
+        ghost?.remove();
+        for (const motion of reopen) motion.cancel();
+        return at;
+      };
+      const settle = () => {
+        if (stopped) return;
+        flyingBack.current = null;
+        room.style.overflow = "";
+        // The copy and the page's pile look the same: one gives way to the other at once.
+        room.style.transition = "none";
+        delete room.dataset.lent;
+        void room.offsetWidth;
+        room.style.transition = "";
+      };
+      // The last card gone, nothing flies back: the page's own empty pile shows at once.
+      const emptied = !target.querySelector("article");
+      if (ms === 0 || emptied || !source.isConnected || !inView(home) || last.width === 0) {
+        reopen[0]?.finished.then(settle, settle);
+        return;
+      }
+      // A copy of the HUD's cards (React has taken them away) flies back to the page.
+      ghost = document.createElement("div");
+      ghost.dataset.agentHud = "";
+      ghost.setAttribute("aria-hidden", "true");
+      Object.assign(ghost.style, {
+        position: "fixed",
+        left: `${last.left}px`,
+        top: `${last.top}px`,
+        width: `${last.width}px`,
+        zIndex,
+        pointerEvents: "none",
+      });
+      ghost.append(target.cloneNode(true));
+      document.body.append(ghost);
+      // Its place and its width change, not its scale: the words keep their size and wrap as
+      // they will on the page, so the copy lands as the page's pile and gives way to it unseen.
+      const back = ghost.animate(
+        [
+          { left: `${last.left}px`, top: `${last.top}px`, width: `${last.width}px` },
+          { left: `${home.left}px`, top: `${home.top}px`, width: `${home.width}px` },
+        ],
+        { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
+      );
+      const done = () => {
+        settle();
+        ghost?.remove();
+      };
+      back.finished.then(done, done);
+    };
+  }, [open, root, reducedMotion]);
+}
+
+/**
+ * The widgets of the Overview's grid under the agent's cell, and how far each comes up when the
+ * cell's content gives `given` px: by the room under it, never into another widget. A cell keeps
+ * its rows (the grid places each by row), so they move by a translate while the HUD is open.
+ * Only on the wide grid; on one column the page flows up by itself.
+ */
+function liftWidgetsUnder(room: HTMLElement, given: number): { cell: HTMLElement; by: number }[] {
+  const agent = room.closest<HTMLElement>("[data-grid-card]");
+  const grid = agent?.parentElement;
+  if (!agent || !grid || getComputedStyle(grid).gridAutoRows === "auto") return [];
+  // The content already taller than its cell scrolls: the room it gives starts under the cell.
+  const scroller = agent.firstElementChild as HTMLElement | null;
+  const overflow = scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0;
+  const free = Math.max(0, given - overflow);
+  if (free === 0) return [];
+  const cells = [...grid.children]
+    .filter((cell): cell is HTMLElement => cell instanceof HTMLElement)
+    .map((cell) => ({ cell, box: cell.getBoundingClientRect() }))
+    .sort((a, b) => a.box.top - b.box.top);
+  const agentBox = agent.getBoundingClientRect();
+  const gap = Number.parseFloat(getComputedStyle(grid).rowGap) || 0;
+  const lift = new Map<HTMLElement, number>([[agent, free]]);
+  for (const { cell, box } of cells) {
+    if (cell === agent) continue;
+    // What stands right above it, in its columns: it comes up as far as the least of them.
+    const above = cells.filter(
+      (other) =>
+        other.cell !== cell &&
+        other.box.bottom <= box.top + 1 &&
+        other.box.left < box.right - 1 &&
+        other.box.right > box.left + 1,
+    );
+    // Each one above lets it up by as far as it comes up, plus the room between them.
+    const by =
+      box.top >= agentBox.bottom - 1 && above.length > 0
+        ? Math.min(
+            free,
+            ...above.map(
+              (other) =>
+                (lift.get(other.cell) ?? 0) + Math.max(0, box.top - gap - other.box.bottom),
+            ),
+          )
+        : 0;
+    lift.set(cell, by);
+  }
+  lift.delete(agent);
+  return [...lift].filter(([, by]) => by > 0).map(([cell, by]) => ({ cell, by }));
+}
+
+const FLIGHT_MS = 420;
+const FLIGHT_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+/** The transform that puts a box drawn at `at` onto `onto`, from its top left corner. */
+function flight(at: DOMRect, onto: DOMRect): string {
+  return `translate(${onto.left - at.left}px, ${onto.top - at.top}px) scale(${onto.width / at.width})`;
+}
+
+function inView(rect: DOMRect): boolean {
+  return rect.height > 0
+    ? rect.bottom > 0 && rect.top < window.innerHeight
+    : rect.top > 0 && rect.top < window.innerHeight;
+}
+
+const WORDS_IN: Keyframe[] = [
+  { opacity: 0, translate: "0 3px" },
+  { opacity: 1, translate: "0 0" },
+];
+const COUNT_POP: Keyframe[] = [
+  { scale: 1, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
+  { scale: 1.2, offset: 0.4 },
+  { scale: 1 },
+];
+
+/**
+ * A short motion when `value` changes while the element shows. Not on its first draw, and not
+ * when it shows again (a CSS animation would replay then, when the pill comes back).
+ */
+function useChangeMotion(
+  box: RefObject<HTMLElement | null>,
+  value: unknown,
+  keyframes: Keyframe[],
+  ms: number,
+  reducedMotion: boolean,
+  easing = "ease-out",
+) {
+  const before = useRef(value);
+  useEffect(() => {
+    if (Object.is(before.current, value)) return;
+    before.current = value;
+    const element = box.current;
+    if (reducedMotion || !element || element.getClientRects().length === 0) return;
+    element.animate(keyframes, { duration: ms, easing });
+  }, [box, value, keyframes, ms, reducedMotion, easing]);
+}
+
+/** The least time a pill's words stay, unless the agent waits for the member. */
+const STEADY_MS = 2_500;
+/** How long the pill says that a work ended. */
+const DONE_MS = 4_000;
+/** How long an idle pill keeps one way of saying so before the next. */
+const IDLE_TURN_MS = 20_000;
+
+/**
+ * What the pill says now (`pillText`): what the agent waits for, its work, what just ended, a
+ * chat, the cards, or that it is idle. The words change at most once in
+ * `STEADY_MS`, so the pill does not flicker.
+ */
+function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; more: number } {
+  const state = asks?.state;
+  const session = state?.session ?? null;
+  const thread = asks?.session?.threadId === session?.threadId ? asks?.session : null;
+  const pending = thread?.approvals.find((approval) => approval.status === "pending");
+  const askWaits = state?.asks.some((ask) => ask.status === APPROVAL_WAITS) ?? false;
+  const approval = pending ? pending.operationId : askWaits ? "" : null;
+  const working = [
+    ...(session?.working ? [sessionStatus(thread ?? null)] : []),
+    ...(state?.asks.map((ask) => ask.status) ?? []),
+  ];
+
+  // A work that ends says so for a moment: where its answer is.
+  const busy = working.length > 0;
+  const chat = session !== null && !session.working;
+  const cards = asks?.waiting.length ?? 0;
+  const [done, setDone] = useState<string | null>(null);
+  const wasBusy = useRef(busy);
+  // Read at the moment the work ends: the cards there were while it ran, and the chat.
+  const cardsBefore = useRef(cards);
+  const now = useRef({ chat, cards });
+  now.current = { chat, cards };
+  useEffect(() => {
+    const ended = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    if (busy) setDone(null);
+    if (!ended) return;
+    const at = now.current;
+    setDone(
+      at.chat ? "your answer is in the chat" : at.cards > cardsBefore.current ? "a new card" : "",
+    );
+    const timer = window.setTimeout(() => setDone(null), DONE_MS);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
+  useEffect(() => {
+    if (!busy) cardsBefore.current = cards;
+  }, [busy, cards]);
+
+  const top = asks?.waiting[0];
+  const card = top ? { title: top.title, decide: top.kind === "proposal" } : null;
+  // Idle, the pill takes turns between a few ways of saying so, slowly, while the tab shows.
+  const still = approval === null && !busy && done === null && !chat && cards === 0;
+  const [idle, setIdle] = useState(0);
+  useEffect(() => {
+    if (!still) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") setIdle((at) => at + 1);
+    }, IDLE_TURN_MS);
+    return () => window.clearInterval(timer);
+  }, [still]);
+  const facts = { approval, working, done, chat, cards, card, idle };
+  const text = pillText(facts);
+  const more = pillMore(facts);
+
+  const [shown, setShown] = useState(text);
+  const changed = useRef(0);
+  useEffect(() => {
+    if (text === shown) return;
+    const wait = approval !== null ? 0 : Math.max(0, changed.current + STEADY_MS - Date.now());
+    const timer = window.setTimeout(() => {
+      changed.current = Date.now();
+      setShown(text);
+    }, wait);
+    return () => window.clearTimeout(timer);
+  }, [text, shown, approval]);
+  return { words: shown, more: shown === text ? more : 0 };
+}
+
+const APPROVAL_WAITS = "Waits for your approval";
 
 /** The interactive run's latest step, or that it waits for the member's approval. */
 function sessionStatus(session: SessionThread | null): string {
@@ -317,12 +845,4 @@ function sessionStatus(session: SessionThread | null): string {
     return "Waits for your approval";
   }
   return askStatus(session.messages);
-}
-
-function pillLabel(phase: string, cards: number, asks: number): string {
-  if (phase === "working")
-    return `The agent works on ${asks === 1 ? "your question" : `${asks} questions`}. Show the work.`;
-  if (phase === "cards")
-    return `Ask the agent. ${cards} ${cards === 1 ? "card waits" : "cards wait"}.`;
-  return "Ask the agent";
 }

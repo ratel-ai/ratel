@@ -81,12 +81,16 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
   },
   {
-    key: "runSteps",
-    note: 'Run steps: every project read by the steps its traces show, not as a chat. Tasks › By steps (each step\'s fail rate, retries, time, transitions), content asked for only on the step types the traces hold, "Not measured" for word readings without words, run timelines for traces without a model call, and the run-level issues. Off, as before #571.',
-  },
-  {
     key: "agentConfig",
     note: "Prompts and Models in the Catalog: list_prompts, create_prompt, list_models, create_model and their edit, publish and archive tools, and GET /v1/agent-config, where the SDK fetches the published ones",
+  },
+  {
+    key: "piiRedaction",
+    note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
+  },
+  {
+    key: "overviewSetup",
+    note: "the Overview's agent without a chat (with agents): ask_overview asks with the cards in view and gets cards back or a rearranged Overview, or with replace makes a card that replaces one; resolve_agent_card takes the card's seen key and refuses a card changed since",
   },
   {
     key: "rqlClickhouse",

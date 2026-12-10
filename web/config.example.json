@@ -11,6 +11,7 @@
   },
   "logging": { "level": "info" },
   "jobs": { "runningPerProject": 1 },
+  "ingest": { "maxIndexedPropertiesPerProject": 20 },
   "experimentalFeatures": false,
   "flags": {
     "evalGate": true,

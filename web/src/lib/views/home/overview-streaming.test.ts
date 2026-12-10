@@ -70,8 +70,37 @@ test("the Overview page reads only the layout before its frame; the sections awa
   const start = page.indexOf("export async function FocusedOverviewPage");
   const body = page.slice(start, page.indexOf("return (", start));
   assert.deepEqual(body.match(/\bawait\b[^;]*/g), ["await layoutRead"]);
-  for (const name of ["StatusSection", "AgentPanelSection", "BodySection", "ContextSection"])
+  for (const name of [
+    "StatusSection",
+    "AgentPanelSection",
+    "BodySection",
+    "ContextSection",
+    "WidgetSection",
+  ])
     assert.match(page, new RegExp(`<Suspense[^>]*fallback=[\\s\\S]{0,200}?<${name}\\b`), name);
+  // Each widget calls its own reads, never the whole Overview's.
+  assert.doesNotMatch(page, /loadFocusedOverview/);
+});
+
+test("the page's reads are cached per request by plain keys, the shared ones too", () => {
+  const reads = readFileSync(join(import.meta.dirname, "overview-page-reads.ts"), "utf8");
+  for (const name of [
+    "Base",
+    "Metrics",
+    "Topology",
+    "Health",
+    "Attention",
+    "Alerts",
+    "Dashboards",
+    "Context",
+  ])
+    assert.match(reads, new RegExp(`export const getOverview${name} = perRequest\\(`), name);
+  // A section's read is keyed by the project id and the window only.
+  assert.match(reads, /return cache\(async \(projectId: string, window: OverviewWindow\) =>/);
+  // Metrics, Needs attention and the Health score share these: one read each per request.
+  assert.match(reads, /const tracesFor = cache\(/);
+  assert.match(reads, /const healthFor = cache\(/);
+  assert.match(reads, /export const requestNow = cache\(/);
 });
 
 const SNAPSHOT = { layout: DEFAULT_LAYOUT, revision: "0.0", undo: null };

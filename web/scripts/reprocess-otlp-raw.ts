@@ -31,6 +31,7 @@ import {
   type ReprocessDb,
 } from "@/lib/ingest/otlp-raw/reprocess-store";
 import { readOtlpRawExportPage } from "@/lib/ingest/otlp-raw/store";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
 import { getDb } from "@/lib/platform/db/client";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 
@@ -61,6 +62,8 @@ async function main() {
       findTracesWithModelCalls: (id, traceIds) => findTracesWithModelCalls(id, traceIds),
     },
     prices: { overrides: await loadPriceOverrides(projectId, db) },
+    // A body stored before the project turned redaction on: its rows are rebuilt without it.
+    redaction: piiIngest,
   };
 
   const run = (tx: ReprocessDb, flags: ReprocessIngestFlags) =>

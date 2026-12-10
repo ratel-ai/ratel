@@ -122,11 +122,6 @@ export interface ComputeDeps {
    * the RP-1801 Blind and repeat rules. Absent, as before.
    */
   fixedWindow?: boolean;
-  /**
-   * `runSteps` (ADR-0020): read the runs' root spans and raise the run-level issues. Absent, off: the
-   * reading is the one before #571.
-   */
-  hostSignals?: boolean;
 }
 
 function defaultDeps(): ComputeDeps {
@@ -168,11 +163,8 @@ export async function computeSignals(
     projectId,
     { start: window.start, end: window.end, scanStart: window.scanStart },
     undefined,
-    // The root spans serve project profiles and the shared failed-run rule.
-    {
-      runFacts: deps.hostSignals === true || deps.unifiedRunStatus === true,
-      emitterArgHash: deps.hostSignals === true,
-    },
+    // The root spans serve the run-level issues (ADR-0020) and the shared failed-run rule.
+    { runFacts: true, emitterArgHash: true },
   );
   const fingerprint = loaded.fingerprint;
   const context = loaded.context;
@@ -182,7 +174,6 @@ export async function computeSignals(
     ...(deps.workflowMining ? { workflowMining: deps.workflowMining } : {}),
     ...(deps.unifiedRunStatus ? { unifiedRunStatus: true } : {}),
     ...(deps.fixedWindow ? { fixedWindow: true } : {}),
-    ...(deps.hostSignals ? { hostSignals: true } : {}),
   });
   let pages = 0;
 

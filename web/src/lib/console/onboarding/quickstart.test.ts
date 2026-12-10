@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import {
   buildQuickstart,
@@ -127,13 +128,10 @@ test("curl needs no install and posts a decodable OTLP body", () => {
   assert.match(code, /^curl -X POST https:\/\/app\.ratel\.sh\/api\/v1\/traces/);
   assert.match(code, /Authorization: Bearer \$RATEL_API_KEY/);
 
-  // The -d payload has to survive JSON.parse and carry the gen_ai attributes
-  // the pipeline aggregates on — a snippet that 400s is worse than no snippet.
-  const body = code.slice(code.indexOf("'") + 1, code.lastIndexOf("'"));
-  const parsed = JSON.parse(body) as {
-    resourceSpans: { scopeSpans: { spans: { attributes: { key: string }[] }[] }[] }[];
-  };
-  const span = parsed.resourceSpans[0].scopeSpans[0].spans[0];
+  // The -d payload, as the shell hands it to curl, has to survive JSON.parse
+  // and carry the gen_ai attributes the pipeline aggregates on — a snippet
+  // that 400s is worse than no snippet.
+  const span = curlSpan(code);
   const keys = span.attributes.map((a) => a.key);
   assert.deepEqual(keys, [
     "gen_ai.provider.name",
@@ -142,6 +140,38 @@ test("curl needs no install and posts a decodable OTLP body", () => {
     "gen_ai.usage.output_tokens",
   ]);
 });
+
+test("curl stamps its span with the time it runs, so Traces' recent range shows it", () => {
+  const before = Date.now();
+  const span = curlSpan(buildQuickstart("curl", TARGET).code);
+  const after = Date.now();
+  const startMs = Number(span.startTimeUnixNano.slice(0, -6));
+  const endMs = Number(span.endTimeUnixNano.slice(0, -6));
+  // `date +%s` has whole seconds: allow the second the shell started in.
+  assert.ok(startMs >= before - 1000 && startMs <= after, `start ${startMs} is now`);
+  assert.ok(endMs >= startMs, "the span ends after it starts");
+  assert.ok(endMs - startMs < 5000, "the span stays short");
+});
+
+interface CurlSpan {
+  startTimeUnixNano: string;
+  endTimeUnixNano: string;
+  attributes: { key: string }[];
+}
+
+/** Run the snippet in `sh` with `curl` stubbed to print its `-d` body, and return the span. */
+function curlSpan(code: string): CurlSpan {
+  const stub =
+    'curl() { while [ "$#" -gt 0 ]; do [ "$1" = "-d" ] && printf "%s" "$2"; shift; done; }';
+  const body = execFileSync("sh", ["-c", `${stub}\n${code}`], {
+    encoding: "utf8",
+    env: { ...process.env, [QUICKSTART_KEY_ENV]: "test" },
+  });
+  const parsed = JSON.parse(body) as {
+    resourceSpans: { scopeSpans: { spans: CurlSpan[] }[] }[];
+  };
+  return parsed.resourceSpans[0].scopeSpans[0].spans[0];
+}
 
 test("a service name that carries a quote cannot break out of the literal", () => {
   const hostile = { ...TARGET, serviceName: 'evil" + leak + "' };

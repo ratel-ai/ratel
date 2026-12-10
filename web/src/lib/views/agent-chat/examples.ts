@@ -61,3 +61,24 @@ export function pageExamples(pageId: string | null): readonly PageExample[] {
   const section = pageId?.split("/")[0] ?? "";
   return BY_SECTION[section] ?? ANYWHERE;
 }
+
+/**
+ * The box's placeholder on each page: what the agent can do *here*, with a concrete verb, so a
+ * member knows it acts on the page as well as answers.
+ */
+const PLACEHOLDER_BY_SECTION: Record<string, string> = {
+  overview: "Ask, or rearrange this page…",
+  traces: "Ask about these traces, or filter them for you…",
+  explore: "Ask about this chart, or change what it shows…",
+  dashboards: "Ask about this dashboard, or add a widget…",
+  health: "Ask about your agent's health, or open what hurts it…",
+  alerts: "Ask about your alerts, or add one…",
+};
+
+const PLACEHOLDER_ANYWHERE = "Ask about this page, or tell me what to change…";
+
+/** The placeholder for the page; the general one on a page without its own. */
+export function pagePlaceholder(pageId: string | null): string {
+  const section = pageId?.split("/")[0] ?? "";
+  return PLACEHOLDER_BY_SECTION[section] ?? PLACEHOLDER_ANYWHERE;
+}

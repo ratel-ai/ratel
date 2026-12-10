@@ -111,6 +111,12 @@ export interface ListConfig {
   cursor?: { next: string; param: string };
   empty?: { title: string; description?: string };
   /**
+   * How many of the rows a person may have, above the list. `key` is the dot path in `data` to
+   * `{ used, limit, notice }`, where `notice` (`{ message, action }`) is what to do when there is
+   * no room for one more.
+   */
+  allowance?: { key: string; label: string };
+  /**
    * Draw the list from the tool's view model (the result's `_meta`) instead of
    * its data, when the result carries one of this `kind`: `rows` is then a path
    * into the view model, and these fields stand in for the config's (a field
@@ -284,6 +290,11 @@ export function parseListConfig(tool: string, config: unknown): ListConfig {
     string(tool, "config.cursor.next", cursor.next);
     string(tool, "config.cursor.param", cursor.param);
   }
+  if (raw.allowance !== undefined) {
+    const allowance = object(tool, "config.allowance", raw.allowance);
+    string(tool, "config.allowance.key", allowance.key);
+    string(tool, "config.allowance.label", allowance.label);
+  }
   if (raw.fromView !== undefined) {
     const fromView = object(tool, "config.fromView", raw.fromView);
     string(tool, "config.fromView.kind", fromView.kind);
@@ -310,6 +321,26 @@ export function listSource(
   if (config.fromView && result.view?.kind === config.fromView.kind)
     return { config: viewConfig(config), source: result.view };
   return { config, source: result.data };
+}
+
+export interface ListAllowance {
+  /** "12 of 20", or "12" with no limit or with a limit of 0. */
+  count: string;
+  notice: { message: string; action: { label: string; href: string } | null } | null;
+}
+
+/** The allowance a list shows above its rows; null when the binding or the result has none. */
+export function listAllowance(config: ListConfig, data: unknown): ListAllowance | null {
+  const read = config.allowance
+    ? (getPath(data, config.allowance.key) as
+        | { used: number; limit: number | null; notice: ListAllowance["notice"] }
+        | undefined)
+    : undefined;
+  if (!read) return null;
+  return {
+    count: read.limit ? `${read.used} of ${read.limit}` : `${read.used}`,
+    notice: read.notice,
+  };
 }
 
 export function parseDetailConfig(tool: string, config: unknown): DetailConfig {
