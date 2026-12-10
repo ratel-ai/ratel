@@ -9,8 +9,16 @@ import { MOCK_HEALTH_MODEL } from "@/lib/views/health/mock-fixture";
 import {
   type FocusedReads,
   healthCard,
+  loadAlerts,
+  loadAttention,
+  loadBase,
   loadFocusedOverview,
+  loadHealth,
+  loadMetrics,
+  loadTopology,
   type MetricsData,
+  overviewAt,
+  sharedReads,
 } from "@/lib/views/home/focused-load";
 import {
   changeLayout,
@@ -149,6 +157,60 @@ test("each read runs once, and a removed widget causes none of its own", async (
     for (const id of OVERVIEW_WIDGETS)
       assert.equal(data[id] === null, !ids.includes(id), `${id} in ${ids}`);
   }
+});
+
+/** One widget's loaders over counting reads, as the page's widgets call them. */
+function widgetLoaders(over: Partial<FocusedReads> = {}) {
+  const ran: string[] = [];
+  const reads = Object.fromEntries(
+    Object.entries({ ...BASE, ...over }).map(([name, read]) => [
+      name,
+      (...args: unknown[]) => {
+        ran.push(name);
+        return (read as (...a: unknown[]) => unknown)(...args);
+      },
+    ]),
+  ) as unknown as FocusedReads;
+  const at = overviewAt({
+    project: PROJECT,
+    organization: ORGANIZATION,
+    window: 7,
+    now: NOW,
+    reads,
+    limits: LIMITS,
+  });
+  return { at, shared: sharedReads(at), ran };
+}
+
+const never = () => new Promise<never>(() => {});
+
+test("each widget's loader waits for its own reads only: a read that never ends holds back no other", async () => {
+  const { at, shared } = widgetLoaders({ topology: never });
+  const base = await loadBase(at);
+  assert.equal(base.hasTelemetry, true);
+  assert.equal(base.tracesSeen, "in_window");
+  const [metrics, health, attention, alerts] = await Promise.all([
+    loadMetrics(at, shared),
+    loadHealth(at, shared),
+    loadAttention(at, shared),
+    loadAlerts(at),
+  ]);
+  assert.ok(metrics !== "failed");
+  assert.ok(health.card);
+  assert.ok(attention);
+  assert.ok(alerts !== "failed");
+
+  const slowHealth = widgetLoaders({ health: never });
+  assert.ok(await loadTopology(slowHealth.at), "the map does not wait for Agent health");
+  assert.ok(await loadAlerts(slowHealth.at));
+  assert.equal((await loadBase(slowHealth.at)).hasTelemetry, true);
+});
+
+test("the reads that widgets share go through one SharedReads: each runs once", async () => {
+  const { at, shared, ran } = widgetLoaders();
+  await Promise.all([loadMetrics(at, shared), loadAttention(at, shared), loadHealth(at, shared)]);
+  for (const name of ["traces", "health"])
+    assert.equal(ran.filter((read) => read === name).length, 1, name);
 });
 
 test("the stats are runs, failed runs, median duration and spend, also with a Health reading", async () => {

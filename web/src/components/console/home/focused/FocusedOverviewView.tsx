@@ -12,15 +12,19 @@ import {
   HeaderInEditMode,
 } from "@/components/console/home/focused/EditMode";
 import { HistoryDialog } from "@/components/console/home/focused/HistoryDialog";
-import { itemBodies, itemFrames } from "@/components/console/home/focused/item-bodies";
+import {
+  type ItemFrames,
+  itemBodies,
+  itemFrames,
+} from "@/components/console/home/focused/item-bodies";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
 import {
   type LayoutActions,
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
-import { widgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { type WidgetBodies, widgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
-import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
+import type { FocusedOverviewBase, FocusedOverviewData } from "@/lib/views/home/focused-load";
 import { OVERVIEW_WINDOWS, overviewRangeParam } from "@/lib/views/home/overview-model";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import type { LayoutSnapshot } from "@/lib/views/overview-layout/actions";
@@ -166,7 +170,7 @@ export function OverviewFrame({
 }
 
 /** The header's own actions. Edit shows only with telemetry, as the layout is not editable without. */
-export function OverviewStatus({ data, now }: { data: FocusedOverviewData; now: Date }) {
+export function OverviewStatus({ data, now }: { data: FocusedOverviewBase; now: Date }) {
   return (
     <>
       {data.telemetryRead || data.lastEventAt ? (
@@ -202,8 +206,39 @@ export function OverviewBody({
   /** The agent's panel for the grid's agent cell (`agentInGrid`). */
   agentBlock?: ReactNode;
 }) {
+  // Without telemetry nothing was read: the bodies are not drawn, only the setup guide.
+  const read = data.hasTelemetry;
+  return (
+    <OverviewWidgets
+      hasTelemetry={read}
+      bodies={read ? { ...widgetBodies(data, linked), ...itemBodies(data) } : ({} as WidgetBodies)}
+      items={read ? itemFrames(data) : {}}
+      setup={setup}
+      notice={notice}
+      {...(agentBlock !== undefined ? { agentBlock } : {})}
+    />
+  );
+}
+
+/** The widgets with their bodies, drawn or streaming, or the setup guide without telemetry. */
+export function OverviewWidgets({
+  hasTelemetry,
+  bodies,
+  items,
+  setup,
+  notice,
+  agentBlock,
+}: {
+  hasTelemetry: boolean;
+  bodies: WidgetBodies;
+  items: ItemFrames;
+  setup: ReactNode;
+  notice?: ReactNode;
+  /** The agent's panel for the grid's agent cell (`agentInGrid`). */
+  agentBlock?: ReactNode;
+}) {
   // Before the first event there is no grid: the agent's panel stays, above the setup guide.
-  if (!data.hasTelemetry) {
+  if (!hasTelemetry) {
     return agentBlock !== undefined ? (
       <div className="flex flex-col gap-6">
         {agentBlock}
@@ -217,12 +252,12 @@ export function OverviewBody({
     <>
       {notice}
       <OverviewGrid
-        bodies={{
-          ...widgetBodies(data, linked),
-          ...itemBodies(data),
-          ...(agentBlock !== undefined ? { agent: <AgentBlock>{agentBlock}</AgentBlock> } : {}),
-        }}
-        items={itemFrames(data)}
+        bodies={
+          agentBlock !== undefined
+            ? { ...bodies, agent: <AgentBlock>{agentBlock}</AgentBlock> }
+            : bodies
+        }
+        items={items}
       />
     </>
   );

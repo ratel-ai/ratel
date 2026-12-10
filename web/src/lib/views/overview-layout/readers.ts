@@ -68,7 +68,7 @@ export function pageLayout(
 }
 
 /** The signed-in person has the Overview's setup on (`overviewSetup`): the agent's block is offered. */
-async function setupFor(projectId: string): Promise<boolean> {
+export async function setupFor(projectId: string): Promise<boolean> {
   const scope = await findProjectScope(projectId);
   if (!scope) return false;
   return overviewSetupEnabled({

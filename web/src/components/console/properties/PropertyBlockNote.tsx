@@ -6,8 +6,8 @@ import type { PropertyBlock } from "@/lib/views/dashboards/properties";
 
 /**
  * The small tooltip of a property that cannot be picked (RTL-396): why, and the link that fixes it
- * (the property in project settings, or the upgrade page). It shows under the dropdown that was
- * used, until the person closes it or picks something else.
+ * (the property in project settings, or the action of the limit's notice). It shows under the
+ * dropdown that was used, until the person closes it or picks something else.
  */
 export function PropertyBlockNote({
   block,

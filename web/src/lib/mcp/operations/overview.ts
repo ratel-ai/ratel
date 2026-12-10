@@ -494,9 +494,16 @@ async function load(
   range: "7d" | "30d",
   auth: McpAuthContext,
 ): Promise<FocusedOverviewData> {
-  const needsYou = await deps.needsYou(project, auth);
+  const [needsYou, setup] = await Promise.all([
+    deps.needsYou(project, auth),
+    // With the setup, the Alerts widget keeps the rules added this week in view, as on the page.
+    deps
+      .offeredWidgets(project.id, auth)
+      .then((offered) => offered.some(({ id }) => id === "agent")),
+  ]);
   return deps.loadOverview({
     ...(needsYou ? { needsYou } : {}),
+    ...(setup ? { recentAlerts: true } : {}),
     project: { id: project.id, name: project.name, slug: project.slug, isDemo: project.isDemo },
     organization,
     window: range === "30d" ? 30 : 7,

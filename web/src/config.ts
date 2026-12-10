@@ -383,6 +383,15 @@ const CONFIG_SCHEMA = schema({
     ),
     /** Tries before a batch is marked failed. */
     batchMaxAttempts: setting("INGEST_BATCH_MAX_ATTEMPTS", positiveInt, D.ingest.batchMaxAttempts),
+    /**
+     * Open-source edition only: the trace properties of its own a project may index (ADR-0012); 0
+     * turns their indexing off. Another edition answers its own number (`contracts/entitlements.ts`).
+     */
+    maxIndexedPropertiesPerProject: setting(
+      "MAX_INDEXED_PROPERTIES_PER_PROJECT",
+      nonNegativeInt,
+      D.ingest.maxIndexedPropertiesPerProject,
+    ),
   },
   anthropic: {
     /** `bedrock`, or unset for the API; any other value turns Claude off. */

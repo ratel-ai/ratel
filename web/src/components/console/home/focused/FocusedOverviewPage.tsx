@@ -15,14 +15,19 @@ import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
 import {
   agentInGrid,
-  OverviewBody,
   OverviewFrame,
   OverviewStatus,
+  OverviewWidgets,
 } from "@/components/console/home/focused/FocusedOverviewView";
+import { itemBodies, itemFrames } from "@/components/console/home/focused/item-bodies";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
-import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
+import {
+  type WidgetBodies,
+  type WidgetData,
+  widgetBody,
+} from "@/components/console/home/focused/widget-bodies";
 import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
-import { OverviewStatusSkeleton } from "@/components/console/home/OverviewSkeleton";
+import { OverviewStatusSkeleton, WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDto } from "@/lib/agents/cards/dto";
@@ -44,28 +49,46 @@ import { overviewBriefing } from "@/lib/views/home/briefing";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { hasModelCall } from "@/lib/views/home/first-data";
 import {
-  type FocusedOverviewData,
-  loadFocusedOverview,
+  type LimitOrganization,
+  readNeedsYou,
   type TracesSeen,
 } from "@/lib/views/home/focused-load";
 import type { OverviewProject } from "@/lib/views/home/load";
 import type { NeedsYouLoader } from "@/lib/views/home/needs-you";
-import { parseOverviewWindow } from "@/lib/views/home/overview-model";
-import { OVERVIEW_WIDGETS } from "@/lib/views/overview-layout/domain/layout";
-import { pageLayout } from "@/lib/views/overview-layout/readers";
+import { type OverviewWindow, parseOverviewWindow } from "@/lib/views/home/overview-model";
+import {
+  getOverviewBase,
+  getOverviewContext,
+  getOverviewDashboards,
+  getOverviewLayout,
+  getOverviewMetrics,
+  preloadOverview,
+  type ReadWidgetId,
+  requestNow,
+  WIDGET_READS,
+} from "@/lib/views/home/overview-page-reads";
+import {
+  OVERVIEW_WIDGETS,
+  type OverviewItemId,
+  type OverviewLayout,
+  type OverviewWidgetId,
+  placementTitle,
+  visibleWidgets,
+} from "@/lib/views/overview-layout/domain/layout";
 import { overviewSetupEnabled } from "@/lib/views/overview-layout/setup-gate";
 import { projectEntitiesEnabled } from "@/lib/views/project-entities/flag";
 
 type AgentLimitUpsellComponent = NonNullable<
   NonNullable<Awaited<ReturnType<NonNullable<typeof composition.ui>>>>["AgentLimitUpsell"]
 >;
-type LoadOrganization = Parameters<typeof loadFocusedOverview>[0]["organization"];
+type LoadOrganization = LimitOrganization;
 
 /**
  * Overview: the widgets, as this person arranged them. Only the layout is read before the first
- * byte: the header and the widgets' frames go out with it, and each section (the header's status,
- * the agent panel, the widgets, the context Panel) streams in behind its own Suspense boundary.
- * The reads are the same, started at once; the sections share them.
+ * byte: the header and the widgets' frames go out with it. Each section (the header's status, the
+ * agent panel, each widget, the context Panel) then calls its own reads and streams in behind its
+ * own Suspense boundary as soon as they are back: a slow widget holds back only its own card. The
+ * reads are cached per request (`overview-page-reads`), so one that several sections call runs once.
  */
 export async function FocusedOverviewPage({
   project,
@@ -83,41 +106,31 @@ export async function FocusedOverviewPage({
   inSupportSession: boolean;
 }) {
   const window = parseOverviewWindow(range);
-  const now = new Date();
+  const now = requestNow();
   const contextOpen = peek === CONTEXT_PEEK;
-  const layoutRead = timed("overview.layout", () => pageLayout(project.id));
+  const at = { projectId: project.id, window };
+  const layoutRead = getOverviewLayout(project.id);
   const agentRead = readAgent(project.id, now);
-  const dataRead = Promise.all([layoutRead, agentRead]).then(([{ layout }, [agent]]) => {
-    const needsYou = agent?.load;
-    return timed(
-      "overview.load",
-      () =>
-        loadFocusedOverview({
-          project,
-          organization,
-          window,
-          layout,
-          now,
-          contextOpen,
-          ...(needsYou ? { needsYou } : {}),
-          recentAlerts: agent?.setup === true,
-        }),
-      { attributes: { "overview.widgets": layout.length } },
-    );
-  });
   const linkedRead = projectEntitiesEnabled(organization);
   // Each read is awaited by a section; none may reject unseen before its section runs.
-  for (const read of [agentRead, dataRead, linkedRead]) read.catch(() => {});
+  for (const read of [agentRead, linkedRead]) read.catch(() => {});
 
   const { layout, revision, undo, read } = await layoutRead;
+  preloadOverview(
+    project.id,
+    window,
+    visibleWidgets(layout)
+      .map(({ id }) => id)
+      .filter(hasOwnRead),
+    { context: contextOpen },
+  );
   // No skeleton: the panel shows only with the `agents` flag, and most people have none.
   const agentPanel = (
     <Suspense fallback={null}>
       <AgentPanelSection
         agent={agentRead}
-        data={dataRead}
-        organizationId={organization.id}
         projectId={project.id}
+        organizationId={organization.id}
         window={window}
       />
     </Suspense>
@@ -129,7 +142,7 @@ export async function FocusedOverviewPage({
       project={project}
       initial={{ layout, revision, undo }}
       // Read-only until the data says the project has telemetry, as the loaded page always was.
-      telemetry={dataRead.then(({ hasTelemetry }) => hasTelemetry)}
+      telemetry={getOverviewBase(project.id, window).then(({ hasTelemetry }) => hasTelemetry)}
       layoutActions={
         inSupportSession || !read
           ? null
@@ -143,7 +156,7 @@ export async function FocusedOverviewPage({
       }
       status={
         <Suspense fallback={<OverviewStatusSkeleton />}>
-          <StatusSection data={dataRead} now={now} />
+          <StatusSection {...at} now={now} />
         </Suspense>
       }
       actions={
@@ -159,11 +172,12 @@ export async function FocusedOverviewPage({
       }
       agentPanel={inGrid ? undefined : agentPanel}
       body={
-        // The person's widgets in their frames, each a skeleton until the data lands.
+        // The person's widgets in their frames, each a skeleton until its own data lands.
         <Suspense fallback={<OverviewGrid bodies={LOADING} items={{}} />}>
           <BodySection
+            {...at}
             project={project}
-            data={dataRead}
+            layout={layout}
             linked={linkedRead}
             {...(inGrid ? { agentBlock: agentPanel } : {})}
           />
@@ -178,7 +192,7 @@ export async function FocusedOverviewPage({
               </ContextPanel>
             }
           >
-            <ContextSection data={dataRead} subtitle={contextSubtitle(window)} />
+            <ContextSection {...at} subtitle={contextSubtitle(window)} />
           </Suspense>
         ) : null
       }
@@ -186,11 +200,21 @@ export async function FocusedOverviewPage({
   );
 }
 
-type OverviewData = FocusedOverviewData;
 type AgentRead = ReturnType<typeof readAgent>;
+/** What every section reads by: the project and the window. */
+type At = { projectId: string; window: OverviewWindow };
 
 /** No widget has its data yet: each card draws its skeleton. */
 const LOADING = Object.fromEntries(OVERVIEW_WIDGETS.map((id) => [id, null])) as WidgetBodies;
+
+function isOverviewWidget(id: OverviewItemId): id is OverviewWidgetId {
+  return (OVERVIEW_WIDGETS as readonly string[]).includes(id);
+}
+
+/** A widget with a read of its own: not the agent's block, which is the agent's panel. */
+function hasOwnRead(id: OverviewItemId): id is ReadWidgetId {
+  return isOverviewWidget(id) && id !== "agent";
+}
 
 /** The project agent for this member, and the edition's UI for its limit. */
 function readAgent(projectId: string, now: Date) {
@@ -200,33 +224,34 @@ function readAgent(projectId: string, now: Date) {
   ]);
 }
 
-async function StatusSection({ data, now }: { data: Promise<OverviewData>; now: Date }) {
-  return <OverviewStatus data={await data} now={now} />;
+async function StatusSection({ projectId, window, now }: At & { now: Date }) {
+  return <OverviewStatus data={await getOverviewBase(projectId, window)} now={now} />;
 }
 
 async function AgentPanelSection({
   agent,
-  data,
-  organizationId,
   projectId,
+  organizationId,
   window,
 }: {
   agent: AgentRead;
-  data: Promise<OverviewData>;
-  organizationId: string;
   projectId: string;
-  window: number;
+  organizationId: string;
+  window: OverviewWindow;
 }) {
-  const [[loaded, ui], { needs_you, metrics }] = await Promise.all([agent, data]);
+  const [loaded, ui] = await agent;
   if (!loaded) return null;
   const Upsell = ui?.AgentLimitUpsell;
-  const initial = needs_you && needs_you !== "failed" ? needs_you.cards : [];
-  const recent = await loadOrFallback({
-    operation: "overview_recent_work",
-    distinctId: `project:${projectId}`,
-    fallback: [] as RecentWorkRow[],
-    load: loaded.recent,
-  });
+  const [needsYou, recent] = await Promise.all([
+    readNeedsYou(projectId, loaded.load),
+    loadOrFallback({
+      operation: "overview_recent_work",
+      distinctId: `project:${projectId}`,
+      fallback: [] as RecentWorkRow[],
+      load: loaded.recent,
+    }),
+  ]);
+  const initial = needsYou !== "failed" ? needsYou.cards : [];
   if (loaded.setup) {
     return (
       <OverviewSetupPanel
@@ -237,6 +262,7 @@ async function AgentPanelSection({
     );
   }
   // The agent's briefing above its cards: one sentence on the window's runs.
+  const metrics = await getOverviewMetrics(projectId, window).catch(() => null);
   const read = metrics && metrics !== "failed" ? metrics : null;
   const briefing = overviewBriefing({
     window,
@@ -253,33 +279,62 @@ async function AgentPanelSection({
   );
 }
 
+/**
+ * The grid, once the base is in (the setup guide without telemetry). Each of the person's widgets
+ * streams in its own boundary; the dashboard widgets' frames need their read first.
+ */
 async function BodySection({
+  projectId,
+  window,
   project,
-  data,
+  layout,
   linked,
   agentBlock,
-}: {
+}: At & {
   project: OverviewProject;
-  data: Promise<OverviewData>;
+  layout: OverviewLayout;
   linked: Promise<boolean>;
-  /** The agent's panel, for the grid's agent cell. */
+  /** The agent's panel, for the grid's agent cell (`overviewSetup`). */
   agentBlock?: ReactNode;
 }) {
-  const [loaded, isLinked] = await Promise.all([data, linked]);
+  const base = await getOverviewBase(projectId, window);
   // The setup guide shows until the first event, and points at the key onboarding made.
-  const hasApiKey = !loaded.hasTelemetry && (await hasUsableApiKey(project.id));
-  // Spans in, but no model call among them: say why cost, tokens and intents stay empty.
-  const noModelCalls = await spansCarryNoModelCall(project.id, loaded.tracesSeen);
+  const [hasApiKey, noModelCalls, dashboards] = await Promise.all([
+    !base.hasTelemetry && hasUsableApiKey(projectId),
+    // Spans in, but no model call among them: say why cost, tokens and intents stay empty.
+    spansCarryNoModelCall(projectId, base.tracesSeen),
+    getOverviewDashboards(projectId, window),
+  ]);
+  const visible = new Map(visibleWidgets(layout).map((card) => [card.id, card]));
+  const widgets = Object.fromEntries(
+    OVERVIEW_WIDGETS.map((id) => {
+      const card = visible.get(id);
+      return [
+        id,
+        // The agent's block is its panel, given by the page.
+        card && id !== "agent" ? (
+          <Suspense
+            key={id}
+            fallback={<WidgetSkeleton label={`Loading ${placementTitle(card)}`} />}
+          >
+            <WidgetSection id={id} projectId={projectId} window={window} linked={linked} />
+          </Suspense>
+        ) : null,
+      ];
+    }),
+  ) as Record<OverviewWidgetId, ReactNode>;
+  const items = { ...base, layout, dashboards };
   return (
-    <OverviewBody
-      data={loaded}
-      linked={isLinked}
+    <OverviewWidgets
+      hasTelemetry={base.hasTelemetry}
+      bodies={{ ...widgets, ...itemBodies(items) }}
+      items={itemFrames(items)}
       notice={noModelCalls ? <NoModelCallsNotice /> : null}
       {...(agentBlock !== undefined ? { agentBlock } : {})}
       setup={
         <SetupGuide
           projectId={project.id}
-          hasApiKey={hasApiKey}
+          hasApiKey={Boolean(hasApiKey)}
           endpoint={`${BASE_URL}/v1/traces`}
           serviceName={project.slug}
         />
@@ -288,14 +343,23 @@ async function BodySection({
   );
 }
 
-async function ContextSection({
-  data,
-  subtitle,
-}: {
-  data: Promise<OverviewData>;
-  subtitle: string;
-}) {
-  const { context } = await data;
+/** One widget: its own read, then its body. */
+async function WidgetSection({
+  id,
+  projectId,
+  window,
+  linked,
+}: At & { id: ReadWidgetId; linked: Promise<boolean> }) {
+  const [base, data, isLinked] = await Promise.all([
+    getOverviewBase(projectId, window),
+    WIDGET_READS[id](projectId, window),
+    id === "topology" ? linked : false,
+  ]);
+  return widgetBody(id, { ...base, [id]: data } as WidgetData, isLinked);
+}
+
+async function ContextSection({ projectId, window, subtitle }: At & { subtitle: string }) {
+  const context = await getOverviewContext(projectId, window);
   if (!context) return null;
   return (
     <ContextPanel subtitle={subtitle}>
@@ -423,11 +487,11 @@ function agentLimitNotice(
   if (limit.allowed && !limit.warning) return null;
   const cap = limit.allowed ? limit.warning?.cap : limit.cap;
   return (
-    <div className="flex flex-col gap-1.5">
+    <>
       <LimitState limit={limit} />
       {Upsell && cap ? (
         <Upsell cap={cap} refused={!limit.allowed} organizationId={organizationId} />
       ) : null}
-    </div>
+    </>
   );
 }
