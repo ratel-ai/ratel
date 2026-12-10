@@ -12,15 +12,19 @@ import {
   HeaderInEditMode,
 } from "@/components/console/home/focused/EditMode";
 import { HistoryDialog } from "@/components/console/home/focused/HistoryDialog";
-import { itemBodies, itemFrames } from "@/components/console/home/focused/item-bodies";
+import {
+  type ItemFrames,
+  itemBodies,
+  itemFrames,
+} from "@/components/console/home/focused/item-bodies";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
 import {
   type LayoutActions,
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
-import { widgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { type WidgetBodies, widgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
-import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
+import type { FocusedOverviewBase, FocusedOverviewData } from "@/lib/views/home/focused-load";
 import { OVERVIEW_WINDOWS, overviewRangeParam } from "@/lib/views/home/overview-model";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import type { LayoutSnapshot } from "@/lib/views/overview-layout/actions";
@@ -154,7 +158,7 @@ export function OverviewFrame({
 }
 
 /** The header's own actions. Edit shows only with telemetry, as the layout is not editable without. */
-export function OverviewStatus({ data, now }: { data: FocusedOverviewData; now: Date }) {
+export function OverviewStatus({ data, now }: { data: FocusedOverviewBase; now: Date }) {
   return (
     <>
       {data.telemetryRead || data.lastEventAt ? (
@@ -181,12 +185,35 @@ export function OverviewBody({
 }) {
   if (!data.hasTelemetry) return setup;
   return (
+    <OverviewWidgets
+      hasTelemetry
+      bodies={{ ...widgetBodies(data, linked), ...itemBodies(data) }}
+      items={itemFrames(data)}
+      setup={setup}
+      notice={notice}
+    />
+  );
+}
+
+/** The widgets with their bodies, drawn or streaming, or the setup guide without telemetry. */
+export function OverviewWidgets({
+  hasTelemetry,
+  bodies,
+  items,
+  setup,
+  notice,
+}: {
+  hasTelemetry: boolean;
+  bodies: WidgetBodies;
+  items: ItemFrames;
+  setup: ReactNode;
+  notice?: ReactNode;
+}) {
+  if (!hasTelemetry) return setup;
+  return (
     <>
       {notice}
-      <OverviewGrid
-        bodies={{ ...widgetBodies(data, linked), ...itemBodies(data) }}
-        items={itemFrames(data)}
-      />
+      <OverviewGrid bodies={bodies} items={items} />
     </>
   );
 }
