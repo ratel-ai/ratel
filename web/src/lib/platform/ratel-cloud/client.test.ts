@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { afterEach, beforeEach, test } from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { resolveConfig } from "@/config";
 import { consoleUserAgentSchema, idempotencyKeySchema } from "@/lib/contracts/cloud-remote";
 import { createLogger } from "@/lib/platform/logger";
@@ -41,7 +45,7 @@ const json =
       headers: { "content-type": "application/json", ...headers },
     });
 
-function client(baseUrl = "https://cloud.example.com") {
+function client(baseUrl = "https://cloud.example.com", doFetch = fakeFetch) {
   const destination = new Writable({
     write(chunk, _encoding, done) {
       logs += String(chunk);
@@ -51,7 +55,7 @@ function client(baseUrl = "https://cloud.example.com") {
   return createRatelCloudClient({
     apiKey: KEY,
     baseUrl,
-    fetch: fakeFetch,
+    fetch: doFetch,
     retryMs: 1,
     logger: createLogger({ level: "debug", destination }),
   });
@@ -180,6 +184,32 @@ test("a download target gets no Ratel key; it gives exactly the bytes it names",
     client("https://cloud.example.com").download({ ...target, url: "http://localhost:9/b" }, 3),
     (error: unknown) => error instanceof RatelCloudUnavailable && /http/.test(error.message),
   );
+});
+
+test("a download that is read late still gives its bytes", async () => {
+  // `fetch` cancels the body of a response that nothing refers to. The collector finds such a one.
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const server = createServer((_request, response) => response.end("abc"));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const url = `http://127.0.0.1:${port}/bundle`;
+    const body = await client("http://127.0.0.1:1", fetch).download(
+      { method: "GET", url, headers: {}, expiresAt: "2026-12-01T00:00:00.000Z" },
+      3,
+    );
+    for (let round = 0; round < 5; round++) {
+      collect();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of body) chunks.push(chunk);
+    assert.equal(Buffer.concat(chunks).toString(), "abc");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });
 
 test("the deadline of an upload grows with its size: 10 minutes plus one second a MB", () => {

@@ -6,7 +6,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
-import { createMigratedPGlite, organizations } from "@/lib/platform/db/test-support";
+import {
+  createFreshPGlite,
+  createMigratedPGlite,
+  organizations,
+} from "@/lib/platform/db/test-support";
 import { dismissCraftProposal } from "@/lib/synthesis/tool-crafter/queries";
 import { loadFixes } from "./load";
 import { fixSeams } from "./seams";
@@ -25,8 +29,8 @@ const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOS
 
 type Db = ReturnType<typeof getDb>;
 
-async function setup(): Promise<{ client: PGlite; db: Db }> {
-  const client = await createMigratedPGlite();
+async function setup(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
+  const client = await open();
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${PROJECT}', '${ORG}', 'Agent', 'agent');
@@ -222,7 +226,7 @@ test("the issue and topic sources read into one list, linked by subject; a seam 
 });
 
 test("the crafter's pending draft is a fix with its gain, window and evidence; dismissed, it is gone; a failing read is named", async () => {
-  const { client, db } = await setup();
+  const { client, db } = await setup(createFreshPGlite);
   await seedSources(client);
   await seedDrafts(client);
   assert.equal(
@@ -297,7 +301,7 @@ test("the crafter's pending draft is a fix with its gain, window and evidence; d
 });
 
 test("a source that cannot be read costs its fixes, never the list", async () => {
-  const { client, db } = await setup();
+  const { client, db } = await setup(createFreshPGlite);
   await seedSources(client);
   await client.exec("drop table trace_signals cascade");
   const model = await loadFixes({
@@ -391,7 +395,7 @@ test("an intent no skill covers is read into a skill fix, on every page; a publi
 });
 
 test("a skill gap read that fails is named, and the rest still lists", async () => {
-  const { client, db } = await setup();
+  const { client, db } = await setup(createFreshPGlite);
   await seedSources(client);
   await seedIntentReading(client);
   await client.exec("drop table trace_topic_insights cascade");
@@ -707,7 +711,7 @@ test("stored unknown_tool rows: the guard cleans up the Build fixes at read time
 });
 
 test("the guard's ok-call lookup failing leaves today's fix", async () => {
-  const { client, db } = await setup();
+  const { client, db } = await setup(createFreshPGlite);
   await seedSources(client);
   await seedUnknownTool(client, "ghost_tool");
   await client.exec("alter table trace_turn_steps rename column outcome to outcome_gone");
