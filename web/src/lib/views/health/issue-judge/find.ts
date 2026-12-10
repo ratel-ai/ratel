@@ -474,11 +474,19 @@ async function storeFoundIssue(
     .onConflictDoNothing();
 }
 
-/** The end of a sweep thread's run: done, its spend settled. Nothing for any other thread. */
+/**
+ * The end of a sweep thread's run, however it ended (an answer, its budget, the usage limit): done,
+ * its spend settled, and, when it left proposals pending, `prove` queues their count over the runs.
+ * Nothing for any other thread.
+ */
 export async function finishSweep(
   threadId: string,
   db: Db,
-  options: { now?: Date; costUsd?: () => Promise<number> } = {},
+  options: {
+    now?: Date;
+    costUsd?: () => Promise<number>;
+    prove?: (projectId: string) => Promise<unknown>;
+  } = {},
 ): Promise<boolean> {
   const sweep = await openSweepOf(threadId, db);
   if (!sweep) return false;
@@ -492,6 +500,19 @@ export async function finishSweep(
     .update(sessionIssueSweeps)
     .set({ status: "done", finishedAt: options.now ?? new Date() })
     .where(eq(sessionIssueSweeps.id, sweep.id));
+  if (options.prove) {
+    const [pending] = await db
+      .select({ id: sessionIssueProposals.id })
+      .from(sessionIssueProposals)
+      .where(
+        and(
+          eq(sessionIssueProposals.sweepId, sweep.id),
+          eq(sessionIssueProposals.status, "pending"),
+        ),
+      )
+      .limit(1);
+    if (pending) await options.prove(sweep.projectId);
+  }
   return true;
 }
 

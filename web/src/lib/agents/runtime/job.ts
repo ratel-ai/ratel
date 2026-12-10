@@ -15,7 +15,10 @@ import { requestDeps } from "@/lib/agents/requests/wiring";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import { codeChangeOf } from "@/lib/agents/routines/system/code-change";
 import { proposalsNeedVisual } from "@/lib/agents/routines/system/definitions";
-import { endInvestigation } from "@/lib/agents/routines/system/investigate";
+import {
+  endInvestigation,
+  withInvestigationBudget,
+} from "@/lib/agents/routines/system/investigate";
 import { systemTriage } from "@/lib/agents/routines/system/triage";
 import type { Routine, RunEvent } from "@/lib/agents/routines/types";
 import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
@@ -189,6 +192,16 @@ export async function agentRunJob(
       ? { triage: () => systemTriage(routine, getDb(), new Date(), events) }
       : {}),
   };
+  // An investigation or sweep is told, in its tool results, to record before its budget ends.
+  if (runThread?.createdBy === INVESTIGATION_AUTHOR) {
+    const toolsetOf = deps.toolset;
+    deps.toolset = async (thread) =>
+      withInvestigationBudget(await toolsetOf(thread), {
+        threadId: thread.id,
+        budgetUsd: shared.budgetUsd,
+        maxSteps: shared.maxSteps,
+      });
+  }
   return runAgentTurn(job, deps);
 }
 

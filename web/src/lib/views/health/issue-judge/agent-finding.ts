@@ -1,26 +1,21 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
-import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import { PROBLEM_GROUPS, type ProblemGroup } from "@/lib/readings/trace-problems/groups";
-import { traceSignals } from "@/lib/readings/trace-signals/schema";
-import {
-  loadSessionIssue,
-  type SessionIssueMarks,
-  type SessionIssueRequest,
+import type {
+  SessionIssueMarks,
+  SessionIssueRequest,
 } from "@/lib/views/health/session-issues/session-marks";
-import { contentOptIn } from "@/lib/views/session-replay/runs";
-import { AGENT_FOUND_KIND, foundIssueSessions } from "./find";
-import { openInvestigationOf, sessionsOfEvents, signalEventIds } from "./investigate";
-import { checkAnswer, JUDGE_MAX_SESSIONS, type JudgeAnswer, type JudgeSession } from "./judge";
+import { openInvestigationOf } from "./investigate";
+import { citeByEvent, issueSessions, spanAliases } from "./issue-events";
+import { checkAnswer, type JudgeAnswer } from "./judge";
 import { sessionIssueInvestigations } from "./schema";
-import { sessionsOf } from "./sessions";
 import { saveFinding } from "./store";
 
 /**
  * The end of a Project Agent investigation (`record_issue_finding`): the agent's answer, checked
  * as the judge's is (a citation outside the issue's own sessions and events is dropped, and an
- * answer left with none is `unclear`), stored with its thread and the agent's group. The cause
+ * answer left with none is `unclear`; a step cited by its span id counts as its event), stored with its thread and the agent's group. The cause
  * then waits for the same check on the traces before it shows.
  */
 
@@ -56,74 +51,6 @@ export interface RecordFindingDeps {
   readSession?: (request: SessionIssueRequest) => Promise<SessionIssueMarks>;
 }
 
-/** The sessions an answer may cite: an Agent health issue's from its evidence, a session issue's read again. */
-async function citableSessions(
-  investigation: typeof sessionIssueInvestigations.$inferSelect,
-  deps: RecordFindingDeps,
-): Promise<JudgeSession[]> {
-  const { db } = deps;
-  const projectId = investigation.projectId;
-  if (investigation.signalId) {
-    const [signal] = await db
-      .select({ evidence: traceSignals.evidence })
-      .from(traceSignals)
-      .where(
-        and(eq(traceSignals.projectId, projectId), eq(traceSignals.id, investigation.signalId)),
-      )
-      .limit(1);
-    if (!signal) return [];
-    const eventIds = signalEventIds(signal);
-    const sessionOf = await sessionsOfEvents(projectId, eventIds, db);
-    const bySession = new Map<string, string[]>();
-    for (const eventId of eventIds) {
-      const sessionId = sessionOf.get(eventId);
-      if (!sessionId) continue;
-      bySession.set(sessionId, [...(bySession.get(sessionId) ?? []), eventId]);
-    }
-    return [...bySession]
-      .slice(0, JUDGE_MAX_SESSIONS)
-      .map(([sessionId, issueEventIds]) => ({ sessionId, steps: [], issueEventIds }));
-  }
-  if (investigation.issueKind === AGENT_FOUND_KIND) {
-    // An issue the agent found: any step of the runs its question was true of may be cited.
-    const sessions = (await foundIssueSessions(projectId, investigation.subjectKey, db)) ?? [];
-    const named = sessions.slice(0, JUDGE_MAX_SESSIONS);
-    if (!named.length) return [];
-    const events = await db.execute<{ id: string; session_id: string }>(sql`
-      select id::text as id, session_id from trace_events
-       where project_id = ${projectId}
-         and session_id in (${sql.join(
-           named.map((id) => sql`${id}`),
-           sql`, `,
-         )})`);
-    return named.map((sessionId) => ({
-      sessionId,
-      steps: [],
-      issueEventIds: events.rows.filter((row) => row.session_id === sessionId).map((row) => row.id),
-    }));
-  }
-  const [row] = await db
-    .select()
-    .from(traceSessionIssues)
-    .where(
-      and(
-        eq(traceSessionIssues.projectId, projectId),
-        eq(traceSessionIssues.kind, investigation.issueKind),
-        eq(traceSessionIssues.subjectKey, investigation.subjectKey),
-      ),
-    )
-    .limit(1);
-  if (!row) return [];
-  const allowContent = await (deps.allowContent ?? ((id) => contentOptIn(id, db)))(projectId);
-  return sessionsOf(
-    projectId,
-    { row },
-    deps.now,
-    allowContent,
-    deps.readSession ?? ((request) => loadSessionIssue(request, db)),
-  );
-}
-
 /**
  * Store the agent's finding for the investigation its thread runs. Refused for any thread that
  * is not an open investigation of this project: one finding per investigation.
@@ -140,8 +67,18 @@ export async function recordAgentFinding(
       message:
         "record_issue_finding is only for the project agent in an open investigation thread, once.",
     };
-  const sessions = await citableSessions(investigation, deps);
-  const answer = checkAnswer(JSON.stringify(input.answer), sessions) ?? {
+  const sessions = await issueSessions(investigation, deps);
+  // The agent's read tools show a step by its span id: one of the issue's own counts as its event.
+  const evidence = citeByEvent(
+    input.answer.evidence,
+    sessions,
+    await spanAliases(input.projectId, sessions, deps.db),
+  );
+  const checked = checkAnswer(JSON.stringify({ ...input.answer, evidence }), sessions);
+  // A `normal` issue is the agent's usual way of working: there is nothing to fix.
+  const answer = (checked && checked.verdict === "normal"
+    ? { ...checked, fix: null }
+    : checked) ?? {
     verdict: "unclear" as const,
     problem: "",
     cause: null,

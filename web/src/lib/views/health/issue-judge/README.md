@@ -80,6 +80,18 @@ in at least 5 sessions and 5% of the runs answered (`readPasses`), it is stored 
 below either bound it is `rejected`. An `agent_found` cause is checked on the sessions its question
 was true of. The four fixed questions keep running beside it.
 
+**The agent's answers survive a live run (RC-2085, `sessionIssueAgent`).** An issue's sessions and
+events come from `issue-events.ts`, for every evidence shape an Agent health signal stores: turns
+with their offending step, turns alone (`sequence_chain`, `workflow_*`: every step of the turn), steps
+alone, or none. The first message names them (`session <id>: <event ids>`) and says the run's budget
+is small, so the run does not spend it finding them. A citation by the span id the read tools show
+counts as its event when that event is the issue's, in the cited session (`citeByEvent`); anything
+else is still dropped. An investigation or sweep thread's tool results carry a note to record now
+once the run's next calls may reach its budget (`withInvestigationBudget`,
+`agents/routines/system/investigate.ts`); the runtime and the budget are unchanged. A sweep's end,
+however its run ended (an answer, its budget, the usage limit), queues the count over the runs of
+the proposals it left pending.
+
 RC-2082 shows the agent's work, behind `sessionIssueAgent` (`agentWork` on the page and
 `get_session_issues`; nothing is read with it off, and the judge's own read stays judge-only). A
 finding whose cause passed its check shows in the Panel as the judge's does, marked "Found by
