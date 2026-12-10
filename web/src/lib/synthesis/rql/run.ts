@@ -5,6 +5,7 @@ import { getProjectById } from "@/lib/platform/projects/queries";
 import { trackServerEvent } from "@/lib/platform/telemetry";
 import { createPgRqlExecutor } from "./adapters/pg-executor";
 import type { RqlTableName } from "./domain/catalog";
+import type { RqlEngine } from "./domain/engine";
 import {
   createRqlGate,
   createRqlPlaces,
@@ -19,6 +20,16 @@ import {
   type RqlRunErrorCode,
   type RqlRunResult,
 } from "./domain/run";
+import {
+  chooseRqlEngine,
+  clickHouseRqlExecutor,
+  compareShadow,
+  logShadow,
+  RQL_SHADOW_SAMPLE,
+  type RqlEngineDeps,
+  type RqlShadowObservation,
+  rqlShadowOn,
+} from "./engine";
 import type { RqlExecutor } from "./ports/executor";
 
 /**
@@ -44,6 +55,8 @@ export interface RqlRunOptions {
 export interface RqlRunObservation {
   projectId: string;
   table: RqlTableName;
+  /** The engine that gave the answer. */
+  engine: RqlEngine;
   columnCount: number;
   rowCount: number;
   truncated: boolean;
@@ -52,7 +65,19 @@ export interface RqlRunObservation {
 }
 
 export interface RqlRunDeps {
+  /**
+   * The executor of every run, whatever the switches say (a test, a caller with its own). Absent:
+   * the engine of each run comes from `rqlClickhouse` (`engine.ts`), on the executors below.
+   */
   executor: RqlExecutor;
+  /** The executors of each engine: the RQL pool and the process's ClickHouse client by default. */
+  executors: Partial<Record<RqlEngine, () => Promise<RqlExecutor | null>>>;
+  /** The switches and the config the engine choice reads. */
+  engine: Partial<RqlEngineDeps>;
+  /** A number in [0, 1): a run is shadowed when it is under `RQL_SHADOW_SAMPLE`. */
+  random: () => number;
+  /** Where a shadow outcome goes: the log by default. Tests await it. */
+  shadow: (observation: RqlShadowObservation) => void;
   gate: RqlGate;
   /** The places of the pool: `rqlPlaces`, of this process, by default. */
   places: RqlPlaces;
@@ -130,7 +155,6 @@ export async function runRql(
   options: RqlRunOptions,
   deps: Partial<RqlRunDeps> = {},
 ): Promise<RqlRunResult> {
-  const executor = deps.executor ?? createPgRqlExecutor(getRqlPool());
   const observe = deps.observe ?? trackRun;
   const organizationOf = deps.organizationOf ?? organizationOfProject;
   return withFeatureSpan(
@@ -141,6 +165,18 @@ export async function runRql(
       // A project whose organization is not found holds places as an organization of its own.
       const organizationId =
         (await organizationOf(options.projectId).catch(() => undefined)) ?? options.projectId;
+      const subject = { organizationId, projectId: options.projectId };
+      const run = {
+        table: compiled.table,
+        alert: Boolean(options.alert),
+        checked: compiled.query !== undefined,
+      };
+      const engine: RqlEngine = deps.executor
+        ? "postgres"
+        : await chooseRqlEngine(run, subject, deps.engine).catch(() => "postgres" as const);
+      const executor =
+        deps.executor ?? (await executorOf(engine, deps)) ?? (await executorOf("postgres", deps));
+      if (!executor) throw new Error("no RQL executor");
       const result = await executeCompiled(compiled, {
         projectId: options.projectId,
         organizationId,
@@ -153,6 +189,7 @@ export async function runRql(
       const observation: RqlRunObservation = {
         projectId: options.projectId,
         table: compiled.table,
+        engine: deps.executor ? "postgres" : engine,
         columnCount: compiled.columns.length,
         rowCount: result.ok ? result.rows.length : 0,
         truncated: result.ok && result.truncated,
@@ -162,6 +199,7 @@ export async function runRql(
       span.setAttributes({
         "project.id": observation.projectId,
         "rql.table": observation.table,
+        "rql.engine": observation.engine,
         "rql.column_count": observation.columnCount,
         "rql.row_count": observation.rowCount,
         "rql.truncated": observation.truncated,
@@ -169,11 +207,69 @@ export async function runRql(
         "rql.outcome": observation.outcome,
       });
       await observe(observation);
+      if (!deps.executor && run.checked && !run.alert) {
+        // Never awaited: the shadow run changes neither the answer nor its time.
+        void shadowRun(compiled, options, subject, engine, result, deps);
+      }
       return result;
     },
     { tracer: deps.tracer },
   );
 }
+
+/** The executor of an engine: the RQL pool, or the process's ClickHouse client (null when none). */
+async function executorOf(
+  engine: RqlEngine,
+  deps: Partial<RqlRunDeps>,
+): Promise<RqlExecutor | null> {
+  const own = deps.executors?.[engine];
+  if (own) return own();
+  if (engine === "postgres") return createPgRqlExecutor(getRqlPool());
+  return clickHouseRqlExecutor().catch(() => null);
+}
+
+/**
+ * The shadow mode: with `rqlClickhouseShadow` on, a sample of runs also runs on the engine that did
+ * not answer, on a gate and places of its own (one at a time per project, two in the process), so
+ * it never takes a place from a real run. The outcome is logged; nothing reaches the caller.
+ */
+async function shadowRun(
+  compiled: RqlCompiled,
+  options: RqlRunOptions,
+  subject: { organizationId: string; projectId: string },
+  answered: RqlEngine,
+  answer: RqlRunResult,
+  deps: Partial<RqlRunDeps>,
+): Promise<void> {
+  try {
+    if ((deps.random ?? Math.random)() >= RQL_SHADOW_SAMPLE) return;
+    if (!(await rqlShadowOn(subject, deps.engine))) return;
+    const other: RqlEngine = answered === "postgres" ? "clickhouse" : "postgres";
+    const executor = await executorOf(other, deps);
+    if (!executor) return;
+    const shadow = await executeCompiled(compiled, {
+      projectId: options.projectId,
+      organizationId: subject.organizationId,
+      executor,
+      gate: rqlShadowGate,
+      places: rqlShadowPlaces,
+      timeoutMs: deps.timeoutMs ?? RQL_LIMITS.timeoutMs,
+    });
+    (deps.shadow ?? logShadow)(
+      compareShadow(answer, shadow, {
+        projectId: options.projectId,
+        table: compiled.table,
+        answered,
+      }),
+    );
+  } catch {
+    // A shadow run that throws is a bug of the shadow, never of the answer.
+  }
+}
+
+/** The gate and places of shadow runs: apart from the real ones, and small. */
+const rqlShadowGate = createRqlGate(1);
+const rqlShadowPlaces = createRqlPlaces({ total: 2, perOrganization: 1, alertsPerOrganization: 0 });
 
 /** The organizations of the projects that ran RQL in this process: a project keeps its own. */
 const organizations = new Map<string, string>();
@@ -200,6 +296,7 @@ function trackRun(observation: RqlRunObservation): Promise<void> {
       truncated: observation.truncated,
       duration_ms: observation.durationMs,
       outcome: observation.outcome,
+      engine: observation.engine,
     },
   );
 }
