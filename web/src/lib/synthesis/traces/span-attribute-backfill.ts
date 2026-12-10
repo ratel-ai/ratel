@@ -2,6 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { sql } from "drizzle-orm";
 import type { GeoAttributes } from "@/lib/ingest/geo/attributes";
 import { loadGeoAttributes } from "@/lib/ingest/geo/store";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
 import { normalizeAiSdkSpans } from "@/lib/ingest/otlp/normalize-ai-sdk";
 import { normalizeSemconvAliases } from "@/lib/ingest/otlp/semconv/aliases";
@@ -19,7 +20,7 @@ import {
   type RecordedKey,
   recordPropertyKeys,
 } from "@/lib/ingest/properties/store";
-import { markChangedRows } from "@/lib/jobs/telemetry-outbox/outbox";
+import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 
 /**
@@ -300,16 +301,15 @@ async function writeFills(
     ),
     sql`, `,
   );
-  await db.execute(
-    markChangedRows(
-      "spans",
-      sql`update otel_spans as s
+  await executeAndWrite(
+    db,
+    spansReader,
+    sql`update otel_spans as s
         set attributes = v.added || coalesce(s.attributes, '{}'::jsonb),
           attrs_truncated = s.attrs_truncated or v.truncated
         from (values ${values}) as v(id, added, truncated)
         where s.id = v.id and s.project_id = ${projectId}::uuid
         returning s.project_id, s.id::text as row_key`,
-    ),
   );
 }
 

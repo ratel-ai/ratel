@@ -1,7 +1,47 @@
 import { randomBytes } from "node:crypto";
 import type { ClickHouseClient } from "@clickhouse/client";
-import { type ClickHouseSettings, openClickHouse } from "@/lib/platform/clickhouse/client";
+import { resetConfigForTests } from "@/config";
+import {
+  type ClickHouseSettings,
+  closeClickHouse,
+  openClickHouse,
+} from "@/lib/platform/clickhouse/client";
 import { quoteIdentifier, runClickHouseMigrations } from "@/lib/platform/clickhouse/migrate";
+
+const CLICKHOUSE_ENV = [
+  "CLICKHOUSE_URL",
+  "CLICKHOUSE_USER",
+  "CLICKHOUSE_PASSWORD",
+  "CLICKHOUSE_DATABASE",
+] as const;
+
+/**
+ * Points the deployment's ClickHouse settings, so the shared client of the dual write, at this
+ * server and database (or at `url`, a stopped server; null: no ClickHouse). Returns what puts the
+ * settings back.
+ */
+export async function useClickHouseForWrites(
+  settings: ClickHouseSettings,
+  url: string | null = settings.url ?? null,
+): Promise<() => Promise<void>> {
+  const saved = Object.fromEntries(CLICKHOUSE_ENV.map((name) => [name, process.env[name]]));
+  const values: Record<(typeof CLICKHOUSE_ENV)[number], string | undefined> = {
+    CLICKHOUSE_URL: url ?? undefined,
+    CLICKHOUSE_USER: settings.user,
+    CLICKHOUSE_PASSWORD: settings.password,
+    CLICKHOUSE_DATABASE: settings.database,
+  };
+  const apply = async (next: Record<string, string | undefined>) => {
+    for (const name of CLICKHOUSE_ENV) {
+      if (next[name] === undefined) delete process.env[name];
+      else process.env[name] = next[name];
+    }
+    resetConfigForTests();
+    await closeClickHouse();
+  };
+  await apply(values);
+  return () => apply(saved);
+}
 
 /**
  * The ClickHouse server of the tests (the CI job `clickhouse` starts one). Without it, a test file

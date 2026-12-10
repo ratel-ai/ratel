@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { resetConfigForTests } from "@/config";
-import { spansCursorCopy, spansOutboxCopy } from "@/lib/ingest/otlp/clickhouse-write";
+import "@/lib/ingest/otlp/clickhouse-write";
 import {
   insertEventsWithMetrics,
   insertOtelLogs,
@@ -27,15 +26,16 @@ import { deleteExpired, deleteRemovedProjects, reconcile } from "./reconcile";
 import {
   CLICKHOUSE_SKIP,
   createTestClickHouse,
-  TEST_CLICKHOUSE_URL,
   type TestClickHouse,
+  useClickHouseForWrites,
 } from "./test-support";
-import { copyCursor, copyOutbox, selectRows } from "./write";
+import { selectRows } from "./write";
 
 /**
- * The backfill, the reconcile and the deletes of the ClickHouse copy (ADR-0024), with every one
- * of the eight tables, on Postgres (PGlite) and the ClickHouse of `TEST_CLICKHOUSE_URL`; without
- * it, nothing runs here.
+ * The backfill, the reconcile and the deletes beside the dual write to ClickHouse (ADR-0024), with
+ * every one of the eight tables, on Postgres (PGlite) and the ClickHouse of `TEST_CLICKHOUSE_URL`;
+ * without it, nothing runs here. The seeds stand for history from before the dual write: they are
+ * written with no ClickHouse URL, so only the backfill brings them to ClickHouse.
  */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -46,20 +46,17 @@ const NOW = Date.UTC(2026, 11, 4, 12);
 type Db = ReturnType<typeof getDb>;
 
 let ch: TestClickHouse;
-const savedUrl = process.env.CLICKHOUSE_URL;
+let restore: () => Promise<void>;
 
 before(async () => {
   if (CLICKHOUSE_SKIP) return;
-  process.env.CLICKHOUSE_URL = TEST_CLICKHOUSE_URL;
-  resetConfigForTests();
   ch = await createTestClickHouse();
+  restore = await useClickHouseForWrites(ch.settings, null);
 });
 
 after(async () => {
   if (CLICKHOUSE_SKIP) return;
-  if (savedUrl === undefined) delete process.env.CLICKHOUSE_URL;
-  else process.env.CLICKHOUSE_URL = savedUrl;
-  resetConfigForTests();
+  await restore();
   await ch.drop();
 });
 
@@ -142,10 +139,18 @@ test("a stopped backfill goes on from the day where it stopped, while new writes
   await runBackfills(ch.client, db, { timeBudgetMs: 1, now: () => (ticks++ < 2 ? 0 : 1) });
   assert.equal((await backfillState(db, P))?.nextDay, "2026-12-03");
 
-  // New spans arrive while it runs, and the live copy writes them.
-  await insertOtelSpans(P, [span(9, "t9", "2026-12-02T08:00:00Z")], db);
-  await copyCursor(spansCursorCopy, { db, client: ch.client, lagMs: 0 });
-  await copyOutbox(spansOutboxCopy, { db, client: ch.client });
+  // New spans arrive while it runs, and the dual write stores them in both.
+  const back = await useClickHouseForWrites(ch.settings);
+  try {
+    await insertOtelSpans(P, [span(9, "t9", "2026-12-02T08:00:00Z")], db);
+  } finally {
+    await back();
+  }
+  const written = await ch.client.query({
+    query: `SELECT count() AS n FROM spans FINAL WHERE id = '${uuid(9)}'`,
+    format: "JSONEachRow",
+  });
+  assert.deepEqual(await written.json(), [{ n: 1 }], "the new span is in ClickHouse at once");
 
   await runBackfills(ch.client, db);
   assert.equal((await backfillState(db, P))?.nextDay, null);

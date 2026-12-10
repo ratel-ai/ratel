@@ -221,7 +221,7 @@ async function sweepOneBatch(
     chosen.map((row) => row.trace_id),
     tx,
   );
-  // clickhouse-copy: the sweep's cursor and retry columns, which the copy leaves out.
+  // clickhouse-write: the sweep's cursor and retry columns, which the copy leaves out.
   await tx
     .update(traceScorers)
     .set({ cursorAt: last.updated_at, cursorTraceId: last.trace_id })
@@ -318,7 +318,7 @@ async function judgeBatch(
     reasons.includes("call_failed") &&
     reasons.every((reason) => reason !== null && UNASKED_OR_FAILED.has(reason));
   const again = unanswered && (await askAgain(scorer, from, now(), db));
-  // clickhouse-copy: the sweep's cursor and retry columns, which the copy leaves out.
+  // clickhouse-write: the sweep's cursor and retry columns, which the copy leaves out.
   if (!unanswered && from.attempts > 0)
     await db.update(traceScorers).set(NO_ATTEMPTS).where(eq(traceScorers.id, scorer.id));
   if (!again) result.skipped += traces.length - scores.length;
@@ -342,7 +342,7 @@ async function askAgain(
   db: Db,
 ): Promise<boolean> {
   const attempts = from.attempts + 1;
-  // clickhouse-copy: the sweep's cursor and retry columns, which the copy leaves out.
+  // clickhouse-write: the sweep's cursor and retry columns, which the copy leaves out.
   if (attempts >= MAX_JUDGE_ATTEMPTS) {
     await db.update(traceScorers).set(NO_ATTEMPTS).where(eq(traceScorers.id, scorer.id));
     logger.error(

@@ -1,9 +1,10 @@
 import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { GEO_COUNTRY_KEY, GEO_REGION_KEY } from "@/lib/ingest/geo/locate";
 import { otelSpans } from "@/lib/ingest/otlp/schema";
-import { markChanged } from "@/lib/jobs/telemetry-outbox/outbox";
+import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { settledBefore } from "@/lib/platform/db/settled-before";
+import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 import { lastModelCallFailedSql, rootFailedSql } from "@/lib/synthesis/traces/run-status-sql";
 import { traceSummaryCursor } from "@/lib/synthesis/traces/schema";
 
@@ -11,9 +12,10 @@ export { settledBefore };
 
 /**
  * The sweep only ever works inside its own transaction, so the injectable
- * surface is just `transaction` — everything else runs on the handed-out `tx`.
+ * surface is `transaction` (and `execute`, which reads the summaries it wrote for ClickHouse once
+ * it commits) — everything else runs on the handed-out `tx`.
  */
-export type TraceSummaryRefreshDb = Pick<ReturnType<typeof getDb>, "transaction">;
+export type TraceSummaryRefreshDb = Pick<ReturnType<typeof getDb>, "transaction" | "execute">;
 
 type SweepTransaction = Parameters<Parameters<TraceSummaryRefreshDb["transaction"]>[0]>[0];
 
@@ -217,7 +219,9 @@ export async function refreshTraceSummaries(
   };
 
   while (now() - startedAt < timeBudgetMs) {
-    const batch = await db.transaction((tx) => sweepOneBatch(tx, batchSize, visibilityLagMs));
+    const batch = await withClickHouseWrites(db, () =>
+      db.transaction((tx) => sweepOneBatch(tx, batchSize, visibilityLagMs)),
+    );
     // An overlapping tick owns the stream; duplicating its work would be
     // harmless but wasteful, so stand down until the next minute.
     if (batch === null) {
@@ -253,10 +257,10 @@ export async function recomputeTraceSummaries(
       changed.slice(offset, offset + TRACE_SUMMARY_RECOMPUTE_CHUNK_SIZE),
     );
   }
-  // The ClickHouse copy reads these summaries again (ADR-0024), with the same transaction.
-  await markChanged(
+  // These summaries, to ClickHouse (ADR-0024): after the commit inside `withClickHouseWrites`.
+  await writeClickHouse(
     db,
-    "traces",
+    tracesReader,
     changed.map((trace) => ({ projectId: trace.projectId, key: trace.traceId })),
   );
   return changed.length;
@@ -383,7 +387,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
     ),
     ${TRACE_PROPERTIES},
     ${RUN_GAPS}
-    -- clickhouse-copy: recomputeTraceSummaries, the only caller, marks the traces.
+    -- clickhouse-write: recomputeTraceSummaries, the only caller, writes the traces.
     insert into otel_trace_summaries (
       project_id, trace_id, started_at, duration_ms, has_error,
       input_tokens, output_tokens, cost_usd, spans_max_received_at, updated_at,

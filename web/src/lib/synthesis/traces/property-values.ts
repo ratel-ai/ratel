@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
-import { markChangedRows } from "@/lib/jobs/telemetry-outbox/outbox";
+import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
+import { executeAndWrite } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { tracesReader } from "@/lib/synthesis/traces/clickhouse-write";
 
 /**
  * The erase of one trace property's stored values (RTL-395): the key comes out of every span and
@@ -21,17 +23,16 @@ export async function erasePropertyValues(
   let spans = 0;
   for (;;) {
     const erased = rowsOf(
-      await db.execute(
-        markChangedRows(
-          "spans",
-          sql`update otel_spans s set properties = nullif(s.properties - ${name}::text, '{}'::jsonb)
+      await executeAndWrite(
+        db,
+        spansReader,
+        sql`update otel_spans s set properties = nullif(s.properties - ${name}::text, '{}'::jsonb)
             from picked where s.id = picked.id
             returning s.project_id, s.id::text as row_key`,
-          sql`picked as (
+        sql`picked as (
             select id from otel_spans
             where project_id = ${projectId}::uuid and properties ? ${name}
             limit ${batchSize})`,
-        ),
       ),
     ).length;
     spans += erased;
@@ -40,17 +41,16 @@ export async function erasePropertyValues(
   let traces = 0;
   for (;;) {
     const erased = rowsOf(
-      await db.execute(
-        markChangedRows(
-          "traces",
-          sql`update otel_trace_summaries t set properties = t.properties - ${name}::text
+      await executeAndWrite(
+        db,
+        tracesReader,
+        sql`update otel_trace_summaries t set properties = t.properties - ${name}::text
             from picked where t.project_id = ${projectId}::uuid and t.trace_id = picked.trace_id
             returning t.project_id, t.trace_id as row_key`,
-          sql`picked as (
+        sql`picked as (
             select trace_id from otel_trace_summaries
             where project_id = ${projectId}::uuid and properties ? ${name}
             limit ${batchSize})`,
-        ),
       ),
     ).length;
     traces += erased;

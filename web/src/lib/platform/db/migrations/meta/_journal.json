@@ -894,15 +894,8 @@
     {
       "idx": 127,
       "version": "7",
-      "when": 1796906861283,
-      "tag": "0127_telemetry_outbox",
-      "breakpoints": true
-    },
-    {
-      "idx": 128,
-      "version": "7",
-      "when": 1796910049123,
-      "tag": "0128_telemetry_backfills",
+      "when": 1796920192600,
+      "tag": "0127_telemetry_clickhouse",
       "breakpoints": true
     }
   ]

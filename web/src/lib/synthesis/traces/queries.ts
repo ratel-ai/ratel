@@ -1399,7 +1399,7 @@ export async function pruneExpiredOtelSpans(
     .where(and(lt(otelSpans.receivedAt, cutoff), notOnHold(otelSpans.projectId)))
     .orderBy(asc(otelSpans.receivedAt), asc(otelSpans.id))
     .limit(OTEL_SPAN_PRUNE_BATCH_SIZE);
-  // clickhouse-copy: a retention prune; the ClickHouse retention job deletes the same rows.
+  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
   const deleted = await db
     .delete(otelSpans)
     .where(inArray(otelSpans.id, expiredIds))
@@ -1428,7 +1428,7 @@ export async function pruneExpiredOtelLogs(
     .where(and(lt(otelLogs.receivedAt, cutoff), notOnHold(otelLogs.projectId)))
     .orderBy(asc(otelLogs.receivedAt), asc(otelLogs.id))
     .limit(OTEL_LOG_PRUNE_BATCH_SIZE);
-  // clickhouse-copy: a retention prune; the ClickHouse retention job deletes the same rows.
+  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
   const deleted = await db
     .delete(otelLogs)
     .where(inArray(otelLogs.id, expiredIds))
@@ -1499,7 +1499,7 @@ export async function pruneExpiredTraceSummaries(
       asc(otelTraceSummaries.traceId),
     )
     .limit(TRACE_SUMMARY_PRUNE_BATCH_SIZE);
-  // clickhouse-copy: a retention prune; the ClickHouse retention job deletes the same rows.
+  // clickhouse-write: a retention prune; the ClickHouse retention job deletes the same rows.
   const deleted = await db
     .delete(otelTraceSummaries)
     // Composite key, so the batch is matched row-wise rather than by an id list.

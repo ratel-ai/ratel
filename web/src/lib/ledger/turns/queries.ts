@@ -16,6 +16,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { traceEventHits, traceEvents } from "@/lib/ingest/trace-events/schema";
 import { jobs } from "@/lib/jobs/schema";
 import { analyzedTraceCondition } from "@/lib/platform/analysis-filter";
+import { withClickHouseWrites } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { projects } from "@/lib/platform/projects/schema";
@@ -50,7 +51,7 @@ import type {
   TurnSource,
 } from "../types";
 import type { ReloadReach } from "./build-turn";
-import { markTurnTracesChanged } from "./clickhouse-write";
+import { writeTurnTracesToClickHouse } from "./clickhouse-write";
 
 /**
  * The database layer of the turn ledger. Every function takes an injectable `db` so the
@@ -418,70 +419,72 @@ export async function writeTurnPage(
   input: WriteTurnPageInput,
   db: TraceTurnsDb = getDb(),
 ): Promise<{ turnsWritten: number; stepsWritten: number }> {
-  return db.transaction(async (tx) => {
-    if (input.orphanedTurnIds.length > 0) {
-      for (const ids of chunked(input.orphanedTurnIds, ID_CHUNK)) {
-        await markTurnTracesChanged(tx, input.projectId, ids);
-        await tx.delete(traceTurns).where(inArray(traceTurns.id, [...ids]));
+  return withClickHouseWrites(db, () =>
+    db.transaction(async (tx) => {
+      if (input.orphanedTurnIds.length > 0) {
+        for (const ids of chunked(input.orphanedTurnIds, ID_CHUNK)) {
+          await writeTurnTracesToClickHouse(tx, input.projectId, ids);
+          await tx.delete(traceTurns).where(inArray(traceTurns.id, [...ids]));
+        }
       }
-    }
-    let stepsWritten = 0;
-    for (const chunk of chunked(input.turns, TURN_UPSERT_CHUNK)) {
-      const written = await tx
-        .insert(traceTurns)
-        .values(chunk.map((turn) => toTurnRow(input.projectId, turn, input.now)))
-        .onConflictDoUpdate({
-          target: [traceTurns.projectId, traceTurns.sessionId, traceTurns.turnKey],
-          set: {
-            sourceId: excluded(traceTurns.sourceId),
-            turnSource: excluded(traceTurns.turnSource),
-            lane: excluded(traceTurns.lane),
-            endUserKey: excluded(traceTurns.endUserKey),
-            status: excluded(traceTurns.status),
-            endedBy: excluded(traceTurns.endedBy),
-            startedAt: excluded(traceTurns.startedAt),
-            endedAt: excluded(traceTurns.endedAt),
-            lastReceivedAt: excluded(traceTurns.lastReceivedAt),
-            searchCount: excluded(traceTurns.searchCount),
-            invokeCount: excluded(traceTurns.invokeCount),
-            errorCount: excluded(traceTurns.errorCount),
-            distinctTools: excluded(traceTurns.distinctTools),
-            reSearchCount: excluded(traceTurns.reSearchCount),
-            hitsTotal: excluded(traceTurns.hitsTotal),
-            abandoned: excluded(traceTurns.abandoned),
-            detour: excluded(traceTurns.detour),
-            firstTry: excluded(traceTurns.firstTry),
-            clockSuspect: excluded(traceTurns.clockSuspect),
-            updatedAt: excluded(traceTurns.updatedAt),
-          },
-        })
-        .returning({
-          id: traceTurns.id,
-          sessionId: traceTurns.sessionId,
-          turnKey: traceTurns.turnKey,
+      let stepsWritten = 0;
+      for (const chunk of chunked(input.turns, TURN_UPSERT_CHUNK)) {
+        const written = await tx
+          .insert(traceTurns)
+          .values(chunk.map((turn) => toTurnRow(input.projectId, turn, input.now)))
+          .onConflictDoUpdate({
+            target: [traceTurns.projectId, traceTurns.sessionId, traceTurns.turnKey],
+            set: {
+              sourceId: excluded(traceTurns.sourceId),
+              turnSource: excluded(traceTurns.turnSource),
+              lane: excluded(traceTurns.lane),
+              endUserKey: excluded(traceTurns.endUserKey),
+              status: excluded(traceTurns.status),
+              endedBy: excluded(traceTurns.endedBy),
+              startedAt: excluded(traceTurns.startedAt),
+              endedAt: excluded(traceTurns.endedAt),
+              lastReceivedAt: excluded(traceTurns.lastReceivedAt),
+              searchCount: excluded(traceTurns.searchCount),
+              invokeCount: excluded(traceTurns.invokeCount),
+              errorCount: excluded(traceTurns.errorCount),
+              distinctTools: excluded(traceTurns.distinctTools),
+              reSearchCount: excluded(traceTurns.reSearchCount),
+              hitsTotal: excluded(traceTurns.hitsTotal),
+              abandoned: excluded(traceTurns.abandoned),
+              detour: excluded(traceTurns.detour),
+              firstTry: excluded(traceTurns.firstTry),
+              clockSuspect: excluded(traceTurns.clockSuspect),
+              updatedAt: excluded(traceTurns.updatedAt),
+            },
+          })
+          .returning({
+            id: traceTurns.id,
+            sessionId: traceTurns.sessionId,
+            turnKey: traceTurns.turnKey,
+          });
+        const idByKey = new Map(written.map((w) => [`${w.sessionId}\u0000${w.turnKey}`, w.id]));
+        const turnIds = [...idByKey.values()];
+        // The traces of the old steps and of the new ones get their task list again (ADR-0024).
+        await writeTurnTracesToClickHouse(tx, input.projectId, turnIds);
+        await tx.delete(traceTurnSteps).where(inArray(traceTurnSteps.turnId, turnIds));
+        const steps = chunk.flatMap((turn) => {
+          const turnId = idByKey.get(`${turn.sessionId}\u0000${turn.turnKey}`);
+          if (!turnId) throw new Error("trace turn upsert returned no id for a written turn");
+          return turn.steps.map((step) => toStepRow(input.projectId, turnId, step));
         });
-      const idByKey = new Map(written.map((w) => [`${w.sessionId}\u0000${w.turnKey}`, w.id]));
-      const turnIds = [...idByKey.values()];
-      // The traces of the old steps and of the new ones get their task list again (ADR-0024).
-      await markTurnTracesChanged(tx, input.projectId, turnIds);
-      await tx.delete(traceTurnSteps).where(inArray(traceTurnSteps.turnId, turnIds));
-      const steps = chunk.flatMap((turn) => {
-        const turnId = idByKey.get(`${turn.sessionId}\u0000${turn.turnKey}`);
-        if (!turnId) throw new Error("trace turn upsert returned no id for a written turn");
-        return turn.steps.map((step) => toStepRow(input.projectId, turnId, step));
-      });
-      for (const rows of chunked(steps, STEP_INSERT_CHUNK)) {
-        await tx.insert(traceTurnSteps).values(rows);
+        for (const rows of chunked(steps, STEP_INSERT_CHUNK)) {
+          await tx.insert(traceTurnSteps).values(rows);
+        }
+        await writeTurnTracesToClickHouse(tx, input.projectId, turnIds);
+        stepsWritten += steps.length;
       }
-      await markTurnTracesChanged(tx, input.projectId, turnIds);
-      stepsWritten += steps.length;
-    }
-    await tx
-      .update(projects)
-      .set(advanceCursorSet(input.through))
-      .where(eq(projects.id, input.projectId));
-    return { turnsWritten: input.turns.length, stepsWritten };
-  });
+      await tx
+        .update(projects)
+        .set(advanceCursorSet(input.through))
+        .where(eq(projects.id, input.projectId));
+      return { turnsWritten: input.turns.length, stepsWritten };
+    }),
+  );
 }
 
 /** The value the conflicting insert carried for a column. */
@@ -528,7 +531,7 @@ export async function closeIdleTraceTurns(
   now: Date,
   db: TraceTurnsDb = getDb(),
 ): Promise<number> {
-  // clickhouse-copy: closing a turn changes no task, so no trace's task list.
+  // clickhouse-write: closing a turn changes no task, so no trace's task list.
   const closed = await db
     .update(traceTurns)
     .set({ status: "closed", endedBy: "idle", updatedAt: now })

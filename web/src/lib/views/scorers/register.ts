@@ -1,7 +1,5 @@
 import type { DrainStep, Registration } from "@/lib/contracts/registry";
 import { createBackgroundObservability } from "@/lib/jobs/observability";
-import { clickHouseCopyStep, runOutboxCopy } from "@/lib/platform/clickhouse/write";
-import { scorersOutboxCopy, scoresOutboxCopy } from "./clickhouse-write";
 import { type SweepResult, sweepScorers } from "./sweep";
 import "./metrics";
 import "./spend";
@@ -48,13 +46,5 @@ export function scorerSweepStep(
 
 /** The scorers' registration. Loads the judge's spend reader, so every budget check counts it, and the metric source. */
 export const scorersRegistration: Registration = {
-  drainSteps: [
-    scorerSweepStep(),
-    // The scorers and the scores the sweep wrote, to ClickHouse (ADR-0024): scorers first, so a
-    // deleted scorer's scores are deleted before a late score of it could be copied.
-    clickHouseCopyStep("clickhouse_copy_scores", "scores", [
-      runOutboxCopy(scorersOutboxCopy),
-      runOutboxCopy(scoresOutboxCopy),
-    ]),
-  ],
+  drainSteps: [scorerSweepStep()],
 };
