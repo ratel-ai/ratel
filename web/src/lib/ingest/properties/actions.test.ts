@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ossEntitlements } from "@/lib/adapters/oss/entitlements";
-import { changeTraceProperty, MAX_USER_INDEXED, type TracePropertyActionDeps } from "./actions";
+import { changeTraceProperty, type TracePropertyActionDeps } from "./actions";
+import { indexAllowance } from "./limit";
 import type { TraceProperty } from "./store";
 
 function property(name: string, over: Partial<TraceProperty> = {}): TraceProperty {
@@ -18,7 +18,16 @@ function property(name: string, over: Partial<TraceProperty> = {}): TracePropert
   };
 }
 
-function setup(over: Partial<TracePropertyActionDeps> = {}, indexedOwn = 0) {
+/** The organization of a project whose edition allows `limit` indexed properties of its own. */
+const organizationOf = (limit?: number) => ({
+  id: "o",
+  ...(limit === undefined ? {} : { limitOverrides: { maxIndexedPropertiesPerProject: limit } }),
+});
+
+function setup(
+  over: Partial<TracePropertyActionDeps> = {},
+  { limit, used = 0 }: { limit?: number; used?: number } = {},
+) {
   const calls: unknown[][] = [];
   const store = new Map<string, TraceProperty>([
     ["app.plan", property("app.plan")],
@@ -27,11 +36,14 @@ function setup(over: Partial<TracePropertyActionDeps> = {}, indexedOwn = 0) {
     ["app.old", property("app.old")],
   ]);
   const deps: TracePropertyActionDeps = {
-    findProjectScope: async (id) => ({ project: { id }, organization: { id: "o" }, role: "admin" }),
+    findProjectScope: async (id) => ({
+      project: { id },
+      organization: organizationOf(limit),
+      role: "admin",
+    }),
     isRestricted: async () => false,
-    indexLimit: () => Number.POSITIVE_INFINITY,
     find: async (_projectId, name) => store.get(name) ?? null,
-    countUserIndexed: async () => indexedOwn,
+    allowance: async (_projectId, organization) => indexAllowance(organization, used),
     setState: async (projectId, name, state) => {
       calls.push(["setState", projectId, name, state]);
       const before = store.get(name)!;
@@ -68,55 +80,53 @@ test("a person indexes a detected key when the entitlement allows it, and the fi
   ]);
 });
 
-test("the open-source edition allows it", async () => {
-  const limit = ossEntitlements.getLimits({ id: "o" }).maxIndexedPropertiesPerProject;
-  const { deps } = setup({ indexLimit: () => limit ?? 0 }, MAX_USER_INDEXED - 1);
-  assert.equal(
-    (await changeTraceProperty("p", { action: "index", name: "app.plan" }, deps)).ok,
-    true,
-  );
+const INDEX = { action: "index", name: "app.plan" } as const;
+
+test("the open-source edition indexes 20 by default, and refuses the 21st with what to do", async () => {
+  assert.equal((await changeTraceProperty("p", INDEX, setup({}, { used: 19 }).deps)).ok, true);
+  const full = setup({}, { used: 20 });
+  assert.deepEqual(await changeTraceProperty("p", INDEX, full.deps), {
+    ok: false,
+    reason: "limit",
+    error:
+      "This project indexes 20 trace properties of its own, and the limit is 20. Stop one to index another, or ask an admin of the deployment to raise MAX_INDEXED_PROPERTIES_PER_PROJECT.",
+    action: null,
+  });
+  assert.deepEqual(full.calls, []);
 });
 
-test("without the entitlement, indexing is refused with a message that names the limit and the paid plan", async () => {
-  for (const indexLimit of [() => 0, () => undefined as unknown as number]) {
-    const { deps, calls } = setup({ indexLimit });
-    const result = await changeTraceProperty("p", { action: "index", name: "app.plan" }, deps);
-    assert.deepEqual(result, {
-      ok: false,
-      reason: "not_on_plan",
-      error:
-        "Indexing your own trace properties needs a paid plan: this plan indexes 0 of them per project. Standard properties are indexed on every plan.",
-    });
-    assert.deepEqual(calls, []);
-  }
+test("the edition's limit is the only cap: of 30, the 30th indexes and the 31st is refused", async () => {
+  const last = setup({}, { limit: 30, used: 29 });
+  assert.equal((await changeTraceProperty("p", INDEX, last.deps)).ok, true);
+  const full = setup({}, { limit: 30, used: 30 });
+  const refused = await changeTraceProperty("p", INDEX, full.deps);
+  assert.ok(!refused.ok && refused.reason === "limit");
+  assert.match(refused.error, /indexes 30 trace properties of its own, and the limit is 30/);
+  assert.deepEqual(full.calls, []);
 });
 
-test("a plan's limit, and the hard cap of 20 whatever the plan answers", async () => {
-  const limited = setup({ indexLimit: () => 5 }, 5);
-  assert.deepEqual(
-    await changeTraceProperty("p", { action: "index", name: "app.plan" }, limited.deps),
-    {
-      ok: false,
-      reason: "limit",
-      error:
-        "This project indexes 5 trace properties of its own, and its plan allows 5. Indexing more of your own properties needs a larger paid plan.",
-    },
-  );
-  const capped = setup({}, MAX_USER_INDEXED);
-  assert.deepEqual(
-    await changeTraceProperty("p", { action: "index", name: "app.plan" }, capped.deps),
-    {
-      ok: false,
-      reason: "limit",
-      error:
-        "A project can index at most 20 trace properties of its own. Stop one to index another.",
-    },
-  );
-  assert.deepEqual([...limited.calls, ...capped.calls], []);
+test("a limit of 0 refuses the first one, with the notice and its action", async () => {
+  const notice = { message: "Not here.", action: { label: "Ask", href: "/ask" } };
+  const { deps, calls } = setup({ allowance: async () => ({ limit: 0, used: 0, notice }) });
+  assert.deepEqual(await changeTraceProperty("p", INDEX, deps), {
+    ok: false,
+    reason: "limit",
+    error: "Not here.",
+    action: { label: "Ask", href: "/ask" },
+  });
+  assert.deepEqual(calls, []);
 });
 
-test("a standard property turned off is indexed again on any plan", async () => {
-  const { deps, calls } = setup({ indexLimit: () => 0 });
+test("at the limit, a standard property is indexed again", async () => {
+  const { deps, calls } = setup({}, { limit: 5, used: 5 });
+  await changeTraceProperty("p", { action: "stop", name: "organization" }, deps);
+  const result = await changeTraceProperty("p", { action: "index", name: "organization" }, deps);
+  assert.ok(result.ok);
+  assert.deepEqual(calls.at(-1), ["fill", "p", ["organization"]]);
+});
+
+test("with a limit of 0, a standard property turned off is indexed again", async () => {
+  const { deps, calls } = setup({}, { limit: 0 });
   await changeTraceProperty("p", { action: "stop", name: "organization" }, deps);
   const result = await changeTraceProperty("p", { action: "index", name: "organization" }, deps);
   assert.ok(result.ok);

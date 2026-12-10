@@ -4,7 +4,7 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 /**
  * The standard trace properties: one curated list that maps the attribute keys of the
  * instrumentation conventions to one canonical property name. Ingest indexes a standard property
- * at first sight, on every plan, with no action of a person.
+ * at first sight, outside the limit of the project's own properties, with no action of a person.
  *
  * A standard property with a `column` is a column of `otel_trace_summaries` already: its values
  * are never stored a second time in `properties`.

@@ -185,6 +185,20 @@ test("an invalid value in the file fails too", () => {
   assert.match(error.message, /DATABASE_POOL_MAX/);
 });
 
+test("MAX_INDEXED_PROPERTIES_PER_PROJECT is a whole number of 0 or more, 20 when unset", () => {
+  const limit = (value: string) =>
+    resolveConfig({ env: { MAX_INDEXED_PROPERTIES_PER_PROJECT: value } }).ingest
+      .maxIndexedPropertiesPerProject;
+  assert.equal(resolveConfig().ingest.maxIndexedPropertiesPerProject, 20);
+  assert.equal(limit(" "), 20);
+  assert.equal(limit("30"), 30);
+  assert.equal(limit("0"), 0);
+  for (const value of ["-1", "2.5", "many"])
+    assert.match(configErrorOf(() => limit(value)).message, /MAX_INDEXED_PROPERTIES_PER_PROJECT/);
+  const configPath = configFile("indexed.json", { ingest: { maxIndexedPropertiesPerProject: 7 } });
+  assert.equal(resolveConfig({ configPath }).ingest.maxIndexedPropertiesPerProject, 7);
+});
+
 test("a CONFIG_PATH that names no file fails", () => {
   configErrorOf(() => resolveConfig({ configPath: path.join(dir, "missing.json") }));
 });

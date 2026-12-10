@@ -9,41 +9,48 @@ import { toast } from "@ratel/design-system/toast";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { changeTracePropertyAction } from "@/app/(console)/project/[projectId]/settings/property-actions";
-import type { TracePropertyChange } from "@/lib/ingest/properties/actions";
+import type { TracePropertyChange, TracePropertyResult } from "@/lib/ingest/properties/actions";
+import type { IndexAllowance } from "@/lib/ingest/properties/limit";
 import type { TraceProperty } from "@/lib/ingest/properties/store";
+import { LimitActionLink, TracePropertiesLimit } from "./TracePropertiesLimit";
 
 /**
  * The project's trace properties (RTL-395): the standard ones Ratel indexes by itself, and the
  * keys of the user's own it detected. An admin indexes a detected key, stops an indexed one, and
- * erases the values of a stopped one. Members see the table read-only. `?property=<name>` (the link
- * of a form's property that is not indexed, RTL-396) opens the table on that property.
+ * erases the values of a stopped one. With no room for one more of the user's own, the notice of the
+ * limit shows and their Index buttons are off. Members see the table read-only. `?property=<name>`
+ * (the link of a form's property that is not indexed, RTL-396) opens the table on that property.
  */
 
 export function TracePropertiesTable({
   projectId,
   rows,
+  allowance,
   canChange,
 }: {
   projectId: string;
   rows: TraceProperty[];
+  allowance: IndexAllowance;
   canChange: boolean;
 }) {
-  const [error, setError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Extract<TracePropertyResult, { ok: false }> | null>(null);
   const [erasing, setErasing] = useState<TraceProperty | null>(null);
   const [pending, startTransition] = useTransition();
   const asked = useSearchParams().get("property");
   const focused = rows.find((row) => row.name === asked) ?? null;
+  /** The limit stops it: a standard property never counts. */
+  const full = (row: TraceProperty) => row.source === "user" && allowance.notice !== null;
   const here = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focused) here.current?.scrollIntoView({ block: "start" });
   }, [focused]);
 
   function change(request: TracePropertyChange, done: string) {
-    setError(null);
+    setRefusal(null);
     startTransition(async () => {
       const result = await changeTracePropertyAction(projectId, request);
       if (!result.ok) {
-        setError(result.error);
+        setRefusal(result);
         return;
       }
       const description = result.erased
@@ -133,7 +140,7 @@ export function TracePropertiesTable({
         <Button
           size="sm"
           variant="secondary"
-          disabled={pending}
+          disabled={pending || full(row)}
           onClick={() => change({ action: "index", name: row.name }, `${row.name} is indexed`)}
         >
           Index
@@ -147,13 +154,15 @@ export function TracePropertiesTable({
       <p className="text-ui text-fg-muted">
         Ratel stores the key names your traces carry. It stores the values of the standard
         properties by itself, and the values of a property of your own only after you index it.
-        Indexing your own properties is on paid plans, up to 20 per project.
       </p>
+      <TracePropertiesLimit allowance={allowance} />
       {focused && focused.state === "detected" ? (
         <Callout tone="info" title={`${focused.name} is not indexed`}>
           <span className="flex flex-wrap items-center gap-2">
             Index it to filter and group your metrics by it.
-            {canChange ? (
+            {full(focused) ? (
+              " The project has no room for it now."
+            ) : canChange ? (
               <Button
                 size="sm"
                 variant="secondary"
@@ -170,9 +179,17 @@ export function TracePropertiesTable({
           </span>
         </Callout>
       ) : null}
-      {error ? (
-        <Callout tone="danger" title="Couldn't change the property">
-          {error}
+      {refusal ? (
+        <Callout
+          tone="danger"
+          title="Couldn't change the property"
+          action={
+            refusal.reason === "limit" && refusal.action ? (
+              <LimitActionLink action={refusal.action} />
+            ) : undefined
+          }
+        >
+          {refusal.error}
         </Callout>
       ) : null}
       <div className="rounded-lg border border-line bg-raised">

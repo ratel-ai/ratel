@@ -1278,17 +1278,19 @@ export function traceProperties(count: number) {
       state,
       source: own ? "user" : "standard",
       sourceMeans: own
-        ? "your own: indexing it is a paid-plan feature"
-        : "standard: Ratel indexes it on every plan",
+        ? "your own: an organization admin indexes it, within the limit of the project"
+        : "standard: Ratel indexes it by itself, with no limit",
       column: own ? null : standard[index]!.column,
       lastSeenAt: new Date(Date.UTC(2026, 10, 24, 12) - index * 3_600_000).toISOString(),
       seenCount: 1_000 - index * 7,
       valuesStored: state === "indexed" && (own || !standard[index]!.column),
     };
   });
+  const used = rows.filter((row) => row.source === "user" && row.state === "indexed").length;
   return {
-    summary: `${rows.length} trace properties`,
+    summary: `${rows.length} trace properties. Of the project's own, ${used} are indexed and the limit is 20.`,
     count: rows.length,
+    indexing: { used, limit: 20, notice: null },
     rows,
     href: "/project/p1/settings",
   };
