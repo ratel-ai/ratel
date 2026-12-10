@@ -26,6 +26,8 @@ const tsconfigPath =
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // No `X-Powered-By: Next.js`.
+  poweredByHeader: false,
   // Cache Components: a page renders its static shell at build and streams what reads the request
   // or the database behind <Suspense>. Routes not converted yet export `instant = false`.
   cacheComponents: true,
@@ -101,17 +103,29 @@ const nextConfig: NextConfig = {
       { source: "/v1/agent-config", destination: "/api/v1/agent-config" },
     ];
   },
-  // Shared Agent health pages are bearer links: keep them out of indexes, referers, caches and frames.
+  // Every matching rule applies, and the last value of a header wins. The CSP has no script-src: it
+  // stops framing, a foreign <base> and plugins, not an injected script. HSTS is not here: whoever
+  // terminates TLS decides it for the host.
   async headers() {
     return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+          },
+        ],
+      },
+      // Shared Agent health pages are bearer links: keep them out of indexes, referers and caches too.
       {
         source: "/share/:path*",
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "private, no-store" },
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
         ],
       },
     ];
