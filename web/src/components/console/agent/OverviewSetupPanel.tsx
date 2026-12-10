@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@ratel/design-system/button";
+import { Kbd } from "@ratel/design-system/kbd";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -15,6 +17,7 @@ import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/views/home/recent-work";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/domain/layout";
 import { useAgentAsks } from "./AgentAsks";
+import { useModKey } from "./AgentComposer";
 import { AgentDoneLine } from "./AgentDoneLine";
 import { AgentRecap } from "./AgentRecap";
 import { NeedsYouCards } from "./NeedsYouCards";
@@ -49,6 +52,7 @@ export function OverviewSetupPanel({
   notice?: ReactNode;
 }) {
   const asks = useAgentAsks();
+  const modKey = useModKey();
   const setSetup = asks?.setOverviewSetup;
   useEffect(() => {
     if (!setSetup) return;
@@ -93,15 +97,32 @@ export function OverviewSetupPanel({
       ]
     : listed;
   // What waits, what the agent works on now (asks and next versions), and what it finished.
+  // Then the way to the agent: the HUD, as Cmd+E opens it.
   const recap = (
-    <AgentRecap
-      parts={agentRecap({
-        waiting: cards.length,
-        working: asks.state.asks.length + Object.keys(revisions.working).length,
-        done: recent.length + doneHere,
-        doneCapped: recent.length >= RECENT_LIMIT,
-      })}
-    />
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+      <AgentRecap
+        parts={agentRecap({
+          waiting: cards.length,
+          working: asks.state.asks.length + Object.keys(revisions.working).length,
+          done: recent.length + doneHere,
+          doneCapped: recent.length >= RECENT_LIMIT,
+        })}
+      />
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-ml-2 h-7 gap-1.5 rounded-full px-2 text-fg-muted"
+        onClick={() => {
+          if (asks.state.view === "closed") {
+            asks.dispatch({ type: "click", cards: asks.waiting.length });
+          }
+          focusHudBox();
+        }}
+      >
+        Ask the agent
+        <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}E</Kbd>
+      </Button>
+    </div>
   );
 
   return (

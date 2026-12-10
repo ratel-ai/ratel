@@ -411,32 +411,48 @@ function useCardsFlight(
   const flyingBack = useRef<(() => DOMRect | null) | null>(null);
   useLayoutEffect(() => {
     if (!open) return;
+    // The page's pile (where the cards fly from and back to), and its room: the pile with its
+    // recap and arrows, all of which the HUD has while it is open.
     const source = document.querySelector<HTMLElement>("[data-overview-agent] [data-deck]");
+    const room = source?.closest<HTMLElement>("[data-card-stack]") ?? source;
     const target = root.current?.querySelector<HTMLElement>("[data-agent-hud] [data-deck]");
     // Its room as it is now (it may be opening again), before the flight back stops.
-    const roomNow = source ? [source.offsetHeight, getComputedStyle(source).marginBottom] : null;
+    const roomNow = room
+      ? ([room.offsetHeight, getComputedStyle(room).marginBottom] as const)
+      : null;
     const midway = flyingBack.current?.() ?? null;
     flyingBack.current = null;
-    if (!source || !target || !roomNow) {
+    if (!source || !room || !target || !roomNow) {
       // Nothing takes the pile: a stopped flight back gives it to the page now.
-      if (source) {
-        source.style.overflow = "";
-        delete source.dataset.lent;
+      if (room) {
+        room.style.overflow = "";
+        delete room.dataset.lent;
       }
       return;
     }
     const ms = reducedMotion ? 0 : FLIGHT_MS;
     // The cards come from where they are: the copy on its way back, or the page's pile.
     const from = midway ?? source.getBoundingClientRect();
-    const margin = getComputedStyle(source).marginBottom;
-    source.dataset.lent = "";
-    source.style.overflow = "hidden";
-    const room = source.animate(
+    const margin = getComputedStyle(room).marginBottom;
+    // In the Overview's grid the agent's cell keeps its rows: the widgets under it come up
+    // instead, as far as the room it gives.
+    const given = roomNow[0] + (Number.parseFloat(roomNow[1]) || 0);
+    const lifts = liftWidgetsUnder(room, given);
+    room.dataset.lent = "";
+    room.style.overflow = "hidden";
+    const closing = room.animate(
       [
         { height: `${roomNow[0]}px`, marginBottom: roomNow[1] },
         { height: "0px", marginBottom: "0px" },
       ],
       { duration: ms, easing: FLIGHT_EASE, fill: "forwards" },
+    );
+    const lifted = lifts.map(({ cell, by }) =>
+      cell.animate([{ translate: "0 0" }, { translate: `0 ${-by}px` }], {
+        duration: ms,
+        easing: FLIGHT_EASE,
+        fill: "forwards",
+      }),
     );
     // Where the HUD's cards are, for the flight back: their place once they have landed.
     let last = target.getBoundingClientRect();
@@ -465,37 +481,46 @@ function useCardsFlight(
     return () => {
       watch.disconnect();
       // Its room comes back: the widgets move down to give it.
-      room.cancel();
+      closing.cancel();
+      for (const motion of lifted) motion.cancel();
       const home = source.getBoundingClientRect();
-      const height = source.offsetHeight;
-      const reopen = source.animate(
-        [
-          { height: "0px", marginBottom: "0px" },
-          { height: `${height}px`, marginBottom: margin },
-        ],
-        { duration: ms, easing: FLIGHT_EASE },
-      );
+      const height = room.offsetHeight;
+      const reopen = [
+        room.animate(
+          [
+            { height: "0px", marginBottom: "0px" },
+            { height: `${height}px`, marginBottom: margin },
+          ],
+          { duration: ms, easing: FLIGHT_EASE },
+        ),
+        ...lifts.map(({ cell, by }) =>
+          cell.animate([{ translate: `0 ${-by}px` }, { translate: "0 0" }], {
+            duration: ms,
+            easing: FLIGHT_EASE,
+          }),
+        ),
+      ];
       let stopped = false;
       let ghost: HTMLElement | null = null;
       flyingBack.current = () => {
         stopped = true;
         const at = ghost?.isConnected ? ghost.getBoundingClientRect() : null;
         ghost?.remove();
-        reopen.cancel();
+        for (const motion of reopen) motion.cancel();
         return at;
       };
       const settle = () => {
         if (stopped) return;
         flyingBack.current = null;
-        source.style.overflow = "";
+        room.style.overflow = "";
         // The copy and the page's pile look the same: one gives way to the other at once.
-        source.style.transition = "none";
-        delete source.dataset.lent;
-        void source.offsetWidth;
-        source.style.transition = "";
+        room.style.transition = "none";
+        delete room.dataset.lent;
+        void room.offsetWidth;
+        room.style.transition = "";
       };
       if (ms === 0 || !source.isConnected || !inView(home) || last.width === 0) {
-        reopen.finished.then(settle, settle);
+        reopen[0]?.finished.then(settle, settle);
         return;
       }
       // A copy of the HUD's cards (React has taken them away) flies back to the page.
@@ -528,6 +553,55 @@ function useCardsFlight(
       back.finished.then(done, done);
     };
   }, [open, root, reducedMotion]);
+}
+
+/**
+ * The widgets of the Overview's grid under the agent's cell, and how far each comes up when the
+ * cell's content gives `given` px: by the room under it, never into another widget. A cell keeps
+ * its rows (the grid places each by row), so they move by a translate while the HUD is open.
+ * Only on the wide grid; on one column the page flows up by itself.
+ */
+function liftWidgetsUnder(room: HTMLElement, given: number): { cell: HTMLElement; by: number }[] {
+  const agent = room.closest<HTMLElement>("[data-grid-card]");
+  const grid = agent?.parentElement;
+  if (!agent || !grid || getComputedStyle(grid).gridAutoRows === "auto") return [];
+  // The content already taller than its cell scrolls: the room it gives starts under the cell.
+  const scroller = agent.firstElementChild as HTMLElement | null;
+  const overflow = scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0;
+  const free = Math.max(0, given - overflow);
+  if (free === 0) return [];
+  const cells = [...grid.children]
+    .filter((cell): cell is HTMLElement => cell instanceof HTMLElement)
+    .map((cell) => ({ cell, box: cell.getBoundingClientRect() }))
+    .sort((a, b) => a.box.top - b.box.top);
+  const agentBox = agent.getBoundingClientRect();
+  const gap = Number.parseFloat(getComputedStyle(grid).rowGap) || 0;
+  const lift = new Map<HTMLElement, number>([[agent, free]]);
+  for (const { cell, box } of cells) {
+    if (cell === agent) continue;
+    // What stands right above it, in its columns: it comes up as far as the least of them.
+    const above = cells.filter(
+      (other) =>
+        other.cell !== cell &&
+        other.box.bottom <= box.top + 1 &&
+        other.box.left < box.right - 1 &&
+        other.box.right > box.left + 1,
+    );
+    // Each one above lets it up by as far as it comes up, plus the room between them.
+    const by =
+      box.top >= agentBox.bottom - 1 && above.length > 0
+        ? Math.min(
+            free,
+            ...above.map(
+              (other) =>
+                (lift.get(other.cell) ?? 0) + Math.max(0, box.top - gap - other.box.bottom),
+            ),
+          )
+        : 0;
+    lift.set(cell, by);
+  }
+  lift.delete(agent);
+  return [...lift].filter(([, by]) => by > 0).map(([cell, by]) => ({ cell, by }));
 }
 
 const FLIGHT_MS = 420;

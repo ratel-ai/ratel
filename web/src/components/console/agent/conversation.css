@@ -625,11 +625,12 @@ html[data-card-drag] * {
   }
 }
 
-/* The Overview's pile while the HUD has its cards (`useCardsFlight`): it steps back, and returns. */
-[data-overview-agent] [data-deck] {
+/* The Overview's pile, with its recap and arrows, while the HUD has its cards (`useCardsFlight`):
+ * it steps back, and returns. */
+[data-overview-agent] [data-card-stack] {
   transition: opacity 220ms ease-out;
 }
-[data-overview-agent] [data-deck][data-lent] {
+[data-overview-agent] [data-card-stack][data-lent] {
   opacity: 0;
   transition-duration: 120ms;
 }
