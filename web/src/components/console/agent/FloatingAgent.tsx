@@ -24,7 +24,7 @@ import {
 } from "@/lib/views/agent-widget/machine";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
-import { WORK_TARGET } from "./AgentCardMinimize";
+import { HUD_BOX, HUD_WORK, WORK_TARGET } from "./AgentCardMinimize";
 import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentSmallChat } from "./AgentSmallChat";
 import { NeedsYouCards } from "./NeedsYouCards";
@@ -248,6 +248,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             // Opened from the pill, the box grows out of it, where it was.
             "pill-grow",
           )}
+          // A card answered from here goes to its chip over the box, and comes back from it.
+          {...{ [HUD_BOX]: "" }}
         >
           {state.asks.length > 0 ? (
             <WorkRow
@@ -348,7 +350,7 @@ function WorkRow({
           </>
         );
         return (
-          <li key={item.threadId} className="min-w-0">
+          <li key={item.threadId} className="min-w-0" {...{ [HUD_WORK]: item.threadId }}>
             {item.here ? (
               <button
                 type="button"
