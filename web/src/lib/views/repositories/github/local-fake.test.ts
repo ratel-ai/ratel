@@ -38,6 +38,7 @@ test("the fake GitHub holds the demo repository and reports it for the fake's co
   assert.equal(installation?.account, "ratel-demo");
   const [repository] = await app.listInstallationRepositories(LOCAL_FAKE_GITHUB.installationId);
   assert.equal(repository?.fullName, "ratel-demo/support-agents");
+  assert.equal(repository?.ownerType, "Organization");
   const ref = { installationId: LOCAL_FAKE_GITHUB.installationId, fullName: repository.fullName };
   const head = await app.branchHead(ref, "main");
   assert.match((await app.readFile(ref, head, "agents/support-python/ratel.yaml")) ?? "", /name:/);
