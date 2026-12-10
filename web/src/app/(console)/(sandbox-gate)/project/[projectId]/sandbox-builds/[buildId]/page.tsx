@@ -14,6 +14,7 @@ import {
   repositoriesEnabledForProject,
   slackNotifyOptions,
 } from "@/lib/views/repositories";
+import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
 
 export const metadata = { title: "Build · Sandboxes" };
@@ -37,7 +38,13 @@ export default function SandboxBuildPage(props: SandboxBuildPageProps) {
 
 async function SandboxBuildPageContent({ params }: SandboxBuildPageProps) {
   const { projectId, buildId } = await params;
-  if (!(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
+  // The gate layout's notFound() streams after the shell while this page renders beside it, so
+  // the page checks the gate itself before it loads anything.
+  const [sandboxesOn, repositoriesOn] = await Promise.all([
+    sandboxesEnabledForProject(projectId).catch(() => false),
+    repositoriesEnabledForProject(projectId).catch(() => false),
+  ]);
+  if (!sandboxesOn || !repositoriesOn) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Sandboxes">

@@ -31,6 +31,7 @@ import {
   simulatedOffer,
   slackNotifyOptions,
 } from "@/lib/views/repositories";
+import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 
 /** The title follows the project's builder: without one no page offers a simulated agent. */
@@ -66,7 +67,14 @@ async function CreateSimulatedAgentPageContent({
 }: CreateSimulatedAgentPageProps) {
   const [{ projectId, step: segment }, search] = await Promise.all([params, searchParams]);
   const step = parseStep(segment);
-  if (!step || !(await repositoriesEnabledForProject(projectId).catch(() => false))) notFound();
+  if (!step) notFound();
+  // The gate layout's notFound() streams after the shell while this page renders beside it, so
+  // the page checks the gate itself before it loads anything.
+  const [sandboxesOn, repositoriesOn] = await Promise.all([
+    sandboxesEnabledForProject(projectId).catch(() => false),
+    repositoriesEnabledForProject(projectId).catch(() => false),
+  ]);
+  if (!sandboxesOn || !repositoriesOn) notFound();
   if (!(await dbConfigured())) {
     return (
       <DatabaseUnavailable title="Sandboxes">
