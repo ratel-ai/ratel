@@ -447,6 +447,50 @@ test("get_session reads a conversation without a model call as its runs, with wh
   assert.equal(plain.runs, undefined);
 });
 
+test("get_session answers a session with no turn with its stored runs, whatever the project sends", async () => {
+  const runs = {
+    runs: [
+      {
+        index: 1,
+        traceId: "t1",
+        caller: "order-sync",
+        failed: false,
+        errorType: null,
+        outcome: null,
+        version: null,
+        startedAt: "2026-11-04T10:00:00.000Z",
+        durationMs: 60_000,
+        calls: [],
+        toolMs: 0,
+        toolShare: 0,
+      },
+    ],
+    hiddenRuns: 0,
+    failedRuns: 0,
+    totalCalls: 0,
+  };
+  const none = { runs: [], hiddenRuns: 0, failedRuns: 0, totalCalls: 0 };
+  for (const profile of [null, { content: "text" } as const]) {
+    const read: string[][] = [];
+    const { run } = harness({
+      loadSession: async () => null,
+      loadProfile: async () => profile,
+      loadSessionRuns: async (projectId, sessionId) => {
+        read.push([projectId, sessionId]);
+        return sessionId === "conv-1" ? runs : none;
+      },
+    });
+    const result = await run("get_session", { sessionId: "conv-1" });
+    const out = data<{ sessionId: string; runs: { items: { caller: string }[] } }>(result);
+    assert.equal(out.sessionId, "conv-1");
+    assert.equal(out.runs.items[0]!.caller, "order-sync");
+    assert.equal((result as DispatchSuccess).hint, "1 run, 0 failed. get_trace opens a run.");
+    assert.deepEqual(read, [[PROJECT, "conv-1"]], "read one time, in the caller's project");
+    const missing = await run("get_session", { sessionId: "nope" });
+    assert.equal(missing.ok === false && missing.error, "not_found");
+  }
+});
+
 test("get_session asks for text of the returned window only", async () => {
   const { run, calls } = harness({
     loadSession: async (_projectId, _sessionId, textWindow) => {

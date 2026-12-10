@@ -7,6 +7,7 @@
  * the trace's `events.payload` content, read when the spans carry none.
  */
 
+import { isInvokeSpan } from "@/lib/ingest/otlp/agent-run-span";
 import { buildTraceContentView, preferSpanContent } from "@/lib/ingest/otlp/content-view";
 import { promptOf } from "@/lib/ingest/otlp/prompt-text";
 import { reportedOutcomeOf } from "@/lib/ingest/otlp/reported-outcome";
@@ -242,7 +243,7 @@ export function lastModelCallCutOff(ordered: readonly RunSpan[]): boolean {
 /**
  * What the person asked: the last user message going into the run's first
  * model call (earlier messages are history), else the root span's own prompt.
- * An `invoke_agent` root's own ask comes first (RC-740): there the model calls'
+ * An agent or workflow root's own ask (`invoke_*`) comes first (RC-740): there the model calls'
  * prompts are the agent's work, not the ask. Null when content isn't captured.
  */
 export function runAsk(
@@ -255,22 +256,13 @@ export function runAsk(
   const firstModelCall = ordered.find((span) => span.spanClass === "llm_call");
   const root = ordered.find((span) => span.parentSpanId === null);
   const order =
-    root && isAgentRunRoot(root.attributes as AttrMap)
-      ? [root, firstModelCall]
-      : [firstModelCall, root];
+    root && isInvokeSpan(root.attributes) ? [root, firstModelCall] : [firstModelCall, root];
   for (const span of order) {
     if (!span) continue;
     const prompt = promptOf(span.attributes as AttrMap);
     if (prompt?.trim()) return prompt.trim();
   }
   return null;
-}
-
-/** An `invoke_agent` root: its own ask, when it carries one, names the run (RC-740). */
-export function isAgentRunRoot(
-  attributes: Readonly<Record<string, unknown>> | null | undefined,
-): boolean {
-  return attributes?.["gen_ai.operation.name"] === "invoke_agent";
 }
 
 /** A one-line preview, cut at a word near the limit. */

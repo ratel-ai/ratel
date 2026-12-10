@@ -28,8 +28,8 @@ import type { DecodedSpan } from "./types";
  * A tool row carries its MCP server and its skill (AOBS-5).
  *
  * With `toolRunInsights` on (RC-742, upstream's `cloud-tool-run-insights`),
- * each `invoke_agent` root span is also an `agent_run` row, so a run with no
- * tool call makes a turn.
+ * each agent or workflow run (`agent-run-span.ts`) is also an `agent_run` row,
+ * so a run with no tool call makes a turn.
  */
 
 export interface AgentHealthBridgeDeps {
@@ -87,6 +87,6 @@ async function withoutSdkDuplicates(
   }
 }
 
-function readAgentRunsSwitch(projectId: string): Promise<boolean> {
+export function readAgentRunsSwitch(projectId: string): Promise<boolean> {
   return toolRunInsightsOn({ projectId });
 }

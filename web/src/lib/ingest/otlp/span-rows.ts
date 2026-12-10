@@ -2,8 +2,9 @@ import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
 import { type BatchPrices, costFor, PRICES_UNKNOWN } from "@/lib/ingest/pricing";
 import { customAttributes, isContentNamedKey } from "@/lib/ingest/properties/keys";
 import { deterministicEventId, MAX_QUERY } from "@/lib/ingest/trace-events/parse";
+import { isInvokeSpan } from "./agent-run-span";
 import { attrNumber, attrString } from "./anyvalue";
-import { indexSpans, MCP_SESSION_KEYS, resolveUp, SESSION_KEYS, USER_KEYS } from "./attr-resolve";
+import { indexSpans, resolveUp, sessionOfSpan, USER_KEYS } from "./attr-resolve";
 import { GEN_AI, RATEL, RATEL_EXPERIMENT, RATEL_SEARCH } from "./constants";
 import { isContentFreeAttributeKey } from "./content-keys";
 import {
@@ -90,7 +91,7 @@ const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/i;
 const SPAN_ID_PATTERN = /^[0-9a-f]{16}$/i;
 const ZERO_SPAN_ID = "0000000000000000";
 const MCP_SESSION_ID_KEY = "mcp.session.id";
-/** The bound of a session or end-user id, the one the `trace_events` rows use. */
+/** The bound of an end-user id, the one the `trace_events` rows use. */
 const MAX_ID = 256;
 /** The keys a tool span keeps, in the order the size bound keeps them. */
 const TOOL_CONTENT_KEYS = [
@@ -259,17 +260,16 @@ export function toOtelSpanRows(
 }
 
 /**
- * The span's session and end user, read as the `trace_events` rows read them
- * (`derive-tools.ts`): a conversation id, else the MCP transport session, up
- * the span's ancestors and resource. No trace id stand-in: null when none.
+ * The span's session and end user, read as the `trace_events` rows read them:
+ * a conversation id, else the MCP transport session, up the span's ancestors
+ * and resource. No trace id stand-in: null when none.
  */
 function sessionAndUser(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
 ): Pick<OtelSpanRow, "sessionId" | "endUserId"> {
-  const session = resolveUp(span, byId, SESSION_KEYS) ?? resolveUp(span, byId, MCP_SESSION_KEYS);
   return {
-    sessionId: session?.slice(0, MAX_ID) ?? null,
+    sessionId: sessionOfSpan(span, byId) ?? null,
     endUserId: resolveUp(span, byId, USER_KEYS)?.slice(0, MAX_ID) ?? null,
   };
 }
@@ -302,7 +302,7 @@ function keptContent(span: DecodedSpan): AttrMap {
 }
 
 /**
- * A top-level `invoke_agent` span that carries its run's ask as
+ * A top-level agent or workflow run (`invoke_*`) that carries its ask as
  * `gen_ai.input.messages` (Ratel's own backend jobs, RC-722). Its row keeps the
  * ask (RC-740). Model calls keep their content in `events.payload`; this root
  * has no event, so its row is the one place the ask can stay.
@@ -311,7 +311,7 @@ function isAgentAskRoot(span: DecodedSpan): boolean {
   const parent = span.parentSpanId;
   return (
     (parent === null || parent === ZERO_SPAN_ID) &&
-    attrString(span.attributes, GEN_AI.operationName) === "invoke_agent" &&
+    isInvokeSpan(span.attributes) &&
     typeof span.attributes[GEN_AI.inputMessages] === "string"
   );
 }

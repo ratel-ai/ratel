@@ -62,7 +62,7 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
   {
     key: "toolRunInsights",
-    note: "tool-run insights: Tasks from small projects, derived asks for tool-only runs, agent runs from invoke_agent spans, Agent health from 10 turns",
+    note: "tool-run insights: Tasks from small projects, derived asks for tool-only runs, agent runs from invoke_* root spans, Agent health from 10 turns",
   },
   {
     key: "sentimentAnalysis",

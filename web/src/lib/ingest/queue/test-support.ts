@@ -17,6 +17,7 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { handleTracesRequest, type TracesHandlerDeps } from "@/lib/ingest/otlp/route-handler";
+import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
 import { createGenAiLogStore } from "@/lib/ingest/otlp/semconv/gen-ai-log-store";
 import { createOtlpRawStore } from "@/lib/ingest/otlp-raw/store";
@@ -132,6 +133,7 @@ function storeDeps({ client, db }: Deployment) {
     },
     findRuntimeInvokes: (projectId, probe) => findRuntimeInvokes(projectId, probe, db),
     agentRunsEnabled: async () => true,
+    settleRunSessions: (projectId, traceIds) => settleRunSessions(projectId, traceIds, db),
     agentSpanDedupe: {
       findTracesWithModelCalls: (projectId, traceIds) =>
         findTracesWithModelCalls(projectId, traceIds, db),

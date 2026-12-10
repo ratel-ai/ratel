@@ -25,6 +25,7 @@ import {
 } from "@/lib/console/seed/site-copilot-quality-store";
 import { buildFixtureTurns, turn } from "@/lib/ledger/test-support";
 import { writeTurnPage } from "@/lib/ledger/turns/queries";
+import * as run from "@/lib/ledger/turns/run-sessions-test-support";
 import {
   type Db,
   PROJECT_ID as P,
@@ -341,6 +342,74 @@ test("ledger rewrites: a rebuilt page keeps the task list, an orphaned turn clea
   assert.deepEqual(await tasksOf(), {});
 });
 
+/** The spans below a run whose root names no session: a child names it, in an earlier or later export. */
+const RUN_CHILDREN = [run.chat(run.SESSION), run.tool(run.SESSION), run.tool(null, 5)];
+for (const [order, exports] of [
+  ["the children first", [RUN_CHILDREN, [run.workflow()]]],
+  ["the root first", [[run.workflow()], RUN_CHILDREN]],
+] as const)
+  test(`run sessions: a run that takes its session from a child, ${order}`, { skip }, async () => {
+    const { client, db } = await setup();
+    for (const [index, spans] of exports.entries()) {
+      await run.send(db, [...spans]);
+      await run.build(db);
+      if (index > 0) continue;
+      // A task on each turn of the first export: the second one moves the run to another session.
+      const { rows } = await client.query<{ id: string }>(`select id from trace_turns`);
+      const placement = new Map(rows.map((row) => [row.id, "checkout"]));
+      await writeTaskPlacement(P, { window: WINDOW, placement }, db);
+      assert.deepEqual(await tasksOf(), { [run.TRACE]: ["checkout"] });
+    }
+    await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+
+    const turns = await selectRows<{ session_id: string }>(
+      db,
+      sqlRaw(`select session_id from trace_turns where project_id = '${P}'`),
+    );
+    assert.deepEqual(
+      turns.map((row) => row.session_id),
+      [run.SESSION],
+    );
+    await assertSame(db, "spans", 4);
+    await assertSame(db, "traces", 1);
+    // The run row is no tool call: its new session has no row in ClickHouse to change.
+    await assertSame(db, "tool_calls", 2);
+    await assertTasks(db);
+    assert.deepEqual((await reconcile(ch.client, db, recentDays())).differences, []);
+
+    // The backfill reads the settled rows: the same rows again.
+    await loadOldRows(db);
+    await assertSame(db, "spans", 4);
+    await assertSame(db, "tool_calls", 2);
+    await assertTasks(db);
+  });
+
+test("run sessions: two exports at once, with ClickHouse stopped, still settle", {
+  skip,
+}, async () => {
+  const { db } = await setup();
+  const back = await setClickHouseForWrites(ch.settings, "http://127.0.0.1:9");
+  try {
+    // Each export waits for its failed ClickHouse writes between its Postgres commit and its settle.
+    await Promise.all([run.send(db, RUN_CHILDREN), run.send(db, [run.workflow()])]);
+    await run.build(db);
+  } finally {
+    await back();
+  }
+  const turns = await selectRows<{ session_id: string }>(
+    db,
+    sqlRaw(`select session_id from trace_turns where project_id = '${P}'`),
+  );
+  assert.deepEqual(
+    turns.map((row) => row.session_id),
+    [run.SESSION],
+  );
+  assert.equal(await chCount("spans"), 0);
+  await reconcile(ch.client, db, recentDays());
+  await assertSame(db, "spans", 4);
+  await assertSame(db, "tool_calls", 2);
+});
+
 // --- outage and backfill -------------------------------------------------------------------------
 
 test("with ClickHouse stopped, ingest stores to Postgres; the reconcile repairs it afterwards", {
@@ -360,9 +429,7 @@ test("with ClickHouse stopped, ingest stores to Postgres; the reconcile repairs 
 
   const logged: Record<string, unknown>[] = [];
   const window = {
-    from: dayOf(Date.now() - 86_400_000),
-    to: dayOf(Date.now() + 86_400_000),
-    projectIds: [P],
+    ...recentDays(),
     log: (_: string, fields: Record<string, unknown>) => {
       logged.push(fields);
     },
@@ -428,6 +495,14 @@ async function loadOldRows(db: Db): Promise<void> {
   assert.equal((await backfillState(db, P))?.nextDay, null, "the backfill is done");
 }
 
+/** The days the hourly reconcile compares. */
+const recentDays = () => ({
+  from: dayOf(Date.now() - 86_400_000),
+  to: dayOf(Date.now() + 86_400_000),
+  projectIds: [P],
+  log: () => {},
+});
+
 const WINDOW = { start: new Date(Date.UTC(2000, 0, 1)), end: new Date(Date.UTC(2100, 0, 1)) };
 
 /** What each table compares: its key and the columns the sites change. */
@@ -452,6 +527,11 @@ const COMPARED: Record<string, { pg: string; ch: string }> = {
   logs: {
     pg: `select id::text as k, experiment_name from otel_logs where project_id = '${P}'`,
     ch: `SELECT id AS k, experiment_name FROM logs FINAL WHERE project_id = '${P}'`,
+  },
+  tool_calls: {
+    pg: `select id::text as k, tool_id as tool, trace_id, session_id from trace_events
+      where project_id = '${P}' and type in ('invoke_end', 'invoke_error') and tool_id is not null`,
+    ch: `SELECT id AS k, tool, trace_id, session_id FROM tool_calls FINAL WHERE project_id = '${P}'`,
   },
   model_calls: {
     pg: `select e.id::text as k, e.model, coalesce(m.cost_usd, e.cost_usd)::text as cost
