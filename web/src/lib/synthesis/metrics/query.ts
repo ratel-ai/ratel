@@ -13,6 +13,8 @@ import {
 } from "@/lib/contracts/query";
 import { CONTEXT_SOURCES } from "@/lib/ingest/context";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
+import type { ChSql } from "@/lib/platform/clickhouse/read-sql";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import {
   getMetric,
@@ -24,6 +26,13 @@ import {
   type QueryScope,
   type QueryWindow,
 } from "@/lib/synthesis/metrics/catalog";
+import {
+  aggregateCh,
+  aggregateRows,
+  type ChMetricGroup,
+  chDimensionGroup,
+  chPropertyGroup,
+} from "@/lib/synthesis/metrics/clickhouse";
 import type { ClustersResult } from "@/lib/synthesis/metrics/clusters";
 import { type FlowResult, runFlow } from "@/lib/synthesis/metrics/flow";
 import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
@@ -337,9 +346,29 @@ async function runMetric(
   const [{ measure, aggregation }] = query.measures;
   const metric = getMetric(measure) as MetricDefinition;
   const bucket = query.bucket ?? metricBucket(metric, scope);
-  const rows = rowsOf<Row>(
-    await db.execute(metricSql(projectId, { query, metric, aggregation, bucket }, scope)),
-  );
+  const client = await telemetryClientOf(metric);
+  const rows = client
+    ? await aggregateRows(
+        client,
+        aggregateCh(
+          projectId,
+          chMeasure(query, metric, aggregation, scope),
+          scope,
+          query.dimensions.map((dimension) => {
+            const property = propertyOf(dimension);
+            const group =
+              property === undefined
+                ? chDimensionGroup(dimension as Dimension)
+                : chPropertyGroup(property);
+            if (!group) throw new Error(`no ClickHouse group for ${JSON.stringify(dimension)}`);
+            return group;
+          }),
+          { bucket, limit: METRIC_GROUP_LIMIT, scorerId: scorerOf(query, metric) },
+        ),
+      )
+    : rowsOf<Row>(
+        await db.execute(metricSql(projectId, { query, metric, aggregation, bucket }, scope)),
+      );
   const buckets = bucketStarts(scope, bucket);
   return {
     kind: "metric",
@@ -360,25 +389,72 @@ interface CheckedQuery {
 export async function measureBy(
   projectId: string,
   query: Pick<MetricQuery, "measures" | "filters">,
-  by: { group: MetricGroup; where: SQL; limit: number },
+  by: {
+    group: MetricGroup;
+    where: SQL;
+    limit: number;
+    /** The same group and condition on ClickHouse, when the telemetry reads are there. */
+    clickhouse: { group: ChMetricGroup; where: ChSql };
+  },
   scope: QueryScope,
   db: MetricsDb,
 ): Promise<{ group: string; value: number | null; samples: number }[]> {
   const [{ measure, aggregation }] = query.measures;
   const metric = getMetric(measure) as MetricDefinition;
-  const rows = rowsOf<Row>(
-    await db.execute(
-      aggregateSql(projectId, { ...query, metric, aggregation }, scope, [by.group], {
-        where: by.where,
-        limit: by.limit,
-      }),
-    ),
-  );
+  const client = await telemetryClientOf(metric);
+  const rows = client
+    ? await aggregateRows(
+        client,
+        aggregateCh(
+          projectId,
+          chMeasure(query, metric, aggregation, scope),
+          scope,
+          [by.clickhouse.group],
+          { where: by.clickhouse.where, limit: by.limit, scorerId: scorerOf(query, metric) },
+        ),
+      )
+    : rowsOf<Row>(
+        await db.execute(
+          aggregateSql(projectId, { ...query, metric, aggregation }, scope, [by.group], {
+            where: by.where,
+            limit: by.limit,
+          }),
+        ),
+      );
   return rows.map(({ grp, value, samples }) => ({
     group: grp[0],
     value: value === null ? null : Number(value),
     samples: Number(samples),
   }));
+}
+
+/**
+ * The ClickHouse client when the metric reads telemetry there (ADR-0025, stage 5): the traces and
+ * the scores. The context measures read `event_metrics`, which stays in Postgres.
+ */
+async function telemetryClientOf(metric: MetricDefinition) {
+  return metric.source === "context" ? null : telemetryReadClient();
+}
+
+/** What `aggregateCh` measures: the source, the measure and the filter, as `aggregateSql` reads them. */
+function chMeasure(
+  query: Pick<MetricQuery, "filters">,
+  metric: MetricDefinition,
+  aggregation: Aggregation,
+  scope: QueryScope,
+) {
+  const { scorer: _, ...ownFilter } = query.filters;
+  return {
+    source: metric.source === "scores" ? ("scores" as const) : ("traces" as const),
+    measure: metric.id,
+    aggregation,
+    filter: metric.filterable ? withClause<TraceFilter>(ownFilter, scope.filter) : {},
+  };
+}
+
+/** The scorer a measure of the scores reads, as `aggregateSql` filters it. */
+function scorerOf(query: Pick<MetricQuery, "filters">, metric: MetricDefinition) {
+  return metric.source === "scores" ? query.filters.scorer?.id : undefined;
 }
 
 /** Per group: one row per bucket and one (`bucket` null) for the window, read in one pass. */

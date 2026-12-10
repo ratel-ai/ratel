@@ -102,6 +102,15 @@ on `spans`, `logs` and `traces` (with `FINAL`); otherwise it reads Postgres as b
   ingest diagnostics read the newest event from Postgres and the newest span from ClickHouse.
 - `withTelemetryReads(store, work)` picks the store for the reads inside `work`. The test
   `clickhouse/queries.integration.test.ts` runs each read on both stores and compares them.
+- The widgets of the metric catalog (the metric form, the map, the flows, the step flows, the
+  funnels and the group-by values), the trace-signal facts (roots, tool naming, run steps, partial
+  readings, inferred tools, replies) and the single readers of the views (home counts, a session's
+  runs, a turn's traces) take the same switch (`platform/clickhouse/read-store.ts`). A read that
+  joins a Postgres table (`trace_events`, `events`, `event_metrics`) takes the ids or the rows
+  from ClickHouse and joins in Postgres. An analysis read stays in Postgres while the edition's
+  analysis filter filters the project. The metric form keeps its compiler: dashboards and alerts
+  already store the form as RQL text, and `query_monitoring`, the evals and a stored widget of
+  kind `metric` need the sample counts the text does not give, so it has a ClickHouse twin.
 
 ### Local and CI
 

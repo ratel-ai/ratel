@@ -24,6 +24,7 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { events, type OtelSpan, otelLogs, otelSpans } from "@/lib/ingest/otlp/schema";
 import { OTLP_RAW_PRUNE_BATCH_SIZE, otlpRawRetentionDays } from "@/lib/ingest/otlp-raw/domain";
 import { otlpRawExports } from "@/lib/ingest/otlp-raw/schema";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
 import { otelTraceSummaries } from "@/lib/synthesis/traces/schema";
@@ -33,7 +34,6 @@ import {
   isAgentDimension,
 } from "./agent-dimensions";
 import * as fromClickHouse from "./clickhouse/queries";
-import { telemetryReadClient } from "./clickhouse/switch";
 import { containsText } from "./query-text";
 import { lastModelCallFailedSql, rootFailedSql } from "./run-status-sql";
 import {
@@ -472,7 +472,7 @@ export async function listTraces(
   db: TraceQueriesDb = getDb(),
 ): Promise<TracePage> {
   const limit = pageSize(options.limit);
-  // ADR-0024 stage 5: the same page from ClickHouse when the switch says so (`clickhouse/switch.ts`).
+  // ADR-0025 stage 5: the same page from ClickHouse when the switch says so (`platform/clickhouse/read-store.ts`).
   const clickHouse = await telemetryReadClient();
   const {
     dimensionTraceIds,

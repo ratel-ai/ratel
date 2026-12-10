@@ -15,6 +15,7 @@ import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import "@/lib/synthesis/traces/clickhouse-write";
 import "@/lib/ingest/otlp/clickhouse-write";
+import { telemetryReadStore, withTelemetryReads } from "@/lib/platform/clickhouse/read-store";
 import {
   countToolCalls,
   getSpanAggregates,
@@ -36,7 +37,6 @@ import {
   type TraceFacetOptions,
 } from "@/lib/synthesis/traces/queries";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
-import { telemetryReadStore, withTelemetryReads } from "./switch";
 
 /**
  * The trace reads give the same answer from ClickHouse as from Postgres (ADR-0025, stage 5). One
@@ -57,6 +57,7 @@ const skip = CLICKHOUSE_SKIP;
 let ch: TestClickHouse;
 let restore: () => Promise<void>;
 let db: Db;
+let pglite: { close(): Promise<void> };
 
 before(async () => {
   if (skip) return;
@@ -70,6 +71,8 @@ after(async () => {
   if (skip) return;
   await restore();
   await ch.drop();
+  // An open PGlite keeps the test process running.
+  await pglite.close();
 });
 
 test("the switch: Postgres without a ClickHouse URL, else CLICKHOUSE_READS", async () => {
@@ -334,6 +337,7 @@ async function allSpanPages(options: ListSpansOptions) {
 
 async function setup(): Promise<Db> {
   const client = await createMigratedPGlite();
+  pglite = client;
   await client.exec(`
     insert into organizations (id, name, slug) values ('${ORG}', 'Acme', 'acme');
     insert into projects (id, organization_id, name, slug) values ('${P}', '${ORG}', 'Agent', 'agent');

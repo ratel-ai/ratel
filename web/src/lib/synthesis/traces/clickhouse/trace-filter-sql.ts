@@ -1,5 +1,5 @@
+import { and, type ChSql, ch, or, raw } from "@/lib/platform/clickhouse/read-sql";
 import type { TraceFilter } from "../trace-filters";
-import { and, type ChSql, ch, or, raw } from "./sql";
 
 /**
  * `traceFilterCondition` (`../trace-filters.ts`) on the ClickHouse `traces` table, read by bare

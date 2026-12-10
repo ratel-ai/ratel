@@ -1,11 +1,11 @@
 import { REPORTED_OUTCOME_KEYS, REPORTED_OUTCOME_WORDS } from "@/lib/ingest/otlp/reported-outcome";
+import { and, type ChSql, ch, join, raw } from "@/lib/platform/clickhouse/read-sql";
 import { FAILED_RUN_OUTCOMES } from "@/lib/readings/trace-signals/signals/run-outcome";
 import {
   AGENT_DIMENSIONS,
   type AgentDimension,
   type AgentDimensionFilters,
 } from "../agent-dimensions";
-import { and, type ChSql, ch, join, raw } from "./sql";
 
 /**
  * The span expressions of the trace reads in ClickHouse, each the twin of its Postgres one
