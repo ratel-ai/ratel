@@ -57,7 +57,11 @@ export function ArchivedList<T extends ArchivedItem>({
       const outcome = await settle(() => putBack(item));
       if (!outcome.ok) {
         setOne(item.id, false);
-        toast({ title: `Couldn't put the ${noun} back`, description: outcome.message, tone: "danger" });
+        toast({
+          title: `Couldn't put the ${noun} back`,
+          description: outcome.message,
+          tone: "danger",
+        });
         return;
       }
       toast({ title: noun === "issue" ? "Issue put back" : "Fix put back" });
