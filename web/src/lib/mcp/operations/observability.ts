@@ -157,7 +157,7 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
 
 /** The profile's one line for a tool's hint, or null without one. */
 function profileHint(profile: ReadProfile | null): string | null {
-  // Behind `runSteps` (ADR-0020): only what the step types say.
+  // ADR-0020: only what the step types say.
   return profile ? (askCopy(profile)?.detail ?? null) : null;
 }
 
@@ -222,7 +222,7 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   listRunAsks,
   unifiedRunStatus: readUnifiedRunStatus,
   loadTraceViewProps: readTraceViewProps,
-  projectProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  projectProfile: (projectId) => projectProfileFor(projectId),
   contentOptIn: readContentOptIn,
 };
 

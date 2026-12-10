@@ -47,9 +47,9 @@ export function TasksView({
   topLevel?: boolean;
   /** Where the jobs behind tasks stand (RC-210); null reads as idle. */
   progress?: SectionProgress | null;
-  /** `runSteps` (ADR-0020): By tools / By steps, beside the analysis status. Absent, as before. */
+  /** By tools / By steps (ADR-0020), beside the analysis status. Absent, no switch. */
   viewSwitch?: ReactNode;
-  /** `runSteps`, By steps: shown in place of the tasks. Absent, the tasks as before. */
+  /** By steps (ADR-0020): shown in place of the tasks. Absent, the tasks. */
   stepsView?: ReactNode;
 }) {
   return (

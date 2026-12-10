@@ -1,6 +1,6 @@
 /**
  * Run steps as a signal run stores them (`trace_signal_runs.summary.runSteps`, ADR-0020). Additive: a
- * run stored before step sequences, or with the `runSteps` flag off, has none.
+ * run stored before step sequences, or while the `runSteps` switch was off, has none.
  */
 
 export const RUN_STEPS_VERSION = 1 as const;

@@ -109,7 +109,7 @@ async function AgentHealthContent({ params, searchParams }: AgentHealthPageProps
   const editionUi = await composition.ui?.();
   const importsSlot = editionUi?.HealthImports;
   // What content the traces hold (ADR-0020); null with an unreadable profile, and the page reads as a chat.
-  const profile = await projectProfileFor(project.id, organization.id);
+  const profile = await projectProfileFor(project.id);
   // toolRunInsights (RC-828): a reading from 10 turns on shows, marked low confidence.
   const lowConfidenceFloor = (await timed("health.flag", () =>
     toolRunInsightsEnabled(project.id, organization),
