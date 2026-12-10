@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cardFace, operationLabel } from "./card-buttons";
+import { callText, cardFace, operationLabel } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
 
 type Shape = Pick<NeedsYouCard, "kind" | "status" | "outcome" | "actions" | "resolution">;
@@ -93,4 +93,42 @@ test("an operation id reads as a sentence, never as snake_case", () => {
   assert.equal(operationLabel("change_scorer"), "Change scorer");
   assert.equal(operationLabel("create_alert"), "Create alert");
   assert.equal(operationLabel(""), "");
+});
+
+test("a session id change says in plain words what it does", () => {
+  const set = callText({
+    operationId: "change_attribute_mapping",
+    params: { concept: "session", action: "set", keys: ["order_ref"] },
+  });
+  assert.equal(set.label, "Use order_ref as the session id");
+  assert.match(set.effect ?? "", /replaces each earlier custom attribute/);
+  assert.match(set.effect ?? "", /new traces.*order_ref.*1 minute.*stored traces do not change/i);
+  const two = callText({
+    operationId: "change_attribute_mapping",
+    params: { concept: "session", action: "set", keys: ["order_ref", "cart_ref"] },
+  });
+  assert.equal(two.label, "Use order_ref, then cart_ref as the session id");
+  const removed = callText({
+    operationId: "change_attribute_mapping",
+    params: { concept: "session", action: "remove" },
+  });
+  assert.equal(removed.label, "Remove the custom session id");
+  assert.match(removed.effect ?? "", /gen_ai\.conversation\.id.*stored traces do not change/i);
+});
+
+test("a call with no words of its own, or with params it cannot read, keeps its operation label", () => {
+  assert.deepEqual(callText({ operationId: "create_alert", params: { name: "x" } }), {
+    label: "Create alert",
+    effect: null,
+  });
+  for (const params of [
+    { concept: "session", action: "set" },
+    { concept: "session", action: "set", keys: [] },
+    { concept: "session", action: "set", keys: [1] },
+    { concept: "user", action: "set", keys: ["order_ref"] },
+  ])
+    assert.deepEqual(callText({ operationId: "change_attribute_mapping", params }), {
+      label: "Change attribute mapping",
+      effect: null,
+    });
 });

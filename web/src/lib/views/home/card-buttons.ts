@@ -61,3 +61,39 @@ export function operationLabel(operationId: string): string {
   const words = operationId.split("_").filter(Boolean).join(" ");
   return words ? `${words[0]?.toUpperCase()}${words.slice(1)}` : "";
 }
+
+/** A call that waits for a person's decision, in plain words. */
+export type CallText = {
+  /** What the call does, as a short sentence with no full stop. */
+  label: string;
+  /** What changes after it; null when the operation has no words of its own. */
+  effect: string | null;
+};
+
+export function callText(call: { operationId: string; params: Record<string, unknown> }): CallText {
+  return (
+    (call.operationId === "change_attribute_mapping" ? sessionMappingText(call.params) : null) ?? {
+      label: operationLabel(call.operationId),
+      effect: null,
+    }
+  );
+}
+
+/** `change_attribute_mapping` (ADR-0024); null for params that it would refuse. */
+function sessionMappingText({ concept, action, keys }: Record<string, unknown>): CallText | null {
+  if (concept !== "session") return null;
+  const applies = "It can take 1 minute to apply. The stored traces do not change.";
+  if (action === "remove") {
+    return {
+      label: "Remove the custom session id",
+      effect: `New traces get their session from the standard attributes, such as gen_ai.conversation.id. ${applies}`,
+    };
+  }
+  if (action !== "set" || !Array.isArray(keys) || keys.length === 0) return null;
+  if (!keys.every((key) => typeof key === "string")) return null;
+  const named = keys.join(", then ");
+  return {
+    label: `Use ${named} as the session id`,
+    effect: `New traces get their session from ${named}. A trace without it keeps its standard session id. This choice replaces each earlier custom attribute. ${applies}`,
+  };
+}

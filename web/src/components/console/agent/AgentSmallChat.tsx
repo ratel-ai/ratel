@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { agentHref } from "@/lib/agents/paths";
 import type { ApprovalDto } from "@/lib/agents/threads/dto";
-import { operationLabel } from "@/lib/views/home/card-buttons";
+import { callText } from "@/lib/views/home/card-buttons";
 import type { SessionThread } from "./AgentAsks";
 import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
@@ -110,6 +110,7 @@ function InlineApproval({
 }) {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const { label, effect } = callText(approval);
   const decide = async (decision: "approve" | "deny") => {
     setBusy(true);
     setRefused(await onDecide(approval.id, decision));
@@ -121,9 +122,10 @@ function InlineApproval({
       className="mt-3 flex flex-col gap-2 rounded-lg border border-line-strong bg-raised p-3"
     >
       <p className="flex items-center gap-2 text-ui font-medium text-fg">
-        <ShieldQuestion aria-hidden className="size-4 text-accent-mark" />
-        Approve: {operationLabel(approval.operationId)}?
+        <ShieldQuestion aria-hidden className="size-4 shrink-0 text-accent-mark" />
+        Approve: {label}?
       </p>
+      {effect ? <p className="text-ui text-fg-muted">{effect}</p> : null}
       <dl
         className="grid max-h-32 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 overflow-auto rounded bg-app p-2 text-xs"
         title={approval.operationId}
