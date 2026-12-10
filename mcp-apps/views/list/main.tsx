@@ -23,6 +23,7 @@ import {
 import { ConsoleCell } from "../../shell/console-cells";
 import { DetailBody, tableColumns } from "../../shell/detail-body";
 import { compareValues, formatValue, sortValue } from "../../shell/format";
+import { mailAddress } from "../../shell/links";
 import { mountView } from "../../shell/mount";
 import type { ToolFailure, ToolSuccess } from "../../shell/state";
 import { DefaultSkeleton, ViewFrame } from "../../shell/view-frame";
@@ -388,11 +389,12 @@ function AllowanceNotice({
   notice: NonNullable<ListAllowance["notice"]>;
   onOpen: (path: string) => void;
 }) {
+  const address = action ? mailAddress(action.href) : null;
   return (
     <Callout
       tone="warning"
       action={
-        action ? (
+        action && !address ? (
           <Button variant="secondary" size="sm" onClick={() => onOpen(action.href)}>
             {action.label}
           </Button>
@@ -400,6 +402,7 @@ function AllowanceNotice({
       }
     >
       {message}
+      {action && address ? ` ${action.label}: ${address}` : null}
     </Callout>
   );
 }
