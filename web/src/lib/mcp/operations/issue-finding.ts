@@ -14,6 +14,7 @@ import {
 import { enqueueCauseCheck } from "@/lib/views/health/issue-judge/job";
 import { JUDGE_VERDICTS } from "@/lib/views/health/issue-judge/judge";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
+import { credentialMayReadContent } from "./content-access";
 
 /**
  * `record_issue_finding` (`sessionIssueAgent`): how Ratel's Project Agent ends an investigation of
@@ -188,7 +189,12 @@ export function issueFindingOperations(
           );
         const organization = await deps.getOrganization(ctx.projectId);
         if (!organization) throw notFound("project");
-        if (!(await deps.enabled(organization)) || !(await deps.allowContent(ctx.projectId)))
+        // The credential rule first (RC-585), then the project's content opt-in.
+        if (
+          !(await deps.enabled(organization)) ||
+          !credentialMayReadContent(ctx.auth) ||
+          !(await deps.allowContent(ctx.projectId))
+        )
           throw new McpOperationError(
             "forbidden",
             `Agent sweeps are not on for this project (${SESSION_ISSUE_AGENT_FLAG}, and content allowed).`,
