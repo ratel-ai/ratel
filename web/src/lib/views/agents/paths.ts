@@ -73,3 +73,8 @@ function withQuery(path: string, pairs: readonly (readonly [string, string])[]):
   const params = new URLSearchParams(pairs.map(([key, value]) => [key, value]));
   return `${path}?${params.toString().replace(/\+/g, "%20")}`;
 }
+
+/** One trace with one step (span) selected, as the trace page reads `?span=`. */
+export function traceStepHref(projectId: string, traceId: string, spanId: string): string {
+  return `${projectRoot(projectId)}/traces/${encodeURIComponent(traceId)}?span=${encodeURIComponent(spanId)}`;
+}
