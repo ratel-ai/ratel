@@ -44,9 +44,11 @@ export {
   type CodeAgentView,
   codeAgentPatchSchema,
   listCodeAgents,
+  listDetectionStatuses,
   redetectRepository,
   updateCodeAgent,
 } from "./code-agents/service";
+export type { DetectionStatus } from "./code-agents/status";
 export {
   type CommitChange,
   type CommitChangeFile,

@@ -1,4 +1,4 @@
-import type { GitHubApp, InstallationRepository } from "./github/port";
+import type { AccountType, GitHubApp, InstallationRepository } from "./github/port";
 import type { ProjectGithubInstallationRow, ProjectRepositoryRow } from "./schema";
 import type { LinkInput } from "./store";
 
@@ -36,7 +36,13 @@ export type AvailableRepository = {
 export type ProjectRepositories = {
   /** The GitHub App is set up on this deployment. */
   configured: boolean;
-  installations: Array<{ installationId: number; account: string; reachable: boolean }>;
+  installations: Array<{
+    installationId: number;
+    account: string;
+    /** Whose installation it is, as its repositories' owner says; null when GitHub did not answer. */
+    accountType: AccountType | null;
+    reachable: boolean;
+  }>;
   linked: LinkedRepository[];
   /** The repositories of the granted installations that the project has not linked. */
   available: AvailableRepository[];
@@ -59,11 +65,12 @@ export async function listProjectRepositories(
     installations: grants.map((grant) => ({
       installationId: grant.installationId,
       account: grant.account,
+      accountType: reachable.get(grant.installationId)?.accountType ?? null,
       reachable: reachable.has(grant.installationId),
     })),
     linked,
     available: [...reachable.values()]
-      .flat()
+      .flatMap((installation) => installation.repositories)
       .filter((repository) => !linkedIds.has(repository.repositoryId))
       .sort((a, b) => a.fullName.localeCompare(b.fullName)),
   };
@@ -81,7 +88,7 @@ export async function linkProjectRepository(
   ]);
   const reachable = await reachableRepositories(grants, deps.app);
   const repository = [...reachable.values()]
-    .flat()
+    .flatMap((installation) => installation.repositories)
     .find((candidate) => candidate.repositoryId === input.repositoryId);
   if (!repository) return { ok: false, reason: "not_available" };
   const existing = rows.find((row) => row.repositoryId === input.repositoryId);
@@ -126,13 +133,14 @@ export function unlinkProjectRepository(
 /**
  * The repositories of each granted installation that GitHub answers for and that the grant holds
  * (the ones the person who granted it reaches). An installation GitHub refuses (removed,
- * suspended) is left out: the webhook removes it soon.
+ * suspended) is left out: the webhook removes it soon. Each installation also carries its
+ * account's type, read from the owner of any of its repositories (they all share the owner).
  */
 async function reachableRepositories(
   grants: readonly ProjectGithubInstallationRow[],
   app: GitHubApp | null,
-): Promise<Map<number, AvailableRepository[]>> {
-  const reachable = new Map<number, AvailableRepository[]>();
+): Promise<Map<number, ReachableInstallation>> {
+  const reachable = new Map<number, ReachableInstallation>();
   if (!app) return reachable;
   await Promise.all(
     grants.map(async (grant) => {
@@ -141,16 +149,21 @@ async function reachableRepositories(
         .catch(() => null);
       if (!repositories) return;
       const granted = new Set(grant.repositoryIds);
-      reachable.set(
-        grant.installationId,
-        repositories
+      reachable.set(grant.installationId, {
+        accountType: repositories.find((repository) => repository.ownerType)?.ownerType ?? null,
+        repositories: repositories
           .filter((repository) => granted.has(repository.id))
           .map((repository) => toAvailable(grant.installationId, repository)),
-      );
+      });
     }),
   );
   return reachable;
 }
+
+type ReachableInstallation = {
+  accountType: AccountType | null;
+  repositories: AvailableRepository[];
+};
 
 function toAvailable(
   installationId: number,
