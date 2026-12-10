@@ -9,7 +9,6 @@ import {
 } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
-import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { getTracesIngestDiagnostics } from "@/lib/synthesis/traces/queries";
 import {
   defaultTraceFilterFacetWindow,
@@ -48,12 +47,7 @@ export async function SessionListPage({
 }) {
   if (!isDbConfigured()) return <TracesUnavailable />;
   // Checked here too, as upstream does: the list shows each session's ask.
-  const { project, organization } = await requireProjectScope(projectId);
-  // RAT-2125: under `unifiedRunStatus` a session's failure follows its last run.
-  const unifiedRunStatus = await unifiedRunStatusEnabled({
-    projectId: project.id,
-    organizationId: organization.id,
-  });
+  const { project } = await requireProjectScope(projectId);
 
   const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
   const now = new Date();
@@ -64,7 +58,7 @@ export async function SessionListPage({
   const filterOptions = { entities: true };
   const traces = traceFilterFromSearch(search, filterOptions);
   const [page, filterFacets, profile] = await Promise.all([
-    loadSessionListPage(project.id, { filter, now, traces, unifiedRunStatus }),
+    loadSessionListPage(project.id, { filter, now, traces }),
     loadOrFallback({
       operation: "trace_filter_facets",
       distinctId: `project:${project.id}`,
@@ -122,7 +116,6 @@ export async function SessionListPage({
       emptyMessage={firstMessageFallback(profile)}
       askNote={askCopy(profile)}
       asRuns={readsAsRuns(profile)}
-      {...(unifiedRunStatus ? { unifiedRunStatus: true } : {})}
     />
   );
 }

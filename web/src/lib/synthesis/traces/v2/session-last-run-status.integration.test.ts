@@ -8,8 +8,7 @@ import { getSessionsAggregate } from "@/lib/synthesis/traces-sessions/tab-aggreg
 import { listSessionList } from "./sessions-list";
 
 /**
- * RAT-2125: under `unifiedRunStatus` a session's failure follows its last run, not any error
- * inside it. Seeded, all closed and quiet by NOW:
+ * RAT-2125: a session's failure follows its last run, not any error inside it. Seeded, all closed and quiet by NOW:
  * - recovered: run 1 failed, then run 2 completed (both have an error span): Completed.
  * - ends-failed: run 3 completed, then run 4 failed: Failed.
  * - legacy-root: its run's summary predates run_failed, its root span failed: Failed.
@@ -27,14 +26,10 @@ const WINDOW = { since: new Date(T0 - 3_600_000), until: new Date(T0 + 3_600_000
 
 const FAILED_BY_LAST_RUN = ["ends-failed", "legacy-root", "no-trace-failed", "step-trace"];
 
-test("with the switch, a session is Failed only when its last run failed", async () => {
+test("a session is Failed only when its last run failed", async () => {
   const { client, db } = await seeded();
   try {
-    const { items } = await listSessionList(
-      PROJECT_ID,
-      { filter: "all", now: NOW, unifiedRunStatus: true },
-      db,
-    );
+    const { items } = await listSessionList(PROJECT_ID, { filter: "all", now: NOW }, db);
     assert.deepEqual(Object.fromEntries(items.map((row) => [row.id, row.status])), {
       recovered: "completed",
       "ends-failed": "failed",
@@ -49,40 +44,18 @@ test("with the switch, a session is Failed only when its last run failed", async
   }
 });
 
-test("with the switch, the Failed filter and the summary count follow the same rule", async () => {
+test("the Failed filter and the summary count follow the same rule", async () => {
   const { client, db } = await seeded();
   try {
-    const failed = await listSessionList(
-      PROJECT_ID,
-      { filter: "failed", now: NOW, unifiedRunStatus: true },
-      db,
-    );
+    const failed = await listSessionList(PROJECT_ID, { filter: "failed", now: NOW }, db);
     assert.deepEqual(failed.items.map((row) => row.id).sort(), [...FAILED_BY_LAST_RUN].sort());
     const aggregate = await getSessionsAggregate(
       PROJECT_ID,
-      { ...WINDOW, volumeBucket: "day", unifiedRunStatus: true },
+      { ...WINDOW, volumeBucket: "day" },
       db,
     );
     assert.equal(aggregate.count, 7);
     assert.equal(aggregate.failed, FAILED_BY_LAST_RUN.length);
-  } finally {
-    await client.close();
-  }
-});
-
-test("without the switch, any error step or error span still fails the session", async () => {
-  const { client, db } = await seeded();
-  try {
-    const { items } = await listSessionList(PROJECT_ID, { filter: "all", now: NOW }, db);
-    assert.deepEqual(Object.fromEntries(items.map((row) => [row.id, row.status])), {
-      recovered: "failed",
-      "ends-failed": "failed",
-      "legacy-root": "failed",
-      "legacy-clean": "failed",
-      "no-trace-failed": "failed",
-      "no-trace-recovered": "failed",
-      "step-trace": "completed",
-    });
   } finally {
     await client.close();
   }

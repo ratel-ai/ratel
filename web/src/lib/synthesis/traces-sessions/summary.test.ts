@@ -256,24 +256,3 @@ function recording(): {
   };
   return { deps, asked };
 }
-
-test("RAT-2125: the unifiedRunStatus switch reaches the sessions read, and only when on", async () => {
-  const seen: TabAggregateOptions[] = [];
-  const deps: TabSummaryDeps = {
-    ...quietDeps,
-    now: () => NOW,
-    sessions: async (_projectId, options) => {
-      seen.push(options);
-      return SESSIONS;
-    },
-    spans: async () => SPANS,
-    logs: async () => LOGS,
-  };
-  await loadTabSummary("p1", "sessions", "24h", deps, { unifiedRunStatus: true });
-  await loadTabSummary("p1", "sessions", "24h", deps);
-  await loadTabSummary("p1", "sessions", "24h", deps, { unifiedRunStatus: false });
-  assert.deepEqual(
-    seen.map((options) => options.unifiedRunStatus),
-    [true, undefined, undefined],
-  );
-});

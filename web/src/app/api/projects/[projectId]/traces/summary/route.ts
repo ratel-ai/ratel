@@ -2,7 +2,6 @@ import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { getSessionContext } from "@/lib/platform/session";
-import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { tracesSessionsResponse } from "@/lib/synthesis/traces-sessions/route";
 import { loadTabSummary } from "@/lib/synthesis/traces-sessions/summary";
 import {
@@ -30,14 +29,7 @@ async function handleGet(
   const query = new URL(request.url).searchParams;
   const window = parseTracesWindow(query.getAll(TRACES_WINDOW_PARAM));
   const tab = parseTracesTab(query.getAll("tab"));
-  // RAT-2125: under `unifiedRunStatus` the failed sessions follow their last run, as the list.
-  const read = async (id: string, scope: { organizationId: string }) =>
-    loadTabSummary(id, tab, window, undefined, {
-      unifiedRunStatus:
-        tab === "sessions" &&
-        (await unifiedRunStatusEnabled({ projectId: id, organizationId: scope.organizationId })),
-    });
-  return tracesSessionsResponse(projectId, read, {
+  return tracesSessionsResponse(projectId, (id) => loadTabSummary(id, tab, window), {
     dbConfigured: isDbConfigured,
     getSession: async () => {
       const session = await getSessionContext();

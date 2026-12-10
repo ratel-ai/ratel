@@ -1,14 +1,11 @@
 import { type SQL, sql } from "drizzle-orm";
 
 /**
- * A session's failure by its last run (RAT-2125), under the `unifiedRunStatus` switch: a session
+ * A session's failure by its last run (RAT-2125): a session
  * failed when its last run (the latest-starting trace of its turns) failed by the shared
  * failed-run rule (`otel_trace_summaries.run_failed`: root span or last model call failed). One
  * failed step or one failed earlier run the agent recovered from does not fail it. A session with
  * no summarized trace reads its last turn: failed when that turn has an error step.
- *
- * Off the switch, a session failed when any turn has an error step or any span of its traces
- * failed; the callers keep that rule as it was.
  */
 
 /** A trace summary row (`alias`) says its run failed; a row from before 0126 reads its root span. */

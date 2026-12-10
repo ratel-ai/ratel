@@ -68,14 +68,12 @@ export async function loadTabSummary(
   tab: TracesTab,
   window: TracesWindow,
   deps: TabSummaryDeps = defaultDeps,
-  flags: { unifiedRunStatus?: boolean } = {},
 ): Promise<TracesTabSummary> {
   const range = tracesWindowRange(window, deps.now());
   const options: TabAggregateOptions = {
     since: range.since,
     until: range.until,
     volumeBucket: window === "30d" ? "day" : "hour",
-    ...(flags.unifiedRunStatus ? { unifiedRunStatus: true } : {}),
   };
   const volume = (points: SessionsAggregate["volume"]) =>
     withinWindow(
