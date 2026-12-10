@@ -18,16 +18,24 @@ import { fmtCount } from "@/lib/platform/format";
 import { healthUnlockLine } from "@/lib/views/health/unlock";
 import type {
   FocusedAttention,
+  FocusedOverviewBase,
   FocusedOverviewData,
   MetricsData,
 } from "@/lib/views/home/focused-load";
-import type { OverviewItemId, OverviewWidgetId } from "@/lib/views/overview-layout/domain/layout";
+import {
+  OVERVIEW_WIDGETS,
+  type OverviewItemId,
+  type OverviewWidgetId,
+} from "@/lib/views/overview-layout/domain/layout";
 
 /** Every widget of the Overview, and its dashboard widgets. */
 export type WidgetBodies = Readonly<Record<OverviewWidgetId, ReactNode>> &
   Readonly<Partial<Record<OverviewItemId, ReactNode>>>;
 
 type PeekHref = (peek: string) => string;
+
+/** What one widget's body is drawn from: the page's base and that widget's own data. */
+export type WidgetData = FocusedOverviewBase & Partial<Pick<FocusedOverviewData, OverviewWidgetId>>;
 
 /** What each widget holds, drawn on the server. Null for a widget the loader did not read. */
 export function widgetBodies(
@@ -36,18 +44,33 @@ export function widgetBodies(
   /** Where a Panel opens from somewhere other than the page (an MCP App view); absent, in place. */
   peekHref?: PeekHref,
 ): Record<OverviewWidgetId, ReactNode> {
-  const { metrics, topology, health, attention, alerts, root, rangeParam } = data;
+  return Object.fromEntries(
+    OVERVIEW_WIDGETS.map((id) => [id, widgetBody(id, data, linked, peekHref)]),
+  ) as Record<OverviewWidgetId, ReactNode>;
+}
+
+/** One widget's body, from the base and its own data only: the page streams each on its own. */
+export function widgetBody(
+  id: OverviewWidgetId,
+  data: WidgetData,
+  linked: boolean,
+  peekHref?: PeekHref,
+): ReactNode {
+  const { root, rangeParam } = data;
   const at: EmptyWindow = { root, window: data.window, tracesSeen: data.tracesSeen };
   const reload = data.window === 7 ? root : `${root}?range=${rangeParam}`;
-  return {
-    metrics:
-      metrics === "failed" ? (
+  switch (id) {
+    case "metrics": {
+      const { metrics } = data;
+      return metrics === "failed" ? (
         <NotLoaded title="These numbers did not load." href={reload} />
       ) : (
         metrics && <Metrics data={metrics} at={at} peekHref={peekHref} />
-      ),
-    topology:
-      topology === "failed" ? (
+      );
+    }
+    case "topology": {
+      const { topology } = data;
+      return topology === "failed" ? (
         <NotLoaded title="The map did not load." href={reload} />
       ) : (
         topology && (
@@ -60,23 +83,33 @@ export function widgetBodies(
             empty={at}
           />
         )
-      ),
-    health:
-      health?.card.kind === "state" && health.card.reason === "failed" ? (
+      );
+    }
+    case "health": {
+      const { health } = data;
+      return health?.card.kind === "state" && health.card.reason === "failed" ? (
         <NotLoaded title={health.card.line} href={reload} />
       ) : (
         health && <HealthWidget health={health} at={at} />
-      ),
-    attention: attention && (
-      <NeedsAttention attention={attention} at={at} reload={reload} peekHref={peekHref} />
-    ),
-    alerts:
-      alerts === "failed" ? (
+      );
+    }
+    case "attention": {
+      const { attention } = data;
+      return (
+        attention && (
+          <NeedsAttention attention={attention} at={at} reload={reload} peekHref={peekHref} />
+        )
+      );
+    }
+    case "alerts": {
+      const { alerts } = data;
+      return alerts === "failed" ? (
         <NotLoaded title="The alerts did not load." href={reload} />
       ) : (
         alerts && <AlertsWidget alerts={alerts} />
-      ),
-  };
+      );
+    }
+  }
 }
 
 function Metrics({
