@@ -172,6 +172,37 @@ test("the eval can pin a runtime version, and a run can choose another one of it
   assert.equal(wrong.ok ? null : wrong.reason, "wrong_sandbox");
 });
 
+test("a pinned or building version that is not ready says its status: a push does not help it", async () => {
+  const { db, deps, refunds, start } = await setup();
+  const preparing = { ...OLDER, status: "preparing" as const };
+  deps.sandboxes.listVersions = async () => [NEWEST, preparing, OTHER];
+  deps.sandboxes.getVersion = async (_, id) =>
+    [NEWEST, preparing, OTHER].find((one) => one.id === id) ?? null;
+  await createDrizzleEvalStore(db).update(
+    PROJECT_ID,
+    refunds.id,
+    {
+      name: "Refunds",
+      taskId: null,
+      content: { ...refunds.versions[0], sandboxVersionId: preparing.id } as never,
+    },
+    refunds.versions[0]?.id ?? "",
+    { userId: "user_1", now: new Date() },
+  );
+  const pinned = await start();
+  assert.equal(pinned.ok ? null : pinned.reason, "not_ready");
+  assert.equal(pinned.ok ? null : pinned.versionStatus, "preparing");
+  assert.match(pinned.ok ? "" : pinned.message, /Wait until it is ready/);
+
+  // No version is ready yet, and the newest is building: wait for it, no push.
+  const building = { ...NEWEST, status: "uploaded" as const };
+  deps.sandboxes.listVersions = async () => [building, OTHER];
+  const latest = await start({ sandboxVersion: "latest" });
+  assert.equal(latest.ok ? null : latest.reason, "not_ready");
+  assert.equal(latest.ok ? null : latest.versionStatus, "uploaded");
+  assert.doesNotMatch(latest.ok ? "" : latest.message, /Push one/);
+});
+
 test("a run changes the dataset, the rows, the scorers, the params and the trials for itself only", async () => {
   const { deps, datasets, refunds, start } = await setup();
   const other = await datasets.create({
@@ -459,4 +490,28 @@ test("review fixes: a suite of two evals on one dataset is refused, an edit keep
     const run = await start({ matrix: {}, trials: 1 });
     assert.ok(run.ok, run.ok ? "" : run.message);
   }
+});
+
+test("a run with no ready version names the unset secrets of the failed newest version, else says to push", async () => {
+  const { deps, start } = await setup();
+  const failed = { ...NEWEST, status: "failed" as const };
+  deps.sandboxes.listVersions = async () => [failed, OTHER];
+  deps.sandboxes.missingSecrets = async (_, version) =>
+    version.id === failed.id ? ["AI_GATEWAY_API_KEY", "FAL_KEY"] : [];
+  const refused = await start();
+  assert.deepEqual(refused.ok ? null : refused, {
+    ok: false,
+    reason: "not_ready",
+    message:
+      "No version of the sandbox support-demo is ready: its newest version failed, and these secrets are not set: AI_GATEWAY_API_KEY, FAL_KEY. Set them in the Secrets section of the sandbox, then push again.",
+    sandbox: "support-demo",
+    secrets: ["AI_GATEWAY_API_KEY", "FAL_KEY"],
+  });
+  // No version of the sandbox at all: push one.
+  deps.sandboxes.listVersions = async () => [OTHER];
+  const none = await start();
+  assert.deepEqual(none.ok ? null : [none.reason, none.message], [
+    "not_ready",
+    "No version of the sandbox support-demo is ready. Push one first.",
+  ]);
 });

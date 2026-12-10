@@ -1197,3 +1197,53 @@ test("a member reads the output of a trace row only when the project lets Ratel 
   // A typed row is not captured text: it shows with the opt-in off.
   assert.deepEqual(await read("typed", false), { output: "captured answer", toolCalls: [] });
 });
+
+test("no ready version: a newest version that failed with unset secrets names them and links the Secrets page", async () => {
+  const t = await setup();
+  await t.addCase("refund");
+  t.setVersions([{ ...VERSION, status: "failed" }]);
+  t.deps.sandboxes.missingSecrets = async () => ["AI_GATEWAY_API_KEY", "FAL_KEY"];
+  const refused = await startExperiment(
+    SUBJECT,
+    {
+      mayCopyContent: true,
+      sandboxVersion: "latest",
+      sandbox: "support-demo",
+      params: {},
+      startedBy: "u",
+    },
+    t.deps,
+  );
+  assert.deepEqual(refused.ok ? null : refused, {
+    ok: false,
+    reason: "not_ready",
+    message:
+      "No version of the sandbox support-demo is ready: its newest version failed, and these secrets are not set: AI_GATEWAY_API_KEY, FAL_KEY. Set them in the Secrets section of the sandbox, then push again.",
+    sandbox: "support-demo",
+    secrets: ["AI_GATEWAY_API_KEY", "FAL_KEY"],
+  });
+  // A key (`ratel eval run`) gets the names and the link to the Secrets section, never a value.
+  const response = await handleStartByKey(
+    request({ sandboxVersion: "latest", sandbox: "support-demo" }),
+    keyDeps(t),
+  );
+  assert.equal(response.status, 409);
+  const link = `https://ratel.test/project/${PROJECT_ID}/sandboxes/support-demo/secrets`;
+  assert.deepEqual(await response.json(), {
+    error: "not_ready",
+    message: `${refused.ok ? "" : refused.message} Secrets: ${link}`,
+    consoleUrl: link,
+    sandbox: "support-demo",
+    secrets: ["AI_GATEWAY_API_KEY", "FAL_KEY"],
+  });
+  // With every secret set, the failed version is not the reason: a push is.
+  t.deps.sandboxes.missingSecrets = async () => [];
+  const push = await handleStartByKey(
+    request({ sandboxVersion: "latest", sandbox: "support-demo" }),
+    keyDeps(t),
+  );
+  assert.deepEqual(await push.json(), {
+    error: "not_ready",
+    message: "No version of the sandbox support-demo is ready. Push one first.",
+  });
+});

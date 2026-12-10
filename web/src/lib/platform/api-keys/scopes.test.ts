@@ -16,6 +16,7 @@ import {
   presetScopes,
   READ_ONLY_SCOPES,
   resolveScopeChoice,
+  SCOPE_GROUPS,
 } from "@/lib/platform/api-keys/scopes";
 
 test("a Full key ('*') holds every scope, including ones added later", () => {
@@ -111,4 +112,23 @@ test("each scope that a Ratel Cloud remote endpoint needs is a scope that a key 
     const choice = resolveScopeChoice({ preset: "custom", scopes: [scope] });
     assert.deepEqual(choice, { ok: true, scopes: [scope] }, scope);
   }
+});
+
+test("the custom picker shows every scope group, so each scope can be ticked", () => {
+  for (const scope of API_KEY_SCOPES) {
+    assert.ok(SCOPE_GROUPS.includes(API_KEY_SCOPE_INFO[scope].group), scope);
+  }
+  for (const group of SCOPE_GROUPS) {
+    assert.ok(
+      API_KEY_SCOPES.some((scope) => API_KEY_SCOPE_INFO[scope].group === group),
+      `${group} has no scope`,
+    );
+  }
+});
+
+test("a custom key with only the evals scopes is stored as those two, and reads as custom", () => {
+  const choice = resolveScopeChoice({ preset: "custom", scopes: ["evals:write", "evals:read"] });
+  assert.deepEqual(choice, { ok: true, scopes: ["evals:read", "evals:write"] });
+  assert.equal(apiKeyAccess(["evals:read", "evals:write"]), "custom");
+  assert.equal(isPublishableScopes(["evals:read", "evals:write"]), false);
 });
