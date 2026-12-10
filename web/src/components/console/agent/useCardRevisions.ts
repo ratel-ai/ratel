@@ -1,7 +1,7 @@
 "use client";
 
 import { toast } from "@ratel/design-system/toast";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readAgentThreadAction } from "@/app/(console)/project/[projectId]/agent/actions";
 import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -84,5 +84,9 @@ export function useCardRevisions(
     return () => window.clearInterval(timer);
   }, [busy, projectId, refresh]);
 
-  return { working, replaced, pinned, revise };
+  // One object while nothing changes: the agent's context value depends on it.
+  return useMemo(
+    () => ({ working, replaced, pinned, revise }),
+    [working, replaced, pinned, revise],
+  );
 }

@@ -10,6 +10,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -85,6 +86,8 @@ export function NeedsYouCards({
   revisionFor,
   bare = false,
   emptyDescription = "The agent puts its proposals and findings here. Ask it for one below.",
+  front,
+  onFront,
 }: {
   projectId: string;
   cards: readonly NeedsYouCard[];
@@ -114,9 +117,30 @@ export function NeedsYouCards({
   bare?: boolean;
   /** With no card: where the cards come from, and how to ask for one. */
   emptyDescription?: string;
+  /** The card in front of another pile of the same cards: this pile shows it in front too. */
+  front?: string | null;
+  /** Says which card is in front, for the other piles. */
+  onFront?: (cardId: string) => void;
 }) {
   // The open card by id, and its place: when it leaves the list, its place holds the next one.
-  const [shown, setShown] = useState<{ id: string | null; index: number }>({ id: null, index: 0 });
+  const [shown, setShown] = useState<{ id: string | null; index: number }>(() => ({
+    id: front ?? null,
+    index: 0,
+  }));
+  // One front card for the page's pile and the HUD's: take the other's, and say ours.
+  const frontNow =
+    cards.length > 0
+      ? (cards.find((card) => card.id === shown.id) ?? cards[shown.index % cards.length])?.id
+      : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new front from outside moves it.
+  useEffect(() => {
+    if (!front || front === frontNow) return;
+    const index = cards.findIndex((card) => card.id === front);
+    if (index >= 0) setShown({ id: front, index });
+  }, [front]);
+  useEffect(() => {
+    if (frontNow) onFront?.(frontNow);
+  }, [frontNow, onFront]);
   const headingId = useId();
   const stack = useRef<HTMLElement>(null);
   // The open card, moved by a drag; whether a card is on its way out; whether the last press was a drag.

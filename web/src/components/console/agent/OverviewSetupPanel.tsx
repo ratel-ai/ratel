@@ -146,6 +146,8 @@ export function OverviewSetupPanel({
           key={revisions.pinned ?? asks.state.arrived ?? "stack"}
           projectId={asks.projectId}
           cards={cards}
+          front={asks?.pileFront}
+          onFront={asks?.setPileFront}
           onAct={actAndSay}
           onDismiss={asks.dismiss}
           linkedId={null}

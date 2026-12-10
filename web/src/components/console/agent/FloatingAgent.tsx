@@ -235,6 +235,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             key={asks.revisions.pinned ?? state.arrived ?? "stack"}
             projectId={projectId}
             cards={waiting}
+            front={asks.pileFront}
+            onFront={asks.setPileFront}
             onAct={asks.act}
             onDismiss={asks.dismiss}
             onReply={(card) => {

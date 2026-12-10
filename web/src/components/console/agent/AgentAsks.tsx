@@ -150,6 +150,12 @@ export type AgentAsks = {
    */
   cardVersions: boolean;
   revisions: CardRevisions;
+  /**
+   * The card in front of the pile, one for the page's pile and the HUD's: a card the member brought
+   * to the front in one is in front in the other. Null until a pile says.
+   */
+  pileFront: string | null;
+  setPileFront(cardId: string): void;
 };
 
 const Context = createContext<AgentAsks | null>(null);
@@ -232,6 +238,7 @@ function AgentAsksEngine({
   const [overviewComposer, setOverviewComposer] = useState<boolean | null>(null);
   const [dismissal, setDismissal] = useState(NO_DISMISSAL);
   const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [pileFront, setPileFront] = useState<string | null>(null);
   const [overviewWorkArea, setOverviewWorkArea] = useState<boolean | null>(null);
   const [leaving, setLeaving] = useState<CardMinimizePath | null>(null);
   // A card on its way back to the stack, from where its work showed.
@@ -694,6 +701,9 @@ function AgentAsksEngine({
       refresh: loadCards,
       cardVersions,
       revisions,
+      // The card the box answers, a card's next version or one that just arrived comes first.
+      pileFront: replyToId ?? revisions.pinned ?? state.arrived ?? pileFront,
+      setPileFront,
     }),
     [
       projectId,
@@ -723,6 +733,8 @@ function AgentAsksEngine({
       loadCards,
       cardVersions,
       revisions,
+      pileFront,
+      replyToId,
     ],
   );
   useLayoutEffect(() => onValue(value), [value, onValue]);
