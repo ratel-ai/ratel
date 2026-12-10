@@ -1,7 +1,7 @@
 import { CodeBlock } from "@ratel/design-system/code";
 import { Section } from "@ratel/design-system/section";
 import { composition } from "@/lib/composition/ports";
-import { agentToolCount } from "@/lib/mcp/operations";
+import { agentToolCountFor } from "@/lib/mcp/operations";
 import { mcpOriginFromHeaders } from "@/lib/mcp/public-origin";
 import type { Organization } from "@/lib/platform/organizations";
 import {
@@ -27,10 +27,12 @@ export async function McpSetupGuide({
   /** The project the key choice starts on; the organization's first project when absent. */
   projectId?: string;
 }) {
-  const [origin, projects, actingAs] = await Promise.all([
+  const [origin, projects, actingAs, toolCount] = await Promise.all([
     mcpOriginFromHeaders(),
     listProjectsForOrganization(organization.id),
     supportSessionActingAs(),
+    // The tools the switches add (evals, agents, …) count too, as the server lists them.
+    agentToolCountFor({ organizationId: organization.id, ...(projectId ? { projectId } : {}) }),
   ]);
   const endpoint = `${origin}/api/mcp`;
   // Prefixes only, per project: enough to say whether the CI path has a key.
@@ -44,7 +46,6 @@ export async function McpSetupGuide({
       ]),
     ),
   ) as Record<string, string[]>;
-  const toolCount = agentToolCount();
 
   return (
     <>

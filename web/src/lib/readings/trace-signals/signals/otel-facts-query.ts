@@ -289,7 +289,7 @@ export async function loadOtelFacts(
   window: { start: Date; end: Date },
   db: OtelFactsDb = getDb(),
   maxRows: number = MAX_OTEL_FACT_ROWS,
-  /** Read the root spans and tool naming too (ADR-0020): `runSteps` or `unifiedRunStatus` on. Off, they are not read. */
+  /** Read the root spans and tool naming too (ADR-0020): the run-level issues and the shared failed-run rule. */
   {
     runFacts = false,
     emitterArgHash = false,

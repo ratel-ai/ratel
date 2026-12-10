@@ -85,31 +85,55 @@ export function AgentUsageView({
 }
 
 export function LimitState({ limit }: { limit: AgentBudgetAnswer }) {
-  if (!limit.allowed) {
-    return (
-      <p className="flex items-center gap-2 text-ui text-fg">
-        <Badge tone="danger">Stopped</Badge>
-        {limitMessage(limit)}
-      </p>
-    );
-  }
+  if (!limit.allowed) return <LimitLine tone="danger" label="Stopped" text={limitMessage(limit)} />;
   if (limit.warning) {
     const reset = limit.warning.resetsAt
-      ? ` It resets ${new Date(limit.warning.resetsAt).toUTCString()}.`
+      ? ` It resets on ${resetDay(limit.warning.resetsAt)}.`
       : "";
     return (
-      <p className="flex items-center gap-2 text-ui text-fg">
-        <Badge tone="warning">Near the limit</Badge>
-        {`${Math.round(limit.warning.usedShare * 100)}% of the ${limit.warning.cap === "user" ? "personal" : "organization"} budget is used.${reset}`}
-      </p>
+      <LimitLine
+        tone="warning"
+        label="Near the limit"
+        text={`${Math.round(limit.warning.usedShare * 100)}% of the ${limit.warning.cap === "user" ? "personal" : "organization"} budget is used.${reset}`}
+      />
     );
   }
   return (
-    <p className="flex items-center gap-2 text-ui text-fg">
-      <Badge tone="success">Available</Badge>
-      The agent has budget for its next calls.
+    <LimitLine tone="success" label="Available" text="The agent has budget for its next calls." />
+  );
+}
+
+/**
+ * The state's badge at the start of its sentence, in the line: a long sentence wraps under the
+ * badge, as text does, instead of standing in a column next to it.
+ */
+function LimitLine({
+  tone,
+  label,
+  text,
+}: {
+  tone: "danger" | "warning" | "success";
+  label: string;
+  text: string;
+}) {
+  return (
+    <p className="text-ui text-pretty text-fg">
+      <Badge tone={tone} className="mr-2 align-[1px]">
+        {label}
+      </Badge>
+      {text}
     </p>
   );
+}
+
+/** The day a budget resets, the same on the server and in the browser: "Wed 16 Dec". */
+function resetDay(at: string | Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(at));
 }
 
 function UsageTable({ usage }: { usage: NonNullable<Usage> }) {

@@ -24,7 +24,15 @@ export const AGENT_RUN_JOB = "agent_run";
  * `routineRunId`: the run is one of a routine (`routines/store.ts`). `answerAsCard`: a member's
  * background ask; the run ends with one card for them (`cards/answer.ts`).
  */
-export type AgentRunPayload = { threadId: string; routineRunId?: string; answerAsCard?: true };
+export type AgentRunPayload = {
+  threadId: string;
+  routineRunId?: string;
+  answerAsCard?: true;
+  /** An ask from the Overview (`overview/`): the cards in view, and the one a reply replaces. */
+  overview?: OverviewAsk;
+};
+
+export type OverviewAsk = { cards: string[]; replace?: string };
 
 /**
  * The authors whose messages a run takes and answers: a member, a routine's run, and another
@@ -54,6 +62,8 @@ export type PostMessageInput = {
   privateTo?: string;
   /** The run this message starts ends with one card for the member (a background ask). */
   answerAsCard?: boolean;
+  /** The run this message starts is an Overview ask (`overview/`): it knows these cards. */
+  overview?: OverviewAsk;
   /** For a new thread: `interactive` for a member who works with the agent on a page. */
   mode?: ThreadMode;
 };
@@ -288,6 +298,7 @@ async function postMessage(tx: Tx, input: PostMessageInput): Promise<PostMessage
         payload: {
           threadId: thread.id,
           ...(input.answerAsCard ? { answerAsCard: true as const } : {}),
+          ...(input.overview ? { overview: input.overview } : {}),
         } satisfies AgentRunPayload,
       })
       .returning({ id: jobs.id });

@@ -1,5 +1,7 @@
 import { agentHref } from "@/lib/agents/paths";
+import { cardEffects } from "@/lib/views/home/effects";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { contentKey } from "./domain";
 import type { CardView } from "./list";
 
 /** A card as the browser and an MCP client get it: the Overview's own shape (`NeedsYouCard`). */
@@ -43,5 +45,7 @@ export function cardDto(card: CardView): CardDto {
     origin: card.origin ? { ...card.origin, at: card.origin.at.toISOString() } : null,
     createdAt: card.createdAt.toISOString(),
     updatedAt: card.updatedAt.toISOString(),
+    seen: contentKey(card),
+    effects: cardEffects(card),
   };
 }

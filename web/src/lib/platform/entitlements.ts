@@ -1,27 +1,32 @@
 import { composition } from "@/lib/composition/ports";
-import type {
-  AgentBudgetAnswer,
-  AgentBudgetRequest,
-  EventQuotaResult,
-  FeatureAccess,
-  MeteredFeatureKey,
-  OrgLimitView,
-  PlanLimits,
-  PlanSummary,
-  QuotaKey,
-  QuotaResult,
+import {
+  type AgentBudgetAnswer,
+  type AgentBudgetRequest,
+  type EventQuotaResult,
+  type FeatureAccess,
+  indexedKeepWorking,
+  indexedLimitMessage,
+  type LimitNotice,
+  type LimitNoticeKey,
+  type MeteredFeatureKey,
+  type OrgLimitView,
+  type PlanLimits,
+  type PlanSummary,
+  type QuotaKey,
+  type QuotaResult,
 } from "@/lib/contracts/entitlements";
 
 /**
  * The entitlements shim: the upstream function names over the entitlements port, so every
- * caller keeps its import and its call. The numbers come from the composed edition: unlimited
- * in open source, the plan tables in Cloud.
+ * caller keeps its import and its call. The numbers come from the composed edition: unlimited or
+ * a setting of the deployment in open source, the plan tables in Cloud.
  */
 export type {
   AgentBudgetAnswer,
   AgentBudgetRequest,
   EventQuotaResult,
   FeatureAccess,
+  LimitNotice,
   MeteredFeatureKey,
   OrgLimitView,
   PlanLimits,
@@ -89,6 +94,24 @@ export function fullAgentHealthPlanName(): string | null {
 /** Effective limits for an organization: the edition's defaults overlaid with its overrides. */
 export function getLimits(org: OrgLimitView): PlanLimits {
   return composition.entitlements.getLimits(org);
+}
+
+/**
+ * What a person is told at a limit: the edition's words, or the count and the limit alone when it
+ * writes none. Core names no plan and no setting.
+ */
+export function limitNotice(
+  org: OrgLimitView,
+  key: LimitNoticeKey,
+  state: { limit: number; used: number },
+): LimitNotice {
+  const written = composition.entitlements.limitNotice?.(org, key, state);
+  if (written) return written;
+  const message =
+    state.limit > 0
+      ? indexedLimitMessage(state)
+      : `Indexing your own trace properties is turned off.${indexedKeepWorking(state.used)}`;
+  return { message, action: null };
 }
 
 /** The Agent health limits the page slices its model by. */

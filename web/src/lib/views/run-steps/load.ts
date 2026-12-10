@@ -6,7 +6,7 @@ import { buildRunSteps, type RunStepsModel } from "@/lib/views/run-steps/model";
 
 /**
  * Tasks › By steps' data (ADR-0020): the step sequences the latest completed signal run stored. A run
- * stored with `runSteps` off, or before step sequences existed, has none: the page then says it is not read.
+ * stored while the `runSteps` switch was off, or before step sequences existed, has none: the page then says it is not read.
  */
 
 export type FlowsLoadDb = Pick<ReturnType<typeof getDb>, "select">;

@@ -11,6 +11,7 @@ import {
   onlyWidget,
   sameLayout,
   stepChange,
+  touchedItems,
   visibleWidgets,
 } from "../domain/layout";
 import {
@@ -304,4 +305,23 @@ test("a stored layout that names the retired Needs you widget loads without it",
     false,
     "it cannot be added again",
   );
+});
+
+test("the widgets a change touched: moved, resized or added back, never one removed", () => {
+  const before: OverviewLayout = [
+    { id: "metrics", x: 0, y: 0, w: 12, h: 3, removed: false },
+    { id: "topology", x: 0, y: 3, w: 12, h: 7, removed: false },
+    { id: "health", x: 0, y: 10, w: 4, h: 6, removed: false },
+    { id: "alerts", x: 0, y: 16, w: 12, h: 4, removed: true },
+    { id: "attention", x: 4, y: 10, w: 8, h: 6, removed: false },
+  ];
+  const after: OverviewLayout = [
+    { id: "metrics", x: 0, y: 0, w: 12, h: 3, removed: false },
+    { id: "topology", x: 0, y: 3, w: 12, h: 5, removed: false },
+    { id: "health", x: 0, y: 8, w: 4, h: 6, removed: false },
+    { id: "alerts", x: 0, y: 14, w: 12, h: 4, removed: false },
+    { id: "attention", x: 4, y: 10, w: 8, h: 6, removed: true },
+  ];
+  assert.deepEqual(touchedItems(before, after), ["topology", "health", "alerts"]);
+  assert.deepEqual(touchedItems(after, after), []);
 });

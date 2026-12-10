@@ -58,12 +58,14 @@ const orgWide = defineOperation({
 });
 
 const appOnly: McpOperation = { ...listFailures, id: "view_only_step", appOnly: true };
+// A person's own thing, such as their Overview layout: the project's agent is refused it.
+const personOnly: McpOperation = { ...createAlert, id: "change_my_layout", personOnly: true };
 
 type Dispatched = { operationId: string; args: Record<string, unknown> };
 
 function fakeDeps(dispatched: Dispatched[] = []): Partial<AgentToolsetDeps> {
   return {
-    operations: () => [listFailures, createAlert, orgWide, appOnly],
+    operations: () => [listFailures, createAlert, orgWide, appOnly, personOnly],
     evalsEnabled: async () => false,
     repositoriesEnabled: async () => false,
     dispatch: async (operationId, args): Promise<DispatchResult> => {
@@ -83,7 +85,7 @@ async function invoke(
   return invokeTool.execute({ toolId, args }, { toolCallId: "c1", messages: [], context: {} });
 }
 
-test("the toolset holds only what the identity may use: no app-only or organization-wide tool", async () => {
+test("the toolset holds only what the identity may use: no app-only, organization-wide or person-only tool", async () => {
   const toolset = await buildAgentToolset({ auth }, fakeDeps());
   assert.deepEqual([...toolset.registry.keys()].sort(), [
     "create_alert_rule",
@@ -249,4 +251,17 @@ test("a mutating repository tool without consent is refused and does not dispatc
     dispatched.map((call: Dispatched) => call.operationId),
     ["github_event_list"],
   );
+});
+
+test("the operations a person must call are not the project's agent's, over the real operations", () => {
+  const personOnly = assembleOperations({ evals: true, repositories: true, agentRoutines: true })
+    .filter((operation) => operation.personOnly)
+    .map((operation) => operation.id)
+    .sort();
+  assert.deepEqual(personOnly, [
+    "change_overview_layout",
+    "list_overview_changes",
+    "restore_overview_layout",
+    "undo_overview_change",
+  ]);
 });

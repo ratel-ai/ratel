@@ -163,7 +163,7 @@ export const defaultHealthDeps: HealthOperationDeps = {
   getOrganization: (projectId) => getOrganizationByProjectId(projectId),
   agentHealthEnabled: (projectId, organization) =>
     agentHealthEnabled(projectId, toIngestFlagOrganization(organization)),
-  loadProfile: (projectId, organizationId) => projectProfileFor(projectId, organizationId),
+  loadProfile: (projectId) => projectProfileFor(projectId),
   loadHealthModel: (projectId, windowDays, limits, profile = null, range) =>
     loadOrFallback<HealthPageModel | null>({
       operation: "mcp_agent_health_model",
@@ -536,7 +536,7 @@ function stateView(
   return { ...state, title: copy.title, body: copy.body };
 }
 
-/** What MCP returns of the profile behind `runSteps` (ADR-0020): the content the traces hold, no kind. */
+/** What MCP returns of the profile (ADR-0020): the content the traces hold, no kind. */
 export function profileView(profile: ReadProfile) {
   return { content: profile.content };
 }

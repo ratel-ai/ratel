@@ -22,10 +22,8 @@ days) held it before.
 A property is **detected** when ingest saw its key name, and **indexed** when Ratel stores its
 values, so that it works in a filter, a group-by and RQL. **Standard** properties (a curated list
 in code: user, session, environment, model, service, organization, release, and the keys of the
-instrumentation conventions ingest reads) are indexed at first sight on every plan. A property of
-the customer's own (source **user**) is indexed by a person; that is a paid-plan feature through
-the entitlements port (`maxIndexedPropertiesPerProject`; the open-source edition answers
-unlimited), with a hard cap of 20 per project.
+instrumentation conventions ingest reads) are indexed at first sight, outside any limit. A property
+of the customer's own (source **user**) is indexed by a person, up to a limit per project.
 
 ## Decision
 
@@ -63,8 +61,8 @@ A select reads every stored key with no index: RQL `attributes['key']`, `get_spa
 `list_attribute_keys` and the step inspector. A filter or a group-by on a key a person can index
 (`isCustomAttributeKey`) does not: RQL refuses a `WHERE`, `GROUP BY` or `HAVING` on
 `attributes['key']` of such a key with the fix (index it, then read `properties['key']`), so the
-paid gate and the cap of 20 hold. A key no one can index (an instrumentation or a content key, as
-`gen_ai.*`) has no gate to keep, and RQL filters and groups by it on the spans.
+limit of indexed properties holds. A key no one can index (an instrumentation or a content key, as
+`gen_ai.*`) is not under that limit, and RQL filters and groups by it on the spans.
 
 **Trace values: a `properties` jsonb column on `otel_trace_summaries`, with one GIN index
 (`jsonb_path_ops`) for every project.** Ingest writes each span's values to
@@ -75,6 +73,18 @@ column (user `end_user_id`, session `session_id`, environment `environment`, mod
 service `service_name`) is never stored a second time. A filter is `properties @> '{"k":"v"}'`
 together with the project and the time range; a group-by reads `properties->>'k'` from the
 project's rows in the window.
+
+**The limit is the edition's, and so is what it says.** The entitlements port answers how many
+properties of its own a project may index (`maxIndexedPropertiesPerProject`). That number is the
+only cap: core adds none, and a missing one reads as 0. In the open-source edition it is a setting
+of the deployment, `MAX_INDEXED_PROPERTIES_PER_PROJECT` (`ingest.maxIndexedPropertiesPerProject` in
+the config file), 20 by default, 0 to turn indexing off; an organization's `limit_overrides` win
+over it. A limit lowered below the current count keeps the indexed properties and refuses new ones.
+At the limit, or at 0, the port's optional `limitNotice` gives the text and the link a person sees.
+Settings, the forms, Explore and the MCP tools show that one notice, before the try and on the
+refusal. Core names no plan, price or setting: without `limitNotice` it says only the count and the
+limit. No index or schema depends on the number, so a higher limit costs only the size of the shared
+index and of the rows.
 
 **Fill and erase.** A property that becomes indexed (by a person, or a standard one at first
 sight) queues `fill_trace_properties`: the backfill reads the raw store (`otlp_raw_exports`, so
@@ -114,8 +124,8 @@ statement timeout of their pool.
 filter is `properties` of a trace filter (any of the values of each name), a group-by is
 `{ "property": "<name>" }`, and RQL is `properties['name']` (ADR-0011). A property that is not
 indexed is refused with its name and the fix, not answered with no rows. The console lists a
-detected one off, with a tooltip that links to it in Settings > General > Trace properties, or to
-the upgrade page when the plan does not index properties of the project's own. The value picker
+detected one off, with a tooltip that links to it in Settings > General > Trace properties, or,
+at the limit, gives the notice and its link. The value picker
 offers the 50 most frequent values of each indexed property in the range, in one bounded query.
 RQL reads `->>` through the `security_barrier` views, so the GIN index serves the console's other
 filters and pages, not RQL.
@@ -150,8 +160,8 @@ run at most two at a time in a process, each under the widget's own read timeout
 ## Consequences
 
 - One shared GIN index grows with the values of every project; a key with very many distinct
-  values (a request id) bloats it. The 200-key bound, the 256-character cut and the opt-in for keys
-  of the user's own keep this bounded. The span attributes of those keys are not in the GIN index:
+  values (a request id) bloats it. The 200-key bound, the 256-character cut, the opt-in for keys
+  of the user's own and the limit per project keep this bounded. The span attributes of those keys are not in the GIN index:
   they grow the span rows only, within the 16 KiB bound.
 - Twelve-month group-bys on the largest projects need a pre-aggregate later; the column does not
   prevent one.

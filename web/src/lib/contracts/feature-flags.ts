@@ -15,6 +15,9 @@ export const CORE_FLAGS = [
   "mcpApps",
   "agentsPages",
   "toolRunInsights",
+  // PII Redaction (ADR-0024): the Privacy tab of a project's Settings, and redaction in ingest for
+  // the projects that turned it on there. Owner: berca. Remove once it is on for every organization.
+  "piiRedaction",
   // Ratel sandboxes and evals on them, together. Owner: rstagi. Remove once `evals` is on for every
   // organization.
   "evals",
@@ -33,13 +36,13 @@ export const CORE_FLAGS = [
   // the shown window, a slow task compared with the other tasks, Calls work as the span tools count
   // failures. Remove once on for every organization.
   "healthFixedWindow",
-  // Run steps (ADR-0020): every project read by the steps its traces show, not as a chat (Tasks ›
-  // By steps, content asked only on step types seen, run timelines, the run-level issues). One
-  // switch; off, as before #571. Owner: kayraucklnc.
-  "runSteps",
   // Owner: kayra (RAT-1918). Prompts and models in the Catalog, their MCP operations and the
   // `GET /v1/agent-config` pull the SDK reads them from. Remove once on for every organization.
   "agentConfig",
+  // Owner: marcelloghiozzi. The Overview's agent without a chat: the page shows the cards and no
+  // text box, asks in the HUD come back as cards or rearrange the member's own layout (Undo),
+  // Edit on a card makes a card that replaces it, Accept applies the card as read. Needs `agents`. Remove once on for every organization.
+  "overviewSetup",
   // Owner: berca (RTL-2168, ADR-0024 stage 4). RQL runs on ClickHouse for the tables of
   // `synthesis/rql/domain/engine.ts`; alert runs stay on Postgres. Needs a ClickHouse URL and the RQL
   // password. Remove with the Postgres side of RQL (stage 6).

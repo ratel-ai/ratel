@@ -11,7 +11,7 @@ import type { Card } from "@/lib/agents/cards/types";
 import type { AgentThread } from "@/lib/agents/threads/types";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { defineOperation } from "@/lib/mcp/registry";
-import { NOTIFY_TOOL_ID, PROPOSE_TOOL_ID, withCardTools } from "./cards";
+import { cardLimits, NOTIFY_TOOL_ID, PROPOSE_TOOL_ID, withCardTools } from "./cards";
 import { buildAgentToolset } from "./toolset";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -332,4 +332,108 @@ test("a run on a code change: each card names the change on its top line and kee
   await call(toolset, NOTIFY_TOOL_ID, { ...card, title: "y".repeat(120) });
   assert.equal(calls[2]?.input.title.length, 120);
   assert.ok(calls[2]?.input.title.startsWith("Push a1b2c3d to main: "));
+});
+
+const SHARED = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const MINE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const ELSEWHERE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+async function overviewTools(store: Pick<CardStore, "recordFinding">) {
+  const toolset = await tools(store, false, { ...thread, privateTo: "user-1" });
+  return withCardTools(toolset, {
+    thread: { ...thread, privateTo: "user-1" },
+    store,
+    limits: { dailyCap: 5, minSeverity: "low" },
+    now: () => new Date("2026-11-30T15:30:00Z"),
+    // The cards the member has in view, and who sees each.
+    replaceable: new Map([
+      [SHARED, null],
+      [MINE, "user-1"],
+    ]),
+  });
+}
+
+test("an Overview run replaces a card in view: the new card is seen by whoever saw the old one", async () => {
+  const { store, calls } = fakeStore();
+  const toolset = await overviewTools(store);
+  await call(toolset, NOTIFY_TOOL_ID, { ...card, supersedes: [SHARED] });
+  await call(toolset, NOTIFY_TOOL_ID, { ...card, supersedes: [MINE] });
+  await call(toolset, NOTIFY_TOOL_ID, card);
+  assert.equal(calls[0]?.input.privateTo, null, "the replacement of a shared card is shared");
+  assert.deepEqual(calls[0]?.input.supersedes, [SHARED]);
+  assert.equal(calls[1]?.input.privateTo, "user-1");
+  assert.equal(calls[2]?.input.privateTo, "user-1", "a new card is the member's");
+});
+
+test("an Overview run replaces only the cards in view, one kind of reader at a time", async () => {
+  const { store, calls } = fakeStore();
+  const toolset = await overviewTools(store);
+  const elsewhere = await call(toolset, NOTIFY_TOOL_ID, { ...card, supersedes: [ELSEWHERE] });
+  assert.equal(elsewhere.error, "not_in_view");
+  const mixed = await call(toolset, NOTIFY_TOOL_ID, { ...card, supersedes: [SHARED, MINE] });
+  assert.equal(mixed.error, "not_in_view");
+  assert.equal(calls.length, 0);
+});
+
+test("a run with a card cap refuses the card past it", async () => {
+  const { store, calls } = fakeStore();
+  const toolset = await tools(store);
+  const capped = withCardTools(toolset, {
+    thread,
+    store,
+    limits: { dailyCap: 5, minSeverity: "low" },
+    maxCards: 2,
+  });
+  await call(capped, NOTIFY_TOOL_ID, card);
+  await call(capped, NOTIFY_TOOL_ID, card);
+  const third = await call(capped, NOTIFY_TOOL_ID, card);
+  assert.equal(third.error, "run_cap");
+  assert.equal(calls.length, 2);
+});
+
+test("a chat with the member proposes only: propose_action, and no notify_team", async () => {
+  const { store, calls } = fakeStore();
+  const toolset = await buildAgentToolset(
+    { auth },
+    {
+      operations: () => [changeScorer, listScorers],
+      evalsEnabled: async () => false,
+      dispatch: async () => ({ isError: false, data: {} }) as never,
+    },
+  );
+  const chat = withCardTools(toolset, {
+    thread: { ...thread, privateTo: "member-1" },
+    store,
+    limits: { dailyCap: 0, minSeverity: "critical" },
+    proposeOnly: true,
+    maxCards: 1,
+  });
+  assert.ok(chat.tools[PROPOSE_TOOL_ID]);
+  assert.equal(chat.tools[NOTIFY_TOOL_ID], undefined);
+  const made = await call(chat, PROPOSE_TOOL_ID, {
+    ...card,
+    operationId: "change_scorer",
+    params: { name: "refunds", threshold: 0.7 },
+  });
+  assert.equal(made.outcome, "created");
+  const [{ input }] = calls as [(typeof calls)[number]];
+  assert.equal(input.privateTo, "member-1", "the member's own card");
+  assert.equal(
+    (
+      await call(chat, PROPOSE_TOOL_ID, {
+        ...card,
+        operationId: "change_scorer",
+        params: { name: "other", threshold: 0.7 },
+      })
+    ).error,
+    "run_cap",
+  );
+});
+
+test("a member's question is never held back by the project's daily cap or minimum severity", () => {
+  const settings = { cardDailyCap: 20, cardMinSeverity: "low" as const };
+  assert.deepEqual(cardLimits(settings, { asked: false }), { dailyCap: 20, minSeverity: "low" });
+  const asked = cardLimits(settings, { asked: true });
+  assert.equal(asked.minSeverity, "info");
+  assert.ok(asked.dailyCap > 1_000_000);
 });

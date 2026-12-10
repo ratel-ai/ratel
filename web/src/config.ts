@@ -81,6 +81,7 @@ const FLAG_ENV = {
   mcpApps: "FF_MCP_APPS",
   agentsPages: "FF_AGENTS_PAGES",
   toolRunInsights: "FF_TOOL_RUN_INSIGHTS",
+  piiRedaction: "FF_PII_REDACTION",
   sentimentAnalysis: "FF_SENTIMENT_ANALYSIS",
   evals: "FF_EVALS",
   githubRepositories: "FF_GITHUB_REPOSITORIES",
@@ -88,8 +89,8 @@ const FLAG_ENV = {
   hallucinationDetection: "FF_HALLUCINATION_DETECTION",
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   healthFixedWindow: "FF_HEALTH_FIXED_WINDOW",
-  runSteps: "FF_RUN_STEPS",
   agentConfig: "FF_AGENT_CONFIG",
+  overviewSetup: "FF_OVERVIEW_SETUP",
   rqlClickhouse: "FF_RQL_CLICKHOUSE",
   rqlClickhouseShadow: "FF_RQL_CLICKHOUSE_SHADOW",
 } as const satisfies Record<CoreFlag, string>;
@@ -415,6 +416,15 @@ const CONFIG_SCHEMA = schema({
     ),
     /** Tries before a batch is marked failed. */
     batchMaxAttempts: setting("INGEST_BATCH_MAX_ATTEMPTS", positiveInt, D.ingest.batchMaxAttempts),
+    /**
+     * Open-source edition only: the trace properties of its own a project may index (ADR-0012); 0
+     * turns their indexing off. Another edition answers its own number (`contracts/entitlements.ts`).
+     */
+    maxIndexedPropertiesPerProject: setting(
+      "MAX_INDEXED_PROPERTIES_PER_PROJECT",
+      nonNegativeInt,
+      D.ingest.maxIndexedPropertiesPerProject,
+    ),
   },
   anthropic: {
     /** `bedrock`, or unset for the API; any other value turns Claude off. */

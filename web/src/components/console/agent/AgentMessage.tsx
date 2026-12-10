@@ -1,11 +1,15 @@
 "use client";
 
 import { cn } from "@ratel/design-system/cn";
-import { Spinner } from "@ratel/design-system/spinner";
-import { ChevronRight, CircleAlert } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { MessageDto } from "@/lib/agents/threads/dto";
-import { type ChatItem, chatItems, elapsedLabel } from "@/lib/views/agent-chat/turns";
+import {
+  type ChatItem,
+  chatItems,
+  elapsedLabel,
+  type ToolLine,
+} from "@/lib/views/agent-chat/turns";
 import { AgentMarkdown } from "./AgentMarkdown";
 
 /**
@@ -112,17 +116,9 @@ function AgentTurn({ turn }: { turn: Extract<ChatItem, { type: "turn" }> }) {
             </div>
           ) : null}
           {open ? (
-            <ul className="ml-5 flex flex-col gap-0.5 border-l border-line pl-3">
+            <ul className="ml-5 flex flex-col border-l border-line pl-2">
               {tools.calls.map((call) => (
-                <li
-                  key={call.id}
-                  className="flex min-w-0 items-center gap-2 font-mono text-xs text-fg-muted"
-                >
-                  <span className="shrink-0 text-fg-subtle">{call.verb}</span>
-                  <span className="shrink-0 text-fg">{call.name}</span>
-                  {call.arg ? <span className="min-w-0 truncate">{call.arg}</span> : null}
-                  {call.failed ? <span className="shrink-0 text-danger">Error</span> : null}
-                </li>
+                <ToolRow key={call.id} call={call} />
               ))}
             </ul>
           ) : null}
@@ -133,7 +129,64 @@ function AgentTurn({ turn }: { turn: Extract<ChatItem, { type: "turn" }> }) {
   );
 }
 
-/** One row while the run works, with how long it has worked. */
+/**
+ * One call of the turn: its verb, its tool and its first argument on one line, which opens to what
+ * it was asked and how it ended (the Tool element of AI Elements, in the console's tokens).
+ */
+function ToolRow({ call }: { call: ToolLine }) {
+  const args = Object.entries(call.args);
+  return (
+    <li>
+      <details className="group/tool">
+        <summary className="flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-md px-1.5 py-1 font-mono text-xs text-fg-muted outline-none hover:bg-selected/60 focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden">
+          <ToolOutcome outcome={call.outcome} />
+          <span className="shrink-0 text-fg-subtle">{call.verb}</span>
+          <span className="shrink-0 text-fg">{call.name}</span>
+          {call.arg ? <span className="min-w-0 truncate">{call.arg}</span> : null}
+          <ChevronRight
+            aria-hidden
+            className="ml-auto size-3 shrink-0 text-fg-faint transition-transform duration-150 group-open/tool:rotate-90 motion-reduce:transition-none"
+          />
+        </summary>
+        <div className="mt-1 mb-2 ml-6 flex flex-col gap-2 text-xs">
+          {args.length > 0 ? (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md bg-app p-2">
+              {args.map(([key, value]) => (
+                <div key={key} className="contents">
+                  <dt className="text-fg-subtle">{key}</dt>
+                  <dd className="min-w-0 font-mono break-all text-fg-muted">
+                    {typeof value === "string" ? value : JSON.stringify(value)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-fg-subtle">No arguments.</p>
+          )}
+          <p className={cn(call.failed ? "text-danger" : "text-fg-muted")}>
+            {OUTCOME[call.outcome]}
+            {call.summary ? <span className="text-fg-subtle">: {call.summary}</span> : null}
+          </p>
+        </div>
+      </details>
+    </li>
+  );
+}
+
+const OUTCOME: Record<ToolLine["outcome"], string> = {
+  ok: "Done",
+  error: "Failed",
+  refused: "Refused",
+};
+
+/** How a call ended, as a small mark: a tick, or a cross for a failure or a refusal. */
+function ToolOutcome({ outcome }: { outcome: ToolLine["outcome"] }) {
+  if (outcome === "ok")
+    return <Check aria-label="Done" className="size-3.5 shrink-0 text-fg-subtle" />;
+  return <X aria-label={OUTCOME[outcome]} className="size-3.5 shrink-0 text-danger" />;
+}
+
+/** One row while the run works, with how long it has worked: the word shimmers, nothing spins. */
 function Thinking({ since }: { since: string | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -142,10 +195,9 @@ function Thinking({ since }: { since: string | null }) {
   }, []);
   const elapsed = since ? now - new Date(since).getTime() : 0;
   return (
-    <li className="flex items-center gap-2 text-ui text-fg-muted" aria-live="polite">
-      <Spinner />
-      Thinking
-      {since ? <span className="text-fg-subtle">{elapsedLabel(elapsed)}</span> : null}
+    <li className="flex items-center gap-2 text-ui" aria-live="polite">
+      <span className="agent-shimmer">Thinking</span>
+      {since ? <span className="text-fg-faint tabular-nums">{elapsedLabel(elapsed)}</span> : null}
     </li>
   );
 }

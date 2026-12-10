@@ -1,5 +1,5 @@
 /**
- * Tasks › By steps (ADR-0020), behind `runSteps`: the Tasks page with `?view=steps`, and the open
+ * Tasks › By steps (ADR-0020): the Tasks page with `?view=steps`, and the open
  * step sequence as `&seq=<n>`.
  */
 
@@ -18,10 +18,10 @@ export function sequenceHref(projectId: string, index: number): string {
   return index > 0 ? `${base}&seq=${index}` : base;
 }
 
-/** The view from `?view=`: `steps` only when the switch is on, else tools. */
-export function parseTasksView(value: unknown, stepsOn: boolean): TasksViewMode {
+/** The view from `?view=`: `steps`, else tools. */
+export function parseTasksView(value: unknown): TasksViewMode {
   const raw = Array.isArray(value) ? value[0] : value;
-  return stepsOn && raw === "steps" ? "steps" : "tools";
+  return raw === "steps" ? "steps" : "tools";
 }
 
 /** The open sequence from `?seq=`: a whole number below `count`, else the first. */

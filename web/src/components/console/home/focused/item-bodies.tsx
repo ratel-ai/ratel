@@ -10,7 +10,7 @@ import { NotLoaded } from "@/components/console/home/focused/widget-bodies";
 import { isEmptyResult } from "@/lib/views/dashboards/chart-model";
 import type { WidgetResult } from "@/lib/views/dashboards/types";
 import type { DashboardItem } from "@/lib/views/home/dashboard-items";
-import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
+import type { FocusedOverviewBase, FocusedOverviewData } from "@/lib/views/home/focused-load";
 import {
   type DashboardItemId,
   isDashboardItem,
@@ -53,7 +53,8 @@ export function itemBodies({
   window,
   rangeParam,
   tracesSeen,
-}: Omit<FocusedOverviewData, "lastEventAt">): Partial<Record<OverviewItemId, ReactNode>> {
+}: Omit<FocusedOverviewBase, "lastEventAt"> &
+  Pick<FocusedOverviewData, "dashboards" | "layout">): Partial<Record<OverviewItemId, ReactNode>> {
   const reload = window === 7 ? root : `${root}?range=${rangeParam}`;
   return Object.fromEntries(
     layout.flatMap(({ id }) => {

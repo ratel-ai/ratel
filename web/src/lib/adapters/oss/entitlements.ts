@@ -1,10 +1,18 @@
-import type { EntitlementsPort, OrgLimitView, PlanLimits } from "@/lib/contracts/entitlements";
+import { getConfig } from "@/config";
+import {
+  type EntitlementsPort,
+  indexedKeepWorking,
+  indexedLimitMessage,
+  type OrgLimitView,
+  type PlanLimits,
+} from "@/lib/contracts/entitlements";
 
 export const OSS_PLAN_ID = "oss";
 
 /**
- * No plans in the open-source edition: every cap is unlimited. The two Agent health knobs that
- * are windows rather than caps keep the widest Cloud values so the pages slice the same way.
+ * No plans in the open-source edition: every cap here is unlimited. The two Agent health knobs that
+ * are windows rather than caps keep the widest Cloud values so the pages slice the same way. The
+ * one cap that is not here, `maxIndexedPropertiesPerProject`, is a setting of the deployment.
  */
 export const OSS_LIMITS: PlanLimits = Object.freeze({
   maxProjects: Number.POSITIVE_INFINITY,
@@ -17,12 +25,18 @@ export const OSS_LIMITS: PlanLimits = Object.freeze({
   agentHealthEvidenceTurns: 6,
   agentHealthWindowDays: 90,
   toolPickerMonthlyAllowanceUsd: Number.POSITIVE_INFINITY,
-  maxIndexedPropertiesPerProject: Number.POSITIVE_INFINITY,
 });
 
-/** Overrides still apply: an operator may lower a limit on purpose through `limit_overrides`. */
+/** The environment variable of `ingest.maxIndexedPropertiesPerProject`. */
+const INDEXED_PROPERTIES_VARIABLE = "MAX_INDEXED_PROPERTIES_PER_PROJECT";
+
+/** Overrides win: an operator may set a limit on purpose through `limit_overrides`. */
 function limitsFor(org: OrgLimitView): PlanLimits {
-  return org.limitOverrides ? { ...OSS_LIMITS, ...org.limitOverrides } : OSS_LIMITS;
+  return {
+    ...OSS_LIMITS,
+    maxIndexedPropertiesPerProject: getConfig().ingest.maxIndexedPropertiesPerProject,
+    ...org.limitOverrides,
+  };
 }
 
 export const ossEntitlements: EntitlementsPort = {
@@ -70,6 +84,19 @@ export const ossEntitlements: EntitlementsPort = {
       limit,
       used,
       remaining: limit === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : limit - used,
+    };
+  },
+  // Only the operator can give more room: the notice names what to raise.
+  limitNotice(org, key, { limit, used }) {
+    const overridden = org.limitOverrides?.[key] !== undefined;
+    const raise = `ask an admin of the deployment to raise ${
+      overridden ? `${key} in this organization's limit_overrides` : INDEXED_PROPERTIES_VARIABLE
+    }`;
+    if (limit > 0) return { message: indexedLimitMessage({ limit, used }, raise), action: null };
+    const where = overridden ? "for this organization" : "in this deployment";
+    return {
+      message: `Indexing your own trace properties is turned off ${where}.${indexedKeepWorking(used)} To turn it on, ${raise}.`,
+      action: null,
     };
   },
   // No event cap in the open-source edition, and no counter: an operator's `monthlyEventLimit`

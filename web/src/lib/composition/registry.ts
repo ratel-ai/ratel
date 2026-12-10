@@ -9,6 +9,7 @@ import {
   insertOtelSpans,
 } from "@/lib/ingest/otlp/queries";
 import { findRuntimeInvokes } from "@/lib/ingest/otlp/runtime-facts-query";
+import { piiIngest } from "@/lib/ingest/pii/ingest";
 import type { IngestQueueAcceptDeps } from "@/lib/ingest/queue/accept";
 import type { IngestPersistDeps } from "@/lib/ingest/queue/persist";
 import {
@@ -124,6 +125,7 @@ export function ingestPersistDeps(): IngestPersistDeps {
           syncIntentGraphLive: (id, tx) => syncIntentGraphLiveFromStatus(id, tx as IntentGraphDb),
         }),
       insertTraceEventRejects,
+      redaction: piiIngest,
       traceTurns,
       trackServerEvent,
     },
